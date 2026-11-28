@@ -9,6 +9,7 @@
 
 #include <string.h>
 #include <wchar.h>
+#include "platform/win32/studio_debug_window.h"
 
 namespace nx
 {
@@ -20,6 +21,7 @@ namespace nx
         public:
             ~PlatformWin32() override
             {
+                m_studioDebug.close();
                 if(m_blueprintProcess)CloseHandle(m_blueprintProcess);
                 if (m_window)
                 {
@@ -27,6 +29,10 @@ namespace nx
                 }
                 UnregisterClassW(kWindowClass, GetModuleHandleW(nullptr));
             }
+
+            bool openStudioDebugger(const StudioDebugView& view) override { return m_studioDebug.open(m_window,view); }
+            StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override { return m_studioDebug.update(view); }
+            void closeStudioDebugger() override { m_studioDebug.close(); }
 
             bool startBlueprintProcess(const std::string& program,const std::vector<std::string>& args,const std::string& secret) override
             {
@@ -147,6 +153,7 @@ namespace nx
                     {
                         m_quit = true;
                     }
+                    if(m_studioDebug.dialogMessage(message))continue;
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
                 }
@@ -546,6 +553,7 @@ namespace nx
                 return self ? self->handle(window, message, wParam, lParam) : DefWindowProcW(window, message, wParam, lParam);
             }
 
+            StudioDebugWindow m_studioDebug;
             HANDLE m_blueprintProcess=nullptr;
             HWND m_window = nullptr;
             HCURSOR m_pointer = nullptr;

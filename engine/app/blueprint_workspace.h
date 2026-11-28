@@ -426,6 +426,8 @@ namespace nx
         const std::string* remotePinValue(size_t graph,size_t node,const std::string& pin,bool output) const;
         void toggleRemoteTrace();
         void drawRemoteControls(Canvas& c);
+        void updateDetachedDebugger(Services& s);
+        bool m_detachedDebugger=false;
         void drawEntryText(Canvas& c,const char* value,float x,float y,Color ink,bool focused,const char* placeholder=nullptr,Align align=Align::Left,float available=0);
         bool m_caretVisible=true;
         BlueprintLocation mapRemoteLocation(const std::string& file,const std::string& fingerprint,unsigned line) const;

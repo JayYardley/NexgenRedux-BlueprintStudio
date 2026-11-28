@@ -173,6 +173,7 @@ namespace nx
     {
         if (!active()) return;
         stopPreview(s);
+        s.platform->closeStudioDebugger();m_detachedDebugger=false;
         releaseRemotePreview(s);m_device.disconnect();m_deviceAddressEditing=m_deviceWatchEditing=false;m_deployPassword.clear();m_deployField=-1;
         stopTone(s);m_audioEditor=false;m_toneWav.clear();m_clipSource.clear();m_audioClip=BlueprintAudioClip{};
         s.platform->setEditorChrome(false);
@@ -5317,6 +5318,84 @@ namespace nx
         }
         m_deviceFeedback="No matching exported screen or installation key.";
     }
+    void BlueprintWorkspace::updateDetachedDebugger(Services& s)
+    {
+        StudioDebugView view;
+        view.address=m_deviceAddress;view.active=m_device.active();view.ready=m_device.ready();view.paused=m_device.paused();
+        view.trace=m_device.tracing();view.traceSupported=m_device.traceSupported();view.follow=m_remoteFollow;
+        view.sourceIdentity=m_device.sourceIdentity()&&!m_device.liveBusy();view.preview=m_device.previewSupported();view.actors=m_device.actorsSupported();
+        view.liveUpdate=canPushLiveSource();view.watches=m_device.watchesSupported();
+        view.canNavigate=(!m_focus||m_focus==27)&&!m_visualInput&&!m_actorEditor&&!visualTabOpen()&&!m_browsing&&!m_assetBrowser&&!m_drag&&!m_pinMenu&&!m_quickMenu;
+        for(const auto& watch:m_document.debugWatches()){if(!view.watchNames.empty())view.watchNames+=", ";view.watchNames+=watch;}
+        auto& info=view.summary;
+        info=view.ready?(view.paused?"PAUSED - game is waiting for you.":"CONNECTED - game is running."):view.active?"CONNECTING...":"NOT CONNECTED";
+        info+="\r\n"+m_device.status()+"\r\n";
+        if(!view.ready)info+="Launch the exported game on your Xbox (not the dashboard). It needs a media/debug folder. Use its IPv4 address.\r\n";
+        else if(view.paused)
+        {
+            info+="Resume game continues normally. Next statement steps over calls; Enter function steps into one; Finish function returns to its caller.\r\n";
+            info+="Stopped at "+m_device.file()+":"+std::to_string(m_device.line())+"\r\n";
+            info+="Use Show paused node to locate the matching Blueprint.\r\n";
+            info+="\r\nVARIABLES IN THIS FUNCTION\r\n";
+            for(const auto& row:m_device.variables())info+=row+"\r\n";
+            info+="\r\nYOUR WATCHED VARIABLES\r\n";
+            for(const auto& row:m_device.watchRows())info+=row+"\r\n";
+        }
+        else info+="Highlight running nodes shows recent execution on the graph without pausing. Mark nodes with Watch in Studio, then Send breakpoints to stop when they run.\r\n";
+        if(!m_deviceFeedback.empty())info+="\r\nLAST ACTION: "+m_deviceFeedback+"\r\n";
+        if(view.ready)
+        {
+            info+="\r\nXBOX PERFORMANCE (CPU timings are not CPU usage)\r\n";
+            for(const auto& row:m_device.rows())info+=row+"\r\n";
+            if(!m_remoteGraphHits.empty())
+            {
+                info+="\r\nRECENT BLUEPRINT EXECUTION\r\n";
+                const auto first=m_remoteGraphHits.size()>10?m_remoteGraphHits.size()-10:0;
+                for(size_t i=first;i<m_remoteGraphHits.size();++i)
+                {
+                    const auto& location=m_remoteGraphHits[i].location;
+                    if(location.graph<m_document.graphs.size()&&location.node<m_document.graphs[location.graph].nodes.size())
+                        info+=m_document.graphs[location.graph].name+" / "+title(m_document.graphs[location.graph].nodes[location.node])+"\r\n";
+                }
+            }
+        }
+        if(m_focus==27&&!m_deviceWatchEditing&&s.platform->openStudioDebugger(view))
+        {
+            m_detachedDebugger=true;m_focus=0;m_deviceAddressEditing=false;s.input->setTyping(false);
+            m_status="Xbox debugger opened in a separate window. Move it to another monitor.";
+        }
+        if(!m_detachedDebugger)return;
+        const auto command=s.platform->updateStudioDebugger(view);
+        switch(command.action)
+        {
+            case StudioDebugAction::Connect:
+                if(!m_device.active()){m_deviceAddress=command.text;m_deviceFeedback.clear();m_device.connect(m_deviceAddress,s.platform->seconds());}
+                break;
+            case StudioDebugAction::Disconnect:m_device.disconnect();m_deviceFeedback="Disconnected. Reconnect when your game is running.";break;
+            case StudioDebugAction::PauseResume:if(view.ready)m_device.control(view.paused?1:0);break;
+            case StudioDebugAction::StepOver:if(view.ready&&view.paused)m_device.control(2);break;
+            case StudioDebugAction::StepInto:if(view.ready&&view.paused)m_device.control(3);break;
+            case StudioDebugAction::StepOut:if(view.ready&&view.paused)m_device.control(4);break;
+            case StudioDebugAction::Trace:toggleRemoteTrace();break;
+            case StudioDebugAction::Sync:if(view.sourceIdentity)syncDeviceBreakpoints();break;
+            case StudioDebugAction::Locate:if(view.canNavigate)locateDeviceNode();break;
+            case StudioDebugAction::Follow:m_remoteFollow=!m_remoteFollow;break;
+            case StudioDebugAction::Preview:
+                if(view.canNavigate&&view.ready&&view.preview){m_focus=30;m_remotePreviewOn=false;m_device.setTrace(false);}break;
+            case StudioDebugAction::Actors:
+                if(view.canNavigate&&view.ready&&view.actors){m_focus=29;m_actorFirst=m_actorPropertyFirst=0;m_actorEditName.clear();m_device.requestActors(0,s.platform->seconds());}break;
+            case StudioDebugAction::LiveUpdate:if(view.canNavigate&&view.liveUpdate)pushLiveSource(s);break;
+            case StudioDebugAction::Deploy:if(view.canNavigate)m_focus=28;break;
+            case StudioDebugAction::SaveWatches:
+                if(view.watches)
+                {
+                    std::vector<std::string> names;std::string watch;
+                    for(char ch:command.text+","){if(ch==','||ch==' '){if(!watch.empty()){names.push_back(watch);watch.clear();}}else watch+=ch;}
+                    if(m_document.setDebugWatches(names,m_deviceFeedback))m_deviceFeedback="Saved. Pause the game to read these variables.";
+                }break;
+            default:break;
+        }
+    }
     void BlueprintWorkspace::updateDeviceManager(Services& s,float x,float y,bool click)
     {
         auto& input=*s.input;
@@ -5385,16 +5464,16 @@ namespace nx
     void BlueprintWorkspace::drawDeviceManager(Canvas& c)
     {
         c.roundRect(100,64,1080,594,8,{0.15f,0.17f,0.20f,1});
-        c.text(*m_font,"DEVICE MANAGER / REDUX REMOTE DEBUG",120,78,accent);
+        c.text(*m_font,"XBOX DEBUGGER / CONNECT AND CONTROL",120,78,accent);
         c.text(*m_font,"Start Redux on the console with a media/debug folder. Trusted LAN only; TCP 4711.",140,116,muted);
         const auto button=[&](float x,float y,float w,const char* label,bool enabled)
         {c.roundRect(x,y,w,40,4,enabled?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,label,x+w/2,y+10,enabled?text:muted,Align::Center);};
         c.roundRect(140,150,570,40,4,m_deviceAddressEditing?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
         drawEntryText(c,m_deviceAddress.c_str(),154,160,text,m_deviceAddressEditing,"Enter console IPv4 address");
-        button(730,150,170,"Attach",!m_device.active());button(920,150,220,"Disconnect",m_device.active());
+        button(730,150,170,"Connect to Xbox",!m_device.active());button(920,150,220,"Disconnect",m_device.active());
         c.clip(140,200,1000,28);c.text(*m_font,m_device.status().c_str(),140,205,m_device.ready()?accent:muted);c.noClip();
         c.text(*m_font,("Project target: "+m_document.target().label()).c_str(),140,233,muted);
-        constexpr const char* actions[]={"Pause","Continue","Step over","Step into","Step out"};
+        constexpr const char* actions[]={"Pause game","Resume game","Next statement","Enter function","Finish function"};
         for(unsigned i=0;i<5;++i)button(140+200.f*i,258,190,actions[i],m_device.ready()&&(i==0?!m_device.paused():m_device.paused()));
         if(m_deviceWatchEditing)
         {
@@ -5425,12 +5504,12 @@ namespace nx
         c.roundRect(380,480,240,32,4,m_device.ready()&&m_device.previewSupported()?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Console preview",500,486,text,Align::Center);
         c.roundRect(630,480,250,32,4,m_device.ready()&&m_device.actorsSupported()?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Live actors",755,486,text,Align::Center);
         c.roundRect(900,480,240,32,4,canPushLiveSource()?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});
-        c.text(*m_font,m_device.liveBusy()?"Updating...":"Push live script",1020,486,canPushLiveSource()?text:muted,Align::Center);
+        c.text(*m_font,m_device.liveBusy()?"Updating...":"Apply script changes",1020,486,canPushLiveSource()?text:muted,Align::Center);
         c.clip(140,520,1000,24);c.text(*m_font,m_device.file().empty()?"Script location: none":(m_device.file()+":"+std::to_string(m_device.line())).c_str(),140,520,accent);c.noClip();
         c.clip(140,550,1000,24);c.text(*m_font,("Last log: "+m_device.log()).c_str(),140,550,muted);c.noClip();
         c.clip(140,576,1000,24);c.text(*m_font,m_deviceFeedback.empty()?"Scroll counters. CPU-side timings include waits; not CPU utilisation.":m_deviceFeedback.c_str(),140,578,muted);c.noClip();
-        button(140,600,200,"Sync watches",m_device.ready()&&m_device.sourceIdentity());
-        button(350,600,200,"Locate node",m_device.paused()&&!m_device.fingerprint().empty());
+        button(140,600,200,"Send breakpoints",m_device.ready()&&m_device.sourceIdentity());
+        button(350,600,200,"Show paused node",m_device.paused()&&!m_device.fingerprint().empty());
         button(560,600,200,m_deviceView==0?"Show locals":m_deviceView==1?"Show watches":"Show telemetry",true);
         button(770,600,220,"Play on Xbox",m_document.target().xbox());
         button(1000,600,150,"Back",true);
@@ -6005,6 +6084,7 @@ namespace nx
         auto& input = *s.input;
         m_caretVisible=std::fmod(s.platform->seconds(),1.0)<0.55||input.typedCount()>0;
         m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
+        updateDetachedDebugger(s);
         resizeWorkspace(*s.canvas);
         rememberVisualTab();refreshWidgetPreview(s);refreshPlacementPreview(s);refreshContentPreviews(s);
         if (input.pressed(Action::Menu))

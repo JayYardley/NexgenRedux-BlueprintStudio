@@ -149,6 +149,18 @@ namespace nx
         Backdrop backdrop = Backdrop::System;
     };
 
+    // A modeless desktop tool shares the workspace's single remote connection.
+    enum class StudioDebugAction : u8 { None, Connect, Disconnect, PauseResume, StepOver, StepInto, StepOut, Trace, Sync, Locate, Follow, Preview, Actors, LiveUpdate, Deploy, SaveWatches };
+    struct StudioDebugView
+    {
+        std::string address,watchNames,summary;
+        bool active=false,ready=false,paused=false,trace=false,traceSupported=false,follow=false,sourceIdentity=false,preview=false,actors=false,liveUpdate=false,canNavigate=false,watches=false;
+    };
+    struct StudioDebugCommand
+    {
+        StudioDebugAction action=StudioDebugAction::None;
+        std::string text;
+    };
     class Platform
     {
     public:
@@ -183,6 +195,9 @@ namespace nx
         virtual bool startBlueprintProcess(const std::string&,const std::vector<std::string>&,const std::string&) { return false; }
         // -2 absent, -1 running, otherwise exit code.
         virtual int pollBlueprintProcess() { return -2; }
+        virtual bool openStudioDebugger(const StudioDebugView&) { return false; }
+        virtual StudioDebugCommand updateStudioDebugger(const StudioDebugView&) { return {}; }
+        virtual void closeStudioDebugger() {}
         // Exclusive desktop authoring lease for the current own/ directory.
         // Released by the OS if the process exits unexpectedly.
         virtual bool acquireBlueprintLease() { return false; }
