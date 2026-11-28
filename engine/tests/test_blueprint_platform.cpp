@@ -57,6 +57,22 @@ namespace
 #define CHECK(condition) do { if(!(condition)){std::cerr<<"Failed at line "<<__LINE__<<": "<<#condition<<"\n";return 1;} } while(false)
 int main()
 {
+    // The same command gating is used by the detached UI and its workspace dispatcher.
+    using nx::StudioDebugAction;
+    nx::StudioDebugView debug;
+    CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Connect,debug));
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::PauseResume,debug));
+    debug.active=true;debug.ready=true;debug.traceSupported=true;
+    CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Trace,debug));
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::StepInto,debug));
+    debug.paused=true;
+    CHECK(nx::studioDebugActionEnabled(StudioDebugAction::StepInto,debug));
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Locate,debug));
+    debug.canNavigate=true;
+    CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Locate,debug));
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Sync,debug));
+    debug.sourceIdentity=true;
+    CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Sync,debug));
     std::error_code ec;
     const auto base=fs::temp_directory_path(ec);
     CHECK(!ec);

@@ -156,6 +156,27 @@ namespace nx
         std::string address,watchNames,summary;
         bool active=false,ready=false,paused=false,trace=false,traceSupported=false,follow=false,sourceIdentity=false,preview=false,actors=false,liveUpdate=false,canNavigate=false,watches=false;
     };
+    inline bool studioDebugActionEnabled(StudioDebugAction action,const StudioDebugView& view)
+    {
+        const bool paused=view.ready&&view.paused;
+        switch(action)
+        {
+            case StudioDebugAction::Connect:return !view.active;
+            case StudioDebugAction::Disconnect:return view.active;
+            case StudioDebugAction::PauseResume:return view.ready;
+            case StudioDebugAction::StepOver:case StudioDebugAction::StepInto:case StudioDebugAction::StepOut:return paused;
+            case StudioDebugAction::Trace:return view.ready&&view.traceSupported;
+            case StudioDebugAction::Sync:return view.ready&&view.sourceIdentity;
+            case StudioDebugAction::Locate:return paused&&view.canNavigate;
+            case StudioDebugAction::Follow:return view.ready;
+            case StudioDebugAction::Preview:return view.ready&&view.preview&&view.canNavigate;
+            case StudioDebugAction::Actors:return view.ready&&view.actors&&view.canNavigate;
+            case StudioDebugAction::LiveUpdate:return view.liveUpdate&&view.canNavigate;
+            case StudioDebugAction::Deploy:return view.canNavigate;
+            case StudioDebugAction::SaveWatches:return view.watches;
+            default:return false;
+        }
+    }
     struct StudioDebugCommand
     {
         StudioDebugAction action=StudioDebugAction::None;

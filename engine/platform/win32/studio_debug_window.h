@@ -1,6 +1,7 @@
 #pragma once
 #include "platform/platform.h"
 #include <windows.h>
+#include <utility>
 
 namespace nx
 {
@@ -15,7 +16,7 @@ namespace nx
             {
                 WNDCLASSEXW wc={};wc.cbSize=sizeof(wc);wc.hInstance=GetModuleHandleW(nullptr);
                 wc.lpfnWndProc=procedure;wc.lpszClassName=L"NexgenStudioDebugger";
-                wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);
+                wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);
                 if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
                 m_window=CreateWindowExW(WS_EX_CONTROLPARENT,L"NexgenStudioDebugger",L"Blueprint Studio - Xbox Debugger",
                     WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,820,690,owner,nullptr,wc.hInstance,this);
@@ -24,10 +25,14 @@ namespace nx
                 m_watch=child(L"EDIT",wide(view.watchNames).c_str(),WS_TABSTOP|ES_AUTOHSCROLL,0,WS_EX_CLIENTEDGE);
                 SendMessageW(m_address,EM_SETLIMITTEXT,15,0);SendMessageW(m_watch,EM_SETLIMITTEXT,1164,0);
                 m_intro=child(L"STATIC",L"1. Launch your development game on Xbox.  2. Enter the Xbox IP.  3. Connect.",0);
-                m_watchLabel=child(L"STATIC",L"Variables to inspect when paused (comma-separated script names):",0);
+                m_watchLabel=child(L"STATIC",L"Optional: enter variable names from the paused list below, separated by commas.",0);
                 m_summary=child(L"EDIT",L"",WS_TABSTOP|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL,0,WS_EX_CLIENTEDGE);
                 const wchar_t* names[]={L"Connect to Xbox",L"Disconnect",L"Pause game",L"Next statement",L"Enter function",L"Finish function",L"Highlight running nodes",L"Send breakpoints",L"Show paused node",L"Follow pauses",L"Xbox screen preview",L"Inspect live actors",L"Apply script changes",L"Install game",L"Save variable list"};
                 for(unsigned i=0;i<15;++i)m_buttons[i]=child(L"BUTTON",names[i],WS_TABSTOP|BS_PUSHBUTTON,100+static_cast<int>(i));
+                m_moreButton=child(L"BUTTON",L"More tools...",WS_TABSTOP|BS_PUSHBUTTON,115);
+                m_statusLabel=child(L"STATIC",L"",0);
+                if(!m_address||!m_watch||!m_summary||!m_moreButton||!m_statusLabel||!m_buttons[14])
+                {close();return false;}
                 layout();
             }
             m_pending={};update(view);
@@ -41,11 +46,8 @@ namespace nx
             if(!m_window||!IsWindowVisible(m_window))return command;
             EnableWindow(m_address,!view.active);
             if(view.active&&GetFocus()!=m_address)setText(m_address,wide(view.address));
-            const bool stopped=view.ready&&view.paused;
-            const bool allowed[]={!view.active,view.active,view.ready,stopped,stopped,stopped,
-                view.ready&&view.traceSupported,view.ready&&view.sourceIdentity,stopped&&view.canNavigate,view.ready,
-                view.ready&&view.preview&&view.canNavigate,view.ready&&view.actors&&view.canNavigate,view.liveUpdate&&view.canNavigate,view.canNavigate,view.watches};
-            for(unsigned i=0;i<15;++i)EnableWindow(m_buttons[i],allowed[i]);
+            for(unsigned i=0;i<15;++i)EnableWindow(m_buttons[i],studioDebugActionEnabled(static_cast<StudioDebugAction>(i+1),view));
+            setText(m_statusLabel,view.ready?(view.paused?L"PAUSED: resume or step through the game.":L"CONNECTED: the Xbox game is running."):view.active?L"CONNECTING...":L"NOT CONNECTED: enter the Xbox IP address above.");
             setText(m_buttons[2],view.paused?L"Resume game":L"Pause game");
             setText(m_buttons[6],view.trace?L"Stop highlighting nodes":L"Highlight running nodes");
             setText(m_buttons[9],view.follow?L"Follow pauses: on":L"Follow pauses: off");
@@ -54,16 +56,23 @@ namespace nx
                 // Do not overwrite a draft while its field is focused.
                 if(GetFocus()!=m_watch){setText(m_watch,wide(view.watchNames));m_lastWatch=view.watchNames;}
             }
-            if(m_lastSummary!=view.summary)
+            const auto tick=GetTickCount64();
+            if(m_lastSummary!=view.summary&&tick-m_lastSummaryTick>=250&&GetFocus()!=m_summary)
             {
-                const auto summary=wide(view.summary);setText(m_summary,summary);m_lastSummary=view.summary;
+                const auto first=SendMessageW(m_summary,EM_GETFIRSTVISIBLELINE,0,0);
+                setText(m_summary,wide(view.summary));
+                const auto now=SendMessageW(m_summary,EM_GETFIRSTVISIBLELINE,0,0);
+                SendMessageW(m_summary,EM_LINESCROLL,0,first-now);
+                m_lastSummary=view.summary;m_lastSummaryTick=tick;
             }
             return command;
         }
         void close()
         {
             if(m_window){DestroyWindow(m_window);m_window=nullptr;}
-            m_pending={};m_lastSummary.clear();m_lastWatch.clear();
+            m_pending={};m_lastSummary.clear();m_lastWatch.clear();m_lastSummaryTick=0;
+            m_address=m_watch=m_intro=m_watchLabel=m_summary=m_moreButton=m_statusLabel=nullptr;
+            for(auto& button:m_buttons)button=nullptr;
         }
         bool dialogMessage(MSG& msg)
         {
@@ -107,15 +116,24 @@ namespace nx
             MoveWindow(m_address,margin,42,col,30,TRUE);
             MoveWindow(m_buttons[0],margin+col+gap,42,col,30,TRUE);
             MoveWindow(m_buttons[1],margin+2*(col+gap),42,col,30,TRUE);
-            for(unsigned i=2;i<14;++i)
+            MoveWindow(m_statusLabel,margin,82,width-2*margin,22,TRUE);
+            for(unsigned i=2;i<10;++i)
             {
                 const int index=static_cast<int>(i)-2;
-                MoveWindow(m_buttons[i],margin+(index%3)*(col+gap),82+(index/3)*38,col,30,TRUE);
+                MoveWindow(m_buttons[i],margin+(index%3)*(col+gap),106+(index/3)*38,col,30,TRUE);
             }
-            MoveWindow(m_watchLabel,margin,239,width-2*margin,22,TRUE);
-            MoveWindow(m_watch,margin,264,2*col+gap,30,TRUE);
-            MoveWindow(m_buttons[14],margin+2*(col+gap),264,col,30,TRUE);
-            MoveWindow(m_summary,margin,306,width-2*margin,height>318?height-318:10,TRUE);
+            MoveWindow(m_moreButton,margin+2*(col+gap),182,col,30,TRUE);
+            for(unsigned i=10;i<14;++i)
+            {
+                const int index=static_cast<int>(i)-10;
+                ShowWindow(m_buttons[i],m_more?SW_SHOW:SW_HIDE);
+                if(m_more)MoveWindow(m_buttons[i],margin+(index%3)*(col+gap),220+(index/3)*38,col,30,TRUE);
+            }
+            const int watchY=m_more?302:226;
+            MoveWindow(m_watchLabel,margin,watchY,width-2*margin,22,TRUE);
+            MoveWindow(m_watch,margin,watchY+25,2*col+gap,30,TRUE);
+            MoveWindow(m_buttons[14],margin+2*(col+gap),watchY+25,col,30,TRUE);
+            MoveWindow(m_summary,margin,watchY+67,width-2*margin,height>watchY+79?height-watchY-79:10,TRUE);
         }
         static LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM wParam,LPARAM lParam)
         {
@@ -133,6 +151,12 @@ namespace nx
                 {
                     auto* bounds=reinterpret_cast<MINMAXINFO*>(lParam);bounds->ptMinTrackSize.x=680;bounds->ptMinTrackSize.y=480;return 0;
                 }
+                if(message==WM_COMMAND&&HIWORD(wParam)==BN_CLICKED&&LOWORD(wParam)==115)
+                {
+                    self->m_more=!self->m_more;
+                    setText(self->m_moreButton,self->m_more?L"Fewer tools":L"More tools...");
+                    self->layout();return 0;
+                }
                 if(message==WM_COMMAND&&HIWORD(wParam)==BN_CLICKED&&LOWORD(wParam)>=100&&LOWORD(wParam)<115)
                 {
                     const auto action=static_cast<StudioDebugAction>(LOWORD(wParam)-99);
@@ -143,7 +167,9 @@ namespace nx
             }
             return DefWindowProcW(window,message,wParam,lParam);
         }
-        HWND m_window=nullptr,m_address=nullptr,m_watch=nullptr,m_intro=nullptr,m_watchLabel=nullptr,m_summary=nullptr,m_buttons[15]={};
+        HWND m_window=nullptr,m_address=nullptr,m_watch=nullptr,m_intro=nullptr,m_watchLabel=nullptr,m_summary=nullptr,m_moreButton=nullptr,m_statusLabel=nullptr,m_buttons[15]={};
+        bool m_more=false;
+        ULONGLONG m_lastSummaryTick=0;
         StudioDebugCommand m_pending;
         std::string m_lastSummary,m_lastWatch;
     };

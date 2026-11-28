@@ -1,7 +1,7 @@
 name: Blueprint Studio beta
 on:
   push:
-    branches: ["blueprint/beta-*"]
+    branches: ["blueprint/beta-[0-9]+", "blueprint/beta-[0-9]+.[0-9]+"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,14 +10,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-branch:
+    runs-on: ubuntu-latest
+    outputs:
+      valid: ${{ steps.branch.outputs.valid }}
+    steps:
+      - id: branch
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" =~ ^refs/heads/blueprint/beta-[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping publication pipeline: not a numbered beta branch."
+          fi
   native-verification:
-    if: startsWith(github.ref, 'refs/heads/blueprint/beta-')
+    needs: validate-branch
+    if: needs.validate-branch.outputs.valid == 'true'
     uses: ./.github/workflows/blueprint-native.yml
     permissions:
       contents: read
 
   platform-packages:
-    if: startsWith(github.ref, 'refs/heads/blueprint/beta-')
+    needs: validate-branch
+    if: needs.validate-branch.outputs.valid == 'true'
     uses: ./.github/workflows/engine.yml
     permissions:
       contents: write

@@ -4434,6 +4434,7 @@ namespace nx
     void BlueprintWorkspace::updatePreview(Services& s,float dt)
     {
         if(!m_playing)return;
+        if(m_detachedDebugger){m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());updateRemoteGraph(s.platform->seconds());updateDetachedDebugger(s);}
         m_liveTraceClock+=std::max(0.f,dt);
         if(m_sceneEditor)
         {
@@ -5167,7 +5168,7 @@ namespace nx
         c.text(*m_font,estimate,140,460,muted);
         c.text(*m_font,target.warning().c_str(),140,484,{1.f,0.72f,0.22f,1.f});
         c.text(*m_font,"Exports are source/media. Actual target runtime integrity and performance remain unverified.",140,508,muted);
-        c.roundRect(140,600,285,38,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,"Device Manager",282,609,text,Align::Center);
+        c.roundRect(140,600,285,38,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,"Xbox Debugger",282,609,text,Align::Center);
         c.roundRect(435,600,285,38,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,"Play on Xbox",577,609,text,Align::Center);
         c.roundRect(1000,600,150,38,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,"Back",1075,609,text,Align::Center);
         c.clip(120,535,1030,58);c.paragraph(*m_font,m_status.c_str(),120,540,1020,text);c.noClip();
@@ -5260,7 +5261,7 @@ namespace nx
         if(m_remotePaused.graph>=m_document.graphs.size()||m_remotePaused.node>=m_document.graphs[m_remotePaused.graph].nodes.size())return;
         // Do not steal focus from a modal, text field, asset tab, or a graph drag.
         const auto key=m_device.file()+":"+std::to_string(m_device.line())+":"+m_device.fingerprint();
-        if(m_remoteFollow&&m_remoteStopKey!=key&&!m_focus&&!modalOpen()&&!m_actorEditor&&!visualTabOpen()&&!m_drag&&!m_marquee&&!m_pinMenu&&!m_quickMenu&&!m_left)
+        if(!m_playing&&m_remoteFollow&&m_remoteStopKey!=key&&!m_focus&&!modalOpen()&&!m_actorEditor&&!visualTabOpen()&&!m_drag&&!m_marquee&&!m_pinMenu&&!m_quickMenu&&!m_left)
         {
             m_remoteStopKey=key;focusDiagnostic(m_remotePaused);m_diagnostic={};
             m_status="Remote paused at verified Blueprint node.";
@@ -5320,12 +5321,14 @@ namespace nx
     }
     void BlueprintWorkspace::updateDetachedDebugger(Services& s)
     {
+        if(m_focus!=27&&!m_detachedDebugger)return;
+        if(m_deviceAddress.empty()&&!m_deployFields[4].empty())m_deviceAddress=m_deployFields[4];
         StudioDebugView view;
         view.address=m_deviceAddress;view.active=m_device.active();view.ready=m_device.ready();view.paused=m_device.paused();
         view.trace=m_device.tracing();view.traceSupported=m_device.traceSupported();view.follow=m_remoteFollow;
         view.sourceIdentity=m_device.sourceIdentity()&&!m_device.liveBusy();view.preview=m_device.previewSupported();view.actors=m_device.actorsSupported();
         view.liveUpdate=canPushLiveSource();view.watches=m_device.watchesSupported();
-        view.canNavigate=(!m_focus||m_focus==27)&&!m_visualInput&&!m_actorEditor&&!visualTabOpen()&&!m_browsing&&!m_assetBrowser&&!m_drag&&!m_pinMenu&&!m_quickMenu;
+        view.canNavigate=!m_playing&&(!m_focus||m_focus==27)&&!m_visualInput&&!m_actorEditor&&!visualTabOpen()&&!m_browsing&&!m_assetBrowser&&!m_drag&&!m_pinMenu&&!m_quickMenu;
         for(const auto& watch:m_document.debugWatches()){if(!view.watchNames.empty())view.watchNames+=", ";view.watchNames+=watch;}
         auto& info=view.summary;
         info=view.ready?(view.paused?"PAUSED - game is waiting for you.":"CONNECTED - game is running."):view.active?"CONNECTING...":"NOT CONNECTED";
@@ -5366,6 +5369,7 @@ namespace nx
         }
         if(!m_detachedDebugger)return;
         const auto command=s.platform->updateStudioDebugger(view);
+        if(!studioDebugActionEnabled(command.action,view))return;
         switch(command.action)
         {
             case StudioDebugAction::Connect:
@@ -6975,7 +6979,8 @@ namespace nx
                 m_left=left;return;
             }
             if(click&&in(x,y,566,5,734,33)){m_edit.clear();m_focus=8;input.setTyping(true);m_status="Type a behaviour name, then Enter.";m_left=left;return;}
-            if(click&&in(x,y,740,5,966,33)){browseFiles(s);m_left=left;return;}
+            if(click&&in(x,y,740,5,862,33)){browseFiles(s);m_left=left;return;}
+            if(click&&in(x,y,868,5,966,33)){m_focus=27;m_left=left;return;}
             if(click&&in(x,y,972,5,1082,33)){browseAssets(s);m_left=left;return;}
             if(click&&in(x,y,1088,5,1174,33))
             {
@@ -7427,7 +7432,8 @@ namespace nx
         {c.roundRect(410,5,150,28,3,{0.23f,0.24f,0.26f,1});c.text(*m_font,"Level events",485,9,text,Align::Center);}
         c.roundRect(566,5,168,28,3,{0.23f,0.24f,0.26f,1});
         c.clip(566,5,168,28);drawEntryText(c,m_focus==8?m_edit.c_str():"New behaviour",650,9,text,m_focus==8,"Type name...",Align::Center);c.noClip();
-        c.roundRect(740,5,226,28,3,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Projects",853,9,text,Align::Center);
+        c.roundRect(740,5,122,28,3,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Projects",801,9,text,Align::Center);
+        c.roundRect(868,5,98,28,3,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Xbox debug",917,9,text,Align::Center);
         c.roundRect(972,5,110,28,3,{0.23f,0.24f,0.26f,1});c.text(*m_font,"Assets",1027,9,text,Align::Center);
         const std::string titleText=(m_document.name.empty()?"No document open":m_document.name)+(m_document.dirty()?" *":"");
         if(!m_actorTabId.empty()&&m_document.visualAsset(m_actorTabId))
