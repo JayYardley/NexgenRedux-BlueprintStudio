@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 // Fonts drawn beforehand as pictures: AngelCode's BMFont (.fnt, as text, which BMFont, Hiero, Littera and others write),
 // and a strip of glyphs with a line of one colour between each, as LÖVE's image fonts are.
@@ -74,6 +75,7 @@ namespace nx
         width = height = 0;
         int base = 0, lineHeight = 0;
         bool sawChar = false;
+        std::vector<KernPair> kerning;
         float widest = 0;
         const char* end = text + size;
         for (const char* line = text; line < end;)
@@ -108,9 +110,11 @@ namespace nx
             else if (starts(line, stop, "char") && width && height)
             {
                 const int id = field(line, stop, "id", -1);
-                if (id >= static_cast<int>(kFirstGlyph) && id <= static_cast<int>(kLastGlyph) && field(line, stop, "page", 0) == 0)
+                if (id >= static_cast<int>(kFirstGlyph) && id < 0x110000 && field(line, stop, "page", 0) == 0)
                 {
-                    Glyph& g = font.glyphs[id - kFirstGlyph];
+                    // Beyond Latin-1, kept beside it.
+                    Glyph beyond = Glyph();
+                    Glyph& g = id <= static_cast<int>(kLastGlyph) ? font.glyphs[id - kFirstGlyph] : beyond;
                     const float x = static_cast<float>(field(line, stop, "x", 0)), y = static_cast<float>(field(line, stop, "y", 0));
                     g.width = static_cast<float>(field(line, stop, "width", 0));
                     g.height = static_cast<float>(field(line, stop, "height", 0));
@@ -123,6 +127,18 @@ namespace nx
                     g.v1 = (y + g.height) / static_cast<float>(height);
                     widest = g.advance > widest ? g.advance : widest;
                     sawChar = true;
+                    if (id > static_cast<int>(kLastGlyph))
+                    {
+                        addExtraGlyph(font, static_cast<u32>(id), g);
+                    }
+                }
+            }
+            else if (starts(line, stop, "kerning"))
+            {
+                const int first = field(line, stop, "first", -1), second = field(line, stop, "second", -1), amount = field(line, stop, "amount", 0);
+                if (first > 0 && second > 0 && amount != 0)
+                {
+                    kerning.push_back(KernPair{ static_cast<u32>(first), static_cast<u32>(second), static_cast<float>(amount) });
                 }
             }
             line = stop;
@@ -135,6 +151,7 @@ namespace nx
         {
             return false;
         }
+        setKerning(font, kerning.data(), static_cast<u32>(kerning.size()));
         font.ascent = static_cast<float>(base);
         font.lineHeight = static_cast<float>(lineHeight);
         font.scale = 1;
@@ -185,9 +202,10 @@ namespace nx
             {
                 x++;
             }
-            if (code >= kFirstGlyph && code <= kLastGlyph)
+            if (code >= kFirstGlyph)
             {
-                Glyph& g = font.glyphs[code - kFirstGlyph];
+                Glyph beyond = Glyph();
+                Glyph& g = code <= kLastGlyph ? font.glyphs[code - kFirstGlyph] : beyond;
                 g.x = 0;
                 g.y = -static_cast<float>(height);
                 g.width = static_cast<float>(x - start);
@@ -199,6 +217,10 @@ namespace nx
                 g.v1 = 1;
                 widest = g.advance > widest ? g.advance : widest;
                 found++;
+                if (code > kLastGlyph)
+                {
+                    addExtraGlyph(font, code, g);
+                }
             }
         }
         // What lies between is see-through when drawn.

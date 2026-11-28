@@ -77,6 +77,20 @@ Move in `update` and draw in `draw`. Screens form a stack: `Screens::push("id")`
 Each has its own script module, so nothing is shared by accident, and closing one gives back everything it had. Escape, Start,
 or holding Back always opens the engine's menu: a script can't block it.
 
+### The engine's menus
+
+What the engine's menu does is the engine's: its items, moving between them and choosing one. How it looks is a script,
+`global/menu.as`, which draws three things. A game restyles them by changing that file:
+
+| Function | Draws |
+|---|---|
+| `void drawPause(Canvas@ c, const string &in title, const array<string> &in items, int chosen)` | The menu, over the paused screen |
+| `void drawLoading(Canvas@ c, const string &in title, float seconds)` | While a screen's assets arrive, every frame from the first |
+| `void drawError(Canvas@ c, const string &in title, const string &in error, const array<string> &in items, int chosen)` | When a screen's script stops, with what went wrong |
+
+It may `#include` other files, and it is loaded again when it changes. One that is missing, doesn't compile or stops while
+drawing never leaves anyone stuck: the engine draws its menus as plain words instead, and the log says why.
+
 ## Drawing
 
 Call `design(1280, 720)` first and draw as if the screen were that size; it is fitted to the real one, with bars if the shape
@@ -89,6 +103,50 @@ one blend mode goes to the GPU together, so sort by image where you can.
 `[/u]` or `[/s]`, and `[[` for a bracket itself. Colours are names (white, black, red, green, blue, yellow, orange, pink, purple,
 cyan, gray) or `#rrggbb`. It wraps as `paragraph` does, and `richHeight` says how tall it will be. Both take an alignment, and
 `AlignJustify` spreads each line but the last of a paragraph to fill the width, as a book's are.
+
+### Making SSFN fonts
+
+`cook font` makes an SSFN font from TrueType and OpenType fonts (`.ttf`, `.otf`, and a collection's with `--face`), WOFF and
+WOFF 2, other SSFN fonts, and bitmap fonts: BDF, PSF console fonts (gzipped too), Unifont `.hex`, BMFont `.fnt`, Windows `.fon` and
+`.fnt`, and image fonts (a picture, with `--glyphs` giving its characters in order). Only the characters a game needs keep it
+small: `-r` takes code points or a Unicode block by name (or the start of one, as `latin-1`), `--codes` a list of them, and
+`--sample` only the characters in a text file, such as all of a game's words. Several fonts merge into one, each giving what is
+asked of it (the first to give a character keeps it, unless `--replace`): letters from one font, arrows from another, icons from a
+third. `--copy U+0041=U+E000` puts a glyph at another code point, `--skip` leaves one out, `--edits` takes glyphs drawn by hand,
+and `--bitmap 16` makes a bitmap 16 pixels high instead of outlines, sharp at that size.
+
+```
+cook font -r "Basic Latin" -r latin-1 MyFont.ttf global/myfont.sfn
+cook font --sample words.txt Title.otf --codes 0xF004,0xF005 icons.woff2 global/title.sfn
+cook font Terminus16.psf.gz global/console.sfn
+cook font --info global/myfont.sfn
+```
+
+Bitmap fonts on their own keep their pixels; merged with outlines, they are scaled to them. Bitmaps of one colour stay bitmaps,
+and those with colours (a BMFont with a gradient, say) become SSFN's pixel maps: drawn in their own colours, which the text's
+colour tints, so white leaves them as they are.
+
+Nexgen Cook's "Make a font…" does the same in a window, as the scalable-font2 editor does: each glyph in a grid, kept or left out
+one by one or a block at a time, taken from one font or another, copied and pasted to other code points, or only a text's
+characters. Double-clicking a glyph opens its outline to change: drag its points and controls, make a segment a line, a curve or a
+cubic curve, split one, draw new shapes, reverse one to make a hole, move its advance. Or its pixels, as a paint program has
+them: a bitmap glyph opens as pixels, and any glyph can be drawn into them, so many pixels high, sharp or with soft edges, and fitted to the pixels first as hinting does (its straight edges, tops and bottoms on their edges: stems even, corners square, round letters alike on both sides). Draw, rub out, fill, take a colour; choose pixels with
+a box or a wand that takes colours as alike as a closeness asks (0% only the same colour), touching or all through the glyph; then
+give what is chosen, or all of it, a gradient, one colour, an outline, a shadow, thicker strokes, or flip it. A picture pasted or
+opened (a PNG, say) becomes the glyph's pixels, as high as a line, in at most 32 colours: icons and emoji of a game's own. Its
+soft edges stay soft, partly see-through in four steps. `cook font --edits` takes such pixels too, as `--list` gives them, and
+can make a font of them alone, with no other font given.
+
+An SSFN font's colours, and how see-through each is, are in a colour map of 254 that all its glyphs share (cook makes them fewer,
+alike ones as one, if there would be more). A glyph in colours is at most 256 pixels square.
+
+A font's size in `Assets::font` is the height above its baseline of the top of its grid, which is at least the font's own ascent,
+so a font of a few characters is drawn as large as the whole of it would be. (A monospaced SSFN font is sized by its whole grid
+instead; cook marks none so unless `--type mono` is asked.) Text can have any character a font has: Latin-1's are made when the
+font loads, and the rest, Greek, Cyrillic, arrows or icons, the first time a text has them, so they cost nothing until then. The
+pairs a font kerns are closer, in SSFN fonts and BMFonts. Text is drawn as the canvas's `filter` says, as images are:
+`FilterLinear`, the default, smooth when it is drawn larger or smaller than the font's pixels, and `FilterNearest` sharp and
+blocky, as a pixel font wants.
 
 ### Fonts drawn in pixels
 

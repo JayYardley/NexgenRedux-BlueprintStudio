@@ -3,6 +3,7 @@
 #include <math.h>
 #include "rig.h"
 
+#include "assets/bitmap_font.h"
 #include "assets/decode.h"
 #include "base/json.h"
 
@@ -131,6 +132,106 @@ NX_TEST(fontsRender)
         NX_EXPECT(w.canvas.measure(*font, "\xFF\xFE\x80").x > 0);      // nonsense
         const Glyph& g = font->font->glyphs['A' - kFirstGlyph];
         NX_EXPECT(g.height > 10 && g.height < 32 && g.y < 0 && g.u1 > g.u0 && g.v1 > g.v0);
+    }
+    w.assets.release(font);
+}
+
+NX_TEST(kerningMovesLettersCloser)
+{
+    // FreeSans kerns only some Greek: Ό then Ή (U+038C, U+0389) are nearer than their advances say.
+    Rig w;
+    Asset* font = w.assets.font("global/freesans.sfn", 48);
+    if (font->font)
+    {
+        const FontData& f = *font->font;
+        NX_EXPECT(f.kernings > 0 && kerningOf(f, 0x38C, 0x389) < 0 && kerningOf(f, 'A', 'V') == 0);
+        const float a = w.canvas.measure(*font, "\xCE\x8C").x, b = w.canvas.measure(*font, "\xCE\x89").x;
+        const float both = w.canvas.measure(*font, "\xCE\x8C\xCE\x89").x;
+        NX_EXPECT(fabsf(both - (a + b + kerningOf(f, 0x38C, 0x389) * f.scale)) < 0.01f && both < a + b);
+    }
+    w.assets.release(font);
+
+    // A BMFont's kerning lines.
+    const char fnt[] =
+        "common lineHeight=20 base=16 scaleW=64 scaleH=64 pages=1\n"
+        "page id=0 file=\"x.png\"\n"
+        "char id=65 x=0 y=0 width=8 height=10 xoffset=0 yoffset=6 xadvance=9 page=0\n"
+        "char id=86 x=8 y=0 width=8 height=10 xoffset=0 yoffset=6 xadvance=9 page=0\n"
+        "kernings count=1\n"
+        "kerning first=65 second=86 amount=-2\n";
+    FontData* parsed = create<FontData>(MemTag::UI);
+    char page[64];
+    u32 width = 0, height = 0;
+    NX_EXPECT(parseBitmapFont(fnt, sizeof(fnt) - 1, *parsed, page, sizeof(page), width, height));
+    NX_EXPECT(parsed->kernings == 1 && kerningOf(*parsed, 'A', 'V') == -2 && kerningOf(*parsed, 'V', 'A') == 0);
+    freeExtras(*parsed, *w.device);
+    destroy(parsed);
+}
+
+NX_TEST(pixelMapsKeepTheirAlpha)
+{
+    // cook font --edits of an A of 4 by 4 pixels, alone: its top half red, its bottom half red half see-through.
+    static const u8 soft[] = {
+        0x53, 0x46, 0x4e, 0x32, 0x61, 0x00, 0x00, 0x00, 0x01, 0x00, 0x04, 0x04, 0x04, 0x03, 0x26, 0x00, 0x2e, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x55, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xa0, 0x03,
+        0x03, 0x03, 0x87, 0x01, 0x87, 0x00, 0xc0, 0x40, 0x00, 0x01, 0x04, 0x04, 0x04, 0x00, 0x00, 0x00, 0x26, 0x00, 0x00, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xfe, 0xff, 0xfe,
+        0xff, 0xfe, 0xff, 0xc3, 0xbd, 0x00, 0x00, 0xff, 0x80, 0x00, 0x00, 0xff, 0xff, 0x32, 0x4e, 0x46, 0x53,
+    };
+    FontData* font = create<FontData>(MemTag::UI);
+    FontImage image;
+    NX_EXPECT(renderFont(soft, sizeof(soft), 8, *font, image));   // 8 the least ssfn draws: each of its pixels two by two
+    NX_EXPECT(font->coloured);
+    if (image.pixels)
+    {
+        const Glyph& a = font->glyphs['A' - kFirstGlyph];
+        const u32 x = static_cast<u32>(a.u0 * static_cast<float>(image.width) + 0.5f), y = static_cast<u32>(a.v0 * static_cast<float>(image.height) + 0.5f);
+        // Its 8 by 8 pixels, with a clear one round them in the atlas.
+        const u8* top = image.pixels + (static_cast<size_t>(y + 1) * image.width + x + 1) * 4;
+        const u8* bottom = image.pixels + (static_cast<size_t>(y + 8) * image.width + x + 1) * 4;
+        NX_EXPECT(a.width == 10 && a.height == 10);
+        NX_EXPECT(top[3] == 255 && top[0] == 255 && top[1] == 0 && top[2] == 0);
+        NX_EXPECT(bottom[3] > 112 && bottom[3] < 144 && bottom[0] > 240 && bottom[1] < 16 && bottom[2] < 16);
+        memFree(image.pixels);
+    }
+    destroy(font);
+}
+
+NX_TEST(charactersBeyondLatin1AreMadeWhenFirstUsed)
+{
+    Rig w;
+    Asset* font = w.assets.font("global/freesans.sfn", 24);
+    NX_EXPECT(font->font && font->font->more && font->font->extras == nullptr);
+    if (font->font)
+    {
+        // Nothing beyond Latin-1 is made until a text has it.
+        w.canvas.measure(*font, "Hello, Wörld");
+        NX_EXPECT(font->font->extras == nullptr);
+        const float unknown = w.canvas.measure(*font, "?").x;
+        const float omega = w.canvas.measure(*font, "\xCE\xA9").x;          // Ω
+        NX_EXPECT(omega > 5 && omega != unknown && extraGlyph(*font->font, 0x3A9) != nullptr);
+        NX_EXPECT(extraGlyph(*font->font, 0x3A9)->page == 1 && extraTexture(*font->font));
+        // One the font hasn't is a '?', and isn't tried again.
+        NX_EXPECT(w.canvas.measure(*font, "\xE6\x97\xA5").x == unknown);   // 日
+        NX_EXPECT(extraGlyph(*font->font, 0x65E5) == nullptr);
+        // Many, so the texture grows: those made before are still where they were.
+        std::string many;
+        for (u32 c = 0x410; c < 0x450; c++)   // Cyrillic capitals and small letters
+        {
+            many += static_cast<char>(0xC0 | (c >> 6));
+            many += static_cast<char>(0x80 | (c & 0x3F));
+        }
+        for (u32 c = 0x391; c < 0x3CA; c++)   // Greek
+        {
+            many += static_cast<char>(0xC0 | (c >> 6));
+            many += static_cast<char>(0x80 | (c & 0x3F));
+        }
+        const Glyph before = *extraGlyph(*font->font, 0x3A9);
+        w.canvas.measure(*font, many.c_str());
+        const Glyph* after = extraGlyph(*font->font, 0x3A9);
+        NX_EXPECT(after && after->u0 == before.u0 && after->v1 > after->v0 && after->v1 <= before.v1);
+        NX_EXPECT(extraGlyph(*font->font, 0x44F) && extraGlyph(*font->font, 0x3C9));
+        w.assets.update();   // the texture it grew out of is let go
     }
     w.assets.release(font);
 }

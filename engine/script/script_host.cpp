@@ -308,6 +308,19 @@ namespace nx
         return ok;
     }
 
+    bool ScriptHost::callWith(asIScriptFunction* function, const Argument* arguments, u32 count)
+    {
+        if(!prepare(function))return false;
+        bool ok = true;
+        for (u32 at = 0; at < count; at++)
+        {
+            const Argument& a = arguments[at];
+            const int set = a.kind == 0 ? m_context->SetArgObject(at, a.object) : a.kind == 1 ? m_context->SetArgDWord(at, static_cast<asDWORD>(a.number)) : m_context->SetArgFloat(at, a.fraction);
+            ok = ok && set >= 0;
+        }
+        return ok && run();
+    }
+
     void ScriptHost::discard(const char* module)
     {
         m_compiledSources.erase(std::remove_if(m_compiledSources.begin(),m_compiledSources.end(),[&](const CompiledSource& s){return s.module==module;}),m_compiledSources.end());
