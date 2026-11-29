@@ -41,6 +41,15 @@ namespace nx
             {"vec2:y","Get Y (Vec2)","Math / Vector","target:Vec2","result:float","get_y","get","member","pure","float"},
             {"make:Vec3","Make Vec3","Values","x:float|y:float|z:float","result:Vec3"},
             {"make:Color","Make Color","Values","r:float|g:float|b:float|a:float","result:Color"},
+            {"constant:color:White","White (Color)","Values / Colors","","result:Color","","","","pure","Color"},
+            {"constant:color:Black","Black (Color)","Values / Colors","","result:Color","","","","pure","Color"},
+            {"constant:color:Red","Red (Color)","Values / Colors","","result:Color","","","","pure","Color"},
+            {"constant:color:Orange","Orange (Color)","Values / Colors","","result:Color","","","","pure","Color"},
+            {"constant:color:Yellow","Yellow (Color)","Values / Colors","","result:Color","","","","pure","Color"},
+            {"constant:color:Green","Green (Color)","Values / Colors","","result:Color","","","","pure","Color"},
+            {"constant:color:Blue","Blue (Color)","Values / Colors","","result:Color","","","","pure","Color"},
+            {"constant:color:Purple","Purple (Color)","Values / Colors","","result:Color","","","","pure","Color"},
+            {"constant:color:Gray","Gray (Color)","Values / Colors","","result:Color","","","","pure","Color"},
             {"audio:wave","Oscillator (phase in cycles)","Audio / Synthesis","phase:float|shape:uint","result:float","bp_audio_wave","","","pure","float","","in:phase|in:shape","phase:float(0)|shape:uint(0)"},
             {"audio:render-tone","Render tone / pitch sweep block","Audio / Synthesis","in:exec|samples:Samples@|start:uint|frames:uint|phase:float|shape:uint|frequency:float|endFrequency:float|gain:float|attack:float|release:float","then:exec|nextPhase:float|result:uint","bp_audio_render","","","","uint","out","in:samples|in:start|in:frames|in:phase|in:shape|in:frequency|in:endFrequency|in:gain|in:attack|in:release|out:nextPhase","start:uint(0)|frames:uint(4096)|phase:float(0)|shape:uint(0)|frequency:float(440)|endFrequency:float(440)|gain:float(0.5)|attack:float(0.01)|release:float(0.05)"},
             {"audio:stream-tone","Fill stream oscillator block","Audio / Synthesis","in:exec|stream:AudioStream@|scratch:array<float>@|frames:uint|phase:float|shape:uint|frequency:float|gain:float","then:exec|nextPhase:float|result:uint","bp_audio_stream","","","","uint","out","in:stream|in:scratch|in:frames|in:phase|in:shape|in:frequency|in:gain|out:nextPhase","frames:uint(2048)|phase:float(0)|shape:uint(0)|frequency:float(440)|gain:float(0.5)"},
@@ -1907,7 +1916,7 @@ namespace nx
                     "api:Entity:set_color:Entity@,Color","api:Entity:set_name:Entity@,string",
                     "api:Entity:shape:Entity@,Solid,Color"})
                     if(k==exact){allowed=true;break;}
-                if(k.rfind("literal:",0)==0||k.rfind("var:get:",0)==0||k.rfind("var:set:",0)==0||
+                if(k.rfind("literal:",0)==0||k.rfind("constant:color:",0)==0||k.rfind("var:get:",0)==0||k.rfind("var:set:",0)==0||
                     k.rfind("capture:",0)==0||(k.rfind("typed:",0)==0&&k.rfind("typed:global:",0)!=0))
                     allowed=true;
                 const auto* base=blueprintSpec(k);

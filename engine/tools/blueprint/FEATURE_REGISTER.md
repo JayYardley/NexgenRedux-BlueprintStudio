@@ -91,3 +91,8 @@ Verification #279 (4869079): document and macOS native jobs passed; Linux compil
 Project browser includes a default-collapsed Redux demos folder with 85 pinned showcase screen entries, including home and scene editor. Immutable reference catalogue is separate from managed user project files; no delete action. Each successful open creates a new private asset root and editable graph copy; originals remain bundled. Strict original source import is tried first, with reviewed Tiles adaptation as the only fallback. Unsupported entries stay visible and show a precise importer/asset diagnostic, not a fake empty project. Native runtime audit attempts all entries, reports first blocking reason and distinguishes direct compilation from adapted conversion; physical behavioral parity is not inferred. See REDUX_REFERENCE_LIBRARY.md for iteration policy.
 
 Verification #280 (8e1c995) completed successfully on all five jobs before the reference-library changes. The new exact revision requires fresh verification, including permanent-folder protection and catalogue audit.
+
+
+### 8.2 native named colour nodes
+
+The importer and native node library now expose the nine documented Redux Color constants (White, Black, Red, Orange, Yellow, Green, Blue, Purple, Gray). Each is a typed pure node under Values / Colors, generated as the original engine symbol rather than a baked approximation. Local, parameter, member and module variable names take precedence on import. Added document save/reopen, rejection, local-shadow and native draw regression coverage; exact-revision CI remains required. Tiles is still an adaptation until its remaining original-source blockers are resolved.

@@ -30,3 +30,6 @@ Contextual numeric casts and three-component Color constructor support are imple
 Native tile authoring pass: Scene > Paint native tile map now opens the active screen's native scene.json in a draft editor; edit letter-grid layers with the original legend and save to the private project asset. Non-tile members are retained semantically (edited JSON is reserialized). Original texture/autotile preview, multiple scene files and arbitrary native entity editing remain open.
 
 The permanent reference catalogue now enumerates all 85 pinned showcase screens and has a native batch import audit. Every blocked entry remains visible; iterate the shared importer and editor using those diagnostics rather than bypassing unsupported source. Tiles is the only explicitly adapted entry in this pass.
+
+
+Named colour constant pass: the native node catalogue and importer now retain the nine original engine colour symbols through typed pure nodes. This resolves that specific source-expression gap without changing existing adaptations or claiming direct Tiles conversion. Document and runtime regressions were added; CI verification pending.

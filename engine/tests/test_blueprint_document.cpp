@@ -72,7 +72,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1561);
+    NX_EXPECT(blueprintCatalogue().size()==1570);
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
     if(save&&save->inputs.size()==3)NX_EXPECT(save->inputs[0].type=="exec"&&save->inputs[2].type=="string");
@@ -2615,6 +2615,34 @@ NX_TEST(nativeImportExactNumericContextAndColorDefaults)
     if(!imported)NX_ERROR("Contextual numeric import: %s",error.c_str());
     NX_EXPECT(imported&&source.find("Color(")!=std::string::npos);
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen {void draw(Canvas@ c){c.design(16777217,720);}}",doc,error));
+}
+
+NX_TEST(nativeImportNamedReduxColorsStayTypedAndRespectLocalScope)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const char* names[]={"White","Black","Red","Orange","Yellow","Green","Blue","Purple","Gray"};
+    std::string original="class Example : Screen {void draw(Canvas@ c){";
+    for(const char* name:names)original+="c.rect(0,0,1,1,"+std::string(name)+");";
+    original+="}}";
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Named colour import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const char* name:names)
+    {
+        const auto kind="constant:color:"+std::string(name);
+        const auto* spec=blueprintSpec(kind);
+        NX_EXPECT(spec&&spec->pure&&spec->inputs.empty()&&spec->outputs.size()==1&&spec->outputs.front().type=="Color");
+        size_t matches=0;
+        for(const auto& graph:doc.graphs)for(const auto& node:graph.nodes)if(node.kind==kind)++matches;
+        NX_EXPECT(matches==1&&source.find(", "+std::string(name)+")")!=std::string::npos);
+    }
+    NX_EXPECT(doc.serialize(bytes,error));
+    NX_EXPECT(reopened.load(bytes.data(),bytes.size(),error)&&compileBlueprint(reopened,source,error));
+    for(const char* name:names)NX_EXPECT(source.find(", "+std::string(name)+")")!=std::string::npos);
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {void draw(Canvas@ c){c.rect(0,0,1,1,MissingColour);}}",doc,error));
+    std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+    if(!importBlueprintScreen("class Shadow : Screen {void draw(Canvas@ c){Color White=Color(0,0,0);c.rect(0,0,1,1,White);}}",doc,error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Named colour shadow: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& graph:doc.graphs)for(const auto& node:graph.nodes)NX_EXPECT(node.kind!="constant:color:White");
 }
 
 NX_TEST(nativeTileMapPaintPreservesOtherSceneData)

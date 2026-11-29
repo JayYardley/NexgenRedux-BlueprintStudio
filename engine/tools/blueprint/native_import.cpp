@@ -400,11 +400,17 @@ namespace nx
                     return api(id,args,nullptr,true,"",v,nullptr);
                 }
                 if(id.find("::")!=std::string::npos)return api(id,{},nullptr,true,"get",v,nullptr);
-                // Recognize reference-derived engine enum tokens without guessing
+                // Recognize native colour constants and reference-derived enum tokens without guessing
                 // a type or overriding a user-declared symbol of the same name.
                 if(!instanceOnly&&!locals.count(id)&&!fields.count(id)&&!globals.count(id)&&id!=eventArg&&
                     std::none_of(doc.graphs[graph].parameters.begin(),doc.graphs[graph].parameters.end(),[&](const BlueprintPin& p){return p.name==id;}))
                 {
+                    const auto colorKind="constant:color:"+id;
+                    if(blueprintSpec(colorKind))
+                    {
+                        size_t n;if(!add(colorKind,n))return false;
+                        v={"Color","","result",n};return true;
+                    }
                     const auto type=blueprintEnumType(id);
                     if(!type.empty()){v={type,id,"",static_cast<size_t>(-1)};return true;}
                 }

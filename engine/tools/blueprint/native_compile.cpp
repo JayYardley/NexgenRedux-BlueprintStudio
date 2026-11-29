@@ -163,6 +163,9 @@ namespace nx
                     if(!available[node])return fail(node,"Function result used before execution or outside its branch.");
                     result="bp_value_"+std::to_string(node);return true;
                 }
+                // Only catalogue-backed names reach this branch; preserve the engine symbol.
+                if(n.kind.rfind("constant:color:",0)==0&&pin=="result")
+                {result=n.kind.substr(sizeof("constant:color:")-1);return true;}
                 if(n.kind.rfind("literal:",0)==0&&pin=="value")
                 {
                     return literalValue(node,n.kind.substr(8),n.ref,result);

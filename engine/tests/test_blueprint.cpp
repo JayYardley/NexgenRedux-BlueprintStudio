@@ -4045,6 +4045,28 @@ NX_TEST(nativeReduxTilesTemplateUsesRealShowcaseFiles)
 #endif
 
 #ifdef NX_DESKTOP_BLUEPRINT
+NX_TEST(nativeNamedReduxColorsCompileAndDraw)
+{
+    BlueprintDocument doc;std::string error,generated;
+    const auto* original=R"(class Example : Screen {void draw(Canvas@ c){
+        c.rect(0,0,10,10,White);c.rect(10,0,10,10,Black);c.rect(20,0,10,10,Red);
+        c.rect(30,0,10,10,Orange);c.rect(40,0,10,10,Yellow);c.rect(50,0,10,10,Green);
+        c.rect(60,0,10,10,Blue);c.rect(70,0,10,10,Purple);c.rect(80,0,10,10,Gray);
+    }})";
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Named colour runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& script:std::vector<std::string>{original,generated})
+    {
+        Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+        if(!r.screens.validateBlueprintSource(script,error))
+        {NX_ERROR("Named colour script: %s",error.c_str());NX_EXPECT(false);return;}
+        r.platform.files["project/main/screen.json"]="{\"title\":\"Named colours\"}";
+        r.platform.files["project/main/main.as"]=script;
+        if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+        r.step(3);NX_EXPECT(!r.screens.failed());
+    }
+}
+
 NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
