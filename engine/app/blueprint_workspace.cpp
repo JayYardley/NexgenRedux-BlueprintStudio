@@ -208,7 +208,7 @@ namespace nx
             ",\"graphCategories\":"+(m_graphTree?"true":"false")+",\"contentSide\":"+std::to_string(m_contentDockSide)+
             ",\"contentSideWidth\":"+std::to_string(m_contentSideWidth)+",\"minimap\":"+(m_minimap?"true":"false")+
             ",\"floatingTools\":"+std::to_string((m_floatPanels|m_restoreFloatPanels)&~1u)+
-            ",\"hideGraphLeft\":+(m_graphHideLeft?"true":"false")+",\"hideGraphRight\":"+(m_graphHideRight?"true":"false")+",\"wireStyle\":"+std::to_string(m_wireStyle)+",\"confirmDelete\":"+(m_confirmDelete?"true":"false")+"}\n";
+            ",\"hideGraphLeft\":"+(m_graphHideLeft?"true":"false")+",\"hideGraphRight\":"+(m_graphHideRight?"true":"false")+",\"wireStyle\":"+std::to_string(m_wireStyle)+",\"confirmDelete\":"+(m_confirmDelete?"true":"false")+"}\n";
     }
     void BlueprintWorkspace::loadLayout(Services& s)
     {
@@ -6541,12 +6541,12 @@ namespace nx
             const auto curveX=[&](float time){return 130+630*time/duration;};
             const auto curveY=[&](float value){return 570-100*(value-range.low)/(range.high-range.low);};
             c.rect(120,460,650,120,{0.10f,0.12f,0.15f,1});c.clip(120,460,650,120);
-            for(unsigned j=0;j<=4;++j){const float yy=470+25.f*j;c.line(130,yy,760,yy,1,{0.23f,0.25f,0.28f,1});}
+            for(unsigned j=0;j<=4;++j){const float yy=470+25.f*static_cast<float>(j);c.line(130,yy,760,yy,1,{0.23f,0.25f,0.28f,1});}
             float last=studioSequenceValue(blueprintCameraSample(m_sequenceKeys,0),m_sequenceCurveTrack);
             for(unsigned j=1;j<=100;++j)
             {
-                const float time=duration*j/100.f,value=studioSequenceValue(blueprintCameraSample(m_sequenceKeys,time),m_sequenceCurveTrack);
-                c.line(curveX(duration*(j-1)/100.f),curveY(last),curveX(time),curveY(value),2,accent);last=value;
+                const float time=duration*static_cast<float>(j)/100.f,value=studioSequenceValue(blueprintCameraSample(m_sequenceKeys,time),m_sequenceCurveTrack);
+                c.line(curveX(duration*static_cast<float>(j-1)/100.f),curveY(last),curveX(time),curveY(value),2,accent);last=value;
             }
             for(size_t i=0;i<m_sequenceKeys.size();++i)c.circle(curveX(m_sequenceKeys[i].time),curveY(studioSequenceValue(m_sequenceKeys[i],m_sequenceCurveTrack)),i==m_sequenceKey?6.f:4.f,i==m_sequenceKey?Color{1,0.75f,0.25f,1}:accent);
             c.line(curveX(m_sequenceTime),460,curveX(m_sequenceTime),580,1,{1,0.45f,0.25f,1});c.noClip();
