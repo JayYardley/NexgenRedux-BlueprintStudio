@@ -99,7 +99,7 @@ jobs:
       - name: Configure
         run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build native editor and regression executables
-        run: cmake --build build --target showcase nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests nx_blueprint_debug_fixture --parallel 4
+        run: cmake --build build --target showcase blueprint_studio nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests nx_blueprint_debug_fixture --parallel 4
       - name: Verify pinned shared Hub and Channels media and native demo startup
         run: |
           test -s NexgenRedux-Media/media/showcase/shared/picture/avatar.png
@@ -215,7 +215,7 @@ jobs:
       - name: Configure
         run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build native editor and regression executables
-        run: cmake --build build --config Release --target showcase nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests --parallel 4
+        run: cmake --build build --config Release --target showcase blueprint_studio nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests --parallel 4
       - name: Run native document and runtime tests
         run: ctest --test-dir build -C Release --output-on-failure --timeout 300 -R '^(blueprint_runtime|blueprint_native_document|blueprint_platform_files)$'
       - name: Verify native process contention and crash release

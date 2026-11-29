@@ -49,7 +49,7 @@ namespace nx
             length = sharedAssetPath(services.folder,name+7,out,size);
 #ifdef NX_DESKTOP_BLUEPRINT
             // A preview can use Redux's installed showcase assets. A shipped game cannot.
-            if(services.previewAssets && (length<=0 || static_cast<size_t>(length)>=size || !services.platform->fileTime(out)))
+            if(services.previewAssets && (services.sceneEditorAssets || length<=0 || static_cast<size_t>(length)>=size || !services.platform->fileTime(out)))
                 length=snprintf(out,size,"showcase/shared/%s",name+7);
 #endif
         }

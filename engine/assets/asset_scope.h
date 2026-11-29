@@ -26,7 +26,6 @@ namespace nx
     // actual game media layout is always <game>/shared. No data is copied on open.
     inline int sharedAssetPath(const char* folder,const char* relative,char* out,size_t size)
     {
-#if defined(NX_DESKTOP_BLUEPRINT)
         if(strncmp(folder,"own/bpa-",8)==0)
         {
             const char* end=strchr(folder+4,'/');
@@ -34,7 +33,6 @@ namespace nx
         }
         if(strncmp(folder,"__blueprint_preview/",20)==0)
             return snprintf(out,size,"showcase/shared/%s",relative);
-#endif
         return snprintf(out,size,"%.*s/shared/%s",static_cast<int>(strcspn(folder,"/")),folder,relative);
     }
 }

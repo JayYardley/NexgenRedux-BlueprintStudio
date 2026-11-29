@@ -493,7 +493,7 @@ NX_TEST(nativeLevelNodesGenerateTheOriginalSceneHelper)
     NX_EXPECT(doc.addNode(2,"level:drawHud",0,0,error)&&doc.addNode(2,"event:canvas",0,0,error)&&doc.connect(2,0,"then",1,"in",error)&&doc.connect(2,2,"value",1,"canvas",error));
     NX_EXPECT(doc.addBehaviour("Actor",error)&&!doc.addNode(6,"level:load",0,0,error));
     NX_EXPECT(compileBlueprint(doc,source,error));
-    NX_EXPECT(source.rfind("#include \"global:scene.as\"",0)==0&&source.find("Level bp_level;")!=std::string::npos);
+    NX_EXPECT(source.rfind("#include \"engine:scene.as\"",0)==0&&source.find("Level bp_level;")!=std::string::npos);
     NX_EXPECT(source.find("bp_level.load(\"asset:scene.json\")")!=std::string::npos);
     NX_EXPECT(source.find("bp_level.update(dt, null, false, Vec3())")!=std::string::npos);
     NX_EXPECT(source.find("bp_level.drawHud(canvas)")!=std::string::npos);
