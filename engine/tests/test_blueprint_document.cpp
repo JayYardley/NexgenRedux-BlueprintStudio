@@ -72,7 +72,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1585);
+    NX_EXPECT(blueprintCatalogue().size()==1588);
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
     if(save&&save->inputs.size()==3)NX_EXPECT(save->inputs[0].type=="exec"&&save->inputs[2].type=="string");
@@ -631,8 +631,9 @@ NX_TEST(nativeSourceImportSupportsTypedForwardMethodsAndEarlyReturns)
     NX_EXPECT(source.find("int bp_fn_Pick(bool bp_arg_flag, int bp_arg_amount)")!=std::string::npos);
     const auto good=source;
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen { int BadCall() { return BadCall(); } }",doc,error));
-    NX_EXPECT(!importBlueprintScreen("class Bad : Screen { int score; void onEnter() { score = F() + 1; } int F(){return 3;} }",doc,error));
     NX_EXPECT(compileBlueprint(doc,source,error)&&source==good);
+    NX_EXPECT(importBlueprintScreen("class Example : Screen { int score; void onEnter() { score = F() + 1; } int F(){return 3;} }",doc,error));
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("bp_fn_F() + int(1)")!=std::string::npos);
 }
 
 NX_TEST(nativeCaptureValuesRespectExecutionOrderAndBranchScope)
@@ -776,11 +777,13 @@ NX_TEST(nativeImportExplicitInstanceReferencesDoNotResolveToParameters)
         "class Bad : Screen { int F(int x){return this.x;} }",
         "class Bad : Screen { void F(int x){this.x=x;} }",
         "class Bad : Screen { void onEnter(){this.Missing();} }",
-        "class Bad : Screen { int x; void onEnter(){this.x=1; int n=this.F()+1;} int F(){return 1;} }"})
+        "class Bad : Screen { int x; void onEnter(){this.x=1; int n=this.Missing()+1;} }"})
     {
         NX_EXPECT(!importBlueprintScreen(invalid,doc,error)&&!error.empty());
         NX_EXPECT(doc.serialize(after,error)&&after==saved);
     }
+    NX_EXPECT(importBlueprintScreen("class Example : Screen { int x; void onEnter(){this.x=1; int n=this.F()+1;} int F(){return this.x;} }",doc,error));
+    NX_EXPECT(compileBlueprint(doc,code,error)&&code.find("bp_fn_F() + int(1)")!=std::string::npos);
 }
 
 NX_TEST(nativeImportedLayoutAndScopedBlocksAreDeterministic)
@@ -2686,6 +2689,7 @@ NX_TEST(nativeImportedConstructionAssetAndArrayDefaults)
         Font@ afont=Assets::font("engine:freesans.sfn",18);
         Texture@ picture=Assets::texture("asset:ship.png");
         Sound@ sound=Assets::sound("shared:sound/pop.wav");
+        Model@ robot=Assets::model("shared:model/robot.glb");
         array<float> history(120);
         array<string> names={"one","two"};
         array<uint> counts={1,2,3};
@@ -2696,6 +2700,7 @@ NX_TEST(nativeImportedConstructionAssetAndArrayDefaults)
     {NX_ERROR("Construction defaults: %s",error.c_str());NX_EXPECT(false);return;}
     NX_EXPECT(source.find("bp_var_zfont = Assets::font")<source.find("bp_var_afont = Assets::font"));
     NX_EXPECT(source.find("bp_var_history = array<float>(uint(120))")!=std::string::npos);
+    NX_EXPECT(source.find("Model@ bp_var_robot = Assets::model")!=std::string::npos);
     NX_EXPECT(source.find("bp_var_counts = {uint(1), uint(2), uint(3)}")!=std::string::npos);
     NX_EXPECT(doc.serialize(bytes,error)&&loaded.load(bytes.data(),bytes.size(),error)&&compileBlueprint(loaded,source,error));
     NX_EXPECT(loaded.editVariableDeclaration("Screen","field history:array<float>=size:40",error));

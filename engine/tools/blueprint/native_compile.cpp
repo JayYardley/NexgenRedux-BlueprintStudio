@@ -98,7 +98,7 @@ namespace nx
                 if(!blueprintFieldDefaultParts(type,raw,parts))return fail(0,"Invalid typed field initializer.");
                 if(blueprintAssetDefaultType(type))
                 {
-                    result=std::string("Assets::")+(type=="Font@"?"font":type=="Texture@"?"texture":"sound")+"("+quote(parts[0]);
+                    result=std::string("Assets::")+(type=="Font@"?"font":type=="Texture@"?"texture":type=="Model@"?"model":"sound")+"("+quote(parts[0]);
                     if(type=="Font@")result+=", uint("+parts[1]+")";
                     result+=")";return true;
                 }

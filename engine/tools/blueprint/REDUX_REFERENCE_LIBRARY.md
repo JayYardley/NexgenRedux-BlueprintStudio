@@ -31,3 +31,6 @@ Run #283 logs exposed widespread field initializer blockers and a broken validat
 
 
 The next shared importer pass includes live-bound native int/uint loops, nested value-returning local function expressions and plain data-only classes mapped to Studio structures. These are bounded first implementations, not general AngelScript parity; user-authored live loops should be profiled on original Xbox. See FEATURE_REGISTER.md for precise limits.
+
+
+The #283 macOS log contained 85 first-blocker rows: 43 lexer unsupported-character/directive, 31 field initializer, 1 array initializer, 3 expected-colon, 3 expected-parenthesis, 2 string escape, 1 unsupported declaration and 1 invalid validation-host diagnostic. Prioritize safe native language support (including reference parameter syntax and bitwise expressions where appropriate) after the corrected audit reruns. These counts are not complete conversion results.

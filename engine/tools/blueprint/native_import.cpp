@@ -114,7 +114,7 @@ namespace nx
                 out=peek().text;++at;return true;
             }
             static bool supportedHandle(const std::string& type)
-            {return type=="Entity@"||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@";}
+            {return type=="Entity@"||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@";}
             static bool compatible(const std::string& from,const std::string& to)
             {
                 return from==to||(!blueprintArrayElement(from).empty()&&to==from+"@")||
@@ -149,6 +149,7 @@ namespace nx
                 if(type=="Packed@")return "null:packed";
                 if(type=="Zip@")return "null:zip";
                 if(type=="Font@")return "null:font";
+                if(type=="Model@")return "null:model";
                 if(type=="Texture@")return "null:texture";
                 return "";
             }
@@ -850,7 +851,7 @@ namespace nx
             }
             bool assetDefault(const std::string& type,std::string& value)
             {
-                const std::string factory=type=="Font@"?"font":type=="Texture@"?"texture":"sound";
+                const std::string factory=type=="Font@"?"font":type=="Texture@"?"texture":type=="Model@"?"model":"sound";
                 if(!expect("Assets")||!expect("::")||!expect(factory.c_str())||!expect("(")||peek().kind!=Kind::String)
                     return fail("Asset default requires the matching native Assets factory and a literal path.");
                 value=peek().text;++at;
