@@ -340,7 +340,7 @@ namespace nx
             strchr(source+4,'/')||strchr(destination+4,'/')||strchr(source+4,'\\')||strchr(destination+4,'\\')||
             strstr(source,"..")||strstr(destination,".."))return false;
         wchar_t from[kMaxPath],to[kMaxPath];
-        return mediaPath(source,L"",from)&&mediaPath(destination,L"",to)&&MoveFileW(from,to)!=0;
+        return mediaPath(source,L"",from)&&mediaPath(destination,L"",to)&&MoveFileExW(from,to,0)!=0;
     }
     bool PlatformWindows::blueprintOwnPath(const char* path,std::string& out)
     {

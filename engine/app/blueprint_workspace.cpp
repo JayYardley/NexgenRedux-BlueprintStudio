@@ -531,7 +531,11 @@ namespace nx
         {
             const float x=252+82.f*i;const bool selected=i==0?!visualTabOpen():i==1?m_visualPlacement:m_widgetDesigner;
             c.roundRect(x,39,78,30,3,selected?Color{0.24f,0.40f,0.56f,1}:Color{0.23f,0.24f,0.26f,1});
-            c.text(*m_font,names[i],x+39,45,text,Align::Center);
+            const Color ink=selected?accent:muted;
+            if(i==0){c.roundLine(x+7,47,7,6,1,1,ink);c.roundLine(x+14,57,7,6,1,1,ink);c.line(x+12,53,x+17,57,1,ink);}
+            else if(i==1){c.roundLine(x+8,46,12,13,1,1,ink);c.line(x+8,50,x+14,54,1,ink);c.line(x+14,54,x+20,50,1,ink);c.line(x+14,54,x+14,59,1,ink);}
+            else {c.roundLine(x+7,47,14,13,1,1,ink);c.line(x+7,51,x+21,51,1,ink);c.line(x+12,51,x+12,60,1,ink);}
+            c.text(*m_font,i==2?"UMG":names[i],x+26,45,text);
         }
     }
     bool BlueprintWorkspace::updateWorkspaceModes(Services& s,float x,float y,bool click)
@@ -1039,6 +1043,14 @@ namespace nx
         }
         std::string projectDisplayName(const std::string& file)
         {return managedProjectFile(file)?file.substr(18,file.size()-26):file;}
+        bool deletedProjectArchiveName(const std::string& file)
+        {
+            constexpr size_t prefix=18;
+            if(file.rfind("blueprint-deleted-",0)!=0||!file.ends_with(".bak"))return false;
+            const auto split=file.find('-',prefix);
+            if(split==std::string::npos||split==prefix||file.substr(prefix,split-prefix).find_first_not_of("0123456789")!=std::string::npos)return false;
+            return managedProjectFile("blueprint-project-"+file.substr(split+1,file.size()-split-5));
+        }
         bool projectFolderName(const std::string& folder)
         {return blueprintImportProjectFolderName(folder);}
         bool standaloneSourceName(const std::string& file)
@@ -1189,7 +1201,7 @@ namespace nx
             m_status="Imported "+file+". Save as a new project.";return true;
         }
         m_actorTabId.clear();m_actorTabScreen.clear();m_contentFirst=0;m_contentDrag.clear();
-        const bool archive=recoveryArchiveName(file);
+        const bool archive=recoveryArchiveName(file)||deletedProjectArchiveName(file);
         if(!blueprintFileName(file)&&!archive){m_status="Choose a Blueprint or recovery archive.";return false;}
         const std::string path="own/"+file;
         FileData data;
@@ -1243,12 +1255,12 @@ namespace nx
     }
     void BlueprintWorkspace::browseFiles(Services& s)
     {
-        m_projectCreate=0;m_projectName.clear();m_projectDelete.clear();m_projectDeleteBaseline.clear();s.input->setTyping(false);
+        m_projectCreate=0;m_projectPage=0;m_projectName.clear();m_projectDelete.clear();m_projectDeleteBaseline.clear();s.input->setTyping(false);
         m_files.clear();m_fileFirst=0;
         s.platform->list("own",false,[](const char* name,void* user)
         {
             auto& files=*static_cast<std::vector<std::string>*>(user);
-            if(files.size()<4096&&(blueprintFileName(name)||blueprintPackageName(name)||recoveryArchiveName(name)||standaloneSourceName(name)))files.emplace_back(name);
+            if(files.size()<4096&&(blueprintFileName(name)||blueprintPackageName(name)||recoveryArchiveName(name)||deletedProjectArchiveName(name)||standaloneSourceName(name)))files.emplace_back(name);
         },&m_files);
         s.platform->listFolders("own",[](const char* name,void* user)
         {
@@ -1264,6 +1276,13 @@ namespace nx
         m_browsing=true;clearWire();cancelDrag();
         m_status="Choose a template or project. Unsaved changes are saved or archived before switching.";
         NX_INFO("Blueprint Studio: project library opened");
+    }
+    std::vector<std::string> BlueprintWorkspace::visibleProjectFiles() const
+    {
+        std::vector<std::string> result;
+        for(const auto& file:m_files)
+            if(m_projectPage==0?managedProjectFile(file):!managedProjectFile(file))result.push_back(file);
+        return result;
     }
     std::string BlueprintWorkspace::assetScreen() const
     {
@@ -6669,7 +6688,7 @@ namespace nx
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
             if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
-            if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
+            if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
             if(m_focus==30){releaseRemotePreview(s);m_focus=27;return;}
@@ -7202,9 +7221,17 @@ namespace nx
                 if(!m_browsing){m_projectCreate=0;input.setTyping(false);}
                 m_left=left;return;
             }
+            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere"};
+            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere"};
+            if(click&&in(x,y,28,166,250,302))
+            {
+                if(y<206)m_projectPage=0;else if(y>=214&&y<254)m_projectPage=1;else if(y>=262)m_projectPage=2;else {m_left=left;return;}
+                m_projectCreate=0;m_projectName.clear();m_fileFirst=0;input.setTyping(false);m_status=m_projectPage==0?"Choose a project.":m_projectPage==1?"Choose a template.":"Open an import or recovery archive.";
+                m_left=left;return;
+            }
             const auto selectTemplate=[&](unsigned kind)
             {
-                m_projectCreate=kind;m_projectName=kind==1?"":kind==2?"First Person":kind==3?"Third Person":kind==4?"Cinematic Showcase":kind==5?"Flight":kind==6?"Rolling Ball":"Segmented Health HUD";
+                m_projectCreate=kind;m_projectName=templateNames[kind-1];
                 input.setTyping(true);m_status="Enter a unique project name, then Create.";
             };
             if(m_projectCreate)
@@ -7212,7 +7239,7 @@ namespace nx
                 for(u32 i=0;i<input.typedCount();++i)
                 {
                     const auto ch=input.typed(i);
-                    if(ch==13){createTemplate(s,m_projectCreate==1?"blank":m_projectCreate==2?"first-person":m_projectCreate==3?"third-person":m_projectCreate==4?"cinematic":m_projectCreate==5?"flight":m_projectCreate==6?"rolling-ball":"hud-health",m_projectName);break;}
+                    if(ch==13){createTemplate(s,templateIds[m_projectCreate-1],m_projectName);break;}
                     if(ch==8&&!m_projectName.empty())
                     {
                         size_t end=m_projectName.size()-1;while(end&&(static_cast<unsigned char>(m_projectName[end])&0xc0)==0x80)--end;m_projectName.resize(end);
@@ -7220,16 +7247,15 @@ namespace nx
                     else if(ch>=32)appendCharacter(m_projectName,ch,64);
                 }
                 if(!m_browsing){m_left=left;return;}
-                if(click&&in(x,y,28,410,250,448)){m_projectName.clear();input.setTyping(true);}
-                if(click&&in(x,y,28,458,250,496)){createTemplate(s,m_projectCreate==1?"blank":m_projectCreate==2?"first-person":m_projectCreate==3?"third-person":m_projectCreate==4?"cinematic":m_projectCreate==5?"flight":m_projectCreate==6?"rolling-ball":"hud-health",m_projectName);m_left=left;return;}
+                if(click&&in(x,y,280,544,965,590)){m_projectName.clear();input.setTyping(true);}
+                if(click&&in(x,y,980,544,1235,590)){createTemplate(s,templateIds[m_projectCreate-1],m_projectName);m_left=left;return;}
             }
-            if(click&&in(x,y,28,166,250,246))selectTemplate(1);
-            else if(click&&in(x,y,28,256,250,310))selectTemplate(2);
-            else if(click&&in(x,y,28,318,250,374))selectTemplate(3);
-            else if(click&&in(x,y,28,502,135,554))selectTemplate(4);
-            else if(click&&in(x,y,143,502,250,554))selectTemplate(7);
-            else if(click&&in(x,y,28,559,135,615))selectTemplate(5);
-            else if(click&&in(x,y,143,559,250,615))selectTemplate(6);
+            if(m_projectPage==1&&click&&in(x,y,280,166,1240,508))
+            {
+                const unsigned column=static_cast<unsigned>((x-280)/320),row=static_cast<unsigned>((y-166)/114);
+                const unsigned index=row*3+column;
+                if(index<8&&in(x,y,280+320.f*column,166+114.f*row,580+320.f*column,268+114.f*row))selectTemplate(index+1);
+            }
             else if(click&&in(x,y,860,116,1000,150))
             {m_browsing=false;m_projectCreate=0;input.setTyping(false);}
             else if(click&&in(x,y,550,116,650,150))
@@ -7237,16 +7263,18 @@ namespace nx
             else if(click&&in(x,y,660,116,850,150))
             {m_browsing=false;m_projectCreate=0;m_edit.clear();m_focus=5;input.setTyping(true);m_status="Type a new project name to save a copy.";}
             else if(click&&in(x,y,1010,116,1235,150))returnToRedux(s);
-            else if(in(x,y,280,166,1240,598))
+            else if(m_projectPage!=1&&in(x,y,280,166,1240,598))
             {
-                if(input.wheel()<0&&m_fileFirst+12<m_files.size())++m_fileFirst;
+                const auto files=visibleProjectFiles();
+                if(m_projectPage==0&&files.empty()&&click&&in(x,y,610,330,910,374)){m_projectPage=1;m_left=left;return;}
+                if(input.wheel()<0&&m_fileFirst+12<files.size())++m_fileFirst;
                 if(input.wheel()>0&&m_fileFirst)--m_fileFirst;
                 if(click)
                 {
                     const size_t row=m_fileFirst+static_cast<size_t>((y-166)/36);
-                    if(row<m_files.size())
+                    if(row<files.size())
                     {
-                        const auto file=m_files[row];
+                        const auto file=files[row];
                         if(x>=1180&&managedProjectFile(file))
                         {
                             FileData data;
@@ -8508,40 +8536,65 @@ namespace nx
                 c.text(*m_font,"Projects",45,51,muted);
                 const auto projectButton=[&](float x,float y,float width,const char* label,bool selected=false)
                 {c.roundRect(x,y,width,34,4,selected?Color{0.19f,0.36f,0.56f,1}:Color{0.19f,0.23f,0.30f,1});c.text(*m_font,label,x+width/2,y+7,text,Align::Center);};
-                c.text(*m_font,"New project",28,120,text);c.text(*m_font,"My projects",280,122,text);
+                const char* pages[]={"My projects","New project","Import & recover"};
+                for(unsigned i=0;i<3;++i)
+                {
+                    const float y=166+48.f*i;
+                    c.roundRect(28,y,222,40,5,m_projectPage==i?Color{0.19f,0.30f,0.43f,1}:Color{0.11f,0.13f,0.16f,1});
+                    if(i==1){c.line(47,y+13,47,y+27,2,accent);c.line(40,y+20,54,y+20,2,accent);}
+                    else if(i==0){c.roundRect(39,y+14,16,12,2,accent);c.rect(40,y+10,8,5,accent);}
+                    else {c.line(47,y+10,47,y+24,2,accent);c.line(41,y+18,47,y+24,2,accent);c.line(47,y+24,53,y+18,2,accent);c.line(39,y+29,55,y+29,2,accent);}
+                    c.text(*m_font,pages[i],65,y+10,text);
+                }
+                c.text(*m_font,pages[m_projectPage],280,122,text);
                 c.line(264,112,264,612,1,{0.20f,0.23f,0.27f,1});
-                projectButton(550,116,100,"Save");projectButton(660,116,190,"Save copy");projectButton(860,116,140,"Editor");projectButton(1010,116,225,"Return to Redux");
-                c.roundRect(28,166,222,80,5,m_projectCreate==1?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});
-                c.text(*m_font,"BLANK",42,179,text);c.text(*m_font,"Empty event graphs",42,210,muted);
-                c.roundRect(28,256,222,54,5,m_projectCreate==2?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});
-                c.text(*m_font,"FIRST PERSON",42,263,text);c.text(*m_font,"Robot / capsule walker",42,285,muted);
-                c.roundRect(28,318,222,56,5,m_projectCreate==3?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});c.text(*m_font,"THIRD PERSON",42,325,text);c.text(*m_font,"Robot / chase camera",42,347,muted);
-                if(m_projectCreate)
+                if(!m_filePath.empty())projectButton(550,116,100,"Save");
+                if(!m_filePath.empty()||m_document.dirty())projectButton(660,116,190,"Save copy");
+                projectButton(860,116,140,"Editor");projectButton(1010,116,225,"Close Studio");
+                if(m_projectPage==1)
                 {
-                    c.text(*m_font,"PROJECT NAME",28,386,accent);
-                    c.roundRect(28,410,222,38,4,{0.19f,0.25f,0.34f,1});
-                    c.clip(38,410,202,38);drawEntryText(c,m_projectName.c_str(),38,419,text,true,"Enter name...");c.noClip();
-                    projectButton(28,458,222,"Create & open",true);
+                    const char* names[]={"Blank","First person","Third person","Cinematic","Flight","Rolling ball","Health HUD","Bouncing sphere"};
+                    const char* descriptions[]={"Start from scratch","Character and camera","Chase camera","Camera sequence","Aerial controls","Physics ball","Segmented UI","Physics and collision"};
+                    const char* icons[]={"field","label","component","image","scaleBox","toggle","progress","grid"};
+                    for(unsigned i=0;i<8;++i)
+                    {
+                        const float x=280+320.f*(i%3),y=166+114.f*(i/3);
+                        const bool selected=m_projectCreate==i+1;
+                        c.roundRect(x,y,300,102,6,selected?Color{0.18f,0.29f,0.41f,1}:Color{0.12f,0.15f,0.19f,1});
+                        c.roundLine(x,y,300,102,6,selected?2.f:1.f,selected?accent:Color{0.22f,0.25f,0.29f,1});
+                        c.push();c.translate(x+14,y+15);c.scale(1.6f,1.6f);editorWidgetIcon(c,icons[i],0,0,accent);c.pop();
+                        c.text(*m_font,names[i],x+46,y+15,text);c.text(*m_font,descriptions[i],x+14,y+65,muted);
+                    }
+                    if(m_projectCreate)
+                    {
+                        c.text(*m_font,"Project name",280,520,muted);
+                        c.roundRect(280,544,685,46,5,{0.15f,0.20f,0.27f,1});
+                        c.clip(292,544,661,46);drawEntryText(c,m_projectName.c_str(),292,557,text,true,"Enter name...",Align::Left,660);c.noClip();
+                        c.roundRect(980,544,255,46,5,{0.19f,0.36f,0.56f,1});c.text(*m_font,"Create project",1107.5f,557,text,Align::Center);
+                    }
+                    else c.text(*m_font,"Choose a template to begin.",280,548,muted);
                 }
-                c.roundRect(28,502,107,52,5,m_projectCreate==4?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});c.text(*m_font,"Cinematic",81.5f,518,text,Align::Center);
-                c.roundRect(143,502,107,52,5,m_projectCreate==7?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});c.text(*m_font,"Health HUD",196.5f,518,text,Align::Center);
-                c.roundRect(28,559,107,56,5,m_projectCreate==5?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});
-                c.text(*m_font,"Flight",81.5f,577,text,Align::Center);
-                c.roundRect(143,559,107,56,5,m_projectCreate==6?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});
-                c.text(*m_font,"Rolling ball",196.5f,577,text,Align::Center);
-                for(size_t i=0;i<12&&m_fileFirst+i<m_files.size();++i)
+                else
                 {
-                    const float y=166+36*static_cast<float>(i);
-                    const auto& file=m_files[m_fileFirst+i];
-                    c.rect(280,y,955,33,(!m_filePath.empty()&&"own/"+file==m_filePath)?Color{0.20f,0.34f,0.47f,1}:Color{0.16f,0.20f,0.26f,1});
-                    const bool managed=managedProjectFile(file);
-                    const std::string label=managed?projectDisplayName(file):(blueprintPackageName(file)?"Package / ":recoveryArchiveName(file)?"Recovery / ":standaloneSourceName(file)?"Source / ":projectFolderName(file)?"Folder / ":"")+file;
-                    // Small folder and trash glyphs are drawn by the existing native canvas.
-                    c.roundRect(291,y+10,17,13,2,muted);c.rect(292,y+7,8,4,muted);
-                    c.clip(320,y,850,33);c.text(*m_font,label.c_str(),320,y+8,text);c.noClip();
-                    if(managed){c.roundRect(1180,y+2,50,29,4,{0.22f,0.24f,0.28f,1});c.line(1197,y+10,1213,y+10,2,muted);c.line(1201,y+7,1209,y+7,2,muted);c.rect(1200,y+13,10,10,muted);}
+                    const auto files=visibleProjectFiles();
+                    for(size_t i=0;i<12&&m_fileFirst+i<files.size();++i)
+                    {
+                        const float y=166+36*static_cast<float>(i);
+                        const auto& file=files[m_fileFirst+i];
+                        c.roundRect(280,y,955,33,4,(!m_filePath.empty()&&"own/"+file==m_filePath)?Color{0.20f,0.34f,0.47f,1}:Color{0.12f,0.15f,0.19f,1});
+                        const bool managed=managedProjectFile(file);
+                        const std::string label=managed?projectDisplayName(file):(deletedProjectArchiveName(file)?"Deleted project / ":blueprintPackageName(file)?"Package / ":recoveryArchiveName(file)?"Recovery / ":standaloneSourceName(file)?"Source / ":projectFolderName(file)?"Folder / ":"")+file;
+                        c.roundRect(291,y+10,17,13,2,muted);c.rect(292,y+7,8,4,muted);
+                        c.clip(320,y,850,33);c.text(*m_font,label.c_str(),320,y+8,text);c.noClip();
+                        if(managed){c.roundRect(1180,y+2,50,29,4,{0.20f,0.23f,0.27f,1});c.line(1197,y+10,1213,y+10,2,muted);c.line(1201,y+7,1209,y+7,2,muted);c.rect(1200,y+13,10,10,muted);}
+                    }
+                    if(files.empty())
+                    {
+                        c.text(*m_font,m_projectPage==0?"No projects yet":"No imports or recovery files",760,295,text,Align::Center);
+                        if(m_projectPage==0){c.roundRect(610,330,300,44,5,{0.19f,0.36f,0.56f,1});c.text(*m_font,"Create a project",760,343,text,Align::Center);}
+                        else c.text(*m_font,"Drop a project, ZIP or AngelScript file here.",760,330,muted,Align::Center);
+                    }
                 }
-                if(m_files.empty())c.text(*m_font,"No saved projects yet. Choose a template to begin.",760,330,muted,Align::Center);
                 c.rect(0,625,1280,95,{0.13f,0.16f,0.21f,1});
                 c.text(*m_font,("Active: "+m_document.name+(m_document.dirty()?"  /  Unsaved changes":"")+" / "+m_document.target().label()).c_str(),28,638,accent);
                 c.clip(28,665,1220,40);c.text(*m_font,m_status.c_str(),28,673,text);c.noClip();

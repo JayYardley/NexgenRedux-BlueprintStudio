@@ -559,7 +559,8 @@ namespace nx
         std::vector<std::string> m_files;
         size_t m_fileFirst=0;
         bool m_browsing=false;
-        unsigned m_projectCreate=0;
+        unsigned m_projectCreate=0,m_projectPage=0;
+        std::vector<std::string> visibleProjectFiles() const;
         std::string m_projectName,m_projectDelete,m_projectDeleteBaseline;
         bool m_previousTyping=false;
         bool m_playing=false;

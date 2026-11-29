@@ -388,6 +388,14 @@ namespace nx
     {
         BlueprintDocument candidate;candidate.create();
         if(id=="blank"){document=std::move(candidate);error.clear();return true;}
+        if(id=="bouncing-sphere")
+        {
+            static constexpr char project[]=
+#include "tools/blueprint/bouncing_sphere.inc"
+            ;
+            if(!candidate.load(project,sizeof(project)-1,error))return false;
+            document=std::move(candidate);return true;
+        }
         if(id=="hud-health")
         {
             candidate.name="Segmented Health HUD";
@@ -785,7 +793,7 @@ namespace nx
     }
     bool blueprintStageTemplateMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
     {
-        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"){error.clear();return true;}
+        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"){error.clear();return true;}
         if((id!="first-person"&&id!="third-person")||!blueprintAssetRoot(root)){error="Invalid template media request.";return false;}
         if(!ensure(p,root+"/_global")||!ensure(p,root+"/_global/model"))
         {error="Cannot create template model folder.";return false;}

@@ -3949,3 +3949,58 @@ NX_TEST(nativeDesignerAndRuntimeAgreeAtAllXboxResolutions)
         NX_EXPECT(runtime.focused()==center);
     }
 }
+
+
+#include <fstream>
+
+NX_TEST(beta31BouncingSphereEditableProject)
+{
+    std::ifstream file(NX_BP_BOUNCE_PROJECT,std::ios::binary|std::ios::ate);
+    NX_EXPECT(file.good());if(!file)return;
+    const auto size=file.tellg();NX_EXPECT(size>0&&size<1024*1024);if(size<=0||size>=1024*1024)return;
+    std::string bytes(static_cast<size_t>(size),'\0');file.seekg(0);file.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+    NX_EXPECT(file.good());if(!file)return;
+    BlueprintDocument doc, reopened; std::string error, saved, source;
+    if (!doc.load(bytes.data(),bytes.size(),error) || !doc.serialize(saved,error) ||
+        !reopened.load(saved.data(),saved.size(),error) || !compileBlueprint(reopened,source,error))
+    { NX_ERROR("Bouncing Sphere project: %s",error.c_str()); NX_EXPECT(false); return; }
+    
+#ifdef NX_DESKTOP_BLUEPRINT
+    BlueprintDocument starter;std::string starterSource;
+    NX_EXPECT(blueprintProjectTemplate("bouncing-sphere",starter,error)&&compileBlueprint(starter,starterSource,error)&&starterSource==source);
+#endif
+    Rig r; NX_EXPECT(r.ok); if (!r.ok) return;
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Bouncing Sphere\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if (!r.screens.init(r.services,"project","main")) { NX_EXPECT(false); return; }
+    r.step(1); NX_EXPECT(!r.screens.failed());
+    if (!r.services.world) { NX_EXPECT(false); return; }
+    auto& world=*r.services.world;
+    auto ball=world.findNamed("Ball"),floor=world.findNamed("Floor");
+    NX_EXPECT(ball && floor); if (!ball || !floor) return;
+    const auto* body=world.space().getBody(ball);
+    const auto* collider=world.space().getCollider(ball);
+    const auto* floorCollider=world.space().getCollider(floor);
+    NX_EXPECT(body && collider && floorCollider); if (!body || !collider || !floorCollider) return;
+    NX_EXPECT(collider->shape==Shape3::Sphere && floorCollider->shape==Shape3::Box);
+    NX_EXPECT(fabsf(body->bounce-0.88f)<0.001f && fabsf(body->gravity-1)<0.001f);
+    const Vec3 camera=world.space().cameraPlace();
+    NX_EXPECT(fabsf(camera.x-6)<0.01f && fabsf(camera.y-4.2f)<0.01f && fabsf(camera.z-8)<0.01f);
+    float low=100,highAfter=0; bool fell=false,bounced=false;
+    for (int i=0;i<300;++i)
+    {
+        r.step();
+        if (r.screens.failed()) {NX_EXPECT(false);return;}
+        const auto* spatial=world.space().getSpatial(ball);
+        const auto* moving=world.space().getBody(ball);
+        if (!spatial || !moving) {NX_EXPECT(false);return;}
+        const float y=spatial->place.y;
+        if (y<low) low=y;
+        if (moving->velocity.y < -1) fell=true;
+        if (fell && moving->velocity.y > 1) bounced=true;
+        if (bounced && y>highAfter) highAfter=y;
+        if (i%15==0) NX_INFO("Bounce frame %d: y=%.3f vy=%.3f",i+1,y,moving->velocity.y);
+    }
+    NX_INFO("Bounce summary: minimum y=%.3f, rebound apex=%.3f",low,highAfter);
+    NX_EXPECT(fell && bounced && low>0.2f && low<0.8f && highAfter>1.5f);
+}

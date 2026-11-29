@@ -86,6 +86,29 @@ def capture(name):
     (root/(name+".png")).write_bytes(png)
     return zlib.crc32(data)
 
+# Bare executable launch must open the library, without --blueprint-projects.
+direct=root/"direct-start"
+direct.mkdir()
+direct_log=root/"direct-start.log"
+with direct_log.open("wb") as out:
+    process=subprocess.Popen([str(binary.with_name("nexgen-blueprint-studio")),"--silent","--size","1280","720","--saves",str(direct)],stdout=out,stderr=subprocess.STDOUT)
+    try:
+        def direct_window():
+            global window
+            try:
+                window=int(xdo("search","--onlyvisible","--name","^Nexgen Blueprint Studio$").splitlines()[0])
+                return True
+            except (subprocess.CalledProcessError, IndexError, ValueError):
+                return False
+        wait_for(lambda:direct_window() and "project library opened" in direct_log.read_text(errors="replace"),"bare Studio project library")
+        capture("00-direct-launch")
+        click(1120,133)
+        process.wait(timeout=10)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+
 with log.open("wb") as out:
     process=subprocess.Popen([str(binary),"--silent","--size","1280","720","--saves",str(root)],stdout=out,stderr=subprocess.STDOUT)
     window=None
@@ -108,8 +131,9 @@ with log.open("wb") as out:
         wait_for(lambda:logged("project library opened") and find_studio(),"Blueprint Studio library tile")
         xdo("windowfocus","--sync",window)
         capture("02-project-browser")
-        click(140,295)
-        click(120,429)
+        click(140,234)  # New project
+        click(740,215)  # First person template
+        click(500,565)  # Project name
         xdo("type","--delay",50,"First Person Test")
         key("Return")
         path=own/"blueprint-project-First Person Test.bp.json"
@@ -157,7 +181,7 @@ with log.open("wb") as out:
         time.sleep(0.5)
         drag(67,145,170,290)
         click(803,53)
-        wait_for(lambda:any(a["kind"]=="widget" for a in json.loads(path.read_text()).get("visualAssets",[])),"UI designer asset saved")
+        wait_for(lambda:any(a["kind"]=="widget" and len(json.loads(a["source"]))>0 for a in json.loads(path.read_text()).get("visualAssets",[])),"dragged widget saved")
         capture("09-integrated-ui")
         click(290,53)
         project=json.loads(path.read_text())
@@ -172,6 +196,9 @@ with log.open("wb") as out:
         archives=list(own.glob("blueprint-deleted-*-First Person Test.bp.json.bak"))
         assert len(archives)==1 and json.loads(archives[0].read_text())==project
         assert (own/project["assetRoot"]/"_global/model/robot.glb").stat().st_size>0
+        click(140,282)  # Import & recover
+        click(500,180)
+        wait_for(lambda:logged("Opened recovery archive "+archives[0].name),"recover deleted project")
         print("Native Redux tile, project library, template, preview, export, reopen and recoverable delete passed.",flush=True)
     except Exception:
         if window is not None and process.poll() is None:
