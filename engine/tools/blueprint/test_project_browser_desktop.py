@@ -129,7 +129,18 @@ with log.open("wb") as out:
         click(500,180)
         wait_for(lambda:logged("Opened "+path.name),"reopen saved project")
         assert json.loads(path.read_text())==project
-        print("Native Redux tile, project browser, first-person template, preview, movement, export and reopen passed.",flush=True)
+        # Delete is a confirmed, recoverable action and must not erase media.
+        click(850,18)
+        click(1205,180)
+        click(590,415)
+        assert path.is_file()
+        click(1205,180)
+        click(770,415)
+        wait_for(lambda:not path.exists() and logged("project deleted: First Person Test"),"delete project")
+        archives=list(own.glob("blueprint-deleted-*-First Person Test.bp.json.bak"))
+        assert len(archives)==1 and json.loads(archives[0].read_text())==project
+        assert (own/project["assetRoot"]/"_global/model/robot.glb").stat().st_size>0
+        print("Native Redux tile, project library, template, preview, export, reopen and recoverable delete passed.",flush=True)
     except Exception:
         if window is not None and process.poll() is None:
             try: capture("failure-state")

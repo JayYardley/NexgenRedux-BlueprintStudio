@@ -333,6 +333,15 @@ namespace nx
         return swprintf(full, kMaxPath, L"%ls\\%hs.sav%ls", m_saves, name, suffix) > 0;
     }
 
+    bool PlatformWindows::archiveBlueprintProject(const char* source,const char* destination)
+    {
+        if(!source||!destination||strncmp(source,"own/blueprint-project-",22)!=0||
+            strncmp(destination,"own/blueprint-deleted-",22)!=0||
+            strchr(source+4,'/')||strchr(destination+4,'/')||strchr(source+4,'\\')||strchr(destination+4,'\\')||
+            strstr(source,"..")||strstr(destination,".."))return false;
+        wchar_t from[kMaxPath],to[kMaxPath];
+        return mediaPath(source,L"",from)&&mediaPath(destination,L"",to)&&MoveFileW(from,to)!=0;
+    }
     bool PlatformWindows::blueprintOwnPath(const char* path,std::string& out)
     {
         wchar_t full[kMaxPath];

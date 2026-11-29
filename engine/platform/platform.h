@@ -242,6 +242,8 @@ namespace nx
         virtual bool createOwnFolder(const char*) { return false; }
         // Desktop-only, no shell; secret delivered through child stdin.
         virtual bool blueprintOwnPath(const char*,std::string&) { return false; }
+        // Move one managed project manifest to a non-overwriting archive in own/.
+        virtual bool archiveBlueprintProject(const char*,const char*) { return false; }
         virtual bool startBlueprintProcess(const std::string&,const std::vector<std::string>&,const std::string&) { return false; }
         // -2 absent, -1 running, otherwise exit code.
         virtual int pollBlueprintProcess() { return -2; }

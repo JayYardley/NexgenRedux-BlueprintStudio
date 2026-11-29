@@ -24,6 +24,7 @@ namespace nx
         bool writeFile(const char* path, const void* data, size_t size) override;
         bool createOwnFolder(const char* name) override;
         bool blueprintOwnPath(const char* path,std::string& out) override;
+        bool archiveBlueprintProject(const char* source,const char* destination) override;
         bool startBlueprintProcess(const std::string& program,const std::vector<std::string>& args,const std::string& secret) override;
         int pollBlueprintProcess() override;
         void list(const char* path, bool folders, FolderCallback callback, void* user) override;

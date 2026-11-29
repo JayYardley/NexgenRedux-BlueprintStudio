@@ -955,6 +955,15 @@ namespace nx
                 stamp.substr(0,separator).find_first_not_of("0123456789")==std::string::npos&&
                 stamp.substr(separator+1).find_first_not_of("0123456789")==std::string::npos;
         }
+        bool managedProjectFile(const std::string& file)
+        {
+            constexpr size_t prefix=18,suffix=8;
+            if(file.rfind("blueprint-project-",0)!=0||!file.ends_with(".bp.json")||file.size()<=prefix+suffix)return false;
+            std::string expected;
+            return blueprintManagedName(file.substr(prefix,file.size()-prefix-suffix),expected)&&expected==file;
+        }
+        std::string projectDisplayName(const std::string& file)
+        {return managedProjectFile(file)?file.substr(18,file.size()-26):file;}
         bool projectFolderName(const std::string& folder)
         {return blueprintImportProjectFolderName(folder);}
         bool standaloneSourceName(const std::string& file)
@@ -1159,7 +1168,7 @@ namespace nx
     }
     void BlueprintWorkspace::browseFiles(Services& s)
     {
-        m_projectCreate=0;m_projectName.clear();s.input->setTyping(false);
+        m_projectCreate=0;m_projectName.clear();m_projectDelete.clear();m_projectDeleteBaseline.clear();s.input->setTyping(false);
         m_files.clear();m_fileFirst=0;
         s.platform->list("own",false,[](const char* name,void* user)
         {
@@ -6431,7 +6440,7 @@ namespace nx
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
             if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}m_widgetDesigner=false;releaseWidgetPreview();return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
-            if(m_browsing){if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
+            if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
             if(m_focus==30){releaseRemotePreview(s);m_focus=27;return;}
@@ -6913,6 +6922,37 @@ namespace nx
         }
         if(m_browsing)
         {
+            if(!m_projectDelete.empty())
+            {
+                if(click&&in(x,y,690,398,850,438))
+                {
+                    const std::string path="own/"+m_projectDelete;
+                    FileData current;
+                    const bool unchanged=s.platform->readFile(path.c_str(),current,MemTag::General)&&
+                        current.size==m_projectDeleteBaseline.size()&&(!current.size||std::memcmp(current.data,m_projectDeleteBaseline.data(),current.size)==0);
+                    if(!unchanged)m_status="Project changed outside Studio. Nothing was deleted.";
+                    else if(path==m_filePath&&m_document.dirty())m_status="Save or close the active project before deleting it.";
+                    else
+                    {
+                        const std::string archive="own/blueprint-deleted-"+std::to_string(static_cast<long long>(std::time(nullptr)))+"-"+m_projectDelete.substr(18)+".bak";
+                        if(s.platform->archiveBlueprintProject(path.c_str(),archive.c_str()))
+                        {
+                            if(path==m_filePath)
+                            {
+                                resetGraphTabs();m_document.create();m_document.markSaved();m_filePath.clear();m_fileBaseline.clear();
+                                m_checkpointRevision=static_cast<size_t>(-1);m_graphBack.clear();m_first=0;selectGraph(0);checkpoint(s,true);
+                            }
+                            const auto label=projectDisplayName(m_projectDelete);
+                            browseFiles(s);m_status="Deleted "+label+". Project backup and media retained.";
+                            NX_INFO("Blueprint Studio: project deleted: %s",label.c_str());
+                        }
+                        else m_status="Could not archive project. Nothing was deleted.";
+                    }
+                    m_projectDelete.clear();m_projectDeleteBaseline.clear();
+                }
+                else if(click&&in(x,y,510,398,670,438)){m_projectDelete.clear();m_projectDeleteBaseline.clear();}
+                m_left=left;return;
+            }
             std::string droppedProject;
             if(s.platform->takeDropped(droppedProject))
             {
@@ -6967,7 +7007,15 @@ namespace nx
                     if(row<m_files.size())
                     {
                         const auto file=m_files[row];
-                        if(projectFolderName(file))importProjectFolder(s,file);
+                        if(x>=1180&&managedProjectFile(file))
+                        {
+                            FileData data;
+                            if("own/"+file==m_filePath&&m_document.dirty())m_status="Save or close the active project before deleting it.";
+                            else if(s.platform->readFile(("own/"+file).c_str(),data,MemTag::General)&&data.size&&data.size<=16*1024*1024)
+                            {m_projectDelete=file;m_projectDeleteBaseline.assign(reinterpret_cast<const char*>(data.data),data.size);m_projectCreate=0;input.setTyping(false);}
+                            else m_status="Cannot read project for safe deletion.";
+                        }
+                        else if(projectFolderName(file))importProjectFolder(s,file);
                         else if(standaloneSourceName(file))importSource(s,file);
                         else openFile(s,file,true);
                         if(!m_browsing){m_projectCreate=0;input.setTyping(false);}
@@ -8212,13 +8260,15 @@ namespace nx
             }
             else if(m_browsing)
             {
-                c.rect(0,0,1280,720,{0.075f,0.09f,0.115f,1});
-                c.rect(0,0,1280,94,{0.13f,0.16f,0.21f,1});
-                c.text(*m_font,"NEXGEN  /  BLUEPRINT STUDIO",28,22,accent);
-                c.text(*m_font,"PROJECT LIBRARY",28,51,text);
+                c.rect(0,0,1280,720,{0.07f,0.08f,0.10f,1});
+                c.rect(0,0,1280,94,{0.10f,0.12f,0.15f,1});
+                c.rect(28,24,5,43,accent);
+                c.text(*m_font,"Blueprint Studio",45,22,text);
+                c.text(*m_font,"Projects",45,51,muted);
                 const auto projectButton=[&](float x,float y,float width,const char* label,bool selected=false)
                 {c.roundRect(x,y,width,34,4,selected?Color{0.19f,0.36f,0.56f,1}:Color{0.19f,0.23f,0.30f,1});c.text(*m_font,label,x+width/2,y+7,text,Align::Center);};
-                c.text(*m_font,"CREATE PROJECT",28,120,accent);c.text(*m_font,"MY PROJECTS / IMPORT",280,122,accent);
+                c.text(*m_font,"New project",28,120,text);c.text(*m_font,"My projects",280,122,text);
+                c.line(264,112,264,612,1,{0.20f,0.23f,0.27f,1});
                 projectButton(550,116,100,"Save");projectButton(660,116,190,"Save copy");projectButton(860,116,140,"Editor");projectButton(1010,116,225,"Return to Redux");
                 c.roundRect(28,166,222,80,5,m_projectCreate==1?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});
                 c.text(*m_font,"BLANK",42,179,text);c.text(*m_font,"Empty event graphs",42,210,muted);
@@ -8243,13 +8293,25 @@ namespace nx
                     const float y=166+36*static_cast<float>(i);
                     const auto& file=m_files[m_fileFirst+i];
                     c.rect(280,y,955,33,(!m_filePath.empty()&&"own/"+file==m_filePath)?Color{0.20f,0.34f,0.47f,1}:Color{0.16f,0.20f,0.26f,1});
-                    const std::string label=(blueprintPackageName(file)?"PACKAGE  /  ":recoveryArchiveName(file)?"RECOVERY  /  ":standaloneSourceName(file)?"SOURCE  /  ":projectFolderName(file)?"PROJECT FOLDER  /  ":"PROJECT  /  ")+file;
-                    c.clip(290,y,935,33);c.text(*m_font,label.c_str(),290,y+8,text);c.noClip();
+                    const bool managed=managedProjectFile(file);
+                    const std::string label=managed?projectDisplayName(file):(blueprintPackageName(file)?"Package / ":recoveryArchiveName(file)?"Recovery / ":standaloneSourceName(file)?"Source / ":projectFolderName(file)?"Folder / ":"")+file;
+                    // Small folder and trash glyphs are drawn by the existing native canvas.
+                    c.roundRect(291,y+10,17,13,2,muted);c.rect(292,y+7,8,4,muted);
+                    c.clip(320,y,850,33);c.text(*m_font,label.c_str(),320,y+8,text);c.noClip();
+                    if(managed){c.roundRect(1180,y+2,50,29,4,{0.22f,0.24f,0.28f,1});c.line(1197,y+10,1213,y+10,2,muted);c.line(1201,y+7,1209,y+7,2,muted);c.rect(1200,y+13,10,10,muted);}
                 }
                 if(m_files.empty())c.text(*m_font,"No saved projects yet. Choose a template to begin.",760,330,muted,Align::Center);
                 c.rect(0,625,1280,95,{0.13f,0.16f,0.21f,1});
                 c.text(*m_font,("Active: "+m_document.name+(m_document.dirty()?"  /  Unsaved changes":"")+" / "+m_document.target().label()).c_str(),28,638,accent);
                 c.clip(28,665,1220,40);c.text(*m_font,m_status.c_str(),28,673,text);c.noClip();
+                if(!m_projectDelete.empty())
+                {
+                    c.rect(0,0,1280,720,{0,0,0,0.70f});c.roundRect(400,258,480,204,8,{0.16f,0.18f,0.21f,1});
+                    c.text(*m_font,"Delete project?",420,278,text);
+                    c.clip(420,309,440,28);c.text(*m_font,projectDisplayName(m_projectDelete).c_str(),420,312,accent);c.noClip();
+                    c.text(*m_font,"A recoverable backup and media will be retained.",420,350,muted);
+                    projectButton(510,398,160,"Cancel");c.roundRect(690,398,160,40,4,{0.52f,0.22f,0.24f,1});c.text(*m_font,"Delete",770,409,text,Align::Center);
+                }
             }
             else if(m_focus==31)
             {

@@ -548,7 +548,7 @@ namespace nx
         size_t m_fileFirst=0;
         bool m_browsing=false;
         unsigned m_projectCreate=0;
-        std::string m_projectName;
+        std::string m_projectName,m_projectDelete,m_projectDeleteBaseline;
         bool m_previousTyping=false;
         bool m_playing=false;
         bool m_checkpointPresent=false;

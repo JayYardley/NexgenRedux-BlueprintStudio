@@ -963,6 +963,9 @@ int main(int argc, char** argv)
     }
 
 #ifdef NX_STUDIO_EXECUTABLE
+    // Bare executable opens the project library. Explicit --blueprint-studio
+    // remains a direct graph entry for existing automation and recovery tools.
+    if(!options.blueprintStudio&&!options.blueprintProjects)options.blueprintProjects=true;
     options.blueprintStudio = true;
 #endif
     nx::Platform* platform = nx::createPlatform();
