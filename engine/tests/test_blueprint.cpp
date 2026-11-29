@@ -2113,7 +2113,7 @@ NX_TEST(nativeWorkspaceBrowserRecoversArchivesAndImportsSource)
         for(const char* p=value;*p;++p){state.type(static_cast<u32>(*p));frame();}
         state.type(13);frame();
     };
-    frame();click(794,18);
+    frame();click(794,18);click(140,282); // Import & recover
     // A malformed archive does not replace the current document or close the browser.
     click(500,216);NX_EXPECT(r.platform.files[corrupt]=="broken");
     click(500,180);
@@ -2126,8 +2126,8 @@ NX_TEST(nativeWorkspaceBrowserRecoversArchivesAndImportsSource)
     click(840,18);click(755,133);type("Restored Archive");
     NX_EXPECT(r.platform.files.count("own/blueprint-project-Restored Archive.bp.json"));
     NX_EXPECT(r.platform.files[archive]==bytes&&r.platform.files[corrupt]=="broken");
-    // Documents sort first, then recovery archives, then standalone source.
-    click(794,18);click(500,288);
+    // Import & recover excludes managed projects: two archives, then standalone source.
+    click(794,18);click(140,282);click(500,252);
     const auto importedBytes=r.platform.files[recovery];
     BlueprintDocument imported;
     NX_EXPECT(imported.load(importedBytes.data(),importedBytes.size(),error)&&compileBlueprint(imported,code,error));
@@ -2197,7 +2197,7 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
             state.mouseX=x;state.mouseY=y;state.mouseButtons[0]=true;frame();
             state.mouseButtons[0]=false;frame();
         };
-        frame();click(794,18);click(500,180);
+        frame();click(794,18);click(140,282);click(500,180); // Import & recover
         const std::string recovery="own/blueprint-recovery.bp.json";
         NX_EXPECT(r.platform.files.count(recovery)&&studio.recoveryProtected());
         BlueprintDocument project;std::string error;

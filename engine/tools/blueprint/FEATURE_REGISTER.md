@@ -19,3 +19,19 @@ The old workflow definitions are intentionally not restored; current numbered be
 | Full UMG and Sequencer visual redesign | Partial; initial icon and palette improvements | User review and broader interaction coverage |
 
 Before publishing a beta, compare active feature branches to the proposed release SHA, review unmerged functional commits, verify each recovered feature in the current code and record CI evidence. Successful packaging alone does not prove feature completeness.
+
+## Beta 8.1 consolidation
+
+Candidate base: c46fcba2929055929023ea4d918f38bbc8969bb1. Compared every existing repository branch against this base. The historical review, upstream-integration, audio, portable-project and numbered beta branches are ancestors except for the following divergent histories.
+
+| Divergent source | Reconciliation |
+|---|---|
+| integrated-workspaces / node-parity | Eight historical commits: restored source and regression coverage in ad7c917 and c46fcba; keep the current UMG palette layout, widget types, shared-media handling and current native catalogue. |
+| test-bouncing-sphere | Example matches the historical blob 79837a2a0df7e6ebb54dd3ef75f7f63506fa9b37 exactly; restored template and runtime physics coverage in 7a8d90f. |
+| integration-d77c22e | Historical Packed readI64/writeI64 definitions present in the current generated catalogue; preserve newer generated fixtures. |
+| beta-3 | Historical release/workflow edits superseded by the current numbered beta and native verification workflows. Do not restore old CI. |
+| main | Historical Cook Defender and checksum gate retained in current engine workflow. |
+
+Verification at base: run 275 passed document, debugger and platform-file tests, plus native X11 project-library, integrated scene and widget, template preview/export, deletion and recovery interaction. Runtime CTest failed two tests that still navigated the pre-three-view project browser. Beta 8.1 updates those tests to explicitly select Import & recover; all original data/manifest/recovery assertions retained. Exact candidate must pass all native and platform publication checks before release. No hardware or full Unreal-equivalent UI claim.
+
+Incomplete work remains tracked above: universal docking, detachable tools on all desktop platforms, arbitrary native scene-file authoring, UMG/Sequencer visual parity. See POST_BETA_2_ROADMAP.md for longer-term runtime and authoring scope.

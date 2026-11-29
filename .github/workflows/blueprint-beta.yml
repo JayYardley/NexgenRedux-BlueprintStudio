@@ -181,6 +181,21 @@ jobs:
           - Includes the latest integrated workspace, widget, and debugging changes.
           EOF
           fi
+          if [[ "$suffix" == 8.1 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.1 — consolidated feature restoration
+          - Standalone project library opens on launch; simpler My projects, New project and Import & recover views, with recoverable deletion.
+          - Graph, Scene and UMG workspace tabs; editable primitive placement, scene outliner and first-/third-person template geometry.
+          - Launchpad overlap event, exact-literal conversions, pure pin promotion, vector defaults and private collapsed graphs.
+          - UMG palette drag/drop, container wrap/replace and additional widgets, retaining Beta 8 resolution and Size/Scale Box support.
+          - Bouncing Sphere template and editable example with native physics regression.
+          - Retains Beta 8 Redux shared-media integration and Xbox network discovery across multiple adapters.
+          - Historical branch reconciliation recorded in engine/tools/blueprint/FEATURE_REGISTER.md; old CI definitions are not reinstated.
+
+          Universal docking, cross-platform detachable panels, full native scene-file editing and complete UMG/Sequencer redesign remain partial. Physical Xbox verification is still required.
+          EOF
+          fi
           printf '\nBuilt from commit %s.\n' "$GITHUB_SHA" >> notes.md
           printf '\nVerification: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> notes.md
           gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Blueprint Studio Beta $suffix" --notes-file notes.md --prerelease --latest=false
