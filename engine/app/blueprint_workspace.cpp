@@ -194,6 +194,7 @@ namespace nx
         return "{\"version\":1,\"left\":"+std::to_string(m_leftPanel)+",\"graphRight\":"+std::to_string(m_graphRightPanel)+
             ",\"actorRight\":"+std::to_string(m_actorRightPanel)+",\"scale\":"+std::to_string(m_uiScale)+
             ",\"componentRows\":"+std::to_string(m_componentRowBias)+",\"navRows\":"+std::to_string(m_navRowBias)+",\"paletteRows\":"+std::to_string(m_paletteRowBias)+
+            ",\"widgetLeft\":"+std::to_string(m_widgetLeftWidth)+",\"widgetRight\":"+std::to_string(m_widgetRightWidth)+",\"widgetTimeline\":"+std::to_string(m_widgetTimelineHeight)+
             ",\"collapsed\":"+std::to_string(m_actorCollapsed)+",\"content\":"+(m_contentDrawer?"true":"false")+
             ",\"contentFloating\":"+(m_contentFloating?"true":"false")+",\"contentX\":"+std::to_string(m_contentPanelX)+
             ",\"contentY\":"+std::to_string(m_contentPanelY)+",\"contentWidth\":"+std::to_string(m_contentPanelWidth)+
@@ -207,6 +208,7 @@ namespace nx
         m_leftPanel=248;m_graphRightPanel=268;m_actorRightPanel=310;m_uiScale=0;m_actorCollapsed=0;m_contentDrawer=false;m_contentFloating=false;m_contentPanelX=0.25f;m_contentPanelY=0.65f;m_contentPanelWidth=620;m_contentDockTop=false;m_contentPanelHeight=174;m_contentDockSide=0;m_contentSideWidth=300;
         m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();
         m_componentRowBias=m_navRowBias=m_paletteRowBias=0;
+        m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetSplitter=0;
         m_wireStyle=0;m_confirmDelete=true;m_skipDeleteConfirmation=false;m_deleteSelection.clear();
         FileData file;JsonTree tree;
         if(s.platform->readFile("own/blueprint-editor-layout.json",file,MemTag::General)&&file.size&&file.size<=4096&&
@@ -221,6 +223,7 @@ namespace nx
                     return v.isNumber()&&std::isfinite(n)&&n>=lo&&n<=hi?n:fallback;
                 };
                 m_leftPanel=bounded("left",248,220,400);m_graphRightPanel=bounded("graphRight",268,250,420);
+                m_widgetLeftWidth=bounded("widgetLeft",330,280,440);m_widgetRightWidth=bounded("widgetRight",370,310,450);m_widgetTimelineHeight=bounded("widgetTimeline",194,170,300);
                 m_componentRowBias=static_cast<int>(bounded("componentRows",0,-2,8));m_navRowBias=static_cast<int>(bounded("navRows",0,-2,12));m_paletteRowBias=static_cast<int>(bounded("paletteRows",0,-6,20));
                 m_actorRightPanel=bounded("actorRight",310,310,440);m_uiScale=static_cast<unsigned>(bounded("scale",0,0,3));
                 m_actorCollapsed=static_cast<unsigned>(bounded("collapsed",0,0,31));
@@ -241,7 +244,7 @@ namespace nx
     }
     void BlueprintWorkspace::saveLayout(Services& s)
     {
-        if(m_splitter||m_contentPanelDrag||m_contentResize)return; // persist the final divider position, not every intermediate frame.
+        if(m_splitter||m_widgetSplitter||m_contentPanelDrag||m_contentResize)return; // persist the final divider position, not every intermediate frame.
         const auto bytes=layoutBytes();if(bytes==m_layoutBaseline)return;
         const auto previous=m_status;
         if(writeVerified(s,"own/blueprint-editor-layout.json",bytes))m_layoutBaseline=bytes;
@@ -262,7 +265,7 @@ namespace nx
         if(std::abs(logicalWidth-kWidth)>0.5f||std::abs(logicalHeight-kHeight)>0.5f)
         {
             cancelDrag();clearWire();m_layoutDragging=m_quickDrag=m_quickMenu=m_pan=false;
-            cancelVisualPlacement();m_sceneOrbit=m_scenePan=false;cancelActorDrag();m_contentDrag.clear();m_contentPanelDrag=m_contentResize=false;m_splitter=0;m_actorOrbit=false;m_widgetPreviewDrag=m_widgetDragging=false;m_placementReady=false;
+            cancelVisualPlacement();m_sceneOrbit=m_scenePan=false;cancelActorDrag();m_contentDrag.clear();m_contentPanelDrag=m_contentResize=false;m_splitter=m_widgetSplitter=0;m_actorOrbit=false;m_widgetPreviewDrag=m_widgetDragging=false;m_placementReady=false;
         }
         kWidth=logicalWidth;kHeight=logicalHeight;kLeft=m_leftPanel;kRight=kWidth-m_graphRightPanel;kBottom=kHeight-46;
         const float extra=std::max(0.f,kHeight-kBaseHeight);
@@ -1860,12 +1863,15 @@ namespace nx
         if(kWidth<1280||kHeight<720)return layout;
         layout.wide=true;
         const float ox=modalX(),oy=modalY();
+        layout.leftScale=m_widgetLeftWidth/330.f;layout.rightScale=m_widgetRightWidth/370.f;
         layout.leftDx=12-ox-280;layout.leftDy=96-oy-156;
-        layout.rightDx=kWidth-382-ox-630;layout.rightDy=96-oy-156;
+        layout.rightDx=kWidth-12-m_widgetRightWidth-ox-630;layout.rightDy=96-oy-156;
         layout.propsDy=layout.rightDy-218;
         layout.headerDx=kWidth-12-ox-1000;layout.headerDy=12-oy-116;
-        const float l=354-ox,r=kWidth-394-ox,t=112-oy;
-        layout.timelineX=l;layout.timelineY=kBottom-242-oy;layout.timelineWidth=r-l;
+        const float l=24+m_widgetLeftWidth-ox,r=kWidth-24-m_widgetRightWidth-ox,t=112-oy;
+        layout.centerLeft=l;layout.centerRight=r;
+        layout.timelineScale=m_widgetTimelineHeight/194.f;
+        layout.timelineX=l;layout.timelineY=kBottom-48-m_widgetTimelineHeight-oy;layout.timelineWidth=r-l;
         const float bottom=m_widgetTimeline?layout.timelineY-8:kBottom-48-oy;
         apply(fitUiDesign(l+10,t+10,r-l-20,std::max(20.f,bottom-t-20),uiDesignSize(target.resolution)));
         return layout;
@@ -1877,13 +1883,33 @@ namespace nx
         JsonTree tree;if(!tree.parse(page->source.data(),page->source.size()))return;
         const auto layout=widgetLayout();
         const float pointerX=x,pointerY=y;
+        if(layout.wide&&!m_targetResolutionMenu)
+        {
+            if(click&&!m_widgetPreviewDrag&&!m_widgetDragging)
+            {
+                if(y>=112-modalY()&&y<kBottom-48-modalY()&&std::abs(x-(layout.centerLeft-6))<=5)m_widgetSplitter=1;
+                else if(y>=112-modalY()&&y<kBottom-48-modalY()&&std::abs(x-(layout.centerRight+6))<=5)m_widgetSplitter=2;
+                else if(m_widgetTimeline&&x>=layout.centerLeft&&x<=layout.centerRight&&std::abs(y-(layout.timelineY-4))<=5)m_widgetSplitter=3;
+            }
+            if(m_widgetSplitter)
+            {
+                if(left)
+                {
+                    if(m_widgetSplitter==1)m_widgetLeftWidth=std::clamp(x+modalX()-18.f,280.f,440.f);
+                    else if(m_widgetSplitter==2)m_widgetRightWidth=std::clamp(kWidth-(x+modalX())-18.f,310.f,450.f);
+                    else m_widgetTimelineHeight=std::clamp(kBottom-52.f-(y+modalY()),170.f,300.f);
+                }
+                else {m_widgetSplitter=0;saveLayout(s);}
+                return;
+            }
+        }
         if(m_targetResolutionMenu&&click)
         {
             m_targetResolutionMenu=false;
             const float menuX=630+layout.rightDx,menuY=194+layout.rightDy;
             const unsigned choices=BlueprintTarget::resolutionCount;
             const unsigned guideCount=m_document.target().resolution==3?3u:0u;
-            if(in(x,y,menuX,menuY,menuX+370,menuY+(choices+guideCount)*36))
+            if(in(x,y,menuX,menuY,menuX+370*layout.rightScale,menuY+(choices+guideCount)*36))
             {
                 const auto index=static_cast<unsigned>((y-menuY)/36);
                 if(index<choices)
@@ -1902,12 +1928,12 @@ namespace nx
         }
         if(layout.wide)
         {
-            if(in(x,y,280+layout.leftDx,156+layout.leftDy,610+layout.leftDx,620+layout.leftDy))
-            {x-=layout.leftDx;y-=layout.leftDy;}
-            else if(in(x,y,630+layout.rightDx,156+layout.rightDy,1000+layout.rightDx,189+layout.rightDy))
-            {x-=layout.rightDx;y-=layout.rightDy;}
-            else if(in(x,y,630+layout.rightDx,420+layout.propsDy,1000+layout.rightDx,620+layout.propsDy))
-            {x-=layout.rightDx;y-=layout.propsDy;}
+            if(in(x,y,280+layout.leftDx,156+layout.leftDy,280+layout.leftDx+330*layout.leftScale,620+layout.leftDy))
+            {x=280+(x-280-layout.leftDx)/layout.leftScale;y-=layout.leftDy;}
+            else if(in(x,y,630+layout.rightDx,156+layout.rightDy,630+layout.rightDx+370*layout.rightScale,189+layout.rightDy))
+            {x=630+(x-630-layout.rightDx)/layout.rightScale;y-=layout.rightDy;}
+            else if(in(x,y,630+layout.rightDx,420+layout.propsDy,630+layout.rightDx+370*layout.rightScale,620+layout.propsDy))
+            {x=630+(x-630-layout.rightDx)/layout.rightScale;y-=layout.propsDy;}
             else {x=-10000;y=-10000;}
         }
         std::vector<DesignRow> rows;designRows(tree.root(),rows,0);
@@ -1931,7 +1957,7 @@ namespace nx
         m_widgetTimelineTime=std::clamp(m_widgetTimelineTime,0.f,duration);
         if(layout.wide&&m_widgetTimeline)
         {
-            const float tx=pointerX-layout.timelineX,ty=pointerY-layout.timelineY,tw=layout.timelineWidth;
+            const float tx=pointerX-layout.timelineX,ty=(pointerY-layout.timelineY)/layout.timelineScale,tw=layout.timelineWidth;
             const float trackLeft=100.f,trackWidth=tw-trackLeft-12.f;
             const auto seek=[&](){m_widgetTimelineTime=std::min(duration,std::round(duration*std::clamp((tx-trackLeft)/trackWidth,0.f,1.f)*100.f)/100.f);m_widgetTimelinePlay=false;};
             if(m_widgetTimelineScrub)
@@ -2232,10 +2258,12 @@ namespace nx
         const auto layout=widgetLayout();
         if(layout.wide)
         {
-            c.rect(280+layout.leftDx-6,156+layout.leftDy-6,342,kBottom-112,{0.17f,0.17f,0.18f,1});
-            c.rect(630+layout.rightDx-6,156+layout.rightDy-6,382,kBottom-112,{0.17f,0.17f,0.18f,1});
+            c.rect(280+layout.leftDx-6,156+layout.leftDy-6,m_widgetLeftWidth+12,kBottom-112,{0.17f,0.17f,0.18f,1});
+            c.rect(630+layout.rightDx-6,156+layout.rightDy-6,m_widgetRightWidth+12,kBottom-112,{0.17f,0.17f,0.18f,1});
+            c.rect(layout.centerLeft-8,112-modalY(),4,kBottom-160,{0.42f,0.45f,0.48f,1});
+            c.rect(layout.centerRight+4,112-modalY(),4,kBottom-160,{0.42f,0.45f,0.48f,1});
         }
-        c.push();c.translate(layout.leftDx,layout.leftDy);
+        c.push();c.translate(layout.leftDx+280,layout.leftDy);c.scale(layout.leftScale,1);c.translate(-280,0);
         c.text(*m_font,"PALETTE / Add to selection",280,162,accent);
         button(510,156,100,m_widgetPreviewState<0?"Live style":themeStates[m_widgetPreviewState]);
         const auto* page=m_document.visualAsset(m_visualSelection);
@@ -2264,14 +2292,14 @@ namespace nx
         c.rect(280,524,220,21,{0.19f,0.33f,0.50f,1});c.text(*m_font,m_widgetAnchors?"Back to properties":"Anchors / offset",390,525,text,Align::Center);
         c.rect(502,524,108,21,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Timeline",556,525,text,Align::Center);
         c.pop();
-        c.push();c.translate(layout.rightDx,layout.rightDy);
+        c.push();c.translate(layout.rightDx+630,layout.rightDy);c.scale(layout.rightScale,1);c.translate(-630,0);
         button(630,156,180,"Back to content");button(820,156,180,(std::to_string(m_document.target().width())+" x "+std::to_string(m_document.target().height())+" v").c_str());
         c.pop();
         const auto& target=m_document.target();
         const float width=static_cast<float>(target.width()),height=static_cast<float>(target.height()),scale=layout.previewScale,screenWidth=layout.previewWidth;
         const auto resolutionMenu=[&](){
             if(!m_targetResolutionMenu)return;
-            c.push();c.translate(layout.rightDx,layout.rightDy);
+            c.push();c.translate(layout.rightDx+630,layout.rightDy);c.scale(layout.rightScale,1);c.translate(-630,0);
             for(unsigned i=0;i<BlueprintTarget::resolutionCount;++i)
             {
                 auto option=target;option.resolution=i;
@@ -2289,8 +2317,8 @@ namespace nx
         const float px=layout.previewX,py=layout.previewY;
         if(layout.wide)
         {
-            c.rect(354-modalX(),112-modalY(),kWidth-748,m_widgetTimeline?layout.timelineY+modalY()-120:kBottom-160,{0.065f,0.065f,0.07f,1});
-            c.text(*m_font,(std::string("DESIGN PREVIEW / ")+target.resolutionName()).c_str(),366-modalX(),92-modalY(),muted);
+            c.rect(layout.centerLeft,112-modalY(),layout.centerRight-layout.centerLeft,m_widgetTimeline?layout.timelineY+modalY()-120:kBottom-160,{0.065f,0.065f,0.07f,1});
+            c.text(*m_font,(std::string("DESIGN PREVIEW / ")+target.resolutionName()).c_str(),layout.centerLeft+12,92-modalY(),muted);
             c.rect(px-1,py-1,screenWidth+2,layout.previewHeight+2,{0.34f,0.36f,0.39f,1});
         }
         c.rect(layout.wide?px:630,layout.wide?py:202,layout.wide?screenWidth:370,layout.wide?layout.previewHeight:219,{0.055f,0.075f,0.105f,1});
@@ -2352,7 +2380,8 @@ namespace nx
             const auto animation=designItem(tree.root(),m_widgetSelection)["animation"];
             const float duration=animation["duration"].exists()?std::clamp(animation["duration"].number(),0.01f,60.f):2.f;
             const float tw=layout.timelineWidth,trackLeft=100.f,trackWidth=tw-trackLeft-12.f;
-            c.push();c.translate(layout.timelineX,layout.timelineY);
+            c.rect(layout.timelineX,layout.timelineY-6,layout.timelineWidth,4,{0.42f,0.45f,0.48f,1});
+            c.push();c.translate(layout.timelineX,layout.timelineY);c.scale(1,layout.timelineScale);
             c.rect(0,0,tw,194,{0.13f,0.16f,0.20f,1});
             const auto compactButton=[&](float xx,float yy,float ww,const char* label,bool selected)
             {
@@ -2397,7 +2426,7 @@ namespace nx
             compactButton(0,164,tw/2,keyLabel,false);compactButton(tw/2,164,tw/2,"Delete selected key",false);
             c.pop();
         }
-        c.push();c.translate(layout.rightDx,layout.propsDy);
+        c.push();c.translate(layout.rightDx+630,layout.propsDy);c.scale(layout.rightScale,1);c.translate(-630,0);
         if((m_widgetTimeline&&!layout.wide)||m_widgetAnchors)
         {
             c.rect(630,420,370,18,{0.19f,0.33f,0.50f,1});
@@ -6361,6 +6390,7 @@ namespace nx
         {
             if(!m_notice.empty()){m_notice.clear();m_left=input.raw().mouseButtons[0];return;}
             if(m_audioEditor){stopTone(s);m_audioEditor=false;m_status="Audio editor closed.";return;}
+            if(m_widgetSplitter||m_splitter){m_widgetSplitter=m_splitter=0;saveLayout(s);return;}
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
@@ -6663,7 +6693,7 @@ namespace nx
                     }
                 }
                 else if(in(x,y,300,395,550,425)){m_uiScale=(m_uiScale+1)%4;m_status="Changed desktop UI density (small windows fit automatically).";}
-                else if(in(x,y,300,425,550,455)){s.platform->closeStudioPanels();m_floatPanels=0;m_detachLeft=m_detachRight=false;m_componentRowBias=m_navRowBias=m_paletteRowBias=0;m_leftPanel=248;m_graphRightPanel=268;m_actorRightPanel=310;m_uiScale=0;m_actorCollapsed=0;m_actorDetailsScroll=0;m_contentDrawer=false;m_contentFloating=false;m_contentPanelX=0.25f;m_contentPanelY=0.65f;m_contentPanelWidth=620;m_contentDockTop=false;m_contentPanelHeight=174;m_contentDockSide=0;m_contentSideWidth=300;m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();m_wireStyle=0;resizeWorkspace(canvas);fitGraph();m_status="Reset editor panel sizes and density.";}
+                else if(in(x,y,300,425,550,455)){s.platform->closeStudioPanels();m_floatPanels=0;m_detachLeft=m_detachRight=false;m_componentRowBias=m_navRowBias=m_paletteRowBias=0;m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetSplitter=0;m_leftPanel=248;m_graphRightPanel=268;m_actorRightPanel=310;m_uiScale=0;m_actorCollapsed=0;m_actorDetailsScroll=0;m_contentDrawer=false;m_contentFloating=false;m_contentPanelX=0.25f;m_contentPanelY=0.65f;m_contentPanelWidth=620;m_contentDockTop=false;m_contentPanelHeight=174;m_contentDockSide=0;m_contentSideWidth=300;m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();m_wireStyle=0;resizeWorkspace(canvas);fitGraph();m_status="Reset editor panel sizes and density.";}
                 else if(in(x,y,300,455,550,485)){m_minimap=!m_minimap;m_status=m_minimap?"Graph overview enabled. Click or drag to navigate.":"Graph overview hidden.";NX_INFO("Blueprint Studio: minimap %s",m_minimap?"enabled":"hidden");}
                 else if(in(x,y,300,485,550,515)){m_graphHideLeft=!m_graphHideLeft;m_status=m_graphHideLeft?"Navigator hidden.":"Navigator shown.";NX_INFO("Blueprint Studio: %s",m_status.c_str());}
                 else if(in(x,y,300,515,550,545)){m_graphHideRight=!m_graphHideRight;m_status=m_graphHideRight?"Node library hidden.":"Node library shown.";NX_INFO("Blueprint Studio: %s",m_status.c_str());}

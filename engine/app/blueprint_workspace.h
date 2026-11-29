@@ -67,6 +67,8 @@ namespace nx
         int m_splitter=0;
         int m_componentRowBias=0,m_navRowBias=0,m_paletteRowBias=0,m_splitStartBias=0;
         size_t m_componentRows=3;
+        float m_widgetLeftWidth=330,m_widgetRightWidth=370,m_widgetTimelineHeight=194;
+        int m_widgetSplitter=0;
         float m_splitStartY=0;
         bool m_detachLeft=false,m_detachRight=false,m_panelShortcut=false;
         unsigned m_floatPanels=0;
@@ -266,7 +268,8 @@ namespace nx
             bool wide=false;
             float leftDx=0,leftDy=0,rightDx=0,rightDy=0,propsDy=0,headerDx=0,headerDy=0;
             float previewX=0,previewY=0,previewWidth=0,previewHeight=208,previewScale=208.f/720.f,previewScaleX=208.f/720.f;
-            float timelineX=0,timelineY=0,timelineWidth=0;
+            float timelineX=0,timelineY=0,timelineWidth=0,timelineScale=1;
+            float leftScale=1,rightScale=1,centerLeft=0,centerRight=0;
         };
         WidgetLayout widgetLayout() const;
         int m_visualInput=0; // 1 rename asset, 2 palette label, 3 actor property, 4 widget property

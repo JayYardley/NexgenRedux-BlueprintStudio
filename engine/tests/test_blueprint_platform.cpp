@@ -1,6 +1,10 @@
 // Real native filesystem staging (no GUI, no simulated TestPlatform).
 #if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "platform/windows/platform_windows.h"
+#include "platform/win32/studio_tool_window.h"
 using NativePlatform = nx::PlatformWindows;
 #else
 #include "platform/posix/platform_posix.h"
@@ -81,6 +85,31 @@ int main()
     CHECK(!nx::studioPanelCommandMatches({nx::StudioPanelAction::Activate,panelView.context,"missing",""},panelView));
     panelView.enabled=false;
     CHECK(!nx::studioPanelCommandMatches({nx::StudioPanelAction::Activate,panelView.context,"input",""},panelView));
+#if defined(_WIN32)
+    // Real Win32 modeless windows: no second editor, document or renderer.
+    nx::StudioToolWindow firstTool,secondTool;
+    panelView.enabled=true;panelView.title="Redux panel regression A";
+    CHECK(firstTool.open(nullptr,panelView));
+    const HWND firstWindow=FindWindowW(L"NexgenStudioToolPanel",L"Redux panel regression A");
+    CHECK(firstWindow!=nullptr);
+    panelView.title="Redux panel regression B";
+    CHECK(secondTool.open(nullptr,panelView));
+    const HWND secondWindow=FindWindowW(L"NexgenStudioToolPanel",L"Redux panel regression B");
+    CHECK(secondWindow&&secondWindow!=firstWindow&&IsWindowVisible(firstWindow)&&IsWindowVisible(secondWindow));
+    CHECK(SetWindowPos(firstWindow,nullptr,60,70,540,460,SWP_NOZORDER|SWP_NOACTIVATE));
+    RECT actual={};CHECK(GetWindowRect(firstWindow,&actual)&&actual.right-actual.left==540&&actual.bottom-actual.top==460);
+    const HWND items=GetDlgItem(firstWindow,3);
+    CHECK(items!=nullptr&&SendMessageW(items,LB_GETCOUNT,0,0)==2);
+    SendMessageW(items,LB_SETCURSEL,0,0);
+    SendMessageW(firstWindow,WM_COMMAND,MAKEWPARAM(3,LBN_SELCHANGE),reinterpret_cast<LPARAM>(items));
+    const HWND value=GetDlgItem(firstWindow,4);CHECK(value!=nullptr&&SetWindowTextW(value,L"42"));
+    SendMessageW(firstWindow,WM_COMMAND,MAKEWPARAM(6,BN_CLICKED),reinterpret_cast<LPARAM>(GetDlgItem(firstWindow,6)));
+    const auto edit=firstTool.update(panelView);
+    CHECK(edit.action==nx::StudioPanelAction::Apply&&edit.key=="input"&&edit.value=="42");
+    SendMessageW(firstWindow,WM_CLOSE,0,0);
+    CHECK(firstTool.update(panelView).action==nx::StudioPanelAction::Close&&!IsWindowVisible(firstWindow)&&IsWindowVisible(secondWindow));
+    firstTool.destroy();secondTool.destroy();
+#endif
     std::error_code ec;
     const auto base=fs::temp_directory_path(ec);
     CHECK(!ec);
