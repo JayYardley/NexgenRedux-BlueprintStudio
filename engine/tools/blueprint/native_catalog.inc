@@ -1074,6 +1074,8 @@
     {"api:App:App::get_fps:", "Get fps", "App", "", "result:float", "App::get_fps", "get", "", "pure", "float", "", "", ""},
     {"api:App:App::screenshot:", "screenshot", "App", "in:exec", "then:exec|result:Pixels@", "App::screenshot", "", "", "", "Pixels@", "", "", ""},
     {"api:App:App::get_draws:", "Get draws", "App", "", "result:uint", "App::get_draws", "get", "", "pure", "uint", "", "", ""},
+    {"api:App:App::get_version:", "Get version", "App", "", "result:string", "App::get_version", "get", "", "pure", "string", "", "", ""},
+    {"api:App:App::get_commit:", "Get commit", "App", "", "result:string", "App::get_commit", "get", "", "pure", "string", "", "", ""},
     {"api:App:App::get_platform:", "Get platform", "App", "", "result:string", "App::get_platform", "get", "", "pure", "string", "", "", ""},
     {"api:App:App::get_gpu:", "Get gpu", "App", "", "result:string", "App::get_gpu", "get", "", "pure", "string", "", "", ""},
     {"api:App:App::get_memoryKilobytes:", "Get memoryKilobytes", "App", "", "result:uint", "App::get_memoryKilobytes", "get", "", "pure", "uint", "", "", ""},
