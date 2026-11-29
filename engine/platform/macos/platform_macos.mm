@@ -15,6 +15,118 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <utility>
+
+@interface NXStudioPanelController : NSObject <NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate,NSTextFieldDelegate>
+{
+@public
+    nx::StudioPanelView view;
+    nx::StudioPanelCommand pending;
+    NSWindow* panel;
+    NSTextField* help;
+    NSTextField* search;
+    NSTableView* table;
+    NSTextField* value;
+    NSButton* activate;
+    NSButton* apply;
+    NSScrollView* scroll;
+    std::vector<size_t> visible;
+    std::string selected;
+}
+- (BOOL)open:(const nx::StudioPanelView&)newView;
+- (nx::StudioPanelCommand)update:(const nx::StudioPanelView&)newView;
+- (void)rebuild;
+- (void)layout;
+- (void)submit:(id)sender;
+@end
+
+@implementation NXStudioPanelController
+static NSString* studioString(const std::string& s)
+{
+    NSString* converted=[NSString stringWithUTF8String:s.c_str()];return converted?converted:@"";
+}
+- (BOOL)open:(const nx::StudioPanelView&)newView
+{
+    if(panel){[panel makeKeyAndOrderFront:nil];return YES;}
+    panel=[[NSWindow alloc] initWithContentRect:NSMakeRect(120,120,500,560)
+        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable
+        backing:NSBackingStoreBuffered defer:NO];
+    if(!panel)return NO;
+    [panel setReleasedWhenClosed:NO];[panel setDelegate:self];[panel setMinSize:NSMakeSize(360,300)];[panel setTitle:studioString(newView.title)];
+    NSView* content=[panel contentView];
+    help=[[NSTextField alloc] initWithFrame:NSZeroRect];[help setEditable:NO];[help setBezeled:NO];[help setDrawsBackground:NO];[help setSelectable:YES];
+    search=[[NSTextField alloc] initWithFrame:NSZeroRect];[[search cell] setPlaceholderString:@"Search this panel..."];[search setDelegate:self];
+    scroll=[[NSScrollView alloc] initWithFrame:NSZeroRect];[scroll setHasVerticalScroller:YES];[scroll setHasHorizontalScroller:YES];
+    table=[[NSTableView alloc] initWithFrame:NSZeroRect];[table setDataSource:self];[table setDelegate:self];[table setTarget:self];[table setDoubleAction:@selector(submit:)];
+    NSTableColumn* column=[[NSTableColumn alloc] initWithIdentifier:@"item"];[column setTitle:@"Item"];[column setWidth:460];[column setEditable:NO];[table addTableColumn:column];[column release];[scroll setDocumentView:table];
+    value=[[NSTextField alloc] initWithFrame:NSZeroRect];[[value cell] setPlaceholderString:@"Select an item to edit"];
+    activate=[[NSButton alloc] initWithFrame:NSZeroRect];[activate setBezelStyle:NSBezelStyleRounded];[activate setTarget:self];[activate setAction:@selector(submit:)];
+    apply=[[NSButton alloc] initWithFrame:NSZeroRect];[apply setTitle:@"Apply value"];[apply setBezelStyle:NSBezelStyleRounded];[apply setTarget:self];[apply setAction:@selector(submit:)];
+    for(NSView* item in @[help,search,scroll,value,activate,apply])[content addSubview:item];
+    view=newView;pending={};[help setStringValue:studioString(view.help)];[activate setTitle:studioString(view.action)];[self layout];[self rebuild];[panel makeKeyAndOrderFront:nil];return YES;
+}
+- (void)layout
+{
+    NSRect bounds=[[panel contentView] bounds];const CGFloat w=bounds.size.width,h=bounds.size.height;
+    [help setFrame:NSMakeRect(12,h-62,w-24,50)];[search setFrame:NSMakeRect(12,h-91,w-24,24)];
+    [scroll setFrame:NSMakeRect(12,80,w-24,h-177)];[value setFrame:NSMakeRect(12,46,w-24,26)];
+    [activate setFrame:NSMakeRect(12,8,(w-30)/2,32)];[apply setFrame:NSMakeRect(w/2+3,8,(w-30)/2,32)];
+    [[[table tableColumns] objectAtIndex:0] setWidth:w-26];
+}
+- (void)windowDidResize:(NSNotification*)notification { (void)notification;[self layout]; }
+- (BOOL)windowShouldClose:(NSWindow*)sender
+{
+    (void)sender;pending={nx::StudioPanelAction::Close,{},{},{}};[panel orderOut:nil];return NO;
+}
+- (NSInteger)numberOfRowsInTableView:(NSTableView*)sender {(void)sender;return static_cast<NSInteger>(visible.size());}
+- (id)tableView:(NSTableView*)sender objectValueForTableColumn:(NSTableColumn*)column row:(NSInteger)rowIndex
+{
+    (void)sender;(void)column;if(rowIndex<0||static_cast<size_t>(rowIndex)>=visible.size())return @"";
+    const auto& item=view.rows[visible[static_cast<size_t>(rowIndex)]];
+    return studioString(item.label+(item.value.empty()?"":" = "+item.value));
+}
+- (void)tableViewSelectionDidChange:(NSNotification*)notification
+{
+    (void)notification;const NSInteger rowIndex=[table selectedRow];
+    if(rowIndex<0||static_cast<size_t>(rowIndex)>=visible.size()){selected.clear();[value setStringValue:@""];[activate setEnabled:NO];[apply setEnabled:NO];[value setEditable:NO];return;}
+    const auto& item=view.rows[visible[static_cast<size_t>(rowIndex)]];selected=item.key;[value setStringValue:studioString(item.value)];
+    [activate setEnabled:view.enabled&&!view.action.empty()];[apply setEnabled:view.enabled&&item.editable];[value setEditable:view.enabled&&item.editable];
+}
+- (void)controlTextDidChange:(NSNotification*)notification {(void)notification;[self rebuild];}
+- (void)rebuild
+{
+    NSString* query=[[search stringValue] lowercaseString];const auto previous=selected;visible.clear();NSInteger rowIndex=-1;
+    for(size_t i=0;i<view.rows.size();++i)
+    {
+        const auto& item=view.rows[i];NSString* label=[studioString(item.label+" "+item.value) lowercaseString];
+        if([query length]&&[label rangeOfString:query].location==NSNotFound)continue;
+        if(item.key==previous)rowIndex=static_cast<NSInteger>(visible.size());visible.push_back(i);
+    }
+    [table reloadData];if(rowIndex>=0)[table selectRowIndexes:[NSIndexSet indexSetWithIndex:static_cast<NSUInteger>(rowIndex)] byExtendingSelection:NO];else [table deselectAll:nil];
+    [self tableViewSelectionDidChange:nil];
+}
+- (void)submit:(id)sender
+{
+    const auto action=sender==apply?nx::StudioPanelAction::Apply:nx::StudioPanelAction::Activate;
+    const char* utf8=[[value stringValue] UTF8String];
+    nx::StudioPanelCommand cmd{action,view.context,selected,action==nx::StudioPanelAction::Apply&&utf8?utf8:""};
+    if(nx::studioPanelCommandMatches(cmd,view))pending=std::move(cmd);
+}
+- (nx::StudioPanelCommand)update:(const nx::StudioPanelView&)newView
+{
+    auto result=std::move(pending);pending={};
+    if(result.action==nx::StudioPanelAction::Close)return result;
+    if(view.context!=newView.context)selected.clear();
+    const bool changed=view.context!=newView.context||view.rows!=newView.rows||view.enabled!=newView.enabled||view.action!=newView.action;
+    if(view.help!=newView.help)[help setStringValue:studioString(newView.help)];if(view.action!=newView.action)[activate setTitle:studioString(newView.action)];
+    view=newView;if(changed)[self rebuild];return result;
+}
+- (void)dealloc
+{
+    [panel setDelegate:nil];[table setDelegate:nil];[table setDataSource:nil];[search setDelegate:nil];[panel close];
+    [help release];[search release];[table release];[scroll release];[value release];[activate release];[apply release];[panel release];[super dealloc];
+}
+@end
 
 // Closing the window, or quitting from the menu, only asks: the engine decides when.
 @interface NexgenDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
@@ -121,6 +233,7 @@ namespace nx
             {
                 @autoreleasepool
                 {
+                    closeStudioPanels();
                     for (PadHaptics& h : m_haptics)
                     {
                         stopHaptics(h);
@@ -223,6 +336,21 @@ namespace nx
                 }
             }
 
+            bool openStudioPanel(StudioPanel kind,const StudioPanelView& view) override
+            {
+                const auto i=static_cast<size_t>(kind);if(i>=static_cast<size_t>(StudioPanel::Count))return false;
+                if(!m_studioPanels[i])m_studioPanels[i]=[[NXStudioPanelController alloc] init];
+                if([m_studioPanels[i] open:view])return true;
+                [m_studioPanels[i] release];m_studioPanels[i]=nil;return false;
+            }
+            StudioPanelCommand updateStudioPanel(StudioPanel kind,const StudioPanelView& view) override
+            {
+                const auto i=static_cast<size_t>(kind);if(i>=static_cast<size_t>(StudioPanel::Count)||!m_studioPanels[i])return {};
+                auto result=[m_studioPanels[i] update:view];
+                if(result.action==StudioPanelAction::Close){[m_studioPanels[i] release];m_studioPanels[i]=nil;}
+                return result;
+            }
+            void closeStudioPanels() override {for(auto& panel:m_studioPanels){[panel release];panel=nil;}}
             void* nativeWindow() override { return m_context ? &m_gl : nullptr; }
 
             bool pumpEvents() override
@@ -234,7 +362,9 @@ namespace nx
                         NSEvent* event = nil;
                         while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantPast] inMode:NSDefaultRunLoopMode dequeue:YES]) != nil)
                         {
-                            handle(event);
+                            // Tool windows must not write into the main graph/game input state.
+                            if([event window]&&[event window]!=m_window)[NSApp sendEvent:event];
+                            else handle(event);
                         }
                         if (!m_delegate->focused)
                         {
@@ -353,6 +483,7 @@ namespace nx
             }
 
         private:
+            NXStudioPanelController* m_studioPanels[static_cast<size_t>(StudioPanel::Count)]={};
             static void makeMenu()
             {
                 NSMenu* bar = [[[NSMenu alloc] init] autorelease];

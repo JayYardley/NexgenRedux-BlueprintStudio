@@ -228,8 +228,8 @@ namespace nx
                 };
                 m_leftPanel=bounded("left",248,220,400);m_graphRightPanel=bounded("graphRight",268,250,420);
                 m_widgetLeftWidth=bounded("widgetLeft",330,280,440);m_widgetRightWidth=bounded("widgetRight",370,310,450);m_widgetTimelineHeight=bounded("widgetTimeline",194,170,300);
-                m_sceneLeftWidth=bounded("sceneLeft",224,180,340);m_sceneRightWidth=bounded("sceneRight",300,240,420);
-                m_sceneContentHeight=bounded("sceneContent",112,96,220);m_sceneDetailsHeight=bounded("sceneDetails",280,260,380);
+                m_sceneLeftWidth=bounded("sceneLeft",224,180,320);m_sceneRightWidth=bounded("sceneRight",300,240,400);
+                m_sceneContentHeight=bounded("sceneContent",112,112,220);m_sceneDetailsHeight=bounded("sceneDetails",280,260,380);
                 m_componentRowBias=static_cast<int>(bounded("componentRows",0,-2,8));m_navRowBias=static_cast<int>(bounded("navRows",0,-2,12));m_paletteRowBias=static_cast<int>(bounded("paletteRows",0,-6,20));
                 m_actorRightPanel=bounded("actorRight",310,310,440);m_uiScale=static_cast<unsigned>(bounded("scale",0,0,3));
                 m_actorCollapsed=static_cast<unsigned>(bounded("collapsed",0,0,31));
@@ -1905,9 +1905,9 @@ namespace nx
         {
             if(left)
             {
-                if(m_sceneSplitter==1)m_sceneLeftWidth=std::clamp(gx,180.f,340.f);
-                else if(m_sceneSplitter==2)m_sceneRightWidth=std::clamp(kWidth-gx-4,240.f,420.f);
-                else if(m_sceneSplitter==3)m_sceneContentHeight=std::clamp(kBottom-36-gy,96.f,220.f);
+                if(m_sceneSplitter==1)m_sceneLeftWidth=std::clamp(gx,180.f,320.f);
+                else if(m_sceneSplitter==2)m_sceneRightWidth=std::clamp(kWidth-gx-4,240.f,400.f);
+                else if(m_sceneSplitter==3)m_sceneContentHeight=std::clamp(kBottom-36-gy,112.f,220.f);
                 else m_sceneDetailsHeight=std::clamp(kBottom-gy-4,260.f,380.f);
                 m_placementReady=false;
             }
@@ -1990,7 +1990,7 @@ namespace nx
         c.rect(right,top,m_sceneRightWidth,m_sceneDetailsHeight,{0.13f,0.14f,0.16f,1});c.text(*m_font,"DETAILS / INSTANCE",right+8,top+8,accent);
         const char* props[]={"Position XYZ","Rotation XYZ","Scale XYZ","Instance name","Edit actor class / components","Open spawn graph"};
         for(unsigned n=0;n<6;++n)button(right+6,top+36+32.f*n,m_sceneRightWidth-12,props[n]);
-        c.text(*m_font,m_placementSelectedId.empty()?"Select an actor":"Linked actor selected",right+8,top+(m_sceneLeftWidth+12),muted);
+        c.text(*m_font,m_placementSelectedId.empty()?"Select an actor":"Linked actor selected",right+8,top+236,muted);
         const char* tools[]={m_placement3D?"Perspective":"Plan","Frame",m_gizmoMode==0?"Move":m_gizmoMode==1?"Rotate":"Scale","Plane Y -","Plane Y +"};
         for(unsigned n=0;n<5;++n)button((m_sceneLeftWidth+4)+95.f*n,76,91,tools[n]);
         c.rect((m_sceneLeftWidth+4),contentTop,right-(m_sceneLeftWidth+4),m_sceneContentHeight,{0.16f,0.17f,0.19f,1});c.text(*m_font,"CONTENT BROWSER / drag reusable actors",(m_sceneLeftWidth+12),contentTop+3,accent);
@@ -6618,7 +6618,7 @@ namespace nx
         if(panel>=static_cast<unsigned>(StudioPanel::Count))return;
         if(s.platform->openStudioPanel(static_cast<StudioPanel>(panel),floatingPanelView(panel)))
         {m_floatPanels|=1u<<panel;m_status="Opened floating tool. Drag its title bar to another monitor.";}
-        else m_status="Native floating tools are currently available on Windows.";
+        else m_status="Could not open the native floating panel on this platform.";
     }
     void BlueprintWorkspace::updateFloatingPanels(Services& s)
     {

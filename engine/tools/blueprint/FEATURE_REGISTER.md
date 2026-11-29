@@ -45,3 +45,7 @@ Incomplete work remains tracked above: universal docking, detachable tools on al
 - Hardware validation: requires an actual console; do not certify hardware based on CI or emulator output.
 
 Exact development revision needs native CI and desktop interaction tests before promotion.
+
+### Native detached tools
+
+Added Linux X11 and macOS Cocoa modeless tool-window implementations of StudioPanelView/StudioPanelCommand, retaining Win32's existing implementation. Tools share the active document and workspace validation; they do not open a duplicate Studio project. Linux currently uses a basic ASCII editor and X11-native list; macOS uses native table and text controls. Separate Xbox debugger windows on Linux/macOS, independent graphical viewport windows, arbitrary docking positions and interaction coverage are still pending.

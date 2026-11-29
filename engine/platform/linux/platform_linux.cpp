@@ -25,6 +25,7 @@ extern char** environ;
 #include <X11/cursorfont.h>
 #include <GL/glx.h>
 #undef None
+#include "platform/linux/studio_panel_x11.h"
 
 namespace nx
 {
@@ -212,6 +213,7 @@ namespace nx
         public:
             ~PlatformLinux() override
             {
+                closeStudioPanels();
                 for (EvdevPad& pad : m_pads)
                 {
                     pad.close();
@@ -337,10 +339,16 @@ namespace nx
                 return !m_quit;
             }
 
+            bool openStudioPanel(StudioPanel panel,const StudioPanelView& view) override
+            {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)&&m_studioPanels[i].open(view);}
+            StudioPanelCommand updateStudioPanel(StudioPanel panel,const StudioPanelView& view) override
+            {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)?m_studioPanels[i].update(view):StudioPanelCommand{};}
+            void closeStudioPanels() override {for(auto& panel:m_studioPanels)panel.destroy();}
             const InputState& input() const override { return m_input; }
             const char* name() const override { return "Linux"; }
 
         private:
+            StudioX11Panel m_studioPanels[static_cast<size_t>(StudioPanel::Count)];
             bool createContext(GLXFBConfig config)
             {
                 using Create = GLXContext (*)(Display*, GLXFBConfig, GLXContext, Bool, const int*);
