@@ -104,7 +104,7 @@ namespace nx
         bool placeCameraSequence(const std::string& owner,const std::string& id,size_t& graph,size_t& node,std::string& error);
         bool renameVisualAsset(const std::string& id,const std::string& title,std::string& error);
         bool removeVisualAsset(const std::string& id,std::string& error);
-        bool appendVisualWidget(const std::string& id,const std::string& kind,const std::string& label,std::string& error,const std::string& parent="");
+        bool appendVisualWidget(const std::string& id,const std::string& kind,const std::string& label,std::string& error,const std::string& parent="",std::string* addedId=nullptr);
         bool visualWidgetPage(const std::string& id,std::string& source,std::string& error)const;
         bool removeVisualWidgetComponent(const std::string& id,const std::string& widget,std::string& error);
         bool setVisualWidgetProperty(const std::string& id,const std::string& widget,const std::string& property,const std::string& value,std::string& error);

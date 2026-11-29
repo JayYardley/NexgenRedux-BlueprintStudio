@@ -2105,8 +2105,13 @@ namespace nx
             if(at>=sizeof(designPalette)/sizeof(designPalette[0]))return;
             if(std::string(designPalette[at])=="component")
             {m_visualProperty="Reusable widget ID";m_visualText.clear();m_visualInput=8;s.input->setTyping(true);m_status="Enter the reusable widget asset ID from the library.";return;}
-            if(m_document.appendVisualWidget(m_visualSelection,designPalette[at],"",m_status,m_widgetSelection))
-                m_status="Added widget. Select a container or Page Root to add more.";
+            std::string addedId;
+            if(m_document.appendVisualWidget(m_visualSelection,designPalette[at],"",m_status,m_widgetSelection,&addedId))
+            {
+                m_widgetSelection=addedId;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;
+                m_status="Added and selected widget. Select a container or Page Root to add more.";
+                NX_INFO("Blueprint Studio: added widget %s (%s)",addedId.c_str(),designPalette[at]);
+            }
             return;
         }
         if(in(x,y,280,342,610,522))
@@ -6394,7 +6399,7 @@ namespace nx
                 if(changed)m_document.setCameraSequenceKeys(m_floatingSequence,keys,m_status);
             }
             else if(kind==StudioPanel::WidgetHierarchy){m_widgetSelection=command.key=="@root"?"":command.key;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;}
-            else if(kind==StudioPanel::WidgetPalette){m_document.appendVisualWidget(m_visualSelection,command.key,"",m_status,m_widgetSelection);}
+            else if(kind==StudioPanel::WidgetPalette){std::string addedId;if(m_document.appendVisualWidget(m_visualSelection,command.key,"",m_status,m_widgetSelection,&addedId)){m_widgetSelection=addedId;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;}}
             else if(kind==StudioPanel::WidgetDetails&&command.action==StudioPanelAction::Apply)
                 m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,command.key,command.value,m_status);
         }

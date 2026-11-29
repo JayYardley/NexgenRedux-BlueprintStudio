@@ -176,6 +176,8 @@ jobs:
           - Blueprint Studio launches as a separate native process alongside Redux.
           - Updated project browser and playtest integration for Redux game manifests and shared media.
           - Corrected deployment manifest preservation and graph context-menu behaviour lookup.
+          - Optional Xbox debugger auto-scan across router LAN, direct Ethernet, bridged and Internet Connection Sharing interfaces.
+          - Shared-media widget validation and native hierarchy authoring regression corrections.
           - Includes the latest integrated workspace, widget, and debugging changes.
           EOF
           fi

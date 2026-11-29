@@ -809,7 +809,7 @@ namespace nx
                     findVisualWidget(*child,id,out,value.type()==JsonValue::Type::Array?&value:nullptr,n);
         }
     }
-    bool BlueprintDocument::appendVisualWidget(const std::string& id,const std::string& kind,const std::string& label,std::string& error,const std::string& parent)
+    bool BlueprintDocument::appendVisualWidget(const std::string& id,const std::string& kind,const std::string& label,std::string& error,const std::string& parent,std::string* addedId)
     {
         const bool container=kind=="column"||kind=="sizeBox"||kind=="scaleBox"||kind=="row"||kind=="grid"||kind=="stack"||kind=="scroll";
         if(!container&&kind!="component"&&kind!="label"&&kind!="button"&&kind!="progress"&&kind!="toggle"&&kind!="slider"&&kind!="field"&&kind!="space")
@@ -868,7 +868,9 @@ namespace nx
                 BlueprintDocument staged;staged.m_visualAssets=next;std::string resolved;
                 if(!staged.visualWidgetPage(id,resolved,error))return false;
             }
-            return replaceVisualAssets(next,error);
+            if(!replaceVisualAssets(next,error))return false;
+            if(addedId)*addedId=widgetId;
+            return true;
         }
         error="Select a widget page first.";return false;
     }

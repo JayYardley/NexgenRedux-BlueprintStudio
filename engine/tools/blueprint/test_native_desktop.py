@@ -406,9 +406,11 @@ with menu_log.open("wb") as out:
         # width, and switch the native-rendered preview to 4:3 and back.
         click(445, 564, window)
         click(67, 145, window)  # Vertical Box in persistent palette
-        click(177, 417, window)  # Select new container in hierarchy
+        # New widgets are selected on insertion, so adding Text now nests it
+        # directly in the selected column; verify both native edits occurred.
+        wait_for(lambda: "(column)" in menu_log.read_text(errors="replace"), "add vertical box", process)
         click(177, 197, window)  # Text in persistent palette
-        click(177, 447, window)  # Select nested label
+        wait_for(lambda: "(label)" in menu_log.read_text(errors="replace"), "add nested text", process)
         click(1078, 177, window)
         enter_text("320")
         click(1178, 112, window)
@@ -470,7 +472,8 @@ with menu_log.open("wb") as out:
         page = json.loads(widget["source"])
         assert page[0]["label"] == "Health" and page[1]["button"] == "Button"
         assert page[2]["progress"] == 0.75
-        assert page[3]["column"][0]["label"] == "Text"
+        assert len(page) == 4 and len(page[3]["column"]) == 1, page
+        assert page[3]["column"][0]["label"] == "Text", page
         assert page[3]["column"][0]["width"] == 320
         actor_data = json.loads(actor["source"])
         assert actor_data["parents"] == [-1, 0]
