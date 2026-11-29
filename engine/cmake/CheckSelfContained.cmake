@@ -44,6 +44,9 @@ foreach(_file IN LISTS _sources)
         continue()
       elseif(_header MATCHES "^(${_platform})\\.h$" AND _name MATCHES "^(platform/|gpu/|base/thread_|audio/output_|net/|tests/test_net|tests/test_ftp)")
         continue()
+      elseif(_header STREQUAL "shobjidl.h" AND _name STREQUAL "platform/win32/studio_debug_window.h")
+        # Windows SDK native file/folder picker; no external dependency.
+        continue()
       elseif(_header STREQUAL "iphlpapi.h" AND _name STREQUAL "net/socket.cpp")
         # Windows SDK adapter enumeration; no external dependency.
         continue()

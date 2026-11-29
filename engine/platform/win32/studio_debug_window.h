@@ -26,7 +26,7 @@ namespace nx
                 using DwmAttribute=HRESULT(WINAPI*)(HWND,DWORD,LPCVOID,DWORD);
                 if(HMODULE dwm=LoadLibraryW(L"dwmapi.dll"))
                 {
-                    if(auto attribute=reinterpret_cast<DwmAttribute>(GetProcAddress(dwm,"DwmSetWindowAttribute")))
+                    if(auto attribute=reinterpret_cast<DwmAttribute>(reinterpret_cast<void*>(GetProcAddress(dwm,"DwmSetWindowAttribute"))))
                     {
                         const BOOL dark=TRUE;const DWORD corner=3;
                         const COLORREF caption=RGB(24,24,27),foreground=RGB(230,235,245),border=RGB(48,52,62);
