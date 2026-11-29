@@ -67,3 +67,7 @@ Windows detached debugger now includes a Build / install page with native file/f
 ### 8.2 contextual import pass
 
 Added conservative contextual numeric casts and overload ranking in the importer, plus default alpha for three-component Color constructors. Exact overloads are preferred, ties and unsafe conversions rejected. Regression coverage added; verify exact candidate before release. Full expression and initializer coverage remains open.
+
+### 8.2 native tile authoring pass
+
+Added a native letter-grid tile painting workspace accessible from Scene, with layer/brush selection, dot-brush erase, bounded per-edit undo, draft save, external-file conflict checking and preservation of unrelated scene JSON values. The grid is an editor visualization, not a texture/autotile preview; arbitrary native entity editing and tile map file selection beyond scene.json remain open. Regression coverage added; verify the exact candidate before release.

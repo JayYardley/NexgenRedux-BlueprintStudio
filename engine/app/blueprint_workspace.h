@@ -2,6 +2,7 @@
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/device_client.h"
 #include "tools/blueprint/native_assets.h"
+#include "tools/blueprint/studio_tile_edit.h"
 #include "audio/audio.h"
 #include "canvas/canvas.h"
 #include "platform/platform.h"
@@ -251,6 +252,14 @@ namespace nx
         SceneLayout sceneLayout() const;
         float m_sceneLeftWidth=224,m_sceneRightWidth=300,m_sceneContentHeight=112,m_sceneDetailsHeight=280;
         int m_sceneSplitter=0;
+        bool m_tileActive=false;
+        size_t m_tileLayer=0,m_tileBrush=0,m_tileFirstBrush=0;
+        std::string m_tilePath,m_tileBase,m_tileDraft;
+        std::vector<StudioTileLayer> m_tileLayers;
+        std::vector<std::string> m_tileUndo;
+        void openTileEditor(Services& s);
+        void updateTileEditor(Services& s,float x,float y,bool click,unsigned pressed);
+        void drawTileEditor(Canvas& c);
         std::vector<std::pair<unsigned,std::string>> m_placementRoots;
         float m_placementGrabWorldX=0,m_placementGrabWorldZ=0;
         void cancelVisualPlacement(){m_placementGrabWorldX=m_placementGrabWorldZ=0;m_gizmoAxis=-1;m_placementDragging=false;m_placementAsset.clear();m_placementPrimitive.clear();m_placementGraph=m_placementNode=static_cast<size_t>(-1);}

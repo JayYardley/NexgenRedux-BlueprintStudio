@@ -26,3 +26,5 @@ This is a real existing native project screen, not a parallel game implementatio
 Do not replace unsupported behavior with a guessed node or certify equivalence from a successful compile alone. Further verification should compare tile state after matching input, edit and save a native map from Studio, then export/reimport and verify unchanged unedited asset bytes. Physical Xbox acceptance remains separate.
 
 Contextual numeric casts and three-component Color constructor support are implemented, pending CI. The existing adapted Tiles source remains the baseline until direct unadapted import is proven.
+
+Native tile authoring pass: Scene > Paint native tile map now opens the active screen's native scene.json in a draft editor; edit letter-grid layers with the original legend and save to the private project asset. Non-tile members are retained semantically (edited JSON is reserialized). Original texture/autotile preview, multiple scene files and arbitrary native entity editing remain open.

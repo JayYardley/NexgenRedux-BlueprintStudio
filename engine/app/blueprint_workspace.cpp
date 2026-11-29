@@ -177,6 +177,7 @@ namespace nx
         if (!active()) return;
         stopPreview(s);
         s.platform->closeStudioPanels();m_floatPanels=0;m_detachLeft=m_detachRight=m_panelShortcut=false;m_panelRefresh=0;m_floatingSequence.clear();
+        m_tileActive=false;m_tileUndo.clear();m_tileLayers.clear();
         s.platform->closeStudioDebugger();m_detachedDebugger=false;
         releaseRemotePreview(s);m_device.disconnect();m_deviceAddressEditing=m_deviceWatchEditing=false;m_deployPassword.clear();m_deployField=-1;
         stopTone(s);m_audioEditor=false;m_toneWav.clear();m_clipSource.clear();m_audioClip=BlueprintAudioClip{};
@@ -1890,6 +1891,105 @@ namespace nx
         }
         c.pop();
     }
+    void BlueprintWorkspace::openTileEditor(Services& s)
+    {
+        const auto screen=assetScreen();
+        if(!blueprintAssetRoot(m_document.assetRoot)||screen.empty()||(screen!="Screen"&&!blueprintAssetName(screen,true)))
+        {m_status="Save a named project before editing native tiles.";return;}
+        const auto path="own/"+m_document.assetRoot+"/"+screen+"/asset/scene.json";
+        FileData data;
+        if(!s.platform->fileTime(path.c_str())||!s.platform->readFile(path.c_str(),data,MemTag::General)||data.size>1024*1024||!data.size)
+        {m_status="The active screen has no readable scene.json.";return;}
+        const std::string bytes(reinterpret_cast<const char*>(data.data),data.size);
+        std::vector<StudioTileLayer> layers;
+        if(!studioTileLayers(bytes,layers,m_status))return;
+        m_tilePath=path;m_tileBase=m_tileDraft=bytes;m_tileLayers=std::move(layers);m_tileUndo.clear();
+        m_tileLayer=m_tileBrush=m_tileFirstBrush=0;m_tileActive=true;m_status="Choose a layer and brush. Click a cell to paint. Save applies changes to the native scene.";
+    }
+    void BlueprintWorkspace::updateTileEditor(Services& s,float x,float y,bool click,unsigned pressed)
+    {
+        const auto close=[&](){m_tileActive=false;m_tileUndo.clear();m_tileLayers.clear();m_placementReady=false;};
+        if(click&&in(x,y,12,12,142,48))
+        {
+            if(m_tileDraft!=m_tileBase&&!s.platform->showMessage("Discard tile changes","Close without saving the native scene draft?",true))return;
+            close();return;
+        }
+        if((pressed&1)||(click&&in(x,y,152,12,282,48)))
+        {
+            FileData current;
+            if(!s.platform->readFile(m_tilePath.c_str(),current,MemTag::General)||current.size!=m_tileBase.size()||std::memcmp(current.data,m_tileBase.data(),current.size)!=0)
+            {m_status="Native scene changed externally. Reopen the editor before saving.";return;}
+            if(m_tileDraft==m_tileBase){m_status="No changes to save.";return;}
+            if(writeVerified(s,m_tilePath,m_tileDraft)){m_tileBase=m_tileDraft;m_status="Native scene saved. Play or export to see the edited map.";}
+            return;
+        }
+        if((pressed&2)||(click&&in(x,y,292,12,422,48)))
+        {
+            if(!m_tileUndo.empty())
+            {
+                auto previous=std::move(m_tileUndo.back());m_tileUndo.pop_back();
+                if(studioTileLayers(previous,m_tileLayers,m_status)){m_tileDraft=std::move(previous);m_status="Undid tile paint.";}
+            }
+            return;
+        }
+        if(m_tileLayers.empty())return;
+        if(click&&in(x,y,12,82,212,116))
+        {m_tileLayer=(m_tileLayer+1)%m_tileLayers.size();m_tileBrush=m_tileFirstBrush=0;return;}
+        const auto& layer=m_tileLayers[m_tileLayer];
+        if(click&&in(x,y,12,122,212,156))
+        {m_tileFirstBrush=(m_tileFirstBrush+8)%layer.brushes.size();return;}
+        if(click&&in(x,y,12,164,212,452))
+        {
+            const auto row=static_cast<size_t>((y-164)/36),index=m_tileFirstBrush+row;
+            if(index<layer.brushes.size())m_tileBrush=index;
+            return;
+        }
+        if(click&&in(x,y,12,466,212,500))
+        {
+            const auto empty=layer.brushes.find('.');
+            if(empty!=std::string::npos)m_tileBrush=empty;else m_status="No dot brush in this map's legend; choose a replacement tile.";
+            return;
+        }
+        const float cell=std::min((kWidth-254)/static_cast<float>(layer.rows.front().size()),(kHeight-120)/static_cast<float>(layer.rows.size()));
+        if(!click||!in(x,y,232,68,232+cell*static_cast<float>(layer.rows.front().size()),68+cell*static_cast<float>(layer.rows.size())))return;
+        const auto column=static_cast<size_t>((x-232)/cell),row=static_cast<size_t>((y-68)/cell);
+        std::string next;
+        if(!studioPaintTile(m_tileDraft,layer.index,column,row,layer.brushes[m_tileBrush],next,m_status)||next==m_tileDraft)return;
+        if(m_tileUndo.size()>=32)m_tileUndo.erase(m_tileUndo.begin());
+        m_tileUndo.push_back(m_tileDraft);
+        if(studioTileLayers(next,m_tileLayers,m_status)){m_tileDraft=std::move(next);m_status="Tile painted. Save to apply; Undo to revert.";}
+    }
+    void BlueprintWorkspace::drawTileEditor(Canvas& c)
+    {
+        c.rect(0,0,kWidth,kHeight,{0.08f,0.10f,0.12f,1});
+        c.rect(0,0,kWidth,58,{0.15f,0.17f,0.20f,1});
+        const auto button=[&](float x,float y,float w,const std::string& label,bool selected=false)
+        {c.roundRect(x,y,w,32,4,selected?Color{0.24f,0.43f,0.62f,1}:Color{0.19f,0.23f,0.29f,1});c.clip(x+4,y,w-8,32);c.text(*m_font,label.c_str(),x+8,y+7,text);c.noClip();};
+        button(12,12,130,"Back to Scene");button(152,12,130,m_tileDraft!=m_tileBase?"Save scene *":"Save scene");button(292,12,130,"Undo paint");
+        c.text(*m_font,("NATIVE TILE MAP / "+assetScreen()).c_str(),448,20,accent);
+        if(m_tileLayers.empty())return;
+        const auto& layer=m_tileLayers[m_tileLayer];
+        button(12,82,200,"Layer "+std::to_string(m_tileLayer+1)+" / "+std::to_string(m_tileLayers.size()));
+        button(12,122,200,"Next brush page");
+        const Color palette[]={{0.24f,0.29f,0.33f,1},{0.20f,0.53f,0.75f,1},{0.72f,0.57f,0.33f,1},{0.32f,0.60f,0.41f,1},{0.62f,0.38f,0.63f,1},{0.63f,0.41f,0.36f,1}};
+        for(size_t i=0;i<8&&m_tileFirstBrush+i<layer.brushes.size();++i)
+        {
+            const auto index=m_tileFirstBrush+i;const float yy=164+36.f*static_cast<float>(i);
+            button(12,yy,200,"Brush "+std::string(1,layer.brushes[index]),index==m_tileBrush);
+            c.rect(180,yy+5,24,22,palette[index%6]);
+        }
+        button(12,466,200,"Erase / dot brush");
+        c.paragraph(*m_font,"Click a cell to paint. Layer and brush colors are editor aids, not replacement textures.",12,514,200,muted);
+        const float cell=std::min((kWidth-254)/static_cast<float>(layer.rows.front().size()),(kHeight-120)/static_cast<float>(layer.rows.size()));
+        for(size_t y=0;y<layer.rows.size();++y)for(size_t x=0;x<layer.rows[y].size();++x)
+        {
+            const float xx=232+cell*static_cast<float>(x),yy=68+cell*static_cast<float>(y);
+            const auto index=layer.brushes.find(layer.rows[y][x]);
+            c.rect(xx,yy,std::max(1.f,cell-1),std::max(1.f,cell-1),palette[index%6]);
+            if(cell>=22)c.text(*m_font,std::string(1,layer.rows[y][x]).c_str(),xx+cell*0.5f,yy+cell*0.5f-8,text,Align::Center);
+        }
+        c.clip(12,kHeight-36,kWidth-24,28);c.text(*m_font,m_status.c_str(),12,kHeight-32,muted);c.noClip();
+    }
     void BlueprintWorkspace::updateSceneWorkspace(Services& s,float x,float y,bool left,bool click)
     {
         const auto layout=sceneLayout();const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
@@ -1944,6 +2044,7 @@ namespace nx
             if(in(gx,gy,8,308,m_sceneLeftWidth-4,340)){openWidgetWorkspace(s,true);return;}
             if(in(gx,gy,8,346,m_sceneLeftWidth-4,378)){std::string id;if(m_document.createLaunchpadActor(id,m_status)){m_sceneContentFirst=m_document.visualAssets().size()-1;m_status="Launch Pad added to Content. Drag into a player template; edit its Trigger event graph.";}return;}
             if(in(gx,gy,8,456,m_sceneLeftWidth-4,488)){launchSceneEditor(s);return;}
+            if(in(gx,gy,8,548,m_sceneLeftWidth-4,580)){openTileEditor(s);return;}
             if(in(gx,gy,(m_sceneLeftWidth+4),76,layout.right+ox,108))
             {
                 const auto index=static_cast<unsigned>((gx-(m_sceneLeftWidth+4))/95);
@@ -1982,6 +2083,7 @@ namespace nx
         c.paragraph(*m_font,"Drag actors into the viewport. Select an instance to edit its class or graph.",12,388,m_sceneLeftWidth-24,muted);
         button(8,456,m_sceneLeftWidth-12,"Edit native scene file");
         c.paragraph(*m_font,"Save in Redux's scene editor, then Escape to return.",12,494,m_sceneLeftWidth-24,muted);
+        button(8,548,m_sceneLeftWidth-12,"Paint native tile map");
         c.rect(right,76,m_sceneRightWidth,kBottom-76,{0.17f,0.17f,0.19f,1});c.text(*m_font,"WORLD OUTLINER",right+8,84,accent);button(right+6,108,m_sceneRightWidth-12,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
         auto markers=actorMarkers(m_document,assetScreen());std::erase_if(markers,[&](const ActorMarker& m){return !outlinerMatch(m.label,m.id,m.asset,m_outlinerQuery);});
         const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-8-144)/28));
@@ -6769,13 +6871,14 @@ namespace nx
         m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty())m_deviceAddress=discovered;updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
         updateDetachedDebugger(s);
         resizeWorkspace(*s.canvas);
-        updateFloatingPanels(s);
+        if(!m_tileActive)updateFloatingPanels(s);
         rememberVisualTab();refreshWidgetPreview(s);refreshPlacementPreview(s);refreshContentPreviews(s);
         if (input.pressed(Action::Menu))
         {
+            if(m_tileActive){if(m_tileDraft==m_tileBase||s.platform->showMessage("Discard tile changes","Close without saving the native scene draft?",true)){m_tileActive=false;m_tileUndo.clear();m_tileLayers.clear();m_placementReady=false;}return;}
             if(!m_notice.empty()){m_notice.clear();m_left=input.raw().mouseButtons[0];return;}
             if(m_audioEditor){stopTone(s);m_audioEditor=false;m_status="Audio editor closed.";return;}
-            if(m_widgetSplitter||m_splitter){m_widgetSplitter=m_splitter=0;saveLayout(s);return;}
+            if(m_widgetSplitter||m_splitter||m_sceneSplitter){m_widgetSplitter=m_splitter=m_sceneSplitter=0;saveLayout(s);return;}
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
@@ -6828,6 +6931,7 @@ namespace nx
             (control&&(held(Key::Y)||(held(Key::Z)&&held(Key::Shift)))?4u:0u)|(!control&&held(Key::Q)?8u:0u)|(control&&held(Key::F)?16u:0u)|(!control&&held(Key::C)?32u:0u)|(held(Key::Delete)?64u:0u)|(held(Key::Enter)?128u:0u);
         const unsigned pressed=keys&~m_shortcuts;m_shortcuts=keys;
         const bool click=left&&!m_left;
+        if(m_tileActive){updateTileEditor(s,x,y,click,pressed);m_left=left;return;}
         if(!left)m_paletteDragging=false;
         const bool right=raw.mouseButtons[1];
         if(updateWorkspaceModes(s,x,y,click)){m_left=left;return;}
@@ -8162,6 +8266,7 @@ namespace nx
         if (!active()) return;
         resizeWorkspace(c);
         c.design(kWidth,kHeight);
+        if(m_tileActive){drawTileEditor(c);return;}
         if(m_actorEditor){drawActorEditor(c);return;}
         c.rect(0,0,kWidth,kHeight,{0.10f,0.10f,0.11f,1});
         c.rect(0,0,kWidth,kTop,{0.16f,0.16f,0.17f,1});

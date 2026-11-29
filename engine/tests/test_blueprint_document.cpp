@@ -8,6 +8,7 @@
 #include "tools/blueprint/native_document.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
+#include "tools/blueprint/studio_tile_edit.h"
 #include <cstring>
 #include <algorithm>
 
@@ -2613,4 +2614,19 @@ NX_TEST(nativeImportExactNumericContextAndColorDefaults)
     if(!imported)NX_ERROR("Contextual numeric import: %s",error.c_str());
     NX_EXPECT(imported&&source.find("Color(")!=std::string::npos);
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen {void draw(Canvas@ c){c.design(16777217,720);}}",doc,error));
+}
+
+NX_TEST(nativeTileMapPaintPreservesOtherSceneData)
+{
+    const std::string original=R"({"ground":1,"entities":[{"name":"Keep"}],"maps":[{"rows":["..","ww"],"legend":{".":1,"w":2},"image":"asset:terrain.png"},{"rows":["x"],"legend":{"x":3}}]})";
+    std::string error,painted,unchanged;std::vector<StudioTileLayer> layers;
+    NX_EXPECT(studioTileLayers(original,layers,error)&&layers.size()==2);
+    NX_EXPECT(studioPaintTile(original,0,0,0,'w',painted,error)&&painted!=original);
+    JsonTree result;NX_EXPECT(result.parse(painted.data(),painted.size()));
+    NX_EXPECT(result.root()["entities"].first()["name"].text()==std::string("Keep"));
+    if(!studioTileLayers(painted,layers,error)||layers.size()!=2){NX_EXPECT(false);return;}
+    NX_EXPECT(layers[0].rows[0]=="w."&&layers[1].rows[0]=="x");
+    NX_EXPECT(!studioPaintTile(painted,0,2,0,'w',unchanged,error));
+    NX_EXPECT(!studioPaintTile(painted,0,0,0,'z',unchanged,error));
+    NX_EXPECT(studioPaintTile(painted,0,0,0,'w',unchanged,error)&&unchanged==painted);
 }
