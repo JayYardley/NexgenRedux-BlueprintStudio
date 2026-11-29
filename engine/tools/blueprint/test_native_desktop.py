@@ -409,8 +409,13 @@ with menu_log.open("wb") as out:
         # New widgets are selected on insertion, so adding Text now nests it
         # directly in the selected column; verify both native edits occurred.
         wait_for(lambda: "(column)" in menu_log.read_text(errors="replace"), "add vertical box", process)
-        click(177, 197, window)  # Text in persistent palette
-        wait_for(lambda: "(label)" in menu_log.read_text(errors="replace"), "add nested text", process)
+        # Exercise explicit hierarchy selection too; an insertion must not
+        # depend on the designer preview retaining keyboard or mouse focus.
+        click(172, 415, window)
+        wait_for(lambda: "widget hierarchy selected item-4" in menu_log.read_text(errors="replace"), "select new column", process)
+        click(175, 195, window)  # Center of Text palette button
+        wait_for(lambda: "palette request label, parent item-4" in menu_log.read_text(errors="replace"), "request nested text", process)
+        wait_for(lambda: "added widget item-5 (label)" in menu_log.read_text(errors="replace"), "add nested text", process)
         click(1078, 177, window)
         enter_text("320")
         click(1178, 112, window)

@@ -2100,18 +2100,26 @@ namespace nx
         if(in(x,y,820,156,1000,189)){m_targetResolutionMenu=true;return;}
         if(in(x,y,280,192,610,322))
         {
-            const auto column=static_cast<size_t>((x-280)/110),row=static_cast<size_t>((y-192)/26);
-            const auto at=row*3+column;
+            // Hit-test the same individual rectangles used by the renderer,
+            // including the small gaps between controls.
+            size_t at=sizeof(designPalette)/sizeof(designPalette[0]);
+            for(size_t i=0;i<sizeof(designPalette)/sizeof(designPalette[0]);++i)
+            {
+                const float xx=280+110.f*static_cast<float>(i%3),yy=192+26.f*static_cast<float>(i/3);
+                if(in(x,y,xx,yy,xx+106,yy+23)){at=i;break;}
+            }
             if(at>=sizeof(designPalette)/sizeof(designPalette[0]))return;
             if(std::string(designPalette[at])=="component")
             {m_visualProperty="Reusable widget ID";m_visualText.clear();m_visualInput=8;s.input->setTyping(true);m_status="Enter the reusable widget asset ID from the library.";return;}
             std::string addedId;
+            NX_INFO("Blueprint Studio: palette request %s, parent %s",designPalette[at],m_widgetSelection.empty()?"<root>":m_widgetSelection.c_str());
             if(m_document.appendVisualWidget(m_visualSelection,designPalette[at],"",m_status,m_widgetSelection,&addedId))
             {
                 m_widgetSelection=addedId;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;
                 m_status="Added and selected widget. Select a container or Page Root to add more.";
                 NX_INFO("Blueprint Studio: added widget %s (%s)",addedId.c_str(),designPalette[at]);
             }
+            else NX_WARN("Blueprint Studio: widget add rejected: %s",m_status.c_str());
             return;
         }
         if(in(x,y,280,342,610,522))
@@ -2119,6 +2127,7 @@ namespace nx
             const auto row=m_widgetFirst+static_cast<size_t>((y-342)/30);
             if(row>=count)return;
             m_widgetSelection=row?rows[row-1].id:"";
+            NX_INFO("Blueprint Studio: widget hierarchy selected %s",m_widgetSelection.empty()?"<root>":m_widgetSelection.c_str());
             if(!m_widgetSelection.empty()){m_widgetDragging=true;m_widgetDragId=m_widgetSelection;m_widgetDragX=x;m_widgetDragY=y;}
             m_widgetTimelinePlay=false;m_widgetTimelineTime=0;
             return;

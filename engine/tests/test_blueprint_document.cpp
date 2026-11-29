@@ -1567,9 +1567,10 @@ NX_TEST(nativeWidgetDesignerHierarchyAndPropertyEdits)
 {
     BlueprintDocument doc;doc.create();std::string id,error,bytes,source;
     NX_EXPECT(doc.createVisualAsset("widget",id,error));
-    NX_EXPECT(doc.appendVisualWidget(id,"column","",error));
-    NX_EXPECT(doc.appendVisualWidget(id,"label","Health",error,"item-1"));
-    NX_EXPECT(doc.appendVisualWidget(id,"progress","",error,"item-1"));
+    std::string containerId,labelId;
+    NX_EXPECT(doc.appendVisualWidget(id,"column","",error,"",&containerId)&&containerId=="item-1");
+    NX_EXPECT(doc.appendVisualWidget(id,"label","Health",error,containerId,&labelId)&&labelId=="item-2");
+    NX_EXPECT(doc.appendVisualWidget(id,"progress","",error,containerId));
     NX_EXPECT(doc.setVisualWidgetProperty(id,"item-2","text","Player health",error));
     NX_EXPECT(doc.setVisualWidgetProperty(id,"item-3","width","320",error));
     NX_EXPECT(doc.setVisualWidgetProperty(id,"item-1","align","center",error));
