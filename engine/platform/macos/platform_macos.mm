@@ -103,7 +103,7 @@ static NSString* studioString(const std::string& s)
         if(item.key==previous)rowIndex=static_cast<NSInteger>(visible.size());visible.push_back(i);
     }
     [table reloadData];if(rowIndex>=0)[table selectRowIndexes:[NSIndexSet indexSetWithIndex:static_cast<NSUInteger>(rowIndex)] byExtendingSelection:NO];else [table deselectAll:nil];
-    [self tableViewSelectionDidChange:nil];
+    [self tableViewSelectionDidChange:[NSNotification notificationWithName:NSTableViewSelectionDidChangeNotification object:table]];
 }
 - (void)submit:(id)sender
 {

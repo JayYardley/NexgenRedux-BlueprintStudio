@@ -33,7 +33,23 @@ namespace nx
             (ip&host)==0||(ip&host)==host)return 0;
         return ip|host;
     }
-    struct BroadcastInterface {u32 address=0,broadcast=0;};
+    struct BroadcastInterface {u32 address=0,broadcast=0,mask=0;};
+    // Bound the direct-discovery sweep to at most 254 hosts per adapter. Wider
+    // prefixes still get their actual directed broadcast, plus their local /24.
+    struct DiscoveryRange {u32 first=0,last=0;};
+    constexpr DiscoveryRange netDiscoveryRange(const BroadcastInterface& adapter)
+    {
+        if(netSubnetBroadcast(adapter.address,adapter.mask)!=adapter.broadcast||!adapter.broadcast)return {};
+        const u32 mask=adapter.mask<0xffffff00u?0xffffff00u:adapter.mask;
+        const u32 network=adapter.address&mask;
+        return {network+1,(network|~mask)-1};
+    }
+    constexpr bool netDiscoveryOnLink(const BroadcastInterface& adapter,u32 target)
+    {
+        return netSubnetBroadcast(adapter.address,adapter.mask)==adapter.broadcast&&adapter.broadcast&&
+            (target&adapter.mask)==(adapter.address&adapter.mask)&&target!=(adapter.address&adapter.mask)&&
+            target!=adapter.address&&target!=adapter.broadcast;
+    }
     // Enumerates current active IPv4 broadcast interfaces, bounded by capacity.
     // Requires netStart(); no DNS or changes to network configuration.
     size_t netBroadcastInterfaces(BroadcastInterface* out,size_t capacity);

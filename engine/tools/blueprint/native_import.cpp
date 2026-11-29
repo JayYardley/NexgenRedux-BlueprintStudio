@@ -238,7 +238,7 @@ namespace nx
                 const BlueprintNodeSpec* selected=nullptr;
                 for(const auto& spec:blueprintCatalogue())
                 {
-                    if((spec.id.rfind("api:",0)!=0&&spec.id!="create:playlist"&&spec.id!="create:websocket")||spec.member!=(target!=nullptr)||spec.property!=property||spec.hasOut||spec.pure!=pure)continue;
+                    if((spec.id.rfind("api:",0)!=0&&spec.id!="create:playlist"&&spec.id!="create:websocket"&&spec.id!="vec2:x"&&spec.id!="vec2:y"&&spec.id!="math:sin"&&spec.id!="math:cos")||spec.member!=(target!=nullptr)||spec.property!=property||spec.hasOut||spec.pure!=pure)continue;
                     if((property.empty()?spec.call:propertyName(spec))!=id)continue;
                     // Never guess an overload or silently introduce a numeric/handle conversion.
                     if(!pure&&spec.result!="void"&&!blueprintSpec("capture:"+spec.result))continue;
@@ -727,9 +727,11 @@ namespace nx
                     auto& declaredFields=classFields[owner];
                     const bool behaviour=owner.rfind("behaviour:",0)==0;
                     std::string type,id;if(!declaredType(type)||!name(id))return false;
-                    if(is(";")||is("="))
+                    if(is(";")||is("=")||is(","))
                     {
                         auto& declarations=standalone?globals:declaredFields;
+                        do
+                        {
                         if(!blueprintVariableType(type)||(behaviour&&id=="entity")||!declarations.emplace(id,type).second)return fail("Only unique supported primitive or array declarations are supported.");
                         BlueprintDocument::Field field{id,type,"",false};
                         if(take("="))
@@ -748,12 +750,15 @@ namespace nx
                             if(v.type!=type||(negative&&(type=="uint"||type=="uint64"||type=="bool"||type=="string")))return fail("Field initializer requires an exact literal type.");
                             field.value=(negative?"-":"")+v.literal;
                         }
-                        if(!expect(";"))return false;
                         const auto entry=std::find_if(doc.graphs.begin(),doc.graphs.end(),[&](const auto& g){return g.owner==owner&&g.name==(behaviour?"start":"onEnter");});
                         if(entry==doc.graphs.end())return fail("Missing variable declaration owner.");
                         auto& stored=standalone?entry->globals:entry->fields;
                         if(stored.size()>=256)return fail("Variable declaration limit exceeded.");
-                        stored.push_back(std::move(field));return true;
+                        stored.push_back(std::move(field));
+                        if(!take(","))break;
+                        if(!name(id))return false;
+                        }while(true);
+                        return expect(";");
                     }
                     if(!methods.insert(owner+"/"+id).second)return fail("Overloaded or duplicate method "+id+".");
                     const auto found=std::find_if(doc.graphs.begin(),doc.graphs.end(),[&](const BlueprintDocument::Graph& g){return g.owner==owner&&g.name==id;});

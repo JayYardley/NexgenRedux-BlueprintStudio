@@ -74,6 +74,18 @@ int main()
     CHECK(nx::netSubnetBroadcast(0xc0a80101u,0xff00ff00u)==0);
     CHECK(nx::netSubnetBroadcast(0xc0a80100u,0xffffff00u)==0);
     CHECK(nx::netSubnetBroadcast(0xc0a801ffu,0xffffff00u)==0);
+    // Windows ICS is not the router LAN. Probe the actual adapter's hosts only.
+    constexpr nx::BroadcastInterface ics{0xc0a88901u,0xc0a889ffu,0xffffff00u};
+    constexpr nx::BroadcastInterface router{0xc0a80802u,0xc0a808ffu,0xffffff00u};
+    CHECK(nx::netDiscoveryOnLink(ics,0xc0a88922u)&&!nx::netDiscoveryOnLink(router,0xc0a88922u));
+    CHECK(!nx::netDiscoveryOnLink(ics,ics.address)&&!nx::netDiscoveryOnLink(ics,ics.broadcast));
+    const auto range=nx::netDiscoveryRange(ics);
+    CHECK(range.first==0xc0a88901u&&range.last==0xc0a889feu);
+    const auto wide=nx::netDiscoveryRange({0xa9fe1234u,0xa9feffffu,0xffff0000u});
+    CHECK(wide.first==0xa9fe1201u&&wide.last==0xa9fe12feu);
+    const auto narrow=nx::netDiscoveryRange({0x0a020385u,0x0a0203ffu,0xffffff80u});
+    CHECK(narrow.first==0x0a020381u&&narrow.last==0x0a0203feu);
+    CHECK(nx::netDiscoveryRange({0xc0a88901u,0xc0a889ffu,0xff00ff00u}).first==0);
     // The same command gating is used by the detached UI and its workspace dispatcher.
     using nx::StudioDebugAction;
     nx::StudioDebugView debug;

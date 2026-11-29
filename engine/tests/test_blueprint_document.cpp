@@ -2587,3 +2587,20 @@ NX_TEST(nativeImportMultipleInitializedLocalsPreservesEvaluationOrder)
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen { void onEnter(){ int a = 1, a = 2; } }",doc,error));
     std::string after;NX_EXPECT(doc.serialize(after,error)&&after==saved);
 }
+
+NX_TEST(nativeImportShowcaseFieldListsAndVectorComponents)
+{
+    BlueprintDocument doc;std::string error,source,saved;
+    const char* code=R"(class TilesScreen : Screen {
+        int cx = 10, cy = 10;
+        float t = 0.0f;
+        Vec2 placeOf(int x,int y){return Vec2(20.0f+(float(x)+0.5f)*32.0f,8.0f+(float(y)+0.5f)*32.0f);}
+        void update(float dt){t+=dt;Vec2 p=placeOf(cx,cy);t=p.x+p.y+sin(t)+cos(t);}
+    })";
+    const bool ok=importBlueprintScreen(code,doc,error)&&compileBlueprint(doc,source,error);
+    if(!ok)NX_ERROR("Tiles field/vector import: %s",error.c_str());
+    NX_EXPECT(ok&&source.find("bp_var_cx")!=std::string::npos&&source.find("bp_var_cy")!=std::string::npos);
+    NX_EXPECT(doc.serialize(saved,error));
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen { int a=1,a=2; }",doc,error));
+    std::string after;NX_EXPECT(doc.serialize(after,error)&&after==saved);
+}

@@ -99,7 +99,11 @@ namespace nx
         m_host = &host;
         const auto* svc=host.engine()?static_cast<const Services*>(host.engine()->GetUserData()):nullptr;
         if(!onlyHere&&port==4711&&svc&&svc->platform&&strcmp(svc->platform->name(),"Original Xbox")==0)
-            m_discovery.open(port,false); // Optional: a failed UDP bind must not prevent debugging.
+        {
+            // Optional: TCP debugging remains available if the UDP discovery bind fails.
+            if(m_discovery.open(port,false))NX_INFO("debugger: LAN discovery listening on UDP %u",static_cast<unsigned>(port));
+            else NX_WARN("debugger: UDP discovery unavailable; connect manually to TCP %u",static_cast<unsigned>(port));
+        }
         loadLaunchIdentity();
         m_stringType = host.engine()->GetTypeIdByDecl("string");
         host.setWatcher(this);

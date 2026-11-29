@@ -237,7 +237,7 @@ namespace nx
             const u32 broadcast=netSubnetBroadcast(ip,mask);
             if(!broadcast||count>=capacity)return;
             for(size_t i=0;i<count;++i)if(out[i].address==ip&&out[i].broadcast==broadcast)return;
-            out[count++]={ip,broadcast};
+            out[count++]={ip,broadcast,mask};
         };
 #if defined(NX_DESKTOP_DISCOVERY_WIN32)
         // Windows ICS/bridges can live on adapters without a default gateway.
