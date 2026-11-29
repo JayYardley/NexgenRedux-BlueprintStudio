@@ -97,6 +97,9 @@ namespace nx
             return false;
         }
         m_host = &host;
+        const auto* svc=host.engine()?static_cast<const Services*>(host.engine()->GetUserData()):nullptr;
+        if(!onlyHere&&port==4711&&svc&&svc->platform&&strcmp(svc->platform->name(),"Original Xbox")==0)
+            m_discovery.open(port,false); // Optional: a failed UDP bind must not prevent debugging.
         loadLaunchIdentity();
         m_stringType = host.engine()->GetTypeIdByDecl("string");
         host.setWatcher(this);
@@ -140,6 +143,7 @@ namespace nx
         resetRemoteTrace();resetProfiler();m_remotePad.clear();
         m_client.close();
         m_listener.close();
+        m_discovery.close();
         netStop();
     }
 
@@ -174,6 +178,19 @@ namespace nx
         if (m_host == nullptr)
         {
             return;
+        }
+        if(m_discovery.isOpen())
+        {
+            // Bounded, read-only LAN discovery. Never claim or reset the TCP debug session.
+            for(unsigned i=0;i<4;++i)
+            {
+                Endpoint from;char packet[64];
+                const auto count=m_discovery.receive(from,packet,sizeof(packet));if(!count)break;
+                constexpr char request[]="NX-STUDIO-DISCOVER-1";
+                constexpr char reply[]="NX-STUDIO-XBOX-1";
+                if(from.ip&&from.ip!=kBroadcast&&count==sizeof(request)-1&&memcmp(packet,request,count)==0)
+                    m_discovery.send(from,reply,sizeof(reply)-1);
+            }
         }
         if (m_client.state() != TcpState::Open)
         {

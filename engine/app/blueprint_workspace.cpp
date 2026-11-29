@@ -4503,7 +4503,7 @@ namespace nx
     void BlueprintWorkspace::updatePreview(Services& s,float dt)
     {
         if(!m_playing)return;
-        if(m_detachedDebugger){m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());updateRemoteGraph(s.platform->seconds());updateDetachedDebugger(s);}
+        if(m_detachedDebugger){m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty())m_deviceAddress=discovered;updateRemoteGraph(s.platform->seconds());updateDetachedDebugger(s);}
         m_liveTraceClock+=std::max(0.f,dt);
         if(m_sceneEditor)
         {
@@ -5393,7 +5393,7 @@ namespace nx
         if(m_focus!=27&&!m_detachedDebugger)return;
         if(m_deviceAddress.empty()&&!m_deployFields[4].empty())m_deviceAddress=m_deployFields[4];
         StudioDebugView view;
-        view.address=m_deviceAddress;view.active=m_device.active();view.ready=m_device.ready();view.paused=m_device.paused();
+        view.address=m_deviceAddress;view.scanning=m_device.scanning();view.scanStatus=m_device.scanStatus();view.active=m_device.active();view.ready=m_device.ready();view.paused=m_device.paused();
         view.trace=m_device.tracing();view.traceSupported=m_device.traceSupported();view.follow=m_remoteFollow;
         view.sourceIdentity=m_device.sourceIdentity()&&!m_device.liveBusy();view.preview=m_device.previewSupported();view.actors=m_device.actorsSupported();
         view.liveUpdate=canPushLiveSource();view.watches=m_device.watchesSupported();
@@ -5402,7 +5402,8 @@ namespace nx
         auto& info=view.summary;
         info=view.ready?(view.paused?"PAUSED - game is waiting for you.":"CONNECTED - game is running."):view.active?"CONNECTING...":"NOT CONNECTED";
         info+="\r\n"+m_device.status()+"\r\n";
-        if(!view.ready)info+="Launch the exported game on your Xbox (not the dashboard). It needs a media/debug folder. Use its IPv4 address.\r\n";
+        if(!view.scanStatus.empty())info+=view.scanStatus+"\r\n";
+        if(!view.ready)info+="Launch the exported game on your Xbox (not the dashboard). It needs a media/debug folder. Auto-scan or enter its IPv4 address.\r\n";
         else if(view.paused)
         {
             info+="Resume game continues normally. Next statement steps over calls; Enter function steps into one; Finish function returns to its caller.\r\n";
@@ -5441,6 +5442,7 @@ namespace nx
         if(!studioDebugActionEnabled(command.action,view))return;
         switch(command.action)
         {
+            case StudioDebugAction::Scan:m_device.scan(s.platform->seconds());break;
             case StudioDebugAction::Connect:
                 if(!m_device.active()){m_deviceAddress=command.text;m_deviceFeedback.clear();m_device.connect(m_deviceAddress,s.platform->seconds());}
                 break;
@@ -5502,8 +5504,9 @@ namespace nx
                 m_deviceWatchEditing=true;m_deviceAddressEditing=false;input.setTyping(true);return;
             }
         }
+        if(click&&in(x,y,520,150,710,190)&&!m_device.active()&&!m_device.scanning()){m_deviceAddressEditing=false;input.setTyping(false);m_device.scan(s.platform->seconds());return;}
         bool attach=click&&in(x,y,730,150,900,190);
-        if(click&&in(x,y,140,150,710,190)){m_deviceAddressEditing=true;input.setTyping(true);}
+        if(!m_device.active()&&!m_device.scanning()&&click&&in(x,y,140,150,510,190)){m_deviceAddressEditing=true;input.setTyping(true);}
         if(m_deviceAddressEditing)for(u32 i=0;i<input.typedCount();++i)
         {
             const auto ch=input.typed(i);
@@ -5511,7 +5514,7 @@ namespace nx
             if(ch==8&&!m_deviceAddress.empty())m_deviceAddress.pop_back();
             else if(((ch>='0'&&ch<='9')||ch=='.')&&m_deviceAddress.size()<15)m_deviceAddress+=static_cast<char>(ch);
         }
-        if(attach&&!m_device.active()){m_deviceAddressEditing=false;input.setTyping(false);m_device.connect(m_deviceAddress,s.platform->seconds());return;}
+        if(attach&&!m_device.active()&&!m_device.scanning()){m_deviceAddressEditing=false;input.setTyping(false);m_device.connect(m_deviceAddress,s.platform->seconds());return;}
         if(!click)return;
         if(in(x,y,920,150,1140,190)){m_device.disconnect();return;}
         if(in(x,y,140,258,1140,298))
@@ -5541,10 +5544,11 @@ namespace nx
         c.text(*m_font,"Start Redux on the console with a media/debug folder. Trusted LAN only; TCP 4711.",140,116,muted);
         const auto button=[&](float x,float y,float w,const char* label,bool enabled)
         {c.roundRect(x,y,w,40,4,enabled?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,label,x+w/2,y+10,enabled?text:muted,Align::Center);};
-        c.roundRect(140,150,570,40,4,m_deviceAddressEditing?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
+        c.roundRect(140,150,370,40,4,m_deviceAddressEditing?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
         drawEntryText(c,m_deviceAddress.c_str(),154,160,text,m_deviceAddressEditing,"Enter console IPv4 address");
-        button(730,150,170,"Connect to Xbox",!m_device.active());button(920,150,220,"Disconnect",m_device.active());
-        c.clip(140,200,1000,28);c.text(*m_font,m_device.status().c_str(),140,205,m_device.ready()?accent:muted);c.noClip();
+        button(520,150,190,m_device.scanning()?"Scanning...":"Auto-scan Xbox",!m_device.active()&&!m_device.scanning());
+        button(730,150,170,"Connect to Xbox",!m_device.active()&&!m_device.scanning());button(920,150,220,"Disconnect",m_device.active());
+        c.clip(140,200,1000,28);c.text(*m_font,(m_device.scanStatus().empty()?m_device.status():m_device.scanStatus()).c_str(),140,205,m_device.ready()?accent:muted);c.noClip();
         c.text(*m_font,("Project target: "+m_document.target().label()).c_str(),140,233,muted);
         constexpr const char* actions[]={"Pause game","Resume game","Next statement","Enter function","Finish function"};
         for(unsigned i=0;i<5;++i)button(140+200.f*i,258,190,actions[i],m_device.ready()&&(i==0?!m_device.paused():m_device.paused()));
@@ -6399,7 +6403,7 @@ namespace nx
     {
         auto& input = *s.input;
         m_caretVisible=std::fmod(s.platform->seconds(),1.0)<0.55||input.typedCount()>0;
-        m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
+        m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty())m_deviceAddress=discovered;updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
         updateDetachedDebugger(s);
         resizeWorkspace(*s.canvas);
         updateFloatingPanels(s);

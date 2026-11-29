@@ -65,8 +65,14 @@ int main()
     using nx::StudioDebugAction;
     nx::StudioDebugView debug;
     CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Connect,debug));
+    CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Scan,debug));
+    debug.scanning=true;
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Scan,debug));
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Connect,debug));
+    debug.scanning=false;
     CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::PauseResume,debug));
     debug.active=true;debug.ready=true;debug.traceSupported=true;
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Scan,debug));
     CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Trace,debug));
     CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::StepInto,debug));
     debug.paused=true;

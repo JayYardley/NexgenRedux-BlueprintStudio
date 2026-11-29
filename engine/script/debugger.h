@@ -150,6 +150,7 @@ namespace nx
         TraceCallback m_trace=nullptr;
         void* m_traceUser=nullptr;
 #endif
+        UdpSocket m_discovery;
         TcpSocket m_listener;
         TcpSocket m_client;
         std::string m_in;

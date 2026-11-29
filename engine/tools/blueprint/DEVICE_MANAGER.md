@@ -6,6 +6,10 @@ The native editor uses nonblocking sockets and a bounded handshake. Pause, conti
 
 Not yet implemented: automatic asset cooking/FTP installation, remote game launch, source hash matching and node breakpoints, pin watches, live graph flow, actor property editing, streamed or captured viewport, live reload controls. A connected runtime need not be running the current project; script location is displayed without falsely mapping it to an unrelated graph. No real-console run has been verified.
 
+## Automatic Xbox discovery
+
+Select **Auto-scan Xbox** in the debugger window or Device Manager. Studio sends a bounded three-second UDP broadcast on port 4711; an updated Original Xbox runtime with its remote debugger enabled answers with a versioned discovery reply. Studio fills the first discovered IP (and lists additional responders), but does not attach until you select Connect. No FTP login or installation is performed. Old runtime packages, dashboards, filtered Wi-Fi or networks that block broadcast may not respond; enter the IP manually instead. Discovery is unauthenticated and intended only for trusted LANs. Hardware behavior is not yet verified.
+
 ## Prepare and deploy a project (command-line helper)
 
 Use the native Export project command first, extract the matching original Xbox runtime, and use the Redux cook executable for your desktop. The optional Python 3.10+ helper stages only the new project media through the Xbox cooker, merges it into a fresh copy of the runtime, and creates the media/screen-ID marker. It creates media/debug and media/dev by default, or omits them with --release. The runtime still contains its bundled screens. It does not set a video mode or claim a standalone shipping game.
