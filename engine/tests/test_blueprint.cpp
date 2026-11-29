@@ -2120,7 +2120,7 @@ NX_TEST(nativeWorkspaceBrowserRecoversArchivesAndImportsSource)
 NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
 {
     // Ordinary IDs, the default Screen, a single default Screen, native main and Behaviour conflicts.
-    for(int scenario=0;scenario<6;++scenario)
+    for(int scenario=0;scenario<7;++scenario)
     {
         Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
         r.platform.workspaceFiles=true;
@@ -2134,18 +2134,26 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
         NX_EXPECT(!blueprintImportProjectFolderName("bp-1790000000-1-2"));
         NX_EXPECT(!blueprintImportProjectFolderName("project-"));
         NX_EXPECT(!blueprintImportProjectFolderName("bpa-1790000000-1"));
-        const std::string folder="own/bp-1790000000-1";
-        const std::string firstId=scenario==0?"intro":scenario>=3?"main":"Screen";
+        const std::string staged="own/bp-1790000000-1";
+        const bool cooked=scenario==6;
+        const std::string folder=cooked?staged+"/media/cook-game":staged;
+        const std::string scope=cooked?"/shared":"/_global";
+        const std::string firstId=cooked?"start":scenario==0?"intro":scenario>=3?"main":"Screen";
+        if(cooked)
+        {
+            r.platform.files[staged+"/media/game.json"]="{\"title\":\"Cooked Template\",\"folder\":\"cook-game\",\"home\":\"start\"}";
+            r.platform.files[folder+scope+"/README.md"]="Cook documentation, not runtime media";
+        }
         const bool multiple=scenario!=2;
         const std::vector<std::string> expected=multiple?std::vector<std::string>{firstId,"level"}:std::vector<std::string>{firstId};
         const std::string first=scenario>=4?"class Actor : Behaviour {void start(){Save::set(\"actor\",\"first\");}} class Start : Screen {void onEnter(){Entity@ a=Scene::spawn(Vec2(0.0f,0.0f));a.add(Actor());}}":scenario==3?"class Start : Screen { void onEnter(){ LaunchLevel(); } }":multiple?"class Start : Screen { void onEnter(){ Screens::push(\"level\"); } }":"class Start : Screen { void onEnter(){ Save::set(\"start\",\"ok\"); } }";
         const std::string second=scenario>=4?std::string("class Actor : Behaviour {void start(){Save::set(\"actor\",\"")+(scenario==4?"first":"second")+"\");}} class LevelScreen : Screen {void onEnter(){Entity@ a=Scene::spawn(Vec2(0.0f,0.0f));a.add(Actor());}}":"class LevelScreen : Screen { void onEnter(){ Save::set(\"level\",\"ok\"); } }";
         const std::string originalManifest="{\n  \"title\": \"Original title\", \"category\": \"Game\", \"order\": 7, \"custom\": [1,2]\n}\n";
         r.platform.files[folder+"/"+firstId+"/screen.json"]=originalManifest;
-        r.platform.ownFolders.insert(folder+"/_global");
-        r.platform.files[folder+"/_global/shared/data.bin"]=std::string("shared\0bytes",12);
+        r.platform.ownFolders.insert(folder+scope);
+        r.platform.files[folder+scope+"/shared/data.bin"]=std::string("shared\0bytes",12);
         const std::string entry=scenario==3?"#include \"global:shared/entry.as\"\n":first;
-        if(scenario==3)r.platform.files[folder+"/_global/shared/entry.as"]="#include \"asset:entry.as\"\nvoid LaunchLevel(){ Save::set(\"helper\",\"ran\"); Screens::push(\"level\"); }\n";
+        if(scenario==3)r.platform.files[folder+scope+"/shared/entry.as"]="#include \"asset:entry.as\"\nvoid LaunchLevel(){ Save::set(\"helper\",\"ran\"); Screens::push(\"level\"); }\n";
         if(scenario==3)r.platform.files[folder+"/"+firstId+"/asset/entry.as"]=first;
         r.platform.files[folder+"/"+firstId+"/main.as"]=entry;
         if(multiple)r.platform.files[folder+"/level/main.as"]=second;
@@ -2180,9 +2188,10 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
         NX_EXPECT(project.screenManifest(firstId)&&*project.screenManifest(firstId)==originalManifest);
         if(!output.empty())NX_EXPECT(output[0].manifest==originalManifest);
         NX_EXPECT(r.platform.files[folder+"/"+firstId+"/screen.json"]==originalManifest);
-        NX_EXPECT(project.name=="bp-1790000000-1");
+        NX_EXPECT(project.name==(cooked?"Cooked Template":"bp-1790000000-1"));
         const auto shared="own/"+project.assetRoot+"/_global/shared/data.bin";
-        NX_EXPECT(r.platform.files[shared]==r.platform.files[folder+"/_global/shared/data.bin"]);
+        NX_EXPECT(r.platform.files[shared]==r.platform.files[folder+scope+"/shared/data.bin"]);
+        if(cooked)NX_EXPECT(!r.platform.files.count("own/"+project.assetRoot+"/_global/README.md"));
         std::string cloned;NX_EXPECT(blueprintCreateAssetRoot(r.platform,cloned,error)&&blueprintCopySharedAssets(r.platform,project.assetRoot,cloned,error));
         NX_EXPECT(r.platform.files["own/"+cloned+"/_global/shared/data.bin"]==r.platform.files[shared]);
         for(const auto& screen:expected)

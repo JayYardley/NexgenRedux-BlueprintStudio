@@ -83,7 +83,7 @@ namespace nx
             std::sort(names.begin(),names.end());names.erase(std::unique(names.begin(),names.end()),names.end());
             return !ctx.overflow;
         }
-        bool collect(Platform& p,const std::string& base,const std::string& rel,unsigned depth,size_t& directories,std::vector<std::string>& result,std::string& error)
+        bool collect(Platform& p,const std::string& base,const std::string& rel,unsigned depth,size_t& directories,std::vector<std::string>& result,std::string& error,bool skipCookReadme=false)
         {
             if(depth>4||rel.size()>80||++directories>1024){error="Asset folder count, nesting or path limit exceeded.";return false;}
             std::vector<std::string> files,folders;
@@ -91,6 +91,7 @@ namespace nx
             if(!children(p,path,false,files)||!children(p,path,true,folders)){error="Too many assets.";return false;}
             for(const auto& file:files)
             {
+                if(skipCookReadme&&rel.empty()&&file=="README.md")continue;
                 if(!blueprintAssetName(file)||result.size()>=kMaxFiles){error="Invalid or excessive asset names in "+path;return false;}
                 const auto relative=rel.empty()?file:rel+"/"+file;
                 if(relative.size()>90){error="Asset path is too long: "+relative;return false;}
@@ -1176,6 +1177,47 @@ namespace nx
             stamp.substr(0,separator).find_first_not_of("0123456789")==std::string::npos&&
             stamp.substr(separator+1).find_first_not_of("0123456789")==std::string::npos;
     }
+    bool blueprintResolveImportLayout(Platform& p,const std::string& folder,std::string& sourceRoot,
+        std::string& title,std::string& home,std::string& error)
+    {
+        if(!blueprintImportProjectFolderName(folder)){error="Invalid native project folder.";return false;}
+        std::string resolved=folder;
+        std::string chosenTitle=folder.rfind("project-",0)==0?folder.substr(8):folder;
+        std::string chosenHome;
+        const auto base="own/"+folder;
+        const auto nested=base+"/media/game.json",flat=base+"/game.json";
+        const bool hasNested=p.fileTime(nested.c_str())!=0,hasFlat=p.fileTime(flat.c_str())!=0;
+        if(hasNested&&hasFlat){error="Ambiguous native project: two game manifests.";return false;}
+        if(hasNested||hasFlat)
+        {
+            FileData data;
+            JsonTree json;
+            const auto& file=hasNested?nested:flat;
+            if(!p.readFile(file.c_str(),data,MemTag::General)||!data.size||data.size>64*1024||
+                !json.parse(reinterpret_cast<const char*>(data.data),data.size)||!json.root().isObject())
+            {error="Invalid game.json.";return false;}
+            const auto game=json.root();
+            if(!game["folder"].isString()||!game["home"].isString()||!game["title"].isString())
+            {error="game.json requires title, folder and home.";return false;}
+            const std::string gameFolder=game["folder"].text();
+            chosenHome=game["home"].text();
+            if(!blueprintAssetName(gameFolder,true)||gameFolder=="engine"||gameFolder=="shared"||gameFolder=="_global"||
+                !folderId(chosenHome)||chosenHome=="shared"||chosenHome=="_global")
+            {error="Invalid game.json folder or home.";return false;}
+            const std::string nativeTitle=game["title"].text();
+            if(nativeTitle.empty()){error="game.json title is empty.";return false;}
+            // The native display title may include characters not supported by
+            // Studio's managed filenames. Retain the safe staged name in that case.
+            std::string managed;
+            if(blueprintManagedName(nativeTitle,managed))chosenTitle=nativeTitle;
+            if(hasNested)resolved=folder+"/media/"+gameFolder;
+        }
+        const auto root="own/"+resolved;
+        if(p.fileTime((root+"/shared").c_str())&&p.fileTime((root+"/_global").c_str()))
+        {error="Ambiguous native project: both shared and _global exist.";return false;}
+        sourceRoot=std::move(resolved);title=std::move(chosenTitle);home=std::move(chosenHome);
+        error.clear();return true;
+    }
     bool blueprintListSharedAssets(Platform& p,const std::string& root,std::vector<std::string>& files,std::string& error)
     {
         if(!blueprintAssetRoot(root)||!p.fileTime(("own/"+root).c_str()))
@@ -1199,31 +1241,33 @@ namespace nx
     }
     bool blueprintImportFolderAssets(Platform& p,const std::string& folder,const std::vector<std::string>& screens,std::string& root,std::string& error)
     {
-        if(!blueprintImportProjectFolderName(folder)||screens.empty()||screens.size()>10)
+        if(screens.empty()||screens.size()>10)
         {error="Invalid native project folder.";return false;}
+        std::string sourceRoot,title,home;
+        if(!blueprintResolveImportLayout(p,folder,sourceRoot,title,home,error))return false;
         std::vector<std::vector<std::string>> collected(screens.size());
         size_t directories=0,totalFiles=0;
         for(size_t i=0;i<screens.size();++i)
         {
             if(!folderId(screens[i])){error="Invalid screen asset folder.";return false;}
-            const auto base="own/"+folder+"/"+screens[i]+"/asset";
+            const auto base="own/"+sourceRoot+"/"+screens[i]+"/asset";
             if(!p.fileTime(base.c_str()))continue;
             if(!collect(p,base,"",0,directories,collected[i],error))return false;
             totalFiles+=collected[i].size();
             if(totalFiles>kMaxFiles){error="Project asset count limit exceeded.";return false;}
         }
         std::vector<std::string> shared;
-        const auto sharedBase="own/"+folder+(p.fileTime(("own/"+folder+"/shared").c_str())?"/shared":"/_global");
-        if(p.fileTime(sharedBase.c_str())&&!collect(p,sharedBase,"",0,directories,shared,error))return false;
+        const auto sharedBase="own/"+sourceRoot+(p.fileTime(("own/"+sourceRoot+"/shared").c_str())?"/shared":"/_global");
+        if(p.fileTime(sharedBase.c_str())&&!collect(p,sharedBase,"",0,directories,shared,error,sourceRoot!=folder))return false;
         if(shared.size()>kMaxFiles-totalFiles){error="Project asset count limit exceeded.";return false;}
         std::string fresh;
         if(!blueprintCreateAssetRoot(p,fresh,error))return false;
         size_t total=0;
-        if(!copyShared(p,folder,fresh,shared,total,error))return false;
+        if(!copyShared(p,sourceRoot,fresh,shared,total,error))return false;
         for(size_t i=0;i<screens.size();++i)
         {
             if(!blueprintEnsureAssetFolder(p,fresh,screens[i],error))return false;
-            const auto dest=fresh+"/"+screens[i]+"/asset",base="own/"+folder+"/"+screens[i]+"/asset/";
+            const auto dest=fresh+"/"+screens[i]+"/asset",base="own/"+sourceRoot+"/"+screens[i]+"/asset/";
             for(const auto& file:collected[i])
             {
                 for(size_t at=file.find('/');at!=std::string::npos;at=file.find('/',at+1))

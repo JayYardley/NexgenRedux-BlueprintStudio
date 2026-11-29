@@ -79,6 +79,9 @@ namespace nx
     std::string blueprintAssetImportPath(const std::string& file);
     // Recognize explicitly staged projects and native export folders.
     bool blueprintImportProjectFolderName(const std::string& folder);
+    // Resolve either a legacy flat native export or Cook's media/game.json layout.
+    bool blueprintResolveImportLayout(Platform& platform,const std::string& folder,std::string& sourceRoot,
+        std::string& title,std::string& home,std::string& error);
     bool blueprintImportFolderAssets(Platform& platform,const std::string& folder,const std::vector<std::string>& screens,std::string& root,std::string& error);
     // Copy a standalone source's optional companion own/<stem>/asset tree into a fresh project.
     bool blueprintImportSourceAssets(Platform& platform,const std::string& sourceFile,std::string& root,std::string& error);

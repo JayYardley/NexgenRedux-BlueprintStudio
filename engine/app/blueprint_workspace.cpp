@@ -1018,7 +1018,9 @@ namespace nx
     {
         if(!preserveBeforeSwitch(s))return false;
         if(!projectFolderName(folder)){m_status="Invalid project folder.";return false;}
-        const std::string base="own/"+folder;
+        std::string sourceRoot,projectTitle,homeScreen;
+        if(!blueprintResolveImportLayout(*s.platform,folder,sourceRoot,projectTitle,homeScreen,m_status))return false;
+        const std::string base="own/"+sourceRoot;
         std::vector<std::string> owners;
         bool overflow=false;
         struct Listing {std::vector<std::string>& names;bool& overflow;} listing{owners,overflow};
@@ -1033,10 +1035,11 @@ namespace nx
         std::sort(owners.begin(),owners.end());
         if(std::adjacent_find(owners.begin(),owners.end())!=owners.end())
         {m_status="Duplicate screen folder.";return false;}
-        // Redux projects conventionally boot main. Keep it first, independent of listing order.
-        const auto home=std::find(owners.begin(),owners.end(),"main");
+        // A manifest chooses the home screen; older flat exports conventionally boot main.
+        const auto home=std::find(owners.begin(),owners.end(),homeScreen.empty()?"main":homeScreen);
+        if(!homeScreen.empty()&&home==owners.end()){m_status="game.json home screen does not exist.";return false;}
         if(home!=owners.end())std::rotate(owners.begin(),home,home+1);
-        BlueprintDocument candidate;candidate.name=folder.rfind("project-",0)==0?folder.substr(8):folder;
+        BlueprintDocument candidate;candidate.name=projectTitle;
         for(const auto& owner:owners)
         {
             // Validate against an empty document: the canonical initial Screen ID
