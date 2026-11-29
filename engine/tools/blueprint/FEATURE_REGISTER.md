@@ -75,3 +75,7 @@ Added a native letter-grid tile painting workspace accessible from Scene, with l
 ### 8.2 cross-platform debugger first pass
 
 Linux X11 and macOS Cocoa now expose a modeless native debugger panel with address editing, discovery/cancel, connection and execution controls, watches and diagnostic rows, using the same shared workspace connection. Windows and in-workspace discovery also expose Cancel scan. Native deployment file pickers and a richer dedicated deployment page on Linux/macOS are still outstanding; their Build / install action uses the existing workspace. Added command-gating regression coverage. Platform compilation and physical hardware acceptance required.
+
+### 8.2 tool layout and UMG palette
+
+Floating tools can be individually docked from Window / Floating panels, or docked together. The active floating tool set is persisted in editor-only preferences and restored after the project browser is dismissed. Arbitrary in-client panel docking, persisted OS window coordinates and native graphical viewport detachment remain open. UMG palette gains All / Layout / Controls / Visual / Reusable filtering while retaining existing drag and drop coordinates and widget definitions. Full UMG redesign remains open.

@@ -176,6 +176,7 @@ namespace nx
     {
         if (!active()) return;
         stopPreview(s);
+        m_restoreFloatPanels|=m_floatPanels&~1u;
         s.platform->closeStudioPanels();m_floatPanels=0;m_detachLeft=m_detachRight=m_panelShortcut=false;m_panelRefresh=0;m_floatingSequence.clear();
         m_tileActive=false;m_tileUndo.clear();m_tileLayers.clear();
         s.platform->closeStudioDebugger();m_detachedDebugger=false;
@@ -206,11 +207,13 @@ namespace nx
             ",\"contentTop\":"+(m_contentDockTop?"true":"false")+",\"contentHeight\":"+std::to_string(m_contentPanelHeight)+
             ",\"graphCategories\":"+(m_graphTree?"true":"false")+",\"contentSide\":"+std::to_string(m_contentDockSide)+
             ",\"contentSideWidth\":"+std::to_string(m_contentSideWidth)+",\"minimap\":"+(m_minimap?"true":"false")+
-            ",\"hideGraphLeft\":"+(m_graphHideLeft?"true":"false")+",\"hideGraphRight\":"+(m_graphHideRight?"true":"false")+",\"wireStyle\":"+std::to_string(m_wireStyle)+",\"confirmDelete\":"+(m_confirmDelete?"true":"false")+"}\n";
+            ",\"floatingTools\":"+std::to_string((m_floatPanels|m_restoreFloatPanels)&~1u)+
+            ",\"hideGraphLeft\":+(m_graphHideLeft?"true":"false")+",\"hideGraphRight\":"+(m_graphHideRight?"true":"false")+",\"wireStyle\":"+std::to_string(m_wireStyle)+",\"confirmDelete\":"+(m_confirmDelete?"true":"false")+"}\n";
     }
     void BlueprintWorkspace::loadLayout(Services& s)
     {
         m_leftPanel=248;m_graphRightPanel=268;m_actorRightPanel=310;m_uiScale=0;m_actorCollapsed=0;m_contentDrawer=false;m_contentFloating=false;m_contentPanelX=0.25f;m_contentPanelY=0.65f;m_contentPanelWidth=620;m_contentDockTop=false;m_contentPanelHeight=174;m_contentDockSide=0;m_contentSideWidth=300;
+        m_restoreFloatPanels=0;m_floatPanels=0;
         m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();
         m_componentRowBias=m_navRowBias=m_paletteRowBias=0;
         m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=280;m_sceneSplitter=0;
@@ -244,6 +247,7 @@ namespace nx
                 m_confirmDelete=root["confirmDelete"].type()!=JsonTree::Type::Bool||root["confirmDelete"].flag();
                 m_contentDockSide=static_cast<unsigned>(bounded("contentSide",0,0,2));
                 m_contentSideWidth=bounded("contentSideWidth",300,260,480);
+                m_restoreFloatPanels=static_cast<unsigned>(bounded("floatingTools",0,0,static_cast<float>((1u<<static_cast<unsigned>(StudioPanel::Count))-1u)))&~1u;
                 NX_INFO("Blueprint Studio: restored editor layout");
             }
         }
@@ -481,7 +485,7 @@ namespace nx
         if(found==m_document.graphs.end())return;
         selectGraph(static_cast<size_t>(found-m_document.graphs.begin()));
         m_assetBrowser=m_assetLibrary=true;m_visualInput=0;m_visualSelection=tab.asset;
-        m_widgetDesigner=tab.widget;m_visualPlacement=!tab.widget;m_visualWorkspace=tab.workspace;m_widgetPaletteFirst=0;m_widgetPaletteDrag.clear();
+        m_widgetDesigner=tab.widget;m_visualPlacement=!tab.widget;m_visualWorkspace=tab.workspace;m_widgetPaletteFirst=0;m_widgetPaletteCategory=0;m_widgetPaletteDrag.clear();
         m_widgetPalette=m_widgetEvents=m_widgetNavigation=m_widgetUnbind=m_widgetAnchors=m_widgetTimeline=m_widgetTimelinePlay=false;
         m_widgetTimelineTime=0;m_widgetSelection=tab.selection;m_widgetFirst=tab.widget?tab.first:0;
         m_widgetFourThree=tab.fourThree;
@@ -2153,6 +2157,14 @@ namespace nx
         }
         struct DesignRow {std::string id,kind,label;unsigned depth;};
         constexpr const char* designPalette[]={"column","sizeBox","scaleBox","row","grid","stack","scroll","label","button","toggle","slider","progress","field","space","component","paragraph","image","line"};
+        constexpr const char* paletteCategories[]={"All","Layout","Controls","Visual","Reusable"};
+        std::vector<size_t> widgetPaletteIndices(unsigned category)
+        {
+            constexpr unsigned categories[]={1,1,1,1,1,1,1,3,2,2,2,2,2,1,4,3,3,3};
+            std::vector<size_t> result;
+            for(size_t i=0;i<sizeof(designPalette)/sizeof(designPalette[0]);++i)if(!category||categories[i]==category)result.push_back(i);
+            return result;
+        }
         constexpr const char* paletteLabels[]={"Vertical Box","Size Box","Scale Box","Horizontal","Grid","Canvas","Scroll Box","Text","Button","Check Box","Slider","Progress","Text Field","Spacer","User Widget","Paragraph","Image","Divider"};
         // Native canvas iconography; no font glyph or external image dependency.
         void editorWidgetIcon(Canvas& c,const std::string& kind,float x,float y,Color ink)
@@ -2305,7 +2317,10 @@ namespace nx
         }
         std::vector<DesignRow> rows;designRows(tree.root(),rows,0);
         const size_t count=rows.size()+1;
-        constexpr size_t paletteCount=sizeof(designPalette)/sizeof(designPalette[0]);
+        const auto paletteIndices=widgetPaletteIndices(m_widgetPaletteCategory);
+        const size_t paletteCount=paletteIndices.size();
+        if(click&&in(x,y,442,322,610,341)&&m_widgetPaletteDrag.empty()&&!m_widgetDragging)
+        {m_widgetPaletteCategory=(m_widgetPaletteCategory+1)%5;m_widgetPaletteFirst=0;return;}
         if(in(x,y,280,192,610,322)&&!m_widgetDragging&&m_widgetPaletteDrag.empty())
         {
             if(s.input->wheel()<0&&m_widgetPaletteFirst+15<paletteCount)m_widgetPaletteFirst+=3;
@@ -2497,7 +2512,7 @@ namespace nx
             for(size_t i=0;i<15&&m_widgetPaletteFirst+i<paletteCount;++i)
             {
                 const float xx=280+110.f*static_cast<float>(i%3),yy=192+26.f*static_cast<float>(i/3);
-                if(in(x,y,xx,yy,xx+106,yy+23)){m_widgetPaletteDrag=designPalette[m_widgetPaletteFirst+i];m_status="Click to add or drag to hierarchy / preview.";break;}
+                if(in(x,y,xx,yy,xx+106,yy+23)){m_widgetPaletteDrag=designPalette[paletteIndices[m_widgetPaletteFirst+i]];m_status="Click to add or drag to hierarchy / preview.";break;}
             }
             return;
         }
@@ -2673,16 +2688,17 @@ namespace nx
         const auto* page=m_document.visualAsset(m_visualSelection);
         JsonTree tree;std::vector<DesignRow> rows;
         if(page&&tree.parse(page->source.data(),page->source.size()))designRows(tree.root(),rows,0);
-        for(size_t i=0;i<15&&m_widgetPaletteFirst+i<sizeof(designPalette)/sizeof(designPalette[0]);++i)
+        const auto paletteIndices=widgetPaletteIndices(m_widgetPaletteCategory);
+        for(size_t i=0;i<15&&m_widgetPaletteFirst+i<paletteIndices.size();++i)
         {
-            const auto at=m_widgetPaletteFirst+i;
+            const auto at=paletteIndices[m_widgetPaletteFirst+i];
             const float xx=280+110.f*static_cast<float>(i%3),yy=192+26.f*static_cast<float>(i/3);
             c.roundRect(xx,yy,106,23,3,m_widgetPaletteDrag==designPalette[at]?Color{0.23f,0.43f,0.59f,1}:Color{0.15f,0.18f,0.22f,1});
             editorWidgetIcon(c,designPalette[at],xx+5,yy+5,accent);
             c.clip(xx+23,yy,80,23);c.text(*m_font,paletteLabels[at],xx+23,yy+2,text);c.noClip();
         }
         c.rect(280,322,330,17,{0.10f,0.12f,0.14f,1});
-        c.text(*m_font,"HIERARCHY",284,324,accent);c.text(*m_font,"Drag widgets here",606,324,muted,Align::Right);
+        c.text(*m_font,"HIERARCHY",284,324,accent);c.rect(442,322,168,17,{0.22f,0.29f,0.37f,1});c.text(*m_font,(std::string("Palette: ")+paletteCategories[m_widgetPaletteCategory]+" >").c_str(),606,324,text,Align::Right);
         for(size_t i=0;i<6&&i+m_widgetFirst<rows.size()+1;++i)
         {
             const size_t at=i+m_widgetFirst;const float y=342+30*static_cast<float>(i);
@@ -6639,9 +6655,10 @@ namespace nx
         if(kind==StudioPanel::Windows)
         {
             view.context="windows";view.enabled=true;view.action="Open panel";
-            view.help="Open separate windows; drag them to another monitor. Detach a column to reclaim graph space.";
+            view.help="Open or dock tools; open tools are restored with your layout. Detach a column to reclaim graph space.";
             add("left","Detach left column (three panels)");add("right","Detach right column (two panels)");
-            for(unsigned i=1;i<static_cast<unsigned>(StudioPanel::Count);++i)add(std::to_string(i),labels[i]);
+            for(unsigned i=1;i<static_cast<unsigned>(StudioPanel::Count);++i)add(std::to_string(i),std::string(labels[i])+((m_floatPanels&(1u<<i))?" [floating]":""));
+            add("dock-all","Dock all floating tools");
             add("debug","Xbox Debugger");return view;
         }
         if(kind==StudioPanel::Graphs)
@@ -6751,7 +6768,7 @@ namespace nx
     {
         if(panel>=static_cast<unsigned>(StudioPanel::Count))return;
         if(s.platform->openStudioPanel(static_cast<StudioPanel>(panel),floatingPanelView(panel)))
-        {m_floatPanels|=1u<<panel;m_status="Opened floating tool. Drag its title bar to another monitor.";}
+        {m_floatPanels|=1u<<panel;m_status="Opened floating tool. Drag its title bar to another monitor.";saveLayout(s);}
         else m_status="Could not open the native floating panel on this platform.";
     }
     void BlueprintWorkspace::updateFloatingPanels(Services& s)
@@ -6771,7 +6788,7 @@ namespace nx
                 m_floatPanels&=~(1u<<panel);
                 if(kind==StudioPanel::Graphs||kind==StudioPanel::Components||kind==StudioPanel::Variables)m_detachLeft=false;
                 if(kind==StudioPanel::Nodes||kind==StudioPanel::Details)m_detachRight=false;
-                continue;
+                saveLayout(s);continue;
             }
             if(command.action==StudioPanelAction::None)continue;
             if(!studioPanelCommandMatches(command,view))
@@ -6781,7 +6798,22 @@ namespace nx
                 if(command.key=="left"){for(unsigned i=1;i<=3;++i)openFloatingPanel(s,i);m_detachLeft=(m_floatPanels&14u)==14u;}
                 else if(command.key=="right"){for(unsigned i=4;i<=5;++i)openFloatingPanel(s,i);m_detachRight=(m_floatPanels&48u)==48u;}
                 else if(command.key=="debug"){if(!m_focus&&!modalOpen())m_focus=27;else m_status="Close the current dialog before opening the debugger.";}
-                else for(unsigned i=1;i<static_cast<unsigned>(StudioPanel::Count);++i)if(command.key==std::to_string(i))openFloatingPanel(s,i);
+                else if(command.key=="dock-all")
+                {
+                    for(unsigned i=1;i<static_cast<unsigned>(StudioPanel::Count);++i)if(m_floatPanels&(1u<<i))s.platform->closeStudioPanel(static_cast<StudioPanel>(i));
+                    m_floatPanels&=1u;m_restoreFloatPanels=0;m_detachLeft=m_detachRight=false;saveLayout(s);m_status="All tools docked.";
+                }
+                else for(unsigned i=1;i<static_cast<unsigned>(StudioPanel::Count);++i)if(command.key==std::to_string(i))
+                {
+                    if(m_floatPanels&(1u<<i))
+                    {
+                        s.platform->closeStudioPanel(static_cast<StudioPanel>(i));m_floatPanels&=~(1u<<i);
+                        if(i<=3)m_detachLeft=false;else if(i<=5)m_detachRight=false;
+                        saveLayout(s);m_status="Tool docked.";
+                    }
+                    else openFloatingPanel(s,i);
+                    break;
+                }
                 continue;
             }
             const float px=((graphAreaLeft()+graphAreaRight())*0.5f-kLeft-m_x)/m_zoom;
@@ -6874,7 +6906,16 @@ namespace nx
         m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty())m_deviceAddress=discovered;updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
         updateDetachedDebugger(s);
         resizeWorkspace(*s.canvas);
-        if(!m_tileActive)updateFloatingPanels(s);
+        if(!m_tileActive)
+        {
+            if(m_restoreFloatPanels&&!m_browsing&&!m_focus&&!modalOpen()&&!m_playing)
+            {
+                const auto restore=m_restoreFloatPanels;m_restoreFloatPanels=0;
+                for(unsigned i=1;i<static_cast<unsigned>(StudioPanel::Count);++i)if(restore&(1u<<i))openFloatingPanel(s,i);
+                m_detachLeft=(m_floatPanels&14u)==14u;m_detachRight=(m_floatPanels&48u)==48u;saveLayout(s);
+            }
+            updateFloatingPanels(s);
+        }
         rememberVisualTab();refreshWidgetPreview(s);refreshPlacementPreview(s);refreshContentPreviews(s);
         if (input.pressed(Action::Menu))
         {
@@ -7196,7 +7237,7 @@ namespace nx
                     }
                 }
                 else if(in(x,y,300,395,550,425)){m_uiScale=(m_uiScale+1)%4;m_status="Changed desktop UI density (small windows fit automatically).";}
-                else if(in(x,y,300,425,550,455)){s.platform->closeStudioPanels();m_floatPanels=0;m_detachLeft=m_detachRight=false;m_componentRowBias=m_navRowBias=m_paletteRowBias=0;m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=280;m_sceneSplitter=0;m_leftPanel=248;m_graphRightPanel=268;m_actorRightPanel=310;m_uiScale=0;m_actorCollapsed=0;m_actorDetailsScroll=0;m_contentDrawer=false;m_contentFloating=false;m_contentPanelX=0.25f;m_contentPanelY=0.65f;m_contentPanelWidth=620;m_contentDockTop=false;m_contentPanelHeight=174;m_contentDockSide=0;m_contentSideWidth=300;m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();m_wireStyle=0;resizeWorkspace(canvas);fitGraph();m_status="Reset editor panel sizes and density.";}
+                else if(in(x,y,300,425,550,455)){s.platform->closeStudioPanels();m_floatPanels=m_restoreFloatPanels=0;m_detachLeft=m_detachRight=false;m_componentRowBias=m_navRowBias=m_paletteRowBias=0;m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=280;m_sceneSplitter=0;m_leftPanel=248;m_graphRightPanel=268;m_actorRightPanel=310;m_uiScale=0;m_actorCollapsed=0;m_actorDetailsScroll=0;m_contentDrawer=false;m_contentFloating=false;m_contentPanelX=0.25f;m_contentPanelY=0.65f;m_contentPanelWidth=620;m_contentDockTop=false;m_contentPanelHeight=174;m_contentDockSide=0;m_contentSideWidth=300;m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();m_wireStyle=0;resizeWorkspace(canvas);fitGraph();m_status="Reset editor panel sizes and density.";}
                 else if(in(x,y,300,455,550,485)){m_minimap=!m_minimap;m_status=m_minimap?"Graph overview enabled. Click or drag to navigate.":"Graph overview hidden.";NX_INFO("Blueprint Studio: minimap %s",m_minimap?"enabled":"hidden");}
                 else if(in(x,y,300,485,550,515)){m_graphHideLeft=!m_graphHideLeft;m_status=m_graphHideLeft?"Navigator hidden.":"Navigator shown.";NX_INFO("Blueprint Studio: %s",m_status.c_str());}
                 else if(in(x,y,300,515,550,545)){m_graphHideRight=!m_graphHideRight;m_status=m_graphHideRight?"Node library hidden.":"Node library shown.";NX_INFO("Blueprint Studio: %s",m_status.c_str());}

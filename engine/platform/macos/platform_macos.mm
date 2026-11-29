@@ -351,6 +351,7 @@ namespace nx
                 if(result.action==StudioPanelAction::Close){[m_studioPanels[i] release];m_studioPanels[i]=nil;}
                 return result;
             }
+            void closeStudioPanel(StudioPanel panel) override {const auto i=static_cast<size_t>(panel);if(i<static_cast<size_t>(StudioPanel::Count)){[m_studioPanels[i] release];m_studioPanels[i]=nil;}}
             void closeStudioPanels() override {for(auto& panel:m_studioPanels){[panel release];panel=nil;}}
             bool openStudioDebugger(const StudioDebugView& view) override
             {

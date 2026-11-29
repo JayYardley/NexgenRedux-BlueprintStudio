@@ -37,6 +37,7 @@ namespace nx
             void closeStudioDebugger() override { m_studioDebug.close(); }
             bool openStudioPanel(StudioPanel panel,const StudioPanelView& view) override {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)&&m_studioTools[i].open(m_window,view);}
             StudioPanelCommand updateStudioPanel(StudioPanel panel,const StudioPanelView& view) override {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)?m_studioTools[i].update(view):StudioPanelCommand{};}
+            void closeStudioPanel(StudioPanel panel) override {const auto i=static_cast<size_t>(panel);if(i<static_cast<size_t>(StudioPanel::Count))m_studioTools[i].destroy();}
             void closeStudioPanels() override {for(auto& tool:m_studioTools)tool.destroy();}
 
             bool startBlueprintProcess(const std::string& program,const std::vector<std::string>& args,const std::string& secret) override

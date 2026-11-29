@@ -72,7 +72,7 @@ namespace nx
         int m_widgetSplitter=0;
         float m_splitStartY=0;
         bool m_detachLeft=false,m_detachRight=false,m_panelShortcut=false;
-        unsigned m_floatPanels=0;
+        unsigned m_floatPanels=0,m_restoreFloatPanels=0;
         std::string m_floatingSequence;
         double m_panelRefresh=0;
         std::vector<const BlueprintNodeSpec*> compatibleCatalogue() const;
@@ -264,6 +264,7 @@ namespace nx
         float m_placementGrabWorldX=0,m_placementGrabWorldZ=0;
         void cancelVisualPlacement(){m_placementGrabWorldX=m_placementGrabWorldZ=0;m_gizmoAxis=-1;m_placementDragging=false;m_placementAsset.clear();m_placementPrimitive.clear();m_placementGraph=m_placementNode=static_cast<size_t>(-1);}
         size_t m_widgetPaletteFirst=0;
+        unsigned m_widgetPaletteCategory=0;
         std::string m_widgetPaletteDrag,m_widgetPaletteParent;
         bool m_widgetDesigner=false,m_widgetPalette=false,m_widgetFourThree=false,m_widgetEvents=false,m_widgetUnbind=false,m_widgetAnchors=false;
         bool m_targetResolutionMenu=false;

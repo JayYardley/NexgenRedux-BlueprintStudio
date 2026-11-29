@@ -263,6 +263,7 @@ namespace nx
         virtual void closeStudioDebugger() {}
         virtual bool openStudioPanel(StudioPanel,const StudioPanelView&) {return false;}
         virtual StudioPanelCommand updateStudioPanel(StudioPanel,const StudioPanelView&) {return {};}
+        virtual void closeStudioPanel(StudioPanel) {}
         virtual void closeStudioPanels() {}
         // Exclusive desktop authoring lease for the current own/ directory.
         // Released by the OS if the process exits unexpectedly.
