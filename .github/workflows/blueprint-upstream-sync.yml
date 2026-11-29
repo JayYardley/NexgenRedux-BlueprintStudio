@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   refresh:
-    if: github.repository == 'TroJanVirus/NexgenRedux-BlueprintStudio' && (startsWith(github.head_ref, 'blueprint/integration-') || startsWith(github.ref, 'refs/heads/blueprint/integration-'))
+    if: github.repository_id == '1474112014' && (startsWith(github.head_ref, 'blueprint/integration-') || startsWith(github.ref, 'refs/heads/blueprint/integration-'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
