@@ -24,3 +24,5 @@ This is a real existing native project screen, not a parallel game implementatio
 | Original source/comments | Preserved as reference asset; generated code is not text-identical | Source map, readable diagnostics, mixed graph/source round-trip editing |
 
 Do not replace unsupported behavior with a guessed node or certify equivalence from a successful compile alone. Further verification should compare tile state after matching input, edit and save a native map from Studio, then export/reimport and verify unchanged unedited asset bytes. Physical Xbox acceptance remains separate.
+
+Contextual numeric casts and three-component Color constructor support are implemented, pending CI. The existing adapted Tiles source remains the baseline until direct unadapted import is proven.

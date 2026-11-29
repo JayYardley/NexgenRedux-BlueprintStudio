@@ -2604,3 +2604,13 @@ NX_TEST(nativeImportShowcaseFieldListsAndVectorComponents)
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen { int a=1,a=2; }",doc,error));
     std::string after;NX_EXPECT(doc.serialize(after,error)&&after==saved);
 }
+
+NX_TEST(nativeImportExactNumericContextAndColorDefaults)
+{
+    BlueprintDocument doc;std::string error,source;
+    const auto* script=R"(class Example : Screen {void draw(Canvas@ c){c.design(1280,720);c.rect(0,0,1280,720,Color(0.25f,0.5f,1));}})";
+    const bool imported=importBlueprintScreen(script,doc,error)&&compileBlueprint(doc,source,error);
+    if(!imported)NX_ERROR("Contextual numeric import: %s",error.c_str());
+    NX_EXPECT(imported&&source.find("Color(")!=std::string::npos);
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {void draw(Canvas@ c){c.design(16777217,720);}}",doc,error));
+}

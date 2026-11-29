@@ -2,6 +2,8 @@
 #include "tools/blueprint/native_compile.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include <utility>
 #include <unordered_map>
 #include <unordered_set>
@@ -117,6 +119,19 @@ namespace nx
                 return from==to||(!blueprintArrayElement(from).empty()&&to==from+"@")||
                     (from=="null"&&supportedHandle(to));
             }
+            static int conversionRank(const Value& value,const std::string& to)
+            {
+                if(compatible(value.type,to))return 0;
+                if(!blueprintSpec("cast:"+value.type+":"+to))return -1;
+                if(blueprintLosslessConversion(value.type,to))return 1;
+                if(value.node!=static_cast<size_t>(-1)||(value.type!="int"&&value.type!="uint"&&value.type!="float"&&value.type!="double"))return -1;
+                char* end=nullptr;double n=std::strtod(value.literal.c_str(),&end);
+                if(value.literal.empty()||end!=value.literal.c_str()+value.literal.size()||!std::isfinite(n))return -1;
+                if(value.type=="float")n=static_cast<float>(n);
+                if(to=="float"&&std::abs(n)<=3.402823466e38&&static_cast<double>(static_cast<float>(n))==n)return 2;
+                if(to=="uint"&&value.type=="int"&&n>=0&&n<=2147483647.0)return 2;
+                return -1;
+            }
             static std::string nullKind(const std::string& type)
             {
                 if(type=="Entity@")return "null:entity";
@@ -162,7 +177,14 @@ namespace nx
                 auto& g=doc.graphs[graph];BlueprintNodeSpec spec;
                 if(!doc.nodeSpec(g,g.nodes[node],spec))return fail("Unknown imported node.");
                 const auto found=std::find_if(spec.inputs.begin(),spec.inputs.end(),[&](const BlueprintPin& p){return p.name==pin;});
-                if(found==spec.inputs.end()||!compatible(v.type,found->type))return fail("Implicit conversions are not imported: "+v.type+" to "+(found==spec.inputs.end()?"?":found->type)+".");
+                if(found==spec.inputs.end())return fail("Unknown imported pin.");
+                const int rank=conversionRank(v,found->type);
+                if(rank<0)return fail("Unsafe implicit conversion: "+v.type+" to "+found->type+".");
+                if(rank>0)
+                {
+                    size_t cast;if(!add("cast:"+v.type+":"+found->type,cast)||!bind(cast,"a",v))return false;
+                    g.links.push_back({cast,node,"result",pin});return true;
+                }
                 if(v.type=="null")
                 {
                     size_t n;if(!add(nullKind(found->type),n))return false;
@@ -235,7 +257,7 @@ namespace nx
             }
             bool api(const std::string& id,const std::vector<Value>& args,const Value* target,bool pure,const std::string& property,Value& result,Flow* flow)
             {
-                const BlueprintNodeSpec* selected=nullptr;
+                const BlueprintNodeSpec* selected=nullptr;int best=0;bool ambiguous=false;
                 for(const auto& spec:blueprintCatalogue())
                 {
                     if((spec.id.rfind("api:",0)!=0&&spec.id!="create:playlist"&&spec.id!="create:websocket"&&spec.id!="vec2:x"&&spec.id!="vec2:y"&&spec.id!="math:sin"&&spec.id!="math:cos")||spec.member!=(target!=nullptr)||spec.property!=property||spec.hasOut||spec.pure!=pure)continue;
@@ -249,7 +271,7 @@ namespace nx
                         if(t==spec.inputs.end()||t->type!=target->type)continue;
                     }
                     if(args.size()>spec.arguments.size())continue;
-                    bool match=true;
+                    bool match=true;int score=0;
                     for(size_t i=0;i<spec.arguments.size();++i)
                     {
                         const auto& arg=spec.arguments[i];
@@ -260,20 +282,18 @@ namespace nx
                             continue;
                         }
                         const auto pin=std::find_if(spec.inputs.begin(),spec.inputs.end(),[&](const BlueprintPin& p){return p.name==arg.type;});
-                        if(pin==spec.inputs.end()||!compatible(args[i].type,pin->type)){match=false;break;}
+                        if(pin==spec.inputs.end()){match=false;break;}
+                        const int rank=conversionRank(args[i],pin->type);if(rank<0){match=false;break;}score+=rank;
                     }
                     if(!match)continue;
                     // Prefer the exact arity to a defaulted overload, including
                     // the old paragraph signature retained for saved graphs.
-                    if(selected)
-                    {
-                        if(selected->arguments.size()==args.size()&&spec.arguments.size()!=args.size())continue;
-                        if(selected->arguments.size()!=args.size()&&spec.arguments.size()==args.size()){selected=&spec;continue;}
-                        return fail("Ambiguous API overload: "+id+".");
-                    }
-                    selected=&spec;
+                    score=score*100+static_cast<int>(spec.arguments.size()-args.size());
+                    if(!selected||score<best){selected=&spec;best=score;ambiguous=false;}
+                    else if(score==best)ambiguous=true;
                 }
-                if(!selected)return fail("No exact supported "+std::string(pure?"value":"action")+" API signature for "+id+".");
+                if(ambiguous)return fail("Ambiguous API overload: "+id+".");
+                if(!selected)return fail("No supported type-safe "+std::string(pure?"value":"action")+" API signature for "+id+".");
                 size_t node;if(!add(selected->id,node))return false;
                 if(target&&!bind(node,"target",*target))return false;
                 for(size_t i=0;i<args.size();++i)if(!bind(node,selected->arguments[i].type,args[i]))return false;
@@ -371,6 +391,7 @@ namespace nx
                     if(id=="Vec2"||id=="Vec3"||id=="Color")
                     {
                         const auto kind="make:"+id;const auto* spec=blueprintSpec(kind);
+                        if(id=="Color"&&args.size()==3)args.push_back({"float","1","",static_cast<size_t>(-1)});
                         if(!spec||args.size()!=spec->inputs.size())return fail("Constructor requires all typed components.");
                         size_t n;if(!add(kind,n))return false;
                         for(size_t i=0;i<args.size();++i)if(!bind(n,spec->inputs[i].name,args[i]))return false;

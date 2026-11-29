@@ -63,3 +63,7 @@ Remaining tooling exposed by this exercise: direct tile-map painting in the nati
 ### Xbox debugger — integrated deployment and discovery
 
 Windows detached debugger now includes a Build / install page with native file/folder browsing for Python, helper, runtime and cooker, start screen selection, and build/install/update/launch actions through the existing validated workspace deployment pipeline. FTP password is masked and not included in view state. New dark title decoration and dark controls use native Win32 painting. Platform test exercises page switch and build command transfer without executing FTP. Native macOS/Linux debugger implementation remains open; their legacy in-workspace deployment is retained. Discovery now sends adapter-directed and bounded local unicast UDP, reports interface addresses and failures, and supports a typed IP hint. Actual Xbox discovery still needs hardware validation.
+
+### 8.2 contextual import pass
+
+Added conservative contextual numeric casts and overload ranking in the importer, plus default alpha for three-component Color constructors. Exact overloads are preferred, ties and unsafe conversions rejected. Regression coverage added; verify exact candidate before release. Full expression and initializer coverage remains open.
