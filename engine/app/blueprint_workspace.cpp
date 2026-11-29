@@ -1261,6 +1261,18 @@ namespace nx
         selectGraph(0);checkpoint(s,true);m_status="Created "+m_document.name+" from "+id+" (native source compiled).";
         NX_INFO("Blueprint Studio: %s",m_status.c_str());return true;
     }
+    std::vector<size_t> BlueprintWorkspace::visibleReferences() const
+    {
+        const auto lower=[](std::string value){for(char& ch:value)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));return value;};
+        const auto query=lower(m_referenceQuery);
+        std::vector<size_t> rows;
+        for(size_t i=0;i<m_references.size();++i)
+        {
+            const auto& entry=m_references[i];
+            if(query.empty()||lower(entry.id+" "+entry.title+" "+entry.category+" "+entry.description).find(query)!=std::string::npos)rows.push_back(i);
+        }
+        return rows;
+    }
     bool BlueprintWorkspace::openReference(Services& s,size_t index)
     {
         if(index>=m_references.size())return false;
@@ -1287,7 +1299,7 @@ namespace nx
     void BlueprintWorkspace::browseFiles(Services& s)
     {
         m_projectCreate=0;m_projectPage=0;m_projectName.clear();m_projectDelete.clear();m_projectDeleteBaseline.clear();s.input->setTyping(false);
-        m_files.clear();m_fileFirst=0;m_referenceExpanded=false;m_referenceFirst=0;
+        m_files.clear();m_fileFirst=0;m_referenceExpanded=false;m_referenceFirst=0;m_referenceQuery.clear();m_referenceSearch=false;
         if(m_references.empty())
         {
             m_references=blueprintReferenceCatalogue(*s.platform);
@@ -7008,7 +7020,7 @@ namespace nx
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
             if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
-            if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;}else{m_browsing=false;m_status="Project browser closed.";}return;}
+            if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
             if(m_focus==30){releaseRemotePreview(s);m_focus=27;return;}
@@ -7548,16 +7560,33 @@ namespace nx
             if(click&&in(x,y,28,166,250,302))
             {
                 if(y<206)m_projectPage=0;else if(y>=214&&y<254)m_projectPage=1;else if(y>=262)m_projectPage=2;else {m_left=left;return;}
-                m_referenceExpanded=false;
+                m_referenceExpanded=false;m_referenceSearch=false;
                 m_projectCreate=0;m_projectName.clear();m_fileFirst=0;input.setTyping(false);m_status=m_projectPage==0?"Choose a project.":m_projectPage==1?"Choose a template.":"Open an import or recovery archive.";
                 m_left=left;return;
             }
             if(click&&in(x,y,28,318,250,360))
             {
                 m_referenceExpanded=!m_referenceExpanded;m_projectPage=m_referenceExpanded?3u:0u;
-                m_projectCreate=0;m_projectName.clear();m_referenceFirst=0;input.setTyping(false);
+                m_projectCreate=0;m_projectName.clear();m_referenceFirst=0;m_referenceSearch=false;input.setTyping(false);
                 m_status=m_referenceExpanded?"Permanent Redux references. Open a private editable copy; originals cannot be deleted.":"Choose a project.";
                 m_left=left;return;
+            }
+            if(m_projectPage==3)
+            {
+                if(click&&in(x,y,28,400,250,436))
+                {m_referenceSearch=true;input.setTyping(true);m_left=left;return;}
+                if(m_referenceSearch)
+                {
+                    for(u32 i=0;i<input.typedCount();++i)
+                    {
+                        const auto ch=input.typed(i);
+                        if(ch==13){m_referenceSearch=false;input.setTyping(false);break;}
+                        if(ch==8&&!m_referenceQuery.empty())m_referenceQuery.pop_back();
+                        else if(ch>=32&&ch<127&&m_referenceQuery.size()<96)m_referenceQuery+=static_cast<char>(ch);
+                        m_referenceFirst=0;
+                    }
+                    if(click){m_referenceSearch=false;input.setTyping(false);}
+                }
             }
             const auto selectTemplate=[&](unsigned kind)
             {
@@ -7595,12 +7624,13 @@ namespace nx
             else if(click&&in(x,y,1010,116,1235,150))returnToRedux(s);
             else if(m_projectPage==3&&in(x,y,280,166,1240,598))
             {
-                if(input.wheel()<0&&m_referenceFirst+12<m_references.size())++m_referenceFirst;
+                const auto rows=visibleReferences();
+                if(input.wheel()<0&&m_referenceFirst+12<rows.size())++m_referenceFirst;
                 if(input.wheel()>0&&m_referenceFirst)--m_referenceFirst;
                 if(click)
                 {
                     const auto row=m_referenceFirst+static_cast<size_t>((y-166)/36);
-                    if(row<m_references.size())openReference(s,row);
+                    if(row<rows.size())openReference(s,rows[row]);
                 }
             }
             else if(m_projectPage!=1&&in(x,y,280,166,1240,598))
@@ -8922,9 +8952,14 @@ namespace nx
                 }
                 else if(m_projectPage==3)
                 {
-                    for(size_t i=0;i<12&&m_referenceFirst+i<m_references.size();++i)
+                    c.roundRect(28,400,222,36,4,{0.15f,0.20f,0.27f,1});
+                    c.clip(36,400,206,36);drawEntryText(c,m_referenceQuery.c_str(),36,408,text,m_referenceSearch,"Search references...",Align::Left,206);c.noClip();
+                    const auto rows=visibleReferences();
+                    c.text(*m_font,(std::to_string(rows.size())+" matching screens").c_str(),36,445,muted);
+                    if(rows.empty())c.text(*m_font,"No matching references",760,295,muted,Align::Center);
+                    for(size_t i=0;i<12&&m_referenceFirst+i<rows.size();++i)
                     {
-                        const auto row=m_referenceFirst+i;const auto& entry=m_references[row];const float y=166+36*static_cast<float>(i);
+                        const auto row=rows[m_referenceFirst+i];const auto& entry=m_references[row];const float y=166+36*static_cast<float>(i);
                         c.roundRect(280,y,955,33,4,{0.12f,0.15f,0.19f,1});
                         c.roundLine(294,y+13,13,11,2,1,muted);c.roundLine(297,y+7,7,8,3,1,muted);
                         c.clip(320,y,445,33);c.text(*m_font,entry.title.c_str(),320,y+8,text);c.noClip();

@@ -18,3 +18,5 @@ Pinned media revision: `96e63b52afe5b40df522f2f5040dbe6f8aca285e`. All 85 folder
 5. When updating the media submodule, regenerate studio_reference_catalog.inc from the pinned Git tree and reconcile additions/removals; retain prior reference fixtures when a demo is retired upstream. Validate catalogue and asset paths.
 
 The first pass does not implement all conversions or lossless mixed source. Cross-screen references and case-sensitive/uppercase asset paths remain explicit blockers. Original native demo dependencies are copied from pinned media into private roots; no runtime dependency on a separate game engine. 
+
+The project browser reference folder has a title/ID/category/description search, and the native desktop regression opens Tiles by clicking where a normal project delete button would be: the permanent entry opens as a private copy instead, never producing a deletable managed project file automatically.
