@@ -2449,6 +2449,10 @@ NX_TEST(nativeStudioLaunchPathValidation)
 {
     NX_EXPECT(studioLaunchPath("/E/Games/Preview")=="E:\\Games\\Preview\\default.xbe");
     NX_EXPECT(studioLaunchPath("/F/Games/Folder/Project 2")=="F:\\Games\\Folder\\Project 2\\default.xbe");
+    NX_EXPECT(studioLaunchPath("/F/1test/Redux")=="F:\\1test\\Redux\\default.xbe");
+    NX_EXPECT(studioLaunchPath("/f/Redux")=="F:\\Redux\\default.xbe");
+    NX_EXPECT(studioLaunchPath("/F").empty());
+    NX_EXPECT(studioLaunchPath("/F//Redux").empty());
     NX_EXPECT(studioLaunchPath("/C/Games/Preview").empty());
     NX_EXPECT(studioLaunchPath("/E/Games/../Other").empty());
     NX_EXPECT(studioLaunchPath("/E/Games/Preview/").empty());

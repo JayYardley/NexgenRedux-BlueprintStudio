@@ -51,13 +51,13 @@ namespace nx
                 {close();return false;}
                 m_mode=child(L"BUTTON",L"Build / install",WS_TABSTOP|BS_PUSHBUTTON,117);
                 m_deployHeading=child(L"STATIC",L"BUILD & DEPLOY  /  Choose local files; leave FTP address blank for local output.",0);
-                const wchar_t* labels[]={L"Python executable",L"Deployment helper (.py)",L"Xbox runtime folder",L"Redux cooker executable",L"Xbox FTP IPv4",L"FTP username",L"Remote Games folder",L"FTP password"};
-                for(int row=0;row<8;++row)
+                const wchar_t* labels[]={L"Python executable",L"Xbox runtime folder",L"Redux cooker executable",L"Xbox FTP IPv4",L"FTP username",L"Remote title folder",L"FTP password"};
+                for(int row=0;row<7;++row)
                 {
                     m_deployLabels[row]=child(L"STATIC",labels[row],0);
-                    m_deployEdits[row]=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL|(row==7?ES_PASSWORD:0),200+row,WS_EX_CLIENTEDGE);
-                    SendMessageW(m_deployEdits[row],EM_SETLIMITTEXT,row<4?4096:256,0);
-                    if(row<4)m_browse[row]=child(L"BUTTON",L"Browse...",WS_TABSTOP|BS_PUSHBUTTON,210+row);
+                    m_deployEdits[row]=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL|(row==6?ES_PASSWORD:0),200+row,WS_EX_CLIENTEDGE);
+                    SendMessageW(m_deployEdits[row],EM_SETLIMITTEXT,row<3?4096:256,0);
+                    if(row<3)m_browse[row]=child(L"BUTTON",L"Browse...",WS_TABSTOP|BS_PUSHBUTTON,210+row);
                 }
                 m_deployScan=child(L"BUTTON",L"Auto-scan",WS_TABSTOP|BS_PUSHBUTTON,214);
                 m_pythonLink=child(L"BUTTON",L"Get Python",WS_TABSTOP|BS_PUSHBUTTON,215);
@@ -66,7 +66,7 @@ namespace nx
                 const wchar_t* actions[]={L"Build / install new",L"Update installation",L"Launch verified title"};
                 for(int n=0;n<3;++n)m_deployButtons[n]=child(L"BUTTON",actions[n],WS_TABSTOP|BS_PUSHBUTTON,221+n);
                 m_deploySummary=child(L"EDIT",L"",WS_TABSTOP|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL,0,WS_EX_CLIENTEDGE);
-                if(!m_mode||!m_deploySummary||!m_screens||!m_deployEdits[7]||!m_deployButtons[2]||!m_deployScan||!m_pythonLink){close();return false;}
+                if(!m_mode||!m_deploySummary||!m_screens||!m_deployEdits[6]||!m_deployButtons[2]||!m_deployScan||!m_pythonLink){close();return false;}
                 layout();
             }
             m_pending={};update(view);
@@ -239,17 +239,6 @@ namespace nx
             }
             return {};
         }
-        static std::wstring bundledHelper()
-        {
-            wchar_t path[4096]={};
-            const auto length=GetModuleFileNameW(nullptr,path,4096);
-            if(!length||length>=4096)return {};
-            const std::wstring executable(path,length);
-            const auto slash=executable.find_last_of(L"\\/");
-            if(slash==std::wstring::npos)return {};
-            const auto helper=executable.substr(0,slash+1)+L"deploy_xbox.py";
-            return regularFile(helper)?helper:std::wstring{};
-        }
         static HRESULT pickPath(int row,HWND owner,std::wstring& selected)
         {
             IFileOpenDialog* picker=nullptr;
@@ -257,13 +246,13 @@ namespace nx
             if(FAILED(result))return result;
             FILEOPENDIALOGOPTIONS flags=0;
             if(SUCCEEDED(picker->GetOptions(&flags)))
-                picker->SetOptions(flags|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|(row==2?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST));
-            const wchar_t* titles[]={L"Choose installed Python executable",L"Choose deploy_xbox.py",L"Choose extracted Xbox runtime folder",L"Choose Redux cook.exe"};
+                picker->SetOptions(flags|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|(row==1?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST));
+            const wchar_t* titles[]={L"Choose installed Python executable",L"Choose extracted Xbox runtime folder",L"Choose Redux cook.exe"};
             picker->SetTitle(titles[row]);
-            if(row!=2)
+            if(row!=1)
             {
-                const COMDLG_FILTERSPEC filters[]={{row==0?L"Python executable":row==1?L"Deployment helper":L"Redux cooker",
-                    row==0?L"python*.exe":row==1?L"deploy_xbox.py":L"cook.exe"}};
+                const COMDLG_FILTERSPEC filters[]={{row==0?L"Python executable":L"Redux cooker",
+                    row==0?L"python*.exe":L"cook.exe"}};
                 picker->SetFileTypes(1,filters);picker->SetFileTypeIndex(1);
             }
             result=picker->Show(owner);
@@ -316,8 +305,7 @@ namespace nx
             if(result==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;
             if(FAILED(result)||selected.empty())
             {MessageBoxW(m_window,L"Windows could not open the file picker. Enter the path manually.",L"Choose deployment path",MB_OK|MB_ICONWARNING);return;}
-            const bool valid=row==0?usablePython(selected):row==1?regularFile(selected)&&_wcsicmp(fileLeaf(selected).c_str(),L"deploy_xbox.py")==0:
-                row==2?directory(selected)&&regularFile(selected+L"\\default.xbe")&&directory(selected+L"\\media\\engine"):
+            const bool valid=row==0?usablePython(selected):row==1?directory(selected)&&regularFile(selected+L"\\default.xbe")&&directory(selected+L"\\media\\engine"):
                 regularFile(selected)&&_wcsicmp(fileLeaf(selected).c_str(),L"cook.exe")==0;
             if(!valid)
             {MessageBoxW(m_window,L"Select the requested file, or the extracted Xbox folder containing default.xbe and media/engine.",L"Invalid deployment path",MB_OK|MB_ICONWARNING);return;}
@@ -330,14 +318,12 @@ namespace nx
             if(changed)
             {
                 m_deployContext=view.deployContext;
-                for(size_t row=0;row<7;++row)setText(m_deployEdits[row],row<view.deployFields.size()?wide(view.deployFields[row]):row==5?L"xbox":L"");
-                setText(m_deployEdits[7],L"xbox");
+                for(size_t row=0;row<6;++row)setText(m_deployEdits[row],row<view.deployFields.size()?wide(view.deployFields[row]):row==4?L"xbox":L"");
+                setText(m_deployEdits[6],L"xbox");
                 const auto configured=wide(view.deployFields.empty()?std::string{}:view.deployFields[0]);
                 const auto python=usablePython(configured)?configured:findPython();
                 setText(m_deployEdits[0],python);m_pythonMissing=python.empty();
-                const auto helper=bundledHelper();
-                if(!helper.empty())setText(m_deployEdits[1],helper);
-                m_lastDeployAddress=view.deployFields.size()>4?view.deployFields[4]:std::string{};
+                m_lastDeployAddress=view.deployFields.size()>3?view.deployFields[3]:std::string{};
                 layout();
             }
             if(changed||m_screenNames!=view.deployScreens)
@@ -353,9 +339,9 @@ namespace nx
                 }
                 if(!m_screenNames.empty())SendMessageW(m_screens,CB_SETCURSEL,selected,0);
             }
-            if(view.deployFields.size()>4&&m_lastDeployAddress!=view.deployFields[4])
+            if(view.deployFields.size()>3&&m_lastDeployAddress!=view.deployFields[3])
             {
-                m_lastDeployAddress=view.deployFields[4];setText(m_deployEdits[4],wide(m_lastDeployAddress));
+                m_lastDeployAddress=view.deployFields[3];setText(m_deployEdits[3],wide(m_lastDeployAddress));
             }
             for(auto edit:m_deployEdits)EnableWindow(edit,!view.deployBusy&&view.canNavigate);
             EnableWindow(m_deployScan,!view.deployBusy&&view.canNavigate&&studioDebugActionEnabled(view.scanning?StudioDebugAction::CancelScan:StudioDebugAction::ScanFtp,view));
@@ -368,7 +354,7 @@ namespace nx
             const StudioDebugAction actions[]={StudioDebugAction::BuildTitle,StudioDebugAction::UpdateTitle,StudioDebugAction::LaunchTitle};
             for(int n=0;n<3;++n)EnableWindow(m_deployButtons[n],studioDebugActionEnabled(actions[n],view));
             setText(m_deploySummary,wide(view.scanning||(!view.scanStatus.empty()&&view.deployStatus.empty())?view.scanStatus:
-                view.deployStatus.empty()?"Select the runtime and cooker. Use Auto-scan to find an Xbox dashboard FTP server, or leave IP blank for local output.":view.deployStatus));
+                view.deployStatus.empty()?"Helper and game manifest are automatic. Use Auto-scan to find an Xbox dashboard FTP server, or leave IP blank for local output.":view.deployStatus));
         }
         void deployCommand(int index)
         {
@@ -414,19 +400,19 @@ namespace nx
             if(m_deployMode)
             {
                 MoveWindow(m_deployHeading,margin,45,width-2*margin,26,TRUE);
-                for(int row=0;row<8;++row)
+                for(int row=0;row<7;++row)
                 {
                     const int y=76+36*row;
                     MoveWindow(m_deployLabels[row],margin,y+5,168,25,TRUE);
-                    MoveWindow(m_deployEdits[row],184,y,width-196-(row<=4?100:0)-(row==0&&m_pythonMissing?100:0),29,TRUE);
-                    if(row<4)MoveWindow(m_browse[row],width-100,y,88,29,TRUE);
+                    MoveWindow(m_deployEdits[row],184,y,width-196-(row<=3?100:0)-(row==0&&m_pythonMissing?100:0),29,TRUE);
+                    if(row<3)MoveWindow(m_browse[row],width-100,y,88,29,TRUE);
                     if(row==0&&m_pythonMissing)MoveWindow(m_pythonLink,width-200,y,92,29,TRUE);
-                    if(row==4)MoveWindow(m_deployScan,width-100,y,88,29,TRUE);
+                    if(row==3)MoveWindow(m_deployScan,width-100,y,88,29,TRUE);
                 }
-                MoveWindow(m_startLabel,margin,369,168,25,TRUE);
-                MoveWindow(m_screens,184,364,width-196,200,TRUE);
-                for(int n=0;n<3;++n)MoveWindow(m_deployButtons[n],margin+n*(col+gap),405,col,32,TRUE);
-                MoveWindow(m_deploySummary,margin,449,width-2*margin,height>461?height-461:10,TRUE);
+                MoveWindow(m_startLabel,margin,333,168,25,TRUE);
+                MoveWindow(m_screens,184,328,width-196,200,TRUE);
+                for(int n=0;n<3;++n)MoveWindow(m_deployButtons[n],margin+n*(col+gap),369,col,32,TRUE);
+                MoveWindow(m_deploySummary,margin,413,width-2*margin,height>425?height-425:10,TRUE);
                 InvalidateRect(m_window,nullptr,TRUE);return;
             }
             MoveWindow(m_intro,margin,12,width-178,24,TRUE);
@@ -464,7 +450,7 @@ namespace nx
             auto* self=reinterpret_cast<StudioDebugWindow*>(GetWindowLongPtrW(window,GWLP_USERDATA));
             if(self)
             {
-                if(message==WM_CLOSE){self->m_pending={StudioDebugAction::Close,""};if(self->m_deployEdits[7])SetWindowTextW(self->m_deployEdits[7],L"xbox");ShowWindow(window,SW_HIDE);return 0;}
+                if(message==WM_CLOSE){self->m_pending={StudioDebugAction::Close,""};if(self->m_deployEdits[6])SetWindowTextW(self->m_deployEdits[6],L"xbox");ShowWindow(window,SW_HIDE);return 0;}
                 if(message==WM_ERASEBKGND&&self->m_background)
                 {
                     RECT rect={};GetClientRect(window,&rect);FillRect(reinterpret_cast<HDC>(wParam),&rect,self->m_background);return 1;
@@ -502,11 +488,11 @@ namespace nx
                 {
                     const int id=LOWORD(wParam);
                     if(id==117||id==113){self->m_deployMode=id==113||!self->m_deployMode;self->layout();return 0;}
-                    if(id>=210&&id<=213){self->browse(id-210);return 0;}
+                    if(id>=210&&id<=212){self->browse(id-210);return 0;}
                     if(id==214)
                     {
                         self->m_pending={};self->m_pending.action=self->m_scanning?StudioDebugAction::CancelScan:StudioDebugAction::ScanFtp;
-                        self->m_pending.text=readAscii(self->m_deployEdits[4]);return 0;
+                        self->m_pending.text=readAscii(self->m_deployEdits[3]);return 0;
                     }
                     if(id==215&&self->m_pythonMissing)
                     {ShellExecuteW(window,L"open",L"https://www.python.org/downloads/",nullptr,nullptr,SW_SHOWNORMAL);return 0;}
@@ -530,7 +516,7 @@ namespace nx
         }
         HWND m_window=nullptr,m_address=nullptr,m_watch=nullptr,m_intro=nullptr,m_watchLabel=nullptr,m_summary=nullptr,m_moreButton=nullptr,m_scanButton=nullptr,m_statusLabel=nullptr,m_buttons[15]={};
         HWND m_mode=nullptr,m_deployHeading=nullptr,m_startLabel=nullptr,m_screens=nullptr,m_deploySummary=nullptr,m_deployScan=nullptr,m_pythonLink=nullptr;
-        HWND m_deployLabels[8]={},m_deployEdits[8]={},m_browse[4]={},m_deployButtons[3]={};
+        HWND m_deployLabels[7]={},m_deployEdits[7]={},m_browse[3]={},m_deployButtons[3]={};
         HBRUSH m_background=nullptr,m_editBrush=nullptr;
         std::string m_deployContext,m_lastDeployAddress;std::vector<std::string> m_screenNames;
         bool m_pythonMissing=false;

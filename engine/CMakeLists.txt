@@ -301,8 +301,13 @@ if(NX_PLATFORM)
     nx_options(blueprint_studio)
     set_target_properties(blueprint_studio PROPERTIES OUTPUT_NAME nexgen-blueprint-studio RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:showcase>")
     add_dependencies(blueprint_studio showcase)
-    add_custom_command(TARGET blueprint_studio POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/tools/blueprint/deploy_xbox.py" "$<TARGET_FILE_DIR:blueprint_studio>/deploy_xbox.py" VERBATIM)
+    # Embed canonical helper bytes, avoiding MSVC string literal limits.
+    set(_deploy_helper "${CMAKE_CURRENT_SOURCE_DIR}/tools/blueprint/deploy_xbox.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_deploy_helper}")
+    file(READ "${_deploy_helper}" _deploy_hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1,\n" _deploy_bytes "${_deploy_hex}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/studio_deploy_embedded.h" "#pragma once\ninline constexpr unsigned char studioDeployHelper[] = {\n${_deploy_bytes}};\n")
+    target_include_directories(blueprint_studio PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   endif()
 
   if(XBOX360)

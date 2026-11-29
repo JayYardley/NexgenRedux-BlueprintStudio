@@ -272,14 +272,14 @@ def prepare(export, runtime, output, cooker, start, development):
 
 
 def remote_folder(path):
-    parts = path.strip("/").split("/")
-    if len(parts) < 3 or not re.fullmatch(r"[EFGefg]", parts[0]):
-        raise ValueError("Use a NEW title directory under /E/Games, /F/Games or /G/Games.")
-    if parts[1].lower() != "games":
-        raise ValueError("Deployment is restricted to Games directories.")
-    for part in parts:
+    if not isinstance(path, str) or not path.startswith("/") or len(path) > 210:
+        raise ValueError("Enter an absolute Xbox FTP folder, e.g. /F/1test/Redux.")
+    parts = path.split("/")[1:]
+    if len(parts) < 2 or not re.fullmatch(r"[EFGefg]", parts[0]):
+        raise ValueError("Choose a title folder on E, F or G, not a partition root or system drive.")
+    for part in parts[1:]:
         fatx_component(part)
-    return "/" + "/".join(parts)
+    return "/" + "/".join([parts[0].upper(), *parts[1:]])
 
 
 def upload_new(title, host, port, user, password, destination):
@@ -302,6 +302,26 @@ def upload_new(title, host, port, user, password, destination):
         for _, relative in entries:
             if len(destination + "/" + relative.as_posix()) > 240:
                 raise ValueError(f"Remote path is too long: {relative}")
+        # Create missing parent folders, leaving existing parents untouched.
+        parts = destination.split("/")[1:]
+        ftp.cwd("/" + parts[0])  # never create a drive/partition
+        for end in range(2, len(parts)):
+            parent = "/" + "/".join(parts[:end])
+            try:
+                ftp.cwd(parent)
+            except ftplib.error_perm as error:
+                if not str(error).startswith("550"):
+                    raise
+                ftp.mkd(parent)
+                ftp.cwd(parent)
+        # Re-check the final directory after making parents.
+        try:
+            ftp.cwd(destination)
+        except ftplib.error_perm as error:
+            if not str(error).startswith("550"):
+                raise
+        else:
+            raise ValueError("Remote title folder already exists; choose a new folder.")
         ftp.mkd(destination)
         try:
             for entry, relative in entries:

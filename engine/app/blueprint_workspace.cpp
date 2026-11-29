@@ -4,6 +4,7 @@
 #include "app/blueprint_workspace.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_assets.h"
+#include "studio_deploy_embedded.h"
 #include "tools/blueprint/graph_geometry.h"
 #include "tools/blueprint/native_import.h"
 #include "script/script_host.h"
@@ -4970,7 +4971,7 @@ namespace nx
     void BlueprintWorkspace::updatePreview(Services& s,float dt)
     {
         if(!m_playing)return;
-        if(m_detachedDebugger){m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty()){m_deviceAddress=discovered;m_deployFields[4]=discovered;}updateRemoteGraph(s.platform->seconds());updateDetachedDebugger(s);}
+        if(m_detachedDebugger){m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty()){m_deviceAddress=discovered;m_deployFields[3]=discovered;}updateRemoteGraph(s.platform->seconds());updateDetachedDebugger(s);}
         m_liveTraceClock+=std::max(0.f,dt);
         if(m_sceneEditor)
         {
@@ -5862,14 +5863,14 @@ namespace nx
     void BlueprintWorkspace::updateDetachedDebugger(Services& s)
     {
         if(m_focus!=27&&!m_detachedDebugger)return;
-        if(m_deviceAddress.empty()&&!m_deployFields[4].empty())m_deviceAddress=m_deployFields[4];
+        if(m_deviceAddress.empty()&&!m_deployFields[3].empty())m_deviceAddress=m_deployFields[3];
         StudioDebugView view;
         view.address=m_deviceAddress;view.scanning=m_device.scanning();view.scanStatus=m_device.scanStatus();view.active=m_device.active();view.ready=m_device.ready();view.paused=m_device.paused();
         view.trace=m_device.tracing();view.traceSupported=m_device.traceSupported();view.follow=m_remoteFollow;
         view.sourceIdentity=m_device.sourceIdentity()&&!m_device.liveBusy();view.preview=m_device.previewSupported();view.actors=m_device.actorsSupported();
         view.liveUpdate=canPushLiveSource();view.watches=m_device.watchesSupported();
         view.canNavigate=!m_tileActive&&!m_playing&&(!m_focus||m_focus==27)&&!m_visualInput&&!m_actorEditor&&!visualTabOpen()&&!m_browsing&&!m_assetBrowser&&!m_drag&&!m_pinMenu&&!m_quickMenu;
-        view.deployFields.assign(m_deployFields,m_deployFields+7);view.deployScreens=m_document.screens();
+        view.deployFields.assign(m_deployFields,m_deployFields+6);view.deployScreens=m_document.screens();
         view.deployContext=m_document.name+"/"+m_document.assetRoot;view.deployStatus=m_deployStatus;
         if(!view.deployScreens.empty())view.deployStart=view.deployScreens[m_deployStart%view.deployScreens.size()];
         view.deployBusy=m_deployRunning;view.deployReady=m_document.target().xbox()&&!view.deployScreens.empty()&&!m_device.active();
@@ -5944,19 +5945,19 @@ namespace nx
             case StudioDebugAction::Deploy:if(view.canNavigate)m_focus=28;break;
             case StudioDebugAction::BuildTitle:case StudioDebugAction::UpdateTitle:
             {
-                if(command.context!=view.deployContext||command.fields.size()!=8)break;
+                if(command.context!=view.deployContext||command.fields.size()!=7)break;
                 const auto start=std::find(view.deployScreens.begin(),view.deployScreens.end(),command.screen);
                 if(start==view.deployScreens.end())break;
                 bool valid=true;
                 for(size_t i=0;i<command.fields.size();++i)
                 {
                     const auto& field=command.fields[i];
-                    if(field.size()>(i<4?4096u:256u)||field.find_first_of("\r\n")!=std::string::npos||field.find('\0')!=std::string::npos)valid=false;
+                    if(field.size()>(i<3?4096u:256u)||field.find_first_of("\r\n")!=std::string::npos||field.find('\0')!=std::string::npos)valid=false;
                 }
                 if(!valid){m_deployStatus="Invalid deployment field (length or line break).";break;}
-                for(size_t i=0;i<7;++i)m_deployFields[i]=command.fields[i];
+                for(size_t i=0;i<6;++i)m_deployFields[i]=command.fields[i];
                 m_deployStart=static_cast<size_t>(start-view.deployScreens.begin());
-                m_deployPassword=command.fields[7];beginXboxDeploy(s,command.action==StudioDebugAction::UpdateTitle);
+                m_deployPassword=command.fields[6];beginXboxDeploy(s,command.action==StudioDebugAction::UpdateTitle);
                 break;
             }
             case StudioDebugAction::LaunchTitle:if(command.context==view.deployContext)launchXboxTitle(s);break;
@@ -6245,7 +6246,7 @@ namespace nx
     }
     bool BlueprintWorkspace::canUpdateXbox()const
     {
-        return !m_deployRunning&&!m_deployBaseline.empty()&&m_deployHost==m_deployFields[4]&&m_deployRemote==m_deployFields[6]&&
+        return !m_deployRunning&&!m_deployBaseline.empty()&&m_deployHost==m_deployFields[3]&&m_deployRemote==m_deployFields[5]&&
             m_deployProject==m_document.name&&m_deployAssetRoot==m_document.assetRoot&&!m_device.active();
     }
     bool BlueprintWorkspace::canLaunchXbox()const
@@ -6270,7 +6271,7 @@ namespace nx
                 const bool ok=code==0&&root["ok"].flag();
                 m_deployStatus=(ok?"Complete: ":"Failed: ")+std::string(root["message"].text());
                 if(!ok&&m_deployStatus.find("Unexpected export entry: game.json")!=std::string::npos)
-                    m_deployStatus="Outdated deployment helper: game.json is required by current Redux. Select deploy_xbox.py bundled beside Studio and retry. Do not delete game.json.";
+                    m_deployStatus="Outdated deployment helper: game.json is required by current Redux. Reinstall Studio to restore its built-in deployment helper. Do not delete game.json.";
                 if(ok&&!m_deployJobHost.empty())
                 {
                     m_deployInstallId.clear();m_deployBaseline=m_deployCandidate;m_deployHost=m_deployJobHost;m_deployRemote=m_deployJobRemote;
@@ -6304,13 +6305,13 @@ namespace nx
         const auto screens=m_document.screens();
         if(click&&in(x,y,140,493,1140,526)&&!screens.empty())
         {m_deployStart=(m_deployStart+1)%screens.size();m_deployField=-1;input.setTyping(false);return;}
-        if(click&&in(x,y,1000,320,1140,356)&&!m_device.active())
-        {m_deployField=-1;input.setTyping(false);m_deployStatus.clear();if(m_device.scanning())m_device.cancelScan();else m_device.scanFtp(s.platform->seconds(),m_deployFields[4]);return;}
-        if(click&&in(x,y,420,152,1140,488))
+        if(click&&in(x,y,1000,278,1140,314)&&!m_device.active())
+        {m_deployField=-1;input.setTyping(false);m_deployStatus.clear();if(m_device.scanning())m_device.cancelScan();else m_device.scanFtp(s.platform->seconds(),m_deployFields[3]);return;}
+        if(click&&in(x,y,420,152,1140,446))
         {m_deployField=static_cast<int>((y-152)/42);input.setTyping(true);}
-        if(m_deployField>=0&&m_deployField<8)
+        if(m_deployField>=0&&m_deployField<7)
         {
-            auto& value=m_deployField==7?m_deployPassword:m_deployFields[m_deployField];
+            auto& value=m_deployField==6?m_deployPassword:m_deployFields[m_deployField];
             const auto& raw=input.raw();const bool paste=raw.keys[static_cast<size_t>(Key::Control)]&&raw.keys[static_cast<size_t>(Key::V)];
             if(paste&&!m_deployPaste)
             {
@@ -6348,14 +6349,16 @@ namespace nx
         const auto screens=m_document.screens();
         if(incremental&&!canUpdateXbox()){m_deployStatus="Use the last successful FTP installation of this project, same address and folder; disconnect and exit to dashboard.";return;}
         if(!m_document.target().xbox()||screens.empty()){m_deployStatus="Select an Original Xbox project with a start screen.";return;}
-        if(m_deployFields[0].empty()||m_deployFields[1].empty()||m_deployFields[2].empty()||m_deployFields[3].empty())
-        {m_deployStatus="Set Python executable, deployment helper, Xbox runtime folder and cooker.";return;}
-        const bool ftp=!m_deployFields[4].empty();
+        if(m_deployFields[0].empty()||m_deployFields[1].empty()||m_deployFields[2].empty())
+        {m_deployStatus="Set Python executable, Xbox runtime folder and cooker.";return;}
+        const bool ftp=!m_deployFields[3].empty();
         if(ftp)
         {
             u32 ip=0;
-            if(!netParseAddress(m_deployFields[4].c_str(),ip)||!ip||ip==kBroadcast||m_deployFields[5].empty()||m_deployFields[6].empty()||m_deployPassword.empty())
-            {m_deployStatus="For FTP, supply IPv4, user, new remote Games folder and password.";return;}
+            if(!netParseAddress(m_deployFields[3].c_str(),ip)||!ip||ip==kBroadcast||m_deployFields[4].empty()||m_deployFields[5].empty()||m_deployPassword.empty())
+            {m_deployStatus="For FTP, supply IPv4, user, new remote title folder and password.";return;}
+            if(studioLaunchPath(m_deployFields[5]).empty())
+            {m_deployStatus="Enter a valid absolute E, F or G folder, e.g. /F/1test/Redux.";return;}
             const char* question=incremental?"Confirm the game is closed and the dashboard FTP server is running. Update ONLY verified existing project files?":"Upload a NEW title using plaintext FTP on your trusted LAN? Existing titles will not be overwritten.";
             if(!s.platform->showMessage("Play on Xbox",question,true))
             {m_deployStatus="FTP cancelled.";return;}
@@ -6363,15 +6366,21 @@ namespace nx
         if(!compileAndExport(s)){m_deployStatus=m_status;return;}
         const std::string job=m_deviceExport+"-job",output=m_deviceExport+"-xbox";
         if(!s.platform->createOwnFolder(job.substr(4).c_str())){m_deployStatus="Cannot create deployment job folder.";return;}
-        std::string exportPath,outputPath,requestPath;
+        std::string exportPath,outputPath,requestPath,helperPath;
         if(!s.platform->blueprintOwnPath(m_deviceExport.c_str(),exportPath)||!s.platform->blueprintOwnPath(output.c_str(),outputPath)||!s.platform->blueprintOwnPath((job+"/request.json").c_str(),requestPath))
         {m_deployStatus="Cannot resolve desktop export paths.";return;}
+        // Extract the exact helper compiled into this Studio executable into the
+        // unique private job directory. No user-selected or stale external script.
+        const auto helper=job+"/deploy_xbox.py";
+        if(!writeVerified(s,helper,std::string(reinterpret_cast<const char*>(studioDeployHelper),sizeof(studioDeployHelper)))||
+            !s.platform->blueprintOwnPath(helper.c_str(),helperPath))
+        {m_deployStatus="Could not stage the built-in Xbox deployment helper.";return;}
         JsonValue request;
         request.put("protocol")->setNumber(2);
         request.put("export")->setText(exportPath);request.put("output")->setText(outputPath);
-        request.put("runtime")->setText(m_deployFields[2]);request.put("cook")->setText(m_deployFields[3]);
+        request.put("runtime")->setText(m_deployFields[1]);request.put("cook")->setText(m_deployFields[2]);
         request.put("start")->setText(screens[m_deployStart%screens.size()]);
-        request.put("host")->setText(m_deployFields[4]);request.put("user")->setText(m_deployFields[5]);request.put("remote")->setText(m_deployFields[6]);
+        request.put("host")->setText(m_deployFields[3]);request.put("user")->setText(m_deployFields[4]);request.put("remote")->setText(m_deployFields[5]);
         if(incremental)
         {
             std::string previous;
@@ -6380,8 +6389,8 @@ namespace nx
         }
         if(!writeVerified(s,job+"/request.json",request.write(false))){m_deployStatus=m_status;return;}
         m_deployResult=job+"/result.json";m_deployCandidate=output;
-        m_deployJobHost=m_deployFields[4];m_deployJobRemote=m_deployFields[6];m_deployJobProject=m_document.name;m_deployJobRoot=m_document.assetRoot;
-        m_deployRunning=s.platform->startBlueprintProcess(m_deployFields[0],{m_deployFields[1],"--request",requestPath},ftp?m_deployPassword:std::string());
+        m_deployJobHost=m_deployFields[3];m_deployJobRemote=m_deployFields[5];m_deployJobProject=m_document.name;m_deployJobRoot=m_document.assetRoot;
+        m_deployRunning=s.platform->startBlueprintProcess(m_deployFields[0],{helperPath,"--request",requestPath},ftp?m_deployPassword:std::string());
         m_deployStatus=m_deployRunning?"Cooking / preparing title in a separate process...":"Could not start the deployment helper.";
     }
     void BlueprintWorkspace::drawXboxDeploy(Canvas& c)
@@ -6389,15 +6398,15 @@ namespace nx
         c.roundRect(100,64,1080,594,8,{0.15f,0.17f,0.20f,1});
         c.text(*m_font,"PLAY ON XBOX / BUILD & DEPLOY",120,78,accent);
         c.text(*m_font,"Build a new title, update an installed title from dashboard FTP, or launch from a connected development title.",140,110,muted);
-        const char* labels[]={"Python executable","deploy_xbox.py path","Extracted Xbox runtime","Redux cook executable","FTP IPv4 (blank = local only)","FTP username","New remote folder","FTP password (session only)"};
-        for(int i=0;i<8;++i)
+        const char* labels[]={"Python executable","Extracted Xbox runtime","Redux cook executable","FTP IPv4 (blank = local only)","FTP username","Remote title folder","FTP password (session only)"};
+        for(int i=0;i<7;++i)
         {
             const float y=152+42.f*static_cast<float>(i);
             c.text(*m_font,labels[i],140,y+9,muted);
-            c.roundRect(420,y,i==4?570:720,36,4,m_deployField==i?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
-            const std::string value=i==7?std::string(m_deployPassword.size(),'*'):m_deployFields[i];
-            c.clip(430,y,i==4?550:700,36);drawEntryText(c,value.c_str(),430,y+8,text,m_deployField==i,nullptr,Align::Left,i==4?546:696);c.noClip();
-            if(i==4){c.roundRect(1000,y,140,36,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,m_device.scanning()?"Cancel scan":"Auto-scan",1070,y+8,text,Align::Center);}
+            c.roundRect(420,y,i==3?570.f:720.f,36,4,m_deployField==i?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
+            const std::string value=i==6?std::string(m_deployPassword.size(),'*'):m_deployFields[i];
+            c.clip(430,y,i==3?550.f:700.f,36);drawEntryText(c,value.c_str(),430,y+8,text,m_deployField==i,nullptr,Align::Left,i==3?546.f:696.f);c.noClip();
+            if(i==3){c.roundRect(1000,y,140,36,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,m_device.scanning()?"Cancel scan":"Auto-scan",1070,y+8,text,Align::Center);}
         }
         const auto screens=m_document.screens();
         c.roundRect(140,493,1000,33,4,{0.20f,0.32f,0.45f,1});
@@ -7015,7 +7024,7 @@ namespace nx
     {
         auto& input = *s.input;
         m_caretVisible=std::fmod(s.platform->seconds(),1.0)<0.55||input.typedCount()>0;
-        m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty()){m_deviceAddress=discovered;m_deployFields[4]=discovered;}updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
+        m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty()){m_deviceAddress=discovered;m_deployFields[3]=discovered;}updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
         updateDetachedDebugger(s);
         resizeWorkspace(*s.canvas);
         if(!m_tileActive)

@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 import io
+import ftplib
 import json
 import shutil
 from deploy_xbox import fatx_component, remote_folder, tree_entries, overlay, prepare, run_request, upload_new, plan_update, upload_update, IDENTITY_FILES
@@ -10,7 +11,9 @@ from deploy_xbox import fatx_component, remote_folder, tree_entries, overlay, pr
 class DeploymentTests(unittest.TestCase):
     def test_path_constraints(self):
         self.assertEqual(remote_folder("/E/Games/Preview"), "/E/Games/Preview")
-        for path in ("/C/Games/Preview", "/E/Games", "/E/Games/../Other", "/F/Other/Game"):
+        self.assertEqual(remote_folder("/F/1test/Redux"), "/F/1test/Redux")
+        self.assertEqual(remote_folder("/f/Redux"), "/F/Redux")
+        for path in ("/C/Games/Preview", "/E", "/E/Games/../Other", "/F/Other/Game/", "/F//Game", "F/Game"):
             with self.assertRaises(ValueError):
                 remote_folder(path)
         for name in ("", "..", "bad:name", "a"*43, "trailing."):
@@ -162,6 +165,32 @@ class DeploymentTests(unittest.TestCase):
             connection.mkd.assert_not_called()
             connection.storbinary.assert_not_called()
 
+    def test_ftp_creates_missing_custom_parents(self):
+        with tempfile.TemporaryDirectory() as temp:
+            title=Path(temp)
+            (title/"default.xbe").write_bytes(b"fixture")
+            connection=MagicMock()
+            connection.__enter__.return_value=connection
+            directories={"/F"}
+            files={}
+            def cwd(path):
+                if path not in directories:
+                    raise ftplib.error_perm("550 missing")
+            def mkdir(path):
+                self.assertIn(path.rsplit("/",1)[0],directories)
+                self.assertNotIn(path,directories)
+                directories.add(path)
+            connection.cwd.side_effect=cwd
+            connection.mkd.side_effect=mkdir
+            connection.storbinary.side_effect=lambda command, stream: files.__setitem__(command[5:],stream.read())
+            connection.size.side_effect=lambda path: len(files[path])
+            with patch("deploy_xbox.ftplib.FTP", return_value=connection):
+                upload_new(title,"192.168.137.213",21,"xbox","test","/F/1test/Redux")
+                self.assertEqual(files["/F/1test/Redux/default.xbe"],b"fixture")
+                with self.assertRaisesRegex(ValueError,"already exists"):
+                    upload_new(title,"192.168.137.213",21,"xbox","test","/F/1test/Redux")
+            self.assertEqual(connection.storbinary.call_count,1)
+
     def test_incremental_plan_and_verified_transfer(self):
         with tempfile.TemporaryDirectory() as temp:
             previous, fresh = Path(temp)/"old", Path(temp)/"new"
@@ -173,7 +202,7 @@ class DeploymentTests(unittest.TestCase):
                     (root/name).write_text(("a" if root == previous else "b")*32)
             self.assertEqual([c[0] for c in plan_update(previous,fresh)],
                              ["media/showcase/Screen/main.as"])
-            destination = "/E/Games/Test"
+            destination = "/F/1test/Redux"
             files = {destination+"/"+p.relative_to(previous).as_posix():p.read_bytes()
                      for p in previous.rglob("*") if p.is_file()}
             connection=MagicMock()
