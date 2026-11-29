@@ -56,7 +56,7 @@ class DeploymentTests(unittest.TestCase):
                 shutil.copytree(command[3], command[4])
             with patch("deploy_xbox.subprocess.run", side_effect=fake_cook):
                 prepare(export, runtime, output, root/"cook", "Screen", True)
-                self.assertTrue((output/"media"/"screen-Screen").is_dir())
+                self.assertFalse((output/"media"/"screen-Screen").exists())
                 self.assertTrue((output/"media"/"debug").is_dir())
                 self.assertTrue((output/"media"/"dev").is_dir())
                 for name in IDENTITY_FILES:
@@ -75,6 +75,42 @@ class DeploymentTests(unittest.TestCase):
                 self.assertFalse((release/"media"/"dev").exists())
                 with self.assertRaises(ValueError):
                     prepare(export, runtime, output, root/"cook", "Screen", True)
+
+    def test_manifest_identity_and_transitive_shared_assets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            export, runtime = root/"export", root/"runtime"
+            screen = export/"Screen"
+            screen.mkdir(parents=True)
+            (screen/"screen.json").write_text('{"title":"Home"}')
+            (screen/"main.as").write_text('class Game { string path="shared:data/level.json"; } // "shared:missing-comment.wav"')
+            identity = "bp-game-1234567890abcdef"
+            (export/"game.json").write_text(json.dumps({"title":"A Game","folder":identity,"home":"Screen"}))
+            (export/"_global").mkdir()
+            (export/"_global"/"local.txt").write_text("project content")
+            (runtime/"media"/"engine").mkdir(parents=True)
+            showcase = runtime/"media"/"showcase"/"shared"
+            (showcase/"data").mkdir(parents=True)
+            (showcase/"data"/"level.json").write_text('{"model":"shared:model/robot.glb","font":"global:freesans.sfn"}')
+            (showcase/"model").mkdir()
+            (showcase/"model"/"robot.glb").write_bytes(b"cooked asset")
+            (showcase/"model"/"unused.glb").write_bytes(b"not needed")
+            (runtime/"default.xbe").write_bytes(b"fixture")
+            def fake_cook(command, check):
+                shutil.copytree(command[3], command[4])
+            with patch("deploy_xbox.subprocess.run", side_effect=fake_cook):
+                output = root/"title"
+                prepare(export,runtime,output,root/"cook","Screen",True)
+                media = output/"media"
+                self.assertEqual(json.loads((media/"game.json").read_text())["folder"],identity)
+                self.assertEqual((media/identity/"shared/model/robot.glb").read_bytes(),b"cooked asset")
+                self.assertTrue((media/identity/"shared/data/level.json").is_file())
+                self.assertFalse((media/identity/"shared/model/unused.glb").exists())
+                self.assertFalse((media/"showcase").exists())
+                (screen/"main.as").write_text('class Game { string path="shared:model/missing.glb"; }')
+                with self.assertRaisesRegex(ValueError,"Missing shared asset"):
+                    prepare(export,runtime,root/"failed",root/"cook","Screen",True)
+                self.assertFalse((root/"failed").exists())
 
     def test_native_request_password_not_persisted(self):
         with tempfile.TemporaryDirectory() as temp:

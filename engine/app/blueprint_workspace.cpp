@@ -46,6 +46,8 @@ namespace nx
         constexpr Color text = {0.88f, 0.91f, 0.96f, 1};
         constexpr Color muted = {0.57f, 0.65f, 0.76f, 1};
         constexpr Color accent = {0.27f, 0.65f, 0.98f, 1};
+        std::string projectGameFolder(const std::string& name)
+        {return "bp-game-"+scriptFingerprint(name.data(),name.size());}
         bool in(float x, float y, float left, float top, float right, float bottom)
         { return x >= left && x < right && y >= top && y < bottom; }
         constexpr Color nodeColours[]={{0.20f,0.34f,0.48f,1},{0.59f,0.23f,0.24f,1},{0.25f,0.47f,0.31f,1},{0.63f,0.40f,0.17f,1},{0.35f,0.30f,0.57f,1},{0.18f,0.48f,0.51f,1},{0.54f,0.29f,0.46f,1},{0.35f,0.37f,0.40f,1}};
@@ -4344,6 +4346,13 @@ namespace nx
         for(const auto& screen:screens)
             if(!writeVerified(s,"own/"+root+"/"+screen.id+"/screen.json",screen.manifest))
             {m_status="Incomplete project export. Do not install own/"+root;return false;}
+        if(screens.empty()){m_status="No screens to export.";return false;}
+        JsonValue game;
+        game.put("title")->setText(m_document.name);
+        game.put("folder")->setText(projectGameFolder(m_document.name));
+        game.put("home")->setText(screens.front().id);
+        if(!writeVerified(s,"own/"+root+"/game.json",game.write(false)))
+        {m_status="Incomplete game manifest. Do not install own/"+root;return false;}
         m_deviceExport="own/"+root;
         m_status="Exported own/"+root+" | Install into a separate project folder.";
         NX_INFO("Blueprint Studio: %s",m_status.c_str());return true;
@@ -5240,7 +5249,7 @@ namespace nx
         std::string commands="{\"cmd\":\"clearBreakpoints\"}\n";size_t total=0;
         for(const auto& screen:screens)
         {
-            JsonValue message;message.put("cmd")->setText("breakpoints");message.put("file")->setText("blueprint-game/"+screen.id+"/main.as");
+            JsonValue message;message.put("cmd")->setText("breakpoints");message.put("file")->setText(projectGameFolder(m_document.name)+"/"+screen.id+"/main.as");
             message.put("fingerprint")->setText(scriptFingerprint(screen.source.data(),screen.source.size()));
             auto* lines=message.put("lines");lines->setArray();
             auto* conditions=message.put("conditions");conditions->setArray();
@@ -5254,7 +5263,7 @@ namespace nx
                 const auto& condition=m_document.graphs[g].nodes[n].watchCondition;
                 if(!condition.empty()){auto* item=conditions->add();item->put("line")->setNumber(static_cast<double>(span.firstLine));item->put("when")->setText(condition);}
             }
-            if(!nodes.empty()){commands+=message.write(true)+"\n";message.put("file")->setText("showcase/"+screen.id+"/main.as");commands+=message.write(true)+"\n";}
+            if(!nodes.empty()){commands+=message.write(true)+"\n";message.put("file")->setText("blueprint-game/"+screen.id+"/main.as");commands+=message.write(true)+"\n";message.put("file")->setText("showcase/"+screen.id+"/main.as");commands+=message.write(true)+"\n";}
         }
         m_deviceFeedback=m_device.sendBreakpoints(commands)?"Sent "+std::to_string(total)+" guarded breakpoint lines; matching source only.":"Breakpoint request too large or unavailable.";
     }
@@ -5265,7 +5274,7 @@ namespace nx
         if(!compileBlueprintProject(m_document,screens,error)){m_deviceFeedback=error;return;}
         for(const auto& screen:screens)
         {
-            if(m_device.file()!="blueprint-game/"+screen.id+"/main.as"&&m_device.file()!="showcase/"+screen.id+"/main.as")continue;
+            if(m_device.file()!=projectGameFolder(m_document.name)+"/"+screen.id+"/main.as"&&m_device.file()!="blueprint-game/"+screen.id+"/main.as"&&m_device.file()!="showcase/"+screen.id+"/main.as")continue;
             if(m_device.fingerprint()!=scriptFingerprint(screen.source.data(),screen.source.size()))
             {m_deviceFeedback="Source mismatch: re-export/deploy the current project.";return;}
             const auto location=blueprintSourceLocation(screen.map,m_device.line());
@@ -5280,7 +5289,7 @@ namespace nx
     {
         if(fingerprint.empty()||!line)return {};
         for(size_t i=0;i<m_remoteMaps.size()&&i<m_remoteFingerprints.size();++i)
-            if((file=="blueprint-game/"+m_remoteMaps[i].id+"/main.as"||file=="showcase/"+m_remoteMaps[i].id+"/main.as")&&fingerprint==m_remoteFingerprints[i])
+            if((file==projectGameFolder(m_document.name)+"/"+m_remoteMaps[i].id+"/main.as"||file=="blueprint-game/"+m_remoteMaps[i].id+"/main.as"||file=="showcase/"+m_remoteMaps[i].id+"/main.as")&&fingerprint==m_remoteFingerprints[i])
                 return blueprintSourceLocation(m_remoteMaps[i].map,line);
         return {};
     }

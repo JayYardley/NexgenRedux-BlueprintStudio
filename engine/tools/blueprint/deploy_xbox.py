@@ -62,6 +62,118 @@ def overlay(source, destination):
                 shutil.copy2(entry, target)
 
 
+ENGINE_ASSETS = frozenset(("ai.as", "scene.as", "states.as", "menu.as", "freesans.sfn", "certificates.pem"))
+GAME_ID = re.compile(r"(?:blueprint-game|bp-game-[0-9a-f]{16})\Z")
+SCRIPT_TOKENS = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"')
+SHARED_REFERENCE = re.compile(r"(global|shared):([A-Za-z0-9_./ -]+)\Z")
+
+
+def export_manifest(export, start):
+    path = export / "game.json"
+    if not path.exists():
+        # Old native exports are still usable; they lack a persistent project identity.
+        return {"title": "Blueprint Game", "folder": "blueprint-game", "home": start}
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Invalid exported game manifest.")
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(manifest, dict) or not isinstance(manifest.get("title"), str)
+            or not manifest["title"].strip() or not isinstance(manifest.get("folder"), str)
+            or not GAME_ID.fullmatch(manifest["folder"])):
+        raise ValueError("Invalid exported game identity.")
+    return {"title": manifest["title"], "folder": manifest["folder"], "home": start}
+
+
+def shared_references(file):
+    """Find concrete string-literal paths, including JSON stored in generated scripts."""
+    if file.suffix.lower() not in (".as", ".json"):
+        return
+    if file.stat().st_size > 8 * 1024 * 1024:
+        raise ValueError(f"Dependency scan exceeds 8 MiB: {file.name}")
+    source = file.read_text(encoding="utf-8-sig")
+    def visit(value, depth=0):
+        if depth > 32:
+            raise ValueError("Asset dependency JSON exceeds nesting limit.")
+        if isinstance(value, dict):
+            for child in value.values():
+                yield from visit(child, depth+1)
+        elif isinstance(value, list):
+            for child in value:
+                yield from visit(child, depth+1)
+        elif isinstance(value, str):
+            match = SHARED_REFERENCE.fullmatch(value)
+            if match:
+                scope, relative = match.groups()
+                parts = relative.split("/")
+                if scope == "global" and relative in ENGINE_ASSETS:
+                    return
+                if any(not part or part in (".", "..") for part in parts):
+                    return  # Directory prefixes are not individual file dependencies.
+                for part in parts:
+                    fatx_component(part)
+                # A directory used by Assets::list is not a concrete asset reference.
+                if Path(relative).suffix:
+                    yield relative
+            elif value.lstrip().startswith(("{", "[")):
+                try:
+                    nested = json.loads(value)
+                except ValueError:
+                    return
+                yield from visit(nested, depth+1)
+    if file.suffix.lower() == ".json":
+        try:
+            value = json.loads(source)
+        except ValueError:
+            return  # Some native assets are permissive JSON; runtime validates these.
+        yield from visit(value)
+    else:
+        for token in SCRIPT_TOKENS.finditer(source):
+            value = token.group()
+            if value.startswith('"'):
+                try:
+                    value = json.loads(value)
+                except ValueError:
+                    continue
+                yield from visit(value)
+
+
+def stage_shared_dependencies(game, runtime_media, game_id):
+    """Copy referenced cooked showcase assets, never the whole showcase.
+
+    Explicit project files win. Files are scanned transitively for additional
+    shared: references. Dynamic paths must be imported into project shared media.
+    """
+    roots = [runtime_media / "showcase" / "shared"]
+    old_manifest = runtime_media / "game.json"
+    if old_manifest.is_file():
+        old = json.loads(old_manifest.read_text(encoding="utf-8"))
+        if isinstance(old, dict) and old.get("folder") == game_id:
+            roots.append(runtime_media / game_id / "shared")
+    shared = game / "shared"
+    pending = [p for p in game.rglob("*") if p.is_file()]
+    scanned = set()
+    imported = 0
+    while pending:
+        file = pending.pop()
+        if file in scanned:
+            continue
+        scanned.add(file)
+        for relative in shared_references(file):
+            dest = shared.joinpath(*relative.split("/"))
+            if dest.is_file():
+                pending.append(dest)
+                continue
+            source = next((root.joinpath(*relative.split("/")) for root in roots
+                           if root.joinpath(*relative.split("/")).is_file()), None)
+            if source is None:
+                raise ValueError(f"Missing shared asset: {relative}. Import it into the project before deployment.")
+            imported += 1
+            if imported > 4096:
+                raise ValueError("Too many referenced shared assets.")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, dest)
+            pending.append(dest)
+
+
 def prepare(export, runtime, output, cooker, start, development):
     if output.exists():
         raise ValueError("Output must be a new folder.")
@@ -72,8 +184,14 @@ def prepare(export, runtime, output, cooker, start, development):
     for source in (export, runtime):
         if output.resolve().is_relative_to(source.resolve()):
             raise ValueError("Output must be outside both input folders.")
+    tree_entries(export)
+    tree_entries(runtime)
+    manifest = export_manifest(export, start)
+    game = manifest["folder"]
     screens = []
     for directory in sorted(export.iterdir()):
+        if directory.name == "game.json":
+            continue
         if directory.name in ("_global", "shared"):
             if not directory.is_dir() or directory.is_symlink():
                 raise ValueError("Invalid shared media folder.")
@@ -91,26 +209,23 @@ def prepare(export, runtime, output, cooker, start, development):
         raise ValueError("No native exported screens.")
     if start not in screens:
         raise ValueError("Choose an exported screen with --start: " + ", ".join(screens))
-    fatx_component("screen-" + start)
     if not (runtime / "media" / "engine").is_dir():
         raise ValueError("Select a Redux runtime with the new media/engine layout; update older runtime packages first.")
     if (export / "_global").is_dir() and (export / "shared").is_dir():
         raise ValueError("Ambiguous export: both _global and shared folders exist.")
-    tree_entries(export)
-    tree_entries(runtime)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".redux-stage-", dir=output.parent) as temporary:
         work = Path(temporary)
         raw, cooked, title = work / "raw", work / "cooked", work / "title"
-        game = "blueprint-game"
         (raw / game).mkdir(parents=True)
         for screen in screens:
             shutil.copytree(export / screen, raw / game / screen)
         shared = export / ("shared" if (export / "shared").is_dir() else "_global")
         if shared.is_dir():
             shutil.copytree(shared, raw / game / "shared")
-        (raw / "game.json").write_text(json.dumps({"title": "Blueprint Game", "folder": game, "home": start}) + "\n", encoding="utf-8")
+        (raw / "game.json").write_text(json.dumps(manifest, ensure_ascii=False) + "\n", encoding="utf-8")
         subprocess.run([str(cooker.resolve()), "--platform", "xboxog", str(raw), str(cooked)], check=True)
+        stage_shared_dependencies(cooked / game, runtime / "media", game)
         shutil.copytree(runtime, title)
         media = title / "media"
         for marker in media.iterdir():
@@ -119,7 +234,16 @@ def prepare(export, runtime, output, cooker, start, development):
                     raise ValueError(f"Runtime contains a nonempty startup marker: {marker.name}")
                 marker.rmdir()
         # The installed engine remains authoritative. Showcase demos are not a game dependency.
-        for name in ("showcase", "blueprint-game"):
+        previous_game = "showcase"
+        existing_manifest = media / "game.json"
+        if existing_manifest.is_file():
+            prior = json.loads(existing_manifest.read_text(encoding="utf-8"))
+            if not isinstance(prior, dict) or not isinstance(prior.get("folder"), str):
+                raise ValueError("Invalid runtime game manifest.")
+            previous_game = fatx_component(prior["folder"])
+            if previous_game.lower() in ("engine", "debug", "dev", "tour", "trial", "demo", "clean", "null"):
+                raise ValueError("Runtime manifest uses a reserved folder.")
+        for name in {"showcase", "blueprint-game", game, previous_game}:
             existing = media / name
             if existing.is_dir():
                 shutil.rmtree(existing)
@@ -133,7 +257,7 @@ def prepare(export, runtime, output, cooker, start, development):
                 if not existing.is_file():
                     raise ValueError("Unexpected launch identity directory.")
                 existing.unlink()
-        (media / ("screen-" + start)).mkdir()
+        # game.json already opens the selected home screen; a screen marker would push it twice.
         if development:
             (media / "debug").mkdir()
             (media / "dev").mkdir()
@@ -225,13 +349,20 @@ def plan_update(previous, fresh):
     if old.keys() != new.keys() or any(old[k][1] != new[k][1] for k in old):
         raise ValueError("Files or folders were added/removed. Install a new title instead.")
     changes = []
+    manifest = previous / "media" / "game.json"
+    prefixes = ("media/showcase/", "media/global/")
+    if manifest.is_file():
+        info = json.loads(manifest.read_text(encoding="utf-8"))
+        if not isinstance(info, dict) or not isinstance(info.get("folder"), str) or not GAME_ID.fullmatch(info["folder"]):
+            raise ValueError("Invalid installed Blueprint game identity. Install a new title.")
+        prefixes = ("media/" + info["folder"] + "/",)
     for name in sorted(old):
         if old[name][1] or name in IDENTITY_FILES:
             continue
         before, after = digest_file(old[name][0]), digest_file(new[name][0])
         if before == after:
             continue
-        if not name.startswith(("media/blueprint-game/", "media/showcase/", "media/global/")):
+        if not name.startswith(prefixes):
             raise ValueError("Runtime or startup configuration changed. Install a new title.")
         changes.append((name, old[name][0], new[name][0], before, after))
     for name in IDENTITY_FILES:
