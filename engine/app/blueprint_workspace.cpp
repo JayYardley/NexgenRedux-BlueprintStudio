@@ -1265,6 +1265,7 @@ namespace nx
     {
         const auto lower=[](std::string value){for(char& ch:value)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));return value;};
         const auto query=lower(m_referenceQuery);
+        for(size_t i=0;i<m_references.size();++i)if(query==m_references[i].id)return {i};
         std::vector<size_t> rows;
         for(size_t i=0;i<m_references.size();++i)
         {

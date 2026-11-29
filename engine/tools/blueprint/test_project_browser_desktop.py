@@ -102,6 +102,24 @@ with direct_log.open("wb") as out:
                 return False
         wait_for(lambda:direct_window() and "project library opened" in direct_log.read_text(errors="replace"),"bare Studio project library")
         capture("00-direct-launch")
+        # Separate host/save root so the editable reference draft cannot affect
+        # the existing first-person project/recovery interaction regression.
+        xdo("windowfocus","--sync",window)
+        click(140,338)
+        capture("00b-redux-reference-folder")
+        click(126,418)
+        xdo("type","--delay",35,"tiles")
+        key("Return")
+        capture("00c-reference-search")
+        click(1205,180)  # Where a user project would have its delete control.
+        wait_for(lambda:"opened Redux reference tiles" in direct_log.read_text(errors="replace"),"open permanent Tiles reference")
+        direct_own=direct/"own"
+        assert not list(direct_own.glob("blueprint-project-*.bp.json")), "Reference was installed as a deletable user project"
+        reference=list(direct_own.glob("bpa-*/Screen/asset/studio-reference/original.as"))
+        assert reference and reference[0].stat().st_size>0
+        click(850,18)
+        click(140,338)
+        capture("00d-reference-reopened")
         click(1120,133)
         process.wait(timeout=10)
     finally:
@@ -131,21 +149,6 @@ with log.open("wb") as out:
         wait_for(lambda:logged("project library opened") and find_studio(),"Blueprint Studio library tile")
         xdo("windowfocus","--sync",window)
         capture("02-project-browser")
-        # Permanent references are not managed project files and are collapsed initially.
-        click(140,338)
-        capture("02b-redux-reference-folder")
-        click(126,418)
-        xdo("type","--delay",35,"tiles")
-        key("Return")
-        capture("02c-reference-search")
-        click(1205,180)  # Where a user project would have its delete control.
-        wait_for(lambda:logged("opened Redux reference tiles"),"open permanent Tiles reference")
-        assert not list(own.glob("blueprint-project-*.bp.json")), "Reference was installed as a deletable user project"
-        reference=list(own.glob("bpa-*/Screen/asset/studio-reference/original.as"))
-        assert reference and reference[0].stat().st_size>0
-        click(850,18)
-        click(140,338)
-        capture("02d-reference-reopened")
         click(140,234)  # New project
         click(740,215)  # First person template
         click(500,565)  # Project name
