@@ -72,7 +72,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1570);
+    NX_EXPECT(blueprintCatalogue().size()==1581);
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
     if(save&&save->inputs.size()==3)NX_EXPECT(save->inputs[0].type=="exec"&&save->inputs[2].type=="string");
@@ -2643,6 +2643,40 @@ NX_TEST(nativeImportNamedReduxColorsStayTypedAndRespectLocalScope)
     if(!importBlueprintScreen("class Shadow : Screen {void draw(Canvas@ c){Color White=Color(0,0,0);c.rect(0,0,1,1,White);}}",doc,error)||!compileBlueprint(doc,source,error))
     {NX_ERROR("Named colour shadow: %s",error.c_str());NX_EXPECT(false);return;}
     for(const auto& graph:doc.graphs)for(const auto& node:graph.nodes)NX_EXPECT(node.kind!="constant:color:White");
+}
+
+NX_TEST(nativeImportSelectValuesAndExactNumericFieldDefaults)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const auto* script=R"(class Demo : Screen {
+        float t=0, speed=120, offset=-30;
+        uint index=0;
+        int divisor=0;
+        void onEnter(){
+            int selected=true ? 7 : 5/divisor;
+            string label=selected==7 ? "yes" : false ? "no" : "other";
+            Save::set("select",label);
+        }
+        void draw(Canvas@ c){c.rect(0,0,1,1,index==uint(0) ? White : Black);}
+    })";
+    if(!importBlueprintScreen(script,doc,error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Select import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const char* type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color"})
+    {
+        const auto* spec=blueprintSpec("select:"+std::string(type));
+        NX_EXPECT(spec&&spec->pure&&spec->inputs.size()==3&&spec->outputs.size()==1&&spec->outputs.front().type==type);
+    }
+    size_t selects=0;for(const auto& g:doc.graphs)for(const auto& n:g.nodes)if(n.kind.rfind("select:",0)==0)++selects;
+    NX_EXPECT(selects==4&&source.find(" ? ")!=std::string::npos);
+    NX_EXPECT(doc.serialize(bytes,error)&&reopened.load(bytes.data(),bytes.size(),error)&&compileBlueprint(reopened,source,error));
+    for(const char* invalid:{"class Bad : Screen {float x=16777217;}", "class Bad : Screen {uint x=-1;}",
+        "class Bad : Screen {float x=2147483648;}", "class Bad : Screen {void onEnter(){int x=1 ? 2 : 3;}}",
+        "class Bad : Screen {void onEnter(){float x=true ? 1 : 2.0f;}}",
+        "class Bad : Screen {void onEnter(){int x=true ? 1;}}"})
+    {
+        NX_EXPECT(!importBlueprintScreen(invalid,doc,error));
+        std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+    }
 }
 
 NX_TEST(nativeTileMapPaintPreservesOtherSceneData)

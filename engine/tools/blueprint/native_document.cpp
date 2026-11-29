@@ -537,6 +537,14 @@ namespace nx
                 for(const std::string target:{"int","uint","int64","uint64","float","double"})
                     if(target!=type)operation("cast:"+type+":"+target,"Convert "+type+" to "+target,"Conversions",type,target,"cast",true);
             }
+            for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color"})
+            {
+                BlueprintNodeSpec spec;
+                spec.id="select:"+type;spec.title="Select ("+type+")";spec.category="Logic";
+                spec.pure=true;spec.result=type;
+                spec.inputs={{"condition","bool"},{"true",type},{"false",type}};
+                spec.outputs={{"result",type}};result.push_back(std::move(spec));
+            }
             for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Entity@","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Curve@","Batch@","Packed@","Zip@","Font@","Texture@"})
             {
                 BlueprintNodeSpec spec;
@@ -1916,7 +1924,7 @@ namespace nx
                     "api:Entity:set_color:Entity@,Color","api:Entity:set_name:Entity@,string",
                     "api:Entity:shape:Entity@,Solid,Color"})
                     if(k==exact){allowed=true;break;}
-                if(k.rfind("literal:",0)==0||k.rfind("constant:color:",0)==0||k.rfind("var:get:",0)==0||k.rfind("var:set:",0)==0||
+                if(k.rfind("literal:",0)==0||k.rfind("constant:color:",0)==0||k.rfind("select:",0)==0||k.rfind("var:get:",0)==0||k.rfind("var:set:",0)==0||
                     k.rfind("capture:",0)==0||(k.rfind("typed:",0)==0&&k.rfind("typed:global:",0)!=0))
                     allowed=true;
                 const auto* base=blueprintSpec(k);

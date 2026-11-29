@@ -4067,6 +4067,35 @@ NX_TEST(nativeNamedReduxColorsCompileAndDraw)
     }
 }
 
+NX_TEST(nativeReduxSelectEvaluatesOnlyChosenBranch)
+{
+    const auto* original=R"(class Demo : Screen {
+        float t=0, speed=120, offset=-30;
+        uint index=0;
+        int divisor=0;
+        void onEnter(){
+            int selected=true ? 7 : 5/divisor;
+            int other=false ? 5/divisor : 8;
+            string label=selected==7 && other==8 && speed==120.0f && offset==-30.0f && index==uint(0) ? "yes" : "no";
+            Save::set("select",label);
+        }
+        void draw(Canvas@ c){c.rect(0,0,1,1,index==uint(0) ? White : Black);}
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Select runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& script:std::vector<std::string>{original,generated})
+    {
+        Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+        if(!r.screens.validateBlueprintSource(script,error))
+        {NX_ERROR("Select script: %s",error.c_str());NX_EXPECT(false);return;}
+        r.platform.files["project/main/screen.json"]="{\"title\":\"Select values\"}";
+        r.platform.files["project/main/main.as"]=script;
+        if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+        r.step(3);NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("select","missing"),"yes")==0);
+    }
+}
+
 NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;

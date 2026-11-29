@@ -182,6 +182,14 @@ namespace nx
                     if(pin!="progress"&&pin!="elapsed"&&pin!="finished")return fail(node,"Unknown Timeline output.");
                     result="bp_timeline_"+pin+"_"+std::to_string(node);return true;
                 }
+                // Emit a conditional expression rather than an eager helper call.
+                // Only the selected input is evaluated by the native script runtime.
+                if(n.kind.rfind("select:",0)==0&&pin=="result")
+                {
+                    std::string condition,yes,no;
+                    if(!value(node,"condition",condition,depth)||!value(node,"true",yes,depth)||!value(node,"false",no,depth))return false;
+                    result="(("+condition+") ? ("+yes+") : ("+no+"))";return true;
+                }
                 if(n.kind=="math:orbit-position"&&pin=="result")
                 {
                     std::string center,radius,height,turns;

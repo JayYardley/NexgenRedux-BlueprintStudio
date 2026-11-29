@@ -20,3 +20,8 @@ Pinned media revision: `96e63b52afe5b40df522f2f5040dbe6f8aca285e`. All 85 folder
 The first pass does not implement all conversions or lossless mixed source. Cross-screen references and case-sensitive/uppercase asset paths remain explicit blockers. Original native demo dependencies are copied from pinned media into private roots; no runtime dependency on a separate game engine. 
 
 The project browser reference folder has a title/ID/category/description search, and the native desktop regression opens Tiles by clicking where a normal project delete button would be: the permanent entry opens as a private copy instead, never producing a deletable managed project file automatically.
+
+
+### Audit visibility and first shared fixes
+
+Run #281 passed Windows/macOS runtime tests but did not expose successful CTest stdout. The workspace workflow now emits all 85 per-screen rows, checks unique coverage and groups the exact first diagnostics. Read the `Report all 85 native Redux reference import results` step, not just the test's pass/fail. Source inspection of 20 original pinned screens (not native conversion counts) found conditional expressions in arena, blend, blocks, cache, clip, gauges, input, moves, sounds, system, text, tweens, widgets and wireframe, and ordinary numeric field defaults throughout. Typed Select and exact numeric field defaults address those shared gaps; no complete demo conversion is claimed until the audit reruns. Asset-loading field initializers are still a separate priority and must preserve original construction semantics.

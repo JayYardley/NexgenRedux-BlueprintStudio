@@ -96,3 +96,10 @@ Verification #280 (8e1c995) completed successfully on all five jobs before the r
 ### 8.2 native named colour nodes
 
 The importer and native node library now expose the nine documented Redux Color constants (White, Black, Red, Orange, Yellow, Green, Blue, Purple, Gray). Each is a typed pure node under Values / Colors, generated as the original engine symbol rather than a baked approximation. Local, parameter, member and module variable names take precedence on import. Added document save/reopen, rejection, local-shadow and native draw regression coverage; exact-revision CI remains required. Tiles is still an adaptation until its remaining original-source blockers are resolved.
+
+
+### 8.2 showcase-driven Select and field defaults
+
+Native CI #281's successful Windows/macOS runtime jobs suppressed audit rows because CTest uses --output-on-failure. The Linux workspace now explicitly extracts all 85 native audit rows and totals from LastTest.log and groups exact first-blocker diagnostics; a missing or duplicate row fails the audit-report step. No conversions are counted from a green test alone.
+
+A direct inspection of 20 pinned source files found recurring conditional values and integer-initialized float/uint fields. Added typed Select nodes (11 value types), preserving short-circuit evaluation and right-associative nesting in the original script runtime; mixed branch types remain rejected. Exact ordinary signed integer defaults for float and nonnegative int defaults for uint now retain the field's declared type and construction timing. Added source round-trip, rejection and original/generated runtime checks, including unselected division by zero. Asset constructors, arrays and arbitrary nested effectful expressions remain outstanding. Exact revision requires CI.

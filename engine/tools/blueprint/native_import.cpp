@@ -74,7 +74,7 @@ namespace nx
                 const auto two=source.substr(i,2);
                 if(two=="::"||two=="=="||two=="!="||two=="<="||two==">="||two=="&&"||two=="||"||two=="+="||two=="-="||two=="*="||two=="/="||two=="%="||two=="++"||two=="--")
                 {tokens.push_back({Kind::Symbol,two,atLine});i+=2;continue;}
-                if(std::string("{}[]();:,.=@+-*/%<>!").find(c)!=std::string::npos)
+                if(std::string("{}[]();:?,.=@+-*/%<>!").find(c)!=std::string::npos)
                 {tokens.push_back({Kind::Symbol,std::string(1,c),atLine});++i;continue;}
                 return fail("Unsupported character or directive; source was not converted.");
             }
@@ -453,6 +453,20 @@ namespace nx
                     if(!add(kind,n)||!bind(n,"a",v)||!bind(n,"b",b))return false;
                     v={spec->result,"","result",n};
                 }
+                // Conditional values bind more weakly than binary operators and are
+                // right-associative. Do not hoist effectful calls from either branch.
+                if(minimum==1&&take("?"))
+                {
+                    Depth guard(nesting);if(nesting>64)return fail("Expression nesting limit exceeded.");
+                    Value yes,no;
+                    if(v.type!="bool")return fail("Select condition must be bool.");
+                    if(!expression(yes)||!expect(":")||!expression(no))return false;
+                    if(yes.type!=no.type)return fail("Select branches require matching types; use explicit conversions.");
+                    const auto kind="select:"+yes.type;
+                    if(!blueprintSpec(kind))return fail("Unsupported Select value type: "+yes.type+".");
+                    size_t n;if(!add(kind,n)||!bind(n,"condition",v)||!bind(n,"true",yes)||!bind(n,"false",no))return false;
+                    v={yes.type,"","result",n};
+                }
                 return true;
             }
             bool functionCall(const std::string& id,const std::vector<Value>& args,Flow& flow,Value& result,bool instanceOnly=false)
@@ -774,8 +788,19 @@ namespace nx
                             else if(!negative&&(is("true")||is("false"))){v.type="bool";v.literal=peek().text;++at;}
                             else return fail("Field initializer must be a supported typed literal.");
                             if(explicitUint){if(v.type!="int"||(negative&&type!="int64")||!expect(")"))return fail("Expected an explicitly typed decimal integer.");v.type=type;}
-                            if(v.type!=type||(negative&&(type=="uint"||type=="uint64"||type=="bool"||type=="string")))return fail("Field initializer requires an exact literal type.");
-                            field.value=(negative?"-":"")+v.literal;
+                            if(negative&&(type=="uint"||type=="uint64"||type=="bool"||type=="string"))return fail("Invalid negative field initializer.");
+                            if(negative)v.literal="-"+v.literal;
+                            if(v.type!=type)
+                            {
+                                // Accept the ordinary integer defaults used by native screens.
+                                // Keep the original declared type and reject rounded or out-of-range values.
+                                if(v.type!="int"||(type!="float"&&type!="uint")||
+                                    v.literal.size()>11||conversionRank(v,type)<0)
+                                    return fail("Field initializer requires an exact literal type.");
+                                const double number=std::strtod(v.literal.c_str(),nullptr);
+                                if(number< -2147483648.0||number>2147483647.0)return fail("Field initializer integer outside int range.");
+                            }
+                            field.value=v.literal;
                         }
                         const auto entry=std::find_if(doc.graphs.begin(),doc.graphs.end(),[&](const auto& g){return g.owner==owner&&g.name==(behaviour?"start":"onEnter");});
                         if(entry==doc.graphs.end())return fail("Missing variable declaration owner.");
