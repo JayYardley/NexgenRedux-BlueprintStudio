@@ -78,8 +78,9 @@ namespace nx
             updateDeploy(view);
             EnableWindow(m_address,!view.active&&!view.scanning);
             if(m_lastAddress!=view.address||view.active){if(GetFocus()!=m_address||view.active){setText(m_address,wide(view.address));m_lastAddress=view.address;}}
-            EnableWindow(m_scanButton,studioDebugActionEnabled(StudioDebugAction::Scan,view));
-            setText(m_scanButton,view.scanning?L"Scanning...":L"Auto-scan Xbox");
+            m_scanning=view.scanning;
+            EnableWindow(m_scanButton,studioDebugActionEnabled(view.scanning?StudioDebugAction::CancelScan:StudioDebugAction::Scan,view));
+            setText(m_scanButton,view.scanning?L"Cancel scan":L"Auto-scan Xbox");
             for(unsigned i=0;i<15;++i)EnableWindow(m_buttons[i],studioDebugActionEnabled(static_cast<StudioDebugAction>(i+1),view));
             setText(m_statusLabel,view.ready?(view.paused?L"PAUSED: resume or step through the game.":L"CONNECTED: the Xbox game is running."):view.active?L"CONNECTING...":view.scanning?L"SCANNING: looking for Xbox on the LAN...":L"NOT CONNECTED: auto-scan or enter the Xbox IP.");
             setText(m_buttons[2],view.paused?L"Resume game":L"Pause game");
@@ -322,7 +323,7 @@ namespace nx
                     auto* bounds=reinterpret_cast<MINMAXINFO*>(lParam);bounds->ptMinTrackSize.x=680;bounds->ptMinTrackSize.y=580;return 0;
                 }
                 if(message==WM_COMMAND&&HIWORD(wParam)==BN_CLICKED&&LOWORD(wParam)==116)
-                {self->m_pending={};self->m_pending.action=StudioDebugAction::Scan;self->m_pending.text=readAscii(self->m_address);return 0;}
+                {self->m_pending={};self->m_pending.action=self->m_scanning?StudioDebugAction::CancelScan:StudioDebugAction::Scan;self->m_pending.text=readAscii(self->m_address);return 0;}
                 if(message==WM_COMMAND&&HIWORD(wParam)==BN_CLICKED)
                 {
                     const int id=LOWORD(wParam);
@@ -351,7 +352,7 @@ namespace nx
         HWND m_deployLabels[8]={},m_deployEdits[8]={},m_browse[4]={},m_deployButtons[3]={};
         HBRUSH m_background=nullptr,m_editBrush=nullptr;
         std::string m_deployContext;std::vector<std::string> m_screenNames;
-        bool m_more=false,m_deployMode=false;
+        bool m_more=false,m_deployMode=false,m_scanning=false;
         ULONGLONG m_lastSummaryTick=0;
         StudioDebugCommand m_pending;
         std::string m_lastSummary,m_lastWatch,m_lastAddress;

@@ -26,6 +26,7 @@ extern char** environ;
 #include <GL/glx.h>
 #undef None
 #include "platform/linux/studio_panel_x11.h"
+#include "platform/studio_debug_panel.h"
 
 namespace nx
 {
@@ -344,10 +345,14 @@ namespace nx
             StudioPanelCommand updateStudioPanel(StudioPanel panel,const StudioPanelView& view) override
             {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)?m_studioPanels[i].update(view):StudioPanelCommand{};}
             void closeStudioPanels() override {for(auto& panel:m_studioPanels)panel.destroy();}
+            bool openStudioDebugger(const StudioDebugView& view) override {return m_debugPanel.open(studioDebugPanel(view));}
+            StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override {return studioDebugPanelCommand(m_debugPanel.update(studioDebugPanel(view)),view);}
+            void closeStudioDebugger() override {m_debugPanel.destroy();}
             const InputState& input() const override { return m_input; }
             const char* name() const override { return "Linux"; }
 
         private:
+            StudioX11Panel m_debugPanel;
             StudioX11Panel m_studioPanels[static_cast<size_t>(StudioPanel::Count)];
             bool createContext(GLXFBConfig config)
             {

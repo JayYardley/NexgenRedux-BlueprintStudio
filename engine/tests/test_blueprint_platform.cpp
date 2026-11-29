@@ -12,6 +12,7 @@ using NativePlatform = nx::PlatformWindows;
 using NativePlatform = nx::PlatformPosix;
 #endif
 #include "net/socket.h"
+#include "platform/studio_debug_panel.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -92,7 +93,14 @@ int main()
     nx::StudioDebugView debug;
     CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Connect,debug));
     CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Scan,debug));
+    debug.address="192.168.137.34";
+    const auto debugPanel=nx::studioDebugPanel(debug);
+    const auto key=[](StudioDebugAction action){return std::to_string(static_cast<unsigned>(action));};
+    CHECK(nx::studioDebugPanelCommand({nx::StudioPanelAction::Activate,debugPanel.context,key(StudioDebugAction::Connect),""},debug).text==debug.address);
+    CHECK(nx::studioDebugPanelCommand({nx::StudioPanelAction::Apply,debugPanel.context,key(StudioDebugAction::SetAddress),"192.168.8.2"},debug).action==StudioDebugAction::SetAddress);
     debug.scanning=true;
+    CHECK(nx::studioDebugActionEnabled(StudioDebugAction::CancelScan,debug));
+    CHECK(nx::studioDebugPanelCommand({nx::StudioPanelAction::Activate,debugPanel.context,key(StudioDebugAction::CancelScan),""},debug).action==StudioDebugAction::CancelScan);
     CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Scan,debug));
     CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Connect,debug));
     debug.scanning=false;

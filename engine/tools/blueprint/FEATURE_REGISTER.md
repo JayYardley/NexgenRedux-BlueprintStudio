@@ -71,3 +71,7 @@ Added conservative contextual numeric casts and overload ranking in the importer
 ### 8.2 native tile authoring pass
 
 Added a native letter-grid tile painting workspace accessible from Scene, with layer/brush selection, dot-brush erase, bounded per-edit undo, draft save, external-file conflict checking and preservation of unrelated scene JSON values. The grid is an editor visualization, not a texture/autotile preview; arbitrary native entity editing and tile map file selection beyond scene.json remain open. Regression coverage added; verify the exact candidate before release.
+
+### 8.2 cross-platform debugger first pass
+
+Linux X11 and macOS Cocoa now expose a modeless native debugger panel with address editing, discovery/cancel, connection and execution controls, watches and diagnostic rows, using the same shared workspace connection. Windows and in-workspace discovery also expose Cancel scan. Native deployment file pickers and a richer dedicated deployment page on Linux/macOS are still outstanding; their Build / install action uses the existing workspace. Added command-gating regression coverage. Platform compilation and physical hardware acceptance required.

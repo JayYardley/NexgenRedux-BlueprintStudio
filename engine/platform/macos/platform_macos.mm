@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <utility>
+#include "platform/studio_debug_panel.h"
 
 @interface NXStudioPanelController : NSObject <NSWindowDelegate,NSTableViewDataSource,NSTableViewDelegate,NSTextFieldDelegate>
 {
@@ -233,7 +234,7 @@ namespace nx
             {
                 @autoreleasepool
                 {
-                    closeStudioPanels();
+                    closeStudioPanels();closeStudioDebugger();
                     for (PadHaptics& h : m_haptics)
                     {
                         stopHaptics(h);
@@ -351,6 +352,20 @@ namespace nx
                 return result;
             }
             void closeStudioPanels() override {for(auto& panel:m_studioPanels){[panel release];panel=nil;}}
+            bool openStudioDebugger(const StudioDebugView& view) override
+            {
+                if(!m_debugPanel)m_debugPanel=[[NXStudioPanelController alloc] init];
+                if([m_debugPanel open:studioDebugPanel(view)])return true;
+                closeStudioDebugger();return false;
+            }
+            StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override
+            {
+                if(!m_debugPanel)return {};
+                auto result=studioDebugPanelCommand([m_debugPanel update:studioDebugPanel(view)],view);
+                if(result.action==StudioDebugAction::Close)closeStudioDebugger();
+                return result;
+            }
+            void closeStudioDebugger() override {[m_debugPanel release];m_debugPanel=nil;}
             void* nativeWindow() override { return m_context ? &m_gl : nullptr; }
 
             bool pumpEvents() override
@@ -483,6 +498,7 @@ namespace nx
             }
 
         private:
+            NXStudioPanelController* m_debugPanel=nil;
             NXStudioPanelController* m_studioPanels[static_cast<size_t>(StudioPanel::Count)]={};
             static void makeMenu()
             {

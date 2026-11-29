@@ -5853,6 +5853,9 @@ namespace nx
         switch(command.action)
         {
             case StudioDebugAction::Scan:m_device.scan(s.platform->seconds(),command.text.empty()?m_deviceAddress:command.text);break;
+            case StudioDebugAction::CancelScan:m_device.cancelScan();break;
+            case StudioDebugAction::SetAddress:{u32 address=0;if(netParseAddress(command.text.c_str(),address)&&address&&address!=kBroadcast)m_deviceAddress=command.text;else m_deviceFeedback="Enter a valid Xbox IPv4 address.";break;}
+            case StudioDebugAction::Close:m_detachedDebugger=false;break;
             case StudioDebugAction::Connect:
                 if(!m_device.active()){m_deviceAddress=command.text;m_deviceFeedback.clear();m_device.connect(m_deviceAddress,s.platform->seconds());}
                 break;
@@ -5932,7 +5935,7 @@ namespace nx
                 m_deviceWatchEditing=true;m_deviceAddressEditing=false;input.setTyping(true);return;
             }
         }
-        if(click&&in(x,y,520,150,710,190)&&!m_device.active()&&!m_device.scanning()){m_deviceAddressEditing=false;input.setTyping(false);m_device.scan(s.platform->seconds(),m_deviceAddress);return;}
+        if(click&&in(x,y,520,150,710,190)&&!m_device.active()){m_deviceAddressEditing=false;input.setTyping(false);if(m_device.scanning())m_device.cancelScan();else m_device.scan(s.platform->seconds(),m_deviceAddress);return;}
         bool attach=click&&in(x,y,730,150,900,190);
         if(!m_device.active()&&!m_device.scanning()&&click&&in(x,y,140,150,510,190)){m_deviceAddressEditing=true;input.setTyping(true);}
         if(m_deviceAddressEditing)for(u32 i=0;i<input.typedCount();++i)
@@ -5974,7 +5977,7 @@ namespace nx
         {c.roundRect(x,y,w,40,4,enabled?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,label,x+w/2,y+10,enabled?text:muted,Align::Center);};
         c.roundRect(140,150,370,40,4,m_deviceAddressEditing?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
         drawEntryText(c,m_deviceAddress.c_str(),154,160,text,m_deviceAddressEditing,"Enter console IPv4 address");
-        button(520,150,190,m_device.scanning()?"Scanning...":"Auto-scan Xbox",!m_device.active()&&!m_device.scanning());
+        button(520,150,190,m_device.scanning()?"Cancel scan":"Auto-scan Xbox",!m_device.active());
         button(730,150,170,"Connect to Xbox",!m_device.active()&&!m_device.scanning());button(920,150,220,"Disconnect",m_device.active());
         c.clip(140,200,1000,28);c.text(*m_font,(m_device.scanStatus().empty()?m_device.status():m_device.scanStatus()).c_str(),140,205,m_device.ready()?accent:muted);c.noClip();
         c.text(*m_font,("Project target: "+m_document.target().label()).c_str(),140,233,muted);
@@ -6904,7 +6907,7 @@ namespace nx
             returnToRedux(s);return;
         }
         std::string dropped;
-        if (!m_marquee && !m_drag && !m_layoutDragging && !m_layoutMenu && !m_pinMenu && !m_pinDrag && !m_quickDrag && !m_quickMenu && !m_focus && !m_browsing && s.platform->takeDropped(dropped))
+        if (!m_tileActive && !m_marquee && !m_drag && !m_layoutDragging && !m_layoutMenu && !m_pinMenu && !m_pinDrag && !m_quickDrag && !m_quickMenu && !m_focus && !m_browsing && s.platform->takeDropped(dropped))
         {
             if(m_audioEditor)m_status="Close audio synthesis before importing files.";
             else if(m_assetBrowser&&m_assetLibrary)m_status="Switch to Media before importing files.";

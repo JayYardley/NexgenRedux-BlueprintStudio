@@ -27,6 +27,7 @@ namespace nx
             for(size_t i=0;i<m_scanCount;++i)m_scanSockets[i].close();
             m_scanCount=0;if(m_scanNetwork)netStop();m_scanNetwork=false;
         }
+        void cancelScan(){if(m_scanNetwork){stopScan();m_scanStatus="Discovery cancelled. Enter the Xbox IP or scan again.";}}
         void scan(double now,const std::string& preferred={})
         {
             if(m_network||m_scanNetwork)return;
