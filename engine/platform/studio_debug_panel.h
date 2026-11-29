@@ -12,7 +12,8 @@ namespace nx
         const auto add=[&](StudioDebugAction action,const char* label,const std::string& value={},bool editable=false)
         {if(studioDebugActionEnabled(action,debug))panel.rows.push_back({std::to_string(static_cast<unsigned>(action)),label,value,editable});};
         add(StudioDebugAction::SetAddress,"Xbox IPv4 address",debug.address,true);
-        add(StudioDebugAction::Scan,"Auto-scan Xbox");
+        add(StudioDebugAction::Scan,"Auto-scan running Xbox game");
+        add(StudioDebugAction::ScanFtp,"Auto-scan Xbox dashboard FTP");
         add(StudioDebugAction::CancelScan,"Cancel scan");
         add(StudioDebugAction::Connect,"Connect to Xbox");
         add(StudioDebugAction::Disconnect,"Disconnect");
@@ -41,14 +42,14 @@ namespace nx
         if(command.action==StudioPanelAction::Close)return {StudioDebugAction::Close,""};
         const auto panel=studioDebugPanel(debug);
         if(!studioPanelCommandMatches(command,panel))return {};
-        for(unsigned i=1;i<=static_cast<unsigned>(StudioDebugAction::Close);++i)
+        for(unsigned i=1;i<=static_cast<unsigned>(StudioDebugAction::ScanFtp);++i)
         {
             const auto action=static_cast<StudioDebugAction>(i);
             if(command.key!=std::to_string(i)||!studioDebugActionEnabled(action,debug))continue;
             if(action==StudioDebugAction::SetAddress||action==StudioDebugAction::SaveWatches)
                 return command.action==StudioPanelAction::Apply?StudioDebugCommand{action,command.value}:StudioDebugCommand{};
             if(command.action!=StudioPanelAction::Activate)return {};
-            return {action,action==StudioDebugAction::Connect||action==StudioDebugAction::Scan?debug.address:""};
+            return {action,action==StudioDebugAction::Connect||action==StudioDebugAction::Scan||action==StudioDebugAction::ScanFtp?debug.address:""};
         }
         return {};
     }

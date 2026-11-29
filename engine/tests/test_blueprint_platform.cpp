@@ -12,6 +12,7 @@ using NativePlatform = nx::PlatformWindows;
 using NativePlatform = nx::PlatformPosix;
 #endif
 #include "net/socket.h"
+#include "tools/blueprint/studio_ftp_discovery.h"
 #include "platform/studio_debug_panel.h"
 #include <chrono>
 #include <filesystem>
@@ -88,6 +89,12 @@ int main()
     const auto narrow=nx::netDiscoveryRange({0x0a020385u,0x0a0203ffu,0xffffff80u});
     CHECK(narrow.first==0x0a020381u&&narrow.last==0x0a0203feu);
     CHECK(nx::netDiscoveryRange({0xc0a88901u,0xc0a889ffu,0xff00ff00u}).first==0);
+    CHECK(nx::studioXboxFtpGreeting("220 Xbox FTP server ready\r\n"));
+    CHECK(nx::studioXboxFtpGreeting("220-Welcome to UnleashX\r\n220 Ready\r\n"));
+    CHECK(nx::studioXboxFtpGreeting("220 XBMC FTP server ready\r\n"));
+    CHECK(!nx::studioXboxFtpGreeting("220 FileZilla Server\r\n"));
+    CHECK(!nx::studioXboxFtpGreeting("530 Xbox authentication required\r\n"));
+    CHECK(!nx::studioXboxFtpGreeting("220 Xbox"));
     // The same command gating is used by the detached UI and its workspace dispatcher.
     using nx::StudioDebugAction;
     nx::StudioDebugView debug;
@@ -113,6 +120,14 @@ int main()
     CHECK(nx::studioDebugActionEnabled(StudioDebugAction::StepInto,debug));
     CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Locate,debug));
     debug.canNavigate=true;
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::ScanFtp,debug));
+    nx::StudioDebugView ftpView;ftpView.canNavigate=true;ftpView.deployReady=true;
+    CHECK(nx::studioDebugActionEnabled(StudioDebugAction::ScanFtp,ftpView));
+    CHECK(nx::studioDebugActionEnabled(StudioDebugAction::BuildTitle,ftpView));
+    ftpView.scanning=true;
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::ScanFtp,ftpView)&&!nx::studioDebugActionEnabled(StudioDebugAction::BuildTitle,ftpView));
+    ftpView.scanning=false;ftpView.deployBusy=true;
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::ScanFtp,ftpView));
     CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Locate,debug));
     CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Sync,debug));
     debug.sourceIdentity=true;
@@ -158,6 +173,19 @@ int main()
     CHECK(debugWindow);
     SendMessageW(debugWindow,WM_COMMAND,MAKEWPARAM(117,BN_CLICKED),0);
     CHECK(IsWindowVisible(GetDlgItem(debugWindow,210))&&!IsWindowVisible(GetDlgItem(debugWindow,100)));
+    CHECK(IsWindowVisible(GetDlgItem(debugWindow,214)));
+    wchar_t initial[16]={};
+    CHECK(GetWindowTextW(GetDlgItem(debugWindow,207),initial,16)==4&&std::wstring(initial)==L"xbox");
+    CHECK(GetWindowTextW(GetDlgItem(debugWindow,205),initial,16)==4&&std::wstring(initial)==L"xbox");
+    SendMessageW(debugWindow,WM_COMMAND,MAKEWPARAM(214,BN_CLICKED),0);
+    CHECK(debugger.update(deployment).action==StudioDebugAction::ScanFtp);
+    deployment.scanning=true;debugger.update(deployment);
+    CHECK(!IsWindowEnabled(GetDlgItem(debugWindow,221)));
+    SendMessageW(debugWindow,WM_COMMAND,MAKEWPARAM(214,BN_CLICKED),0);
+    CHECK(debugger.update(deployment).action==StudioDebugAction::CancelScan);
+    deployment.scanning=false;deployment.deployFields[4]="192.168.137.213";debugger.update(deployment);
+    wchar_t ip[16]={};
+    CHECK(GetWindowTextW(GetDlgItem(debugWindow,204),ip,16)>0&&std::wstring(ip)==L"192.168.137.213");
     SetWindowTextW(GetDlgItem(debugWindow,204),L"192.168.137.34");
     SetWindowTextW(GetDlgItem(debugWindow,207),L"test");
     SendMessageW(GetDlgItem(debugWindow,220),CB_SETCURSEL,1,0);
@@ -165,7 +193,10 @@ int main()
     const auto build=debugger.update(deployment);
     CHECK(build.action==StudioDebugAction::BuildTitle&&build.context=="test/root"&&build.screen=="level");
     CHECK(build.fields.size()==8&&build.fields[4]=="192.168.137.34"&&build.fields[7]=="test");
-    CHECK(GetWindowTextLengthW(GetDlgItem(debugWindow,207))==0);
+    deployment.deployStatus="Failed: mock failure";debugger.update(deployment);
+    CHECK(GetWindowTextW(GetDlgItem(debugWindow,207),initial,16)==4&&std::wstring(initial)==L"test");
+    SendMessageW(debugWindow,WM_CLOSE,0,0);
+    CHECK(debugger.update(deployment).action==StudioDebugAction::Close&&!IsWindowVisible(debugWindow));
     debugger.close();
 #endif
     std::error_code ec;

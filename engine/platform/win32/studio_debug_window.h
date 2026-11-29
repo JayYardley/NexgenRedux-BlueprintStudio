@@ -4,7 +4,6 @@
 #include <utility>
 #include <shobjidl.h>
 #include <shellapi.h>
-#include <thread>
 
 namespace nx
 {
@@ -169,6 +168,20 @@ namespace nx
             return regularFile(path)&&lower.find(L"\\microsoft\\windowsapps\\")==std::wstring::npos&&
                 leaf.rfind(L"python",0)==0&&leaf.ends_with(L".exe")&&leaf.find(L"pythonw")!=0;
         }
+        static bool usablePython(const std::wstring& path)
+        {
+            if(!pythonFile(path))return false;
+            std::wstring command=L"\""+path+L"\" -I -S -c \"import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)\"";
+            STARTUPINFOW startup={};startup.cb=sizeof(startup);
+            PROCESS_INFORMATION process={};
+            if(!CreateProcessW(path.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&process))return false;
+            const auto status=WaitForSingleObject(process.hProcess,1500);
+            DWORD code=1;
+            if(status==WAIT_OBJECT_0)GetExitCodeProcess(process.hProcess,&code);
+            else TerminateProcess(process.hProcess,1);
+            CloseHandle(process.hThread);CloseHandle(process.hProcess);
+            return status==WAIT_OBJECT_0&&code==0;
+        }
         static std::wstring findPython()
         {
             // PEP 514 registry entries include custom installation locations.
@@ -186,13 +199,13 @@ namespace nx
                     if(status!=ERROR_SUCCESS)continue;
                     const std::wstring sub=std::wstring(version)+L"\\InstallPath";
                     wchar_t path[4096]={};DWORD bytes=sizeof(path);
-                    if(RegGetValueW(key,sub.c_str(),L"ExecutablePath",RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ,nullptr,path,&bytes)==ERROR_SUCCESS&&pythonFile(path))
+                    if(RegGetValueW(key,sub.c_str(),L"ExecutablePath",RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ,nullptr,path,&bytes)==ERROR_SUCCESS&&usablePython(path))
                     {found=path;break;}
                     bytes=sizeof(path);
                     if(RegGetValueW(key,sub.c_str(),nullptr,RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ,nullptr,path,&bytes)==ERROR_SUCCESS)
                     {
                         const std::wstring candidate=std::wstring(path)+L"\\python.exe";
-                        if(pythonFile(candidate)){found=candidate;break;}
+                        if(usablePython(candidate)){found=candidate;break;}
                     }
                 }
                 RegCloseKey(key);if(!found.empty())return found;
@@ -216,7 +229,7 @@ namespace nx
                             if(folder.size()>2&&(folder[1]==L':'||folder.rfind(L"\\\\",0)==0))
                             {
                                 const auto candidate=folder+L"\\"+name;
-                                if(pythonFile(candidate))return candidate;
+                                if(usablePython(candidate))return candidate;
                             }
                             if(end==std::wstring::npos)break;
                             at=end+1;
@@ -266,6 +279,15 @@ namespace nx
             }
             picker->Release();return result;
         }
+        struct PickerJob {int row;HRESULT result=E_FAIL;std::wstring selected;};
+        static DWORD WINAPI pickOnSta(void* context)
+        {
+            auto& job=*static_cast<PickerJob*>(context);
+            const HRESULT sta=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+            if(SUCCEEDED(sta)){job.result=pickPath(job.row,nullptr,job.selected);CoUninitialize();}
+            else job.result=sta;
+            return 0;
+        }
         void browse(int row)
         {
             std::wstring selected;
@@ -281,23 +303,20 @@ namespace nx
                 // requires STA; use a private STA rather than silently doing nothing.
                 // No owner on the worker: a cross-thread modal owner can deadlock.
                 EnableWindow(m_window,FALSE);
-                try
+                PickerJob job{row,E_FAIL,{}};
+                HANDLE worker=CreateThread(nullptr,0,pickOnSta,&job,0,nullptr);
+                if(worker)
                 {
-                    std::thread picker([&]{
-                        const HRESULT sta=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
-                        if(SUCCEEDED(sta)){result=pickPath(row,nullptr,selected);CoUninitialize();}
-                        else result=sta;
-                    });
-                    picker.join();
+                    WaitForSingleObject(worker,INFINITE);CloseHandle(worker);
+                    result=job.result;selected=std::move(job.selected);
                 }
-                catch(...){result=E_FAIL;}
                 EnableWindow(m_window,TRUE);SetForegroundWindow(m_window);
             }
             else result=init;
             if(result==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;
             if(FAILED(result)||selected.empty())
             {MessageBoxW(m_window,L"Windows could not open the file picker. Enter the path manually.",L"Choose deployment path",MB_OK|MB_ICONWARNING);return;}
-            const bool valid=row==0?pythonFile(selected):row==1?regularFile(selected)&&_wcsicmp(fileLeaf(selected).c_str(),L"deploy_xbox.py")==0:
+            const bool valid=row==0?usablePython(selected):row==1?regularFile(selected)&&_wcsicmp(fileLeaf(selected).c_str(),L"deploy_xbox.py")==0:
                 row==2?directory(selected)&&regularFile(selected+L"\\default.xbe")&&directory(selected+L"\\media\\engine"):
                 regularFile(selected)&&_wcsicmp(fileLeaf(selected).c_str(),L"cook.exe")==0;
             if(!valid)
@@ -311,10 +330,10 @@ namespace nx
             if(changed)
             {
                 m_deployContext=view.deployContext;
-                for(size_t row=0;row<7;++row)setText(m_deployEdits[row],row<view.deployFields.size()?wide(view.deployFields[row]):L"");
+                for(size_t row=0;row<7;++row)setText(m_deployEdits[row],row<view.deployFields.size()?wide(view.deployFields[row]):row==5?L"xbox":L"");
                 setText(m_deployEdits[7],L"xbox");
                 const auto configured=wide(view.deployFields.empty()?std::string{}:view.deployFields[0]);
-                const auto python=pythonFile(configured)?configured:findPython();
+                const auto python=usablePython(configured)?configured:findPython();
                 setText(m_deployEdits[0],python);m_pythonMissing=python.empty();
                 const auto helper=bundledHelper();
                 if(!helper.empty())setText(m_deployEdits[1],helper);
@@ -339,7 +358,7 @@ namespace nx
                 m_lastDeployAddress=view.deployFields[4];setText(m_deployEdits[4],wide(m_lastDeployAddress));
             }
             for(auto edit:m_deployEdits)EnableWindow(edit,!view.deployBusy&&view.canNavigate);
-            EnableWindow(m_deployScan,!view.deployBusy&&view.canNavigate&&studioDebugActionEnabled(view.scanning?StudioDebugAction::CancelScan:StudioDebugAction::Scan,view));
+            EnableWindow(m_deployScan,!view.deployBusy&&view.canNavigate&&studioDebugActionEnabled(view.scanning?StudioDebugAction::CancelScan:StudioDebugAction::ScanFtp,view));
             setText(m_deployScan,view.scanning?L"Cancel scan":L"Auto-scan");
             EnableWindow(m_pythonLink,!view.deployBusy&&view.canNavigate);
             if(m_pythonMissing&&!readUtf8(m_deployEdits[0]).empty()&&pythonFile(wide(readUtf8(m_deployEdits[0]))))

@@ -182,8 +182,8 @@ namespace nx
             case StudioDebugAction::LiveUpdate:return view.liveUpdate&&view.canNavigate;
             case StudioDebugAction::Deploy:return view.canNavigate;
             case StudioDebugAction::SaveWatches:return view.watches;
-            case StudioDebugAction::BuildTitle:return view.canNavigate&&!view.deployBusy&&view.deployReady;
-            case StudioDebugAction::UpdateTitle:return view.canNavigate&&!view.deployBusy&&view.deployUpdate;
+            case StudioDebugAction::BuildTitle:return view.canNavigate&&!view.deployBusy&&!view.scanning&&view.deployReady;
+            case StudioDebugAction::UpdateTitle:return view.canNavigate&&!view.deployBusy&&!view.scanning&&view.deployUpdate;
             case StudioDebugAction::LaunchTitle:return view.canNavigate&&!view.deployBusy&&view.deployLaunch;
             default:return false;
         }

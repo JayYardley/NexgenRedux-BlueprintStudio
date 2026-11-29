@@ -5923,7 +5923,7 @@ namespace nx
                 m_deployStatus.clear();m_device.scanFtp(s.platform->seconds(),command.text);break;
             case StudioDebugAction::CancelScan:m_device.cancelScan();break;
             case StudioDebugAction::SetAddress:{u32 address=0;if(netParseAddress(command.text.c_str(),address)&&address&&address!=kBroadcast)m_deviceAddress=command.text;else m_deviceFeedback="Enter a valid Xbox IPv4 address.";break;}
-            case StudioDebugAction::Close:m_detachedDebugger=false;break;
+            case StudioDebugAction::Close:m_detachedDebugger=false;m_deployPassword="xbox";m_device.cancelScan();break;
             case StudioDebugAction::Connect:
                 if(!m_device.active()){m_deviceAddress=command.text;m_deviceFeedback.clear();m_device.connect(m_deviceAddress,s.platform->seconds());}
                 break;
@@ -6344,6 +6344,7 @@ namespace nx
     void BlueprintWorkspace::beginXboxDeploy(Services& s,bool incremental)
     {
         if(m_deployRunning)return;
+        if(m_device.scanning()){m_deployStatus="Finish or cancel Xbox discovery before installing.";return;}
         const auto screens=m_document.screens();
         if(incremental&&!canUpdateXbox()){m_deployStatus="Use the last successful FTP installation of this project, same address and folder; disconnect and exit to dashboard.";return;}
         if(!m_document.target().xbox()||screens.empty()){m_deployStatus="Select an Original Xbox project with a start screen.";return;}

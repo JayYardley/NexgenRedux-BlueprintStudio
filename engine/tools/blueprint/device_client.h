@@ -1,5 +1,6 @@
 #pragma once
 #include "net/socket.h"
+#include "tools/blueprint/studio_ftp_discovery.h"
 #include "base/json_tree.h"
 #include "base/json_value.h"
 #include "script/studio_launch.h"
@@ -27,7 +28,8 @@ namespace nx
             for(size_t i=0;i<m_scanCount;++i)m_scanSockets[i].close();
             m_scanCount=0;if(m_scanNetwork)netStop();m_scanNetwork=false;
             for(auto& probe:m_ftpProbes){probe.socket.close();probe.ip=0;probe.banner.clear();}
-            if(m_ftpScanning)netStop();m_ftpScanning=false;
+            if(m_ftpScanning)netStop();
+            m_ftpScanning=false;
         }
         void cancelScan(){if(scanning()){stopScan();m_scanStatus="Discovery cancelled. Enter the Xbox IP or scan again.";}}
         void scan(double now,const std::string& preferred={})
@@ -290,11 +292,7 @@ namespace nx
                     {
                         char buffer[256];const auto bytes=probe.socket.receive(buffer,sizeof(buffer));
                         if(bytes&&probe.banner.size()<512)probe.banner.append(buffer,bytes);
-                        auto lower=probe.banner;
-                        for(char& ch:lower)if(ch>='A'&&ch<='Z')ch=static_cast<char>(ch-'A'+'a');
-                        if(lower.rfind("220",0)==0&&(lower.find("xbox")!=std::string::npos||lower.find("unleashx")!=std::string::npos||
-                            lower.find("evolutionx")!=std::string::npos||lower.find("avalaunch")!=std::string::npos||lower.find("xbmc")!=std::string::npos||
-                            lower.find("evox")!=std::string::npos))
+                        if(studioXboxFtpGreeting(probe.banner))
                         {
                             if(m_scanResults.size()<32)m_scanResults.push_back(probe.ip);
                             probe.socket.close();probe.ip=0;

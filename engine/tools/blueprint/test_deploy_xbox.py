@@ -116,7 +116,7 @@ class DeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             request = root/"request.json"
-            settings = dict(export="export", runtime="runtime", output="output",
+            settings = dict(protocol=2, export="export", runtime="runtime", output="output",
                             cook="cook", start="Screen", host="192.168.1.50",
                             remote="/E/Games/Test", user="xbox")
             request.write_text(json.dumps(settings))
