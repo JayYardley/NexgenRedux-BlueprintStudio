@@ -438,6 +438,8 @@ namespace nx
         void updateXboxDeploy(Services& s,float x,float y,bool click);
         void drawXboxDeploy(Canvas& c);
         void pollXboxDeploy(Services& s);
+        void beginXboxDeploy(Services& s,bool incremental);
+        void launchXboxTitle(Services& s);
         std::string m_deployFields[7]={"python3","","","","","xbox",""};
         std::string m_deployPassword,m_deployStatus,m_deployResult;
         std::string m_deployCandidate,m_deployBaseline,m_deployHost,m_deployRemote,m_deployProject,m_deployAssetRoot;

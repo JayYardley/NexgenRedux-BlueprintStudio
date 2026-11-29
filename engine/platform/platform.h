@@ -150,11 +150,14 @@ namespace nx
     };
 
     // A modeless desktop tool shares the workspace's single remote connection.
-    enum class StudioDebugAction : u8 { None, Connect, Disconnect, PauseResume, StepOver, StepInto, StepOut, Trace, Sync, Locate, Follow, Preview, Actors, LiveUpdate, Deploy, SaveWatches, Scan };
+    enum class StudioDebugAction : u8 { None, Connect, Disconnect, PauseResume, StepOver, StepInto, StepOut, Trace, Sync, Locate, Follow, Preview, Actors, LiveUpdate, Deploy, SaveWatches, Scan, BuildTitle, UpdateTitle, LaunchTitle };
     struct StudioDebugView
     {
         std::string address,watchNames,summary,scanStatus;
         bool scanning=false;
+        std::vector<std::string> deployFields{},deployScreens{};
+        std::string deployContext{},deployStatus{},deployStart{};
+        bool deployBusy=false,deployReady=false,deployUpdate=false,deployLaunch=false;
         bool active=false,ready=false,paused=false,trace=false,traceSupported=false,follow=false,sourceIdentity=false,preview=false,actors=false,liveUpdate=false,canNavigate=false,watches=false;
     };
     inline bool studioDebugActionEnabled(StudioDebugAction action,const StudioDebugView& view)
@@ -175,6 +178,9 @@ namespace nx
             case StudioDebugAction::LiveUpdate:return view.liveUpdate&&view.canNavigate;
             case StudioDebugAction::Deploy:return view.canNavigate;
             case StudioDebugAction::SaveWatches:return view.watches;
+            case StudioDebugAction::BuildTitle:return view.canNavigate&&!view.deployBusy&&view.deployReady;
+            case StudioDebugAction::UpdateTitle:return view.canNavigate&&!view.deployBusy&&view.deployUpdate;
+            case StudioDebugAction::LaunchTitle:return view.canNavigate&&!view.deployBusy&&view.deployLaunch;
             default:return false;
         }
     }
@@ -182,6 +188,8 @@ namespace nx
     {
         StudioDebugAction action=StudioDebugAction::None;
         std::string text;
+        std::vector<std::string> fields{};
+        std::string context{},screen{};
     };
     // Native floating tools use stable document keys, not pointers or a second project.
     enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, Count };

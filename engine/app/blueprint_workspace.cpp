@@ -5701,6 +5701,11 @@ namespace nx
         view.sourceIdentity=m_device.sourceIdentity()&&!m_device.liveBusy();view.preview=m_device.previewSupported();view.actors=m_device.actorsSupported();
         view.liveUpdate=canPushLiveSource();view.watches=m_device.watchesSupported();
         view.canNavigate=!m_playing&&(!m_focus||m_focus==27)&&!m_visualInput&&!m_actorEditor&&!visualTabOpen()&&!m_browsing&&!m_assetBrowser&&!m_drag&&!m_pinMenu&&!m_quickMenu;
+        view.deployFields.assign(m_deployFields,m_deployFields+7);view.deployScreens=m_document.screens();
+        view.deployContext=m_document.name+"/"+m_document.assetRoot;view.deployStatus=m_deployStatus;
+        if(!view.deployScreens.empty())view.deployStart=view.deployScreens[m_deployStart%view.deployScreens.size()];
+        view.deployBusy=m_deployRunning;view.deployReady=m_document.target().xbox()&&!view.deployScreens.empty()&&!m_device.active();
+        view.deployUpdate=canUpdateXbox();view.deployLaunch=canLaunchXbox();
         for(const auto& watch:m_document.debugWatches()){if(!view.watchNames.empty())view.watchNames+=", ";view.watchNames+=watch;}
         auto& info=view.summary;
         info=view.ready?(view.paused?"PAUSED - game is waiting for you.":"CONNECTED - game is running."):view.active?"CONNECTING...":"NOT CONNECTED";
@@ -5764,6 +5769,24 @@ namespace nx
                 if(view.canNavigate&&view.ready&&view.actors){m_focus=29;m_actorFirst=m_actorPropertyFirst=0;m_actorEditName.clear();m_device.requestActors(0,s.platform->seconds());}break;
             case StudioDebugAction::LiveUpdate:if(view.canNavigate&&view.liveUpdate)pushLiveSource(s);break;
             case StudioDebugAction::Deploy:if(view.canNavigate)m_focus=28;break;
+            case StudioDebugAction::BuildTitle:case StudioDebugAction::UpdateTitle:
+            {
+                if(command.context!=view.deployContext||command.fields.size()!=8)break;
+                const auto start=std::find(view.deployScreens.begin(),view.deployScreens.end(),command.screen);
+                if(start==view.deployScreens.end())break;
+                bool valid=true;
+                for(size_t i=0;i<command.fields.size();++i)
+                {
+                    const auto& field=command.fields[i];
+                    if(field.size()>(i<4?4096u:256u)||field.find_first_of("\r\n")!=std::string::npos||field.find('\0')!=std::string::npos)valid=false;
+                }
+                if(!valid){m_deployStatus="Invalid deployment field (length or line break).";break;}
+                for(size_t i=0;i<7;++i)m_deployFields[i]=command.fields[i];
+                m_deployStart=static_cast<size_t>(start-view.deployScreens.begin());
+                m_deployPassword=command.fields[7];beginXboxDeploy(s,command.action==StudioDebugAction::UpdateTitle);m_deployPassword.clear();
+                break;
+            }
+            case StudioDebugAction::LaunchTitle:if(command.context==view.deployContext)launchXboxTitle(s);break;
             case StudioDebugAction::SaveWatches:
                 if(view.watches)
                 {
@@ -6125,8 +6148,13 @@ namespace nx
                 else if(ch>=32&&ch<127&&value.size()<256)value+=static_cast<char>(ch);
             }
         }
-        if(click&&in(x,y,740,600,990,638))
-        {
+        if(click&&in(x,y,740,600,990,638)){launchXboxTitle(s);return;}
+        const bool incremental=click&&in(x,y,440,600,730,638);
+        if(!incremental&&(!click||!in(x,y,140,600,430,638)))return;
+        m_deployField=-1;input.setTyping(false);beginXboxDeploy(s,incremental);
+    }
+    void BlueprintWorkspace::launchXboxTitle(Services& s)
+    {
             if(!canLaunchXbox()){m_deployStatus="Attach to a running Studio development title installed during this session first.";return;}
             if(!s.platform->showMessage("Launch Xbox title","Exit the running Xbox title and launch the last verified installation?",true))return;
             for(const auto& key:m_deployLaunchKeys)if(key.first==m_device.launchId())
@@ -6135,10 +6163,11 @@ namespace nx
                 return;
             }
             return;
-        }
-        const bool incremental=click&&in(x,y,440,600,730,638);
-        if(!incremental&&(!click||!in(x,y,140,600,430,638)))return;
-        m_deployField=-1;input.setTyping(false);
+    }
+    void BlueprintWorkspace::beginXboxDeploy(Services& s,bool incremental)
+    {
+        if(m_deployRunning)return;
+        const auto screens=m_document.screens();
         if(incremental&&!canUpdateXbox()){m_deployStatus="Use the last successful FTP installation of this project, same address and folder; disconnect and exit to dashboard.";return;}
         if(!m_document.target().xbox()||screens.empty()){m_deployStatus="Select an Original Xbox project with a start screen.";return;}
         if(m_deployFields[0].empty()||m_deployFields[1].empty()||m_deployFields[2].empty()||m_deployFields[3].empty())

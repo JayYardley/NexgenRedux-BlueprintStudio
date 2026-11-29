@@ -5,6 +5,7 @@
 #endif
 #include "platform/windows/platform_windows.h"
 #include "platform/win32/studio_tool_window.h"
+#include "platform/win32/studio_debug_window.h"
 using NativePlatform = nx::PlatformWindows;
 #else
 #include "platform/posix/platform_posix.h"
@@ -140,6 +141,24 @@ int main()
     SendMessageW(firstWindow,WM_CLOSE,0,0);
     CHECK(firstTool.update(panelView).action==nx::StudioPanelAction::Close&&!IsWindowVisible(firstWindow)&&IsWindowVisible(secondWindow));
     firstTool.destroy();secondTool.destroy();
+    nx::StudioDebugWindow debugger;
+    nx::StudioDebugView deployment;deployment.canNavigate=true;deployment.deployReady=true;
+    deployment.deployContext="test/root";deployment.deployFields={"python.exe","deploy.py","runtime","cook.exe","","xbox",""};
+    deployment.deployScreens={"main","level"};deployment.deployStart="main";
+    CHECK(debugger.open(nullptr,deployment));
+    const HWND debugWindow=FindWindowW(L"NexgenStudioDebugger",L"Blueprint Studio - Xbox Debugger");
+    CHECK(debugWindow);
+    SendMessageW(debugWindow,WM_COMMAND,MAKEWPARAM(117,BN_CLICKED),0);
+    CHECK(IsWindowVisible(GetDlgItem(debugWindow,210))&&!IsWindowVisible(GetDlgItem(debugWindow,100)));
+    SetWindowTextW(GetDlgItem(debugWindow,204),L"192.168.137.34");
+    SetWindowTextW(GetDlgItem(debugWindow,207),L"test");
+    SendMessageW(GetDlgItem(debugWindow,220),CB_SETCURSEL,1,0);
+    SendMessageW(debugWindow,WM_COMMAND,MAKEWPARAM(221,BN_CLICKED),0);
+    const auto build=debugger.update(deployment);
+    CHECK(build.action==StudioDebugAction::BuildTitle&&build.context=="test/root"&&build.screen=="level");
+    CHECK(build.fields.size()==8&&build.fields[4]=="192.168.137.34"&&build.fields[7]=="test");
+    CHECK(GetWindowTextLengthW(GetDlgItem(debugWindow,207))==0);
+    debugger.close();
 #endif
     std::error_code ec;
     const auto base=fs::temp_directory_path(ec);
