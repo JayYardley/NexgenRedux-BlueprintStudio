@@ -113,6 +113,7 @@ jobs:
       - name: Run native document and engine tests
         run: ctest --test-dir build --output-on-failure --timeout 300 -R '^(blueprint_runtime|blueprint_native_document|blueprint_platform_files|blueprint_debugger|blueprint_remote_trace)$'
       - name: Report all 85 native Redux reference import results
+        if: ${{ !cancelled() }}
         run: |
           python3 - <<'PY'
           from pathlib import Path

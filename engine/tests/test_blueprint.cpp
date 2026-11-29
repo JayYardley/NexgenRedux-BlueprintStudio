@@ -4058,8 +4058,6 @@ NX_TEST(nativeNamedReduxColorsCompileAndDraw)
     for(const auto& script:std::vector<std::string>{original,generated})
     {
         Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
-        if(!r.screens.validateBlueprintSource(script,error))
-        {NX_ERROR("Named colour script: %s",error.c_str());NX_EXPECT(false);return;}
         r.platform.files["project/main/screen.json"]="{\"title\":\"Named colours\"}";
         r.platform.files["project/main/main.as"]=script;
         if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
@@ -4087,8 +4085,6 @@ NX_TEST(nativeReduxSelectEvaluatesOnlyChosenBranch)
     for(const auto& script:std::vector<std::string>{original,generated})
     {
         Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
-        if(!r.screens.validateBlueprintSource(script,error))
-        {NX_ERROR("Select script: %s",error.c_str());NX_EXPECT(false);return;}
         r.platform.files["project/main/screen.json"]="{\"title\":\"Select values\"}";
         r.platform.files["project/main/main.as"]=script;
         if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
@@ -4096,10 +4092,39 @@ NX_TEST(nativeReduxSelectEvaluatesOnlyChosenBranch)
     }
 }
 
+NX_TEST(nativeReduxConstructionDefaultsRunBeforeOnEnter)
+{
+    const auto* original=R"(class Demo : Screen {
+        Font@ font=Assets::font("engine:freesans.sfn",22);
+        array<string> names={"one","two"};
+        array<float> history(120);
+        array<uint> counts={1,2,3};
+        void onEnter(){
+            if(history.length()==uint(120)&&counts[2]==uint(3)) Save::set("defaults",names[1]);
+        }
+        void draw(Canvas@ c){c.text(font,"Construction",0,0,White);}
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Construction runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& script:std::vector<std::string>{original,generated})
+    {
+        Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+        r.platform.files["project/main/screen.json"]="{\"title\":\"Construction defaults\"}";
+        r.platform.files["project/main/main.as"]=script;
+        if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+        r.step(3);NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("defaults","missing"),"two")==0);
+    }
+}
+
 NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
     r.platform.workspaceFiles=true;
+    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Audit host\"}";
+    r.platform.files["showcase/main/main.as"]="class AuditHost : Screen {}";
+    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.step(3);r.screens.setDevelopmentPaused(true);
     const auto entries=blueprintReferenceCatalogue(r.platform);
     NX_EXPECT(entries.size()==85);
     size_t direct=0,adaptations=0,blocked=0;

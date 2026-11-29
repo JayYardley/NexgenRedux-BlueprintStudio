@@ -90,6 +90,29 @@ namespace nx
                 else result=type+"("+value+")";
                 return true;
             }
+            bool fieldValue(const std::string& type,const std::string& raw,std::string& result)
+            {
+                if(!blueprintAssetDefaultType(type)&&blueprintArrayElement(type).empty())
+                    return literalValue(0,type,raw,result);
+                std::vector<std::string> parts;
+                if(!blueprintFieldDefaultParts(type,raw,parts))return fail(0,"Invalid typed field initializer.");
+                if(blueprintAssetDefaultType(type))
+                {
+                    result=std::string("Assets::")+(type=="Font@"?"font":type=="Texture@"?"texture":"sound")+"("+quote(parts[0]);
+                    if(type=="Font@")result+=", uint("+parts[1]+")";
+                    result+=")";return true;
+                }
+                if(raw.rfind("size:",0)==0){result=type+"(uint("+parts[0]+"))";return true;}
+                result="{";
+                const auto element=blueprintArrayElement(type);
+                for(size_t i=0;i<parts.size();++i)
+                {
+                    std::string item;if(!literalValue(0,element,parts[i],item))return false;
+                    if(i)result+=", ";
+                    result+=item;
+                }
+                result+="}";return true;
+            }
             bool value(size_t node,const std::string& pin,std::string& result,unsigned depth)
             {
                 const auto* wire=incoming(node,pin);
@@ -963,7 +986,7 @@ namespace nx
             {
                 std::string literal;
                 Emitter e{document,document.graphs.front(),result,error,{}, {},0,location,spans};
-                if(!e.literalValue(0,f.type,f.value,literal))return false;
+                if(!e.fieldValue(f.type,f.value,literal))return false;
                 result+=" = "+literal;
             }
             result+=";\n";
@@ -1051,6 +1074,12 @@ namespace nx
         if(!document.variables(vars,error,classOwner))return false;
         std::vector<BlueprintPin> inherited;
         if(!parent.empty()&&!document.variables(inherited,error,parent))return false;
+        // Source declaration order matters when native asset calls run during construction.
+        std::vector<std::string> declaredOrder;
+        for(const auto& g:document.graphs)if(g.owner==classOwner)
+            for(const auto& field:g.fields)declaredOrder.push_back(field.name);
+        std::stable_sort(vars.begin(),vars.end(),[&](const BlueprintPin& a,const BlueprintPin& b)
+        {return std::find(declaredOrder.begin(),declaredOrder.end(),a.name)<std::find(declaredOrder.begin(),declaredOrder.end(),b.name);});
         std::string initializers;
         for(const auto& v:vars)
         {
@@ -1059,8 +1088,9 @@ namespace nx
                 for(const auto& g:document.graphs)if(g.owner==classOwner)for(const auto& field:g.fields)if(field.name==v.name&&field.initialized)
                 {
                     std::string literal;Emitter e{document,g,result,error,{}, {},0,location,spans};
-                    if(!e.literalValue(0,field.type,field.value,literal))return false;
-                    initializers+="        bp_var_"+field.name+" = "+literal+";\n";
+                    if(!e.fieldValue(field.type,field.value,literal))return false;
+                    if(!blueprintArrayElement(field.type).empty()&&field.value.rfind("size:",0)!=0)literal=field.type+"("+literal+")";
+                    initializers+="        "+std::string(field.type.ends_with("@")?"@":"")+"bp_var_"+field.name+" = "+literal+";\n";
                 }
                 continue;
             }
@@ -1071,7 +1101,7 @@ namespace nx
                     std::string literal;
                     // Reuse the node literal emitter for precisely the same type and escaping rules.
                     Emitter e{document,g,result,error,{}, {},0,location,spans};
-                    if(!e.literalValue(0,f.type,f.value,literal))return false;
+                    if(!e.fieldValue(f.type,f.value,literal))return false;
                     result+=" = "+literal;
                 }
             result+=";\n";

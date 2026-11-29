@@ -33,3 +33,6 @@ The permanent reference catalogue now enumerates all 85 pinned showcase screens 
 
 
 Named colour constant pass: the native node catalogue and importer now retain the nine original engine colour symbols through typed pure nodes. This resolves that specific source-expression gap without changing existing adaptations or claiming direct Tiles conversion. Document and runtime regressions were added; CI verification pending.
+
+
+Construction default pass: literal Font/Texture/Sound factories now round-trip as typed editable instance defaults and retain native initialization timing, addressing the Tiles font pattern. Sized and literal-list arrays use native AngelScript arrays. The adapted Tiles fixture stays until the complete original script passes import, compile and behavior comparisons.

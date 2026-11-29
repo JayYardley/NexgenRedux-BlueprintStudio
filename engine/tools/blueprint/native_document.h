@@ -23,6 +23,11 @@ namespace nx
     bool blueprintPhysicsJoint(const std::string& kind);
     bool blueprintLiteralType(const std::string& type);
     bool blueprintInputLiteralType(const std::string& type);
+    bool blueprintAssetDefaultType(const std::string& type);
+    bool blueprintFieldDefaultType(const std::string& type);
+    // Complex defaults use an asset path (font: path|size), size:N, or a JSON array.
+    bool blueprintFieldDefaultParts(const std::string& type,const std::string& value,std::vector<std::string>& parts);
+    bool blueprintFieldDefaultValid(const std::string& type,const std::string& value);
     std::vector<std::string> blueprintEnumChoices(const std::string& type);
     bool blueprintEnumValue(const std::string& type,const std::string& value);
     std::string blueprintEnumType(const std::string& value);

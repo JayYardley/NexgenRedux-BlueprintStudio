@@ -1,5 +1,6 @@
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/native_compile.h"
+#include "base/json_value.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -755,6 +756,53 @@ namespace nx
                 }
                 return true;
             }
+            bool arrayDefault(const std::string& type,std::string& value)
+            {
+                const auto element=blueprintArrayElement(type);
+                if(take("("))
+                {
+                    if(peek().kind!=Kind::Number)return fail("Array size must be a decimal integer.");
+                    Value n;if(!numeric(n)||n.type!="int"||!expect(")"))return false;
+                    value="size:"+n.literal;
+                }
+                else
+                {
+                    if(!expect("{"))return false;
+                    JsonValue list;list.setArray();
+                    if(!is("}"))do
+                    {
+                        if(list.count()>=256)return fail("Array initializer exceeds 256 items.");
+                        const bool negative=take("-");
+                        Value item;
+                        if(peek().kind==Kind::Number){if(!numeric(item))return false;}
+                        else if(!negative&&peek().kind==Kind::String){item.type="string";item.literal=peek().text;++at;}
+                        else if(!negative&&(is("true")||is("false"))){item.type="bool";item.literal=peek().text;++at;}
+                        else return fail("Array initializers require supported literal elements.");
+                        if(negative){if(item.type=="uint"||element=="uint")return fail("Negative unsigned array element.");item.literal="-"+item.literal;}
+                        if(item.type!=element&&conversionRank(item,element)<0)return fail("Unsafe array element conversion.");
+                        if(item.type!=element&&item.type=="int"&&(std::strtod(item.literal.c_str(),nullptr)<-2147483648.0||std::strtod(item.literal.c_str(),nullptr)>2147483647.0))
+                            return fail("Array integer literal outside int range.");
+                        auto* entry=list.add();if(!entry)return false;entry->setText(item.literal);
+                    }while(take(","));
+                    if(!expect("}"))return false;
+                    value=list.write(true);
+                }
+                return blueprintFieldDefaultValid(type,value)||fail("Invalid or oversized array default.");
+            }
+            bool assetDefault(const std::string& type,std::string& value)
+            {
+                const std::string factory=type=="Font@"?"font":type=="Texture@"?"texture":"sound";
+                if(!expect("Assets")||!expect("::")||!expect(factory.c_str())||!expect("(")||peek().kind!=Kind::String)
+                    return fail("Asset default requires the matching native Assets factory and a literal path.");
+                value=peek().text;++at;
+                if(type=="Font@")
+                {
+                    if(!expect(",")||peek().kind!=Kind::Number)return fail("Font default requires a literal pixel size.");
+                    Value n;if(!numeric(n)||n.type!="int")return false;
+                    value+="|"+n.literal;
+                }
+                return (expect(")")&&blueprintFieldDefaultValid(type,value))||fail("Invalid asset default path or size.");
+            }
             bool parse()
             {
                 doc.create();
@@ -768,16 +816,25 @@ namespace nx
                     auto& declaredFields=classFields[owner];
                     const bool behaviour=owner.rfind("behaviour:",0)==0;
                     std::string type,id;if(!declaredType(type)||!name(id))return false;
-                    if(is(";")||is("=")||is(","))
+                    if(is(";")||is("=")||is(",")||(!blueprintArrayElement(type).empty()&&is("(")))
                     {
                         auto& declarations=standalone?globals:declaredFields;
                         do
                         {
                         if(!blueprintVariableType(type)||(behaviour&&id=="entity")||!declarations.emplace(id,type).second)return fail("Only unique supported primitive or array declarations are supported.");
                         BlueprintDocument::Field field{id,type,"",false};
-                        if(take("="))
+                        if(!blueprintArrayElement(type).empty()&&(is("=")||is("(")))
                         {
-                            if(!blueprintArrayElement(type).empty())return fail("Array initializers are not yet supported; use an empty array and explicit operations.");
+                            take("=");field.initialized=true;
+                            if(!arrayDefault(type,field.value))return false;
+                        }
+                        else if(blueprintAssetDefaultType(type)&&take("="))
+                        {
+                            field.initialized=true;
+                            if(!assetDefault(type,field.value))return false;
+                        }
+                        else if(take("="))
+                        {
                             field.initialized=true;
                             const bool explicitUint=(type=="uint"||type=="int64"||type=="uint64")&&take(type.c_str());
                             if(explicitUint&&!expect("("))return false;

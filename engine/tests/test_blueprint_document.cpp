@@ -2679,6 +2679,36 @@ NX_TEST(nativeImportSelectValuesAndExactNumericFieldDefaults)
     }
 }
 
+NX_TEST(nativeImportedConstructionAssetAndArrayDefaults)
+{
+    const auto* original=R"(class Demo : Screen {
+        Font@ zfont=Assets::font("engine:freesans.sfn",22);
+        Font@ afont=Assets::font("engine:freesans.sfn",18);
+        Texture@ picture=Assets::texture("asset:ship.png");
+        Sound@ sound=Assets::sound("shared:sound/pop.wav");
+        array<float> history(120);
+        array<string> names={"one","two"};
+        array<uint> counts={1,2,3};
+        void onEnter(){Save::set("array",names[1]);}
+    })";
+    BlueprintDocument doc,loaded;std::string error,source,bytes;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Construction defaults: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(source.find("bp_var_zfont = Assets::font")<source.find("bp_var_afont = Assets::font"));
+    NX_EXPECT(source.find("bp_var_history = array<float>(uint(120))")!=std::string::npos);
+    NX_EXPECT(source.find("bp_var_counts = {uint(1), uint(2), uint(3)}")!=std::string::npos);
+    NX_EXPECT(doc.serialize(bytes,error)&&loaded.load(bytes.data(),bytes.size(),error)&&compileBlueprint(loaded,source,error));
+    NX_EXPECT(loaded.editVariableDeclaration("Screen","field history:array<float>=size:40",error));
+    NX_EXPECT(loaded.editVariableDeclaration("Screen","field zfont:Font@=engine:freesans.sfn|28",error));
+    NX_EXPECT(loaded.editVariableDeclaration("Screen","field counts:array<uint>=[4,5]",error));
+    NX_EXPECT(!loaded.editVariableDeclaration("Screen","field zfont:Font@=asset:../bad|22",error));
+    NX_EXPECT(!loaded.editVariableDeclaration("Screen","field history:array<float>=size:4097",error));
+    NX_EXPECT(!loaded.editVariableDeclaration("Screen","field counts:array<uint>=[-1]",error));
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {Font@ f=Assets::font(\"engine:freesans.sfn\",0);}",doc,error));
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {array<int> a={1,2.5f};}",doc,error));
+    std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+}
+
 NX_TEST(nativeTileMapPaintPreservesOtherSceneData)
 {
     const std::string original=R"({"ground":1,"entities":[{"name":"Keep"}],"maps":[{"rows":["..","ww"],"legend":{".":1,"w":2},"image":"asset:terrain.png"},{"rows":["x"],"legend":{"x":3}}]})";

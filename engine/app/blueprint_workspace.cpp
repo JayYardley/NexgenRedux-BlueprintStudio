@@ -7705,7 +7705,7 @@ namespace nx
                 if(m_variableTypes&&in(x,y,650,302,1100,302+8*28))
                 {
                     const size_t i=m_variableTypeFirst+static_cast<size_t>((y-302)/28)+8*static_cast<size_t>((x-650)/150);
-                    if(i<types.size()){m_variableType=types[i];if(!blueprintLiteralType(m_variableType)){m_variableInitialized=false;m_variableValue.clear();}}
+                    if(i<types.size()){m_variableType=types[i];if(!blueprintFieldDefaultType(m_variableType)){m_variableInitialized=false;m_variableValue.clear();}}
                     m_variableTypes=false;
                 }
                 else if(m_variableTypes){m_variableTypes=false;}
@@ -7724,7 +7724,7 @@ namespace nx
                 }
                 else if(in(x,y,650,222,1100,258))m_variableInput=1;
                 else if(in(x,y,650,266,1100,302)){m_variableTypes=true;m_variableTypeFirst=0;m_variableInput=0;}
-                else if(in(x,y,650,322,1100,354)&&blueprintLiteralType(m_variableType)){m_variableInitialized=!m_variableInitialized;m_variableInput=m_variableInitialized?2:0;}
+                else if(in(x,y,650,322,1100,354)&&blueprintFieldDefaultType(m_variableType)){m_variableInitialized=!m_variableInitialized;m_variableInput=m_variableInitialized?2:0;}
                 else if(in(x,y,650,370,1100,406)&&m_variableInitialized)m_variableInput=2;
                 else if(in(x,y,650,510,1100,544)&&!m_variableGlobal&&owner.rfind("behaviour:",0)==0&&selectedField!=rows.end()&&selectedField->explicitField&&!selectedField->inheritedExposure)
                 {
@@ -9084,10 +9084,11 @@ namespace nx
                 {c.roundRect(650,y,450,36,4,focused?Color{0.24f,0.35f,0.48f,1}:Color{0.22f,0.22f,0.24f,1});c.clip(658,y,434,36);drawEntryText(c,value.c_str(),660,y+8,text,focused);c.noClip();};
                 field(222,m_variableName.empty()?"Name":m_variableName,m_variableInput==1);
                 field(266,"Type: "+m_variableType+"  v",m_variableTypes);
-                variableButton(650,322,450,m_variableInitialized?"Initial value: enabled":"Initial value: default",blueprintLiteralType(m_variableType));
+                variableButton(650,322,450,m_variableInitialized?"Initial value: enabled":"Initial value: default",blueprintFieldDefaultType(m_variableType));
                 if(m_variableInitialized)field(370,m_variableValue.empty()?"":m_variableValue,m_variableInput==2);
                 else c.text(*m_font,"Uses the native default for this type.",650,380,muted);
-                c.text(*m_font,"String values are entered without quotes.",650,420,muted);
+                const char* defaultHelp=m_variableType=="Font@"?"Font: engine:freesans.sfn|22":blueprintAssetDefaultType(m_variableType)?"Asset: asset:, shared:, global: or engine: path":!blueprintArrayElement(m_variableType).empty()?"Array: size:120 or JSON list [1,2,3]":"Strings without quotes; vectors use commas.";
+                c.text(*m_font,defaultHelp,650,420,muted);
                 variableButton(650,464,210,"Apply");variableButton(870,464,230,"Delete",!m_variableOld.empty());
                 if(owner.rfind("behaviour:",0)==0&&!m_variableGlobal)
                 {

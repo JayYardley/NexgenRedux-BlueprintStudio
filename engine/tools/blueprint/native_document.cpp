@@ -456,6 +456,72 @@ namespace nx
         const auto element=type.substr(6,type.size()-7);
         return element=="int"||element=="uint"||element=="float"||element=="bool"||element=="string"||element=="Vec2"||element=="Color"?element:"";
     }
+    bool blueprintAssetDefaultType(const std::string& type)
+    {return type=="Font@"||type=="Texture@"||type=="Sound@";}
+    bool blueprintFieldDefaultType(const std::string& type)
+    {return blueprintInputLiteralType(type)||blueprintAssetDefaultType(type)||!blueprintArrayElement(type).empty();}
+    bool blueprintFieldDefaultParts(const std::string& type,const std::string& value,std::vector<std::string>& parts)
+    {
+        std::vector<std::string> result;
+        if(blueprintAssetDefaultType(type))
+        {
+            const auto bar=value.find('|');
+            if((type=="Font@")!=(bar!=std::string::npos))return false;
+            const auto path=value.substr(0,bar);
+            size_t at=path.rfind("asset:",0)==0?6u:(path.rfind("global:",0)==0||path.rfind("shared:",0)==0||path.rfind("engine:",0)==0)?7u:0u;
+            if(!at||at>=path.size()||path.size()>240)return false;
+            while(at<path.size())
+            {
+                const auto slash=path.find('/',at);
+                if(!blueprintAssetName(path.substr(at,slash==std::string::npos?slash:slash-at),slash!=std::string::npos))return false;
+                if(slash==std::string::npos)break;
+                at=slash+1;if(at==path.size())return false;
+            }
+            result.push_back(path);
+            if(type=="Font@")
+            {
+                const auto size=value.substr(bar+1);
+                if(!literal("literal:uint",size)||std::strtoul(size.c_str(),nullptr,10)==0||std::strtoul(size.c_str(),nullptr,10)>4096)return false;
+                result.push_back(size);
+            }
+        }
+        else
+        {
+            const auto element=blueprintArrayElement(type);
+            if(element.empty()||value.size()>4096)return false;
+            if(value.rfind("size:",0)==0)
+            {
+                const auto size=value.substr(5);
+                if(!literal("literal:uint",size)||std::strtoul(size.c_str(),nullptr,10)>4096)return false;
+                result.push_back(size);
+            }
+            else
+            {
+                JsonTree tree;
+                if(!tree.parse(value.data(),value.size())||!tree.root().isArray()||tree.root().count()>256)return false;
+                for(auto item=tree.root().first();item.exists();item=item.next())
+                {
+                    std::string part;
+                    if(item.isString())part=item.text();
+                    else if(item.type()==JsonTree::Type::Bool&&element=="bool")part=item.flag()?"true":"false";
+                    else if(item.isNumber()&&(element=="int"||element=="uint"||element=="float"))
+                    {
+                        char number[64];std::snprintf(number,sizeof(number),"%.17g",item.exact());part=number;
+                    }
+                    else return false;
+                    if(!inputLiteral(element,part)||std::any_of(part.begin(),part.end(),[](unsigned char ch){return ch<32&&ch!='\n'&&ch!='\r'&&ch!='\t';}))return false;
+                    result.push_back(std::move(part));
+                }
+            }
+        }
+        parts.swap(result);return true;
+    }
+    bool blueprintFieldDefaultValid(const std::string& type,const std::string& value)
+    {
+        if(blueprintAssetDefaultType(type)||!blueprintArrayElement(type).empty())
+        {std::vector<std::string> parts;return blueprintFieldDefaultParts(type,value,parts);}
+        return inputLiteral(type,value);
+    }
     bool blueprintParseRGB(const std::string& text,unsigned& colour)
     {
         const auto offset=!text.empty()&&text.front()=='#'?1u:0u;
@@ -2621,7 +2687,7 @@ namespace nx
                     Field field{f["name"].text(),f["type"].text(),f["value"].text(),f["value"].exists()};
                     if(!f.isObject()||!identifier(field.name)||!blueprintVariableType(field.type)||!names.insert(field.name).second||
                         (behaviourOwner(owner)&&field.name=="entity")||
-                        (field.initialized&&(!f["value"].isString()||!inputLiteral(field.type,field.value))))
+                        (field.initialized&&(!f["value"].isString()||!blueprintFieldDefaultValid(field.type,field.value))))
                     {error="Invalid or duplicate field declaration.";return false;}
                     const auto exposed=f["exposed"];
                     if(exposed.exists()&&(exposed.type()!=JsonTree::Type::Bool||!behaviourOwner(owner)||!blueprintLiteralType(field.type)))
@@ -2653,7 +2719,7 @@ namespace nx
                 {
                     Field field{f["name"].text(),f["type"].text(),f["value"].text(),f["value"].exists()};
                     if(!f.isObject()||!identifier(field.name)||!blueprintVariableType(field.type)||!names.insert(field.name).second||
-                        (field.initialized&&(!f["value"].isString()||!inputLiteral(field.type,field.value))))
+                        (field.initialized&&(!f["value"].isString()||!blueprintFieldDefaultValid(field.type,field.value))))
                     {error="Invalid or duplicate module variable.";return false;}
                     g.globals.push_back(std::move(field));
                 }
@@ -3607,8 +3673,8 @@ namespace nx
             next.initialized=equals!=std::string::npos;
             if(next.initialized)next.value=body.substr(equals+1);
             if(!identifier(next.name)||!blueprintVariableType(next.type)||(!global&&behaviourOwner(scope)&&next.name=="entity")||
-                (next.initialized&&!inputLiteral(next.type,next.value)))
-            {error="Invalid name, primitive type or literal initializer.";return false;}
+                (next.initialized&&!blueprintFieldDefaultValid(next.type,next.value)))
+            {error="Invalid variable name, type or typed initial value.";return false;}
         }
         if(!identifier(oldName)){error="Invalid variable name.";return false;}
         auto old=std::find_if(fields.begin(),fields.end(),[&](const Field& f){return f.name==oldName;});
