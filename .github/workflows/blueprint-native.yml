@@ -102,9 +102,9 @@ jobs:
         run: cmake --build build --target showcase nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests nx_blueprint_debug_fixture --parallel 4
       - name: Verify pinned shared Hub and Channels media and native demo startup
         run: |
-          test -s NexgenRedux-Media/media/global/picture/avatar.png
-          test -s NexgenRedux-Media/media/global/picture/demos/explore.jpg
-          test -s NexgenRedux-Media/media/global/picture/demos/hub.jpg
+          test -s NexgenRedux-Media/media/showcase/shared/picture/avatar.png
+          test -s NexgenRedux-Media/media/showcase/shared/picture/demos/explore.jpg
+          test -s NexgenRedux-Media/media/showcase/shared/picture/demos/hub.jpg
           test -s NexgenRedux-Media/media/showcase/hub/main.as
           test -s NexgenRedux-Media/media/showcase/channels/main.as
           test -s NexgenRedux-Media/media/showcase/channels/asset/stage.png

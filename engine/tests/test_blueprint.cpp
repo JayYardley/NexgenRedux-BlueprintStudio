@@ -427,7 +427,7 @@ NX_TEST(blueprintSharedMediaReadsFromBothScreens)
         NX_EXPECT(r.ok);
         r.platform.files["showcase/main/screen.json"] = "{\"title\":\"Shared media\"}";
         r.platform.files["showcase/main/main.as"] = script;
-        r.platform.files["global/blueprint_demo/data/message.txt"] = "Shared message";
+        r.platform.files["showcase/shared/blueprint_demo/data/message.txt"] = "Shared message";
         if (!r.screens.init(r.services, "showcase", "main")) { NX_EXPECT(false); continue; }
         r.step(2);
         NX_EXPECT(!r.screens.failed());
@@ -2218,7 +2218,9 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
             {
                 char resolved[192];
                 NX_EXPECT(resolveAsset(r.services,"global:shared/data.bin",resolved,sizeof(resolved))&&shared==resolved);
-                NX_EXPECT(resolveAsset(r.services,"global:freesans.sfn",resolved,sizeof(resolved))&&strcmp(resolved,"global/freesans.sfn")==0);
+                NX_EXPECT(resolveAsset(r.services,"shared:shared/data.bin",resolved,sizeof(resolved))&&shared==resolved);
+                NX_EXPECT(resolveAsset(r.services,"engine:freesans.sfn",resolved,sizeof(resolved))&&strcmp(resolved,"engine/freesans.sfn")==0);
+                NX_EXPECT(resolveAsset(r.services,"global:freesans.sfn",resolved,sizeof(resolved))&&strcmp(resolved,"engine/freesans.sfn")==0);
                 r.step(5);NX_EXPECT(r.screens.depth()==3&&strcmp(r.screens.current(),"level")==0);
                 NX_EXPECT(strcmp(r.services.save->get("level","missing"),"ok")==0);
                 NX_EXPECT(strcmp(r.services.save->get("helper","missing"),"ran")==0);
@@ -2226,7 +2228,7 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
                 r.screens.stopPreview();
                 NX_EXPECT(r.screens.depth()==1&&r.services.save==&r.save&&strcmp(r.screens.current(),"main")==0);
                 NX_EXPECT(strcmp(r.save.get("level","missing"),"missing")==0);
-                NX_EXPECT(resolveAsset(r.services,"global:shared/data.bin",resolved,sizeof(resolved))&&strcmp(resolved,"global/shared/data.bin")==0);
+                NX_EXPECT(resolveAsset(r.services,"global:shared/data.bin",resolved,sizeof(resolved))&&strcmp(resolved,"showcase/shared/shared/data.bin")==0);
             }
         }
         studio.close(r.services);

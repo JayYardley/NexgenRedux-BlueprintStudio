@@ -1,3 +1,4 @@
+#include "assets/asset_scope.h"
 #include "ui/ui.h"
 #include "ui/design_geometry.h"
 #include "ui/slot_anchor.h"
@@ -98,7 +99,9 @@ namespace nx
     void Ui::readGameTheme()
     {
         char shared[96], path[192];
-        snprintf(shared, sizeof(shared), "%.*s/shared", static_cast<int>(strcspn(m_folder, "/")), m_folder);
+        const int sharedLength=sharedAssetPath(m_folder,"",shared,sizeof(shared));
+        if(sharedLength<=0||static_cast<size_t>(sharedLength)>=sizeof(shared)){m_theme.setBase("","");return;}
+        shared[sharedLength-1]=0;
         snprintf(path, sizeof(path), "%s/theme.json", shared);
         // Looked for first: a game may well have none.
         bool there = false;

@@ -46,6 +46,8 @@ class DeploymentTests(unittest.TestCase):
             (export/"_global").mkdir()
             (export/"_global"/"project.txt").write_text("shared")
             (runtime/"media"/"showcase").mkdir(parents=True)
+            (runtime/"media"/"engine").mkdir()
+            (runtime/"media"/"showcase"/"demo.txt").write_text("not game content")
             (runtime/"default.xbe").write_bytes(b"fixture")
             (runtime/"media"/"tour").mkdir()
             def fake_cook(command, check):
@@ -60,8 +62,10 @@ class DeploymentTests(unittest.TestCase):
                 for name in IDENTITY_FILES:
                     self.assertRegex((output/name).read_text(),r"^[0-9a-f]{32}$")
                 self.assertFalse((output/"media"/"tour").exists())
-                self.assertEqual((output/"media"/"showcase"/"Screen"/"main.as").read_text(), "class Example {}")
-                self.assertEqual((output/"media"/"global"/"project.txt").read_text(), "shared")
+                self.assertEqual((output/"media"/"blueprint-game"/"Screen"/"main.as").read_text(), "class Example {}")
+                self.assertEqual((output/"media"/"blueprint-game"/"shared"/"project.txt").read_text(), "shared")
+                self.assertFalse((output/"media"/"showcase").exists())
+                self.assertEqual(json.loads((output/"media"/"game.json").read_text())["home"], "Screen")
                 self.assertTrue((runtime/"media"/"tour").is_dir())
                 release=root/"release"
                 prepare(export,output,release,root/"cook","Screen",False)

@@ -4,6 +4,8 @@ The Redux browser launches its sibling desktop executable, `nexgen-blueprint-stu
 
 On macOS the helper lives in the existing app bundle's Contents/MacOS next to Nexgen and uses its Resources/media; there is no second media copy. Consoles continue to ship only the runtime.
 
-## Upstream media migration (required follow-up)
+## Upstream migration
 
-Upstream engine commits cc769ad96b6db0f89d0b9e90cf1825ea8e96e41c and 5a08fb93986e0d50b136c50183800670a382d3d6, and media commit 96e63b52afe5b40df522f2f5040dbe6f8aca285e, replace global assets with media/engine (engine:...) and per-game shared content (shared:...), including media/showcase/shared. Game manifests are media/game.json; Cook provides new game templates. These changes must be integrated together, not via a blanket global text replacement: Blueprint global variables are unrelated, and existing project data needs lossless migration. Update asset resolution, imports, generated scripts, project templates, cook/export/deploy and test fixtures before advancing the media submodule. This branch intentionally retains the pinned old layout until that integration is complete.
+Merged upstream engine commit 523864406adeba5e527f2891adc45c6a75fcda0b and its pinned media revision 96e63b52afe5b40df522f2f5040dbe6f8aca285e. New runtime asset namespaces are `engine:` and `shared:`. Legacy `global:` references are resolved without rewriting saved Blueprint variable node IDs or private `_global` folders. The native Xbox deploy helper stages a game manifest and `blueprint-game/shared`, excluding showcase demos. Existing prepared titles require a fresh install when the executable or layout changes.
+
+The native migration is not yet verified by a full build. Legacy browser-based tooling, generated catalogs, game-specific project identities, and complete dependency resolution for exported showcase references require follow-up verification. Do not publish this branch before tests pass.

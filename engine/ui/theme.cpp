@@ -1,3 +1,4 @@
+#include "assets/asset_scope.h"
 #include "ui/theme.h"
 #include "base/log.h"
 
@@ -66,13 +67,13 @@ namespace nx
     bool Theme::path(const char* folder, const char* name, char* out, size_t size)
     {
         int length = -1;
-        if (strncmp(name, "engine:", 7) == 0)
+        if (engineAssetName(name))
         {
             length = snprintf(out, size, "engine/%s", name + 7);
         }
-        else if (strncmp(name, "shared:", 7) == 0 && strstr(name, "..") == nullptr)
+        else if (sharedAssetName(name) && strstr(name, "..") == nullptr)
         {
-            length = snprintf(out, size, "%.*s/shared/%s", static_cast<int>(strcspn(folder, "/")), folder, name + 7);
+            length = sharedAssetPath(folder,name+7,out,size);
         }
         else if (strncmp(name, "asset:", 6) == 0)
         {

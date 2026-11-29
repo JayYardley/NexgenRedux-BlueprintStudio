@@ -192,7 +192,7 @@ namespace nx
             {"call:parent","Call parent function","Functions","in:exec","then:exec"},
             {"return:function","Return","Functions","in:exec",""},
             {"repeat","Repeat (bounded)","Flow","in:exec|count:int","body:exec|then:exec|index:int"},
-            // The installed global:scene.as helper (ordinary AngelScript, not a second scene runtime).
+            // The installed engine:scene.as helper (ordinary AngelScript, not a second scene runtime).
             {"level:load","Load native level","Level","in:exec|file:string","then:exec|result:bool","bp_level.load","","","","bool","","in:file"},
             {"level:clear","Clear level","Level","in:exec","then:exec","bp_level.clear","","","","void"},
             {"level:update","Update native level","Level","in:exec|dt:float|who:Entity@|shot:bool|shotAt:Vec3","then:exec|result:string","bp_level.update","","","","string","","in:dt|in:who|in:shot|in:shotAt","who:null|shot:false|shotAt:Vec3()"},
@@ -1422,9 +1422,9 @@ namespace nx
         {error="Use left, center or right.";return false;}
         if(media&&!value.empty())
         {
-            const auto prefix=value.rfind("asset:",0)==0?6u:value.rfind("global:",0)==0?7u:0u;
+            const auto prefix=value.rfind("asset:",0)==0?6u:(value.rfind("global:",0)==0||value.rfind("shared:",0)==0||value.rfind("engine:",0)==0)?7u:0u;
             if(!prefix||value.size()>95||value.size()<=prefix||value.find('\\')!=std::string::npos)
-            {error="Use a local asset: or global: path (95 bytes maximum).";return false;}
+            {error="Use a local asset:, shared: or engine: path (95 bytes maximum).";return false;}
             size_t begin=prefix;
             while(begin<value.size())
             {
@@ -2264,8 +2264,8 @@ namespace nx
                 if(value.empty()){item->remove("model");item->remove("animate");}
                 else
                 {
-                    size_t at=value.rfind("asset:",0)==0?6:value.rfind("global:",0)==0?7:0;
-                    if(!at||at>=value.size()||value.size()>128){error="Use asset: or global: followed by a portable model path.";return false;}
+                    size_t at=value.rfind("asset:",0)==0?6:(value.rfind("global:",0)==0||value.rfind("shared:",0)==0||value.rfind("engine:",0)==0)?7:0;
+                    if(!at||at>=value.size()||value.size()>128){error="Use asset:, shared: or engine: followed by a portable model path.";return false;}
                     while(at<value.size())
                     {
                         const auto slash=value.find('/',at);

@@ -1,3 +1,4 @@
+#include "assets/asset_scope.h"
 #include "bindings/bindings.h"
 #include "audio/decoder.h"
 #include "script/debugger.h"
@@ -35,17 +36,22 @@ namespace nx
     bool resolveAsset(const Services& services, const char* name, char* out, size_t size)
     {
         int length;
-        if (strncmp(name, "engine:", 7) == 0)
+        if (engineAssetName(name))
         {
             length = snprintf(out, size, "engine/%s", name + 7);
         }
-        else if (strncmp(name, "shared:", 7) == 0 && strstr(name, "..") == nullptr)
+        else if (sharedAssetName(name) && strstr(name, "..") == nullptr)
         {
 #ifdef NX_DESKTOP_BLUEPRINT
             if(services.screens&&services.screens->resolvePreviewGlobal(name+7,out,size))return true;
 #endif
             // The game's shared folder: beside its screens, in the folder the running screen is in.
-            length = snprintf(out, size, "%.*s/shared/%s", static_cast<int>(strcspn(services.folder, "/")), services.folder, name + 7);
+            length = sharedAssetPath(services.folder,name+7,out,size);
+#ifdef NX_DESKTOP_BLUEPRINT
+            // A preview can use Redux's installed showcase assets. A shipped game cannot.
+            if(services.previewAssets && (length<=0 || static_cast<size_t>(length)>=size || !services.platform->fileTime(out)))
+                length=snprintf(out,size,"showcase/shared/%s",name+7);
+#endif
         }
         else if (strncmp(name, "asset:", 6) == 0)
         {

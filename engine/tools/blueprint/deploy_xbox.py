@@ -74,7 +74,7 @@ def prepare(export, runtime, output, cooker, start, development):
             raise ValueError("Output must be outside both input folders.")
     screens = []
     for directory in sorted(export.iterdir()):
-        if directory.name == "_global":
+        if directory.name in ("_global", "shared"):
             if not directory.is_dir() or directory.is_symlink():
                 raise ValueError("Invalid shared media folder.")
             continue
@@ -92,17 +92,24 @@ def prepare(export, runtime, output, cooker, start, development):
     if start not in screens:
         raise ValueError("Choose an exported screen with --start: " + ", ".join(screens))
     fatx_component("screen-" + start)
+    if not (runtime / "media" / "engine").is_dir():
+        raise ValueError("Select a Redux runtime with the new media/engine layout; update older runtime packages first.")
+    if (export / "_global").is_dir() and (export / "shared").is_dir():
+        raise ValueError("Ambiguous export: both _global and shared folders exist.")
     tree_entries(export)
     tree_entries(runtime)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".redux-stage-", dir=output.parent) as temporary:
         work = Path(temporary)
         raw, cooked, title = work / "raw", work / "cooked", work / "title"
-        (raw / "showcase").mkdir(parents=True)
+        game = "blueprint-game"
+        (raw / game).mkdir(parents=True)
         for screen in screens:
-            shutil.copytree(export / screen, raw / "showcase" / screen)
-        if (export / "_global").is_dir():
-            shutil.copytree(export / "_global", raw / "global")
+            shutil.copytree(export / screen, raw / game / screen)
+        shared = export / ("shared" if (export / "shared").is_dir() else "_global")
+        if shared.is_dir():
+            shutil.copytree(shared, raw / game / "shared")
+        (raw / "game.json").write_text(json.dumps({"title": "Blueprint Game", "folder": game, "home": start}) + "\n", encoding="utf-8")
         subprocess.run([str(cooker.resolve()), "--platform", "xboxog", str(raw), str(cooked)], check=True)
         shutil.copytree(runtime, title)
         media = title / "media"
@@ -111,6 +118,14 @@ def prepare(export, runtime, output, cooker, start, development):
                 if any(marker.iterdir()):
                     raise ValueError(f"Runtime contains a nonempty startup marker: {marker.name}")
                 marker.rmdir()
+        # The installed engine remains authoritative. Showcase demos are not a game dependency.
+        for name in ("showcase", "blueprint-game"):
+            existing = media / name
+            if existing.is_dir():
+                shutil.rmtree(existing)
+        existing_manifest = media / "game.json"
+        if existing_manifest.is_file():
+            existing_manifest.unlink()
         overlay(cooked, media)
         for identity in ("studio-install.id", "studio-launch.key"):
             existing = media / identity
@@ -216,7 +231,7 @@ def plan_update(previous, fresh):
         before, after = digest_file(old[name][0]), digest_file(new[name][0])
         if before == after:
             continue
-        if not name.startswith(("media/showcase/", "media/global/")):
+        if not name.startswith(("media/blueprint-game/", "media/showcase/", "media/global/")):
             raise ValueError("Runtime or startup configuration changed. Install a new title.")
         changes.append((name, old[name][0], new[name][0], before, after))
     for name in IDENTITY_FILES:

@@ -995,7 +995,7 @@ namespace nx
         size_t total=0;
         auto portable=[](const std::string& name)
         {
-            size_t start=name.rfind("asset:",0)==0?6:name.rfind("global:",0)==0?7:0;
+            size_t start=name.rfind("asset:",0)==0?6:(name.rfind("global:",0)==0||name.rfind("shared:",0)==0||name.rfind("engine:",0)==0)?7:0;
             if(!start||name.size()>100||!name.ends_with(".as"))return false;
             while(start<name.size())
             {
@@ -1032,7 +1032,7 @@ namespace nx
                     const auto name=body.substr(i,close-i);
                     i=close+1;while(i<end&&(body[i]==' '||body[i]=='\t'||body[i]=='\r'))++i;
                     if(i<end&&body.compare(i,2,"//")!=0)return fail("Unexpected text after include.");
-                    if(!portable(name))return fail("Include must be a portable asset: or global: .as path: "+name);
+                    if(!portable(name))return fail("Include must be a portable asset:, shared: or engine: .as path: "+name);
                     if(active.count(name))return fail("Cyclic include: "+name);
                     if(!done.count(name))
                     {

@@ -915,7 +915,7 @@ namespace nx
                 }
             }
         }
-        if(usesLevel)result+="#include \"global:scene.as\"\n\n";
+        if(usesLevel)result+="#include \"engine:scene.as\"\n\n";
         // Typed bounded collections compile to ordinary AngelScript classes using
         // the existing native array add-on. Only emit classes the project uses.
         for(const std::string collection:{"Map","Set"})for(const std::string element:{"Int","String"})

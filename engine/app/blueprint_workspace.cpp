@@ -1,3 +1,4 @@
+#include "assets/asset_scope.h"
 #include <cstdlib>
 #include <angelscript.h>
 #include "app/blueprint_workspace.h"
@@ -122,7 +123,7 @@ namespace nx
             m_status="Cannot open Blueprint Studio: save directory is busy or unavailable.";
             NX_ERROR("Blueprint Studio: %s",m_status.c_str());return;
         }
-        m_font = s.assets->font("global/freesans.sfn", 16);
+        m_font = s.assets->font("engine/freesans.sfn", 16);
         if (!m_font || m_font->failed)
         {
             if (m_font) s.assets->release(m_font);
@@ -968,8 +969,12 @@ namespace nx
                 else
                 {
                     const auto relative=name.substr(7);
-                    path=sharedAssets.empty()?"global/"+relative:sharedAssets+"/"+relative;
-                    if(!sharedAssets.empty()&&!platform.fileTime(path.c_str()))path="global/"+relative;
+                    if(engineAssetName(name.c_str()))path="engine/"+relative;
+                    else
+                    {
+                        path=sharedAssets.empty()?"showcase/shared/"+relative:sharedAssets+"/"+relative;
+                        if(!sharedAssets.empty()&&!platform.fileTime(path.c_str()))path="showcase/shared/"+relative;
+                    }
                 }
                 FileData file;
                 if(!platform.readFile(path.c_str(),file,MemTag::General)||!file.size||file.size>512*1024)return false;
@@ -1018,7 +1023,7 @@ namespace nx
         s.platform->listFolders(base.c_str(),[](const char* name,void* user)
         {
             auto& state=*static_cast<Listing*>(user);
-            if(std::strcmp(name,"_global")==0)return;
+            if(std::strcmp(name,"_global")==0||std::strcmp(name,"shared")==0)return;
             if(state.names.size()>=10)state.overflow=true;
             else state.names.emplace_back(name);
         },&listing);
@@ -1043,7 +1048,7 @@ namespace nx
             const std::string source(reinterpret_cast<const char*>(data.data),data.size);
             std::string expanded;
             BlueprintDocument screen;
-            if(!expandImportSource(*s.platform,source,owner+"/main.as",base+"/"+owner+"/asset",base+"/_global",expanded,error)||
+            if(!expandImportSource(*s.platform,source,owner+"/main.as",base+"/"+owner+"/asset",s.platform->fileTime((base+"/shared").c_str())?base+"/shared":base+"/_global",expanded,error)||
                 !importBlueprintScreen(expanded,screen,error)||!s.screens->validateBlueprintSource(expanded,error))
             {m_status=owner+": "+error;return false;}
             if(!mergeImportedBlueprintScreen(candidate,std::move(screen),owner,m_status))
@@ -3845,7 +3850,7 @@ namespace nx
         {
             c.roundRect(420,265,440,277,6,{0.08f,0.12f,0.18f,1});
             c.text(*m_font,m_visualProperty.c_str(),440,275,accent);
-            c.clip(440,305,400,30);drawEntryText(c,m_visualText.c_str(),440,305,text,true,"Default / enter asset: or global: path");c.noClip();
+            c.clip(440,305,400,30);drawEntryText(c,m_visualText.c_str(),440,305,text,true,"Default / enter asset:, shared: or engine: path");c.noClip();
             for(size_t i=0;i<5&&m_themeMediaFirst+i<m_themeMediaFiles.size();++i)
             {
                 const float y=345+30.f*static_cast<float>(i);c.rect(440,y,400,28,{0.22f,0.22f,0.24f,1});
@@ -4135,7 +4140,7 @@ namespace nx
         const bool listed=m_sharedMedia?blueprintListSharedAssets(*s.platform,m_document.assetRoot,m_assetFiles,m_status):
             blueprintListAssets(*s.platform,m_document.assetRoot,screen,m_assetFiles,m_status);
         if(!listed)return;
-        m_status=std::string("Imported ")+(m_sharedMedia?"global:":"asset:")+blueprintAssetImportPath(file);
+        m_status=std::string("Imported ")+(m_sharedMedia?"shared:":"asset:")+blueprintAssetImportPath(file);
     }
     bool BlueprintWorkspace::ensureDraftAssets(Services& s)
     {
@@ -5235,7 +5240,7 @@ namespace nx
         std::string commands="{\"cmd\":\"clearBreakpoints\"}\n";size_t total=0;
         for(const auto& screen:screens)
         {
-            JsonValue message;message.put("cmd")->setText("breakpoints");message.put("file")->setText("showcase/"+screen.id+"/main.as");
+            JsonValue message;message.put("cmd")->setText("breakpoints");message.put("file")->setText("blueprint-game/"+screen.id+"/main.as");
             message.put("fingerprint")->setText(scriptFingerprint(screen.source.data(),screen.source.size()));
             auto* lines=message.put("lines");lines->setArray();
             auto* conditions=message.put("conditions");conditions->setArray();
@@ -5249,7 +5254,7 @@ namespace nx
                 const auto& condition=m_document.graphs[g].nodes[n].watchCondition;
                 if(!condition.empty()){auto* item=conditions->add();item->put("line")->setNumber(static_cast<double>(span.firstLine));item->put("when")->setText(condition);}
             }
-            if(!nodes.empty())commands+=message.write(true)+"\n";
+            if(!nodes.empty()){commands+=message.write(true)+"\n";message.put("file")->setText("showcase/"+screen.id+"/main.as");commands+=message.write(true)+"\n";}
         }
         m_deviceFeedback=m_device.sendBreakpoints(commands)?"Sent "+std::to_string(total)+" guarded breakpoint lines; matching source only.":"Breakpoint request too large or unavailable.";
     }
@@ -5260,7 +5265,7 @@ namespace nx
         if(!compileBlueprintProject(m_document,screens,error)){m_deviceFeedback=error;return;}
         for(const auto& screen:screens)
         {
-            if(m_device.file()!="showcase/"+screen.id+"/main.as")continue;
+            if(m_device.file()!="blueprint-game/"+screen.id+"/main.as"&&m_device.file()!="showcase/"+screen.id+"/main.as")continue;
             if(m_device.fingerprint()!=scriptFingerprint(screen.source.data(),screen.source.size()))
             {m_deviceFeedback="Source mismatch: re-export/deploy the current project.";return;}
             const auto location=blueprintSourceLocation(screen.map,m_device.line());
@@ -5275,7 +5280,7 @@ namespace nx
     {
         if(fingerprint.empty()||!line)return {};
         for(size_t i=0;i<m_remoteMaps.size()&&i<m_remoteFingerprints.size();++i)
-            if(file=="showcase/"+m_remoteMaps[i].id+"/main.as"&&fingerprint==m_remoteFingerprints[i])
+            if((file=="blueprint-game/"+m_remoteMaps[i].id+"/main.as"||file=="showcase/"+m_remoteMaps[i].id+"/main.as")&&fingerprint==m_remoteFingerprints[i])
                 return blueprintSourceLocation(m_remoteMaps[i].map,line);
         return {};
     }
@@ -6835,14 +6840,14 @@ namespace nx
                 const bool next=!m_sharedMedia;
                 const bool listed=next?blueprintListSharedAssets(*s.platform,m_document.assetRoot,m_assetFiles,m_status):
                     blueprintListAssets(*s.platform,m_document.assetRoot,assetScreen(),m_assetFiles,m_status);
-                if(listed){m_sharedMedia=next;m_assetFirst=0;m_status=next?"Shared media: reference with global:":"Screen media: reference with asset:";}
+                if(listed){m_sharedMedia=next;m_assetFirst=0;m_status=next?"Shared media: reference with shared:":"Screen media: reference with asset:";}
                 m_left=left;return;
             }
             if(click&&in(x,y,534,116,694,150))launchSceneEditor(s);
             if(click&&in(x,y,280,190,1000,550))
             {
                 const auto row=m_assetFirst+static_cast<size_t>((y-190)/36);
-                if(m_sharedMedia&&row<m_assetFiles.size())m_status="Reference: global:"+m_assetFiles[row];
+                if(m_sharedMedia&&row<m_assetFiles.size())m_status="Reference: shared:"+m_assetFiles[row];
                 else if(row<m_assetFiles.size()&&m_assetFiles[row].ends_with(".bptone.json"))
                 {
                     BlueprintTone candidate;
@@ -8161,15 +8166,15 @@ namespace nx
                 const auto scope=m_sharedMedia?"own/"+m_document.assetRoot+"/_global":"own/"+m_document.assetRoot+"/"+assetScreen()+"/asset";
                 c.clip(280,155,520,30);c.text(*m_font,scope.c_str(),280,160,muted);c.noClip();
                 c.roundRect(810,155,190,30,4,{0.19f,0.33f,0.50f,1});
-                c.text(*m_font,m_sharedMedia?"Shared / global:":"Screen / asset:",905,160,text,Align::Center);
+                c.text(*m_font,m_sharedMedia?"Shared / shared:":"Screen / asset:",905,160,text,Align::Center);
                 for(size_t i=0;i<10&&m_assetFirst+i<m_assetFiles.size();++i)
                 {
                     const float y=190+36*static_cast<float>(i);
                     c.rect(280,y,720,33,{0.22f,0.22f,0.24f,1});
-                    c.clip(286,y,708,33);c.text(*m_font,(std::string(m_sharedMedia?"global:":"asset:")+m_assetFiles[m_assetFirst+i]).c_str(),290,y+8,text);c.noClip();
+                    c.clip(286,y,708,33);c.text(*m_font,(std::string(m_sharedMedia?"shared:":"asset:")+m_assetFiles[m_assetFirst+i]).c_str(),290,y+8,text);c.noClip();
                 }
                 if(m_assetFiles.empty())c.text(*m_font,"Drop a file here to import it.",640,330,muted,Align::Center);
-                c.text(*m_font,m_sharedMedia?"Drop files to share across screens; click to show global: reference.":"Click a sound or preset to edit; drop files to import.",640,565,muted,Align::Center);
+                c.text(*m_font,m_sharedMedia?"Drop files to share across screens; click to show shared: reference.":"Click a sound or preset to edit; drop files to import.",640,565,muted,Align::Center);
                 c.clip(280,591,720,26);c.text(*m_font,m_status.c_str(),280,595,text);c.noClip();
             }
             else if(m_browsing)

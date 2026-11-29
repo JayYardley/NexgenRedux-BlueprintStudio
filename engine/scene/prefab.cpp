@@ -1,3 +1,4 @@
+#include "assets/asset_scope.h"
 #include "scene/world.h"
 #include "base/log.h"
 
@@ -121,13 +122,13 @@ namespace nx
     {
         const char* name = json.text();
         char path[192];
-        if (strncmp(name, "engine:", 7) == 0)
+        if (engineAssetName(name))
         {
             snprintf(path, sizeof(path), "engine/%s", name + 7);
         }
-        else if (strncmp(name, "shared:", 7) == 0 && strstr(name, "..") == nullptr)
+        else if (sharedAssetName(name) && strstr(name, "..") == nullptr)
         {
-            snprintf(path, sizeof(path), "%.*s/shared/%s", static_cast<int>(strcspn(m_folder, "/")), m_folder, name + 7);
+            sharedAssetPath(m_folder,name+7,path,sizeof(path));
         }
         else if (strncmp(name, "asset:", 6) == 0)
         {

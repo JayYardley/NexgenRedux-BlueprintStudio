@@ -119,7 +119,8 @@ namespace nx
         bool copyShared(Platform& p,const std::string& source,const std::string& destination,const std::vector<std::string>& files,size_t& total,std::string& error)
         {
             if(files.empty())return true;
-            const auto dest=destination+"/_global",base="own/"+source+"/_global/";
+            const auto dest=destination+"/_global";
+            const auto base="own/"+source+(p.fileTime(("own/"+source+"/shared").c_str())?"/shared/":"/_global/");
             if(!ensure(p,dest)){error="Cannot create shared asset directory.";return false;}
             for(const auto& file:files)
             {
@@ -709,7 +710,7 @@ namespace nx
         const auto mass=add(spawn,"api:Entity:set_mass:Entity@,float",1060,330);
         chain(spawn,walker,mass);wire(spawn,entity,"result",mass,"target");value(spawn,mass,"value","60");
         const auto model=add(spawn,"api:Assets:Assets::model:string",340,590);
-        chain(spawn,mass,model);value(spawn,model,"name","global:model/robot.glb");
+        chain(spawn,mass,model);value(spawn,model,"name","shared:model/robot.glb");
         const auto apply=add(spawn,"api:Entity:model:Entity@,Model@",740,590);
         chain(spawn,model,apply);wire(spawn,entity,"result",apply,"target");wire(spawn,model,"result",apply,"model");
         size_t finishModel=apply;
@@ -780,7 +781,7 @@ namespace nx
         if(!ensure(p,root+"/_global")||!ensure(p,root+"/_global/model"))
         {error="Cannot create template model folder.";return false;}
         size_t total=0;
-        return copy(p,"global/model/robot.glb","own/"+root+"/_global/model/robot.glb",total,error);
+        return copy(p,"showcase/shared/model/robot.glb","own/"+root+"/_global/model/robot.glb",total,error);
     }
     bool blueprintAudioAsset(const std::string& relative)
     {
@@ -1212,7 +1213,7 @@ namespace nx
             if(totalFiles>kMaxFiles){error="Project asset count limit exceeded.";return false;}
         }
         std::vector<std::string> shared;
-        const auto sharedBase="own/"+folder+"/_global";
+        const auto sharedBase="own/"+folder+(p.fileTime(("own/"+folder+"/shared").c_str())?"/shared":"/_global");
         if(p.fileTime(sharedBase.c_str())&&!collect(p,sharedBase,"",0,directories,shared,error))return false;
         if(shared.size()>kMaxFiles-totalFiles){error="Project asset count limit exceeded.";return false;}
         std::string fresh;
