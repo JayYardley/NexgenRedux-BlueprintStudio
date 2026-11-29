@@ -35,12 +35,17 @@ namespace nx
     bool resolveAsset(const Services& services, const char* name, char* out, size_t size)
     {
         int length;
-        if (strncmp(name, "global:", 7) == 0)
+        if (strncmp(name, "engine:", 7) == 0)
+        {
+            length = snprintf(out, size, "engine/%s", name + 7);
+        }
+        else if (strncmp(name, "shared:", 7) == 0 && strstr(name, "..") == nullptr)
         {
 #ifdef NX_DESKTOP_BLUEPRINT
             if(services.screens&&services.screens->resolvePreviewGlobal(name+7,out,size))return true;
 #endif
-            length = snprintf(out, size, "global/%s", name + 7);
+            // The game's shared folder: beside its screens, in the folder the running screen is in.
+            length = snprintf(out, size, "%.*s/shared/%s", static_cast<int>(strcspn(services.folder, "/")), services.folder, name + 7);
         }
         else if (strncmp(name, "asset:", 6) == 0)
         {
@@ -79,7 +84,7 @@ namespace nx
             char path[192];
             if (!resolveAsset(s, name.c_str(), path, sizeof(path)))
             {
-                scriptError("asset names start with asset: or global: (" + name + ")");
+                scriptError("asset names start with asset:, shared: or engine: (" + name + ")");
                 return nullptr;
             }
             return wrap<TextureRef>(s.assets->texture(path), *s.assets);
@@ -136,7 +141,7 @@ namespace nx
             char path[192];
             if (!resolveAsset(s, name.c_str(), path, sizeof(path)))
             {
-                scriptError("asset names start with asset: or global: (" + name + ")");
+                scriptError("asset names start with asset:, shared: or engine: (" + name + ")");
                 return nullptr;
             }
             return wrap<ModelRef>(s.assets->model(path), *s.assets);
@@ -148,7 +153,7 @@ namespace nx
             char path[192];
             if (!resolveAsset(s, name.c_str(), path, sizeof(path)))
             {
-                scriptError("asset names start with asset: or global: (" + name + ")");
+                scriptError("asset names start with asset:, shared: or engine: (" + name + ")");
                 return nullptr;
             }
             EffectUse* use = create<EffectUse>(MemTag::Script);
@@ -213,7 +218,7 @@ namespace nx
             FileData file;
             if (!resolveAsset(s, name.c_str(), path, sizeof(path)) || strncmp(path, "http", 4) == 0)
             {
-                scriptError("asset names start with asset: or global: (" + name + ")");
+                scriptError("asset names start with asset:, shared: or engine: (" + name + ")");
                 return false;
             }
             return s.platform->readFile(path, file, MemTag::General) && l->look->readCube(reinterpret_cast<const char*>(file.data), file.size);
@@ -243,7 +248,7 @@ namespace nx
             char path[192];
             if (!resolveAsset(s, name.c_str(), path, sizeof(path)))
             {
-                scriptError("asset names start with asset: or global: (" + name + ")");
+                scriptError("asset names start with asset:, shared: or engine: (" + name + ")");
                 return nullptr;
             }
             return wrap<FontRef>(s.assets->font(path, size), *s.assets);
@@ -255,7 +260,7 @@ namespace nx
             char path[192];
             if (!resolveAsset(s, name.c_str(), path, sizeof(path)))
             {
-                scriptError("asset names start with asset: or global: (" + name + ")");
+                scriptError("asset names start with asset:, shared: or engine: (" + name + ")");
                 return nullptr;
             }
             if (glyphs.empty())
@@ -272,7 +277,7 @@ namespace nx
             char path[192];
             if (!resolveAsset(s, name.c_str(), path, sizeof(path)))
             {
-                scriptError("asset names start with asset: or global: (" + name + ")");
+                scriptError("asset names start with asset:, shared: or engine: (" + name + ")");
                 return nullptr;
             }
             return wrap<SoundRef>(s.assets->sound(path), *s.assets);
@@ -1325,7 +1330,7 @@ namespace nx
             b.method("uint get_frames() const property", NX_METHOD(Video, frames), "Pictures shown so far.");
             b.method("Texture@ get_picture() const property", NX_OBJ_LAST(videoPicture), "What it shows now: draw it with Canvas.image, or put it on an entity or a model like any other image.");
 
-            b.section("Assets", "Loading. Names start with `asset:` for the screen's own files, `global:` for shared ones or `own:` for those that the player brought.");
+            b.section("Assets", "Loading. Names start with `asset:` for the screen's own files, `shared:` for those its game's screens share (in the game's `shared` folder), `engine:` for the engine's own, or `own:` for those that the player brought.");
             b.names("Assets");
             b.function("Texture@ picture(uint width, uint height)", NX_FN(makePicture), "A blank picture of its own to draw into, with Canvas.beginPicture, and then to draw like any other: a minimap, a screen in a room, a mirror, something drawn once and shown many times. Up to 2048 pixels a side; null where the machine can't.");
             b.function("Texture@ texture(const string &in name)", NX_FN(loadTexture), "An image: PNG, JPEG, TGA, BMP or GIF, up to 2048 pixels a side; from the web too, by its https:// address. What a screen asks for as it is made is ready by onEnter(); later ones arrive in the background.");
@@ -1538,7 +1543,7 @@ namespace nx
             b.method("void set(uint frame, float left, float right)", NX_OBJ_LAST(samplesSetBoth), "The left and right of one frame; their middle if there is only one channel.");
             b.method("Voice play(float volume = 1, float pan = 0, float pitch = 1, bool loop = false) const", NX_OBJ_LAST(samplesPlay), "Plays them as an effect, as they are now.");
             b.names("Assets");
-            b.function("Samples@ samples(const string &in name)", NX_FN(loadSamples), "A sound's samples, read now, to look at or change: `asset:`, `global:` or `own:`. Null if there is none.");
+            b.function("Samples@ samples(const string &in name)", NX_FN(loadSamples), "A sound's samples, read now, to look at or change: `asset:`, `shared:`, `engine:` or `own:`. Null if there is none.");
             b.names("");
 
             b.refType("AudioStream", 0, "Sound written as it plays, by a synthesiser, a tracker or an emulator: write() as much as there is room for each frame, and it plays as it comes, quiet while there is none. It plays out what it has after it is let go.");

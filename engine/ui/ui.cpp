@@ -349,6 +349,7 @@ namespace nx
         {
             // Only once there is something to draw with it.
             m_themeReady = true;
+            readGameTheme();
             m_theme.load(m_assets, nullptr, 0, "", m_folder);
         }
         Widget* w = create<Widget>(MemTag::UI);
@@ -1062,6 +1063,7 @@ namespace nx
         if (!m_themeReady)
         {
             m_themeReady = true;
+            readGameTheme();
             m_theme.load(m_assets, nullptr, 0, "", m_folder);
         }
     }

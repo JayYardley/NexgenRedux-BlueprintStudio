@@ -1,5 +1,6 @@
 #include "assets/assets.h"
 #include "base/endian.h"
+#include "base/json.h"
 #include "base/log.h"
 #include "bindings/bindings.h"
 #include "audio/audio.h"
@@ -253,8 +254,8 @@ namespace
             }
             if (m_title == nullptr)
             {
-                m_title = s.assets->font("global/freesans.sfn", 44);
-                m_text = s.assets->font("global/freesans.sfn", 24);
+                m_title = s.assets->font("engine/freesans.sfn", 44);
+                m_text = s.assets->font("engine/freesans.sfn", 24);
             }
             Canvas& c = *s.canvas;
             c.designHeight(720);
@@ -497,13 +498,51 @@ namespace
         return true;
     }
 
+    // Which game the media is: game.json beside its folders names it, its folder of screens (which its saves are
+    // kept by too) and the screen it opens on. Without one, the showcase.
+    struct Game
+    {
+        char title[64] = "Nexgen";
+        char folder[64] = "showcase";
+        char home[64] = "main";
+    };
+
+    Game readGame(Platform& platform)
+    {
+        Game game;
+        FileData file;
+        // Looked for first, so that its being absent, as for the showcase, says nothing.
+        bool there = false;
+        platform.list("", false, [](const char* name, void* user) { *static_cast<bool*>(user) = *static_cast<bool*>(user) || strcmp(name, "game.json") == 0; }, &there);
+        if (!there || !platform.readFile("game.json", file, MemTag::General))
+        {
+            return game;
+        }
+        const char* text = reinterpret_cast<const char*>(file.data);
+        char folder[64] = "", home[64] = "";
+        jsonString(text, "title", game.title, sizeof(game.title));
+        // A folder's name alone: nothing above the media, nor in another folder.
+        const auto plain = [](const char* name) { return name[0] && name[0] != '.' && !strpbrk(name, "/\\:"); };
+        if (jsonString(text, "folder", folder, sizeof(folder)) && plain(folder))
+        {
+            snprintf(game.folder, sizeof(game.folder), "%s", folder);
+        }
+        if (jsonString(text, "home", home, sizeof(home)) && plain(home))
+        {
+            snprintf(game.home, sizeof(game.home), "%s", home);
+        }
+        NX_INFO("%s, in %s", game.title, game.folder);
+        return game;
+    }
+
     bool run(Platform& platform, const Options& options)
     {
+        const Game game = readGame(platform);
         WindowDesc window;
 #ifdef NX_STUDIO_EXECUTABLE
         window.title = "Nexgen Blueprint Studio";
 #else
-        window.title = "Nexgen";
+        window.title = game.title;
 #endif
         window.width = options.width;
         window.height = options.height;
@@ -563,7 +602,7 @@ namespace
 #ifdef NX_STUDIO_EXECUTABLE
             save.init(platform, "blueprint-studio");
 #else
-            save.init(platform, "showcase");
+            save.init(platform, game.folder);
 #endif
             if (options.frames || options.tour || (options.demo > 0 && !options.saves) || options.docs)
             {
@@ -592,13 +631,13 @@ namespace
                 debugger.waitForReady();
             }
 #if defined(NX_DESKTOP_BLUEPRINT) && !defined(NX_STUDIO_EXECUTABLE)
-            if (!options.null && !options.hidden && !options.frames && !options.tour && options.demo <= 0 && !options.docs && !options.screen)
+            if (strcmp(game.folder, "showcase") == 0 && !options.null && !options.hidden && !options.frames && !options.tour && options.demo <= 0 && !options.docs && !options.screen)
             {
                 screens.setBlueprintLauncher([]() { studioRequested = 1; return true; });
                 screens.setBlueprintProjectLauncher([]() { studioRequested = 2; return true; });
             }
 #endif
-            ok = ok && (options.docs || screens.init(services, "showcase", "main"));
+            ok = ok && (options.docs || screens.init(services, game.folder, game.home));
 
             if (ok && !options.docs)
             {
