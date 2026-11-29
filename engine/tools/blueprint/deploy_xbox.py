@@ -431,11 +431,13 @@ def run_request(request_file):
     result = path.with_name("result.json")
     def report(ok, message):
         fresh = result.with_suffix(".new")
-        fresh.write_text(json.dumps({"ok": ok, "message": str(message)[:1000]}), encoding="utf-8")
+        fresh.write_text(json.dumps({"protocol": 2, "ok": ok, "message": str(message)[:1000]}), encoding="utf-8")
         fresh.replace(result)
     password = ""
     try:
         options = json.loads(path.read_text(encoding="utf-8"))
+        if options.get("protocol", 2) != 2:
+            raise ValueError("Deployment helper protocol mismatch. Use deploy_xbox.py bundled with this Studio release.")
         password = sys.stdin.readline(258).rstrip("\r\n")
         host = options.get("host", "")
         destination = options.get("remote", "")

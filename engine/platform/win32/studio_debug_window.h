@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <utility>
 #include <shobjidl.h>
+#include <shellapi.h>
+#include <thread>
 
 namespace nx
 {
@@ -58,12 +60,14 @@ namespace nx
                     SendMessageW(m_deployEdits[row],EM_SETLIMITTEXT,row<4?4096:256,0);
                     if(row<4)m_browse[row]=child(L"BUTTON",L"Browse...",WS_TABSTOP|BS_PUSHBUTTON,210+row);
                 }
+                m_deployScan=child(L"BUTTON",L"Auto-scan",WS_TABSTOP|BS_PUSHBUTTON,214);
+                m_pythonLink=child(L"BUTTON",L"Get Python",WS_TABSTOP|BS_PUSHBUTTON,215);
                 m_startLabel=child(L"STATIC",L"Start screen",0);
                 m_screens=child(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,220);
                 const wchar_t* actions[]={L"Build / install new",L"Update installation",L"Launch verified title"};
                 for(int n=0;n<3;++n)m_deployButtons[n]=child(L"BUTTON",actions[n],WS_TABSTOP|BS_PUSHBUTTON,221+n);
                 m_deploySummary=child(L"EDIT",L"",WS_TABSTOP|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL,0,WS_EX_CLIENTEDGE);
-                if(!m_mode||!m_deploySummary||!m_screens||!m_deployEdits[7]||!m_deployButtons[2]){close();return false;}
+                if(!m_mode||!m_deploySummary||!m_screens||!m_deployEdits[7]||!m_deployButtons[2]||!m_deployScan||!m_pythonLink){close();return false;}
                 layout();
             }
             m_pending={};update(view);
@@ -109,7 +113,7 @@ namespace nx
             m_address=m_watch=m_intro=m_watchLabel=m_summary=m_moreButton=m_scanButton=m_statusLabel=nullptr;
             for(auto& button:m_buttons)button=nullptr;
             if(m_background)DeleteObject(m_background);if(m_editBrush)DeleteObject(m_editBrush);
-            m_background=m_editBrush=nullptr;m_deployMode=false;m_deployContext.clear();m_screenNames.clear();m_mode=m_deploySummary=nullptr;
+            m_background=m_editBrush=nullptr;m_deployMode=false;m_deployContext.clear();m_screenNames.clear();m_mode=m_deploySummary=m_deployScan=m_pythonLink=nullptr;m_lastDeployAddress.clear();m_pythonMissing=false;
         }
         bool dialogMessage(MSG& msg)
         {
@@ -141,34 +145,165 @@ namespace nx
             if(!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.c_str(),-1,out.data(),count,nullptr,nullptr))return {};
             out.pop_back();return out;
         }
-        void browse(int row)
+        static bool regularFile(const std::wstring& path)
         {
-            const HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
-            if(FAILED(init))return;
-            IFileOpenDialog* picker=nullptr;
-            if(SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&picker))))
+            if(path.empty())return false;
+            const auto attrs=GetFileAttributesW(path.c_str());
+            return attrs!=INVALID_FILE_ATTRIBUTES&&!(attrs&FILE_ATTRIBUTE_DIRECTORY);
+        }
+        static bool directory(const std::wstring& path)
+        {
+            const auto attrs=GetFileAttributesW(path.c_str());
+            return attrs!=INVALID_FILE_ATTRIBUTES&&(attrs&FILE_ATTRIBUTE_DIRECTORY);
+        }
+        static std::wstring fileLeaf(const std::wstring& path)
+        {
+            const auto slash=path.find_last_of(L"\\/");
+            return slash==std::wstring::npos?path:path.substr(slash+1);
+        }
+        static bool pythonFile(const std::wstring& path)
+        {
+            auto lower=path;
+            if(!lower.empty())CharLowerBuffW(lower.data(),static_cast<DWORD>(lower.size()));
+            const auto leaf=fileLeaf(lower);
+            return regularFile(path)&&lower.find(L"\\microsoft\\windowsapps\\")==std::wstring::npos&&
+                leaf.rfind(L"python",0)==0&&leaf.ends_with(L".exe")&&leaf.find(L"pythonw")!=0;
+        }
+        static std::wstring findPython()
+        {
+            // PEP 514 registry entries include custom installation locations.
+            for(HKEY hive:{HKEY_CURRENT_USER,HKEY_LOCAL_MACHINE})
+            for(REGSAM view:{static_cast<REGSAM>(KEY_WOW64_64KEY),static_cast<REGSAM>(KEY_WOW64_32KEY)})
             {
-                FILEOPENDIALOGOPTIONS flags=0;
-                if(SUCCEEDED(picker->GetOptions(&flags)))
-                    picker->SetOptions(flags|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|(row==2?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST));
-                if(row!=2)
+                HKEY key=nullptr;
+                if(RegOpenKeyExW(hive,L"Software\\Python\\PythonCore",0,KEY_READ|view,&key)!=ERROR_SUCCESS)continue;
+                std::wstring found;
+                for(DWORD index=0;index<128;++index)
                 {
-                    const COMDLG_FILTERSPEC filters[]={{row==1?L"Python helper":L"Executable",row==1?L"*.py":L"*.exe"},{L"All files",L"*.*"}};
-                    picker->SetFileTypes(2,filters);
-                }
-                if(SUCCEEDED(picker->Show(m_window)))
-                {
-                    IShellItem* item=nullptr;
-                    if(SUCCEEDED(picker->GetResult(&item)))
+                    wchar_t version[256]={};DWORD length=256;
+                    const auto status=RegEnumKeyExW(key,index,version,&length,nullptr,nullptr,nullptr,nullptr);
+                    if(status==ERROR_NO_MORE_ITEMS)break;
+                    if(status!=ERROR_SUCCESS)continue;
+                    const std::wstring sub=std::wstring(version)+L"\\InstallPath";
+                    wchar_t path[4096]={};DWORD bytes=sizeof(path);
+                    if(RegGetValueW(key,sub.c_str(),L"ExecutablePath",RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ,nullptr,path,&bytes)==ERROR_SUCCESS&&pythonFile(path))
+                    {found=path;break;}
+                    bytes=sizeof(path);
+                    if(RegGetValueW(key,sub.c_str(),nullptr,RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ,nullptr,path,&bytes)==ERROR_SUCCESS)
                     {
-                        PWSTR path=nullptr;
-                        if(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&path))){SetWindowTextW(m_deployEdits[row],path);CoTaskMemFree(path);}
-                        item->Release();
+                        const std::wstring candidate=std::wstring(path)+L"\\python.exe";
+                        if(pythonFile(candidate)){found=candidate;break;}
                     }
                 }
-                picker->Release();
+                RegCloseKey(key);if(!found.empty())return found;
             }
-            CoUninitialize();
+            // Search explicit PATH, avoiding current-directory binaries and Store aliases.
+            const DWORD length=GetEnvironmentVariableW(L"PATH",nullptr,0);
+            if(length&&length<32768)
+            {
+                std::wstring env(length,L'\0');
+                if(GetEnvironmentVariableW(L"PATH",env.data(),length)<length)
+                {
+                    env.resize(wcslen(env.c_str()));
+                    for(const wchar_t* name:{L"python.exe",L"python3.exe"})
+                    {
+                        size_t at=0;
+                        while(at<env.size())
+                        {
+                            const auto end=env.find(L';',at);
+                            auto folder=env.substr(at,end==std::wstring::npos?end:end-at);
+                            if(folder.size()>1&&folder.front()==L'"'&&folder.back()==L'"')folder=folder.substr(1,folder.size()-2);
+                            if(folder.size()>2&&(folder[1]==L':'||folder.rfind(L"\\\\",0)==0))
+                            {
+                                const auto candidate=folder+L"\\"+name;
+                                if(pythonFile(candidate))return candidate;
+                            }
+                            if(end==std::wstring::npos)break;
+                            at=end+1;
+                        }
+                    }
+                }
+            }
+            return {};
+        }
+        static std::wstring bundledHelper()
+        {
+            wchar_t path[4096]={};
+            const auto length=GetModuleFileNameW(nullptr,path,4096);
+            if(!length||length>=4096)return {};
+            const std::wstring executable(path,length);
+            const auto slash=executable.find_last_of(L"\\/");
+            if(slash==std::wstring::npos)return {};
+            const auto helper=executable.substr(0,slash+1)+L"deploy_xbox.py";
+            return regularFile(helper)?helper:std::wstring{};
+        }
+        static HRESULT pickPath(int row,HWND owner,std::wstring& selected)
+        {
+            IFileOpenDialog* picker=nullptr;
+            HRESULT result=CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&picker));
+            if(FAILED(result))return result;
+            FILEOPENDIALOGOPTIONS flags=0;
+            if(SUCCEEDED(picker->GetOptions(&flags)))
+                picker->SetOptions(flags|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|(row==2?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST));
+            const wchar_t* titles[]={L"Choose installed Python executable",L"Choose deploy_xbox.py",L"Choose extracted Xbox runtime folder",L"Choose Redux cook.exe"};
+            picker->SetTitle(titles[row]);
+            if(row!=2)
+            {
+                const COMDLG_FILTERSPEC filters[]={{row==0?L"Python executable":row==1?L"Deployment helper":L"Redux cooker",
+                    row==0?L"python*.exe":row==1?L"deploy_xbox.py":L"cook.exe"}};
+                picker->SetFileTypes(1,filters);picker->SetFileTypeIndex(1);
+            }
+            result=picker->Show(owner);
+            if(SUCCEEDED(result))
+            {
+                IShellItem* item=nullptr;result=picker->GetResult(&item);
+                if(SUCCEEDED(result))
+                {
+                    PWSTR path=nullptr;result=item->GetDisplayName(SIGDN_FILESYSPATH,&path);
+                    if(SUCCEEDED(result)){selected=path;CoTaskMemFree(path);}
+                    item->Release();
+                }
+            }
+            picker->Release();return result;
+        }
+        void browse(int row)
+        {
+            std::wstring selected;
+            HRESULT result=E_FAIL;
+            const HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+            if(SUCCEEDED(init))
+            {
+                result=pickPath(row,m_window,selected);CoUninitialize();
+            }
+            else if(init==RPC_E_CHANGED_MODE)
+            {
+                // Audio can already have initialised COM as MTA. A shell picker
+                // requires STA; use a private STA rather than silently doing nothing.
+                // No owner on the worker: a cross-thread modal owner can deadlock.
+                EnableWindow(m_window,FALSE);
+                try
+                {
+                    std::thread picker([&]{
+                        const HRESULT sta=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+                        if(SUCCEEDED(sta)){result=pickPath(row,nullptr,selected);CoUninitialize();}
+                        else result=sta;
+                    });
+                    picker.join();
+                }
+                catch(...){result=E_FAIL;}
+                EnableWindow(m_window,TRUE);SetForegroundWindow(m_window);
+            }
+            else result=init;
+            if(result==HRESULT_FROM_WIN32(ERROR_CANCELLED))return;
+            if(FAILED(result)||selected.empty())
+            {MessageBoxW(m_window,L"Windows could not open the file picker. Enter the path manually.",L"Choose deployment path",MB_OK|MB_ICONWARNING);return;}
+            const bool valid=row==0?pythonFile(selected):row==1?regularFile(selected)&&_wcsicmp(fileLeaf(selected).c_str(),L"deploy_xbox.py")==0:
+                row==2?directory(selected)&&regularFile(selected+L"\\default.xbe")&&directory(selected+L"\\media\\engine"):
+                regularFile(selected)&&_wcsicmp(fileLeaf(selected).c_str(),L"cook.exe")==0;
+            if(!valid)
+            {MessageBoxW(m_window,L"Select the requested file, or the extracted Xbox folder containing default.xbe and media/engine.",L"Invalid deployment path",MB_OK|MB_ICONWARNING);return;}
+            setText(m_deployEdits[row],selected);
+            if(row==0){m_pythonMissing=false;ShowWindow(m_pythonLink,SW_HIDE);layout();}
         }
         void updateDeploy(const StudioDebugView& view)
         {
@@ -177,7 +312,14 @@ namespace nx
             {
                 m_deployContext=view.deployContext;
                 for(size_t row=0;row<7;++row)setText(m_deployEdits[row],row<view.deployFields.size()?wide(view.deployFields[row]):L"");
-                setText(m_deployEdits[7],L"");
+                setText(m_deployEdits[7],L"xbox");
+                const auto configured=wide(view.deployFields.empty()?std::string{}:view.deployFields[0]);
+                const auto python=pythonFile(configured)?configured:findPython();
+                setText(m_deployEdits[0],python);m_pythonMissing=python.empty();
+                const auto helper=bundledHelper();
+                if(!helper.empty())setText(m_deployEdits[1],helper);
+                m_lastDeployAddress=view.deployFields.size()>4?view.deployFields[4]:std::string{};
+                layout();
             }
             if(changed||m_screenNames!=view.deployScreens)
             {
@@ -192,12 +334,22 @@ namespace nx
                 }
                 if(!m_screenNames.empty())SendMessageW(m_screens,CB_SETCURSEL,selected,0);
             }
+            if(view.deployFields.size()>4&&m_lastDeployAddress!=view.deployFields[4])
+            {
+                m_lastDeployAddress=view.deployFields[4];setText(m_deployEdits[4],wide(m_lastDeployAddress));
+            }
             for(auto edit:m_deployEdits)EnableWindow(edit,!view.deployBusy&&view.canNavigate);
+            EnableWindow(m_deployScan,!view.deployBusy&&view.canNavigate&&studioDebugActionEnabled(view.scanning?StudioDebugAction::CancelScan:StudioDebugAction::Scan,view));
+            setText(m_deployScan,view.scanning?L"Cancel scan":L"Auto-scan");
+            EnableWindow(m_pythonLink,!view.deployBusy&&view.canNavigate);
+            if(m_pythonMissing&&!readUtf8(m_deployEdits[0]).empty()&&pythonFile(wide(readUtf8(m_deployEdits[0]))))
+            {m_pythonMissing=false;layout();}
             for(auto button:m_browse)EnableWindow(button,!view.deployBusy&&view.canNavigate);
             EnableWindow(m_screens,!view.deployBusy&&view.canNavigate);
             const StudioDebugAction actions[]={StudioDebugAction::BuildTitle,StudioDebugAction::UpdateTitle,StudioDebugAction::LaunchTitle};
             for(int n=0;n<3;++n)EnableWindow(m_deployButtons[n],studioDebugActionEnabled(actions[n],view));
-            setText(m_deploySummary,wide(view.deployStatus.empty()?"Select the runtime, cooker and helper. FTP is optional; disconnect before installing.":view.deployStatus));
+            setText(m_deploySummary,wide(view.scanning||(!view.scanStatus.empty()&&view.deployStatus.empty())?view.scanStatus:
+                view.deployStatus.empty()?"Select the runtime and cooker. Use Auto-scan to find an Xbox dashboard FTP server, or leave IP blank for local output.":view.deployStatus));
         }
         void deployCommand(int index)
         {
@@ -208,7 +360,7 @@ namespace nx
             if(selected<0||static_cast<size_t>(selected)>=m_screenNames.size()){m_pending={};return;}
             m_pending.screen=m_screenNames[static_cast<size_t>(selected)];
             for(auto edit:m_deployEdits)m_pending.fields.push_back(readUtf8(edit));
-            SetWindowTextW(m_deployEdits[7],L"");
+            // Keep the password in the session-only edit control for retries.
         }
         static void setText(HWND window,const std::wstring& value)
         {
@@ -238,6 +390,7 @@ namespace nx
             for(auto label:m_deployLabels)ShowWindow(label,deployShow);
             for(auto edit:m_deployEdits)ShowWindow(edit,deployShow);
             for(auto button:m_browse)ShowWindow(button,deployShow);
+            ShowWindow(m_deployScan,deployShow);ShowWindow(m_pythonLink,m_deployMode&&m_pythonMissing?SW_SHOW:SW_HIDE);
             for(auto button:m_deployButtons)ShowWindow(button,deployShow);
             if(m_deployMode)
             {
@@ -246,8 +399,10 @@ namespace nx
                 {
                     const int y=76+36*row;
                     MoveWindow(m_deployLabels[row],margin,y+5,168,25,TRUE);
-                    MoveWindow(m_deployEdits[row],184,y,width-196-(row<4?100:0),29,TRUE);
+                    MoveWindow(m_deployEdits[row],184,y,width-196-(row<=4?100:0)-(row==0&&m_pythonMissing?100:0),29,TRUE);
                     if(row<4)MoveWindow(m_browse[row],width-100,y,88,29,TRUE);
+                    if(row==0&&m_pythonMissing)MoveWindow(m_pythonLink,width-200,y,92,29,TRUE);
+                    if(row==4)MoveWindow(m_deployScan,width-100,y,88,29,TRUE);
                 }
                 MoveWindow(m_startLabel,margin,369,168,25,TRUE);
                 MoveWindow(m_screens,184,364,width-196,200,TRUE);
@@ -290,7 +445,7 @@ namespace nx
             auto* self=reinterpret_cast<StudioDebugWindow*>(GetWindowLongPtrW(window,GWLP_USERDATA));
             if(self)
             {
-                if(message==WM_CLOSE){self->m_pending={};if(self->m_deployEdits[7])SetWindowTextW(self->m_deployEdits[7],L"");ShowWindow(window,SW_HIDE);return 0;}
+                if(message==WM_CLOSE){self->m_pending={StudioDebugAction::Close,""};if(self->m_deployEdits[7])SetWindowTextW(self->m_deployEdits[7],L"xbox");ShowWindow(window,SW_HIDE);return 0;}
                 if(message==WM_ERASEBKGND&&self->m_background)
                 {
                     RECT rect={};GetClientRect(window,&rect);FillRect(reinterpret_cast<HDC>(wParam),&rect,self->m_background);return 1;
@@ -329,6 +484,13 @@ namespace nx
                     const int id=LOWORD(wParam);
                     if(id==117||id==113){self->m_deployMode=id==113||!self->m_deployMode;self->layout();return 0;}
                     if(id>=210&&id<=213){self->browse(id-210);return 0;}
+                    if(id==214)
+                    {
+                        self->m_pending={};self->m_pending.action=self->m_scanning?StudioDebugAction::CancelScan:StudioDebugAction::ScanFtp;
+                        self->m_pending.text=readAscii(self->m_deployEdits[4]);return 0;
+                    }
+                    if(id==215&&self->m_pythonMissing)
+                    {ShellExecuteW(window,L"open",L"https://www.python.org/downloads/",nullptr,nullptr,SW_SHOWNORMAL);return 0;}
                     if(id>=221&&id<=223){self->deployCommand(id-221);return 0;}
                 }
                 if(message==WM_COMMAND&&HIWORD(wParam)==BN_CLICKED&&LOWORD(wParam)==115)
@@ -348,10 +510,11 @@ namespace nx
             return DefWindowProcW(window,message,wParam,lParam);
         }
         HWND m_window=nullptr,m_address=nullptr,m_watch=nullptr,m_intro=nullptr,m_watchLabel=nullptr,m_summary=nullptr,m_moreButton=nullptr,m_scanButton=nullptr,m_statusLabel=nullptr,m_buttons[15]={};
-        HWND m_mode=nullptr,m_deployHeading=nullptr,m_startLabel=nullptr,m_screens=nullptr,m_deploySummary=nullptr;
+        HWND m_mode=nullptr,m_deployHeading=nullptr,m_startLabel=nullptr,m_screens=nullptr,m_deploySummary=nullptr,m_deployScan=nullptr,m_pythonLink=nullptr;
         HWND m_deployLabels[8]={},m_deployEdits[8]={},m_browse[4]={},m_deployButtons[3]={};
         HBRUSH m_background=nullptr,m_editBrush=nullptr;
-        std::string m_deployContext;std::vector<std::string> m_screenNames;
+        std::string m_deployContext,m_lastDeployAddress;std::vector<std::string> m_screenNames;
+        bool m_pythonMissing=false;
         bool m_more=false,m_deployMode=false,m_scanning=false;
         ULONGLONG m_lastSummaryTick=0;
         StudioDebugCommand m_pending;

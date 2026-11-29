@@ -112,14 +112,17 @@ jobs:
           Windows) cp -r build/showcase/Release/nexgen.exe build/showcase/Release/nexgen-blueprint-studio.exe build/showcase/Release/media "dist/$package/" ;;
           Linux)   cp -r build/showcase/nexgen build/showcase/nexgen-blueprint-studio build/showcase/media "dist/$package/" ;;
           macOS)   cp -R build/showcase/nexgen.app "dist/$package/Nexgen.app"
+                   cp engine/tools/blueprint/deploy_xbox.py "dist/$package/Nexgen.app/Contents/MacOS/deploy_xbox.py"
                    codesign --force --deep --sign - "dist/$package/Nexgen.app" ;;
         esac
+        if [[ "$RUNNER_OS" != macOS ]]; then cp engine/tools/blueprint/deploy_xbox.py "dist/$package/deploy_xbox.py"; fi
         # A separate Studio executable shares the single packaged media tree.
         case "$RUNNER_OS" in
           Windows) test -f "dist/$package/nexgen-blueprint-studio.exe" ;;
           Linux) test -x "dist/$package/nexgen-blueprint-studio" ;;
           macOS) test -x "dist/$package/Nexgen.app/Contents/MacOS/nexgen-blueprint-studio" ;;
         esac
+        test "$(find "dist/$package" -name deploy_xbox.py -type f | wc -l)" -eq 1
         test ! -e "dist/$package/NexgenBlueprintStudio.html"
         test ! -d "dist/$package/BlueprintTools"
         # The demos have to be there, not just the program.

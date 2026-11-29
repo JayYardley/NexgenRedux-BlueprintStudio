@@ -19,18 +19,20 @@ namespace nx
     {
     public:
         ~BlueprintDevice(){disconnect();}
-        bool scanning()const{return m_scanNetwork;}
+        bool scanning()const{return m_scanNetwork||m_ftpScanning;}
         const std::string& scanStatus()const{return m_scanStatus;}
         std::string takeDiscoveredAddress(){std::string result;result.swap(m_scanAddress);return result;}
         void stopScan()
         {
             for(size_t i=0;i<m_scanCount;++i)m_scanSockets[i].close();
             m_scanCount=0;if(m_scanNetwork)netStop();m_scanNetwork=false;
+            for(auto& probe:m_ftpProbes){probe.socket.close();probe.ip=0;probe.banner.clear();}
+            if(m_ftpScanning)netStop();m_ftpScanning=false;
         }
-        void cancelScan(){if(m_scanNetwork){stopScan();m_scanStatus="Discovery cancelled. Enter the Xbox IP or scan again.";}}
+        void cancelScan(){if(scanning()){stopScan();m_scanStatus="Discovery cancelled. Enter the Xbox IP or scan again.";}}
         void scan(double now,const std::string& preferred={})
         {
-            if(m_network||m_scanNetwork)return;
+            if(m_network||scanning())return;
             m_scanAddress.clear();m_scanResults.clear();m_scanStatus="Scanning local network for Xbox...";
             if(!netStart()){m_scanStatus="Network unavailable; enter the IP manually.";return;}
             m_scanNetwork=true;
@@ -57,6 +59,28 @@ namespace nx
             if(!m_scanCount){stopScan();m_scanStatus="Cannot open discovery socket; enter IP manually.";return;}
             m_scanStatus="Scanning IPv4 adapters: "+m_scanDetails+" (UDP 4711)";
             m_scanEnd=now+8;m_scanNext=now;m_scanProbeNext=now;
+        }
+        // Dashboard FTP discovery is separate from the running-game debugger.
+        // Only read the unsolicited greeting, never send credentials or commands.
+        void scanFtp(double now,const std::string& preferred={})
+        {
+            if(m_network||scanning())return;
+            m_scanAddress.clear();m_scanResults.clear();m_ftpTargets.clear();m_ftpNext=0;
+            if(!netStart()){m_scanStatus="Network unavailable; enter Xbox FTP IP manually.";return;}
+            m_ftpScanning=true;m_ftpDeadline=now+60;
+            BroadcastInterface interfaces[kScanAdapters];const auto count=netBroadcastInterfaces(interfaces,kScanAdapters);
+            u32 wanted=0;netParseAddress(preferred.c_str(),wanted);
+            const auto add=[&](u32 ip)
+            {if(ip&&std::find(m_ftpTargets.begin(),m_ftpTargets.end(),ip)==m_ftpTargets.end())m_ftpTargets.push_back(ip);};
+            for(size_t i=0;i<count;++i)if(netDiscoveryOnLink(interfaces[i],wanted))add(wanted);
+            // Interleave adapters so direct Ethernet/ICS is not starved by Wi-Fi.
+            for(unsigned offset=0;offset<254;++offset)for(size_t i=0;i<count;++i)
+            {
+                const auto range=netDiscoveryRange(interfaces[i]);
+                if(range.first&&range.first+offset<=range.last&&range.first+offset!=interfaces[i].address)add(range.first+offset);
+            }
+            if(m_ftpTargets.empty()){stopScan();m_scanStatus="No usable local IPv4 subnet; enter Xbox FTP IP manually.";return;}
+            m_scanStatus="Scanning local IPv4 adapters for Xbox dashboard FTP (TCP 21)...";
         }
         bool active()const{return m_network;}
         bool ready()const{return m_ready;}
@@ -198,7 +222,7 @@ namespace nx
         }
         void update(double now)
         {
-            updateScan(now);
+            updateScan(now);updateFtpScan(now);
             if(!m_network)return;
             const auto state=m_socket.update();
             if(state==TcpState::Closed){fail("Device disconnected or refused connection.");return;}
@@ -247,6 +271,61 @@ namespace nx
             }
         }
     private:
+        struct FtpProbe {TcpSocket socket;u32 ip=0;double expires=0;std::string banner;};
+        FtpProbe m_ftpProbes[48];
+        bool m_ftpScanning=false;
+        double m_ftpDeadline=0;
+        size_t m_ftpNext=0;
+        std::vector<u32> m_ftpTargets;
+        void updateFtpScan(double now)
+        {
+            if(!m_ftpScanning)return;
+            bool pending=false;
+            for(auto& probe:m_ftpProbes)
+            {
+                if(probe.ip)
+                {
+                    const auto state=probe.socket.update();
+                    if(state==TcpState::Open)
+                    {
+                        char buffer[256];const auto bytes=probe.socket.receive(buffer,sizeof(buffer));
+                        if(bytes&&probe.banner.size()<512)probe.banner.append(buffer,bytes);
+                        auto lower=probe.banner;
+                        for(char& ch:lower)if(ch>='A'&&ch<='Z')ch=static_cast<char>(ch-'A'+'a');
+                        if(lower.rfind("220",0)==0&&(lower.find("xbox")!=std::string::npos||lower.find("unleashx")!=std::string::npos||
+                            lower.find("evolutionx")!=std::string::npos||lower.find("avalaunch")!=std::string::npos||lower.find("xbmc")!=std::string::npos||
+                            lower.find("evox")!=std::string::npos))
+                        {
+                            if(m_scanResults.size()<32)m_scanResults.push_back(probe.ip);
+                            probe.socket.close();probe.ip=0;
+                        }
+                    }
+                    if(probe.ip&&(probe.socket.state()==TcpState::Closed||now>=probe.expires))
+                    {probe.socket.close();probe.ip=0;}
+                }
+                if(!probe.ip&&m_ftpNext<m_ftpTargets.size()&&now<m_ftpDeadline)
+                {
+                    probe.banner.clear();const auto target=m_ftpTargets[m_ftpNext++];
+                    if(probe.socket.connect({target,21})){probe.ip=target;probe.expires=now+1.4;}
+                }
+                if(probe.ip)pending=true;
+            }
+            if(now<m_ftpDeadline&&(pending||m_ftpNext<m_ftpTargets.size()))
+            {
+                m_scanStatus="Scanning dashboard FTP: "+std::to_string(m_ftpNext)+" / "+std::to_string(m_ftpTargets.size())+" local addresses checked.";
+                return;
+            }
+            stopScan();
+            if(m_scanResults.empty())
+            {m_scanStatus="No recognisable Xbox FTP greeting. Start dashboard FTP, check firewall, or enter the IPv4 manually.";return;}
+            char address[16];netFormatAddress(m_scanResults.front(),address);m_scanAddress=address;
+            m_scanStatus="Xbox FTP found: "+m_scanAddress+". Verify this is your console before installing.";
+            if(m_scanResults.size()>1)
+            {
+                m_scanStatus="Multiple Xbox FTP servers found; first IP filled. Verify: ";
+                for(const auto ip:m_scanResults){netFormatAddress(ip,address);m_scanStatus+=std::string(address)+" ";}
+            }
+        }
         void updateScan(double now)
         {
             if(!m_scanNetwork)return;

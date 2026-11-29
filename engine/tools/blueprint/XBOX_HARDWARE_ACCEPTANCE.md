@@ -27,3 +27,5 @@ Status: NOT RUN — needs a physical original Xbox and a desktop Studio host. CI
 | Stock 64 MiB | Pending | All | NOT RUN | Physical hardware unavailable in development environment |
 
 Do not mark hardware acceptance complete until results from the exact candidate are recorded.
+
+Beta 8.2.1 additional cases (NOT RUN): Browse Python/helper/cooker files and extracted runtime folder on Windows with audio active; cancel picker; verify Python registry/PATH discovery and missing-only download link; scan a dashboard FTP server via router LAN and direct/ICS; confirm no credentials sent by scan; retry failed build with unchanged password; install a fresh game.json export using bundled helper. Manually enter IP for unrecognised greetings.

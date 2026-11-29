@@ -150,7 +150,7 @@ namespace nx
     };
 
     // A modeless desktop tool shares the workspace's single remote connection.
-    enum class StudioDebugAction : u8 { None, Connect, Disconnect, PauseResume, StepOver, StepInto, StepOut, Trace, Sync, Locate, Follow, Preview, Actors, LiveUpdate, Deploy, SaveWatches, Scan, BuildTitle, UpdateTitle, LaunchTitle, CancelScan, SetAddress, Close };
+    enum class StudioDebugAction : u8 { None, Connect, Disconnect, PauseResume, StepOver, StepInto, StepOut, Trace, Sync, Locate, Follow, Preview, Actors, LiveUpdate, Deploy, SaveWatches, Scan, BuildTitle, UpdateTitle, LaunchTitle, CancelScan, SetAddress, Close, ScanFtp };
     struct StudioDebugView
     {
         std::string address,watchNames,summary,scanStatus;
@@ -167,6 +167,7 @@ namespace nx
         {
             case StudioDebugAction::Connect:case StudioDebugAction::Scan:return !view.active&&!view.scanning;
             case StudioDebugAction::CancelScan:return view.scanning;
+            case StudioDebugAction::ScanFtp:return !view.active&&!view.scanning&&!view.deployBusy&&view.canNavigate;
             case StudioDebugAction::SetAddress:return !view.active&&!view.scanning;
             case StudioDebugAction::Close:return true;
             case StudioDebugAction::Disconnect:return view.active;

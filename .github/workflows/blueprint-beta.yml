@@ -1,7 +1,7 @@
 name: Blueprint Studio beta
 on:
   push:
-    branches: ["blueprint/beta-[0-9]+", "blueprint/beta-[0-9]+.[0-9]+"]
+    branches: ["blueprint/beta-[0-9]+", "blueprint/beta-[0-9]+.[0-9]+", "blueprint/beta-[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
       - id: branch
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" =~ ^refs/heads/blueprint/beta-[0-9]+(\.[0-9]+)?$ ]]; then
+          if [[ "$GITHUB_REF" =~ ^refs/heads/blueprint/beta-[0-9]+(\.[0-9]+){0,2}$ ]]; then
             echo "valid=true" >> "$GITHUB_OUTPUT"
           else
             echo "valid=false" >> "$GITHUB_OUTPUT"
@@ -88,7 +88,7 @@ jobs:
         run: |
           set -euo pipefail
           suffix="${GITHUB_REF_NAME#blueprint/beta-}"
-          [[ "$suffix" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "Invalid beta branch number"; exit 1; }
+          [[ "$suffix" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "Invalid beta branch number"; exit 1; }
           tag="blueprint-studio-beta.$suffix"
           # Never overwrite an existing beta or move its tag.
           if gh release view "$tag" >/dev/null 2>&1; then
@@ -194,6 +194,19 @@ jobs:
           - Historical branch reconciliation recorded in engine/tools/blueprint/FEATURE_REGISTER.md; old CI definitions are not reinstated.
 
           Universal docking, cross-platform detachable panels, full native scene-file editing and complete UMG/Sequencer redesign remain partial. Physical Xbox verification is still required.
+          EOF
+          fi
+          if [[ "$suffix" == 8.2.1 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.2.1 — Xbox debugger and deployment hotfix
+          - Windows native file/folder pickers work with STA and MTA COM initialisation.
+          - Installed Python discovery, bundled matching deploy_xbox.py, and a Python download link only when discovery fails.
+          - Dashboard FTP auto-scan on local adapters (including ICS); running-game UDP discovery remains separate.
+          - Default Xbox FTP credentials remain session-only and survive failed installation attempts.
+          - Clear diagnostics for obsolete helpers rejecting game.json.
+          - Includes Beta 8.2's native custom objects, constructors, methods, arrays and permanent Redux demo reference library.
+          Physical original Xbox validation remains outstanding; unrecognised FTP greetings require manual IP.
           EOF
           fi
           printf '\nBuilt from commit %s.\n' "$GITHUB_SHA" >> notes.md

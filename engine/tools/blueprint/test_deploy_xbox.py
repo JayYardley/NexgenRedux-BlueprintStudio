@@ -129,6 +129,7 @@ class DeploymentTests(unittest.TestCase):
                                                "xbox", "sample-secret", "/E/Games/Test")
             result = root/"result.json"
             self.assertTrue(json.loads(result.read_text())["ok"])
+            self.assertEqual(json.loads(result.read_text())["protocol"], 2)
             self.assertNotIn("sample-secret", result.read_text()+request.read_text())
             with patch("sys.stdin", io.StringIO("sample-secret\n")), \
                  patch("deploy_xbox.prepare"), \
@@ -136,6 +137,18 @@ class DeploymentTests(unittest.TestCase):
                 self.assertEqual(run_request(request), 1)
             self.assertFalse(json.loads(result.read_text())["ok"])
             self.assertNotIn("sample-secret", result.read_text())
+
+    def test_request_protocol_mismatch_before_cook_or_ftp(self):
+        with tempfile.TemporaryDirectory() as temp:
+            request = Path(temp)/"request.json"
+            request.write_text(json.dumps({"protocol": 999}))
+            with patch("deploy_xbox.prepare") as stage, patch("deploy_xbox.upload_new") as upload:
+                self.assertEqual(run_request(request), 1)
+                stage.assert_not_called()
+                upload.assert_not_called()
+            result = json.loads(request.with_name("result.json").read_text())
+            self.assertFalse(result["ok"])
+            self.assertIn("protocol mismatch", result["message"])
 
     def test_ftp_refuses_existing_directory(self):
         with tempfile.TemporaryDirectory() as temp:

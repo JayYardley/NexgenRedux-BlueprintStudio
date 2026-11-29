@@ -180,7 +180,7 @@ namespace nx
         s.platform->closeStudioPanels();m_floatPanels=0;m_detachLeft=m_detachRight=m_panelShortcut=false;m_panelRefresh=0;m_floatingSequence.clear();
         m_tileActive=false;m_tileUndo.clear();m_tileLayers.clear();
         s.platform->closeStudioDebugger();m_detachedDebugger=false;
-        releaseRemotePreview(s);m_device.disconnect();m_deviceAddressEditing=m_deviceWatchEditing=false;m_deployPassword.clear();m_deployField=-1;
+        releaseRemotePreview(s);m_device.disconnect();m_deviceAddressEditing=m_deviceWatchEditing=false;m_deployPassword="xbox";m_deployField=-1;
         stopTone(s);m_audioEditor=false;m_toneWav.clear();m_clipSource.clear();m_audioClip=BlueprintAudioClip{};
         s.platform->setEditorChrome(false);
         saveActorTab();cancelActorDrag();m_actorOrbit=false;m_splitter=0;m_actorEditor=false;m_contentDrag.clear();m_contentPanelDrag=false;releaseContentPreviews();
@@ -4970,7 +4970,7 @@ namespace nx
     void BlueprintWorkspace::updatePreview(Services& s,float dt)
     {
         if(!m_playing)return;
-        if(m_detachedDebugger){m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty())m_deviceAddress=discovered;updateRemoteGraph(s.platform->seconds());updateDetachedDebugger(s);}
+        if(m_detachedDebugger){m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty()){m_deviceAddress=discovered;m_deployFields[4]=discovered;}updateRemoteGraph(s.platform->seconds());updateDetachedDebugger(s);}
         m_liveTraceClock+=std::max(0.f,dt);
         if(m_sceneEditor)
         {
@@ -5919,6 +5919,8 @@ namespace nx
         switch(command.action)
         {
             case StudioDebugAction::Scan:m_device.scan(s.platform->seconds(),command.text.empty()?m_deviceAddress:command.text);break;
+            case StudioDebugAction::ScanFtp:
+                m_deployStatus.clear();m_device.scanFtp(s.platform->seconds(),command.text);break;
             case StudioDebugAction::CancelScan:m_device.cancelScan();break;
             case StudioDebugAction::SetAddress:{u32 address=0;if(netParseAddress(command.text.c_str(),address)&&address&&address!=kBroadcast)m_deviceAddress=command.text;else m_deviceFeedback="Enter a valid Xbox IPv4 address.";break;}
             case StudioDebugAction::Close:m_detachedDebugger=false;break;
@@ -5954,7 +5956,7 @@ namespace nx
                 if(!valid){m_deployStatus="Invalid deployment field (length or line break).";break;}
                 for(size_t i=0;i<7;++i)m_deployFields[i]=command.fields[i];
                 m_deployStart=static_cast<size_t>(start-view.deployScreens.begin());
-                m_deployPassword=command.fields[7];beginXboxDeploy(s,command.action==StudioDebugAction::UpdateTitle);m_deployPassword.clear();
+                m_deployPassword=command.fields[7];beginXboxDeploy(s,command.action==StudioDebugAction::UpdateTitle);
                 break;
             }
             case StudioDebugAction::LaunchTitle:if(command.context==view.deployContext)launchXboxTitle(s);break;
@@ -6267,6 +6269,8 @@ namespace nx
                 const auto root=json.root();
                 const bool ok=code==0&&root["ok"].flag();
                 m_deployStatus=(ok?"Complete: ":"Failed: ")+std::string(root["message"].text());
+                if(!ok&&m_deployStatus.find("Unexpected export entry: game.json")!=std::string::npos)
+                    m_deployStatus="Outdated deployment helper: game.json is required by current Redux. Select deploy_xbox.py bundled beside Studio and retry. Do not delete game.json.";
                 if(ok&&!m_deployJobHost.empty())
                 {
                     m_deployInstallId.clear();m_deployBaseline=m_deployCandidate;m_deployHost=m_deployJobHost;m_deployRemote=m_deployJobRemote;
@@ -6300,6 +6304,8 @@ namespace nx
         const auto screens=m_document.screens();
         if(click&&in(x,y,140,493,1140,526)&&!screens.empty())
         {m_deployStart=(m_deployStart+1)%screens.size();m_deployField=-1;input.setTyping(false);return;}
+        if(click&&in(x,y,1000,320,1140,356)&&!m_device.active())
+        {m_deployField=-1;input.setTyping(false);m_deployStatus.clear();if(m_device.scanning())m_device.cancelScan();else m_device.scanFtp(s.platform->seconds(),m_deployFields[4]);return;}
         if(click&&in(x,y,420,152,1140,488))
         {m_deployField=static_cast<int>((y-152)/42);input.setTyping(true);}
         if(m_deployField>=0&&m_deployField<8)
@@ -6360,6 +6366,7 @@ namespace nx
         if(!s.platform->blueprintOwnPath(m_deviceExport.c_str(),exportPath)||!s.platform->blueprintOwnPath(output.c_str(),outputPath)||!s.platform->blueprintOwnPath((job+"/request.json").c_str(),requestPath))
         {m_deployStatus="Cannot resolve desktop export paths.";return;}
         JsonValue request;
+        request.put("protocol")->setNumber(2);
         request.put("export")->setText(exportPath);request.put("output")->setText(outputPath);
         request.put("runtime")->setText(m_deployFields[2]);request.put("cook")->setText(m_deployFields[3]);
         request.put("start")->setText(screens[m_deployStart%screens.size()]);
@@ -6386,14 +6393,15 @@ namespace nx
         {
             const float y=152+42.f*static_cast<float>(i);
             c.text(*m_font,labels[i],140,y+9,muted);
-            c.roundRect(420,y,720,36,4,m_deployField==i?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
+            c.roundRect(420,y,i==4?570:720,36,4,m_deployField==i?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
             const std::string value=i==7?std::string(m_deployPassword.size(),'*'):m_deployFields[i];
-            c.clip(430,y,700,36);drawEntryText(c,value.c_str(),430,y+8,text,m_deployField==i,nullptr,Align::Left,696);c.noClip();
+            c.clip(430,y,i==4?550:700,36);drawEntryText(c,value.c_str(),430,y+8,text,m_deployField==i,nullptr,Align::Left,i==4?546:696);c.noClip();
+            if(i==4){c.roundRect(1000,y,140,36,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,m_device.scanning()?"Cancel scan":"Auto-scan",1070,y+8,text,Align::Center);}
         }
         const auto screens=m_document.screens();
         c.roundRect(140,493,1000,33,4,{0.20f,0.32f,0.45f,1});
         c.text(*m_font,("Start screen: "+(screens.empty()?std::string("None"):screens[m_deployStart%screens.size()])+" >").c_str(),150,500,text);
-        const auto status=m_device.launchStatus().empty()?m_deployStatus:m_deployStatus+" | "+m_device.launchStatus();
+        const auto status=m_device.scanning()||(!m_device.scanStatus().empty()&&m_deployStatus.empty())?m_device.scanStatus():m_device.launchStatus().empty()?m_deployStatus:m_deployStatus+" | "+m_device.launchStatus();
         c.clip(140,533,1000,62);c.paragraph(*m_font,status.empty()?"Use matching runtime and cooker. FTP is optional; password is not written to the job file.":status.c_str(),140,535,1000,muted);c.noClip();
         c.roundRect(140,600,290,38,4,m_deployRunning?Color{0.20f,0.22f,0.25f,1}:Color{0.20f,0.32f,0.45f,1});
         c.text(*m_font,m_deployRunning?"Working...":"Build / install new title",285,608,text,Align::Center);
@@ -7006,7 +7014,7 @@ namespace nx
     {
         auto& input = *s.input;
         m_caretVisible=std::fmod(s.platform->seconds(),1.0)<0.55||input.typedCount()>0;
-        m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty())m_deviceAddress=discovered;updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
+        m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty()){m_deviceAddress=discovered;m_deployFields[4]=discovered;}updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
         updateDetachedDebugger(s);
         resizeWorkspace(*s.canvas);
         if(!m_tileActive)
