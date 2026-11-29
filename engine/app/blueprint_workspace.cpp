@@ -895,7 +895,7 @@ namespace nx
             }
             else consider(*base,"",base->title);
         }
-        if(m_pinType.empty()&&behaviour)
+        if(m_pinType.empty()&&graph.owner.rfind("behaviour:",0)==0)
         {
             for(const auto& event:m_document.graphs)if(event.owner==graph.owner&&event.kind=="event")
             {

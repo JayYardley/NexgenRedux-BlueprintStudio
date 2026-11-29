@@ -3957,7 +3957,7 @@ NX_TEST(beta31BouncingSphereEditableProject)
 {
     std::ifstream file(NX_BP_BOUNCE_PROJECT,std::ios::binary|std::ios::ate);
     NX_EXPECT(file.good());if(!file)return;
-    const auto size=file.tellg();NX_EXPECT(size>0&&size<1024*1024);if(size<=0||size>=1024*1024)return;
+    const auto size=static_cast<std::streamoff>(file.tellg());NX_EXPECT(size>0&&size<1024*1024);if(size<=0||size>=1024*1024)return;
     std::string bytes(static_cast<size_t>(size),'\0');file.seekg(0);file.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
     NX_EXPECT(file.good());if(!file)return;
     BlueprintDocument doc, reopened; std::string error, saved, source;

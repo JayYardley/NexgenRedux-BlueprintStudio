@@ -1737,7 +1737,7 @@ namespace nx
         if(!resolveVisualActor(id,source,keys,error)||component>=keys.size()||!tree.parse(source.data(),source.size()))return false;
         const std::string existing=tree.root()["entities"][static_cast<u32>(component)]["behaviour"].text();
         if(existing.rfind("BP_Behaviour_",0)==0)
-        {const auto name=existing.substr(13);const auto names=behaviours();if(std::find(names.begin(),names.end(),name)!=names.end()){owner="behaviour:"+name;error.clear();return true;}}
+        {const auto behaviourName=existing.substr(13);const auto names=behaviours();if(std::find(names.begin(),names.end(),behaviourName)!=names.end()){owner="behaviour:"+behaviourName;error.clear();return true;}}
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
         std::string key=keys[component];for(char& ch:key)if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')))ch='_';
         const auto local="Component_"+key;
