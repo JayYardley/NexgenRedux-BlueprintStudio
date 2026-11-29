@@ -49,3 +49,7 @@ Exact development revision needs native CI and desktop interaction tests before 
 ### Native detached tools
 
 Added Linux X11 and macOS Cocoa modeless tool-window implementations of StudioPanelView/StudioPanelCommand, retaining Win32's existing implementation. Tools share the active document and workspace validation; they do not open a duplicate Studio project. Linux currently uses a basic ASCII editor and X11-native list; macOS uses native table and text controls. Separate Xbox debugger windows on Linux/macOS, independent graphical viewport windows, arbitrary docking positions and interaction coverage are still pending.
+
+### Acceptance coverage
+
+Added X11 interaction regression for the scene divider and separate graph tool window (open, resize, close, retain project). See [original Xbox hardware acceptance](XBOX_HARDWARE_ACCEPTANCE.md) for the required physical test matrix. Hardware is explicitly NOT RUN. The release branch should not be created until the intended 8.2 scope is completed and verified.

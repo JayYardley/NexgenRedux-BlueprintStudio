@@ -40,11 +40,11 @@
 - (void)submit:(id)sender;
 @end
 
-@implementation NXStudioPanelController
 static NSString* studioString(const std::string& s)
 {
     NSString* converted=[NSString stringWithUTF8String:s.c_str()];return converted?converted:@"";
 }
+@implementation NXStudioPanelController
 - (BOOL)open:(const nx::StudioPanelView&)newView
 {
     if(panel){[panel makeKeyAndOrderFront:nil];return YES;}

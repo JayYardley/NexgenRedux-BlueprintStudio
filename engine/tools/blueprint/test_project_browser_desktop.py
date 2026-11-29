@@ -177,6 +177,13 @@ with log.open("wb") as out:
         drag(100,135,660,375)
         click(803,53)
         wait_for(lambda:placed_count()==9,"primitive placement saved from scene")
+        # The scene divider changes the persistent editor layout, not the project document.
+        layout_file=own/"blueprint-editor-layout.json"
+        drag(224,320,260,320)
+        wait_for(lambda:layout_file.is_file() and abs(json.loads(layout_file.read_text()).get("sceneLeft",0)-260)<5,"scene divider persistence")
+        capture("08b-resized-scene")
+        drag(260,320,224,320)
+        wait_for(lambda:abs(json.loads(layout_file.read_text()).get("sceneLeft",0)-224)<5,"scene divider restored")
         click(455,53)
         time.sleep(0.5)
         drag(67,145,170,290)
@@ -185,6 +192,34 @@ with log.open("wb") as out:
         capture("09-integrated-ui")
         click(290,53)
         project=json.loads(path.read_text())
+        # Modeless X11 panels must open, resize and close without closing Studio.
+        studio_window=window
+        key("ctrl+shift+p")
+        def find_tool(title):
+            try:
+                return int(xdo("search","--onlyvisible","--name",title).splitlines()[0])
+            except (subprocess.CalledProcessError,IndexError,ValueError):
+                return None
+        wait_for(lambda:find_tool("^Window / Floating panels$"),"native floating panel manager")
+        manager=find_tool("^Window / Floating panels$")
+        window=manager
+        xdo("windowfocus","--sync",window)
+        click(60,131) # My Blueprint
+        click(25,545) # Open panel
+        wait_for(lambda:find_tool("^My Blueprint$"),"native floating graph navigation")
+        window=find_tool("^My Blueprint$")
+        xdo("windowsize",window,600,480)
+        time.sleep(0.5)
+        assert conn.create_resource_object("window",window).get_geometry().width==600
+        capture("09b-detached-graph-panel")
+        click(460,465) # Dock / close
+        wait_for(lambda:not find_tool("^My Blueprint$"),"close floating graph navigation")
+        window=manager
+        click(450,545)
+        wait_for(lambda:not find_tool("^Window / Floating panels$"),"close panel manager")
+        window=studio_window
+        xdo("windowfocus","--sync",window)
+        assert json.loads(path.read_text())==project
         # Delete is a confirmed, recoverable action and must not erase media.
         click(850,18)
         click(1205,180)
