@@ -177,12 +177,14 @@ namespace nx
             {"flow:controlled-gate","Gate (Open / Close / Toggle)","Flow","in:exec|open:exec|close:exec|toggle:exec","body:exec"},
             {"flow:switch-int","Switch on int (4 cases)","Flow","in:exec|value:int|case0:int|case1:int|case2:int|case3:int","first:exec|second:exec|third:exec|fourth:exec|default:exec|then:exec","","","","","void","","","case0:0|case1:1|case2:2|case3:3"},
             {"call:function","Call function","Functions","in:exec","then:exec"},
+            {"call:expression","Evaluate function (each use)","Functions","","","", "", "", "pure"},
             {"data:enum-value","Enum value","Custom types","","result:int"},
             {"data:enum-equal","Enum equal","Custom types","","result:bool"},
             {"data:enum-switch","Switch on enum","Custom types","in:exec","then:exec"},
             {"data:enum-index","Enum to int","Custom types","","result:int"},
             {"data:make-struct","Make structure","Custom types","",""},
             {"data:break-struct","Break structure","Custom types","",""},
+            {"data:write-struct","Set structure members","Custom types","in:exec","then:exec"},
             {"call:library","Call shared library","Functions / Libraries","in:exec","then:exec"},
             {"call:event","Call custom event","Events","in:exec","then:exec"},
             {"async:start","Start coroutine","Time / Async","in:exec","then:exec"},
@@ -203,6 +205,8 @@ namespace nx
             {"call:parent","Call parent function","Functions","in:exec","then:exec"},
             {"return:function","Return","Functions","in:exec",""},
             {"repeat","Repeat (bounded)","Flow","in:exec|count:int","body:exec|then:exec|index:int"},
+            {"flow:for-int","For loop (int, live bound)","Flow","in:exec|limit:int","body:exec|then:exec|index:int"},
+            {"flow:for-uint","For loop (uint, live bound)","Flow","in:exec|limit:uint","body:exec|then:exec|index:uint"},
             // The installed engine:scene.as helper (ordinary AngelScript, not a second scene runtime).
             {"level:load","Load native level","Level","in:exec|file:string","then:exec|result:bool","bp_level.load","","","","bool","","in:file"},
             {"level:clear","Clear level","Level","in:exec","then:exec","bp_level.clear","","","","void"},
@@ -539,7 +543,7 @@ namespace nx
     bool blueprintLosslessConversion(const std::string& from,const std::string& to)
     {return arrayBorrow(from,to)||(to=="double"&&(from=="int"||from=="uint"||from=="float"))||(to=="int64"&&(from=="int"||from=="uint"))||(to=="uint64"&&from=="uint");}
     bool blueprintInvokesFunction(const std::string& kind)
-    {return kind=="call:function"||kind=="call:library"||kind=="call:event"||kind=="dispatch:broadcast"||kind=="async:start";}
+    {return kind=="call:function"||kind=="call:expression"||kind=="call:library"||kind=="call:event"||kind=="dispatch:broadcast"||kind=="async:start";}
     bool blueprintNamedCall(const std::string& kind)
     {return blueprintInvokesFunction(kind)||kind=="dispatch:bind"||kind=="dispatch:unbind"||kind=="dispatch:bind-listener"||kind=="dispatch:unbind-listener";}
     bool blueprintBehaviourReference(const std::string& kind)
@@ -1965,7 +1969,7 @@ namespace nx
             for(const auto& node:graph->nodes)
             {
                 const auto& k=node.kind;
-                if(k=="call:function"||k=="call:event"||k=="call:library"||k=="call:parent")
+                if(k=="call:function"||k=="call:expression"||k=="call:event"||k=="call:library"||k=="call:parent")
                 {
                     const auto* target=k=="call:library"?libraryFunction(node.ref):k=="call:parent"?
                         function(parentBehaviour(graph->owner),graph->name):function(graph->owner,node.ref);
@@ -3183,7 +3187,8 @@ namespace nx
             for(const auto& fn:graphs)
             {
                 if(fn.kind!="function"||fn.collapsed||(kind=="call:library"?libraryFunction(fn.name):function(g.owner,fn.name))!=&fn||&fn==&g||(!functionTarget.empty()&&fn.name!=functionTarget)||
-                    (kind!="call:function"&&kind!="call:library"&&(fn.sharedLibrary||fn.inlineMacro||fn.returnType!="void"))||((kind=="async:start")!=(fn.dataRole=="coroutine")))continue;
+                    (kind=="call:expression"&&(fn.inlineMacro||fn.sharedLibrary||fn.returnType=="void"||!fn.dataRole.empty()))||
+                    (kind!="call:function"&&kind!="call:expression"&&kind!="call:library"&&(fn.sharedLibrary||fn.inlineMacro||fn.returnType!="void"))||((kind=="async:start")!=(fn.dataRole=="coroutine")))continue;
                 value=fn.name;g.nodes.push_back({id,kind,value,x,y});
                 valid=functions(error);g.nodes.pop_back();if(valid)break;
             }
@@ -3406,7 +3411,7 @@ namespace nx
         {
             const auto& g=doc.graphs[graph];
             if(n.kind=="entry")return "entry/"+g.owner+"/"+g.name;
-            if(n.kind=="call:function"||n.kind=="call:library"||n.kind=="call:parent"||n.kind=="call:event"||n.kind=="async:start")
+            if(n.kind=="call:function"||n.kind=="call:expression"||n.kind=="call:library"||n.kind=="call:parent"||n.kind=="call:event"||n.kind=="async:start")
             {
                 const auto* target=n.kind=="call:library"?doc.libraryFunction(n.ref):n.kind=="call:parent"?doc.function(doc.parentBehaviour(g.owner),g.name):doc.function(g.owner,n.ref);
                 if(target)return "function/"+target->owner+"/"+target->name;
@@ -3990,6 +3995,11 @@ namespace nx
             else if(node.kind=="data:enum-index"){spec.inputs={{"value",type}};}
             else if(node.kind=="data:make-struct"){spec.inputs=decl->parameters;spec.outputs={{"result",type}};}
             else if(node.kind=="data:break-struct"){spec.inputs={{"value",type}};spec.outputs=decl->parameters;}
+            else if(node.kind=="data:write-struct")
+            {
+                spec.pure=false;spec.inputs={{"in","exec"},{"target",type}};spec.outputs={{"then","exec"}};
+                for(const auto& p:decl->parameters)spec.inputs.push_back({"member_"+p.name,p.type});
+            }
         }
         if(node.kind=="actor:spawn-asset")
         {
@@ -4010,7 +4020,8 @@ namespace nx
             const auto* target=node.kind=="call:library"?libraryFunction(node.ref):node.kind=="call:parent"?function(parentBehaviour(graph.owner),graph.name):function(graph.owner,node.ref);
             if(!target||(node.kind=="call:parent"&&target->inlineMacro))return false;
             if((node.kind=="async:start")!=(target->dataRole=="coroutine"))return false;
-            if(node.kind!="call:function"&&node.kind!="call:library"&&node.kind!="call:parent"&&(target->sharedLibrary||target->inlineMacro||target->returnType!="void"))return false;
+            if(node.kind=="call:expression"&&(target->inlineMacro||target->sharedLibrary||target->collapsed||target->returnType=="void"||!target->dataRole.empty()))return false;
+            if(node.kind!="call:function"&&node.kind!="call:expression"&&node.kind!="call:library"&&node.kind!="call:parent"&&(target->sharedLibrary||target->inlineMacro||target->returnType!="void"))return false;
             if(listenerNode(node.kind)&&(target->owner!=graph.owner||function(parentBehaviour(target->owner),target->name)))return false;
             if(node.kind!="dispatch:bind"&&node.kind!="dispatch:unbind"&&node.kind!="dispatch:bind-listener"&&node.kind!="dispatch:unbind-listener")
                 for(const auto& p:target->parameters)spec.inputs.push_back({"arg_"+p.name,p.type});

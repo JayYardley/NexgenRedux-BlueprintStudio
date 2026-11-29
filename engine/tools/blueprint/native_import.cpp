@@ -161,6 +161,7 @@ namespace nx
                     type="array<"+element+">";
                 }
                 else if(take("[")){if(!expect("]"))return false;type="array<"+type+">";}
+                if(doc.dataType(type))type="BP_Data_"+type;
                 if(take("@"))type+="@";
                 return true;
             }
@@ -370,11 +371,25 @@ namespace nx
                         if(!blueprintArrayElement(target.type).empty())return arrayMethod(id,target,args,v,nullptr);
                         return api(id,args,&target,true,"",v,nullptr);
                     }
+                    if(target.type.rfind("BP_Data_",0)==0)
+                    {
+                        const auto name=target.type.substr(8);const auto* decl=doc.dataType(name);
+                        if(!decl||decl->dataRole!="struct")return fail("Unknown custom structure.");
+                        const auto member=std::find_if(decl->parameters.begin(),decl->parameters.end(),[&](const BlueprintPin& p){return p.name==id;});
+                        if(member==decl->parameters.end())return fail("Unknown structure member: "+id+".");
+                        size_t n;if(!add("data:break-struct",n,name)||!bind(n,"value",target))return false;
+                        v={member->type,"",id,n};return true;
+                    }
                     return api(id,args,&target,true,"get",v,nullptr);
                 }
                 if(is("("))
                 {
-                    if(instanceOnly)return fail("Instance method calls must supply a complete execution value.");
+                    if(doc.function(doc.graphs[graph].owner,id))
+                    {
+                        std::vector<Value> args;if(!arguments(args))return false;
+                        return expressionCall(id,args,v,instanceOnly);
+                    }
+                    if(instanceOnly)return fail("Unknown instance value method.");
                     if((id=="int64"||id=="uint64")&&is("("))
                     {
                         const size_t start=at+1;const bool neg=tokens[start].text=="-";const size_t number=start+(neg?1:0);
@@ -481,11 +496,39 @@ namespace nx
                 for(size_t i=0;i<args.size();++i)if(!bind(n,"arg_"+fn->parameters[i].name,args[i]))return false;
                 chain(flow,n);result={fn->returnType,"","result",n};return true;
             }
+            bool expressionCall(const std::string& id,const std::vector<Value>& args,Value& result,bool instanceOnly)
+            {
+                const bool standalone=doc.graphs[graph].owner=="Screen"&&freeFunctions.count(id)!=0;
+                if((inFreeFunction&&!standalone)||(instanceOnly&&(inFreeFunction||standalone)))
+                    return fail("Function call crosses unsupported standalone/instance scope: "+id+".");
+                const auto* fn=doc.function(doc.graphs[graph].owner,id);
+                if(!fn||fn->returnType=="void"||args.size()!=fn->parameters.size())
+                    return fail("Nested call requires a value-returning function with matching arguments: "+id+".");
+                size_t n;if(!add("call:expression",n,id))return false;
+                for(size_t i=0;i<args.size();++i)if(!bind(n,"arg_"+fn->parameters[i].name,args[i]))return false;
+                result={fn->returnType,"","result",n};return true;
+            }
+            bool completeCall(size_t open)const
+            {
+                unsigned depth=0;
+                for(size_t i=open;i<tokens.size();++i)
+                {
+                    const auto& token=tokens[i];if(token.kind!=Kind::Symbol)continue;
+                    if(token.text=="(")++depth;
+                    else if(token.text==")")
+                    {
+                        if(!depth)return false;
+                        if(--depth==0)return i+1<tokens.size()&&tokens[i+1].kind==Kind::Symbol&&
+                            (tokens[i+1].text==";"||tokens[i+1].text==",");
+                    }
+                }
+                return false;
+            }
             bool directValue(Value& result,Flow& flow)
             {
                 size_t methodAt=at;
                 if(is("this")&&at+3<tokens.size()&&tokens[at+1].text==".")methodAt=at+2;
-                if(tokens[methodAt].kind==Kind::Name&&methodAt+1<tokens.size()&&tokens[methodAt+1].text=="("&&doc.function(doc.graphs[graph].owner,tokens[methodAt].text))
+                if(tokens[methodAt].kind==Kind::Name&&methodAt+1<tokens.size()&&tokens[methodAt+1].text=="("&&completeCall(methodAt+1)&&doc.function(doc.graphs[graph].owner,tokens[methodAt].text))
                 {
                     const bool instanceOnly=methodAt!=at;
                     const auto id=tokens[methodAt].text;at=methodAt+1;
@@ -499,7 +542,7 @@ namespace nx
                     size_t scan=at+1;std::string id=peek().text;
                     while(scan+1<tokens.size()&&tokens[scan].text=="::"&&tokens[scan+1].kind==Kind::Name)
                     {id+="::"+tokens[scan+1].text;scan+=2;}
-                    if(scan<tokens.size()&&tokens[scan].text=="("&&(id.find("::")!=std::string::npos||id=="Playlist"||id=="WebSocket"||supportedHandle(id+"@")))
+                    if(scan<tokens.size()&&tokens[scan].text=="("&&completeCall(scan)&&(id.find("::")!=std::string::npos||id=="Playlist"||id=="WebSocket"||supportedHandle(id+"@")))
                     {
                         bool action=false,pure=false;
                         for(const auto& spec:blueprintCatalogue())if(!spec.member&&spec.call==id&&spec.property.empty())
@@ -517,7 +560,7 @@ namespace nx
                 // its original statement, never become a reevaluated pure expression.
                 size_t receiver=at;const bool explicitThis=is("this");
                 if(explicitThis&&at+2<tokens.size()&&tokens[at+1].text==".")receiver=at+2;
-                if(receiver+3<tokens.size()&&tokens[receiver].kind==Kind::Name&&tokens[receiver+1].text=="."&&tokens[receiver+2].kind==Kind::Name&&tokens[receiver+3].text=="(")
+                if(receiver+3<tokens.size()&&tokens[receiver].kind==Kind::Name&&tokens[receiver+1].text=="."&&tokens[receiver+2].kind==Kind::Name&&tokens[receiver+3].text=="("&&completeCall(receiver+3))
                 {
                     const std::string object=tokens[receiver].text,method=tokens[receiver+2].text;
                     std::string type;
@@ -601,32 +644,40 @@ namespace nx
                 }
                 if(take("for"))
                 {
-                    // Only the exact, statically bounded zero-based idiom has the same
-                    // semantics as Repeat. Never clamp an imported dynamic loop silently.
-                    std::string index,condition,increment;
-                    if(!expect("(")||!expect("int")||!name(index)||!expect("=")||!expect("0")||
+                    std::string type,index,condition,increment;
+                    if(!expect("(")||!name(type)||(type!="int"&&type!="uint")||!name(index)||!expect("=")||!expect("0")||
                         !expect(";")||!name(condition)||condition!=index)
-                        return fail("Use a zero-based int loop with a constant upper bound.");
+                        return fail("Use a zero-based int or uint loop.");
                     const bool inclusive=take("<=");
                     if(!inclusive&&!expect("<"))return false;
-                    if(peek().kind!=Kind::Number)return fail("Loop limit must be a decimal integer constant.");
-                    const auto limit=peek().text;
-                    if(limit.empty()||limit.size()>5||limit.find_first_not_of("0123456789")!=std::string::npos||
-                        (limit.size()>1&&limit[0]=='0'))return fail("Invalid decimal loop limit.");
-                    unsigned count=0;for(char c:limit)count=count*10+static_cast<unsigned>(c-'0');
-                    if(inclusive)++count;
-                    if(count>10000)return fail("Loop limit exceeds the native Repeat maximum of 10000.");
-                    ++at;
+                    const bool constant=type=="int"&&peek().kind==Kind::Number&&at+1<tokens.size()&&tokens[at+1].text==";";
+                    Value limit;std::string kind,pin;
+                    if(constant)
+                    {
+                        const auto number=peek().text;
+                        if(number.empty()||number.size()>5||number.find_first_not_of("0123456789")!=std::string::npos||
+                            (number.size()>1&&number[0]=='0'))return fail("Invalid decimal loop limit.");
+                        unsigned count=0;for(char ch:number)count=count*10+static_cast<unsigned>(ch-'0');
+                        if(inclusive)++count;
+                        if(count>10000)return fail("Loop limit exceeds the native Repeat maximum of 10000.");
+                        ++at;kind="repeat";pin="count";limit={"int",std::to_string(count),"",static_cast<size_t>(-1)};
+                    }
+                    else
+                    {
+                        if(inclusive)return fail("Live-bound loops currently support <, not <=.");
+                        if(!expression(limit))return false;
+                        kind="flow:for-"+type;pin="limit";
+                    }
                     if(!expect(";"))return false;
                     if(take("++")){if(!name(increment))return false;}
                     else if(!name(increment)||!expect("++"))return false;
                     if(increment!=index||!expect(")"))return fail("Loop increment must advance its own index.");
                     const auto& params=doc.graphs[graph].parameters;
-                    if(locals.count(index)||fields.count(index)||index==eventArg||
+                    if(locals.count(index)||fields.count(index)||globals.count(index)||index==eventArg||
                         std::any_of(params.begin(),params.end(),[&](const BlueprintPin& p){return p.name==index;}))
                         return fail("Loop index shadowing is not supported.");
-                    size_t n;if(!add("repeat",n)||!bind(n,"count",Value{"int",std::to_string(count),"",static_cast<size_t>(-1)}))return false;
-                    chain(flow,n);locals.emplace(index,Value{"int","","index",n});
+                    size_t n;if(!add(kind,n)||!bind(n,pin,limit))return false;
+                    chain(flow,n);locals.emplace(index,Value{type,"","index",n});
                     bool bodyReturned=false;
                     if(!body({n,"body"},depth+1,bodyReturned))return false;
                     locals.erase(index);return true;
@@ -729,7 +780,15 @@ namespace nx
                     else
                     {
                         if(handleAssignment)return fail("Handle property assignment is not supported.");
-                        Value unused;if(!api(id,{v},member,false,"set",unused,&flow))return false;
+                        if(member&&member->type.rfind("BP_Data_",0)==0)
+                        {
+                            const auto name=member->type.substr(8);const auto* decl=doc.dataType(name);
+                            if(!decl||decl->dataRole!="struct"||std::none_of(decl->parameters.begin(),decl->parameters.end(),[&](const BlueprintPin& p){return p.name==id;}))
+                                return fail("Unknown structure member: "+id+".");
+                            size_t n;if(!add("data:write-struct",n,name)||!bind(n,"target",*member)||!bind(n,"member_"+id,v))return false;
+                            chain(flow,n);
+                        }
+                        else {Value unused;if(!api(id,{v},member,false,"set",unused,&flow))return false;}
                     }
                     return true;
                 }
@@ -933,8 +992,31 @@ namespace nx
                     if(take("class"))
                     {
                         std::string className,base;
-                        if(!name(className)||!expect(":")||!name(base)||!expect("{"))return false;
-                        if(!classNames.insert(className).second)return fail("Duplicate class name.");
+                        if(!name(className)||!classNames.insert(className).second)return fail("Duplicate or invalid class name.");
+                        if(take("{"))
+                        {
+                            // Data-only classes map to Studio's existing editable custom structures.
+                            // Reject methods, initializers and handles rather than changing their semantics.
+                            std::vector<BlueprintPin> members;
+                            while(!take("}"))
+                            {
+                                std::string type;if(!declaredType(type))return false;
+                                if(!blueprintLiteralType(type)&&type!="Vec2"&&type!="Vec3"&&type!="Color")
+                                    return fail("Data-only custom class requires supported value members.");
+                                do
+                                {
+                                    std::string member;
+                                    if(members.size()>=8||!name(member)||std::any_of(members.begin(),members.end(),[&](const BlueprintPin& p){return p.name==member;}))
+                                        return fail("Custom structure requires up to eight unique members.");
+                                    members.push_back({member,type});
+                                }while(take(","));
+                                if(!expect(";"))return fail("Custom class methods and member initializers are not yet supported.");
+                            }
+                            if(members.empty()||!doc.addFunction(className,error))return fail("Invalid or empty custom structure.");
+                            auto& declarationGraph=doc.graphs.back();declarationGraph.dataRole="struct";declarationGraph.parameters=std::move(members);
+                            take(";");continue;
+                        }
+                        if(!expect(":")||!name(base)||!expect("{"))return false;
                         std::string owner;
                         if(base=="Screen")
                         {

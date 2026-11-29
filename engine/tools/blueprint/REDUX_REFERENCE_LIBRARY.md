@@ -28,3 +28,6 @@ Run #281 passed Windows/macOS runtime tests but did not expose successful CTest 
 
 
 Run #283 logs exposed widespread field initializer blockers and a broken validation setup: the test called validateBlueprintSource before initializing Screens. Do not treat its 0 direct/0 adapted count as a valid baseline. A paused audit host now enables actual source validation. The first construction-default pass supports literal Font/Texture/Sound factories and typed sized/list array defaults. See FEATURE_REGISTER.md.
+
+
+The next shared importer pass includes live-bound native int/uint loops, nested value-returning local function expressions and plain data-only classes mapped to Studio structures. These are bounded first implementations, not general AngelScript parity; user-authored live loops should be profiled on original Xbox. See FEATURE_REGISTER.md for precise limits.

@@ -72,7 +72,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1581);
+    NX_EXPECT(blueprintCatalogue().size()==1585);
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
     if(save&&save->inputs.size()==3)NX_EXPECT(save->inputs[0].type=="exec"&&save->inputs[2].type=="string");
@@ -724,7 +724,7 @@ NX_TEST(nativeSourceImportBoundedLoopsPreserveNestedLocalScope)
         "class Bad : Screen { void onEnter(){ for(int i=1;i<3;++i) {} } }",
         "class Bad : Screen { void onEnter(){ for(int i=0;i<3;++i) { i++; } } }",
         "class Bad : Screen { int score; void onEnter(){ for(int i=0;i<3;++i) {} score=i; } }",
-        "class Bad : Screen { int limit; void onEnter(){ for(int i=0;i<limit;++i) {} } }",
+        "class Bad : Screen { int limit; void onEnter(){ for(int i=0;i<=limit;++i) {} } }",
         "class Bad : Screen { void onEnter(){ for(int i=0;i<3;++i) { break; } } }"})
     {
         NX_EXPECT(!importBlueprintScreen(invalid,doc,error)&&!error.empty());
@@ -2706,6 +2706,41 @@ NX_TEST(nativeImportedConstructionAssetAndArrayDefaults)
     NX_EXPECT(!loaded.editVariableDeclaration("Screen","field counts:array<uint>=[-1]",error));
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen {Font@ f=Assets::font(\"engine:freesans.sfn\",0);}",doc,error));
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen {array<int> a={1,2.5f};}",doc,error));
+    std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+}
+
+NX_TEST(nativeImportedLiveLoopsNestedCallsAndCustomData)
+{
+    const auto* original=R"(class Record {int x,y;}
+    class Demo : Screen {
+        Record record;
+        int limit=3, score=0, calls=0;
+        array<uint> counts={1,2,3};
+        uint sum=0;
+        int next(){calls++;return calls;}
+        string label(int x){return x==4 ? "ok" : "wrong";}
+        void onEnter(){
+            for(int i=0;i<limit;++i){score++;limit--;}
+            for(uint j=0;j<counts.length();++j){sum+=counts[j];}
+            int chosen=true ? next() : next();
+            int nested=next()+next();
+            record.x=chosen;
+            record.y=record.x+nested;
+            Save::set("nested",label(next()));
+        }
+    })";
+    BlueprintDocument doc,loaded;std::string error,source,bytes;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Live loops and custom data: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(doc.dataType("Record")&&source.find("class BP_Data_Record")!=std::string::npos);
+    NX_EXPECT(source.find("for (int bp_index_")!=std::string::npos&&source.find("for (uint bp_index_")!=std::string::npos);
+    NX_EXPECT(source.find("bp_var_record.bp_y = ")!=std::string::npos);
+    size_t calls=0;for(const auto& g:doc.graphs)for(const auto& n:g.nodes)if(n.kind=="call:expression")++calls;
+    NX_EXPECT(calls==6);
+    NX_EXPECT(doc.serialize(bytes,error)&&loaded.load(bytes.data(),bytes.size(),error)&&compileBlueprint(loaded,source,error));
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {int f(){return f()+1;} void onEnter(){int x=f();}}",doc,error));
+    NX_EXPECT(!importBlueprintScreen("class BadData { int x=1; } class Bad : Screen {}",doc,error));
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {uint n; void onEnter(){for(uint i=0;i<n;++i){i++;}}}",doc,error));
     std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
 }
 

@@ -4117,6 +4117,40 @@ NX_TEST(nativeReduxConstructionDefaultsRunBeforeOnEnter)
     }
 }
 
+NX_TEST(nativeReduxLiveLoopsAndNestedExpressionsPreserveRuntimeState)
+{
+    const auto* original=R"(class Record {int x,y;}
+    class Demo : Screen {
+        Record record;
+        int limit=3, score=0, calls=0;
+        array<uint> counts={1,2,3};
+        uint sum=0;
+        int next(){calls++;return calls;}
+        string label(int x){return x==4 ? "ok" : "wrong";}
+        void onEnter(){
+            for(int i=0;i<limit;++i){score++;limit--;}
+            for(uint j=0;j<counts.length();++j){sum+=counts[j];}
+            int chosen=true ? next() : next();
+            int nested=next()+next();
+            record.x=chosen;
+            record.y=record.x+nested;
+            Save::set("nested",label(next()));
+            if(score==2&&sum==uint(6)&&record.x==1&&record.y==6&&calls==4) Save::set("state","ok");
+        }
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Live loop runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& script:std::vector<std::string>{original,generated})
+    {
+        Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+        r.platform.files["project/main/screen.json"]="{\"title\":\"Live loops\"}";
+        r.platform.files["project/main/main.as"]=script;
+        if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+        r.step(3);NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("nested","missing"),"ok")==0&&strcmp(r.save.get("state","missing"),"ok")==0);
+    }
+}
+
 NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;

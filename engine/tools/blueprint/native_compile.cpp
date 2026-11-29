@@ -181,6 +181,22 @@ namespace nx
                     if(!available[node])return fail(node,"Captured value used before execution or outside its branch.");
                     result="bp_local_"+n.ref+"_"+std::to_string(node);return true;
                 }
+                if(n.kind=="call:expression"&&pin=="result")
+                {
+                    const auto* target=document.function(graph.owner,n.ref);
+                    if(!target||target->returnType=="void"||target->inlineMacro||target->sharedLibrary||target->collapsed||!target->dataRole.empty())
+                        return fail(node,"Select a value-returning local function.");
+                    std::string args;
+                    for(const auto& p:target->parameters)
+                    {
+                        std::string arg;if(!value(node,"arg_"+p.name,arg,depth))return false;
+                        if(!args.empty())args+=", ";
+                        args+=arg;
+                    }
+                    // Keep the call in the original expression. The VM decides argument
+                    // evaluation order and short-circuits unselected branches.
+                    result="bp_fn_"+target->name+"("+args+")";return true;
+                }
                 if((n.kind=="call:function"||n.kind=="call:library"||n.kind=="call:parent")&&pin=="result")
                 {
                     if(!available[node])return fail(node,"Function result used before execution or outside its branch.");
@@ -323,7 +339,7 @@ namespace nx
                     if(!available[node])return fail(node,"For Each values are only available in the loop body.");
                     result=std::string(pin=="index"?"bp_index_":"bp_element_")+std::to_string(node);return true;
                 }
-                if(n.kind=="repeat"&&pin=="index")
+                if((n.kind=="repeat"||n.kind=="flow:for-int"||n.kind=="flow:for-uint")&&pin=="index")
                 {
                     if(!available[node])return fail(node,"Loop index is only available in its body.");
                     result="bp_index_"+std::to_string(node);return true;
@@ -661,6 +677,26 @@ namespace nx
                     source+=pad+"bp_bound_"+n.ref+(n.kind=="dispatch:bind"?" = true;\n":" = false;\n");
                     mark(start,to);node=to;pin="then";++depth;continue;
                 }
+                if(n.kind=="data:write-struct")
+                {
+                    const auto* decl=document.dataType(n.ref);
+                    const auto* wire=incoming(to,"target");
+                    if(!decl||!wire)return fail(to,"Connect a structure field or module variable.");
+                    const auto& targetNode=graph.nodes[wire->from];
+                    if(targetNode.kind!="typed:field:get"&&targetNode.kind!="typed:global:get")
+                        return fail(to,"Set structure members requires a stored variable, not a temporary object.");
+                    std::string target;if(!value(to,"target",target,0))return false;
+                    size_t writes=0;
+                    for(const auto& p:decl->parameters)
+                    {
+                        const auto pinName="member_"+p.name;
+                        if(!incoming(to,pinName)&&std::none_of(n.values.begin(),n.values.end(),[&](const BlueprintDocument::InputValue& v){return v.pin==pinName;}))continue;
+                        std::string member;if(!value(to,pinName,member,0))return false;
+                        source+=pad+target+".bp_"+p.name+" = "+member+";\n";++writes;
+                    }
+                    if(!writes)return fail(to,"Connect or enter at least one member value.");
+                    mark(start,to);node=to;pin="then";++depth;continue;
+                }
                 if(blueprintInvokesFunction(n.kind)||n.kind=="call:parent")
                 {
                     const auto* target=n.kind=="call:library"?document.libraryFunction(n.ref):n.kind=="call:parent"?document.function(document.parentBehaviour(graph.owner),graph.name):document.function(graph.owner,n.ref);
@@ -847,6 +883,20 @@ namespace nx
                         source+=pad+"}\n";available=outer;terminated=returns(to,output,0);
                     }
                     if(terminated)return true;
+                    node=to;pin="then";++depth;continue;
+                }
+                if(n.kind=="flow:for-int"||n.kind=="flow:for-uint")
+                {
+                    std::string limit;if(!value(to,"limit",limit,0))return false;
+                    const auto index="bp_index_"+std::to_string(to);
+                    const std::string type=n.kind=="flow:for-int"?"int":"uint";
+                    const auto outer=available;
+                    // Reevaluate the bound on every condition, as the source loop did.
+                    // Never silently clamp a live-bound loop; VM statement limits still apply.
+                    source+=pad+"for ("+type+" "+index+" = 0; "+index+" < "+limit+"; ++"+index+")\n"+pad+"{\n";
+                    mark(start,to);available[to]=true;
+                    if(!flow(to,"body",indent+1,depth+1))return false;
+                    available=outer;source+=pad+"}\n";
                     node=to;pin="then";++depth;continue;
                 }
                 if(n.kind=="repeat")
@@ -1536,7 +1586,7 @@ uint bp_audio_normalize(Samples@ s, uint start, uint frames, float peak)
             return {};
         }
         if(n.kind.rfind("capture:",0)==0&&pin=="result")return "bp_local_"+n.ref+"_"+suffix;
-        if(n.kind=="repeat"&&pin=="index")return "bp_index_"+suffix;
+        if((n.kind=="repeat"||n.kind=="flow:for-int"||n.kind=="flow:for-uint")&&pin=="index")return "bp_index_"+suffix;
         if(n.kind.rfind("flow:foreach:",0)==0&&(pin=="index"||pin=="element"))return "bp_"+pin+"_"+suffix;
         if(n.kind=="actor:cast-class"&&(pin=="typed"||pin=="result"))return std::string(pin=="typed"?"bp_typed_":"bp_value_")+suffix;
         if(n.kind=="camera:sequence"&&(pin=="active"||pin=="finished"||pin=="elapsed"||pin=="found"))return "bp_seq_"+pin+"_"+suffix;
