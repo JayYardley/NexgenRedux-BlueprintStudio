@@ -413,7 +413,10 @@ with menu_log.open("wb") as out:
         # depend on the designer preview retaining keyboard or mouse focus.
         click(172, 415, window)
         wait_for(lambda: "widget hierarchy selected item-4" in menu_log.read_text(errors="replace"), "select new column", process)
-        click(175, 195, window)  # Center of Text palette button
+        # Deliberately hit the region overlapping the underlying graph's
+        # component-row resize handle (y=199). It must reach UMG, not resize
+        # the hidden graph navigator.
+        click(175, 199, window)  # Text palette button
         wait_for(lambda: "palette request label, parent item-4" in menu_log.read_text(errors="replace"), "request nested text", process)
         wait_for(lambda: "added widget item-5 (label)" in menu_log.read_text(errors="replace"), "add nested text", process)
         click(1078, 177, window)
