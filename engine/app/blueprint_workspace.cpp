@@ -768,6 +768,7 @@ namespace nx
             if(m_pinMenu||lower(node->category+" "+node->title+" "+node->id).find(query)!=std::string::npos)m_palette.push_back(node);
         if(!m_pinMenu){rebuildPaletteRows();return;}
         const auto namedVariables=variableRows();
+        const auto behaviours=m_document.behaviours();
         auto consider=[&](const BlueprintNodeSpec& spec,const std::string& reference,const std::string& label)
         {
             if(lower(spec.category+" "+label+" "+spec.id).find(contextQuery)==std::string::npos)return;

@@ -201,8 +201,8 @@ def prepare(export, runtime, output, cooker, start, development):
         fatx_component(directory.name)
         if not (directory / "main.as").is_file() or not (directory / "screen.json").is_file():
             raise ValueError(f"Incomplete native export: {directory.name}")
-        manifest = json.loads((directory / "screen.json").read_text(encoding="utf-8"))
-        if not isinstance(manifest, dict):
+        screen_manifest = json.loads((directory / "screen.json").read_text(encoding="utf-8"))
+        if not isinstance(screen_manifest, dict):
             raise ValueError(f"Invalid screen manifest: {directory.name}")
         screens.append(directory.name)
     if not screens:
