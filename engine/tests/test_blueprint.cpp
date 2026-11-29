@@ -4043,3 +4043,39 @@ NX_TEST(nativeReduxTilesTemplateUsesRealShowcaseFiles)
     }
 }
 #endif
+
+#ifdef NX_DESKTOP_BLUEPRINT
+NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.workspaceFiles=true;
+    const auto entries=blueprintReferenceCatalogue(r.platform);
+    NX_EXPECT(entries.size()==85);
+    size_t direct=0,adaptations=0,blocked=0;
+    for(const auto& entry:entries)
+    {
+        BlueprintDocument candidate;std::string original,expanded,error;bool adapted=false;
+        if(!blueprintReferenceDocument(r.platform,entry.id,candidate,original,expanded,adapted,error))
+        {++blocked;NX_INFO("REFERENCE AUDIT %s | blocked | %s",entry.id.c_str(),error.c_str());continue;}
+        std::vector<BlueprintScreenOutput> generated;
+        if(!compileBlueprintProject(candidate,generated,error)||!r.screens.validateBlueprintSource(expanded,error))
+        {++blocked;NX_INFO("REFERENCE AUDIT %s | compile blocked | %s",entry.id.c_str(),error.c_str());continue;}
+        bool valid=true;for(const auto& screen:generated)if(!r.screens.validateBlueprintSource(screen.source,error)){valid=false;break;}
+        if(!valid){++blocked;NX_INFO("REFERENCE AUDIT %s | generated compile blocked | %s",entry.id.c_str(),error.c_str());continue;}
+        if(adapted)++adaptations;else ++direct;
+        NX_INFO("REFERENCE AUDIT %s | %s | %u graphs",entry.id.c_str(),adapted?"adapted":"direct",static_cast<unsigned>(candidate.graphs.size()));
+    }
+    NX_INFO("REFERENCE AUDIT TOTAL direct=%u adapted=%u blocked=%u",static_cast<unsigned>(direct),static_cast<unsigned>(adaptations),static_cast<unsigned>(blocked));
+    NX_EXPECT(direct+adaptations+blocked==entries.size());
+    BlueprintDocument tiles;std::string original,expanded,error;bool adapted=false;
+    if(!blueprintReferenceDocument(r.platform,"tiles",tiles,original,expanded,adapted,error)||!blueprintCreateAssetRoot(r.platform,tiles.assetRoot,error)||!blueprintStageReferenceMedia(r.platform,tiles.assetRoot,"tiles",error))
+    {NX_ERROR("Permanent Tiles reference: %s",error.c_str());NX_EXPECT(false);return;}
+    const auto path="own/"+tiles.assetRoot+"/Screen/asset/";
+    NX_EXPECT(r.platform.files[path+"studio-reference/original.as"]==original);
+    NX_EXPECT(r.platform.files.count(path+"terrain.png")==1);
+    NX_EXPECT(r.platform.files.count("own/"+tiles.assetRoot+"/_global/model/robot.glb")==1);
+    std::string before,after;NX_EXPECT(tiles.serialize(before,error));
+    NX_EXPECT(!blueprintReferenceDocument(r.platform,"../tiles",tiles,original,expanded,adapted,error));
+    NX_EXPECT(tiles.serialize(after,error)&&before==after);
+}
+#endif

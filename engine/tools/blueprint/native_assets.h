@@ -61,6 +61,12 @@ namespace nx
     bool blueprintToneWave(const BlueprintTone& tone,std::string& wav,std::string& error);
     bool blueprintAudioGraph(const BlueprintTone& tone,bool stream,BlueprintDocument& document,std::string& error);
     bool blueprintProjectTemplate(const std::string& id,BlueprintDocument& document,std::string& error);
+    struct BlueprintReferenceEntry {std::string id,title,description,category;};
+    std::vector<BlueprintReferenceEntry> blueprintReferenceCatalogue(Platform& platform);
+    // Only successful original conversions or explicitly reviewed adaptations.
+    // Failure leaves the supplied document unchanged.
+    bool blueprintReferenceDocument(Platform& platform,const std::string& id,BlueprintDocument& document,std::string& original,std::string& expanded,bool& adapted,std::string& error);
+    bool blueprintStageReferenceMedia(Platform& platform,const std::string& root,const std::string& id,std::string& error);
     bool blueprintStageTemplateMedia(Platform& platform,const std::string& root,const std::string& id,std::string& error);
     bool blueprintSaveTone(Platform& platform,const std::string& root,const std::string& screen,
         const BlueprintTone& tone,std::string& relative,std::string& error);

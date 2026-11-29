@@ -579,6 +579,11 @@ namespace nx
         size_t m_fileFirst=0;
         bool m_browsing=false;
         unsigned m_projectCreate=0,m_projectPage=0;
+        bool m_referenceExpanded=false;
+        size_t m_referenceFirst=0;
+        std::vector<BlueprintReferenceEntry> m_references;
+        std::vector<std::string> m_referenceStates;
+        bool openReference(Services& s,size_t index);
         std::vector<std::string> visibleProjectFiles() const;
         std::string m_projectName,m_projectDelete,m_projectDeleteBaseline;
         bool m_previousTyping=false;

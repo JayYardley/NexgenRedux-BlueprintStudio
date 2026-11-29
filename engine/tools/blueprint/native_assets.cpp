@@ -21,6 +21,12 @@ namespace nx
     namespace
     {
         constexpr size_t kMaxFiles=4096,kMaxFile=64*1024*1024,kMaxTotal=256*1024*1024;
+#include "tools/blueprint/studio_reference_catalog.inc"
+        bool referenceId(const std::string& id)
+        {
+            for(const char* known:studioReferenceIds)if(id==known)return true;
+            return false;
+        }
         // A scoped owner for native engine handles. No additional standard-library
         // dependencies; all early exits still return allocations to the native pool.
         template<class T,void (*Release)(T*)> class AudioOwner
@@ -808,6 +814,81 @@ namespace nx
         BlueprintDocument checked;
         if(!checked.load(bytes.data(),bytes.size(),error))return false;
         document=std::move(checked);error.clear();return true;
+    }
+    std::vector<BlueprintReferenceEntry> blueprintReferenceCatalogue(Platform& p)
+    {
+        std::vector<BlueprintReferenceEntry> result;
+        for(const char* id:studioReferenceIds)
+        {
+            BlueprintReferenceEntry entry{id,id,"",""};
+            FileData data;JsonTree tree;
+            if(p.readFile(("showcase/"+entry.id+"/screen.json").c_str(),data,MemTag::General)&&data.size<=64*1024&&tree.parse(reinterpret_cast<const char*>(data.data),data.size))
+            {
+                const auto root=tree.root();
+                if(root["title"].isString()&&*root["title"].text())entry.title=root["title"].text();
+                if(root["description"].isString())entry.description=root["description"].text();
+                if(root["category"].isString())entry.category=root["category"].text();
+            }
+            result.push_back(std::move(entry));
+        }
+        return result;
+    }
+    bool blueprintReferenceDocument(Platform& p,const std::string& id,BlueprintDocument& document,std::string& original,std::string& expanded,bool& adapted,std::string& error)
+    {
+        if(!referenceId(id)){error="Unknown permanent Redux reference.";return false;}
+        const auto base="showcase/"+id+"/";
+        FileData data,manifest;
+        if(!p.readFile((base+"main.as").c_str(),data,MemTag::General)||!data.size||data.size>512*1024||
+            !p.readFile((base+"screen.json").c_str(),manifest,MemTag::General)||!manifest.size||manifest.size>64*1024)
+        {error="Bundled source or screen manifest is missing or oversized.";return false;}
+        std::string source(reinterpret_cast<const char*>(data.data),data.size),resolved;
+        if(!resolveBlueprintIncludes(source,id+"/main.as",[&](const std::string& name,std::string& bytes)
+        {
+            const auto path=name.rfind("asset:",0)==0?base+"asset/"+name.substr(6):name.rfind("engine:",0)==0?"engine/"+name.substr(7):"showcase/shared/"+name.substr(7);
+            FileData file;
+            if(!p.readFile(path.c_str(),file,MemTag::General)||!file.size||file.size>512*1024)return false;
+            bytes.assign(reinterpret_cast<const char*>(file.data),file.size);return true;
+        },resolved,error))return false;
+        BlueprintDocument candidate;bool usedAdaptation=false;
+        if(!importBlueprintScreen(resolved,candidate,error))
+        {
+            if(id!="tiles")return false;
+            if(!blueprintProjectTemplate("redux-tiles",candidate,error))return false;
+            usedAdaptation=true;
+        }
+        if(!candidate.importScreenManifest("Screen",std::string(reinterpret_cast<const char*>(manifest.data),manifest.size),error))return false;
+        candidate.name="Redux "+id;
+        candidate.markRecovered();document=std::move(candidate);original=std::move(source);expanded=std::move(resolved);adapted=usedAdaptation;error.clear();return true;
+    }
+    bool blueprintStageReferenceMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
+    {
+        if(!referenceId(id)||!blueprintAssetRoot(root)){error="Invalid reference media request.";return false;}
+        const auto local=id+"/asset/",shared=std::string("shared/");
+        const auto localDest=root+"/Screen/asset",sharedDest=root+"/_global";
+        if(!blueprintEnsureAssetFolder(p,root,"Screen",error)||!ensure(p,sharedDest)||!ensure(p,localDest+"/studio-reference"))
+        {error="Cannot create private reference media folders.";return false;}
+        size_t total=0;
+        for(const char* entry:studioReferenceMedia)
+        {
+            const std::string path=entry;
+            const bool isShared=path.rfind(shared,0)==0;
+            if(!isShared&&path.rfind(local,0)!=0)continue;
+            const auto relative=path.substr(isShared?shared.size():local.size());
+            const auto dest=isShared?sharedDest:localDest;
+            size_t at=0;
+            while(at<relative.size())
+            {
+                const auto slash=relative.find('/',at);
+                if(!blueprintAssetName(relative.substr(at,slash==std::string::npos?slash:slash-at),slash!=std::string::npos))
+                {error="Native asset name requires portable-path support: "+path;return false;}
+                if(slash==std::string::npos)break;
+                if(!ensure(p,dest+"/"+relative.substr(0,slash))){error="Cannot create reference asset folder.";return false;}
+                at=slash+1;
+            }
+            if(!copy(p,"showcase/"+path,"own/"+dest+"/"+relative,total,error))return false;
+        }
+        return copy(p,"showcase/"+id+"/main.as","own/"+localDest+"/studio-reference/original.as",total,error)&&
+            copy(p,"showcase/"+id+"/screen.json","own/"+localDest+"/studio-reference/screen-original.json",total,error);
     }
     bool blueprintStageTemplateMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
     {

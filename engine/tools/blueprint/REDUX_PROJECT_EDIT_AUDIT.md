@@ -28,3 +28,5 @@ Do not replace unsupported behavior with a guessed node or certify equivalence f
 Contextual numeric casts and three-component Color constructor support are implemented, pending CI. The existing adapted Tiles source remains the baseline until direct unadapted import is proven.
 
 Native tile authoring pass: Scene > Paint native tile map now opens the active screen's native scene.json in a draft editor; edit letter-grid layers with the original legend and save to the private project asset. Non-tile members are retained semantically (edited JSON is reserialized). Original texture/autotile preview, multiple scene files and arbitrary native entity editing remain open.
+
+The permanent reference catalogue now enumerates all 85 pinned showcase screens and has a native batch import audit. Every blocked entry remains visible; iterate the shared importer and editor using those diagnostics rather than bypassing unsupported source. Tiles is the only explicitly adapted entry in this pass.

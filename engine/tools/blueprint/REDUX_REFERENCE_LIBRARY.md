@@ -1,0 +1,20 @@
+# Permanent Redux reference library
+
+Pinned media revision: `96e63b52afe5b40df522f2f5040dbe6f8aca285e`. All 85 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
+
+## Acceptance states
+
+- Try original import: not certified; use strict importer, validate original and generated AngelScript.
+- Editable adaptation: a documented implementation of the original behavior using existing native APIs (Tiles initially). Do not label this lossless.
+- Direct import / compiled: original source imported and both compile. Behavioral comparison and editor authoring regression still required.
+- Needs importer work / asset tooling / compile failed: keep the catalogue entry and source intact; record first blocker. No dummy graphs.
+
+## Iteration
+
+1. Run nativeReduxPermanentReferenceCatalogueAudit with the pinned media, retain REFERENCE AUDIT log rows per screen. Inventory all first failures, group by shared language/API/asset capability.
+2. Implement the common capability in native importer/catalogue/editor, with exact types, execution semantics and understandable node names/pins. Prefer Unreal-style graph, construction, widget and scene authoring over project-specific substitutions.
+3. Retest the original sources, then compare runtime output and input-driven state against original demos. Preserve original media and screen manifests. No claim of parity based only on compilation.
+4. Add a reviewed adapted source only where necessary and document each difference, retire it when the original can be imported directly. Keep every reference permanent across releases.
+5. When updating the media submodule, regenerate studio_reference_catalog.inc from the pinned Git tree and reconcile additions/removals; retain prior reference fixtures when a demo is retired upstream. Validate catalogue and asset paths.
+
+The first pass does not implement all conversions or lossless mixed source. Cross-screen references and case-sensitive/uppercase asset paths remain explicit blockers. Original native demo dependencies are copied from pinned media into private roots; no runtime dependency on a separate game engine. 

@@ -1261,10 +1261,38 @@ namespace nx
         selectGraph(0);checkpoint(s,true);m_status="Created "+m_document.name+" from "+id+" (native source compiled).";
         NX_INFO("Blueprint Studio: %s",m_status.c_str());return true;
     }
+    bool BlueprintWorkspace::openReference(Services& s,size_t index)
+    {
+        if(index>=m_references.size())return false;
+        const auto entry=m_references[index];
+        BlueprintDocument candidate;std::string original,expanded;bool adapted=false;
+        if(!blueprintReferenceDocument(*s.platform,entry.id,candidate,original,expanded,adapted,m_status))
+        {m_referenceStates[index]="Needs importer work";m_status=entry.title+": "+m_status;NX_INFO("Redux reference %s: %s",entry.id.c_str(),m_status.c_str());return false;}
+        if(!s.screens->validateBlueprintSource(expanded,m_status))
+        {m_referenceStates[index]="Original compile failed";m_status=entry.title+": "+m_status;return false;}
+        std::vector<BlueprintScreenOutput> outputs;
+        if(!compileBlueprintProject(candidate,outputs,m_status))return false;
+        for(const auto& output:outputs)if(!s.screens->validateBlueprintSource(output.source,m_status))
+        {m_referenceStates[index]="Converted compile failed";return false;}
+        if(!preserveBeforeSwitch(s))return false;
+        if(!blueprintCreateAssetRoot(*s.platform,candidate.assetRoot,m_status)||!blueprintStageReferenceMedia(*s.platform,candidate.assetRoot,entry.id,m_status))
+        {m_referenceStates[index]="Needs asset tooling";return false;}
+        m_referenceStates[index]=adapted?"Editable adaptation":"Direct import / compiled";
+        resetGraphTabs();m_actorTabId.clear();m_actorTabScreen.clear();m_contentFirst=0;m_contentDrag.clear();
+        m_document=std::move(candidate);m_filePath.clear();m_fileBaseline.clear();m_checkpointRevision=static_cast<size_t>(-1);m_graphBack.clear();m_first=0;
+        m_browsing=false;m_projectCreate=0;s.input->setTyping(false);selectGraph(0);checkpoint(s,true);
+        m_status="Opened "+entry.title+" reference as a private editable copy. Save as your own project; the bundled reference is permanent.";
+        NX_INFO("Blueprint Studio: opened Redux reference %s (%s)",entry.id.c_str(),adapted?"adapted":"direct");return true;
+    }
     void BlueprintWorkspace::browseFiles(Services& s)
     {
         m_projectCreate=0;m_projectPage=0;m_projectName.clear();m_projectDelete.clear();m_projectDeleteBaseline.clear();s.input->setTyping(false);
-        m_files.clear();m_fileFirst=0;
+        m_files.clear();m_fileFirst=0;m_referenceExpanded=false;m_referenceFirst=0;
+        if(m_references.empty())
+        {
+            m_references=blueprintReferenceCatalogue(*s.platform);
+            for(const auto& entry:m_references)m_referenceStates.push_back(entry.id=="tiles"?"Editable adaptation":"Try original import");
+        }
         s.platform->list("own",false,[](const char* name,void* user)
         {
             auto& files=*static_cast<std::vector<std::string>*>(user);
@@ -6980,7 +7008,7 @@ namespace nx
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
             if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
-            if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;}else{m_browsing=false;m_status="Project browser closed.";}return;}
+            if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
             if(m_focus==30){releaseRemotePreview(s);m_focus=27;return;}
@@ -7478,6 +7506,7 @@ namespace nx
             {
                 if(click&&in(x,y,690,398,850,438))
                 {
+                    if(!managedProjectFile(m_projectDelete)){m_projectDelete.clear();m_projectDeleteBaseline.clear();m_status="Reference projects cannot be deleted.";m_left=left;return;}
                     const std::string path="own/"+m_projectDelete;
                     FileData current;
                     const bool unchanged=s.platform->readFile(path.c_str(),current,MemTag::General)&&
@@ -7519,7 +7548,15 @@ namespace nx
             if(click&&in(x,y,28,166,250,302))
             {
                 if(y<206)m_projectPage=0;else if(y>=214&&y<254)m_projectPage=1;else if(y>=262)m_projectPage=2;else {m_left=left;return;}
+                m_referenceExpanded=false;
                 m_projectCreate=0;m_projectName.clear();m_fileFirst=0;input.setTyping(false);m_status=m_projectPage==0?"Choose a project.":m_projectPage==1?"Choose a template.":"Open an import or recovery archive.";
+                m_left=left;return;
+            }
+            if(click&&in(x,y,28,318,250,360))
+            {
+                m_referenceExpanded=!m_referenceExpanded;m_projectPage=m_referenceExpanded?3u:0u;
+                m_projectCreate=0;m_projectName.clear();m_referenceFirst=0;input.setTyping(false);
+                m_status=m_referenceExpanded?"Permanent Redux references. Open a private editable copy; originals cannot be deleted.":"Choose a project.";
                 m_left=left;return;
             }
             const auto selectTemplate=[&](unsigned kind)
@@ -7556,6 +7593,16 @@ namespace nx
             else if(click&&in(x,y,660,116,850,150))
             {m_browsing=false;m_projectCreate=0;m_edit.clear();m_focus=5;input.setTyping(true);m_status="Type a new project name to save a copy.";}
             else if(click&&in(x,y,1010,116,1235,150))returnToRedux(s);
+            else if(m_projectPage==3&&in(x,y,280,166,1240,598))
+            {
+                if(input.wheel()<0&&m_referenceFirst+12<m_references.size())++m_referenceFirst;
+                if(input.wheel()>0&&m_referenceFirst)--m_referenceFirst;
+                if(click)
+                {
+                    const auto row=m_referenceFirst+static_cast<size_t>((y-166)/36);
+                    if(row<m_references.size())openReference(s,row);
+                }
+            }
             else if(m_projectPage!=1&&in(x,y,280,166,1240,598))
             {
                 const auto files=visibleProjectFiles();
@@ -8830,7 +8877,7 @@ namespace nx
                 c.text(*m_font,"Projects",45,51,muted);
                 const auto projectButton=[&](float x,float y,float width,const char* label,bool selected=false)
                 {c.roundRect(x,y,width,34,4,selected?Color{0.19f,0.36f,0.56f,1}:Color{0.19f,0.23f,0.30f,1});c.text(*m_font,label,x+width/2,y+7,text,Align::Center);};
-                const char* pages[]={"My projects","New project","Import & recover"};
+                const char* pages[]={"My projects","New project","Import & recover","Redux references"};
                 for(unsigned i=0;i<3;++i)
                 {
                     const float y=166+48.f*i;
@@ -8840,6 +8887,11 @@ namespace nx
                     else {c.line(47,y+10,47,y+24,2,accent);c.line(41,y+18,47,y+24,2,accent);c.line(47,y+24,53,y+18,2,accent);c.line(39,y+29,55,y+29,2,accent);}
                     c.text(*m_font,pages[i],65,y+10,text);
                 }
+                c.roundRect(28,318,222,42,5,m_projectPage==3?Color{0.19f,0.30f,0.43f,1}:Color{0.11f,0.13f,0.16f,1});
+                c.text(*m_font,m_referenceExpanded? "v" : ">",39,329,accent);
+                c.roundRect(56,332,16,12,2,accent);c.rect(57,328,8,5,accent);
+                c.text(*m_font,("Redux demos ("+std::to_string(m_references.size())+")").c_str(),80,328,text);
+                c.text(*m_font,"Permanent references",40,365,muted);
                 c.text(*m_font,pages[m_projectPage],280,122,text);
                 c.line(264,112,264,612,1,{0.20f,0.23f,0.27f,1});
                 if(!m_filePath.empty())projectButton(550,116,100,"Save");
@@ -8867,6 +8919,19 @@ namespace nx
                         c.roundRect(980,544,255,46,5,{0.19f,0.36f,0.56f,1});c.text(*m_font,"Create project",1107.5f,557,text,Align::Center);
                     }
                     else c.text(*m_font,"Choose a template to begin.",280,548,muted);
+                }
+                else if(m_projectPage==3)
+                {
+                    for(size_t i=0;i<12&&m_referenceFirst+i<m_references.size();++i)
+                    {
+                        const auto row=m_referenceFirst+i;const auto& entry=m_references[row];const float y=166+36*static_cast<float>(i);
+                        c.roundRect(280,y,955,33,4,{0.12f,0.15f,0.19f,1});
+                        c.roundLine(294,y+13,13,11,2,1,muted);c.roundLine(297,y+7,7,8,3,1,muted);
+                        c.clip(320,y,445,33);c.text(*m_font,entry.title.c_str(),320,y+8,text);c.noClip();
+                        c.clip(770,y,210,33);c.text(*m_font,entry.category.c_str(),770,y+8,muted);c.noClip();
+                        c.clip(985,y,240,33);c.text(*m_font,m_referenceStates[row].c_str(),990,y+8,entry.id=="tiles"?accent:muted);c.noClip();
+                    }
+                    c.text(*m_font,"Scroll for more. Locked originals; each successful open creates a private copy.",280,602,muted);
                 }
                 else
                 {
