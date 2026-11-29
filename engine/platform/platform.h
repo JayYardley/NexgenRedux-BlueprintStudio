@@ -150,10 +150,11 @@ namespace nx
     };
 
     // A modeless desktop tool shares the workspace's single remote connection.
-    enum class StudioDebugAction : u8 { None, Connect, Disconnect, PauseResume, StepOver, StepInto, StepOut, Trace, Sync, Locate, Follow, Preview, Actors, LiveUpdate, Deploy, SaveWatches };
+    enum class StudioDebugAction : u8 { None, Connect, Disconnect, PauseResume, StepOver, StepInto, StepOut, Trace, Sync, Locate, Follow, Preview, Actors, LiveUpdate, Deploy, SaveWatches, Scan };
     struct StudioDebugView
     {
-        std::string address,watchNames,summary;
+        std::string address,watchNames,summary,scanStatus;
+        bool scanning=false;
         bool active=false,ready=false,paused=false,trace=false,traceSupported=false,follow=false,sourceIdentity=false,preview=false,actors=false,liveUpdate=false,canNavigate=false,watches=false;
     };
     inline bool studioDebugActionEnabled(StudioDebugAction action,const StudioDebugView& view)
@@ -161,7 +162,7 @@ namespace nx
         const bool paused=view.ready&&view.paused;
         switch(action)
         {
-            case StudioDebugAction::Connect:return !view.active;
+            case StudioDebugAction::Connect:case StudioDebugAction::Scan:return !view.active&&!view.scanning;
             case StudioDebugAction::Disconnect:return view.active;
             case StudioDebugAction::PauseResume:return view.ready;
             case StudioDebugAction::StepOver:case StudioDebugAction::StepInto:case StudioDebugAction::StepOut:return paused;
@@ -241,6 +242,8 @@ namespace nx
         virtual bool createOwnFolder(const char*) { return false; }
         // Desktop-only, no shell; secret delivered through child stdin.
         virtual bool blueprintOwnPath(const char*,std::string&) { return false; }
+        // Move one managed project manifest to a non-overwriting archive in own/.
+        virtual bool archiveBlueprintProject(const char*,const char*) { return false; }
         virtual bool startBlueprintProcess(const std::string&,const std::vector<std::string>&,const std::string&) { return false; }
         // -2 absent, -1 running, otherwise exit code.
         virtual int pollBlueprintProcess() { return -2; }

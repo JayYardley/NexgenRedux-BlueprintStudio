@@ -7,7 +7,7 @@
     const events = { Screen: { onEnter: [], update: [['dt', 'float']], draw: [['canvas', 'Canvas@']], onSuspend: [], onResume: [], onExit: [] }, Behaviour: { start: [], update: [['dt', 'float']], onHit: [['other', 'Entity@']], onLeave: [['other', 'Entity@']], onGone: [] } };
     const pin = (name, type, def) => ({ name, type, ...(def === undefined ? {} : { default: def }) });
     const signature = (title, category, inputs = [], outputs = [], execIn = false, execOut = []) => ({ title, category, inputs: [...(execIn ? [pin('in', 'exec')] : []), ...inputs], outputs: [...execOut.map(x => pin(x, 'exec')), ...outputs] });
-    // These methods belong to Nexgen's existing global:scene.as, not the native API catalogue.
+    // These methods belong to Nexgen's existing engine:scene.as, not the native API catalogue.
     const levelNodes = new Map([
         ['levelLoad',['Load level','load','bool',[pin('name','string','asset:level.json')]]],
         ['levelUpdate',['Update level','update','string',[pin('dt','float'),pin('player','Entity@',null),pin('shot','bool',false),pin('shotAt','Vec3',[0,0,0])]]],
@@ -143,7 +143,7 @@
         if (levelNodes.has(k)) {
             if(doc.kind!=='Screen')return null;
             const [title,method,ret,inputs]=levelNodes.get(k);
-            return {...signature(title,'Native level',inputs,ret==='void'?[]:[pin('result',ret)],true,['then']),description:'Uses Nexgen’s original Level helper (global:scene.as).'};
+            return {...signature(title,'Native level',inputs,ret==='void'?[]:[pin('result',ret)],true,['then']),description:'Uses Nexgen’s original Level helper (engine:scene.as).'};
         }
         if (api.has(k)) {
             const a = api.get(k);
@@ -928,7 +928,7 @@
             lines.push(...methods, ...latentMethods, '}', '');
             const own=lines.join('\n');
             const declarations=emitInterfaces?[...registry.values()].map(i=>'interface bp_iface_'+i.name+' {\n'+i.methods.map(m=>'    '+m.returns+' '+m.name+'('+m.params.map(p=>p.type+' '+p.name).join(', ')+');').join('\n')+'\n}\n'):[];
-            return { ok: true, source: [...(emitInterfaces&&levelNeeded?['#include \"global:scene.as\"']:[]),...declarations,...componentSources, own].join('\n'), diagnostics };
+            return { ok: true, source: [...(emitInterfaces&&levelNeeded?['#include \"engine:scene.as\"']:[]),...declarations,...componentSources, own].join('\n'), diagnostics };
         }
         catch (e) {
             if (!diagnostics.some(d => d.severity !== 'warning'))

@@ -25,7 +25,7 @@ namespace nx
     // Told:     {"event":"hello",...}  {"event":"stopped","reason":"breakpoint"|"step"|"pause"|"exception","text":...}
     //           {"event":"continued"}  {"event":"output","level":"info","text":...}  and {"id":n,...} for each question.
     //
-    // Files are named as the engine reads them, from its media folder: "showcase/blocks/main.as", "global/scene.as".
+    // Files are named as the engine reads them, from its media folder: "showcase/blocks/main.as", "engine/scene.as".
     class ScriptDebugger final : public ScriptWatcher, NonCopyable
     {
     public:
@@ -150,6 +150,7 @@ namespace nx
         TraceCallback m_trace=nullptr;
         void* m_traceUser=nullptr;
 #endif
+        UdpSocket m_discovery;
         TcpSocket m_listener;
         TcpSocket m_client;
         std::string m_in;

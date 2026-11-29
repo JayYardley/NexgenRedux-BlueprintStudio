@@ -1,9 +1,9 @@
 name: Native Blueprint
 on:
   push:
-    branches: ["blueprint/visual-authoring", "blueprint/upstream-*", "blueprint/audio-authoring", "blueprint/node-input-collision-qol", "blueprint/beta-7-development"]
+    branches: ["blueprint/visual-authoring", "blueprint/upstream-*", "blueprint/audio-authoring", "blueprint/node-input-collision-qol", "blueprint/beta-7-development", "blueprint/standalone-studio"]
   pull_request:
-    branches: ["blueprint/verification-base"]
+    branches: ["blueprint/verification-base", "blueprint/beta-7-development"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -99,12 +99,12 @@ jobs:
       - name: Configure
         run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build native editor and regression executables
-        run: cmake --build build --target showcase nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests nx_blueprint_debug_fixture --parallel 4
+        run: cmake --build build --target showcase blueprint_studio nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests nx_blueprint_debug_fixture --parallel 4
       - name: Verify pinned shared Hub and Channels media and native demo startup
         run: |
-          test -s NexgenRedux-Media/media/global/picture/avatar.png
-          test -s NexgenRedux-Media/media/global/picture/demos/explore.jpg
-          test -s NexgenRedux-Media/media/global/picture/demos/hub.jpg
+          test -s NexgenRedux-Media/media/showcase/shared/picture/avatar.png
+          test -s NexgenRedux-Media/media/showcase/shared/picture/demos/explore.jpg
+          test -s NexgenRedux-Media/media/showcase/shared/picture/demos/hub.jpg
           test -s NexgenRedux-Media/media/showcase/hub/main.as
           test -s NexgenRedux-Media/media/showcase/channels/main.as
           test -s NexgenRedux-Media/media/showcase/channels/asset/stage.png
@@ -114,17 +114,17 @@ jobs:
         run: ctest --test-dir build --output-on-failure --timeout 300 -R '^(blueprint_runtime|blueprint_native_document|blueprint_platform_files|blueprint_debugger|blueprint_remote_trace)$'
       - name: Start editor with null GPU
         if: ${{ !cancelled() }}
-        run: build/showcase/nexgen --blueprint-studio --null --frames 180 --saves "$RUNNER_TEMP/bp-null-saves"
+        run: build/showcase/nexgen-blueprint-studio --blueprint-studio --null --frames 180 --saves "$RUNNER_TEMP/bp-null-saves"
       - name: Start editor with native desktop renderer
         if: ${{ !cancelled() }}
-        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" build/showcase/nexgen --blueprint-studio --hidden --frames 600 --saves "$RUNNER_TEMP/bp-desktop-saves"
+        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" build/showcase/nexgen-blueprint-studio --blueprint-studio --hidden --frames 600 --saves "$RUNNER_TEMP/bp-desktop-saves"
       - name: Reopen native editor with existing save directory
         if: ${{ !cancelled() }}
-        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" build/showcase/nexgen --blueprint-studio --hidden --frames 120 --saves "$RUNNER_TEMP/bp-desktop-saves"
+        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" build/showcase/nexgen-blueprint-studio --blueprint-studio --hidden --frames 120 --saves "$RUNNER_TEMP/bp-desktop-saves"
       - name: Exercise real X11 input, crash recovery, save, play, export and large graph
-        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_native_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-desktop-operational"
+        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_native_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-desktop-operational"
       - name: Exercise compact 1080p actor class editor and resize
-        run: xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_compact_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-compact-desktop"
+        run: xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_compact_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-compact-desktop"
       - name: Create and play first-person template from the native Redux library
         if: ${{ !cancelled() }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_project_browser_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-project-browser"
@@ -145,19 +145,19 @@ jobs:
           if-no-files-found: ignore
       - name: Exercise editable 3D camera orbit and capture native frames
         if: ${{ !cancelled() }}
-        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-camera-orbit"
+        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-orbit"
       - name: Exercise simplified Timeline orbit and capture native frames
         if: ${{ !cancelled() }}
-        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-camera-timeline" camera-orbit-timeline.bp.json
+        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-timeline" camera-orbit-timeline.bp.json
       - name: Author the Timeline orbit from a blank native workspace
         if: ${{ !cancelled() }}
-        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-camera-authored" camera-orbit-timeline.bp.json --author
+        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-authored" camera-orbit-timeline.bp.json --author
       - name: Exercise timed camera action and capture native frames
         if: ${{ !cancelled() }}
-        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-camera-timed" camera-orbit-timed.bp.json --record
+        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-timed" camera-orbit-timed.bp.json --record
       - name: Author the seven-node timed orbit from a blank workspace
         if: ${{ !cancelled() }}
-        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-camera-timed-authored" camera-orbit-timed.bp.json --author --record
+        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-timed-authored" camera-orbit-timed.bp.json --author --record
       - name: Retain native camera orbit evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@v6
@@ -172,7 +172,7 @@ jobs:
           if-no-files-found: ignore
       - name: Exercise native cubic Bezier control-point editing
         if: ${{ !cancelled() }}
-        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_curve_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-curve-desktop"
+        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_curve_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-curve-desktop"
       - name: Retain native curve editor evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@v6
@@ -181,7 +181,7 @@ jobs:
           path: ${{ runner.temp }}/bp-curve-desktop/
           if-no-files-found: ignore
       - name: Verify native process contention and crash release
-        run: python3 engine/tools/blueprint/test_native_lease.py build/showcase/nexgen "$RUNNER_TEMP/bp-linux-lease"
+        run: python3 engine/tools/blueprint/test_native_lease.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-linux-lease"
       - name: Retain operational test logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v6
@@ -199,8 +199,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: windows-x64, os: windows-latest, binary: build/showcase/Release/nexgen.exe }
-          - { name: macos-arm64, os: macos-latest, binary: build/showcase/nexgen.app/Contents/MacOS/nexgen }
+          - { name: windows-x64, os: windows-latest, binary: build/showcase/Release/nexgen-blueprint-studio.exe }
+          - { name: macos-arm64, os: macos-latest, binary: build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -215,7 +215,7 @@ jobs:
       - name: Configure
         run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build native editor and regression executables
-        run: cmake --build build --config Release --target showcase nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests --parallel 4
+        run: cmake --build build --config Release --target showcase blueprint_studio nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests --parallel 4
       - name: Run native document and runtime tests
         run: ctest --test-dir build -C Release --output-on-failure --timeout 300 -R '^(blueprint_runtime|blueprint_native_document|blueprint_platform_files)$'
       - name: Verify native process contention and crash release

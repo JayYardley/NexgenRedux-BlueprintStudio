@@ -427,7 +427,7 @@ NX_TEST(blueprintSharedMediaReadsFromBothScreens)
         NX_EXPECT(r.ok);
         r.platform.files["showcase/main/screen.json"] = "{\"title\":\"Shared media\"}";
         r.platform.files["showcase/main/main.as"] = script;
-        r.platform.files["global/blueprint_demo/data/message.txt"] = "Shared message";
+        r.platform.files["showcase/shared/blueprint_demo/data/message.txt"] = "Shared message";
         if (!r.screens.init(r.services, "showcase", "main")) { NX_EXPECT(false); continue; }
         r.step(2);
         NX_EXPECT(!r.screens.failed());
@@ -1055,6 +1055,23 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     NX_EXPECT(blueprintImportPackage(r.platform,"first-person.bp.zip",restored,error));
     NX_EXPECT(compileBlueprint(restored,source,error));
 }
+NX_TEST(nativeLaunchpadTutorialActorTriggersPlayer)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;std::string error,id,source;
+    const bool built=blueprintProjectTemplate("first-person",doc,error)&&doc.createLaunchpadActor(id,error)&&doc.placeVisualActor("Screen",id,"0,0.2,-2",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built){NX_ERROR("Launchpad tutorial: %s",error.c_str());return;}
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Launchpad\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(100);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto hero=world.findNamed("Player"),trigger=world.findNamed("Trigger");NX_EXPECT(hero&&trigger);if(!hero||!trigger)return;
+    const auto* collider=world.space().getCollider(trigger);NX_EXPECT(collider&&!collider->wall&&collider->hits==(1u<<1));
+    float maxHeight=0;r.platform.state.keys[static_cast<size_t>(Key::W)]=true;
+    for(unsigned n=0;n<100;++n){r.step(1);const auto* spatial=world.space().getSpatial(hero);if(spatial)maxHeight=std::max(maxHeight,spatial->place.y);}
+    r.platform.state.keys[static_cast<size_t>(Key::W)]=false;
+    NX_EXPECT(!r.screens.failed()&&maxHeight>1.f);
+}
 NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
 {
     for(const std::string id:{"third-person","cinematic","flight","rolling-ball"})
@@ -1509,6 +1526,10 @@ NX_TEST(nativeWorkspaceWatchPausesAtBoundaryAndStepsWithoutRunningWhilePaused)
         NX_EXPECT(studio.tracePaused()&&r.host.runs()>stopped);
         const auto stepped=r.host.runs();frame();NX_EXPECT(r.host.runs()==stepped);
         click(360,640);frame();NX_EXPECT(studio.previewing()&&!studio.tracePaused()&&r.host.runs()>stepped);
+        const auto beforeLive=r.host.runs();state.keys[static_cast<size_t>(Key::Control)]=true;state.keys[static_cast<size_t>(Key::L)]=true;frame();
+        state.keys[static_cast<size_t>(Key::L)]=false;state.keys[static_cast<size_t>(Key::Control)]=false;frame();
+        NX_EXPECT(studio.liveTraceView()&&r.host.runs()>beforeLive);
+        r.device->beginFrame({});r.canvas.begin();studio.draw(r.canvas);studio.drawPreviewOverlay(r.canvas);r.canvas.end();r.device->endFrame();
     }
     studio.stopPreview(r.services);studio.close(r.services);
     NX_EXPECT(!studio.previewing()&&!studio.tracePaused()&&r.services.save==&r.save);
@@ -2120,7 +2141,7 @@ NX_TEST(nativeWorkspaceBrowserRecoversArchivesAndImportsSource)
 NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
 {
     // Ordinary IDs, the default Screen, a single default Screen, native main and Behaviour conflicts.
-    for(int scenario=0;scenario<6;++scenario)
+    for(int scenario=0;scenario<7;++scenario)
     {
         Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
         r.platform.workspaceFiles=true;
@@ -2134,18 +2155,26 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
         NX_EXPECT(!blueprintImportProjectFolderName("bp-1790000000-1-2"));
         NX_EXPECT(!blueprintImportProjectFolderName("project-"));
         NX_EXPECT(!blueprintImportProjectFolderName("bpa-1790000000-1"));
-        const std::string folder="own/bp-1790000000-1";
-        const std::string firstId=scenario==0?"intro":scenario>=3?"main":"Screen";
+        const std::string staged="own/bp-1790000000-1";
+        const bool cooked=scenario==6;
+        const std::string folder=cooked?staged+"/media/cook-game":staged;
+        const std::string scope=cooked?"/shared":"/_global";
+        const std::string firstId=cooked?"start":scenario==0?"intro":scenario>=3?"main":"Screen";
+        if(cooked)
+        {
+            r.platform.files[staged+"/media/game.json"]="{\"title\":\"Cooked Template\",\"folder\":\"cook-game\",\"home\":\"start\"}";
+            r.platform.files[folder+scope+"/README.md"]="Cook documentation, not runtime media";
+        }
         const bool multiple=scenario!=2;
         const std::vector<std::string> expected=multiple?std::vector<std::string>{firstId,"level"}:std::vector<std::string>{firstId};
         const std::string first=scenario>=4?"class Actor : Behaviour {void start(){Save::set(\"actor\",\"first\");}} class Start : Screen {void onEnter(){Entity@ a=Scene::spawn(Vec2(0.0f,0.0f));a.add(Actor());}}":scenario==3?"class Start : Screen { void onEnter(){ LaunchLevel(); } }":multiple?"class Start : Screen { void onEnter(){ Screens::push(\"level\"); } }":"class Start : Screen { void onEnter(){ Save::set(\"start\",\"ok\"); } }";
         const std::string second=scenario>=4?std::string("class Actor : Behaviour {void start(){Save::set(\"actor\",\"")+(scenario==4?"first":"second")+"\");}} class LevelScreen : Screen {void onEnter(){Entity@ a=Scene::spawn(Vec2(0.0f,0.0f));a.add(Actor());}}":"class LevelScreen : Screen { void onEnter(){ Save::set(\"level\",\"ok\"); } }";
         const std::string originalManifest="{\n  \"title\": \"Original title\", \"category\": \"Game\", \"order\": 7, \"custom\": [1,2]\n}\n";
         r.platform.files[folder+"/"+firstId+"/screen.json"]=originalManifest;
-        r.platform.ownFolders.insert(folder+"/_global");
-        r.platform.files[folder+"/_global/shared/data.bin"]=std::string("shared\0bytes",12);
+        r.platform.ownFolders.insert(folder+scope);
+        r.platform.files[folder+scope+"/shared/data.bin"]=std::string("shared\0bytes",12);
         const std::string entry=scenario==3?"#include \"global:shared/entry.as\"\n":first;
-        if(scenario==3)r.platform.files[folder+"/_global/shared/entry.as"]="#include \"asset:entry.as\"\nvoid LaunchLevel(){ Save::set(\"helper\",\"ran\"); Screens::push(\"level\"); }\n";
+        if(scenario==3)r.platform.files[folder+scope+"/shared/entry.as"]="#include \"asset:entry.as\"\nvoid LaunchLevel(){ Save::set(\"helper\",\"ran\"); Screens::push(\"level\"); }\n";
         if(scenario==3)r.platform.files[folder+"/"+firstId+"/asset/entry.as"]=first;
         r.platform.files[folder+"/"+firstId+"/main.as"]=entry;
         if(multiple)r.platform.files[folder+"/level/main.as"]=second;
@@ -2180,9 +2209,10 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
         NX_EXPECT(project.screenManifest(firstId)&&*project.screenManifest(firstId)==originalManifest);
         if(!output.empty())NX_EXPECT(output[0].manifest==originalManifest);
         NX_EXPECT(r.platform.files[folder+"/"+firstId+"/screen.json"]==originalManifest);
-        NX_EXPECT(project.name=="bp-1790000000-1");
+        NX_EXPECT(project.name==(cooked?"Cooked Template":"bp-1790000000-1"));
         const auto shared="own/"+project.assetRoot+"/_global/shared/data.bin";
-        NX_EXPECT(r.platform.files[shared]==r.platform.files[folder+"/_global/shared/data.bin"]);
+        NX_EXPECT(r.platform.files[shared]==r.platform.files[folder+scope+"/shared/data.bin"]);
+        if(cooked)NX_EXPECT(!r.platform.files.count("own/"+project.assetRoot+"/_global/README.md"));
         std::string cloned;NX_EXPECT(blueprintCreateAssetRoot(r.platform,cloned,error)&&blueprintCopySharedAssets(r.platform,project.assetRoot,cloned,error));
         NX_EXPECT(r.platform.files["own/"+cloned+"/_global/shared/data.bin"]==r.platform.files[shared]);
         for(const auto& screen:expected)
@@ -2218,7 +2248,9 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
             {
                 char resolved[192];
                 NX_EXPECT(resolveAsset(r.services,"global:shared/data.bin",resolved,sizeof(resolved))&&shared==resolved);
-                NX_EXPECT(resolveAsset(r.services,"global:freesans.sfn",resolved,sizeof(resolved))&&strcmp(resolved,"global/freesans.sfn")==0);
+                NX_EXPECT(resolveAsset(r.services,"shared:shared/data.bin",resolved,sizeof(resolved))&&shared==resolved);
+                NX_EXPECT(resolveAsset(r.services,"engine:freesans.sfn",resolved,sizeof(resolved))&&strcmp(resolved,"engine/freesans.sfn")==0);
+                NX_EXPECT(resolveAsset(r.services,"global:freesans.sfn",resolved,sizeof(resolved))&&strcmp(resolved,"engine/freesans.sfn")==0);
                 r.step(5);NX_EXPECT(r.screens.depth()==3&&strcmp(r.screens.current(),"level")==0);
                 NX_EXPECT(strcmp(r.services.save->get("level","missing"),"ok")==0);
                 NX_EXPECT(strcmp(r.services.save->get("helper","missing"),"ran")==0);
@@ -2226,7 +2258,7 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
                 r.screens.stopPreview();
                 NX_EXPECT(r.screens.depth()==1&&r.services.save==&r.save&&strcmp(r.screens.current(),"main")==0);
                 NX_EXPECT(strcmp(r.save.get("level","missing"),"missing")==0);
-                NX_EXPECT(resolveAsset(r.services,"global:shared/data.bin",resolved,sizeof(resolved))&&strcmp(resolved,"global/shared/data.bin")==0);
+                NX_EXPECT(resolveAsset(r.services,"global:shared/data.bin",resolved,sizeof(resolved))&&strcmp(resolved,"showcase/shared/shared/data.bin")==0);
             }
         }
         studio.close(r.services);
@@ -3916,4 +3948,59 @@ NX_TEST(nativeDesignerAndRuntimeAgreeAtAllXboxResolutions)
         r.platform.state.hasMouse=true;r.platform.state.mouseX=static_cast<float>(size.width)*0.5f;r.platform.state.mouseY=static_cast<float>(size.height)*0.5f;r.step(2);
         NX_EXPECT(runtime.focused()==center);
     }
+}
+
+
+#include <fstream>
+
+NX_TEST(beta31BouncingSphereEditableProject)
+{
+    std::ifstream file(NX_BP_BOUNCE_PROJECT,std::ios::binary|std::ios::ate);
+    NX_EXPECT(file.good());if(!file)return;
+    const auto size=static_cast<std::streamoff>(file.tellg());NX_EXPECT(size>0&&size<1024*1024);if(size<=0||size>=1024*1024)return;
+    std::string bytes(static_cast<size_t>(size),'\0');file.seekg(0);file.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+    NX_EXPECT(file.good());if(!file)return;
+    BlueprintDocument doc, reopened; std::string error, saved, source;
+    if (!doc.load(bytes.data(),bytes.size(),error) || !doc.serialize(saved,error) ||
+        !reopened.load(saved.data(),saved.size(),error) || !compileBlueprint(reopened,source,error))
+    { NX_ERROR("Bouncing Sphere project: %s",error.c_str()); NX_EXPECT(false); return; }
+    
+#ifdef NX_DESKTOP_BLUEPRINT
+    BlueprintDocument starter;std::string starterSource;
+    NX_EXPECT(blueprintProjectTemplate("bouncing-sphere",starter,error)&&compileBlueprint(starter,starterSource,error)&&starterSource==source);
+#endif
+    Rig r; NX_EXPECT(r.ok); if (!r.ok) return;
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Bouncing Sphere\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if (!r.screens.init(r.services,"project","main")) { NX_EXPECT(false); return; }
+    r.step(1); NX_EXPECT(!r.screens.failed());
+    if (!r.services.world) { NX_EXPECT(false); return; }
+    auto& world=*r.services.world;
+    auto ball=world.findNamed("Ball"),floor=world.findNamed("Floor");
+    NX_EXPECT(ball && floor); if (!ball || !floor) return;
+    const auto* body=world.space().getBody(ball);
+    const auto* collider=world.space().getCollider(ball);
+    const auto* floorCollider=world.space().getCollider(floor);
+    NX_EXPECT(body && collider && floorCollider); if (!body || !collider || !floorCollider) return;
+    NX_EXPECT(collider->shape==Shape3::Sphere && floorCollider->shape==Shape3::Box);
+    NX_EXPECT(fabsf(body->bounce-0.88f)<0.001f && fabsf(body->gravity-1)<0.001f);
+    const Vec3 camera=world.space().cameraPlace();
+    NX_EXPECT(fabsf(camera.x-6)<0.01f && fabsf(camera.y-4.2f)<0.01f && fabsf(camera.z-8)<0.01f);
+    float low=100,highAfter=0; bool fell=false,bounced=false;
+    for (int i=0;i<300;++i)
+    {
+        r.step();
+        if (r.screens.failed()) {NX_EXPECT(false);return;}
+        const auto* spatial=world.space().getSpatial(ball);
+        const auto* moving=world.space().getBody(ball);
+        if (!spatial || !moving) {NX_EXPECT(false);return;}
+        const float y=spatial->place.y;
+        if (y<low) low=y;
+        if (moving->velocity.y < -1) fell=true;
+        if (fell && moving->velocity.y > 1) bounced=true;
+        if (bounced && y>highAfter) highAfter=y;
+        if (i%15==0) NX_INFO("Bounce frame %d: y=%.3f vy=%.3f",i+1,y,moving->velocity.y);
+    }
+    NX_INFO("Bounce summary: minimum y=%.3f, rebound apex=%.3f",low,highAfter);
+    NX_EXPECT(fell && bounced && low>0.2f && low<0.8f && highAfter>1.5f);
 }

@@ -83,7 +83,7 @@ namespace nx
             std::sort(names.begin(),names.end());names.erase(std::unique(names.begin(),names.end()),names.end());
             return !ctx.overflow;
         }
-        bool collect(Platform& p,const std::string& base,const std::string& rel,unsigned depth,size_t& directories,std::vector<std::string>& result,std::string& error)
+        bool collect(Platform& p,const std::string& base,const std::string& rel,unsigned depth,size_t& directories,std::vector<std::string>& result,std::string& error,bool skipCookReadme=false)
         {
             if(depth>4||rel.size()>80||++directories>1024){error="Asset folder count, nesting or path limit exceeded.";return false;}
             std::vector<std::string> files,folders;
@@ -91,6 +91,7 @@ namespace nx
             if(!children(p,path,false,files)||!children(p,path,true,folders)){error="Too many assets.";return false;}
             for(const auto& file:files)
             {
+                if(skipCookReadme&&rel.empty()&&file=="README.md")continue;
                 if(!blueprintAssetName(file)||result.size()>=kMaxFiles){error="Invalid or excessive asset names in "+path;return false;}
                 const auto relative=rel.empty()?file:rel+"/"+file;
                 if(relative.size()>90){error="Asset path is too long: "+relative;return false;}
@@ -119,7 +120,8 @@ namespace nx
         bool copyShared(Platform& p,const std::string& source,const std::string& destination,const std::vector<std::string>& files,size_t& total,std::string& error)
         {
             if(files.empty())return true;
-            const auto dest=destination+"/_global",base="own/"+source+"/_global/";
+            const auto dest=destination+"/_global";
+            const auto base="own/"+source+(p.fileTime(("own/"+source+"/shared").c_str())?"/shared/":"/_global/");
             if(!ensure(p,dest)){error="Cannot create shared asset directory.";return false;}
             for(const auto& file:files)
             {
@@ -386,6 +388,14 @@ namespace nx
     {
         BlueprintDocument candidate;candidate.create();
         if(id=="blank"){document=std::move(candidate);error.clear();return true;}
+        if(id=="bouncing-sphere")
+        {
+            static constexpr char project[]=
+#include "tools/blueprint/bouncing_sphere.inc"
+            ;
+            if(!candidate.load(project,sizeof(project)-1,error))return false;
+            document=std::move(candidate);return true;
+        }
         if(id=="hud-health")
         {
             candidate.name="Segmented Health HUD";
@@ -640,7 +650,7 @@ namespace nx
         };
         const auto build=add(0,"call:function",320,60,"BuildArena"),player=add(0,"call:function",650,60,"SpawnCharacter");
         chain(0,0,build);chain(0,build,player);
-        note(0,"INITIALIZE | Build a lightweight test arena, then create and store the player character. Runs once when this screen opens.");
+
         const auto inputLook=add(1,"call:function",340,60,"UpdateLook"),move=add(1,"call:function",680,60,"UpdateMovement"),
             view=add(1,"call:function",1020,60,"UpdateCamera"),dt=add(1,"event:delta",24,250);
         chain(1,0,inputLook);chain(1,inputLook,move);chain(1,move,view);
@@ -659,14 +669,10 @@ namespace nx
         }
         const auto ground=add(arena,"api:Space:Space::ground:float",340,60);
         value(arena,ground,"height","0");chain(arena,0,ground);
-        const auto floor=add(arena,"spawn:plane",680,60);chain(arena,ground,floor);
-        value(arena,floor,"name","Arena floor");value(arena,floor,"size","80,1,80");
-        value(arena,floor,"color","0.32,0.37,0.43,1");
-        const auto sky=add(arena,"api:Space:Space::sky:Color,Color",1080,60);chain(arena,floor,sky);
+        const auto sky=add(arena,"api:Space:Space::sky:Color,Color",680,60);chain(arena,ground,sky);
         value(arena,sky,"top","0.22,0.42,0.75,1");value(arena,sky,"horizon","0.72,0.83,0.93,1");
         const auto sun=add(arena,"api:Space:Space::sun:Vec3,Color",1480,60);chain(arena,sky,sun);
         value(arena,sun,"direction","0.5,0.75,0.35");value(arena,sun,"color","1,0.93,0.8,1");
-        size_t last=sun;
         struct Marker{const char* name;const char* place;const char* size;const char* color;};
         constexpr Marker markers[]={
             {"Orange marker","0,1,-7","2,2,2","0.92,0.35,0.12,1"},
@@ -676,15 +682,27 @@ namespace nx
             {"South wall","0,1,20","40,2,1","0.46,0.49,0.55,1"},
             {"West wall","-20,1,0","1,2,40","0.46,0.49,0.55,1"},
             {"East wall","20,1,0","1,2,40","0.46,0.49,0.55,1"}};
-        for(unsigned i=0;i<7;++i)
+        if(ok)
         {
-            const auto& marker=markers[i];
-            const auto box=add(arena,"call:function",340+static_cast<float>(i%3)*490,310+static_cast<float>(i/3)*250,"AddObstacle");
-            chain(arena,last,box);last=box;
-            value(arena,box,"arg_name",marker.name);value(arena,box,"arg_place",marker.place);
-            value(arena,box,"arg_size",marker.size);value(arena,box,"arg_color",marker.color);
+            std::vector<BlueprintDocument::VisualAsset> assets;
+            assets.push_back({"actor-1","actor","Arena floor","{\"entities\":[{\"name\":\"Arena floor\",\"shape\":\"plane\",\"size\":[80,1,80],\"color\":[0.32,0.37,0.43,1]}]}",{}});
+            for(unsigned i=0;i<7;++i)
+            {
+                const auto& marker=markers[i];
+                const auto json=std::string("{\"entities\":[{\"name\":\"")+marker.name+"\",\"shape\":\"box\",\"size\":["+marker.size+"],\"color\":["+marker.color+"],\"cube\":[1,1,1],\"wall\":true}]}";
+                assets.push_back({"actor-"+std::to_string(i+2),"actor",marker.name,json,{}});
+            }
+            ok=candidate.replaceVisualAssets(assets,error);
         }
-        note(arena,"ARENA | Native ground supplies collision. Floor, sky and sunlight establish the scene; seven calls to AddObstacle build solid markers and perimeter walls. Change each instance's position, size and colour.");
+        size_t tail=player;
+        for(unsigned i=0;i<8;++i)
+        {
+            const auto actor=add(0,"actor:spawn-asset",1000+static_cast<float>(i%3)*420,60+static_cast<float>(i/3)*260);
+            chain(0,tail,actor);tail=actor;
+            value(0,actor,"id",("actor-"+std::to_string(i+1)).c_str());value(0,actor,"place",i?markers[i-1].place:"0,0,0");
+        }
+        note(0,"INITIALIZE | Build environment and spawn the player, then instantiate linked floor, markers and walls. Their class assets and constant positions are editable in Scene.");
+        note(arena,"ARENA | Configure native ground collision, sky and sunlight. Static geometry is placed from reusable actor assets in On Enter.");
         const auto box=add(obstacle,"spawn:box",380,60),collider=add(obstacle,"api:Entity:cube:Entity@,Vec3,uint,uint",820,60);
         chain(obstacle,0,box);chain(obstacle,box,collider);
         for(const char* pin:{"name","place","size","color"})
@@ -709,7 +727,7 @@ namespace nx
         const auto mass=add(spawn,"api:Entity:set_mass:Entity@,float",1060,330);
         chain(spawn,walker,mass);wire(spawn,entity,"result",mass,"target");value(spawn,mass,"value","60");
         const auto model=add(spawn,"api:Assets:Assets::model:string",340,590);
-        chain(spawn,mass,model);value(spawn,model,"name","global:model/robot.glb");
+        chain(spawn,mass,model);value(spawn,model,"name","shared:model/robot.glb");
         const auto apply=add(spawn,"api:Entity:model:Entity@,Model@",740,590);
         chain(spawn,model,apply);wire(spawn,entity,"result",apply,"target");wire(spawn,model,"result",apply,"model");
         size_t finishModel=apply;
@@ -775,12 +793,12 @@ namespace nx
     }
     bool blueprintStageTemplateMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
     {
-        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"){error.clear();return true;}
+        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"){error.clear();return true;}
         if((id!="first-person"&&id!="third-person")||!blueprintAssetRoot(root)){error="Invalid template media request.";return false;}
         if(!ensure(p,root+"/_global")||!ensure(p,root+"/_global/model"))
         {error="Cannot create template model folder.";return false;}
         size_t total=0;
-        return copy(p,"global/model/robot.glb","own/"+root+"/_global/model/robot.glb",total,error);
+        return copy(p,"showcase/shared/model/robot.glb","own/"+root+"/_global/model/robot.glb",total,error);
     }
     bool blueprintAudioAsset(const std::string& relative)
     {
@@ -1175,6 +1193,47 @@ namespace nx
             stamp.substr(0,separator).find_first_not_of("0123456789")==std::string::npos&&
             stamp.substr(separator+1).find_first_not_of("0123456789")==std::string::npos;
     }
+    bool blueprintResolveImportLayout(Platform& p,const std::string& folder,std::string& sourceRoot,
+        std::string& title,std::string& home,std::string& error)
+    {
+        if(!blueprintImportProjectFolderName(folder)){error="Invalid native project folder.";return false;}
+        std::string resolved=folder;
+        std::string chosenTitle=folder.rfind("project-",0)==0?folder.substr(8):folder;
+        std::string chosenHome;
+        const auto base="own/"+folder;
+        const auto nested=base+"/media/game.json",flat=base+"/game.json";
+        const bool hasNested=p.fileTime(nested.c_str())!=0,hasFlat=p.fileTime(flat.c_str())!=0;
+        if(hasNested&&hasFlat){error="Ambiguous native project: two game manifests.";return false;}
+        if(hasNested||hasFlat)
+        {
+            FileData data;
+            JsonTree json;
+            const auto& file=hasNested?nested:flat;
+            if(!p.readFile(file.c_str(),data,MemTag::General)||!data.size||data.size>64*1024||
+                !json.parse(reinterpret_cast<const char*>(data.data),data.size)||!json.root().isObject())
+            {error="Invalid game.json.";return false;}
+            const auto game=json.root();
+            if(!game["folder"].isString()||!game["home"].isString()||!game["title"].isString())
+            {error="game.json requires title, folder and home.";return false;}
+            const std::string gameFolder=game["folder"].text();
+            chosenHome=game["home"].text();
+            if(!blueprintAssetName(gameFolder,true)||gameFolder=="engine"||gameFolder=="shared"||gameFolder=="_global"||
+                !folderId(chosenHome)||chosenHome=="shared"||chosenHome=="_global")
+            {error="Invalid game.json folder or home.";return false;}
+            const std::string nativeTitle=game["title"].text();
+            if(nativeTitle.empty()){error="game.json title is empty.";return false;}
+            // The native display title may include characters not supported by
+            // Studio's managed filenames. Retain the safe staged name in that case.
+            std::string managed;
+            if(blueprintManagedName(nativeTitle,managed))chosenTitle=nativeTitle;
+            if(hasNested)resolved=folder+"/media/"+gameFolder;
+        }
+        const auto root="own/"+resolved;
+        if(p.fileTime((root+"/shared").c_str())&&p.fileTime((root+"/_global").c_str()))
+        {error="Ambiguous native project: both shared and _global exist.";return false;}
+        sourceRoot=std::move(resolved);title=std::move(chosenTitle);home=std::move(chosenHome);
+        error.clear();return true;
+    }
     bool blueprintListSharedAssets(Platform& p,const std::string& root,std::vector<std::string>& files,std::string& error)
     {
         if(!blueprintAssetRoot(root)||!p.fileTime(("own/"+root).c_str()))
@@ -1198,31 +1257,33 @@ namespace nx
     }
     bool blueprintImportFolderAssets(Platform& p,const std::string& folder,const std::vector<std::string>& screens,std::string& root,std::string& error)
     {
-        if(!blueprintImportProjectFolderName(folder)||screens.empty()||screens.size()>10)
+        if(screens.empty()||screens.size()>10)
         {error="Invalid native project folder.";return false;}
+        std::string sourceRoot,title,home;
+        if(!blueprintResolveImportLayout(p,folder,sourceRoot,title,home,error))return false;
         std::vector<std::vector<std::string>> collected(screens.size());
         size_t directories=0,totalFiles=0;
         for(size_t i=0;i<screens.size();++i)
         {
             if(!folderId(screens[i])){error="Invalid screen asset folder.";return false;}
-            const auto base="own/"+folder+"/"+screens[i]+"/asset";
+            const auto base="own/"+sourceRoot+"/"+screens[i]+"/asset";
             if(!p.fileTime(base.c_str()))continue;
             if(!collect(p,base,"",0,directories,collected[i],error))return false;
             totalFiles+=collected[i].size();
             if(totalFiles>kMaxFiles){error="Project asset count limit exceeded.";return false;}
         }
         std::vector<std::string> shared;
-        const auto sharedBase="own/"+folder+"/_global";
-        if(p.fileTime(sharedBase.c_str())&&!collect(p,sharedBase,"",0,directories,shared,error))return false;
+        const auto sharedBase="own/"+sourceRoot+(p.fileTime(("own/"+sourceRoot+"/shared").c_str())?"/shared":"/_global");
+        if(p.fileTime(sharedBase.c_str())&&!collect(p,sharedBase,"",0,directories,shared,error,sourceRoot!=folder))return false;
         if(shared.size()>kMaxFiles-totalFiles){error="Project asset count limit exceeded.";return false;}
         std::string fresh;
         if(!blueprintCreateAssetRoot(p,fresh,error))return false;
         size_t total=0;
-        if(!copyShared(p,folder,fresh,shared,total,error))return false;
+        if(!copyShared(p,sourceRoot,fresh,shared,total,error))return false;
         for(size_t i=0;i<screens.size();++i)
         {
             if(!blueprintEnsureAssetFolder(p,fresh,screens[i],error))return false;
-            const auto dest=fresh+"/"+screens[i]+"/asset",base="own/"+folder+"/"+screens[i]+"/asset/";
+            const auto dest=fresh+"/"+screens[i]+"/asset",base="own/"+sourceRoot+"/"+screens[i]+"/asset/";
             for(const auto& file:collected[i])
             {
                 for(size_t at=file.find('/');at!=std::string::npos;at=file.find('/',at+1))

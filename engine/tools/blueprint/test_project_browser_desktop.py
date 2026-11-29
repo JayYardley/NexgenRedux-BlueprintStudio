@@ -47,6 +47,18 @@ def click(x,y):
     xdo("mouseup",1)
     time.sleep(0.3)
 
+def drag(x1,y1,x2,y2):
+    xdo("mousemove","--window",window,x1,y1)
+    time.sleep(0.15)
+    xdo("mousedown",1)
+    try:
+        time.sleep(0.2)
+        xdo("mousemove","--window",window,x2,y2)
+        time.sleep(0.5)
+    finally:
+        xdo("mouseup",1)
+    time.sleep(0.5)
+
 def key(name, duration=0.2):
     xdo("keydown",name)
     try:
@@ -74,6 +86,29 @@ def capture(name):
     (root/(name+".png")).write_bytes(png)
     return zlib.crc32(data)
 
+# Bare executable launch must open the library, without --blueprint-projects.
+direct=root/"direct-start"
+direct.mkdir()
+direct_log=root/"direct-start.log"
+with direct_log.open("wb") as out:
+    process=subprocess.Popen([str(binary.with_name("nexgen-blueprint-studio")),"--silent","--size","1280","720","--saves",str(direct)],stdout=out,stderr=subprocess.STDOUT)
+    try:
+        def direct_window():
+            global window
+            try:
+                window=int(xdo("search","--onlyvisible","--name","^Nexgen Blueprint Studio$").splitlines()[0])
+                return True
+            except (subprocess.CalledProcessError, IndexError, ValueError):
+                return False
+        wait_for(lambda:direct_window() and "project library opened" in direct_log.read_text(errors="replace"),"bare Studio project library")
+        capture("00-direct-launch")
+        click(1120,133)
+        process.wait(timeout=10)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+
 with log.open("wb") as out:
     process=subprocess.Popen([str(binary),"--silent","--size","1280","720","--saves",str(root)],stdout=out,stderr=subprocess.STDOUT)
     window=None
@@ -85,10 +120,20 @@ with log.open("wb") as out:
         capture("01-redux-library")
         # The synthetic development tile is the first visible library item.
         click(170,176)
-        wait_for(lambda:logged("project library opened"),"Blueprint Studio library tile")
+        browser_window=window
+        def find_studio():
+            global window
+            try:
+                window=int(xdo("search","--onlyvisible","--name","^Nexgen Blueprint Studio$").splitlines()[0])
+                return window!=browser_window
+            except (subprocess.CalledProcessError, IndexError, ValueError):
+                return False
+        wait_for(lambda:logged("project library opened") and find_studio(),"Blueprint Studio library tile")
+        xdo("windowfocus","--sync",window)
         capture("02-project-browser")
-        click(140,295)
-        click(120,429)
+        click(140,234)  # New project
+        click(740,215)  # First person template
+        click(500,565)  # Project name
         xdo("type","--delay",50,"First Person Test")
         key("Return")
         path=own/"blueprint-project-First Person Test.bp.json"
@@ -120,13 +165,50 @@ with log.open("wb") as out:
         click(500,180)
         wait_for(lambda:logged("Opened "+path.name),"reopen saved project")
         assert json.loads(path.read_text())==project
-        print("Native Redux tile, project browser, first-person template, preview, movement, export and reopen passed.",flush=True)
+        # Integrated tabs must be reachable directly from the graph toolbar.
+        assert len([a for a in project.get("visualAssets",[]) if a["kind"]=="actor"])==8
+        def placed_count():
+            return sum(n["kind"]=="actor:spawn-asset" for g in json.loads(path.read_text())["graphs"] for n in g["nodes"])
+        assert placed_count()==8
+        click(373,53)
+        wait_for(lambda:logged("Framed scene actors."),"integrated scene viewport")
+        capture("08-integrated-scene")
+        click(270,90)
+        drag(100,135,660,375)
+        click(803,53)
+        wait_for(lambda:placed_count()==9,"primitive placement saved from scene")
+        click(455,53)
+        time.sleep(0.5)
+        drag(67,145,170,290)
+        click(803,53)
+        wait_for(lambda:any(a["kind"]=="widget" and len(json.loads(a["source"]))>0 for a in json.loads(path.read_text()).get("visualAssets",[])),"dragged widget saved")
+        capture("09-integrated-ui")
+        click(290,53)
+        project=json.loads(path.read_text())
+        # Delete is a confirmed, recoverable action and must not erase media.
+        click(850,18)
+        click(1205,180)
+        click(590,415)
+        assert path.is_file()
+        click(1205,180)
+        click(770,415)
+        wait_for(lambda:not path.exists() and logged("project deleted: First Person Test"),"delete project")
+        archives=list(own.glob("blueprint-deleted-*-First Person Test.bp.json.bak"))
+        assert len(archives)==1 and json.loads(archives[0].read_text())==project
+        assert (own/project["assetRoot"]/"_global/model/robot.glb").stat().st_size>0
+        click(140,282)  # Import & recover
+        click(500,180)
+        wait_for(lambda:logged("Opened recovery archive "+archives[0].name),"recover deleted project")
+        print("Native Redux tile, project library, template, preview, export, reopen and recoverable delete passed.",flush=True)
     except Exception:
         if window is not None and process.poll() is None:
             try: capture("failure-state")
             except Exception: pass
         raise
     finally:
+        if window is not None and "browser_window" in locals() and window != browser_window:
+            try: xdo("windowclose",window)
+            except subprocess.CalledProcessError: pass
         process.terminate()
         process.wait(timeout=10)
         conn.close()

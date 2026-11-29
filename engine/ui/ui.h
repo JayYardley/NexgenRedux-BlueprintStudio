@@ -135,6 +135,7 @@ namespace nx
 
         // --- Pages ---
 
+        void readGameTheme();
         bool loadTheme(const char* name);
         bool loadThemeSource(const char* data,size_t size);
         // Widgets from a file, put into one of them. Click and change name methods of the screen.

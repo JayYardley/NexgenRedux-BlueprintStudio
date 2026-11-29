@@ -10,6 +10,7 @@ using NativePlatform = nx::PlatformWindows;
 #include "platform/posix/platform_posix.h"
 using NativePlatform = nx::PlatformPosix;
 #endif
+#include "net/socket.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -61,12 +62,30 @@ namespace
 #define CHECK(condition) do { if(!(condition)){std::cerr<<"Failed at line "<<__LINE__<<": "<<#condition<<"\n";return 1;} } while(false)
 int main()
 {
+    // Adapter subnet math: router LAN, Windows ICS, direct/link-local and
+    // non-/24 networks must all use their own directed broadcast.
+    CHECK(nx::netSubnetBroadcast(0xc0a8010au,0xffffff00u)==0xc0a801ffu);
+    CHECK(nx::netSubnetBroadcast(0xc0a88901u,0xffffff00u)==0xc0a889ffu);
+    CHECK(nx::netSubnetBroadcast(0xa9fe1234u,0xffff0000u)==0xa9feffffu);
+    CHECK(nx::netSubnetBroadcast(0x0a020305u,0xffffff80u)==0x0a02037fu);
+    CHECK(nx::netSubnetBroadcast(0x7f000001u,0xff000000u)==0);
+    CHECK(nx::netSubnetBroadcast(0xc0a80101u,0xfffffffeu)==0);
+    CHECK(nx::netSubnetBroadcast(0xc0a80101u,0xffffffffu)==0);
+    CHECK(nx::netSubnetBroadcast(0xc0a80101u,0xff00ff00u)==0);
+    CHECK(nx::netSubnetBroadcast(0xc0a80100u,0xffffff00u)==0);
+    CHECK(nx::netSubnetBroadcast(0xc0a801ffu,0xffffff00u)==0);
     // The same command gating is used by the detached UI and its workspace dispatcher.
     using nx::StudioDebugAction;
     nx::StudioDebugView debug;
     CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Connect,debug));
+    CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Scan,debug));
+    debug.scanning=true;
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Scan,debug));
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Connect,debug));
+    debug.scanning=false;
     CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::PauseResume,debug));
     debug.active=true;debug.ready=true;debug.traceSupported=true;
+    CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Scan,debug));
     CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Trace,debug));
     CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::StepInto,debug));
     debug.paused=true;

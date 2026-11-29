@@ -6,9 +6,11 @@ namespace nx
     bool netStart() { return false; }
     void netStop() {}
     u32 netLocalAddress() { return 0; }
+    size_t netBroadcastInterfaces(BroadcastInterface*,size_t) { return 0; }
     bool netResolve(const char*, u32&) { return false; }
 
     bool UdpSocket::open(u16, bool) { return false; }
+    bool UdpSocket::openOn(u16,u32) { return false; }
     void UdpSocket::close() { m_socket = kNone; }
     bool UdpSocket::send(const Endpoint&, const void*, size_t) { return false; }
     size_t UdpSocket::receive(Endpoint&, void*, size_t) { return 0; }

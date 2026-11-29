@@ -24,6 +24,7 @@ namespace nx
         bool writeFile(const char* path, const void* data, size_t size) override;
         bool createOwnFolder(const char* name) override;
         bool blueprintOwnPath(const char* path,std::string& out) override;
+        bool archiveBlueprintProject(const char* source,const char* destination) override;
         void list(const char* path, bool folders, FolderCallback callback, void* user) override;
 
         // By virtual key code, which both use.

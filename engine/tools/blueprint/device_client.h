@@ -7,6 +7,7 @@
 #include "script/studio_preview.h"
 #include "script/studio_input.h"
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,34 @@ namespace nx
     {
     public:
         ~BlueprintDevice(){disconnect();}
+        bool scanning()const{return m_scanNetwork;}
+        const std::string& scanStatus()const{return m_scanStatus;}
+        std::string takeDiscoveredAddress(){std::string result;result.swap(m_scanAddress);return result;}
+        void stopScan()
+        {
+            for(size_t i=0;i<m_scanCount;++i)m_scanSockets[i].close();
+            m_scanCount=0;if(m_scanNetwork)netStop();m_scanNetwork=false;
+        }
+        void scan(double now)
+        {
+            if(m_network||m_scanNetwork)return;
+            m_scanAddress.clear();m_scanResults.clear();m_scanStatus="Scanning local network for Xbox...";
+            if(!netStart()){m_scanStatus="Network unavailable; enter the IP manually.";return;}
+            m_scanNetwork=true;
+            BroadcastInterface interfaces[kScanAdapters];
+            const auto count=netBroadcastInterfaces(interfaces,kScanAdapters);
+            for(size_t i=0;i<count;++i)
+            {
+                if(!m_scanSockets[m_scanCount].openOn(0,interfaces[i].address))continue;
+                m_scanTargets[m_scanCount++]=interfaces[i].broadcast;
+            }
+            // Keep limited broadcast as a fallback when adapter enumeration/binding
+            // is unavailable, without relying on a single default route otherwise.
+            if(!m_scanCount&&m_scanSockets[0].open(0,false))m_scanTargets[m_scanCount++]=kBroadcast;
+            if(!m_scanCount){stopScan();m_scanStatus="Cannot open discovery socket; enter IP manually.";return;}
+            m_scanStatus="Scanning "+std::to_string(m_scanCount)+" local network interface(s) for Xbox...";
+            m_scanEnd=now+3;m_scanNext=now;
+        }
         bool active()const{return m_network;}
         bool ready()const{return m_ready;}
         bool paused()const{return m_paused;}
@@ -130,7 +159,7 @@ namespace nx
         unsigned line()const{return m_line;}
         void disconnect()
         {
-            m_socket.close();if(m_network)netStop();m_network=m_ready=m_paused=m_hello=m_sourceIdentity=m_traceSupported=m_tracing=m_traceOutstanding=m_traceGap=false;m_hits.clear();
+            stopScan();m_scanStatus.clear();m_scanAddress.clear();m_socket.close();if(m_network)netStop();m_network=m_ready=m_paused=m_hello=m_sourceIdentity=m_traceSupported=m_tracing=m_traceOutstanding=m_traceGap=false;m_hits.clear();
             m_in.clear();m_out.clear();m_conditionalBreakpoints=false;m_telemetryOutstanding=false;m_heartbeatSupported=false;m_watchesSupported=false;m_inputSupported=m_inputBusy=false;m_inputStatus.clear();m_inputNext=0;m_watchRows.clear();m_watchDirty=true;m_watchOutstanding=0;m_rows.clear();m_log.clear();m_file.clear();m_fingerprint.clear();m_variables.clear();m_line=0;
             m_previewSupported=m_previewBusy=false;m_previewPixels.clear();m_previewWidth=m_previewHeight=0;m_previewStatus.clear();++m_previewSequence;
             m_pinsSupported=m_pinsCapped=false;m_pinValues.clear();m_actorsSupported=false;m_actorRequest=0;m_actorEpoch=m_actorOffset=m_actorCount=m_actorSelected=0;m_actors.clear();m_actorProperties.clear();m_actorScreen.clear();m_actorStatus.clear();
@@ -158,6 +187,7 @@ namespace nx
         }
         void update(double now)
         {
+            updateScan(now);
             if(!m_network)return;
             const auto state=m_socket.update();
             if(state==TcpState::Closed){fail("Device disconnected or refused connection.");return;}
@@ -206,6 +236,42 @@ namespace nx
             }
         }
     private:
+        void updateScan(double now)
+        {
+            if(!m_scanNetwork)return;
+            if(now>=m_scanNext&&now<m_scanEnd)
+            {
+                constexpr char request[]="NX-STUDIO-DISCOVER-1";
+                for(size_t i=0;i<m_scanCount;++i)m_scanSockets[i].send({m_scanTargets[i],4711},request,sizeof(request)-1);
+                m_scanNext=now+1;
+            }
+            for(size_t adapter=0;adapter<m_scanCount;++adapter)for(unsigned i=0;i<4;++i)
+            {
+                Endpoint from;char packet[64];const auto count=m_scanSockets[adapter].receive(from,packet,sizeof(packet));if(!count)break;
+                constexpr char reply[]="NX-STUDIO-XBOX-1";
+                if(from.port!=4711||!from.ip||from.ip==kBroadcast||count!=sizeof(reply)-1||std::memcmp(packet,reply,count)!=0)continue;
+                if(m_scanResults.size()<32&&std::find(m_scanResults.begin(),m_scanResults.end(),from.ip)==m_scanResults.end())m_scanResults.push_back(from.ip);
+            }
+            if(now<m_scanEnd)return;
+            stopScan();
+            if(m_scanResults.empty()){m_scanStatus="No Xbox debugger found. Launch an updated debug-enabled game or enter its IP manually.";return;}
+            std::sort(m_scanResults.begin(),m_scanResults.end());
+            char address[16];netFormatAddress(m_scanResults.front(),address);m_scanAddress=address;
+            m_scanStatus="Xbox found: "+m_scanAddress+". Select Connect to Xbox.";
+            if(m_scanResults.size()>1)
+            {
+                m_scanStatus="Multiple Xboxes found; first IP filled in. Available: ";
+                for(const auto ip:m_scanResults){netFormatAddress(ip,address);m_scanStatus+=std::string(address)+" ";}
+            }
+        }
+        static constexpr size_t kScanAdapters=32;
+        UdpSocket m_scanSockets[kScanAdapters];
+        u32 m_scanTargets[kScanAdapters]={};
+        size_t m_scanCount=0;
+        bool m_scanNetwork=false;
+        double m_scanEnd=0,m_scanNext=0;
+        std::vector<u32> m_scanResults;
+        std::string m_scanStatus,m_scanAddress;
         void fail(const char* why){disconnect();m_status=why;}
         void queue(const std::string& value)
         {

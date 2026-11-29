@@ -104,7 +104,9 @@ namespace nx
         bool placeCameraSequence(const std::string& owner,const std::string& id,size_t& graph,size_t& node,std::string& error);
         bool renameVisualAsset(const std::string& id,const std::string& title,std::string& error);
         bool removeVisualAsset(const std::string& id,std::string& error);
-        bool appendVisualWidget(const std::string& id,const std::string& kind,const std::string& label,std::string& error,const std::string& parent="");
+        bool appendVisualWidget(const std::string& id,const std::string& kind,const std::string& label,std::string& error,const std::string& parent="",std::string* addedId=nullptr);
+        bool wrapVisualWidget(const std::string& id,const std::string& widget,const std::string& container,std::string& error);
+        bool replaceVisualWidgetContainer(const std::string& id,const std::string& widget,const std::string& container,std::string& error);
         bool visualWidgetPage(const std::string& id,std::string& source,std::string& error)const;
         bool removeVisualWidgetComponent(const std::string& id,const std::string& widget,std::string& error);
         bool setVisualWidgetProperty(const std::string& id,const std::string& widget,const std::string& property,const std::string& value,std::string& error);
@@ -135,6 +137,7 @@ namespace nx
         bool visualActorInstance(const std::string& id,const std::string& owner,const std::vector<InputValue>& overrides,std::string& json,std::string& error)const;
         bool visualActorForOwner(const std::string& id,const std::string& owner,std::string& json,std::string& error)const;
         bool editVisualActorPlacement(const std::string& owner,const std::string& nodeId,const std::string& property,const std::string& value,std::string& error);
+        bool createPlacedPrimitive(const std::string& owner,const std::string& shape,const std::string& place,std::string& id,std::string& error);
         bool placeVisualActor(const std::string& owner,const std::string& id,const std::string& place,std::string& error);
         void create();
         bool load(const char* data,size_t size,std::string& error);
@@ -153,6 +156,7 @@ namespace nx
         bool deleteRoutePoint(size_t graph,size_t link,size_t point);
         bool addNode(size_t graph,const std::string& kind,float x,float y,std::string& error,const std::string& functionTarget="");
         bool placeContextNode(size_t graph,size_t existing,const std::string& pin,bool output,const std::string& kind,const std::string& reference,const std::string& otherPin,float x,float y,std::string& error);
+        bool canAutoConvertPin(size_t graph,size_t from,const std::string& output,const std::string& toType) const;
         bool promotePin(size_t graph,size_t node,const std::string& pin,bool output,const std::string& variable,std::string& error);
         bool connectCompatible(size_t graph,size_t from,const std::string& output,size_t to,const std::string& input,std::string& error);
         bool canCallFunction(size_t graph,const std::string& target) const;
@@ -199,6 +203,8 @@ namespace nx
         std::vector<std::string> behaviours() const;
         bool addBehaviour(const std::string& name,std::string& error);
         std::string parentBehaviour(const std::string& owner)const;
+        bool ensureActorComponentBehaviour(const std::string& id,size_t component,std::string& owner,std::string& error);
+        bool createLaunchpadActor(std::string& id,std::string& error);
         bool ensureActorBehaviour(const std::string& id,std::string& owner,std::string& error);
         bool setActorFieldExposed(const std::string& owner,const std::string& field,bool enabled,std::string& error);
         std::string actorBehaviour(const std::string& id)const;

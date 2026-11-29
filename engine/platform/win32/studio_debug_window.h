@@ -24,14 +24,15 @@ namespace nx
                 m_address=child(L"EDIT",wide(view.address).c_str(),WS_TABSTOP|ES_AUTOHSCROLL,0,WS_EX_CLIENTEDGE);
                 m_watch=child(L"EDIT",wide(view.watchNames).c_str(),WS_TABSTOP|ES_AUTOHSCROLL,0,WS_EX_CLIENTEDGE);
                 SendMessageW(m_address,EM_SETLIMITTEXT,15,0);SendMessageW(m_watch,EM_SETLIMITTEXT,1164,0);
-                m_intro=child(L"STATIC",L"1. Launch your development game on Xbox.  2. Enter the Xbox IP.  3. Connect.",0);
+                m_intro=child(L"STATIC",L"1. Launch your Xbox development game.  2. Auto-scan or enter IP.  3. Connect.",0);
                 m_watchLabel=child(L"STATIC",L"Optional: enter variable names from the paused list below, separated by commas.",0);
                 m_summary=child(L"EDIT",L"",WS_TABSTOP|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL,0,WS_EX_CLIENTEDGE);
                 const wchar_t* names[]={L"Connect to Xbox",L"Disconnect",L"Pause game",L"Next statement",L"Enter function",L"Finish function",L"Highlight running nodes",L"Send breakpoints",L"Show paused node",L"Follow pauses",L"Xbox screen preview",L"Inspect live actors",L"Apply script changes",L"Install game",L"Save variable list"};
                 for(unsigned i=0;i<15;++i)m_buttons[i]=child(L"BUTTON",names[i],WS_TABSTOP|BS_PUSHBUTTON,100+static_cast<int>(i));
                 m_moreButton=child(L"BUTTON",L"More tools...",WS_TABSTOP|BS_PUSHBUTTON,115);
+                m_scanButton=child(L"BUTTON",L"Auto-scan Xbox",WS_TABSTOP|BS_PUSHBUTTON,116);
                 m_statusLabel=child(L"STATIC",L"",0);
-                if(!m_address||!m_watch||!m_summary||!m_moreButton||!m_statusLabel||!m_buttons[14])
+                if(!m_address||!m_watch||!m_summary||!m_moreButton||!m_scanButton||!m_statusLabel||!m_buttons[14])
                 {close();return false;}
                 layout();
             }
@@ -44,10 +45,12 @@ namespace nx
         {
             StudioDebugCommand command=std::move(m_pending);m_pending={};
             if(!m_window||!IsWindowVisible(m_window))return command;
-            EnableWindow(m_address,!view.active);
-            if(view.active&&GetFocus()!=m_address)setText(m_address,wide(view.address));
+            EnableWindow(m_address,!view.active&&!view.scanning);
+            if(m_lastAddress!=view.address||view.active){if(GetFocus()!=m_address||view.active){setText(m_address,wide(view.address));m_lastAddress=view.address;}}
+            EnableWindow(m_scanButton,studioDebugActionEnabled(StudioDebugAction::Scan,view));
+            setText(m_scanButton,view.scanning?L"Scanning...":L"Auto-scan Xbox");
             for(unsigned i=0;i<15;++i)EnableWindow(m_buttons[i],studioDebugActionEnabled(static_cast<StudioDebugAction>(i+1),view));
-            setText(m_statusLabel,view.ready?(view.paused?L"PAUSED: resume or step through the game.":L"CONNECTED: the Xbox game is running."):view.active?L"CONNECTING...":L"NOT CONNECTED: enter the Xbox IP address above.");
+            setText(m_statusLabel,view.ready?(view.paused?L"PAUSED: resume or step through the game.":L"CONNECTED: the Xbox game is running."):view.active?L"CONNECTING...":view.scanning?L"SCANNING: looking for Xbox on the LAN...":L"NOT CONNECTED: auto-scan or enter the Xbox IP.");
             setText(m_buttons[2],view.paused?L"Resume game":L"Pause game");
             setText(m_buttons[6],view.trace?L"Stop highlighting nodes":L"Highlight running nodes");
             setText(m_buttons[9],view.follow?L"Follow pauses: on":L"Follow pauses: off");
@@ -70,8 +73,8 @@ namespace nx
         void close()
         {
             if(m_window){DestroyWindow(m_window);m_window=nullptr;}
-            m_pending={};m_lastSummary.clear();m_lastWatch.clear();m_lastSummaryTick=0;
-            m_address=m_watch=m_intro=m_watchLabel=m_summary=m_moreButton=m_statusLabel=nullptr;
+            m_pending={};m_lastSummary.clear();m_lastWatch.clear();m_lastAddress.clear();m_lastSummaryTick=0;
+            m_address=m_watch=m_intro=m_watchLabel=m_summary=m_moreButton=m_scanButton=m_statusLabel=nullptr;
             for(auto& button:m_buttons)button=nullptr;
         }
         bool dialogMessage(MSG& msg)
@@ -113,9 +116,11 @@ namespace nx
             const int width=static_cast<int>(r.right),height=static_cast<int>(r.bottom),gap=8,margin=12;
             const int col=(width-2*margin-2*gap)/3;
             MoveWindow(m_intro,margin,12,width-2*margin,24,TRUE);
-            MoveWindow(m_address,margin,42,col,30,TRUE);
-            MoveWindow(m_buttons[0],margin+col+gap,42,col,30,TRUE);
-            MoveWindow(m_buttons[1],margin+2*(col+gap),42,col,30,TRUE);
+            const int connectCol=(width-2*margin-3*gap)/4;
+            MoveWindow(m_address,margin,42,connectCol,30,TRUE);
+            MoveWindow(m_scanButton,margin+connectCol+gap,42,connectCol,30,TRUE);
+            MoveWindow(m_buttons[0],margin+2*(connectCol+gap),42,connectCol,30,TRUE);
+            MoveWindow(m_buttons[1],margin+3*(connectCol+gap),42,connectCol,30,TRUE);
             MoveWindow(m_statusLabel,margin,82,width-2*margin,22,TRUE);
             for(unsigned i=2;i<10;++i)
             {
@@ -151,6 +156,8 @@ namespace nx
                 {
                     auto* bounds=reinterpret_cast<MINMAXINFO*>(lParam);bounds->ptMinTrackSize.x=680;bounds->ptMinTrackSize.y=480;return 0;
                 }
+                if(message==WM_COMMAND&&HIWORD(wParam)==BN_CLICKED&&LOWORD(wParam)==116)
+                {self->m_pending.action=StudioDebugAction::Scan;return 0;}
                 if(message==WM_COMMAND&&HIWORD(wParam)==BN_CLICKED&&LOWORD(wParam)==115)
                 {
                     self->m_more=!self->m_more;
@@ -167,10 +174,10 @@ namespace nx
             }
             return DefWindowProcW(window,message,wParam,lParam);
         }
-        HWND m_window=nullptr,m_address=nullptr,m_watch=nullptr,m_intro=nullptr,m_watchLabel=nullptr,m_summary=nullptr,m_moreButton=nullptr,m_statusLabel=nullptr,m_buttons[15]={};
+        HWND m_window=nullptr,m_address=nullptr,m_watch=nullptr,m_intro=nullptr,m_watchLabel=nullptr,m_summary=nullptr,m_moreButton=nullptr,m_scanButton=nullptr,m_statusLabel=nullptr,m_buttons[15]={};
         bool m_more=false;
         ULONGLONG m_lastSummaryTick=0;
         StudioDebugCommand m_pending;
-        std::string m_lastSummary,m_lastWatch;
+        std::string m_lastSummary,m_lastWatch,m_lastAddress;
     };
 }

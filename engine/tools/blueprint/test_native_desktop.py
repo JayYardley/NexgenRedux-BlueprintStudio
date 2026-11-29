@@ -26,6 +26,7 @@ def connect_display():
 display_guard = connect_display()
 
 binary = pathlib.Path(sys.argv[1]).resolve()
+browser = binary.with_name("nexgen")
 root = pathlib.Path(sys.argv[2]).resolve()
 own = root / "own"
 own.mkdir(parents=True, exist_ok=False)
@@ -64,7 +65,7 @@ def xdo(*args):
                                    stderr=subprocess.DEVNULL, timeout=10).strip()
 
 
-def click(x, y, window_id=None):
+def click(x, y, window_id=None, button=1):
     if window_id is None:
         xdo("mousemove", x, y)
     else:
@@ -75,9 +76,9 @@ def click(x, y, window_id=None):
         py = round(y * scale + (geo.height - 720 * scale) / 2)
         xdo("mousemove", "--window", window_id, px, py)
     time.sleep(0.15)
-    xdo("mousedown", 1)
+    xdo("mousedown", button)
     time.sleep(0.20)
-    xdo("mouseup", 1)
+    xdo("mouseup", button)
     time.sleep(0.35)
 
 
@@ -123,7 +124,7 @@ def run_session(index):
             def find_window():
                 nonlocal window
                 try:
-                    window = int(xdo("search", "--onlyvisible", "--name", "^Nexgen$").splitlines()[0])
+                    window = int(xdo("search", "--onlyvisible", "--name", "^Nexgen Blueprint Studio$").splitlines()[0])
                     return True
                 except (subprocess.CalledProcessError, IndexError, ValueError):
                     return False
@@ -248,7 +249,7 @@ menu_root = root / "menu-launch"
 menu_root.mkdir()
 menu_log = root / "menu-launch.log"
 with menu_log.open("wb") as out:
-    process = subprocess.Popen([str(binary), "--silent", "--size", "1280", "720",
+    process = subprocess.Popen([str(browser), "--silent", "--size", "1280", "720",
                                 "--saves", str(menu_root)], stdout=out, stderr=subprocess.STDOUT)
     try:
         def menu_window():
@@ -258,7 +259,8 @@ with menu_log.open("wb") as out:
                 return None
 
         wait_for(menu_window, "ordinary Redux window", process)
-        window = menu_window()
+        browser_window = menu_window()
+        window = browser_window
         xdo("windowfocus", "--sync", window)
         wait_for(lambda: "AngelScript" in menu_log.read_text(errors="replace"),
                  "normal engine initialization", process)
@@ -273,12 +275,24 @@ with menu_log.open("wb") as out:
         def count_launches():
             return menu_log.read_text(errors="replace").count("workspace ready")
 
+        def studio_window():
+            try:
+                return int(xdo("search", "--onlyvisible", "--name", "^Nexgen Blueprint Studio$").splitlines()[0])
+            except (subprocess.CalledProcessError, IndexError, ValueError):
+                return None
+
         launch_from_menu()
-        wait_for(lambda: count_launches() == 1, "Studio opened from Redux menu", process)
+        wait_for(lambda: count_launches() == 1 and studio_window(), "Studio opened from Redux menu", process)
+        window = studio_window()
+        assert window != browser_window and menu_window() == browser_window
+        xdo("windowfocus", "--sync", window)
         click(1200, 53, window)
-        time.sleep(0.5)
+        wait_for(lambda: not studio_window(), "Studio closed independently", process)
+        xdo("windowfocus", "--sync", browser_window)
         launch_from_menu()
-        wait_for(lambda: count_launches() == 2, "Studio reopened from Redux menu", process)
+        wait_for(lambda: count_launches() == 2 and studio_window(), "Studio reopened from Redux menu", process)
+        window = studio_window()
+        xdo("windowfocus", "--sync", window)
 
         # Author a fresh graph entirely through the real native UI, rather than
         # starting with serialized fixture nodes. These coordinates are shared
@@ -343,6 +357,18 @@ with menu_log.open("wb") as out:
         wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 2,
                  "keyboard deletion undone", process)
 
+        # Right-click a data socket and promote it through the native pin menu.
+        click(630, 375, window, button=3)
+        click(700, 375 + 30 + 3 * 30 + 12, window)
+        enter_text("promotedKey")
+        click(800, 53, window)
+        wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 3,
+                 "native pin promotion", process)
+        key("ctrl+z")
+        click(800, 53, window)
+        wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 2,
+                 "pin promotion undone", process)
+
         # An external valid file modification must not be overwritten, even
         # if the current authoring process still holds the cooperative lease.
         external = authored.read_bytes() + b"\n"
@@ -392,9 +418,19 @@ with menu_log.open("wb") as out:
         # width, and switch the native-rendered preview to 4:3 and back.
         click(445, 564, window)
         click(67, 145, window)  # Vertical Box in persistent palette
-        click(177, 417, window)  # Select new container in hierarchy
-        click(177, 197, window)  # Text in persistent palette
-        click(177, 447, window)  # Select nested label
+        # New widgets are selected on insertion, so adding Text now nests it
+        # directly in the selected column; verify both native edits occurred.
+        wait_for(lambda: "(column)" in menu_log.read_text(errors="replace"), "add vertical box", process)
+        # Exercise explicit hierarchy selection too; an insertion must not
+        # depend on the designer preview retaining keyboard or mouse focus.
+        click(172, 415, window)
+        wait_for(lambda: "widget hierarchy selected item-4" in menu_log.read_text(errors="replace"), "select new column", process)
+        # Deliberately hit the region overlapping the underlying graph's
+        # component-row resize handle (y=199). It must reach UMG, not resize
+        # the hidden graph navigator.
+        click(175, 199, window)  # Text palette button
+        wait_for(lambda: "palette request label, parent item-4" in menu_log.read_text(errors="replace"), "request nested text", process)
+        wait_for(lambda: "added widget item-5 (label)" in menu_log.read_text(errors="replace"), "add nested text", process)
         click(1078, 177, window)
         enter_text("320")
         click(1178, 112, window)
@@ -456,7 +492,8 @@ with menu_log.open("wb") as out:
         page = json.loads(widget["source"])
         assert page[0]["label"] == "Health" and page[1]["button"] == "Button"
         assert page[2]["progress"] == 0.75
-        assert page[3]["column"][0]["label"] == "Text"
+        assert len(page) == 4 and len(page[3]["column"]) == 1, page
+        assert page[3]["column"][0]["label"] == "Text", page
         assert page[3]["column"][0]["width"] == 320
         actor_data = json.loads(actor["source"])
         assert actor_data["parents"] == [-1, 0]
@@ -487,7 +524,8 @@ with menu_log.open("wb") as out:
         assert "Preview error:" not in menu_log.read_text(errors="replace")
         print("Native Content Browser: actor hierarchy, physics inspector, linked actor and UI authoring passed.", flush=True)
         click(1200, 53, window)
-        request_close(window)
+        wait_for(lambda: not studio_window(), "Studio closed independently", process)
+        request_close(browser_window)
         assert process.wait(timeout=20) == 0
     finally:
         if process.poll() is None:

@@ -1,3 +1,4 @@
+#include "assets/asset_scope.h"
 #include <cstdlib>
 #include <angelscript.h>
 #include "app/blueprint_workspace.h"
@@ -41,10 +42,12 @@ namespace nx
         constexpr float kNodeWidth = 196, kNodeHeight = 72;
         // Each native pin is provided by the generated catalogue.
         constexpr float kPinStart=38, kPinStep=22;
-        constexpr const char* variableTypes[]={"bool","int","uint","int64","uint64","float","double","string","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Voice","Curve@","Batch@","Packed@","Zip@","Font@","Texture@","array<int>","array<uint>","array<float>","array<bool>","array<string>","array<Vec2>","array<Color>","BP_MapInt","BP_MapString","BP_SetInt","BP_SetString"};
+        constexpr const char* variableTypes[]={"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Voice","Curve@","Batch@","Packed@","Zip@","Font@","Texture@","array<int>","array<uint>","array<float>","array<bool>","array<string>","array<Vec2>","array<Color>","BP_MapInt","BP_MapString","BP_SetInt","BP_SetString"};
         constexpr Color text = {0.88f, 0.91f, 0.96f, 1};
         constexpr Color muted = {0.57f, 0.65f, 0.76f, 1};
         constexpr Color accent = {0.27f, 0.65f, 0.98f, 1};
+        std::string projectGameFolder(const std::string& name)
+        {return "bp-game-"+scriptFingerprint(name.data(),name.size());}
         bool in(float x, float y, float left, float top, float right, float bottom)
         { return x >= left && x < right && y >= top && y < bottom; }
         constexpr Color nodeColours[]={{0.20f,0.34f,0.48f,1},{0.59f,0.23f,0.24f,1},{0.25f,0.47f,0.31f,1},{0.63f,0.40f,0.17f,1},{0.35f,0.30f,0.57f,1},{0.18f,0.48f,0.51f,1},{0.54f,0.29f,0.46f,1},{0.35f,0.37f,0.40f,1}};
@@ -122,7 +125,7 @@ namespace nx
             m_status="Cannot open Blueprint Studio: save directory is busy or unavailable.";
             NX_ERROR("Blueprint Studio: %s",m_status.c_str());return;
         }
-        m_font = s.assets->font("global/freesans.sfn", 16);
+        m_font = s.assets->font("engine/freesans.sfn", 16);
         if (!m_font || m_font->failed)
         {
             if (m_font) s.assets->release(m_font);
@@ -414,7 +417,7 @@ namespace nx
         }
         revealTab(static_cast<size_t>(found-m_graphTabs.begin()));
         cancelDrag();clearWire();m_highlightWire=m_moveWire=m_lastClickedWire=static_cast<size_t>(-1);m_nodeClickTime=m_wireClickTime=-1;m_diagnostic={};
-        m_quickDrag=m_quickMenu=m_pinMenu=m_rightDown=false;m_quickVariableFirst=0;
+        m_quickDrag=m_quickMenu=m_pinMenu=m_rightDown=m_pinContext=false;m_pinHover.clear();m_quickVariableFirst=0;
         m_componentNavFirst=0;m_nodeContext=false;m_rgbOpen=false;m_commentResize=0;m_layoutMenu=m_layoutDragging=false;m_layoutComment=m_layoutLink=static_cast<size_t>(-1);m_selectedNodes.clear();
         m_graph = index; m_selection = static_cast<size_t>(-1);
         rebuildPins();fitGraph();filterCatalogue();
@@ -445,7 +448,7 @@ namespace nx
         found->graph=m_activeTab;found->asset=m_visualSelection;
         found->selection=m_widgetSelection;found->instance=m_placementSelectedId;
         found->first=widget?m_widgetFirst:m_placementFirst;
-        found->fourThree=m_widgetFourThree;found->threeD=m_placement3D;found->outliner=m_placementOutliner;
+        found->fourThree=m_widgetFourThree;found->threeD=m_placement3D;found->outliner=m_placementOutliner;found->workspace=m_visualWorkspace;
         found->yaw=m_placementYaw;found->distance=m_placementDistance;found->height=m_placementHeight;found->mode=m_gizmoMode;
         found->focusX=m_sceneFocusX;found->focusY=m_sceneFocusY;found->focusZ=m_sceneFocusZ;found->pitch=m_scenePitch;
         if(m_activeVisualTab!=key)
@@ -457,8 +460,8 @@ namespace nx
     void BlueprintWorkspace::leaveVisualTab()
     {
         rememberVisualTab();
-        m_widgetDesigner=m_visualPlacement=m_assetBrowser=false;
-        m_widgetDragging=m_widgetPreviewDrag=m_widgetTimelinePlay=false;
+        m_widgetDesigner=m_visualPlacement=m_assetBrowser=false;m_visualWorkspace=false;
+        m_widgetDragging=m_widgetPreviewDrag=m_widgetTimelinePlay=false;m_widgetPaletteDrag.clear();
         m_widgetDragId.clear();cancelVisualPlacement();releaseWidgetPreview();releasePlacementPreview();
         m_activeVisualTab={};
     }
@@ -474,7 +477,7 @@ namespace nx
         if(found==m_document.graphs.end())return;
         selectGraph(static_cast<size_t>(found-m_document.graphs.begin()));
         m_assetBrowser=m_assetLibrary=true;m_visualInput=0;m_visualSelection=tab.asset;
-        m_widgetDesigner=tab.widget;m_visualPlacement=!tab.widget;
+        m_widgetDesigner=tab.widget;m_visualPlacement=!tab.widget;m_visualWorkspace=tab.workspace;m_widgetPaletteFirst=0;m_widgetPaletteDrag.clear();
         m_widgetPalette=m_widgetEvents=m_widgetNavigation=m_widgetUnbind=m_widgetAnchors=m_widgetTimeline=m_widgetTimelinePlay=false;
         m_widgetTimelineTime=0;m_widgetSelection=tab.selection;m_widgetFirst=tab.widget?tab.first:0;
         m_widgetFourThree=tab.fourThree;
@@ -486,6 +489,77 @@ namespace nx
         m_status=tab.widget?"Widget designer tab restored.":"Scene placement tab restored.";
     }
 
+    void BlueprintWorkspace::openSceneWorkspace(Services& s)
+    {
+        if(m_document.graphs.empty())return;
+        auto screen=assetScreen();if(screen.empty())screen=m_document.moduleForOwner(m_document.graphs[m_graph].owner);
+        const auto screens=m_document.screens();if(screen.empty())screen=m_actorTabScreen.empty()?(screens.empty()?std::string():screens.front()):m_actorTabScreen;
+        if(screen.empty())return;
+        if(m_actorEditor)leaveActorViewport(false);
+        if(visualTabOpen())leaveVisualTab();
+        const auto found=std::find_if(m_visualTabs.begin(),m_visualTabs.end(),[&](const VisualTab& tab){return !tab.widget&&tab.screen==screen;});
+        if(found!=m_visualTabs.end()){auto tab=*found;tab.workspace=true;tab.threeD=true;openVisualTab(tab);return;}
+        for(size_t i=0;i<m_document.graphs.size();++i)if(m_document.graphs[i].owner==screen&&m_document.graphs[i].name=="onEnter"){selectGraph(i);break;}
+        if(!ensureDraftAssets(s))return;
+        VisualTab tab;tab.id=tab.screen=screen;tab.graph=m_activeTab;tab.workspace=tab.threeD=tab.outliner=true;openVisualTab(tab);frameScenePlacement();
+        m_status="Scene workspace | Drag a primitive or actor from Content into the viewport.";
+    }
+    void BlueprintWorkspace::openWidgetWorkspace(Services& s,bool createNew)
+    {
+        if(m_document.graphs.empty())return;
+        auto screen=assetScreen();if(screen.empty())screen=m_document.moduleForOwner(m_document.graphs[m_graph].owner);
+        const auto screens=m_document.screens();if(screen.empty())screen=m_actorTabScreen.empty()?(screens.empty()?std::string():screens.front()):m_actorTabScreen;
+        if(screen.empty())return;
+        std::string id;
+        if(!createNew&&m_widgetDesigner&&m_document.visualAsset(m_visualSelection))id=m_visualSelection;
+        if(!createNew&&id.empty())for(const auto& graph:m_document.graphs)if(graph.owner==screen)for(const auto& n:graph.nodes)if(n.kind=="ui:load-asset")for(const auto& v:n.values)if(v.pin=="id"&&m_document.visualAsset(v.value))id=v.value;
+        if(!createNew&&id.empty())for(const auto& asset:m_document.visualAssets())if(asset.kind=="widget"){id=asset.id;break;}
+        if(m_actorEditor)leaveActorViewport(false);
+        if(visualTabOpen())leaveVisualTab();
+        for(size_t i=0;i<m_document.graphs.size();++i)if(m_document.graphs[i].owner==screen&&m_document.graphs[i].name=="onEnter"){selectGraph(i);break;}
+        if(!ensureDraftAssets(s))return;
+        if(id.empty()&&!m_document.createVisualAsset("widget",id,m_status))return;
+        const auto found=std::find_if(m_visualTabs.begin(),m_visualTabs.end(),[&](const VisualTab& tab){return tab.widget&&tab.id==id&&tab.screen==screen;});
+        if(found!=m_visualTabs.end()){auto tab=*found;tab.workspace=true;openVisualTab(tab);return;}
+        VisualTab tab;tab.id=tab.asset=id;tab.screen=screen;tab.graph=m_activeTab;tab.workspace=tab.widget=true;openVisualTab(tab);
+        m_status="UI Designer | Add widgets, link to screen, and edit callbacks in Graph.";
+    }
+    void BlueprintWorkspace::drawWorkspaceModes(Canvas& c)
+    {
+        const char* names[]={"Graph","Scene","UI Designer"};
+        for(unsigned i=0;i<3;++i)
+        {
+            const float x=252+82.f*i;const bool selected=i==0?!visualTabOpen():i==1?m_visualPlacement:m_widgetDesigner;
+            c.roundRect(x,39,78,30,3,selected?Color{0.24f,0.40f,0.56f,1}:Color{0.23f,0.24f,0.26f,1});
+            const Color ink=selected?accent:muted;
+            if(i==0){c.roundLine(x+7,47,7,6,1,1,ink);c.roundLine(x+14,57,7,6,1,1,ink);c.line(x+12,53,x+17,57,1,ink);}
+            else if(i==1){c.roundLine(x+8,46,12,13,1,1,ink);c.line(x+8,50,x+14,54,1,ink);c.line(x+14,54,x+20,50,1,ink);c.line(x+14,54,x+14,59,1,ink);}
+            else {c.roundLine(x+7,47,14,13,1,1,ink);c.line(x+7,51,x+21,51,1,ink);c.line(x+12,51,x+12,60,1,ink);}
+            c.text(*m_font,i==2?"UMG":names[i],x+26,45,text);
+        }
+    }
+    bool BlueprintWorkspace::updateWorkspaceModes(Services& s,float x,float y,bool click)
+    {
+        if(!click||!in(x,y,252,39,498,69)||m_focus||m_visualInput||m_actorEditor||m_browsing||m_layoutMenu||m_pinMenu||m_pinContext||m_nodeContext||m_placementDragging||m_widgetDragging||!m_widgetPaletteDrag.empty()||m_widgetPreviewDrag||(m_assetBrowser&&!visualTabOpen()))return false;
+        if(x<334){if(visualTabOpen())leaveVisualTab();}
+        else if(x<416)openSceneWorkspace(s);
+        else openWidgetWorkspace(s);
+        return true;
+    }
+    void BlueprintWorkspace::playWorkspace(Services& s)
+    {
+        if(m_document.graphs.empty())return;
+        const auto selected=m_document.graphs[m_graph].owner,scope=m_document.moduleForOwner(selected);
+        const auto owner=scope.empty()?m_document.screens().front():scope;
+        if(visualTabOpen())leaveVisualTab();
+        BlueprintLocation location;m_diagnostic={};m_previewOutputs.clear();checkpoint(s,true);
+        if(!compileBlueprintProject(m_document,m_previewOutputs,m_status,&location))focusDiagnostic(location);
+        else if(validateProject(s,m_previewOutputs))
+        {
+            if(!m_document.assetRoot.empty()&&!s.platform->fileTime(("own/"+m_document.assetRoot).c_str()))m_status="Project asset folder is missing. Restore it before play testing.";
+            else launchCompiledPreview(s,owner);
+        }
+    }
     bool BlueprintWorkspace::contentSideActive() const
     {return !m_actorEditor&&!visualTabOpen()&&m_contentDrawer&&!m_contentFloating&&m_contentDockSide!=0;}
     float BlueprintWorkspace::graphBaseLeft() const
@@ -765,6 +839,7 @@ namespace nx
             if(m_pinMenu||lower(node->category+" "+node->title+" "+node->id).find(query)!=std::string::npos)m_palette.push_back(node);
         if(!m_pinMenu){rebuildPaletteRows();return;}
         const auto namedVariables=variableRows();
+        const auto behaviours=m_document.behaviours();
         auto consider=[&](const BlueprintNodeSpec& spec,const std::string& reference,const std::string& label)
         {
             if(lower(spec.category+" "+label+" "+spec.id).find(contextQuery)==std::string::npos)return;
@@ -774,7 +849,7 @@ namespace nx
             for(const auto& p:pins)
             {
                 const bool exact=p.type==m_pinType;
-                if(exact||(m_pendingOutput?(blueprintLosslessConversion(m_pinType,p.type)||m_document.classAssignable(m_pinType,p.type)):(blueprintLosslessConversion(p.type,m_pinType)||m_document.classAssignable(p.type,m_pinType))))
+                if(exact||(m_pendingOutput?m_document.canAutoConvertPin(m_graph,m_pending,m_pendingPin,p.type):(blueprintLosslessConversion(p.type,m_pinType)||m_document.classAssignable(p.type,m_pinType))))
                     m_contextResults.push_back({spec.id,reference,label+" / "+p.name+(exact?"":" (convert)"),p.name,!exact});
             }
         };
@@ -819,6 +894,14 @@ namespace nx
                 if(base->id.rfind("var:",0)==0)consider(*base,"",base->title);
             }
             else consider(*base,"",base->title);
+        }
+        if(m_pinType.empty()&&graph.owner.rfind("behaviour:",0)==0)
+        {
+            for(const auto& event:m_document.graphs)if(event.owner==graph.owner&&event.kind=="event")
+            {
+                const std::string label=event.name=="start"?"Event Begin Play":event.name=="update"?"Event Tick":event.name=="onHit"?"Event On Hit":event.name=="onLeave"?"Event On Leave":event.name=="onGone"?"Event On Gone":"Event "+event.name;
+                if(lower(label+" "+event.name+" Actor").find(contextQuery)!=std::string::npos)m_contextResults.push_back({"open:actor-event",event.name,label+" (open graph)","",false});
+            }
         }
         std::stable_sort(m_contextResults.begin(),m_contextResults.end(),[](const ContextResult& a,const ContextResult& b){return a.conversion<b.conversion;});
     }
@@ -951,6 +1034,23 @@ namespace nx
                 stamp.substr(0,separator).find_first_not_of("0123456789")==std::string::npos&&
                 stamp.substr(separator+1).find_first_not_of("0123456789")==std::string::npos;
         }
+        bool managedProjectFile(const std::string& file)
+        {
+            constexpr size_t prefix=18,suffix=8;
+            if(file.rfind("blueprint-project-",0)!=0||!file.ends_with(".bp.json")||file.size()<=prefix+suffix)return false;
+            std::string expected;
+            return blueprintManagedName(file.substr(prefix,file.size()-prefix-suffix),expected)&&expected==file;
+        }
+        std::string projectDisplayName(const std::string& file)
+        {return managedProjectFile(file)?file.substr(18,file.size()-26):file;}
+        bool deletedProjectArchiveName(const std::string& file)
+        {
+            constexpr size_t prefix=18;
+            if(file.rfind("blueprint-deleted-",0)!=0||!file.ends_with(".bak"))return false;
+            const auto split=file.find('-',prefix);
+            if(split==std::string::npos||split==prefix||file.substr(prefix,split-prefix).find_first_not_of("0123456789")!=std::string::npos)return false;
+            return managedProjectFile("blueprint-project-"+file.substr(split+1,file.size()-split-5));
+        }
         bool projectFolderName(const std::string& folder)
         {return blueprintImportProjectFolderName(folder);}
         bool standaloneSourceName(const std::string& file)
@@ -968,8 +1068,12 @@ namespace nx
                 else
                 {
                     const auto relative=name.substr(7);
-                    path=sharedAssets.empty()?"global/"+relative:sharedAssets+"/"+relative;
-                    if(!sharedAssets.empty()&&!platform.fileTime(path.c_str()))path="global/"+relative;
+                    if(engineAssetName(name.c_str()))path="engine/"+relative;
+                    else
+                    {
+                        path=sharedAssets.empty()?"showcase/shared/"+relative:sharedAssets+"/"+relative;
+                        if(!sharedAssets.empty()&&!platform.fileTime(path.c_str()))path="showcase/shared/"+relative;
+                    }
                 }
                 FileData file;
                 if(!platform.readFile(path.c_str(),file,MemTag::General)||!file.size||file.size>512*1024)return false;
@@ -1011,14 +1115,16 @@ namespace nx
     {
         if(!preserveBeforeSwitch(s))return false;
         if(!projectFolderName(folder)){m_status="Invalid project folder.";return false;}
-        const std::string base="own/"+folder;
+        std::string sourceRoot,projectTitle,homeScreen;
+        if(!blueprintResolveImportLayout(*s.platform,folder,sourceRoot,projectTitle,homeScreen,m_status))return false;
+        const std::string base="own/"+sourceRoot;
         std::vector<std::string> owners;
         bool overflow=false;
         struct Listing {std::vector<std::string>& names;bool& overflow;} listing{owners,overflow};
         s.platform->listFolders(base.c_str(),[](const char* name,void* user)
         {
             auto& state=*static_cast<Listing*>(user);
-            if(std::strcmp(name,"_global")==0)return;
+            if(std::strcmp(name,"_global")==0||std::strcmp(name,"shared")==0)return;
             if(state.names.size()>=10)state.overflow=true;
             else state.names.emplace_back(name);
         },&listing);
@@ -1026,10 +1132,11 @@ namespace nx
         std::sort(owners.begin(),owners.end());
         if(std::adjacent_find(owners.begin(),owners.end())!=owners.end())
         {m_status="Duplicate screen folder.";return false;}
-        // Redux projects conventionally boot main. Keep it first, independent of listing order.
-        const auto home=std::find(owners.begin(),owners.end(),"main");
+        // A manifest chooses the home screen; older flat exports conventionally boot main.
+        const auto home=std::find(owners.begin(),owners.end(),homeScreen.empty()?"main":homeScreen);
+        if(!homeScreen.empty()&&home==owners.end()){m_status="game.json home screen does not exist.";return false;}
         if(home!=owners.end())std::rotate(owners.begin(),home,home+1);
-        BlueprintDocument candidate;candidate.name=folder.rfind("project-",0)==0?folder.substr(8):folder;
+        BlueprintDocument candidate;candidate.name=projectTitle;
         for(const auto& owner:owners)
         {
             // Validate against an empty document: the canonical initial Screen ID
@@ -1043,7 +1150,7 @@ namespace nx
             const std::string source(reinterpret_cast<const char*>(data.data),data.size);
             std::string expanded;
             BlueprintDocument screen;
-            if(!expandImportSource(*s.platform,source,owner+"/main.as",base+"/"+owner+"/asset",base+"/_global",expanded,error)||
+            if(!expandImportSource(*s.platform,source,owner+"/main.as",base+"/"+owner+"/asset",s.platform->fileTime((base+"/shared").c_str())?base+"/shared":base+"/_global",expanded,error)||
                 !importBlueprintScreen(expanded,screen,error)||!s.screens->validateBlueprintSource(expanded,error))
             {m_status=owner+": "+error;return false;}
             if(!mergeImportedBlueprintScreen(candidate,std::move(screen),owner,m_status))
@@ -1094,7 +1201,7 @@ namespace nx
             m_status="Imported "+file+". Save as a new project.";return true;
         }
         m_actorTabId.clear();m_actorTabScreen.clear();m_contentFirst=0;m_contentDrag.clear();
-        const bool archive=recoveryArchiveName(file);
+        const bool archive=recoveryArchiveName(file)||deletedProjectArchiveName(file);
         if(!blueprintFileName(file)&&!archive){m_status="Choose a Blueprint or recovery archive.";return false;}
         const std::string path="own/"+file;
         FileData data;
@@ -1148,12 +1255,12 @@ namespace nx
     }
     void BlueprintWorkspace::browseFiles(Services& s)
     {
-        m_projectCreate=0;m_projectName.clear();s.input->setTyping(false);
+        m_projectCreate=0;m_projectPage=0;m_projectName.clear();m_projectDelete.clear();m_projectDeleteBaseline.clear();s.input->setTyping(false);
         m_files.clear();m_fileFirst=0;
         s.platform->list("own",false,[](const char* name,void* user)
         {
             auto& files=*static_cast<std::vector<std::string>*>(user);
-            if(files.size()<4096&&(blueprintFileName(name)||blueprintPackageName(name)||recoveryArchiveName(name)||standaloneSourceName(name)))files.emplace_back(name);
+            if(files.size()<4096&&(blueprintFileName(name)||blueprintPackageName(name)||recoveryArchiveName(name)||deletedProjectArchiveName(name)||standaloneSourceName(name)))files.emplace_back(name);
         },&m_files);
         s.platform->listFolders("own",[](const char* name,void* user)
         {
@@ -1170,6 +1277,13 @@ namespace nx
         m_status="Choose a template or project. Unsaved changes are saved or archived before switching.";
         NX_INFO("Blueprint Studio: project library opened");
     }
+    std::vector<std::string> BlueprintWorkspace::visibleProjectFiles() const
+    {
+        std::vector<std::string> result;
+        for(const auto& file:m_files)
+            if(m_projectPage==0?managedProjectFile(file):!managedProjectFile(file))result.push_back(file);
+        return result;
+    }
     std::string BlueprintWorkspace::assetScreen() const
     {
         if(m_graph>=m_document.graphs.size())return "";
@@ -1184,7 +1298,7 @@ namespace nx
         if(!blueprintEnsureAssetFolder(*s.platform,m_document.assetRoot,screen,m_status)||
             !blueprintListAssets(*s.platform,m_document.assetRoot,screen,m_assetFiles,m_status))return;
         stopTone(s);m_audioEditor=false;m_sharedMedia=false;
-        m_assetBrowser=true;m_assetLibrary=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();m_assetFirst=0;m_visualInput=0;clearWire();cancelDrag();
+        m_visualWorkspace=false;m_assetBrowser=true;m_assetLibrary=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();m_assetFirst=0;m_visualInput=0;clearWire();cancelDrag();
         m_status="Drop a native asset or scene JSON into this window.";
     }
     bool BlueprintWorkspace::publishVisualWidget(Services& s)
@@ -1377,7 +1491,12 @@ namespace nx
     BlueprintWorkspace::SceneLayout BlueprintWorkspace::sceneLayout() const
     {
         SceneLayout layout;
-        if(kWidth<1500||kHeight<720)return layout;
+        if(m_visualWorkspace&&m_visualPlacement)
+        {
+            const float ox=modalX(),oy=modalY();layout.wide=true;layout.left=228-ox;layout.right=kWidth-308-ox;
+            layout.top=112-oy;layout.bottom=kBottom-154-oy;layout.toolsDx=layout.left-630;layout.toolsDy=76-oy-208;layout.bottomDy=layout.bottom+4-551;return layout;
+        }
+        if(!m_visualWorkspace&&(kWidth<1500||kHeight<720))return layout;
         layout.wide=true;
         const float ox=modalX(),oy=modalY();
         layout.sideDx=12-ox-280;layout.sideDy=96-oy-156;
@@ -1500,7 +1619,13 @@ namespace nx
                 else
                 {
                     const float height=m_placement3D?m_placementHeight:0;float wx=0,wz=0;
-                    if(placementPoint(x,y,height,wx,wz))ok=m_document.placeVisualActor(assetScreen(),m_placementAsset,std::to_string(wx)+","+std::to_string(height)+","+std::to_string(wz),m_status);
+                    if(placementPoint(x,y,height,wx,wz))
+                    {
+                        const auto place=std::to_string(wx)+","+std::to_string(height)+","+std::to_string(wz);
+                        if(m_placementPrimitive.empty())ok=m_document.placeVisualActor(assetScreen(),m_placementAsset,place,m_status);
+                        else ok=m_document.createPlacedPrimitive(assetScreen(),m_placementPrimitive,place,m_visualSelection,m_status);
+                        if(ok&&m_visualWorkspace){const auto markers=actorMarkers(m_document,assetScreen());if(!markers.empty()){m_placementSelectedId=markers.back().id;m_placementSelectedOwner=assetScreen();m_visualSelection=markers.back().asset;}}
+                    }
                     else m_status="No forward intersection with placement plane.";
                 }
                 if(ok){rebuildPins();filterCatalogue();m_diagnostic={};m_status="Linked placement updated. Ctrl+Z undoes it.";}
@@ -1534,7 +1659,8 @@ namespace nx
             const float wheel=s.input->wheel();
             if(inside&&wheel!=0){m_placementDistance=std::clamp(m_placementDistance*std::pow(0.88f,std::clamp(wheel,-8.f,8.f)),2.f,10000.f);m_placementReady=false;NX_INFO("Blueprint Studio: scene wheel zoom");return;}
         }
-        if(layout.wide)
+        if(m_visualWorkspace){x=-10000;y=-10000;}
+        else if(layout.wide)
         {
             if(in(x,y,280+layout.sideDx,156+layout.sideDy,610+layout.sideDx,590+layout.sideDy))
             {x-=layout.sideDx;y-=layout.sideDy;}
@@ -1684,12 +1810,12 @@ namespace nx
         const auto layout=sceneLayout();
         const float planLeft=layout.left,planTop=layout.top,planRight=layout.right,planBottom=layout.bottom;
         const float planCenterX=(planLeft+planRight)*0.5f,planCenterY=(planTop+planBottom)*0.5f;
-        c.push();c.translate(layout.toolsDx,layout.toolsDy);
+        if(!m_visualWorkspace){c.push();c.translate(layout.toolsDx,layout.toolsDy);
         c.roundRect(630,208,190,33,4,{0.19f,0.33f,0.50f,1});
         c.text(*m_font,"Back",725,215,text,Align::Center);
         c.roundRect(825,208,175,33,4,{0.19f,0.33f,0.50f,1});
         c.text(*m_font,m_placement3D?"Plan view":"3D viewport",912,215,text,Align::Center);
-        c.pop();
+        c.pop();}
         c.rect(planLeft,planTop,planRight-planLeft,planBottom-planTop,{0.07f,0.10f,0.15f,1});
         if(m_placement3D&&m_placementWorld)
         {
@@ -1742,6 +1868,7 @@ namespace nx
                 c.roundRect(x-9,y-9,18,18,3,{0.35f,0.80f,0.56f,1});
         }
         c.noClip();
+        if(m_visualWorkspace)return;
         c.push();c.translate(layout.toolsDx,layout.bottomDy);
         if(m_placement3D)
         {
@@ -1759,6 +1886,101 @@ namespace nx
             c.text(*m_font,"Only constant linked placements are shown.",630,575,muted);
         }
         c.pop();
+    }
+    void BlueprintWorkspace::updateSceneWorkspace(Services& s,float x,float y,bool left,bool click)
+    {
+        const auto layout=sceneLayout();const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-300;
+        if(m_placementDragging){updateVisualPlacement(s,x,y,left,click);return;}
+        const auto owner=assetScreen();const auto markers=actorMarkers(m_document,owner);
+        auto filtered=markers;std::erase_if(filtered,[&](const ActorMarker& m){return !outlinerMatch(m.label,m.id,m.asset,m_outlinerQuery);});
+        const auto& assets=m_document.visualAssets();
+        const auto beginDrag=[&](const std::string& id,const std::string& primitive){cancelVisualPlacement();m_placementAsset=id;m_placementPrimitive=primitive;m_placementDragging=true;m_placementDragRevision=m_document.revision();m_status="Drag into the viewport and release to place.";};
+        if(in(gx,gy,right,144,kWidth,kBottom-288))
+        {
+            const auto count=static_cast<size_t>(std::max(1.f,(kBottom-288-144)/28));
+            if(s.input->wheel()<0&&m_placementFirst+count<filtered.size())++m_placementFirst;
+            if(s.input->wheel()>0&&m_placementFirst)--m_placementFirst;
+            if(click){const auto index=m_placementFirst+static_cast<size_t>((gy-144)/28);if(index<filtered.size()){m_placementSelectedId=filtered[index].id;m_placementSelectedOwner=owner;m_visualSelection=filtered[index].asset;}}
+            return;
+        }
+        if(in(gx,gy,228,kBottom-142,right,kBottom-30))
+        {
+            if(s.input->wheel()<0&&m_sceneContentFirst+1<assets.size())++m_sceneContentFirst;
+            if(s.input->wheel()>0&&m_sceneContentFirst)--m_sceneContentFirst;
+            if(click&&gy>=kBottom-110)
+            {
+                const auto index=m_sceneContentFirst+static_cast<size_t>((gx-232)/126);
+                if(gx>=232&&index<assets.size()){const auto id=assets[index].id;if(assets[index].kind=="actor")beginDrag(id,"");else if(assets[index].kind=="widget"){VisualTab tab;tab.widget=tab.workspace=true;tab.id=tab.asset=id;tab.screen=owner;tab.graph=m_activeTab;openVisualTab(tab);}}
+            }
+            return;
+        }
+        if(click)
+        {
+            if(in(gx,gy,8,120,220,256)){const char* shapes[]={"box","sphere","capsule","plane"};const auto n=static_cast<size_t>((gy-120)/34);if(n<4)beginDrag("",shapes[n]);return;}
+            if(in(gx,gy,8,270,220,302)){std::string id;if(m_document.createVisualAsset("actor",id,m_status)){rememberVisualTab();leaveVisualTab();openActorViewport(id);}return;}
+            if(in(gx,gy,8,308,220,340)){openWidgetWorkspace(s,true);return;}
+            if(in(gx,gy,8,346,220,378)){std::string id;if(m_document.createLaunchpadActor(id,m_status)){m_sceneContentFirst=m_document.visualAssets().size()-1;m_status="Launch Pad added to Content. Drag into a player template; edit its Trigger event graph.";}return;}
+            if(in(gx,gy,228,76,layout.right+ox,108))
+            {
+                const auto index=static_cast<unsigned>((gx-228)/95);
+                if(index==0)m_placement3D=!m_placement3D;else if(index==1)frameScenePlacement();else if(index==2)m_gizmoMode=(m_gizmoMode+1)%3;else if(index==3)m_placementHeight-=1;else if(index==4)m_placementHeight+=1;
+                m_placementReady=false;return;
+            }
+            if(in(gx,gy,right+6,108,kWidth-6,140)){m_visualText=m_outlinerQuery;m_visualProperty="FILTER WORLD OUTLINER";m_visualInput=11;s.input->setTyping(true);return;}
+            const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
+            const float top=kBottom-280;
+            if(selected!=markers.end()&&in(gx,gy,right+6,top+36,kWidth-6,top+228))
+            {
+                const auto index=static_cast<unsigned>((gy-top-36)/32);
+                if(index<4)
+                {
+                    const char* pins[]={"place","rotationOverride","sizeOverride","instanceName"};m_visualProperty=pins[index];m_visualText.clear();
+                    for(const auto& v:m_document.graphs[selected->graph].nodes[selected->node].values)if(v.pin==m_visualProperty)m_visualText=v.value;
+                    m_visualInput=10;s.input->setTyping(true);m_status="Edit instance property; blank override inherits class.";return;
+                }
+                if(index==4){const auto id=selected->asset;rememberVisualTab();leaveVisualTab();openActorViewport(id);return;}
+                if(index==5){const auto graph=selected->graph,node=selected->node;leaveVisualTab();selectGraph(graph);m_selection=node;m_selectedNodes={node};m_status="Selected scene instance's spawn node.";return;}
+            }
+        }
+        if(in(x,y,layout.left,layout.top,layout.right,layout.bottom)||m_sceneOrbit||m_scenePan)updateVisualPlacement(s,x,y,left,click);
+    }
+    void BlueprintWorkspace::drawSceneWorkspace(Canvas& c)
+    {
+        const float ox=modalX(),oy=modalY(),right=kWidth-300,top=kBottom-280;
+        const auto button=[&](float x,float y,float width,const std::string& label){c.roundRect(x,y,width,30,3,{0.22f,0.25f,0.29f,1});c.clip(x+4,y,width-8,30);c.text(*m_font,label.c_str(),x+8,y+6,text);c.noClip();};
+        c.push();c.translate(-ox,-oy);
+        c.rect(0,0,kWidth,kHeight,{0.10f,0.11f,0.13f,1});c.rect(0,0,kWidth,76,{0.16f,0.16f,0.17f,1});
+        c.text(*m_font,("SCENE / "+assetScreen()).c_str(),12,13,accent);
+        c.rect(0,76,224,kBottom-76,{0.17f,0.17f,0.19f,1});c.text(*m_font,"PLACE ACTORS",12,88,accent);
+        const char* labels[]={"Cube (solid)","Sphere","Capsule","Plane"};
+        for(unsigned n=0;n<4;++n)button(8,120+34.f*n,212,labels[n]);
+        button(8,270,212,"New actor class");button(8,308,212,"New UI widget");button(8,346,212,"+ Launch pad example");
+        c.paragraph(*m_font,"Drag a primitive or reusable actor to the viewport. Select an instance to edit its class or spawn graph.",12,388,200,muted);
+        c.rect(right,76,300,kBottom-76,{0.17f,0.17f,0.19f,1});c.text(*m_font,"WORLD OUTLINER",right+8,84,accent);button(right+6,108,288,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
+        auto markers=actorMarkers(m_document,assetScreen());std::erase_if(markers,[&](const ActorMarker& m){return !outlinerMatch(m.label,m.id,m.asset,m_outlinerQuery);});
+        const auto count=static_cast<size_t>(std::max(1.f,(kBottom-288-144)/28));
+        for(size_t i=0;i<count&&m_placementFirst+i<markers.size();++i){const auto& m=markers[m_placementFirst+i];const float yy=144+28.f*static_cast<float>(i);c.rect(right+6,yy,288,26,m.id==m_placementSelectedId?Color{0.30f,0.43f,0.57f,1}:Color{0.22f,0.23f,0.25f,1});c.clip(right+10,yy,280,26);c.text(*m_font,m.label.c_str(),right+12,yy+4,text);c.noClip();}
+        if(markers.empty())c.text(*m_font,"No placed actors",right+12,150,muted);
+        c.rect(right,top,300,280,{0.13f,0.14f,0.16f,1});c.text(*m_font,"DETAILS / INSTANCE",right+8,top+8,accent);
+        const char* props[]={"Position XYZ","Rotation XYZ","Scale XYZ","Instance name","Edit actor class / components","Open spawn graph"};
+        for(unsigned n=0;n<6;++n)button(right+6,top+36+32.f*n,288,props[n]);
+        c.text(*m_font,m_placementSelectedId.empty()?"Select an actor":"Linked actor selected",right+8,top+236,muted);
+        const char* tools[]={m_placement3D?"Perspective":"Plan","Frame",m_gizmoMode==0?"Move":m_gizmoMode==1?"Rotate":"Scale","Plane Y -","Plane Y +"};
+        for(unsigned n=0;n<5;++n)button(228+95.f*n,76,91,tools[n]);
+        c.rect(228,kBottom-142,right-228,112,{0.16f,0.17f,0.19f,1});c.text(*m_font,"CONTENT BROWSER / drag reusable actors",236,kBottom-139,accent);
+        const auto& assets=m_document.visualAssets();const size_t countAssets=static_cast<size_t>(std::max(0.f,(right-232)/126));
+        for(size_t n=0;n<countAssets&&m_sceneContentFirst+n<assets.size();++n){const auto& a=assets[m_sceneContentFirst+n];const float xx=232+126.f*static_cast<float>(n);c.roundRect(xx,kBottom-110,120,74,4,{0.22f,0.25f,0.29f,1});c.text(*m_font,a.kind.c_str(),xx+8,kBottom-104,muted);c.clip(xx+4,kBottom-77,112,30);c.text(*m_font,a.title.c_str(),xx+8,kBottom-75,text);c.noClip();}
+        c.clip(8,kBottom+4,kWidth-16,24);c.text(*m_font,m_status.c_str(),12,kBottom+5,muted);c.noClip();
+        c.pop();drawVisualPlacement(c);
+        if(m_visualInput)
+        {
+            c.roundRect(420,286,440,130,6,{0.08f,0.12f,0.18f,1});
+            c.text(*m_font,m_visualProperty.c_str(),440,300,accent);
+            c.clip(440,330,400,34);drawEntryText(c,m_visualText.c_str(),440,336,text,true,nullptr,Align::Left,400);c.noClip();
+            c.text(*m_font,"Enter = Apply",440,377,muted);c.text(*m_font,"Escape = Cancel",440,393,muted);
+            c.roundRect(650,379,95,32,4,{0.19f,0.4f,0.3f,1});c.text(*m_font,"Apply",697.5f,384,text,Align::Center);
+            c.roundRect(750,379,90,32,4,{0.22f,0.31f,0.43f,1});c.text(*m_font,"Cancel",795,384,text,Align::Center);
+        }
     }
     namespace
     {
@@ -1797,7 +2019,19 @@ namespace nx
             return {};
         }
         struct DesignRow {std::string id,kind,label;unsigned depth;};
-        constexpr const char* designPalette[]={"column","sizeBox","scaleBox","row","grid","stack","scroll","label","button","toggle","slider","progress","field","space","component"};
+        constexpr const char* designPalette[]={"column","sizeBox","scaleBox","row","grid","stack","scroll","label","button","toggle","slider","progress","field","space","component","paragraph","image","line"};
+        constexpr const char* paletteLabels[]={"Vertical Box","Size Box","Scale Box","Horizontal","Grid","Canvas","Scroll Box","Text","Button","Check Box","Slider","Progress","Text Field","Spacer","User Widget","Paragraph","Image","Divider"};
+        // Native canvas iconography; no font glyph or external image dependency.
+        void editorWidgetIcon(Canvas& c,const std::string& kind,float x,float y,Color ink)
+        {
+            if(kind=="label"||kind=="paragraph"){c.line(x,y+2,x+12,y+2,1.5f,ink);c.line(x+6,y+2,x+6,y+13,1.5f,ink);c.line(x+3,y+13,x+9,y+13,1.5f,ink);}
+            else if(kind=="column"||kind=="row"||kind=="grid"){for(unsigned i=0;i<3;++i){if(kind=="row")c.rect(x+4.f*i,y+2,3,11,ink);else if(kind=="column")c.rect(x,y+4.f*i+1,12,3,ink);else {c.rect(x+4.f*i,y+1,3,5,ink);c.rect(x+4.f*i,y+8,3,5,ink);}}}
+            else if(kind=="toggle"){c.roundLine(x,y+1,12,12,2,1,ink);c.line(x+2,y+7,x+5,y+10,1.5f,ink);c.line(x+5,y+10,x+10,y+3,1.5f,ink);}
+            else if(kind=="slider"||kind=="progress"){c.roundLine(x,y+5,13,5,1,1,ink);c.rect(x+2,y+6,kind=="slider"?3.f:7.f,3,ink);}
+            else if(kind=="image"){c.roundLine(x,y+1,13,12,1,1,ink);c.line(x+1,y+11,x+5,y+6,1,ink);c.line(x+5,y+6,x+8,y+10,1,ink);c.line(x+8,y+10,x+12,y+4,1,ink);}
+            else if(kind=="space"||kind=="line"){c.line(x,y+7,x+13,y+7,1.5f,ink);if(kind=="space"){c.line(x,y+3,x,y+11,1,ink);c.line(x+13,y+3,x+13,y+11,1,ink);}}
+            else {c.roundLine(x,y+1,13,12,2,1,ink);if(kind=="button"||kind=="field")c.line(x+3,y+7,x+10,y+7,1.5f,ink);else{c.rect(x+3,y+4,7,6,ink);}}
+        }
         constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow"};
         constexpr const char* navigationDesignProps[]={"navUp","navDown","navLeft","navRight"};
         constexpr const char* designProps[]={"text","width","height","gap","padding","grow","align","justify","self","style","value","visible","scaleMode"};
@@ -1938,6 +2172,39 @@ namespace nx
         }
         std::vector<DesignRow> rows;designRows(tree.root(),rows,0);
         const size_t count=rows.size()+1;
+        constexpr size_t paletteCount=sizeof(designPalette)/sizeof(designPalette[0]);
+        if(in(x,y,280,192,610,322)&&!m_widgetDragging&&m_widgetPaletteDrag.empty())
+        {
+            if(s.input->wheel()<0&&m_widgetPaletteFirst+15<paletteCount)m_widgetPaletteFirst+=3;
+            if(s.input->wheel()>0&&m_widgetPaletteFirst>=3)m_widgetPaletteFirst-=3;
+        }
+        if(!m_widgetPaletteDrag.empty())
+        {
+            if(left)return;
+            const auto kind=m_widgetPaletteDrag;m_widgetPaletteDrag.clear();
+            std::string parent=m_widgetSelection;
+            if(in(x,y,280,342,610,522))
+            {
+                const auto at=m_widgetFirst+static_cast<size_t>((y-342)/30);
+                if(at>=count)return;
+                parent=at?rows[at-1].id:"";
+            }
+            else if(!in(x,y,280,192,610,322)&&!in(pointerX,pointerY,layout.previewX,layout.previewY,layout.previewX+layout.previewWidth,layout.previewY+layout.previewHeight))return;
+            if(kind=="image"||kind=="component")
+            {
+                m_widgetPaletteParent=parent;m_visualText.clear();m_visualProperty=kind=="image"?"Image asset path":"Reusable widget ID";m_visualInput=kind=="image"?12:8;s.input->setTyping(true);return;
+            }
+            std::string addedId;
+            NX_INFO("Blueprint Studio: palette request %s, parent %s",kind.c_str(),parent.empty()?"<root>":parent.c_str());
+            if(m_document.appendVisualWidget(m_visualSelection,kind,"",m_status,parent,&addedId))
+            {
+                m_widgetSelection=addedId;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;
+                m_status="Added widget. Select a container or Page Root to add more.";
+                NX_INFO("Blueprint Studio: added widget %s (%s)",addedId.c_str(),kind.c_str());
+            }
+            else NX_WARN("Blueprint Studio: widget add rejected: %s",m_status.c_str());
+            return;
+        }
         if(m_widgetFirst>=count)m_widgetFirst=0;
         if(in(x,y,280,342,610,522))
         {
@@ -2085,17 +2352,20 @@ namespace nx
             return;
         }
         if(in(x,y,510,156,610,189)){m_widgetPreviewState=m_widgetPreviewState>=5?-1:m_widgetPreviewState+1;return;}
-        if(in(x,y,630,156,810,189)){m_widgetDesigner=false;releaseWidgetPreview();return;}
+        if(in(x,y,630,156,810,189)){if(m_visualWorkspace){rememberVisualTab();m_visualWorkspace=false;}m_widgetDesigner=false;releaseWidgetPreview();return;}
         if(in(x,y,820,156,1000,189)){m_targetResolutionMenu=true;return;}
+        if(in(x,y,280,156,500,189))
+        {
+            if(m_widgetSelection.empty()){m_status="Select a widget first.";return;}
+            m_visualProperty=x<390?"Wrap with container":"Replace container";m_visualText="column";m_visualInput=x<390?13:14;s.input->setTyping(true);return;
+        }
         if(in(x,y,280,192,610,322))
         {
-            const auto column=static_cast<size_t>((x-280)/110),row=static_cast<size_t>((y-192)/26);
-            const auto at=row*3+column;
-            if(at>=sizeof(designPalette)/sizeof(designPalette[0]))return;
-            if(std::string(designPalette[at])=="component")
-            {m_visualProperty="Reusable widget ID";m_visualText.clear();m_visualInput=8;s.input->setTyping(true);m_status="Enter the reusable widget asset ID from the library.";return;}
-            if(m_document.appendVisualWidget(m_visualSelection,designPalette[at],"",m_status,m_widgetSelection))
-                m_status="Added widget. Select a container or Page Root to add more.";
+            for(size_t i=0;i<15&&m_widgetPaletteFirst+i<paletteCount;++i)
+            {
+                const float xx=280+110.f*static_cast<float>(i%3),yy=192+26.f*static_cast<float>(i/3);
+                if(in(x,y,xx,yy,xx+106,yy+23)){m_widgetPaletteDrag=designPalette[m_widgetPaletteFirst+i];m_status="Click to add or drag to hierarchy / preview.";break;}
+            }
             return;
         }
         if(in(x,y,280,342,610,522))
@@ -2103,6 +2373,7 @@ namespace nx
             const auto row=m_widgetFirst+static_cast<size_t>((y-342)/30);
             if(row>=count)return;
             m_widgetSelection=row?rows[row-1].id:"";
+            NX_INFO("Blueprint Studio: widget hierarchy selected %s",m_widgetSelection.empty()?"<root>":m_widgetSelection.c_str());
             if(!m_widgetSelection.empty()){m_widgetDragging=true;m_widgetDragId=m_widgetSelection;m_widgetDragX=x;m_widgetDragY=y;}
             m_widgetTimelinePlay=false;m_widgetTimelineTime=0;
             return;
@@ -2220,7 +2491,7 @@ namespace nx
                 size_t target=0;
                 if(m_document.openVisualWidgetEvent(assetScreen(),m_visualSelection,m_widgetSelection,designEvents[index],target,m_status))
                 {
-                    m_widgetDesigner=false;m_assetBrowser=false;releaseWidgetPreview();selectGraph(target);
+                    rememberVisualTab();leaveVisualTab();selectGraph(target);
                     m_status="Widget callback graph opened. Connect actions to its entry.";
                 }
             }
@@ -2264,26 +2535,29 @@ namespace nx
             c.rect(layout.centerRight+4,112-modalY(),4,kBottom-160,{0.42f,0.45f,0.48f,1});
         }
         c.push();c.translate(layout.leftDx+280,layout.leftDy);c.scale(layout.leftScale,1);c.translate(-280,0);
-        c.text(*m_font,"PALETTE / Add to selection",280,162,accent);
+        button(280,156,106,"Wrap with");button(390,156,110,"Replace");
         button(510,156,100,m_widgetPreviewState<0?"Live style":themeStates[m_widgetPreviewState]);
         const auto* page=m_document.visualAsset(m_visualSelection);
         JsonTree tree;std::vector<DesignRow> rows;
         if(page&&tree.parse(page->source.data(),page->source.size()))designRows(tree.root(),rows,0);
-        const char* paletteLabels[]={"Vertical Box","Size Box","Scale Box","Horizontal Box","Grid","Canvas / Stack","Scroll Box","Text","Button","Check Box","Slider","Progress Bar","Text Field","Spacer","User Widget"};
-        for(size_t i=0;i<sizeof(designPalette)/sizeof(designPalette[0]);++i)
+        for(size_t i=0;i<15&&m_widgetPaletteFirst+i<sizeof(designPalette)/sizeof(designPalette[0]);++i)
         {
+            const auto at=m_widgetPaletteFirst+i;
             const float xx=280+110.f*static_cast<float>(i%3),yy=192+26.f*static_cast<float>(i/3);
-            c.roundRect(xx,yy,106,23,3,{0.19f,0.26f,0.34f,1});
-            c.clip(xx+3,yy,100,23);c.text(*m_font,paletteLabels[i],xx+53,yy+2,text,Align::Center);c.noClip();
+            c.roundRect(xx,yy,106,23,3,{0.15f,0.18f,0.22f,1});
+            editorWidgetIcon(c,designPalette[at],xx+5,yy+5,accent);
+            c.clip(xx+23,yy,80,23);c.text(*m_font,paletteLabels[at],xx+23,yy+2,text);c.noClip();
         }
-        c.text(*m_font,"HIERARCHY / scroll or drag to reparent",280,324,accent);
+        c.text(*m_font,"Hierarchy",280,324,text);c.text(*m_font,"Scroll palette for more",610,324,muted,Align::Right);
         for(size_t i=0;i<6&&i+m_widgetFirst<rows.size()+1;++i)
         {
             const size_t at=i+m_widgetFirst;const float y=342+30*static_cast<float>(i);
             const auto id=!at?"":rows[at-1].id;
-            const auto label=!at?"Page Root":std::string(rows[at-1].depth*2,' ')+rows[at-1].kind+" / "+id+" "+rows[at-1].label;
-            c.rect(280,y,330,27,id==m_widgetSelection?Color{0.19f,0.33f,0.50f,1}:Color{0.22f,0.22f,0.24f,1});
-            c.clip(286,y,318,27);c.text(*m_font,label.c_str(),290,y+4,text);c.noClip();
+            const auto label=!at?"Page Root":rows[at-1].kind+" / "+(rows[at-1].label.empty()?id:rows[at-1].label);
+            c.rect(280,y,330,27,id==m_widgetSelection?Color{0.19f,0.33f,0.50f,1}:Color{0.15f,0.17f,0.20f,1});
+            const float indent=at?std::min(100.f,12.f*rows[at-1].depth):0.f;
+            editorWidgetIcon(c,at?rows[at-1].kind:"stack",287+indent,y+6,accent);
+            c.clip(307+indent,y,298-indent,27);c.text(*m_font,label.c_str(),307+indent,y+4,text);c.noClip();
         }
         if(m_widgetAnchors){button(280,548,106,"Fill X");button(390,548,106,"Fill Y");button(500,548,110,"Fill both");}
         else {button(280,548,160,"Move up");button(450,548,160,"Move down");}
@@ -2559,9 +2833,12 @@ namespace nx
                     if(m_visualInput==10&&!m_document.editVisualActorPlacement(m_placementSelectedOwner,m_placementSelectedId,m_visualProperty,m_visualText,m_status))break;
                     if(m_visualInput==11){m_outlinerQuery=m_visualText;m_placementFirst=0;}
                     if(m_visualInput==9&&!m_document.setWidgetKey(m_visualSelection,m_widgetSelection,m_visualProperty,m_visualText,m_widgetTimelineTime,m_status))break;
+                    if(m_visualInput==12){std::string added;if(!m_document.appendVisualWidget(m_visualSelection,"image",m_visualText,m_status,m_widgetPaletteParent,&added))break;m_widgetSelection=added;}
+                    if(m_visualInput==13&&!m_document.wrapVisualWidget(m_visualSelection,m_widgetSelection,m_visualText,m_status))break;
+                    if(m_visualInput==14&&!m_document.replaceVisualWidgetContainer(m_visualSelection,m_widgetSelection,m_visualText,m_status))break;
                     if(m_visualInput==8)
                     {
-                        if(!m_document.appendVisualWidget(m_visualSelection,"component",m_visualText,m_status,m_widgetSelection))break;
+                        std::string added;if(!m_document.appendVisualWidget(m_visualSelection,"component",m_visualText,m_status,m_widgetPaletteParent,&added))break;m_widgetSelection=added;
                         m_widgetPalette=false;m_widgetFirst=0;
                     }
                     m_visualInput=0;input.setTyping(false);m_status="Text applied.";break;
@@ -2579,10 +2856,11 @@ namespace nx
         {
             const auto layout=widgetLayout();
             const float hx=x-layout.headerDx,hy=y-layout.headerDy;
-            if(m_widgetDragging||!(click&&(in(hx,hy,860,116,1000,150)||in(hx,hy,704,116,850,150))))
+            if(m_widgetDragging||!m_widgetPaletteDrag.empty()||!(click&&(in(hx,hy,860,116,1000,150)||in(hx,hy,704,116,850,150))))
             {updateWidgetDesigner(s,x,y,left,click);return;}
             x=hx;y=hy;
         }
+        if(m_visualPlacement&&m_visualWorkspace){updateSceneWorkspace(s,x,y,left,click);return;}
         if(m_visualPlacement)
         {
             const auto scene=sceneLayout();const auto layout=widgetLayout();
@@ -2617,8 +2895,8 @@ namespace nx
             }
         }
         if(!click)return;
-        if(in(x,y,860,116,1000,150)){m_assetBrowser=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();return;}
-        if(in(x,y,704,116,850,150)){m_assetLibrary=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();return;}
+        if(in(x,y,860,116,1000,150)){m_visualWorkspace=false;m_assetBrowser=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();return;}
+        if(in(x,y,704,116,850,150)){m_visualWorkspace=false;m_assetLibrary=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();return;}
         if(in(x,y,280,156,439,189)||in(x,y,449,156,610,189)||in(x,y,566,116,695,150))
         {
             std::string id;
@@ -2724,7 +3002,7 @@ namespace nx
                 const auto item=tree.root()["entities"][static_cast<u32>(m_visualComponent)];
                 if(!item.exists()){m_status="Select a component.";return;}
                 const auto v=item[prop];m_visualProperty=prop;
-                if(m_visualProperty=="place"||m_visualProperty=="angles"||m_visualProperty=="size")
+                if(m_visualProperty=="place"||m_visualProperty=="angles"||m_visualProperty=="size"||m_visualProperty=="colliderAt")
                 {
                     const float fallback=m_visualProperty=="size"?1.f:0.f;
                     m_visualText="";
@@ -2749,7 +3027,7 @@ namespace nx
                             break;
                         }
                     }
-                    else m_visualText=v.isNumber()?std::to_string(v.exact()):v.text();
+                    else m_visualText=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
                     if(m_visualProperty=="behaviour"&&m_visualText.rfind("BP_Behaviour_",0)==0)m_visualText.erase(0,13);
                 }
                 m_visualInput=3;input.setTyping(true);m_status="Edit property; Enter = Apply, Escape = Cancel.";return;
@@ -2815,8 +3093,8 @@ namespace nx
     }
     namespace
     {
-        constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate"};
-        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation"};
+        constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits"};
+        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group"};
         std::string actorVector(JsonTree::Value v,const std::string& property)
         {
             std::string result;const float fallback=property=="size"?1.f:0.f;
@@ -2929,7 +3207,7 @@ namespace nx
     std::vector<BlueprintWorkspace::DetailRow> BlueprintWorkspace::actorDetailRows() const
     {
         // Negative property IDs denote category headings.
-        static constexpr int members[][6]={{0,-1,-1,-1,-1,-1},{1,2,3,-1,-1,-1},{4,12,-1,-1,-1,-1},{5,6,-1,-1,-1,-1},{7,8,9,10,11,-1}};
+        static constexpr int members[][10]={{0,-1,-1,-1,-1,-1,-1,-1,-1,-1},{1,2,3,-1,-1,-1,-1,-1,-1,-1},{4,12,-1,-1,-1,-1,-1,-1,-1,-1},{5,6,-1,-1,-1,-1,-1,-1,-1,-1},{7,13,14,15,16,8,9,10,11,-1}};
         std::vector<DetailRow> result;float y=112-m_actorDetailsScroll;
         for(unsigned group=0;group<5;++group)
         {
@@ -2955,7 +3233,7 @@ namespace nx
     void BlueprintWorkspace::openActorGraph(bool construction)
     {
         std::string owner;
-        if(!m_document.ensureActorBehaviour(m_visualSelection,owner,m_status))return;
+        if(!(construction?m_document.ensureActorBehaviour(m_visualSelection,owner,m_status):m_document.ensureActorComponentBehaviour(m_visualSelection,m_visualComponent,owner,m_status)))return;
         const std::string graphName=construction?"Construction":"start";
         if(construction&&!m_document.function(owner,graphName)&&!m_document.addFunction(graphName,m_status,owner))return;
         for(size_t i=0;i<m_document.graphs.size();++i)if(m_document.graphs[i].owner==owner&&m_document.graphs[i].name==graphName)
@@ -3039,7 +3317,7 @@ namespace nx
         if(!m_document.visualActorSource(m_visualSelection,resolved,why)||!tree.parse(resolved.data(),resolved.size()))return;
         const auto entries=tree.root()["entities"];const size_t count=entries.count();
         if(m_visualComponent>=count)m_visualComponent=0;
-        const auto rows=static_cast<size_t>(std::max(1.f,(kBottom-188)/30.f));
+        const auto rows=static_cast<size_t>(std::max(1.f,(kBottom-218)/30.f));
         if(m_visualComponentFirst>=count)m_visualComponentFirst=0;
         if(resizePanels(x,y,left,click,true)||updateGraphTabs(s,x,y,click))return;
         if(in(x,y,0,120,kLeft,kBottom-64))
@@ -3164,6 +3442,8 @@ namespace nx
         }
         if(in(x,y,618,39,738,69)){m_actorMode=std::min(2u,static_cast<unsigned>((x-618)/40));m_status=m_actorMode==0?"Translate component":m_actorMode==1?"Rotate component":"Scale component";return;}
         if(in(x,y,746,39,892,69)){m_actorCollision=!m_actorCollision;return;}
+        if(in(x,y,8,kBottom-90,kLeft-8,kBottom-62))
+        {if(m_document.appendVisualActorComponent(m_visualSelection,m_visualComponent,"trigger","0,1,0",m_status)){m_visualComponent=count;m_visualComponentFirst=count>=rows?count-rows+1:0;m_status="Added box overlap trigger. Select Event Graph to author its callbacks.";}return;}
         if(in(x,y,8,kBottom-60,kLeft-8,kBottom-32)||in(x,y,8,kBottom-30,kLeft-8,kBottom-2))
         {
             const bool camera=y>=kBottom-30;
@@ -3262,7 +3542,7 @@ namespace nx
         if(m_document.visualActorSource(m_visualSelection,resolved,why)&&tree.parse(resolved.data(),resolved.size()))
         {
             const auto entries=tree.root()["entities"],parents=tree.root()["parents"];
-            const auto rows=static_cast<size_t>(std::max(1.f,(kBottom-188)/30.f));
+            const auto rows=static_cast<size_t>(std::max(1.f,(kBottom-218)/30.f));
             for(size_t i=0;i<rows&&m_visualComponentFirst+i<entries.count();++i)
             {
                 const auto index=static_cast<u32>(m_visualComponentFirst+i);const auto item=entries[index];
@@ -3303,7 +3583,8 @@ namespace nx
                 }
                 else
                 {
-                    std::string value=v.isNumber()?std::to_string(v.exact()):v.text();
+                    std::string value=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
+                    if(i==13)value=actorVector(v,"place");
                     if(i==7)value=item["cube"].exists()?"Box":item["sphere"].exists()?"Sphere":item["capsule"].exists()?"Capsule":"None";
                     c.clip(right+12,y+16,m_actorRightPanel-24,18);c.text(*m_font,value.empty()?"Default":value.c_str(),right+12,y+16,text);c.noClip();
                 }
@@ -3311,7 +3592,7 @@ namespace nx
             button(right+8,kBottom-82,m_actorRightPanel-16,"Cycle component shape");
             if(!selected->dependencies.empty())button(right+8,kBottom-40,m_actorRightPanel-16,"Reset inherited overrides");
         }
-        button(8,kBottom-60,kLeft-16,"+ Add box child");button(8,kBottom-30,kLeft-16,"+ Add camera child");
+        button(8,kBottom-90,kLeft-16,"+ Add box trigger");button(8,kBottom-60,kLeft-16,"+ Add box child");button(8,kBottom-30,kLeft-16,"+ Add camera child");
         const float top=kTop+44;
         if(m_placementWorld)
         {
@@ -3655,6 +3936,7 @@ namespace nx
     }
     void BlueprintWorkspace::drawVisualLibrary(Canvas& c)
     {
+        if(m_visualPlacement&&m_visualWorkspace){drawSceneWorkspace(c);return;}
         const auto* current=m_document.visualAsset(m_visualSelection);
         const bool actorClass=current&&current->kind=="actor"&&!m_visualPlacement&&!m_widgetDesigner;
         const auto layout=widgetLayout();const auto scene=sceneLayout();
@@ -3845,7 +4127,7 @@ namespace nx
         {
             c.roundRect(420,265,440,277,6,{0.08f,0.12f,0.18f,1});
             c.text(*m_font,m_visualProperty.c_str(),440,275,accent);
-            c.clip(440,305,400,30);drawEntryText(c,m_visualText.c_str(),440,305,text,true,"Default / enter asset: or global: path");c.noClip();
+            c.clip(440,305,400,30);drawEntryText(c,m_visualText.c_str(),440,305,text,true,"Default / enter asset:, shared: or engine: path");c.noClip();
             for(size_t i=0;i<5&&m_themeMediaFirst+i<m_themeMediaFiles.size();++i)
             {
                 const float y=345+30.f*static_cast<float>(i);c.rect(440,y,400,28,{0.22f,0.22f,0.24f,1});
@@ -4135,7 +4417,7 @@ namespace nx
         const bool listed=m_sharedMedia?blueprintListSharedAssets(*s.platform,m_document.assetRoot,m_assetFiles,m_status):
             blueprintListAssets(*s.platform,m_document.assetRoot,screen,m_assetFiles,m_status);
         if(!listed)return;
-        m_status=std::string("Imported ")+(m_sharedMedia?"global:":"asset:")+blueprintAssetImportPath(file);
+        m_status=std::string("Imported ")+(m_sharedMedia?"shared:":"asset:")+blueprintAssetImportPath(file);
     }
     bool BlueprintWorkspace::ensureDraftAssets(Services& s)
     {
@@ -4339,6 +4621,13 @@ namespace nx
         for(const auto& screen:screens)
             if(!writeVerified(s,"own/"+root+"/"+screen.id+"/screen.json",screen.manifest))
             {m_status="Incomplete project export. Do not install own/"+root;return false;}
+        if(screens.empty()){m_status="No screens to export.";return false;}
+        JsonValue game;
+        game.put("title")->setText(m_document.name);
+        game.put("folder")->setText(projectGameFolder(m_document.name));
+        game.put("home")->setText(screens.front().id);
+        if(!writeVerified(s,"own/"+root+"/game.json",game.write(false)))
+        {m_status="Incomplete game manifest. Do not install own/"+root;return false;}
         m_deviceExport="own/"+root;
         m_status="Exported own/"+root+" | Install into a separate project folder.";
         NX_INFO("Blueprint Studio: %s",m_status.c_str());return true;
@@ -4485,7 +4774,7 @@ namespace nx
     void BlueprintWorkspace::updatePreview(Services& s,float dt)
     {
         if(!m_playing)return;
-        if(m_detachedDebugger){m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());updateRemoteGraph(s.platform->seconds());updateDetachedDebugger(s);}
+        if(m_detachedDebugger){m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty())m_deviceAddress=discovered;updateRemoteGraph(s.platform->seconds());updateDetachedDebugger(s);}
         m_liveTraceClock+=std::max(0.f,dt);
         if(m_sceneEditor)
         {
@@ -5235,7 +5524,7 @@ namespace nx
         std::string commands="{\"cmd\":\"clearBreakpoints\"}\n";size_t total=0;
         for(const auto& screen:screens)
         {
-            JsonValue message;message.put("cmd")->setText("breakpoints");message.put("file")->setText("showcase/"+screen.id+"/main.as");
+            JsonValue message;message.put("cmd")->setText("breakpoints");message.put("file")->setText(projectGameFolder(m_document.name)+"/"+screen.id+"/main.as");
             message.put("fingerprint")->setText(scriptFingerprint(screen.source.data(),screen.source.size()));
             auto* lines=message.put("lines");lines->setArray();
             auto* conditions=message.put("conditions");conditions->setArray();
@@ -5249,7 +5538,7 @@ namespace nx
                 const auto& condition=m_document.graphs[g].nodes[n].watchCondition;
                 if(!condition.empty()){auto* item=conditions->add();item->put("line")->setNumber(static_cast<double>(span.firstLine));item->put("when")->setText(condition);}
             }
-            if(!nodes.empty())commands+=message.write(true)+"\n";
+            if(!nodes.empty()){commands+=message.write(true)+"\n";message.put("file")->setText("blueprint-game/"+screen.id+"/main.as");commands+=message.write(true)+"\n";message.put("file")->setText("showcase/"+screen.id+"/main.as");commands+=message.write(true)+"\n";}
         }
         m_deviceFeedback=m_device.sendBreakpoints(commands)?"Sent "+std::to_string(total)+" guarded breakpoint lines; matching source only.":"Breakpoint request too large or unavailable.";
     }
@@ -5260,7 +5549,7 @@ namespace nx
         if(!compileBlueprintProject(m_document,screens,error)){m_deviceFeedback=error;return;}
         for(const auto& screen:screens)
         {
-            if(m_device.file()!="showcase/"+screen.id+"/main.as")continue;
+            if(m_device.file()!=projectGameFolder(m_document.name)+"/"+screen.id+"/main.as"&&m_device.file()!="blueprint-game/"+screen.id+"/main.as"&&m_device.file()!="showcase/"+screen.id+"/main.as")continue;
             if(m_device.fingerprint()!=scriptFingerprint(screen.source.data(),screen.source.size()))
             {m_deviceFeedback="Source mismatch: re-export/deploy the current project.";return;}
             const auto location=blueprintSourceLocation(screen.map,m_device.line());
@@ -5275,7 +5564,7 @@ namespace nx
     {
         if(fingerprint.empty()||!line)return {};
         for(size_t i=0;i<m_remoteMaps.size()&&i<m_remoteFingerprints.size();++i)
-            if(file=="showcase/"+m_remoteMaps[i].id+"/main.as"&&fingerprint==m_remoteFingerprints[i])
+            if((file==projectGameFolder(m_document.name)+"/"+m_remoteMaps[i].id+"/main.as"||file=="blueprint-game/"+m_remoteMaps[i].id+"/main.as"||file=="showcase/"+m_remoteMaps[i].id+"/main.as")&&fingerprint==m_remoteFingerprints[i])
                 return blueprintSourceLocation(m_remoteMaps[i].map,line);
         return {};
     }
@@ -5375,7 +5664,7 @@ namespace nx
         if(m_focus!=27&&!m_detachedDebugger)return;
         if(m_deviceAddress.empty()&&!m_deployFields[4].empty())m_deviceAddress=m_deployFields[4];
         StudioDebugView view;
-        view.address=m_deviceAddress;view.active=m_device.active();view.ready=m_device.ready();view.paused=m_device.paused();
+        view.address=m_deviceAddress;view.scanning=m_device.scanning();view.scanStatus=m_device.scanStatus();view.active=m_device.active();view.ready=m_device.ready();view.paused=m_device.paused();
         view.trace=m_device.tracing();view.traceSupported=m_device.traceSupported();view.follow=m_remoteFollow;
         view.sourceIdentity=m_device.sourceIdentity()&&!m_device.liveBusy();view.preview=m_device.previewSupported();view.actors=m_device.actorsSupported();
         view.liveUpdate=canPushLiveSource();view.watches=m_device.watchesSupported();
@@ -5384,7 +5673,8 @@ namespace nx
         auto& info=view.summary;
         info=view.ready?(view.paused?"PAUSED - game is waiting for you.":"CONNECTED - game is running."):view.active?"CONNECTING...":"NOT CONNECTED";
         info+="\r\n"+m_device.status()+"\r\n";
-        if(!view.ready)info+="Launch the exported game on your Xbox (not the dashboard). It needs a media/debug folder. Use its IPv4 address.\r\n";
+        if(!view.scanStatus.empty())info+=view.scanStatus+"\r\n";
+        if(!view.ready)info+="Launch the exported game on your Xbox (not the dashboard). It needs a media/debug folder. Auto-scan or enter its IPv4 address.\r\n";
         else if(view.paused)
         {
             info+="Resume game continues normally. Next statement steps over calls; Enter function steps into one; Finish function returns to its caller.\r\n";
@@ -5423,6 +5713,7 @@ namespace nx
         if(!studioDebugActionEnabled(command.action,view))return;
         switch(command.action)
         {
+            case StudioDebugAction::Scan:m_device.scan(s.platform->seconds());break;
             case StudioDebugAction::Connect:
                 if(!m_device.active()){m_deviceAddress=command.text;m_deviceFeedback.clear();m_device.connect(m_deviceAddress,s.platform->seconds());}
                 break;
@@ -5484,8 +5775,9 @@ namespace nx
                 m_deviceWatchEditing=true;m_deviceAddressEditing=false;input.setTyping(true);return;
             }
         }
+        if(click&&in(x,y,520,150,710,190)&&!m_device.active()&&!m_device.scanning()){m_deviceAddressEditing=false;input.setTyping(false);m_device.scan(s.platform->seconds());return;}
         bool attach=click&&in(x,y,730,150,900,190);
-        if(click&&in(x,y,140,150,710,190)){m_deviceAddressEditing=true;input.setTyping(true);}
+        if(!m_device.active()&&!m_device.scanning()&&click&&in(x,y,140,150,510,190)){m_deviceAddressEditing=true;input.setTyping(true);}
         if(m_deviceAddressEditing)for(u32 i=0;i<input.typedCount();++i)
         {
             const auto ch=input.typed(i);
@@ -5493,7 +5785,7 @@ namespace nx
             if(ch==8&&!m_deviceAddress.empty())m_deviceAddress.pop_back();
             else if(((ch>='0'&&ch<='9')||ch=='.')&&m_deviceAddress.size()<15)m_deviceAddress+=static_cast<char>(ch);
         }
-        if(attach&&!m_device.active()){m_deviceAddressEditing=false;input.setTyping(false);m_device.connect(m_deviceAddress,s.platform->seconds());return;}
+        if(attach&&!m_device.active()&&!m_device.scanning()){m_deviceAddressEditing=false;input.setTyping(false);m_device.connect(m_deviceAddress,s.platform->seconds());return;}
         if(!click)return;
         if(in(x,y,920,150,1140,190)){m_device.disconnect();return;}
         if(in(x,y,140,258,1140,298))
@@ -5523,10 +5815,11 @@ namespace nx
         c.text(*m_font,"Start Redux on the console with a media/debug folder. Trusted LAN only; TCP 4711.",140,116,muted);
         const auto button=[&](float x,float y,float w,const char* label,bool enabled)
         {c.roundRect(x,y,w,40,4,enabled?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,label,x+w/2,y+10,enabled?text:muted,Align::Center);};
-        c.roundRect(140,150,570,40,4,m_deviceAddressEditing?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
+        c.roundRect(140,150,370,40,4,m_deviceAddressEditing?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
         drawEntryText(c,m_deviceAddress.c_str(),154,160,text,m_deviceAddressEditing,"Enter console IPv4 address");
-        button(730,150,170,"Connect to Xbox",!m_device.active());button(920,150,220,"Disconnect",m_device.active());
-        c.clip(140,200,1000,28);c.text(*m_font,m_device.status().c_str(),140,205,m_device.ready()?accent:muted);c.noClip();
+        button(520,150,190,m_device.scanning()?"Scanning...":"Auto-scan Xbox",!m_device.active()&&!m_device.scanning());
+        button(730,150,170,"Connect to Xbox",!m_device.active()&&!m_device.scanning());button(920,150,220,"Disconnect",m_device.active());
+        c.clip(140,200,1000,28);c.text(*m_font,(m_device.scanStatus().empty()?m_device.status():m_device.scanStatus()).c_str(),140,205,m_device.ready()?accent:muted);c.noClip();
         c.text(*m_font,("Project target: "+m_document.target().label()).c_str(),140,233,muted);
         constexpr const char* actions[]={"Pause game","Resume game","Next statement","Enter function","Finish function"};
         for(unsigned i=0;i<5;++i)button(140+200.f*i,258,190,actions[i],m_device.ready()&&(i==0?!m_device.paused():m_device.paused()));
@@ -6372,7 +6665,7 @@ namespace nx
                 if(changed)m_document.setCameraSequenceKeys(m_floatingSequence,keys,m_status);
             }
             else if(kind==StudioPanel::WidgetHierarchy){m_widgetSelection=command.key=="@root"?"":command.key;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;}
-            else if(kind==StudioPanel::WidgetPalette){m_document.appendVisualWidget(m_visualSelection,command.key,"",m_status,m_widgetSelection);}
+            else if(kind==StudioPanel::WidgetPalette){std::string addedId;if(m_document.appendVisualWidget(m_visualSelection,command.key,"",m_status,m_widgetSelection,&addedId)){m_widgetSelection=addedId;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;}}
             else if(kind==StudioPanel::WidgetDetails&&command.action==StudioPanelAction::Apply)
                 m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,command.key,command.value,m_status);
         }
@@ -6381,7 +6674,7 @@ namespace nx
     {
         auto& input = *s.input;
         m_caretVisible=std::fmod(s.platform->seconds(),1.0)<0.55||input.typedCount()>0;
-        m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
+        m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty())m_deviceAddress=discovered;updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
         updateDetachedDebugger(s);
         resizeWorkspace(*s.canvas);
         updateFloatingPanels(s);
@@ -6394,8 +6687,8 @@ namespace nx
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
-            if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}m_widgetDesigner=false;releaseWidgetPreview();return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
-            if(m_browsing){if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
+            if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
+            if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
             if(m_focus==30){releaseRemotePreview(s);m_focus=27;return;}
@@ -6445,6 +6738,11 @@ namespace nx
         const bool click=left&&!m_left;
         if(!left)m_paletteDragging=false;
         const bool right=raw.mouseButtons[1];
+        if(updateWorkspaceModes(s,x,y,click)){m_left=left;return;}
+        if(m_visualWorkspace&&visualTabOpen()&&!m_visualInput&&!m_placementDragging&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&!m_widgetPreviewDrag&&click&&in(x,y,504,39,858,69))
+        {if(x<604)playWorkspace(s);else if(x<742)compileAndExport(s);else saveCurrent(s);m_left=left;return;}
+        if(m_visualWorkspace&&m_widgetDesigner&&!m_visualInput&&m_widgetPaletteDrag.empty()&&click&&in(x,y,8,39,246,69))
+        {if(x<126){if(m_document.connectVisualWidget(assetScreen(),m_visualSelection,m_status)){rebuildPins();m_status="UI linked to screen; Play to test.";}}else openWidgetWorkspace(s,true);m_left=left;return;}
         const auto placeInlineCaret=[&](const std::string& value,float position)
         {
             size_t caret=0;
@@ -6507,7 +6805,11 @@ namespace nx
                         {
                             const auto& type=(m_pendingOutput?row.outputTypes:row.inputTypes)[static_cast<size_t>(it-pins.begin())];
                             const auto& from=m_pendingOutput?type:hit.type;const auto& to=m_pendingOutput?hit.type:type;
-                            m_pinHover+=from==to||m_document.classAssignable(from,to)?" | matching type":blueprintLosslessConversion(from,to)?" | safe conversion":" | incompatible types";
+                            const auto src=m_pendingOutput?m_pending:hit.node,dst=m_pendingOutput?hit.node:m_pending;
+                            const auto& out=m_pendingOutput?m_pendingPin:hit.name;const auto& in=m_pendingOutput?hit.name:m_pendingPin;
+                            const auto& links=m_document.graphs[m_graph].links;
+                            const bool occupied=std::any_of(links.begin(),links.end(),[&](const BlueprintDocument::Link& l){return (l.to==dst&&l.input==in)||(from=="exec"&&l.from==src&&l.output==out);});
+                            m_pinHover+=occupied?" | disconnect existing link first":from==to||m_document.classAssignable(from,to)?" | matching type":m_document.canAutoConvertPin(m_graph,src,out,to)?" | conversion available":" | incompatible types";
                         }
                     }
                 }
@@ -6574,7 +6876,7 @@ namespace nx
             m_left=left;return;
         }
         if(m_actorEditor){updateActorEditor(s,x,y,left,click,pressed);m_left=left;return;}
-        if(visualTabOpen()&&!m_visualInput&&!m_placementDragging&&!m_widgetDragging&&!m_widgetPreviewDrag&&updateGraphTabs(s,x,y,click)){m_left=left;return;}
+        if(visualTabOpen()&&!m_visualInput&&!m_placementDragging&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&!m_widgetPreviewDrag&&updateGraphTabs(s,x,y,click)){m_left=left;return;}
         if(!modalOpen()&&!m_focus&&!m_layoutDragging&&!m_layoutMenu&&!m_pinMenu&&!m_pinDrag&&!m_drag&&!m_quickDrag&&!m_quickMenu)
         {
             if(updateContentDrawer(s,x,y,left,click)||updateGraphTabs(s,x,y,click)||updateGraphMap(x,y,left,click)){m_left=left;return;}
@@ -6625,7 +6927,9 @@ namespace nx
         if(m_focus==22){updateSceneBrowser(s,x,y,click);m_left=left;return;}
         if(m_focus==21){updateSequenceEditor(s,x,y,left,click);m_left=left;return;}
         if(m_focus==20){const auto results=findResults();if(click&&!in(x,y,220,100,1060,620)){m_focus=0;input.setTyping(false);m_left=left;return;}if(input.wheel()<0&&m_findFirst+10<results.size())++m_findFirst;if(input.wheel()>0&&m_findFirst)--m_findFirst;if(click&&in(x,y,240,190,1040,570)){const auto at=m_findFirst+static_cast<size_t>((y-190)/38);if(at<results.size()){openFindResult(results[at],input);m_left=left;return;}}for(u32 i=0;i<input.typedCount();++i){const auto ch=input.typed(i);if(ch==13){if(!results.empty())openFindResult(results[std::min(m_findFirst,results.size()-1)],input);break;}if(ch==8&&!m_findText.empty())m_findText.pop_back();else if(ch>=32)appendCharacter(m_findText,ch,128);m_findFirst=0;}m_left=left;return;}
-        else if(!m_focus&&!m_layoutDragging&&!m_layoutMenu&&!m_pinMenu&&!m_pinDrag&&!m_drag&&!m_quickDrag&&!m_quickMenu&&resizePanels(x,y,left,click,false)){m_left=left;return;}
+        // A modal editor owns its own input and resize handles. Hidden graph
+        // splitters must not consume palette or property clicks through it.
+        else if(!modalOpen()&&!visualTabOpen()&&!m_focus&&!m_layoutDragging&&!m_layoutMenu&&!m_pinMenu&&!m_pinDrag&&!m_drag&&!m_quickDrag&&!m_quickMenu&&resizePanels(x,y,left,click,false)){m_left=left;return;}
         if(m_layoutDragging)
         {
             m_layoutX=x;m_layoutY=y;
@@ -6721,7 +7025,9 @@ namespace nx
             auto choose=[&](size_t index)
             {
                 if(index>=m_contextResults.size())return false;
-                const auto choice=m_contextResults[index];const size_t added=m_document.graphs[m_graph].nodes.size();
+                const auto choice=m_contextResults[index];
+                if(choice.kind=="open:actor-event"){const auto owner=m_document.graphs[m_graph].owner;for(size_t k=0;k<m_document.graphs.size();++k)if(m_document.graphs[k].owner==owner&&m_document.graphs[k].name==choice.reference&&m_document.graphs[k].kind=="event"){closePinMenu(s);selectGraph(k);m_status="Opened actor event graph.";return true;}return false;}
+                const size_t added=m_document.graphs[m_graph].nodes.size();
                 if(!m_document.placeContextNode(m_graph,m_pending,m_pendingPin,m_pendingOutput,choice.kind,choice.reference,choice.pin,(m_pinX-kLeft-m_x)/m_zoom,(m_pinY-kTop-m_y)/m_zoom,m_status))return false;
                 closePinMenu(s);m_diagnostic={};rebuildPins();m_selection=added;m_selectedNodes.clear();m_status="Added "+choice.title+".";return true;
             };
@@ -6835,14 +7141,14 @@ namespace nx
                 const bool next=!m_sharedMedia;
                 const bool listed=next?blueprintListSharedAssets(*s.platform,m_document.assetRoot,m_assetFiles,m_status):
                     blueprintListAssets(*s.platform,m_document.assetRoot,assetScreen(),m_assetFiles,m_status);
-                if(listed){m_sharedMedia=next;m_assetFirst=0;m_status=next?"Shared media: reference with global:":"Screen media: reference with asset:";}
+                if(listed){m_sharedMedia=next;m_assetFirst=0;m_status=next?"Shared media: reference with shared:":"Screen media: reference with asset:";}
                 m_left=left;return;
             }
             if(click&&in(x,y,534,116,694,150))launchSceneEditor(s);
             if(click&&in(x,y,280,190,1000,550))
             {
                 const auto row=m_assetFirst+static_cast<size_t>((y-190)/36);
-                if(m_sharedMedia&&row<m_assetFiles.size())m_status="Reference: global:"+m_assetFiles[row];
+                if(m_sharedMedia&&row<m_assetFiles.size())m_status="Reference: shared:"+m_assetFiles[row];
                 else if(row<m_assetFiles.size()&&m_assetFiles[row].ends_with(".bptone.json"))
                 {
                     BlueprintTone candidate;
@@ -6875,6 +7181,37 @@ namespace nx
         }
         if(m_browsing)
         {
+            if(!m_projectDelete.empty())
+            {
+                if(click&&in(x,y,690,398,850,438))
+                {
+                    const std::string path="own/"+m_projectDelete;
+                    FileData current;
+                    const bool unchanged=s.platform->readFile(path.c_str(),current,MemTag::General)&&
+                        current.size==m_projectDeleteBaseline.size()&&(!current.size||std::memcmp(current.data,m_projectDeleteBaseline.data(),current.size)==0);
+                    if(!unchanged)m_status="Project changed outside Studio. Nothing was deleted.";
+                    else if(path==m_filePath&&m_document.dirty())m_status="Save or close the active project before deleting it.";
+                    else
+                    {
+                        const std::string archive="own/blueprint-deleted-"+std::to_string(static_cast<long long>(std::time(nullptr)))+"-"+m_projectDelete.substr(18)+".bak";
+                        if(s.platform->archiveBlueprintProject(path.c_str(),archive.c_str()))
+                        {
+                            if(path==m_filePath)
+                            {
+                                resetGraphTabs();m_document.create();m_document.markSaved();m_filePath.clear();m_fileBaseline.clear();
+                                m_checkpointRevision=static_cast<size_t>(-1);m_graphBack.clear();m_first=0;selectGraph(0);checkpoint(s,true);
+                            }
+                            const auto label=projectDisplayName(m_projectDelete);
+                            browseFiles(s);m_status="Deleted "+label+". Project backup and media retained.";
+                            NX_INFO("Blueprint Studio: project deleted: %s",label.c_str());
+                        }
+                        else m_status="Could not archive project. Nothing was deleted.";
+                    }
+                    m_projectDelete.clear();m_projectDeleteBaseline.clear();
+                }
+                else if(click&&in(x,y,510,398,670,438)){m_projectDelete.clear();m_projectDeleteBaseline.clear();}
+                m_left=left;return;
+            }
             std::string droppedProject;
             if(s.platform->takeDropped(droppedProject))
             {
@@ -6884,9 +7221,17 @@ namespace nx
                 if(!m_browsing){m_projectCreate=0;input.setTyping(false);}
                 m_left=left;return;
             }
+            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere"};
+            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere"};
+            if(click&&in(x,y,28,166,250,302))
+            {
+                if(y<206)m_projectPage=0;else if(y>=214&&y<254)m_projectPage=1;else if(y>=262)m_projectPage=2;else {m_left=left;return;}
+                m_projectCreate=0;m_projectName.clear();m_fileFirst=0;input.setTyping(false);m_status=m_projectPage==0?"Choose a project.":m_projectPage==1?"Choose a template.":"Open an import or recovery archive.";
+                m_left=left;return;
+            }
             const auto selectTemplate=[&](unsigned kind)
             {
-                m_projectCreate=kind;m_projectName=kind==1?"":kind==2?"First Person":kind==3?"Third Person":kind==4?"Cinematic Showcase":kind==5?"Flight":kind==6?"Rolling Ball":"Segmented Health HUD";
+                m_projectCreate=kind;m_projectName=templateNames[kind-1];
                 input.setTyping(true);m_status="Enter a unique project name, then Create.";
             };
             if(m_projectCreate)
@@ -6894,7 +7239,7 @@ namespace nx
                 for(u32 i=0;i<input.typedCount();++i)
                 {
                     const auto ch=input.typed(i);
-                    if(ch==13){createTemplate(s,m_projectCreate==1?"blank":m_projectCreate==2?"first-person":m_projectCreate==3?"third-person":m_projectCreate==4?"cinematic":m_projectCreate==5?"flight":m_projectCreate==6?"rolling-ball":"hud-health",m_projectName);break;}
+                    if(ch==13){createTemplate(s,templateIds[m_projectCreate-1],m_projectName);break;}
                     if(ch==8&&!m_projectName.empty())
                     {
                         size_t end=m_projectName.size()-1;while(end&&(static_cast<unsigned char>(m_projectName[end])&0xc0)==0x80)--end;m_projectName.resize(end);
@@ -6902,16 +7247,15 @@ namespace nx
                     else if(ch>=32)appendCharacter(m_projectName,ch,64);
                 }
                 if(!m_browsing){m_left=left;return;}
-                if(click&&in(x,y,28,410,250,448)){m_projectName.clear();input.setTyping(true);}
-                if(click&&in(x,y,28,458,250,496)){createTemplate(s,m_projectCreate==1?"blank":m_projectCreate==2?"first-person":m_projectCreate==3?"third-person":m_projectCreate==4?"cinematic":m_projectCreate==5?"flight":m_projectCreate==6?"rolling-ball":"hud-health",m_projectName);m_left=left;return;}
+                if(click&&in(x,y,280,544,965,590)){m_projectName.clear();input.setTyping(true);}
+                if(click&&in(x,y,980,544,1235,590)){createTemplate(s,templateIds[m_projectCreate-1],m_projectName);m_left=left;return;}
             }
-            if(click&&in(x,y,28,166,250,246))selectTemplate(1);
-            else if(click&&in(x,y,28,256,250,310))selectTemplate(2);
-            else if(click&&in(x,y,28,318,250,374))selectTemplate(3);
-            else if(click&&in(x,y,28,502,135,554))selectTemplate(4);
-            else if(click&&in(x,y,143,502,250,554))selectTemplate(7);
-            else if(click&&in(x,y,28,559,135,615))selectTemplate(5);
-            else if(click&&in(x,y,143,559,250,615))selectTemplate(6);
+            if(m_projectPage==1&&click&&in(x,y,280,166,1240,508))
+            {
+                const unsigned column=static_cast<unsigned>((x-280)/320),row=static_cast<unsigned>((y-166)/114);
+                const unsigned index=row*3+column;
+                if(index<8&&in(x,y,280+320.f*column,166+114.f*row,580+320.f*column,268+114.f*row))selectTemplate(index+1);
+            }
             else if(click&&in(x,y,860,116,1000,150))
             {m_browsing=false;m_projectCreate=0;input.setTyping(false);}
             else if(click&&in(x,y,550,116,650,150))
@@ -6919,17 +7263,27 @@ namespace nx
             else if(click&&in(x,y,660,116,850,150))
             {m_browsing=false;m_projectCreate=0;m_edit.clear();m_focus=5;input.setTyping(true);m_status="Type a new project name to save a copy.";}
             else if(click&&in(x,y,1010,116,1235,150))returnToRedux(s);
-            else if(in(x,y,280,166,1240,598))
+            else if(m_projectPage!=1&&in(x,y,280,166,1240,598))
             {
-                if(input.wheel()<0&&m_fileFirst+12<m_files.size())++m_fileFirst;
+                const auto files=visibleProjectFiles();
+                if(m_projectPage==0&&files.empty()&&click&&in(x,y,610,330,910,374)){m_projectPage=1;m_left=left;return;}
+                if(input.wheel()<0&&m_fileFirst+12<files.size())++m_fileFirst;
                 if(input.wheel()>0&&m_fileFirst)--m_fileFirst;
                 if(click)
                 {
                     const size_t row=m_fileFirst+static_cast<size_t>((y-166)/36);
-                    if(row<m_files.size())
+                    if(row<files.size())
                     {
-                        const auto file=m_files[row];
-                        if(projectFolderName(file))importProjectFolder(s,file);
+                        const auto file=files[row];
+                        if(x>=1180&&managedProjectFile(file))
+                        {
+                            FileData data;
+                            if("own/"+file==m_filePath&&m_document.dirty())m_status="Save or close the active project before deleting it.";
+                            else if(s.platform->readFile(("own/"+file).c_str(),data,MemTag::General)&&data.size&&data.size<=16*1024*1024)
+                            {m_projectDelete=file;m_projectDeleteBaseline.assign(reinterpret_cast<const char*>(data.data),data.size);m_projectCreate=0;input.setTyping(false);}
+                            else m_status="Cannot read project for safe deletion.";
+                        }
+                        else if(projectFolderName(file))importProjectFolder(s,file);
                         else if(standaloneSourceName(file))importSource(s,file);
                         else openFile(s,file,true);
                         if(!m_browsing){m_projectCreate=0;input.setTyping(false);}
@@ -7738,7 +8092,8 @@ namespace nx
         const std::string titleText=(m_document.name.empty()?"No document open":m_document.name)+(m_document.dirty()?" *":"");
         if(!m_actorTabId.empty()&&m_document.visualAsset(m_actorTabId))
         {c.rect(12,39,233,30,{0.25f,0.25f,0.27f,1});c.text(*m_font,"Actor viewport",128,44,text,Align::Center);c.clip(252,38,244,34);c.text(*m_font,shorten(titleText,32).c_str(),258,43,accent);c.noClip();}
-        else {c.clip(12,38,480,34);c.text(*m_font,shorten(titleText,65).c_str(),18,43,accent);c.noClip();}
+        else {c.clip(12,38,232,34);c.text(*m_font,shorten(titleText,29).c_str(),18,43,accent);c.noClip();}
+        drawWorkspaceModes(c);
         const auto button=[&](float x,float width,const char* label,bool enabled){
             const bool play=x==504;const Color ink=enabled?(play?Color{0.45f,0.90f,0.59f,1}:text):Color{0.42f,0.44f,0.47f,1};
             c.roundRect(x,39,width,30,3,enabled?(play?Color{0.16f,0.29f,0.21f,1}:Color{0.23f,0.24f,0.26f,1}):Color{0.17f,0.18f,0.19f,1});
@@ -8161,57 +8516,96 @@ namespace nx
                 const auto scope=m_sharedMedia?"own/"+m_document.assetRoot+"/_global":"own/"+m_document.assetRoot+"/"+assetScreen()+"/asset";
                 c.clip(280,155,520,30);c.text(*m_font,scope.c_str(),280,160,muted);c.noClip();
                 c.roundRect(810,155,190,30,4,{0.19f,0.33f,0.50f,1});
-                c.text(*m_font,m_sharedMedia?"Shared / global:":"Screen / asset:",905,160,text,Align::Center);
+                c.text(*m_font,m_sharedMedia?"Shared / shared:":"Screen / asset:",905,160,text,Align::Center);
                 for(size_t i=0;i<10&&m_assetFirst+i<m_assetFiles.size();++i)
                 {
                     const float y=190+36*static_cast<float>(i);
                     c.rect(280,y,720,33,{0.22f,0.22f,0.24f,1});
-                    c.clip(286,y,708,33);c.text(*m_font,(std::string(m_sharedMedia?"global:":"asset:")+m_assetFiles[m_assetFirst+i]).c_str(),290,y+8,text);c.noClip();
+                    c.clip(286,y,708,33);c.text(*m_font,(std::string(m_sharedMedia?"shared:":"asset:")+m_assetFiles[m_assetFirst+i]).c_str(),290,y+8,text);c.noClip();
                 }
                 if(m_assetFiles.empty())c.text(*m_font,"Drop a file here to import it.",640,330,muted,Align::Center);
-                c.text(*m_font,m_sharedMedia?"Drop files to share across screens; click to show global: reference.":"Click a sound or preset to edit; drop files to import.",640,565,muted,Align::Center);
+                c.text(*m_font,m_sharedMedia?"Drop files to share across screens; click to show shared: reference.":"Click a sound or preset to edit; drop files to import.",640,565,muted,Align::Center);
                 c.clip(280,591,720,26);c.text(*m_font,m_status.c_str(),280,595,text);c.noClip();
             }
             else if(m_browsing)
             {
-                c.rect(0,0,1280,720,{0.075f,0.09f,0.115f,1});
-                c.rect(0,0,1280,94,{0.13f,0.16f,0.21f,1});
-                c.text(*m_font,"NEXGEN  /  BLUEPRINT STUDIO",28,22,accent);
-                c.text(*m_font,"PROJECT LIBRARY",28,51,text);
+                c.rect(0,0,1280,720,{0.07f,0.08f,0.10f,1});
+                c.rect(0,0,1280,94,{0.10f,0.12f,0.15f,1});
+                c.rect(28,24,5,43,accent);
+                c.text(*m_font,"Blueprint Studio",45,22,text);
+                c.text(*m_font,"Projects",45,51,muted);
                 const auto projectButton=[&](float x,float y,float width,const char* label,bool selected=false)
                 {c.roundRect(x,y,width,34,4,selected?Color{0.19f,0.36f,0.56f,1}:Color{0.19f,0.23f,0.30f,1});c.text(*m_font,label,x+width/2,y+7,text,Align::Center);};
-                c.text(*m_font,"CREATE PROJECT",28,120,accent);c.text(*m_font,"MY PROJECTS / IMPORT",280,122,accent);
-                projectButton(550,116,100,"Save");projectButton(660,116,190,"Save copy");projectButton(860,116,140,"Editor");projectButton(1010,116,225,"Return to Redux");
-                c.roundRect(28,166,222,80,5,m_projectCreate==1?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});
-                c.text(*m_font,"BLANK",42,179,text);c.text(*m_font,"Empty event graphs",42,210,muted);
-                c.roundRect(28,256,222,54,5,m_projectCreate==2?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});
-                c.text(*m_font,"FIRST PERSON",42,263,text);c.text(*m_font,"Robot / capsule walker",42,285,muted);
-                c.roundRect(28,318,222,56,5,m_projectCreate==3?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});c.text(*m_font,"THIRD PERSON",42,325,text);c.text(*m_font,"Robot / chase camera",42,347,muted);
-                if(m_projectCreate)
+                const char* pages[]={"My projects","New project","Import & recover"};
+                for(unsigned i=0;i<3;++i)
                 {
-                    c.text(*m_font,"PROJECT NAME",28,386,accent);
-                    c.roundRect(28,410,222,38,4,{0.19f,0.25f,0.34f,1});
-                    c.clip(38,410,202,38);drawEntryText(c,m_projectName.c_str(),38,419,text,true,"Enter name...");c.noClip();
-                    projectButton(28,458,222,"Create & open",true);
+                    const float y=166+48.f*i;
+                    c.roundRect(28,y,222,40,5,m_projectPage==i?Color{0.19f,0.30f,0.43f,1}:Color{0.11f,0.13f,0.16f,1});
+                    if(i==1){c.line(47,y+13,47,y+27,2,accent);c.line(40,y+20,54,y+20,2,accent);}
+                    else if(i==0){c.roundRect(39,y+14,16,12,2,accent);c.rect(40,y+10,8,5,accent);}
+                    else {c.line(47,y+10,47,y+24,2,accent);c.line(41,y+18,47,y+24,2,accent);c.line(47,y+24,53,y+18,2,accent);c.line(39,y+29,55,y+29,2,accent);}
+                    c.text(*m_font,pages[i],65,y+10,text);
                 }
-                c.roundRect(28,502,107,52,5,m_projectCreate==4?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});c.text(*m_font,"Cinematic",81.5f,518,text,Align::Center);
-                c.roundRect(143,502,107,52,5,m_projectCreate==7?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});c.text(*m_font,"Health HUD",196.5f,518,text,Align::Center);
-                c.roundRect(28,559,107,56,5,m_projectCreate==5?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});
-                c.text(*m_font,"Flight",81.5f,577,text,Align::Center);
-                c.roundRect(143,559,107,56,5,m_projectCreate==6?Color{0.19f,0.36f,0.56f,1}:Color{0.16f,0.20f,0.27f,1});
-                c.text(*m_font,"Rolling ball",196.5f,577,text,Align::Center);
-                for(size_t i=0;i<12&&m_fileFirst+i<m_files.size();++i)
+                c.text(*m_font,pages[m_projectPage],280,122,text);
+                c.line(264,112,264,612,1,{0.20f,0.23f,0.27f,1});
+                if(!m_filePath.empty())projectButton(550,116,100,"Save");
+                if(!m_filePath.empty()||m_document.dirty())projectButton(660,116,190,"Save copy");
+                projectButton(860,116,140,"Editor");projectButton(1010,116,225,"Close Studio");
+                if(m_projectPage==1)
                 {
-                    const float y=166+36*static_cast<float>(i);
-                    const auto& file=m_files[m_fileFirst+i];
-                    c.rect(280,y,955,33,(!m_filePath.empty()&&"own/"+file==m_filePath)?Color{0.20f,0.34f,0.47f,1}:Color{0.16f,0.20f,0.26f,1});
-                    const std::string label=(blueprintPackageName(file)?"PACKAGE  /  ":recoveryArchiveName(file)?"RECOVERY  /  ":standaloneSourceName(file)?"SOURCE  /  ":projectFolderName(file)?"PROJECT FOLDER  /  ":"PROJECT  /  ")+file;
-                    c.clip(290,y,935,33);c.text(*m_font,label.c_str(),290,y+8,text);c.noClip();
+                    const char* names[]={"Blank","First person","Third person","Cinematic","Flight","Rolling ball","Health HUD","Bouncing sphere"};
+                    const char* descriptions[]={"Start from scratch","Character and camera","Chase camera","Camera sequence","Aerial controls","Physics ball","Segmented UI","Physics and collision"};
+                    const char* icons[]={"field","label","component","image","scaleBox","toggle","progress","grid"};
+                    for(unsigned i=0;i<8;++i)
+                    {
+                        const float x=280+320.f*(i%3),y=166+114.f*(i/3);
+                        const bool selected=m_projectCreate==i+1;
+                        c.roundRect(x,y,300,102,6,selected?Color{0.18f,0.29f,0.41f,1}:Color{0.12f,0.15f,0.19f,1});
+                        c.roundLine(x,y,300,102,6,selected?2.f:1.f,selected?accent:Color{0.22f,0.25f,0.29f,1});
+                        c.push();c.translate(x+14,y+15);c.scale(1.6f,1.6f);editorWidgetIcon(c,icons[i],0,0,accent);c.pop();
+                        c.text(*m_font,names[i],x+46,y+15,text);c.text(*m_font,descriptions[i],x+14,y+65,muted);
+                    }
+                    if(m_projectCreate)
+                    {
+                        c.text(*m_font,"Project name",280,520,muted);
+                        c.roundRect(280,544,685,46,5,{0.15f,0.20f,0.27f,1});
+                        c.clip(292,544,661,46);drawEntryText(c,m_projectName.c_str(),292,557,text,true,"Enter name...",Align::Left,660);c.noClip();
+                        c.roundRect(980,544,255,46,5,{0.19f,0.36f,0.56f,1});c.text(*m_font,"Create project",1107.5f,557,text,Align::Center);
+                    }
+                    else c.text(*m_font,"Choose a template to begin.",280,548,muted);
                 }
-                if(m_files.empty())c.text(*m_font,"No saved projects yet. Choose a template to begin.",760,330,muted,Align::Center);
+                else
+                {
+                    const auto files=visibleProjectFiles();
+                    for(size_t i=0;i<12&&m_fileFirst+i<files.size();++i)
+                    {
+                        const float y=166+36*static_cast<float>(i);
+                        const auto& file=files[m_fileFirst+i];
+                        c.roundRect(280,y,955,33,4,(!m_filePath.empty()&&"own/"+file==m_filePath)?Color{0.20f,0.34f,0.47f,1}:Color{0.12f,0.15f,0.19f,1});
+                        const bool managed=managedProjectFile(file);
+                        const std::string label=managed?projectDisplayName(file):(deletedProjectArchiveName(file)?"Deleted project / ":blueprintPackageName(file)?"Package / ":recoveryArchiveName(file)?"Recovery / ":standaloneSourceName(file)?"Source / ":projectFolderName(file)?"Folder / ":"")+file;
+                        c.roundRect(291,y+10,17,13,2,muted);c.rect(292,y+7,8,4,muted);
+                        c.clip(320,y,850,33);c.text(*m_font,label.c_str(),320,y+8,text);c.noClip();
+                        if(managed){c.roundRect(1180,y+2,50,29,4,{0.20f,0.23f,0.27f,1});c.line(1197,y+10,1213,y+10,2,muted);c.line(1201,y+7,1209,y+7,2,muted);c.rect(1200,y+13,10,10,muted);}
+                    }
+                    if(files.empty())
+                    {
+                        c.text(*m_font,m_projectPage==0?"No projects yet":"No imports or recovery files",760,295,text,Align::Center);
+                        if(m_projectPage==0){c.roundRect(610,330,300,44,5,{0.19f,0.36f,0.56f,1});c.text(*m_font,"Create a project",760,343,text,Align::Center);}
+                        else c.text(*m_font,"Drop a project, ZIP or AngelScript file here.",760,330,muted,Align::Center);
+                    }
+                }
                 c.rect(0,625,1280,95,{0.13f,0.16f,0.21f,1});
                 c.text(*m_font,("Active: "+m_document.name+(m_document.dirty()?"  /  Unsaved changes":"")+" / "+m_document.target().label()).c_str(),28,638,accent);
                 c.clip(28,665,1220,40);c.text(*m_font,m_status.c_str(),28,673,text);c.noClip();
+                if(!m_projectDelete.empty())
+                {
+                    c.rect(0,0,1280,720,{0,0,0,0.70f});c.roundRect(400,258,480,204,8,{0.16f,0.18f,0.21f,1});
+                    c.text(*m_font,"Delete project?",420,278,text);
+                    c.clip(420,309,440,28);c.text(*m_font,projectDisplayName(m_projectDelete).c_str(),420,312,accent);c.noClip();
+                    c.text(*m_font,"A recoverable backup and media will be retained.",420,350,muted);
+                    projectButton(510,398,160,"Cancel");c.roundRect(690,398,160,40,4,{0.52f,0.22f,0.24f,1});c.text(*m_font,"Delete",770,409,text,Align::Center);
+                }
             }
             else if(m_focus==31)
             {
@@ -8408,7 +8802,7 @@ namespace nx
             }
             if(m_rgbOpen)drawRGB(c);
             c.pop();
-            if(visualTabOpen())drawGraphTabs(c);
+            if(visualTabOpen()){drawGraphTabs(c);if(m_visualWorkspace){drawWorkspaceModes(c);const auto b=[&](float x,float width,const char* label){c.roundRect(x,39,width,30,3,{0.23f,0.31f,0.39f,1});c.text(*m_font,label,x+width*.5f,45,text,Align::Center);};b(504,100,"Play");b(610,132,"Export");b(748,110,"Save");if(m_widgetDesigner){b(8,116,"Link to screen");b(130,116,"New widget");}}}
         }
         if(!m_notice.empty())
         {

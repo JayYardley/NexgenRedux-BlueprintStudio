@@ -8,7 +8,10 @@ function read(P,files){
  P.validateAssets([{assets:files}]);
  // webkitRelativePath includes the selected directory. Accept a screen, showcase, media or a project containing media.
  const groups=new Map(),global=[],ignored=[];
- for(const f of files){const parts=f.path.split('/');let i=parts.indexOf('showcase');if(i>=0&&(i===0||parts[i-1]==='media')&&parts.length>i+2){const id=parts[i+1];if(!P.isId(id))throw Error('Unsupported screen ID: '+id);if(!groups.has(id))groups.set(id,{id,files:[],root:parts.slice(0,i+2).join('/')});const g=groups.get(id);if(g.root!==parts.slice(0,i+2).join('/'))throw Error('Multiple folders use screen ID '+id);g.files.push({path:parts.slice(i+2).join('/'),data:f.data});continue;}
+ const manifests=files.filter(f=>/(^|\/)media\/game\.json$/.test(f.path));
+ if(manifests.length>1)throw Error('Select only one Redux game.');
+ let gameFolder='showcase';if(manifests.length){const game=JSON.parse(utf8.decode(P.decode(manifests[0].data)));if(!P.isId(game.folder)||game.folder==='engine')throw Error('Invalid Redux game folder.');gameFolder=game.folder;}
+ for(const f of files){const parts=f.path.split('/');let i=parts.indexOf(gameFolder);if(i>=0&&(i===0||parts[i-1]==='media')&&parts.length>i+2){const id=parts[i+1];if(id==='shared'){global.push({path:parts.slice(i+2).join('/'),data:f.data});continue;}if(!P.isId(id))throw Error('Unsupported screen ID: '+id);if(!groups.has(id))groups.set(id,{id,files:[],root:parts.slice(0,i+2).join('/')});const g=groups.get(id);if(g.root!==parts.slice(0,i+2).join('/'))throw Error('Multiple folders use screen ID '+id);g.files.push({path:parts.slice(i+2).join('/'),data:f.data});continue;}
  const j=parts.indexOf('global');if(j>=0&&parts.length>j+1&&(j===0||parts[j-1]==='media')){global.push({path:parts.slice(j+1).join('/'),data:f.data});continue;}
  ignored.push(f);
  }

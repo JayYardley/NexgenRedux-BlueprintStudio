@@ -325,7 +325,7 @@ with log.open("wb") as out:
         def find_window():
             global window
             try:
-                window = int(xdo("search", "--onlyvisible", "--name", "^Nexgen$").splitlines()[0])
+                window = int(xdo("search", "--onlyvisible", "--name", "^Nexgen Blueprint Studio$").splitlines()[0])
                 return True
             except (subprocess.CalledProcessError, IndexError, ValueError):
                 return False

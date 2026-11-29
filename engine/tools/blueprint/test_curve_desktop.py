@@ -72,8 +72,8 @@ with log.open("wb") as output:
     proc=subprocess.Popen([str(binary),"--blueprint-studio","--silent","--size","1280","720",
                            "--saves",str(root)],stdout=output,stderr=subprocess.STDOUT)
     try:
-        wait_for(lambda: bool(xdo("search","--onlyvisible","--name","^Nexgen$")),"window")
-        window=int(xdo("search","--onlyvisible","--name","^Nexgen$").splitlines()[0])
+        wait_for(lambda: bool(xdo("search","--onlyvisible","--name","^Nexgen Blueprint Studio$")),"window")
+        window=int(xdo("search","--onlyvisible","--name","^Nexgen Blueprint Studio$").splitlines()[0])
         xdo("windowfocus","--sync",window)
         wait_for(lambda:"workspace ready" in log.read_text(errors="replace"),"workspace")
         time.sleep(.5)

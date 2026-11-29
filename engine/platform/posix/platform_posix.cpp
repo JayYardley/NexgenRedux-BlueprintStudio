@@ -85,6 +85,19 @@ namespace nx
     }
 
     PlatformPosix::~PlatformPosix(){releaseBlueprintLease();pollBlueprintProcess();}
+    bool PlatformPosix::archiveBlueprintProject(const char* source,const char* destination)
+    {
+        if(!source||!destination||strncmp(source,"own/blueprint-project-",22)!=0||
+            strncmp(destination,"own/blueprint-deleted-",22)!=0||
+            strchr(source+4,'/')||strchr(destination+4,'/')||strchr(source+4,'\\')||strchr(destination+4,'\\')||
+            strstr(source,"..")||strstr(destination,".."))return false;
+        char from[kMaxPath],to[kMaxPath];
+        if(!mediaPath(source,from)||!mediaPath(destination,to))return false;
+        // Hard-link first: never overwrite an existing archive. Roll back on unlink failure.
+        if(link(from,to)!=0)return false;
+        if(unlink(from)==0)return true;
+        unlink(to);return false;
+    }
     bool PlatformPosix::blueprintOwnPath(const char* path,std::string& out)
     {
         char full[kMaxPath];
