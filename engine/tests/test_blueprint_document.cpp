@@ -12,12 +12,40 @@
 #include <algorithm>
 
 using namespace nx;
+NX_TEST(nativeLiteralSafeAutomaticConversion)
+{
+    BlueprintDocument doc;doc.create();std::string error;
+    NX_EXPECT(doc.addNode(0,"literal:int",0,200,error)&&doc.addNode(0,"add:float",300,200,error));
+    NX_EXPECT(doc.setLiteral(0,1,"180",error)&&doc.canAutoConvertPin(0,1,"value","float"));
+    NX_EXPECT(doc.setLiteral(0,1,"16777217",error)&&!doc.canAutoConvertPin(0,1,"value","float"));
+    NX_EXPECT(!doc.connectCompatible(0,1,"value",2,"a",error));
+    NX_EXPECT(doc.setLiteral(0,1,"180",error)&&doc.connectCompatible(0,1,"value",2,"a",error));
+    NX_EXPECT(doc.graphs[0].nodes.back().kind=="cast:int:float"&&doc.undo());
+}
+NX_TEST(nativePromoteOutputPinToVariable)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    NX_EXPECT(doc.addNode(0,"literal:string",0,200,error)&&doc.addNode(0,"api:Save:Save::set:string,string",600,100,error));
+    NX_EXPECT(doc.setLiteral(0,1,"payload",error)&&doc.setInputValue(0,2,"key","example",error));
+    NX_EXPECT(doc.connect(0,0,"then",2,"in",error)&&doc.connect(0,1,"value",2,"value",error));
+    NX_EXPECT(doc.promotePin(0,1,"value",true,"savedPayload",error));
+    NX_EXPECT(doc.graphs[0].nodes.size()==4&&compileBlueprint(doc,source,error)&&source.find("savedPayload")!=std::string::npos);
+    NX_EXPECT(doc.undo()&&doc.graphs[0].nodes.size()==3);
+}
+NX_TEST(nativePromoteVectorInputPreservesDefault)
+{
+    BlueprintDocument doc;doc.create();std::string error,bytes,source;
+    NX_EXPECT(doc.addNode(0,"spawn:box",300,100,error)&&doc.connect(0,0,"then",1,"in",error));
+    NX_EXPECT(doc.setInputValue(0,1,"place","1,2,3",error)&&doc.promotePin(0,1,"place",false,"spawnPosition",error));
+    NX_EXPECT(doc.serialize(bytes,error)&&compileBlueprint(doc,source,error)&&source.find("bp_var_spawnPosition")!=std::string::npos);
+    BlueprintDocument loaded;NX_EXPECT(loaded.load(bytes.data(),bytes.size(),error)&&compileBlueprint(loaded,source,error));
+}
 NX_TEST(nativePromoteInputPinToVariable)
 {
     BlueprintDocument doc;doc.create();std::string error,source;
     NX_EXPECT(doc.addNode(0,"api:Save:Save::set:string,string",300,100,error));
     NX_EXPECT(doc.connect(0,0,"then",1,"in",error));
-    NX_EXPECT(doc.setInputValue(0,1,"key","example",error));
+    NX_EXPECT(doc.setInputValue(0,1,"key","example",error)&&doc.setInputValue(0,1,"value","payload",error));
     NX_EXPECT(doc.setInputValue(0,1,"value","stored value",error));
     NX_EXPECT(doc.promotePin(0,1,"key",false,"saveKey",error));
     NX_EXPECT(doc.graphs[0].nodes.size()==3&&doc.graphs[0].links.size()==2);
@@ -42,7 +70,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1559);
+    NX_EXPECT(blueprintCatalogue().size()==1561);
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
     if(save&&save->inputs.size()==3)NX_EXPECT(save->inputs[0].type=="exec"&&save->inputs[2].type=="string");
@@ -1511,6 +1539,25 @@ NX_TEST(nativeActorInspectorEditsSharedComponentProperties)
     NX_EXPECT(copy.undo()&&copy.undo()&&!copy.removeBehaviour("Movement",error));
 }
 
+NX_TEST(nativeWidgetWrapAndReplacePreservesChildIdentity)
+{
+    BlueprintDocument doc;doc.create();std::string id,error,before,after;
+    NX_EXPECT(doc.createVisualAsset("widget",id,error)&&doc.appendVisualWidget(id,"label","HUD",error));
+    NX_EXPECT(doc.serialize(before,error)&&doc.wrapVisualWidget(id,"item-1","stack",error));
+    NX_EXPECT(doc.replaceVisualWidgetContainer(id,"item-2","column",error));
+    JsonTree tree;const auto* page=doc.visualAsset(id);NX_EXPECT(page&&tree.parse(page->source.data(),page->source.size()));
+    NX_EXPECT(std::string(tree.root()[0u]["column"][0u]["id"].text())=="item-1");
+    NX_EXPECT(doc.undo()&&doc.undo()&&doc.serialize(after,error)&&before==after);
+}
+NX_TEST(nativeScenePrimitivePlacementIsAtomicAndCompiles)
+{
+    BlueprintDocument doc;doc.create();std::string id,error,source,bytes;
+    NX_EXPECT(doc.createPlacedPrimitive("Screen","box","3,1,-5",id,error));
+    NX_EXPECT(doc.visualAsset(id)&&doc.graphs[0].nodes.size()==2&&compileBlueprint(doc,source,error));
+    NX_EXPECT(doc.visualActorSource(id,bytes,error)&&bytes.find("cube")!=std::string::npos);
+    NX_EXPECT(doc.undo()&&doc.visualAssets().empty()&&doc.graphs[0].nodes.size()==1);
+    NX_EXPECT(doc.redo()&&doc.visualAsset(id)&&compileBlueprint(doc,source,error));
+}
 NX_TEST(nativeActorGeneratedSimpleCollision)
 {
     BlueprintDocument doc;doc.create();std::string error,id,child,before,after,source;
