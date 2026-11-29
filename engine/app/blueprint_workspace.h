@@ -3,6 +3,7 @@
 #include "tools/blueprint/device_client.h"
 #include "tools/blueprint/native_assets.h"
 #include "tools/blueprint/studio_tile_edit.h"
+#include "tools/blueprint/studio_sequence_curve.h"
 #include "audio/audio.h"
 #include "canvas/canvas.h"
 #include "platform/platform.h"
@@ -492,6 +493,9 @@ namespace nx
         bool m_sequenceMoving=false;
         float m_sequenceMoveX=0,m_sequenceMoveDuration=0;
         float m_sequenceZoom=1,m_sequenceOffset=0,m_sequenceMoveOffset=0,m_sequenceMoveSpan=1;
+        unsigned m_sequenceCurveTrack=0;
+        bool m_sequenceCurveDragging=false;
+        StudioSequenceRange m_sequenceCurveRange;
         int m_sequenceField=-1;
         std::string m_sequenceText;
         bool beginSequenceEditor(Input& input);

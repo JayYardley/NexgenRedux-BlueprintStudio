@@ -79,3 +79,7 @@ Linux X11 and macOS Cocoa now expose a modeless native debugger panel with addre
 ### 8.2 tool layout and UMG palette
 
 Floating tools can be individually docked from Window / Floating panels, or docked together. The active floating tool set is persisted in editor-only preferences and restored after the project browser is dismissed. Arbitrary in-client panel docking, persisted OS window coordinates and native graphical viewport detachment remain open. UMG palette gains All / Layout / Controls / Visual / Reusable filtering while retaining existing drag and drop coordinates and widget definitions. Full UMG redesign remains open.
+
+### 8.2 camera curve editor
+
+Sequencer now switches its path preview to one of seven editable scalar curves (camera XYZ, target XYZ and FOV). Dragging a key vertically modifies the existing native sequence draft using the same strict key validation as typed edits; Apply retains the existing undoable asset/node transaction. Preview samples the actual interpolation and cuts. Independent per-property key times, tangent handles, track docking and rendered scene camera preview remain outstanding. Added document regression tests for valid and rejected curve edits.

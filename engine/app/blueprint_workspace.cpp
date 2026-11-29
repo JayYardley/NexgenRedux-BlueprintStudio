@@ -5546,7 +5546,7 @@ namespace nx
     bool BlueprintWorkspace::beginSequenceAsset(const std::string& id,Input& input)
     {
         if(!m_document.cameraSequenceKeys(id,m_sequenceKeys,m_status))return false;
-        m_sequenceAsset=id;m_sequenceKey=0;m_sequenceTime=0;m_sequenceLast=0;m_sequenceZoom=1;m_sequenceOffset=0;m_sequencePlaying=m_sequenceScrub=m_sequenceMoving=false;m_sequenceField=-1;m_focus=21;input.setTyping(true);clearWire();m_status="Editing reusable cinematic; all linked nodes use these keys.";return true;
+        m_sequenceAsset=id;m_sequenceKey=0;m_sequenceTime=0;m_sequenceLast=0;m_sequenceZoom=1;m_sequenceOffset=0;m_sequenceCurveTrack=0;m_sequenceCurveDragging=false;m_sequencePlaying=m_sequenceScrub=m_sequenceMoving=false;m_sequenceField=-1;m_focus=21;input.setTyping(true);clearWire();m_status="Editing reusable cinematic; all linked nodes use these keys.";return true;
     }
     void BlueprintWorkspace::updateSceneBrowser(Services& s,float x,float y,bool click)
     {
@@ -6377,7 +6377,7 @@ namespace nx
         std::string raw="0,0,2,8,0,1,0,60,0;3,5,3,5,0,1,0,50,0;6,0,2,4,0,1,0,60,0";
         for(const auto& v:node.values)if(v.pin=="keys")raw=v.value;
         if(!blueprintCameraKeys(raw,m_sequenceKeys,m_status))return false;
-        m_sequenceKey=0;m_sequenceTime=0;m_sequenceLast=0;m_sequenceZoom=1;m_sequenceOffset=0;m_sequencePlaying=m_sequenceScrub=m_sequenceMoving=false;m_sequenceField=-1;m_focus=21;input.setTyping(true);clearWire();m_status="Edit camera keys. Apply commits the sequence.";return true;
+        m_sequenceKey=0;m_sequenceTime=0;m_sequenceLast=0;m_sequenceZoom=1;m_sequenceOffset=0;m_sequenceCurveTrack=0;m_sequenceCurveDragging=false;m_sequencePlaying=m_sequenceScrub=m_sequenceMoving=false;m_sequenceField=-1;m_focus=21;input.setTyping(true);clearWire();m_status="Edit camera keys. Apply commits the sequence.";return true;
     }
     bool BlueprintWorkspace::finishSequenceField()
     {
@@ -6411,6 +6411,17 @@ namespace nx
             else if(ch<128&&(m_sequenceField==8?(std::isalnum(static_cast<unsigned char>(ch))||ch==95):std::string("0123456789.eE+-").find(static_cast<char>(ch))!=std::string::npos)){if(m_sequenceReplace){m_sequenceText.clear();m_sequenceReplace=false;}appendCharacter(m_sequenceText,ch,48);}
         }
         if(apply){if(finishSequenceField()&&(m_sequenceAsset.empty()?m_document.setInputValue(m_graph,m_selection,"keys",blueprintCameraKeyText(m_sequenceKeys),m_status):m_document.setCameraSequenceKeys(m_sequenceAsset,m_sequenceKeys,m_status))){m_focus=0;input.setTyping(false);rebuildPins();m_status="Camera sequence applied."; }return;}
+        if(m_sequenceCurveDragging)
+        {
+            if(!left){m_sequenceCurveDragging=false;return;}
+            const float fraction=std::clamp((570.f-y)/100.f,0.f,1.f);
+            float value=m_sequenceCurveRange.low+fraction*(m_sequenceCurveRange.high-m_sequenceCurveRange.low);
+            if(!input.raw().keys[static_cast<size_t>(Key::Shift)])value=std::round(value*100.f)/100.f;
+            value=std::clamp(value,m_sequenceCurveTrack==7?1.f:-1000000.f,m_sequenceCurveTrack==7?179.f:1000000.f);
+            if(studioSetSequenceValue(m_sequenceKeys,m_sequenceKey,m_sequenceCurveTrack,value,m_status))
+                m_status="Curve key edited. Apply to commit the sequence.";
+            return;
+        }
         if(m_sequenceMoving)
         {
             if(!left){m_sequenceMoving=false;return;}
@@ -6425,6 +6436,25 @@ namespace nx
             return;
         }
         if(click&&!finishSequenceField())return;
+        if(click&&in(x,y,800,515,1150,538))
+        {m_sequenceCurveTrack=(m_sequenceCurveTrack+1)%8;m_sequencePlaying=false;return;}
+        if(m_sequenceCurveTrack&&click&&in(x,y,120,460,770,580))
+        {
+            m_sequencePlaying=false;
+            const auto range=studioSequenceRange(m_sequenceKeys,m_sequenceCurveTrack);
+            const float duration=m_sequenceKeys.back().time;
+            float best=12.f;size_t nearest=m_sequenceKeys.size();
+            for(size_t i=0;i<m_sequenceKeys.size();++i)
+            {
+                const auto& key=m_sequenceKeys[i];
+                const float px=130+630*key.time/duration,py=570-100*(studioSequenceValue(key,m_sequenceCurveTrack)-range.low)/(range.high-range.low);
+                const float distance=std::sqrt((x-px)*(x-px)+(y-py)*(y-py));
+                if(distance<best){best=distance;nearest=i;}
+            }
+            if(nearest<m_sequenceKeys.size()){m_sequenceKey=nearest;m_sequenceTime=m_sequenceKeys[nearest].time;m_sequenceCurveRange=range;m_sequenceCurveDragging=true;}
+            else m_sequenceTime=duration*std::clamp((x-130)/630.f,0.f,1.f);
+            return;
+        }
         if(click&&in(x,y,800,540,1150,574)&&m_sequenceAsset.empty()){std::string id;if(m_document.promoteCameraSequence(m_graph,m_selection,"Camera Sequence",m_sequenceKeys,id,m_status)){m_sequenceAsset=id;rebuildPins();m_status="Saved as reusable sequence asset."; }return;}
         if(click&&in(x,y,120,115,230,148)){if(m_sequenceTime>=m_sequenceKeys.back().time)m_sequenceTime=0;m_sequencePlaying=!m_sequencePlaying;return;}
         if(click&&in(x,y,240,115,350,148)){m_sequencePlaying=false;m_sequenceTime=0;return;}
@@ -6503,6 +6533,26 @@ namespace nx
         const auto& key=m_sequenceKeys[m_sequenceKey];const float values[]={key.time,key.from[0],key.from[1],key.from[2],key.to[0],key.to[1],key.to[2],key.fov};const char* labels[]={"Time (s)","Position X","Position Y","Position Z","Target X","Target Y","Target Z","FOV"};
         c.text(*m_font,"SELECTED CAMERA KEY / drag keys to retime (Shift = free)",120,344,accent);
         for(unsigned i=0;i<8;++i){const float xx=120.f+129.f*static_cast<float>(i);c.text(*m_font,labels[i],xx,374,muted);c.roundRect(xx,395,123,26,3,static_cast<int>(i)==m_sequenceField?Color{0.24f,0.35f,0.48f,1}:Color{0.20f,0.23f,0.28f,1});const auto value=static_cast<int>(i)==m_sequenceField?m_sequenceText:std::to_string(values[i]);c.clip(xx+4,395,115,26);drawEntryText(c,value.c_str(),xx+5,400,text,static_cast<int>(i)==m_sequenceField,nullptr,Align::Left,112);c.noClip();}
+        const char* curves[]={"Camera path XZ","Position X","Position Y","Position Z","Target X","Target Y","Target Z","Field of view"};
+        if(m_sequenceCurveTrack)
+        {
+            c.text(*m_font,("CURVE / "+std::string(curves[m_sequenceCurveTrack])+"   Drag a key vertically").c_str(),120,438,muted);
+            const auto range=m_sequenceCurveDragging?m_sequenceCurveRange:studioSequenceRange(m_sequenceKeys,m_sequenceCurveTrack);
+            const auto curveX=[&](float time){return 130+630*time/duration;};
+            const auto curveY=[&](float value){return 570-100*(value-range.low)/(range.high-range.low);};
+            c.rect(120,460,650,120,{0.10f,0.12f,0.15f,1});c.clip(120,460,650,120);
+            for(unsigned j=0;j<=4;++j){const float yy=470+25.f*j;c.line(130,yy,760,yy,1,{0.23f,0.25f,0.28f,1});}
+            float last=studioSequenceValue(blueprintCameraSample(m_sequenceKeys,0),m_sequenceCurveTrack);
+            for(unsigned j=1;j<=100;++j)
+            {
+                const float time=duration*j/100.f,value=studioSequenceValue(blueprintCameraSample(m_sequenceKeys,time),m_sequenceCurveTrack);
+                c.line(curveX(duration*(j-1)/100.f),curveY(last),curveX(time),curveY(value),2,accent);last=value;
+            }
+            for(size_t i=0;i<m_sequenceKeys.size();++i)c.circle(curveX(m_sequenceKeys[i].time),curveY(studioSequenceValue(m_sequenceKeys[i],m_sequenceCurveTrack)),i==m_sequenceKey?6.f:4.f,i==m_sequenceKey?Color{1,0.75f,0.25f,1}:accent);
+            c.line(curveX(m_sequenceTime),460,curveX(m_sequenceTime),580,1,{1,0.45f,0.25f,1});c.noClip();
+        }
+        else
+        {
         c.text(*m_font,"CAMERA PATH PREVIEW / XZ (schematic)",120,438,muted);
         float loX=key.from[0],hiX=loX,loZ=key.from[2],hiZ=loZ;
         for(const auto& k:m_sequenceKeys){loX=std::min({loX,k.from[0],k.to[0]});hiX=std::max({hiX,k.from[0],k.to[0]});loZ=std::min({loZ,k.from[2],k.to[2]});hiZ=std::max({hiZ,k.from[2],k.to[2]});}
@@ -6510,6 +6560,9 @@ namespace nx
         c.rect(120,460,650,120,{0.10f,0.12f,0.15f,1});
         for(size_t i=1;i<m_sequenceKeys.size();++i){const auto& a=m_sequenceKeys[i-1];const auto& b=m_sequenceKeys[i];if(!b.cut)c.line(px(a.from[0]),pz(a.from[2]),px(b.from[0]),pz(b.from[2]),2,accent);}
         const auto sample=blueprintCameraSample(m_sequenceKeys,m_sequenceTime);c.line(px(sample.from[0]),pz(sample.from[2]),px(sample.to[0]),pz(sample.to[2]),2,{1,0.75f,0.25f,1});c.circle(px(sample.from[0]),pz(sample.from[2]),5,accent);c.circle(px(sample.to[0]),pz(sample.to[2]),4,{1,0.75f,0.25f,1});
+        }
+        c.roundRect(800,515,350,23,3,{0.20f,0.32f,0.45f,1});
+        c.text(*m_font,(std::string("Preview: ")+curves[m_sequenceCurveTrack]+" >").c_str(),975,518,text,Align::Center);
         c.text(*m_font,"Event at selected key (local void function)",800,447,muted);
         c.roundRect(800,475,350,37,4,m_sequenceField==8?Color{0.24f,0.35f,0.48f,1}:Color{0.20f,0.23f,0.28f,1});const auto marker=m_sequenceField==8?m_sequenceText:key.event;c.clip(805,475,340,37);drawEntryText(c,marker.c_str(),810,483,text,m_sequenceField==8,"Optional function name");c.noClip();
         if(m_sequenceAsset.empty())button(800,540,350,"Save as reusable sequence");

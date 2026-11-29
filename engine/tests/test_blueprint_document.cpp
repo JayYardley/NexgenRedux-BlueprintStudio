@@ -9,6 +9,7 @@
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_tile_edit.h"
+#include "tools/blueprint/studio_sequence_curve.h"
 #include <cstring>
 #include <algorithm>
 
@@ -2629,4 +2630,17 @@ NX_TEST(nativeTileMapPaintPreservesOtherSceneData)
     NX_EXPECT(!studioPaintTile(painted,0,2,0,'w',unchanged,error));
     NX_EXPECT(!studioPaintTile(painted,0,0,0,'z',unchanged,error));
     NX_EXPECT(studioPaintTile(painted,0,0,0,'w',unchanged,error)&&unchanged==painted);
+}
+
+NX_TEST(nativeSequencerCurveEditsUseExistingKeyValidation)
+{
+    std::vector<BlueprintCameraKey> keys;std::string error;
+    if(!blueprintCameraKeys("0,0,2,8,0,1,0,60,0;3,5,3,5,0,1,0,50,0;6,0,2,4,0,1,0,60,0",keys,error)){NX_EXPECT(false);return;}
+    NX_EXPECT(studioSetSequenceValue(keys,1,1,7,error)&&keys[1].from[0]==7);
+    NX_EXPECT(studioSetSequenceValue(keys,1,7,75,error)&&keys[1].fov==75);
+    const auto before=blueprintCameraKeyText(keys);
+    NX_EXPECT(!studioSetSequenceValue(keys,1,7,200,error)&&blueprintCameraKeyText(keys)==before);
+    NX_EXPECT(!studioSetSequenceValue(keys,1,0,20,error));
+    const auto range=studioSequenceRange(keys,7);NX_EXPECT(range.low<60&&range.high>75);
+    NX_EXPECT(blueprintCameraSample(keys,3).fov==75);
 }
