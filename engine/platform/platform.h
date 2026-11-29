@@ -183,7 +183,7 @@ namespace nx
         std::string text;
     };
     // Native floating tools use stable document keys, not pointers or a second project.
-    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, Count };
+    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, Count };
     struct StudioPanelRow
     {
         std::string key,label,value;
@@ -202,6 +202,14 @@ namespace nx
         StudioPanelAction action=StudioPanelAction::None;
         std::string context,key,value;
     };
+    inline bool studioPanelCommandMatches(const StudioPanelCommand& command,const StudioPanelView& view)
+    {
+        if(!view.enabled||command.context!=view.context||
+            (command.action!=StudioPanelAction::Apply&&command.action!=StudioPanelAction::Activate))return false;
+        for(const auto& row:view.rows)
+            if(row.key==command.key)return command.action==StudioPanelAction::Apply?row.editable:!view.action.empty();
+        return false;
+    }
     class Platform
     {
     public:

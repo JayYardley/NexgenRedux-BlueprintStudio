@@ -173,7 +173,7 @@ namespace nx
     {
         if (!active()) return;
         stopPreview(s);
-        s.platform->closeStudioPanels();m_floatPanels=0;m_detachLeft=m_detachRight=m_panelShortcut=false;
+        s.platform->closeStudioPanels();m_floatPanels=0;m_detachLeft=m_detachRight=m_panelShortcut=false;m_panelRefresh=0;m_floatingSequence.clear();
         s.platform->closeStudioDebugger();m_detachedDebugger=false;
         releaseRemotePreview(s);m_device.disconnect();m_deviceAddressEditing=m_deviceWatchEditing=false;m_deployPassword.clear();m_deployField=-1;
         stopTone(s);m_audioEditor=false;m_toneWav.clear();m_clipSource.clear();m_audioClip=BlueprintAudioClip{};
@@ -730,13 +730,10 @@ namespace nx
             if(count)m_paletteRows.push_back({nullptr,std::string(paletteGroups[i])+" ("+std::to_string(count)+")",paletteGroups[i]});
         }
     }
-    void BlueprintWorkspace::filterCatalogue()
+    std::vector<const BlueprintNodeSpec*> BlueprintWorkspace::compatibleCatalogue() const
     {
-        m_palette.clear();m_paletteRows.clear();m_contextResults.clear();m_paletteFirst=0;
-        if(m_graph>=m_document.graphs.size())return;
-        auto lower=[](std::string value){for(char& c:value)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return value;};
-        const auto query=lower(m_query);
-        const auto contextQuery=lower(m_pinQuery);
+        std::vector<const BlueprintNodeSpec*> result;
+        if(m_graph>=m_document.graphs.size())return result;
         const auto& graph=m_document.graphs[m_graph];const bool behaviour=graph.owner.rfind("behaviour:",0)==0;
         const auto behaviours=m_document.behaviours();
         const bool hasBehaviours=std::any_of(behaviours.begin(),behaviours.end(),[&](const std::string& name){return m_document.canAttach(graph.owner,name);});
@@ -750,8 +747,19 @@ namespace nx
                 ((node.id!="attach:behaviour"&&node.id!="level:attach")||(!behaviour&&hasBehaviours))&&(node.id!="attach:direct"||hasBehaviours)&&(!behaviour||node.id.rfind("level:",0)!=0)&&(node.id!="event:delta"||m_document.graphs[m_graph].name=="update")&&
                 (node.id!="event:canvas"||m_document.graphs[m_graph].name=="draw")&&
                 ((node.id!="async:wait"&&node.id!="async:next")||graph.dataRole=="coroutine")&&
-                (node.id!="camera:sequence"||(!behaviour&&graph.name=="update"))&&((node.id!="time:timeline"&&node.id!="camera:orbit-timed")||graph.name=="update")&&(node.id!="render:space"||(!behaviour&&graph.name=="draw"))&&
-                (m_pinMenu||lower(node.category+" "+node.title+" "+node.id).find(query)!=std::string::npos))m_palette.push_back(&node);
+                (node.id!="camera:sequence"||(!behaviour&&graph.name=="update"))&&((node.id!="time:timeline"&&node.id!="camera:orbit-timed")||graph.name=="update")&&(node.id!="render:space"||(!behaviour&&graph.name=="draw")))result.push_back(&node);
+        return result;
+    }
+    void BlueprintWorkspace::filterCatalogue()
+    {
+        m_palette.clear();m_paletteRows.clear();m_contextResults.clear();m_paletteFirst=0;
+        if(m_graph>=m_document.graphs.size())return;
+        auto lower=[](std::string value){for(char& c:value)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return value;};
+        const auto query=lower(m_query);
+        const auto contextQuery=lower(m_pinQuery);
+        const auto& graph=m_document.graphs[m_graph];
+        for(const auto* node:compatibleCatalogue())
+            if(m_pinMenu||lower(node->category+" "+node->title+" "+node->id).find(query)!=std::string::npos)m_palette.push_back(node);
         if(!m_pinMenu){rebuildPaletteRows();return;}
         const auto namedVariables=variableRows();
         auto consider=[&](const BlueprintNodeSpec& spec,const std::string& reference,const std::string& label)
@@ -6101,7 +6109,7 @@ namespace nx
     {
         StudioPanelView view;
         const auto kind=static_cast<StudioPanel>(panel);
-        const char* labels[]={"Window / Floating panels","My Blueprint","Components","Variables","Node Library","Node Details","Content Browser","Widget Hierarchy","Widget Palette","Widget Details"};
+        const char* labels[]={"Window / Floating panels","My Blueprint","Components","Variables","Node Library","Node Details","Content Browser","Widget Hierarchy","Widget Palette","Widget Details","Scene Outliner","Sequence Key Editor"};
         view.title=labels[panel];
         view.context=m_document.name+"/"+m_document.assetRoot+"/"+std::to_string(m_document.revision())+"/"+std::to_string(m_graph)+"/"+std::to_string(m_selection)+"/"+m_visualSelection+"/"+m_widgetSelection;
         const bool graphReady=m_graph<m_document.graphs.size();
@@ -6137,7 +6145,7 @@ namespace nx
         else if(kind==StudioPanel::Nodes&&graphReady)
         {
             view.enabled=graphEditing;view.action="Add node";view.help="Search the compatible node catalogue. Double-click to add at the graph centre.";
-            for(const auto& spec:blueprintCatalogue())if(spec.id!="entry")add(spec.id,spec.category+" / "+spec.title);
+            for(const auto* spec:compatibleCatalogue())add(spec->id,spec->category+" / "+spec->title);
         }
         else if(kind==StudioPanel::Details&&graphReady)
         {
@@ -6154,6 +6162,33 @@ namespace nx
         {
             view.enabled=graphEditing;view.action="Open asset";view.help="Open a reusable actor, widget or sequence in the main editor.";
             for(const auto& asset:m_document.visualAssets())add(asset.id,asset.kind+" / "+asset.title);
+        }
+        else if(kind==StudioPanel::SceneOutliner)
+        {
+            view.enabled=m_visualPlacement&&m_assetBrowser&&!m_playing&&!m_visualInput&&!m_placementDragging;
+            view.action="Select actor";view.help="Open a scene in the editor. Choose an actor or edit its X,Y,Z position.";
+            for(const auto& marker:actorMarkers(m_document,assetScreen()))
+                add(marker.id,marker.label+" / "+marker.asset,std::to_string(marker.x)+","+std::to_string(marker.y)+","+std::to_string(marker.z),true);
+        }
+        else if(kind==StudioPanel::SequenceKeys)
+        {
+            view.enabled=graphEditing;view.action="Select sequence / append key";
+            view.context+="/"+m_floatingSequence;
+            view.help="Select a reusable sequence, then edit key values. Changes are undoable and update every linked node.";
+            for(const auto& asset:m_document.visualAssets())if(asset.kind=="sequence")add("asset:"+asset.id,asset.title+(asset.id==m_floatingSequence?" [editing]":""));
+            std::vector<BlueprintCameraKey> keys;std::string error;
+            if(!m_floatingSequence.empty()&&m_document.cameraSequenceKeys(m_floatingSequence,keys,error)&&!keys.empty())
+            {
+                if(keys.size()<64&&keys.back().time<3599.f)add("append","Append camera key (+1 second)");
+                for(size_t i=0;i<keys.size();++i)
+                {
+                    const auto& key=keys[i];const std::string prefix="Key "+std::to_string(i+1)+" / ";
+                    const float values[]={key.time,key.from[0],key.from[1],key.from[2],key.to[0],key.to[1],key.to[2],key.fov};
+                    const char* fields[]={"Time","Camera X","Camera Y","Camera Z","Target X","Target Y","Target Z","Field of view"};
+                    for(unsigned field=0;field<8;++field)add("key:"+std::to_string(i)+":"+std::to_string(field),prefix+fields[field],std::to_string(values[field]),i!=0||field!=0);
+                    add("key:"+std::to_string(i)+":8",prefix+"Event",key.event,true);
+                }
+            }
         }
         else
         {
@@ -6203,6 +6238,9 @@ namespace nx
     void BlueprintWorkspace::updateFloatingPanels(Services& s)
     {
         if(!m_floatPanels)return;
+        const double panelNow=s.platform->seconds();
+        if(panelNow<m_panelRefresh)return;
+        m_panelRefresh=panelNow+0.10;
         for(unsigned panel=0;panel<static_cast<unsigned>(StudioPanel::Count);++panel)
         {
             if(!(m_floatPanels&(1u<<panel)))continue;
@@ -6217,8 +6255,7 @@ namespace nx
                 continue;
             }
             if(command.action==StudioPanelAction::None)continue;
-            const auto row=std::find_if(view.rows.begin(),view.rows.end(),[&](const StudioPanelRow& item){return item.key==command.key;});
-            if(!view.enabled||command.context!=view.context||row==view.rows.end()||(command.action==StudioPanelAction::Apply&&!row->editable))
+            if(!studioPanelCommandMatches(command,view))
             {m_status="Panel selection changed or editor is busy. Select the item again.";continue;}
             if(kind==StudioPanel::Windows)
             {
@@ -6253,9 +6290,8 @@ namespace nx
             else if(kind==StudioPanel::Nodes)
             {
                 // Reuse the main catalogue's graph compatibility filter, independent of its search text.
-                const auto previous=m_query;m_query.clear();filterCatalogue();
-                const bool allowed=std::any_of(m_palette.begin(),m_palette.end(),[&](const BlueprintNodeSpec* spec){return spec->id==command.key;});
-                m_query=previous;filterCatalogue();
+                const auto compatible=compatibleCatalogue();
+                const bool allowed=std::any_of(compatible.begin(),compatible.end(),[&](const BlueprintNodeSpec* spec){return spec->id==command.key;});
                 if(allowed&&m_document.addNode(m_graph,command.key,px,py,m_status))
                 {clearWire();rebuildPins();m_selection=m_document.graphs[m_graph].nodes.size()-1;m_selectedNodes={m_selection};}
                 else if(!allowed)m_status="This node is not available in the selected graph.";
@@ -6271,12 +6307,40 @@ namespace nx
                 const auto* asset=m_document.visualAsset(command.key);if(!asset)continue;
                 const auto assetKind=asset->kind;const auto id=asset->id;
                 if(assetKind=="actor")openActorViewport(id);
-                else if(assetKind=="sequence")beginSequenceAsset(id,*s.input);
+                else if(assetKind=="sequence"){m_floatingSequence=id;openFloatingPanel(s,static_cast<unsigned>(StudioPanel::SequenceKeys));}
                 else
                 {
                     browseAssets(s);if(m_assetBrowser){m_assetLibrary=true;m_visualSelection=id;
                         if(assetKind=="widget"){m_widgetDesigner=true;m_widgetSelection.clear();m_widgetFirst=0;m_widgetTimeline=m_widgetTimelinePlay=false;}}
                 }
+            }
+            else if(kind==StudioPanel::SceneOutliner)
+            {
+                for(const auto& marker:actorMarkers(m_document,assetScreen()))if(marker.id==command.key)
+                {
+                    m_placementSelectedOwner=assetScreen();m_placementSelectedId=marker.id;m_visualSelection=marker.asset;
+                    if(command.action==StudioPanelAction::Apply)m_document.editVisualActorPlacement(m_placementSelectedOwner,marker.id,"place",command.value,m_status);
+                    break;
+                }
+            }
+            else if(kind==StudioPanel::SequenceKeys)
+            {
+                if(command.key.rfind("asset:",0)==0){m_floatingSequence=command.key.substr(6);continue;}
+                std::vector<BlueprintCameraKey> keys;
+                if(!m_document.cameraSequenceKeys(m_floatingSequence,keys,m_status)||keys.empty())continue;
+                if(command.key=="append"&&keys.size()<64&&keys.back().time<3599.f)
+                {auto key=keys.back();key.time+=1.f;key.event.clear();keys.push_back(key);m_document.setCameraSequenceKeys(m_floatingSequence,keys,m_status);continue;}
+                if(command.action!=StudioPanelAction::Apply)continue;
+                bool changed=false;
+                for(size_t i=0;i<keys.size();++i)for(unsigned field=0;field<9;++field)if(command.key=="key:"+std::to_string(i)+":"+std::to_string(field))
+                {
+                    if(field==8){keys[i].event=command.value;changed=true;continue;}
+                    char* end=nullptr;const float value=std::strtof(command.value.c_str(),&end);
+                    if(command.value.empty()||end!=command.value.c_str()+command.value.size()||!std::isfinite(value)){m_status="Enter a finite numeric key value.";continue;}
+                    if(field==0)keys[i].time=value;else if(field<=3)keys[i].from[field-1]=value;else if(field<=6)keys[i].to[field-4]=value;else keys[i].fov=value;
+                    changed=true;
+                }
+                if(changed)m_document.setCameraSequenceKeys(m_floatingSequence,keys,m_status);
             }
             else if(kind==StudioPanel::WidgetHierarchy){m_widgetSelection=command.key=="@root"?"":command.key;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;}
             else if(kind==StudioPanel::WidgetPalette){m_document.appendVisualWidget(m_visualSelection,command.key,"",m_status,m_widgetSelection);}
@@ -7667,11 +7731,11 @@ namespace nx
         if(!graphLeftHidden()){c.rect(0,kTop,kLeft,kBottom-kTop,{0.17f,0.17f,0.18f,1});c.rect(kLeft-2,kTop,4,kBottom-kTop,{0.32f,0.32f,0.34f,1});}
         if(!graphRightHidden()){c.rect(kRight,kTop,kWidth-kRight,kBottom-kTop,{0.17f,0.17f,0.18f,1});c.rect(kRight-2,kTop,4,kBottom-kTop,{0.32f,0.32f,0.34f,1});}
         c.clip(graphAreaLeft(),graphAreaTop(),graphAreaRight()-graphAreaLeft(),std::max(1.f,tabTop()-graphAreaTop()));
-        const float step=32*m_zoom;
-        for(float gx=kLeft+std::fmod(m_x,step);gx<kRight;gx+=step)
+        const float step=32*m_zoom,areaLeft=graphAreaLeft(),areaRight=graphAreaRight();
+        for(float gx=areaLeft+std::fmod(kLeft+m_x-areaLeft,step);gx<areaRight;gx+=step)
             c.line(gx,kTop,gx,kBottom,1,{0.14f,0.14f,0.15f,1});
         for(float gy=kTop+std::fmod(m_y,step);gy<kBottom;gy+=step)
-            c.line(kLeft,gy,kRight,gy,1,{0.14f,0.14f,0.15f,1});
+            c.line(areaLeft,gy,areaRight,gy,1,{0.14f,0.14f,0.15f,1});
         if (m_document.graphs.empty())
         {
             c.text(*m_font,"Drop a Blueprint JSON or supported .as source file",630,330,text,Align::Center);
@@ -7700,7 +7764,7 @@ namespace nx
             for(size_t i=0;i<graph.comments.size();++i)
             {
                 float cx,cy,cw,ch;if(!commentBounds(i,cx,cy,cw,ch))continue;
-                if(cx+cw<kLeft||cx>kRight||cy+ch<kTop||cy>kBottom)continue;
+                if(cx+cw<areaLeft||cx>areaRight||cy+ch<kTop||cy>kBottom)continue;
                 const Color ink=rgbColour(graph.comments[i].colour,{0.25f,0.37f,0.42f,1});
                 c.rect(cx,cy,cw,ch,{ink.r,ink.g,ink.b,0.25f});c.roundLine(cx,cy,cw,ch,5,1.5f,ink);
                 c.rect(cx,cy,cw,26*m_zoom,ink);const float grip=std::max(5.f,8.f*m_zoom);c.rect(cx+cw-grip,cy+ch-grip,grip,grip,ink);c.rect(cx,cy+ch-grip,grip,grip,ink);c.push();c.clip(cx+4,cy,cw-8,26*m_zoom);c.text(*m_font,graph.comments[i].title.c_str(),cx+8,cy+4,text);c.pop();
@@ -7723,7 +7787,7 @@ namespace nx
                 for(size_t j=1;j<points.size();++j)
                 {
                     const auto& a=points[j-1];const auto& b=points[j];
-                    if(std::max(a.x,b.x)<kLeft||std::min(a.x,b.x)>kRight||std::max(a.y,b.y)<kTop||std::min(a.y,b.y)>kBottom)continue;
+                    if(std::max(a.x,b.x)<areaLeft||std::min(a.x,b.x)>areaRight||std::max(a.y,b.y)<kTop||std::min(a.y,b.y)>kBottom)continue;
                     c.line(a.x,a.y,b.x,b.y,wire==m_highlightWire?3.5f:2.f+2*pulse,color);
                 }
                 if(points.size()>1){const auto& a=points[points.size()/2-1];const auto& b=points[points.size()/2];const float dx=b.x-a.x,dy=b.y-a.y,len=std::hypot(dx,dy);if(len>1){const float xx=(a.x+b.x)*.5f,yy=(a.y+b.y)*.5f,ux=dx/len,uy=dy/len;c.line(xx,yy,xx-6*ux+4*uy,yy-6*uy-4*ux,1.8f,color);c.line(xx,yy,xx-6*ux-4*uy,yy-6*uy+4*ux,1.8f,color);}}
@@ -7760,7 +7824,7 @@ namespace nx
             {
                 const auto& n=graph.nodes[i];
                 const float x=kLeft+m_x+nodeX(i)*m_zoom,y=kTop+m_y+nodeY(i)*m_zoom,w=rows[i].width*m_zoom,h=rows[i].height*m_zoom;
-                if(x+w<kLeft||x>kRight||y+h<kTop||y>kBottom) continue;
+                if(x+w<areaLeft||x>areaRight||y+h<kTop||y>kBottom) continue;
                 const auto* spec=blueprintSpec(n.kind);
                 const bool event=n.kind=="entry"||n.kind.rfind("event:",0)==0;
                 const bool pure=spec&&spec->pure;

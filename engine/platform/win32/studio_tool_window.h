@@ -25,7 +25,7 @@ namespace nx
                 if(!m_window)return false;
                 m_help=child(L"STATIC",L"",0,1);
                 m_search=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,2,WS_EX_CLIENTEDGE);
-                SendMessageW(m_search,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Search this panel..."));
+                SendMessageW(m_search,0x1501,TRUE,reinterpret_cast<LPARAM>(L"Search this panel...")); // EM_SETCUEBANNER (not declared by older SDKs)
                 m_list=child(L"LISTBOX",L"",WS_TABSTOP|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_HSCROLL,3,WS_EX_CLIENTEDGE);
                 m_value=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,4,WS_EX_CLIENTEDGE);
                 SendMessageW(m_value,EM_SETLIMITTEXT,4096,0);
@@ -45,8 +45,9 @@ namespace nx
             if(!m_window||!IsWindowVisible(m_window))return result;
             const bool changed=m_view.context!=view.context||m_view.rows!=view.rows;
             const bool contextChanged=m_view.context!=view.context;
+            if(m_view.help!=view.help)SetWindowTextW(m_help,wide(view.help).c_str());
+            if(m_view.action!=view.action)SetWindowTextW(m_activate,wide(view.action).c_str());
             m_view=view;
-            SetWindowTextW(m_help,wide(view.help).c_str());SetWindowTextW(m_activate,wide(view.action).c_str());
             if(changed)
             {
                 if(contextChanged)m_selectedKey.clear();

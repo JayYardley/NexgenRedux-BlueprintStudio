@@ -73,6 +73,14 @@ int main()
     CHECK(!nx::studioDebugActionEnabled(StudioDebugAction::Sync,debug));
     debug.sourceIdentity=true;
     CHECK(nx::studioDebugActionEnabled(StudioDebugAction::Sync,debug));
+    nx::StudioPanelView panelView;panelView.enabled=true;panelView.context="project-A:graph-1:revision-5";panelView.action="Open";
+    panelView.rows.push_back({"input","Input","123",true});panelView.rows.push_back({"wired","Connected input","",false});
+    CHECK(nx::studioPanelCommandMatches({nx::StudioPanelAction::Apply,panelView.context,"input","42"},panelView));
+    CHECK(!nx::studioPanelCommandMatches({nx::StudioPanelAction::Apply,"old revision","input","42"},panelView));
+    CHECK(!nx::studioPanelCommandMatches({nx::StudioPanelAction::Apply,panelView.context,"wired","42"},panelView));
+    CHECK(!nx::studioPanelCommandMatches({nx::StudioPanelAction::Activate,panelView.context,"missing",""},panelView));
+    panelView.enabled=false;
+    CHECK(!nx::studioPanelCommandMatches({nx::StudioPanelAction::Activate,panelView.context,"input",""},panelView));
     std::error_code ec;
     const auto base=fs::temp_directory_path(ec);
     CHECK(!ec);

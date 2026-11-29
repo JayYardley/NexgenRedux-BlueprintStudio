@@ -70,6 +70,9 @@ namespace nx
         float m_splitStartY=0;
         bool m_detachLeft=false,m_detachRight=false,m_panelShortcut=false;
         unsigned m_floatPanels=0;
+        std::string m_floatingSequence;
+        double m_panelRefresh=0;
+        std::vector<const BlueprintNodeSpec*> compatibleCatalogue() const;
         bool graphLeftHidden() const{return m_graphHideLeft||m_detachLeft;}
         bool graphRightHidden() const{return m_graphHideRight||m_detachRight;}
         StudioPanelView floatingPanelView(unsigned panel) const;
