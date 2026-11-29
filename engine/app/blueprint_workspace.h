@@ -4,6 +4,7 @@
 #include "tools/blueprint/native_assets.h"
 #include "audio/audio.h"
 #include "canvas/canvas.h"
+#include "platform/platform.h"
 #include <utility>
 
 class asIScriptContext;
@@ -64,6 +65,16 @@ namespace nx
         float kWidth=1280,kHeight=720,kLeft=248,kRight=1012,kBottom=674;
         float m_leftPanel=248,m_graphRightPanel=268,m_actorRightPanel=310;
         int m_splitter=0;
+        int m_componentRowBias=0,m_navRowBias=0,m_paletteRowBias=0,m_splitStartBias=0;
+        size_t m_componentRows=3;
+        float m_splitStartY=0;
+        bool m_detachLeft=false,m_detachRight=false,m_panelShortcut=false;
+        unsigned m_floatPanels=0;
+        bool graphLeftHidden() const{return m_graphHideLeft||m_detachLeft;}
+        bool graphRightHidden() const{return m_graphHideRight||m_detachRight;}
+        StudioPanelView floatingPanelView(unsigned panel) const;
+        void openFloatingPanel(Services& s,unsigned panel);
+        void updateFloatingPanels(Services& s);
         unsigned m_uiScale=0; // automatic, 100%, 125%, 150%
         void openActorGraph(bool construction);
         void loadLayout(Services& s);

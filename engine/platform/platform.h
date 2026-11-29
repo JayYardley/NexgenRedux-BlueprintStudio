@@ -182,6 +182,26 @@ namespace nx
         StudioDebugAction action=StudioDebugAction::None;
         std::string text;
     };
+    // Native floating tools use stable document keys, not pointers or a second project.
+    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, Count };
+    struct StudioPanelRow
+    {
+        std::string key,label,value;
+        bool editable=false;
+        bool operator==(const StudioPanelRow&) const = default;
+    };
+    struct StudioPanelView
+    {
+        std::string title,context,help,action;
+        std::vector<StudioPanelRow> rows;
+        bool enabled=false;
+    };
+    enum class StudioPanelAction : u8 { None, Close, Activate, Apply };
+    struct StudioPanelCommand
+    {
+        StudioPanelAction action=StudioPanelAction::None;
+        std::string context,key,value;
+    };
     class Platform
     {
     public:
@@ -219,6 +239,9 @@ namespace nx
         virtual bool openStudioDebugger(const StudioDebugView&) { return false; }
         virtual StudioDebugCommand updateStudioDebugger(const StudioDebugView&) { return {}; }
         virtual void closeStudioDebugger() {}
+        virtual bool openStudioPanel(StudioPanel,const StudioPanelView&) {return false;}
+        virtual StudioPanelCommand updateStudioPanel(StudioPanel,const StudioPanelView&) {return {};}
+        virtual void closeStudioPanels() {}
         // Exclusive desktop authoring lease for the current own/ directory.
         // Released by the OS if the process exits unexpectedly.
         virtual bool acquireBlueprintLease() { return false; }

@@ -1,0 +1,189 @@
+#pragma once
+#include "platform/platform.h"
+#include <windows.h>
+#include <algorithm>
+#include <utility>
+
+namespace nx
+{
+    // Each tool has an independent resizable modeless HWND. All mutations go through
+    // the workspace's existing document API on its main thread.
+    class StudioToolWindow
+    {
+    public:
+        ~StudioToolWindow(){destroy();}
+        bool open(HWND owner,const StudioPanelView& view)
+        {
+            if(!m_window)
+            {
+                WNDCLASSEXW wc={};wc.cbSize=sizeof(wc);wc.hInstance=GetModuleHandleW(nullptr);
+                wc.lpfnWndProc=procedure;wc.lpszClassName=L"NexgenStudioToolPanel";
+                wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);
+                if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
+                m_window=CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,wide(view.title).c_str(),
+                    WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,460,550,owner,nullptr,wc.hInstance,this);
+                if(!m_window)return false;
+                m_help=child(L"STATIC",L"",0,1);
+                m_search=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,2,WS_EX_CLIENTEDGE);
+                SendMessageW(m_search,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Search this panel..."));
+                m_list=child(L"LISTBOX",L"",WS_TABSTOP|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_HSCROLL,3,WS_EX_CLIENTEDGE);
+                m_value=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,4,WS_EX_CLIENTEDGE);
+                SendMessageW(m_value,EM_SETLIMITTEXT,4096,0);
+                m_activate=child(L"BUTTON",L"Open",WS_TABSTOP|BS_PUSHBUTTON,5);
+                m_apply=child(L"BUTTON",L"Apply value",WS_TABSTOP|BS_PUSHBUTTON,6);
+                m_dock=child(L"BUTTON",L"Dock back / close",WS_TABSTOP|BS_PUSHBUTTON,7);
+                if(!m_help||!m_search||!m_list||!m_value||!m_activate||!m_apply||!m_dock){destroy();return false;}
+                layout();
+            }
+            m_pending={};m_view={};m_selectedKey.clear();
+            ShowWindow(m_window,SW_SHOWNORMAL);update(view);SetForegroundWindow(m_window);SetFocus(m_search);
+            return true;
+        }
+        StudioPanelCommand update(const StudioPanelView& view)
+        {
+            auto result=std::move(m_pending);m_pending={};
+            if(!m_window||!IsWindowVisible(m_window))return result;
+            const bool changed=m_view.context!=view.context||m_view.rows!=view.rows;
+            const bool contextChanged=m_view.context!=view.context;
+            m_view=view;
+            SetWindowTextW(m_help,wide(view.help).c_str());SetWindowTextW(m_activate,wide(view.action).c_str());
+            if(changed)
+            {
+                if(contextChanged)m_selectedKey.clear();
+                rebuild();
+            }
+            refreshButtons();
+            return result;
+        }
+        bool dialogMessage(MSG& msg)
+        {return m_window&&IsWindowVisible(m_window)&&(msg.hwnd==m_window||IsChild(m_window,msg.hwnd))&&IsDialogMessageW(m_window,&msg);}
+        void destroy()
+        {
+            if(m_window)DestroyWindow(m_window);
+            m_window=m_help=m_search=m_list=m_value=m_activate=m_apply=m_dock=nullptr;
+            m_pending={};m_view={};m_visible.clear();m_selectedKey.clear();
+        }
+    private:
+        static std::wstring wide(const std::string& value)
+        {
+            if(value.empty())return {};
+            const int count=MultiByteToWideChar(CP_UTF8,0,value.c_str(),-1,nullptr,0);
+            if(count<=0)return {};
+            std::wstring result(static_cast<size_t>(count),L'\0');
+            if(!MultiByteToWideChar(CP_UTF8,0,value.c_str(),-1,result.data(),count))return {};
+            result.pop_back();return result;
+        }
+        static std::string read(HWND window)
+        {
+            const int length=GetWindowTextLengthW(window);
+            std::wstring value(static_cast<size_t>(length)+1,L'\0');
+            GetWindowTextW(window,value.data(),length+1);
+            const int count=WideCharToMultiByte(CP_UTF8,0,value.c_str(),-1,nullptr,0,nullptr,nullptr);
+            if(count<=0)return {};
+            std::string result(static_cast<size_t>(count),'\0');
+            if(!WideCharToMultiByte(CP_UTF8,0,value.c_str(),-1,result.data(),count,nullptr,nullptr))return {};
+            result.pop_back();return result;
+        }
+        static std::string lower(std::string s)
+        {for(char& ch:s)if(ch>='A'&&ch<='Z')ch=static_cast<char>(ch-'A'+'a');return s;}
+        HWND child(const wchar_t* kind,const wchar_t* label,DWORD style,int id,DWORD ex=0)
+        {
+            HWND control=CreateWindowExW(ex,kind,label,WS_CHILD|WS_VISIBLE|style,0,0,1,1,m_window,
+                reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
+            SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);
+            return control;
+        }
+        const StudioPanelRow* selection() const
+        {
+            const auto at=SendMessageW(m_list,LB_GETCURSEL,0,0);
+            if(at==LB_ERR||static_cast<size_t>(at)>=m_visible.size())return nullptr;
+            return &m_view.rows[m_visible[static_cast<size_t>(at)]];
+        }
+        void refreshButtons()
+        {
+            const auto* row=selection();
+            EnableWindow(m_activate,m_view.enabled&&row&&!m_view.action.empty());
+            EnableWindow(m_apply,m_view.enabled&&row&&row->editable);
+            EnableWindow(m_value,m_view.enabled&&row&&row->editable);
+        }
+        void select()
+        {
+            const auto* row=selection();m_selectedKey=row?row->key:std::string{};
+            SetWindowTextW(m_value,row?wide(row->value).c_str():L"");refreshButtons();
+        }
+        void rebuild()
+        {
+            if(!m_list)return;
+            const auto query=lower(read(m_search));
+            SendMessageW(m_list,WM_SETREDRAW,FALSE,0);SendMessageW(m_list,LB_RESETCONTENT,0,0);
+            m_visible.clear();int selected=-1;
+            for(size_t i=0;i<m_view.rows.size();++i)
+            {
+                const auto& row=m_view.rows[i];const auto label=row.label+(row.value.empty()?"":" = "+row.value);
+                if(!query.empty()&&lower(label).find(query)==std::string::npos)continue;
+                const auto native=wide(label);
+                const auto at=SendMessageW(m_list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(native.c_str()));
+                if(at<0)continue;
+                m_visible.push_back(i);
+                if(row.key==m_selectedKey)selected=static_cast<int>(at);
+            }
+            SendMessageW(m_list,LB_SETHORIZONTALEXTENT,1600,0);
+            SendMessageW(m_list,LB_SETCURSEL,static_cast<WPARAM>(selected),0);
+            SendMessageW(m_list,WM_SETREDRAW,TRUE,0);InvalidateRect(m_list,nullptr,TRUE);
+            if(GetFocus()!=m_value||!selection())select();
+        }
+        void layout()
+        {
+            if(!m_dock)return;
+            RECT r={};GetClientRect(m_window,&r);
+            const int width=static_cast<int>(r.right),height=static_cast<int>(r.bottom),space=width-24,third=space/3;
+            MoveWindow(m_help,12,10,space,43,TRUE);MoveWindow(m_search,12,55,space,26,TRUE);
+            MoveWindow(m_list,12,89,space,std::max(20,height-180),TRUE);
+            MoveWindow(m_value,12,height-83,space,28,TRUE);
+            MoveWindow(m_activate,12,height-45,third-4,32,TRUE);
+            MoveWindow(m_apply,12+third,height-45,third-4,32,TRUE);
+            MoveWindow(m_dock,12+2*third,height-45,space-2*third,32,TRUE);
+        }
+        void submit(StudioPanelAction action)
+        {
+            const auto* row=selection();
+            if(!m_view.enabled||!row||(action==StudioPanelAction::Apply&&!row->editable)||(action==StudioPanelAction::Activate&&m_view.action.empty()))return;
+            m_pending={action,m_view.context,row->key,action==StudioPanelAction::Apply?read(m_value):std::string{}};
+        }
+        void hide(){m_pending={StudioPanelAction::Close,{},{},{}};ShowWindow(m_window,SW_HIDE);}
+        static LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM wParam,LPARAM lParam)
+        {
+            if(message==WM_NCCREATE)
+            {
+                const auto* create=reinterpret_cast<const CREATESTRUCTW*>(lParam);
+                SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+            }
+            auto* self=reinterpret_cast<StudioToolWindow*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+            if(self)
+            {
+                if(message==WM_CLOSE){self->hide();return 0;}
+                if(message==WM_SIZE){self->layout();return 0;}
+                if(message==WM_GETMINMAXINFO)
+                {
+                    auto* bounds=reinterpret_cast<MINMAXINFO*>(lParam);bounds->ptMinTrackSize.x=340;bounds->ptMinTrackSize.y=300;return 0;
+                }
+                if(message==WM_COMMAND)
+                {
+                    const auto id=LOWORD(wParam),event=HIWORD(wParam);
+                    if(id==2&&event==EN_CHANGE){self->rebuild();return 0;}
+                    if(id==3&&event==LBN_SELCHANGE){self->select();return 0;}
+                    if(id==3&&event==LBN_DBLCLK){self->submit(StudioPanelAction::Activate);return 0;}
+                    if(event==BN_CLICKED&&id==5){self->submit(StudioPanelAction::Activate);return 0;}
+                    if(event==BN_CLICKED&&id==6){self->submit(StudioPanelAction::Apply);return 0;}
+                    if(event==BN_CLICKED&&id==7){self->hide();return 0;}
+                }
+            }
+            return DefWindowProcW(window,message,wParam,lParam);
+        }
+        HWND m_window=nullptr,m_help=nullptr,m_search=nullptr,m_list=nullptr,m_value=nullptr,m_activate=nullptr,m_apply=nullptr,m_dock=nullptr;
+        StudioPanelView m_view;
+        StudioPanelCommand m_pending;
+        std::vector<size_t> m_visible;
+        std::string m_selectedKey;
+    };
+}

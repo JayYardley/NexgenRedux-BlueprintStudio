@@ -10,6 +10,7 @@
 #include <string.h>
 #include <wchar.h>
 #include "platform/win32/studio_debug_window.h"
+#include "platform/win32/studio_tool_window.h"
 
 namespace nx
 {
@@ -21,6 +22,7 @@ namespace nx
         public:
             ~PlatformWin32() override
             {
+                closeStudioPanels();
                 m_studioDebug.close();
                 if(m_blueprintProcess)CloseHandle(m_blueprintProcess);
                 if (m_window)
@@ -33,6 +35,9 @@ namespace nx
             bool openStudioDebugger(const StudioDebugView& view) override { return m_studioDebug.open(m_window,view); }
             StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override { return m_studioDebug.update(view); }
             void closeStudioDebugger() override { m_studioDebug.close(); }
+            bool openStudioPanel(StudioPanel panel,const StudioPanelView& view) override {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)&&m_studioTools[i].open(m_window,view);}
+            StudioPanelCommand updateStudioPanel(StudioPanel panel,const StudioPanelView& view) override {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)?m_studioTools[i].update(view):StudioPanelCommand{};}
+            void closeStudioPanels() override {for(auto& tool:m_studioTools)tool.destroy();}
 
             bool startBlueprintProcess(const std::string& program,const std::vector<std::string>& args,const std::string& secret) override
             {
@@ -154,6 +159,8 @@ namespace nx
                         m_quit = true;
                     }
                     if(m_studioDebug.dialogMessage(message))continue;
+                    bool toolMessage=false;for(auto& tool:m_studioTools)if(tool.dialogMessage(message)){toolMessage=true;break;}
+                    if(toolMessage)continue;
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
                 }
@@ -554,6 +561,7 @@ namespace nx
             }
 
             StudioDebugWindow m_studioDebug;
+            StudioToolWindow m_studioTools[static_cast<size_t>(StudioPanel::Count)];
             HANDLE m_blueprintProcess=nullptr;
             HWND m_window = nullptr;
             HCURSOR m_pointer = nullptr;
