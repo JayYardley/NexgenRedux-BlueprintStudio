@@ -1,5 +1,6 @@
 #include "tools/blueprint/native_assets.h"
 #include "tools/blueprint/native_compile.h"
+#include "tools/blueprint/native_import.h"
 #include "platform/platform.h"
 #include "base/json_tree.h"
 #include "base/json_value.h"
@@ -388,6 +389,23 @@ namespace nx
     {
         BlueprintDocument candidate;candidate.create();
         if(id=="blank"){document=std::move(candidate);error.clear();return true;}
+        if(id=="redux-tiles")
+        {
+            static constexpr char script[]=
+#include "tools/blueprint/redux_tiles.inc"
+            ;
+            if(!importBlueprintScreen(script,candidate,error))return false;
+            candidate.name="Redux Tiles (editable)";
+            const char* notes[]={"Load the original Redux tilemap and fonts.","Move the brush with the direction actions and paint with the existing Scene tile API.","Draw the native map, brush outline and controller hints."};
+            for(size_t i=0;i<candidate.graphs.size();++i)
+            {
+                const auto& g=candidate.graphs[i];const char* note=g.name=="onEnter"?notes[0]:g.name=="update"?notes[1]:g.name=="draw"?notes[2]:g.name=="placeOf"?"Convert tile coordinates to native world coordinates.":nullptr;
+                if(!note)continue;
+                std::vector<size_t> nodes;for(size_t n=0;n<g.nodes.size();++n)nodes.push_back(n);
+                if(!candidate.addComment(i,nodes,note,error))return false;
+            }
+            document=std::move(candidate);return true;
+        }
         if(id=="bouncing-sphere")
         {
             static constexpr char project[]=
@@ -794,6 +812,16 @@ namespace nx
     bool blueprintStageTemplateMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
     {
         if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"){error.clear();return true;}
+        if(id=="redux-tiles")
+        {
+            if(!blueprintAssetRoot(root)||!ensure(p,root+"/Screen")||!ensure(p,root+"/Screen/asset")||!ensure(p,root+"/Screen/asset/reference"))
+            {error="Cannot create Redux Tiles asset folders.";return false;}
+            size_t total=0;const auto dest="own/"+root+"/Screen/asset/";
+            return copy(p,"showcase/tiles/asset/scene.json",dest+"scene.json",total,error)&&
+                copy(p,"showcase/tiles/asset/terrain.png",dest+"terrain.png",total,error)&&
+                copy(p,"showcase/tiles/main.as",dest+"reference/tiles-original.as",total,error)&&
+                copy(p,"showcase/tiles/screen.json",dest+"reference/screen-original.json",total,error);
+        }
         if((id!="first-person"&&id!="third-person")||!blueprintAssetRoot(root)){error="Invalid template media request.";return false;}
         if(!ensure(p,root+"/_global")||!ensure(p,root+"/_global/model"))
         {error="Cannot create template model folder.";return false;}

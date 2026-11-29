@@ -5745,7 +5745,7 @@ namespace nx
         if(!studioDebugActionEnabled(command.action,view))return;
         switch(command.action)
         {
-            case StudioDebugAction::Scan:m_device.scan(s.platform->seconds());break;
+            case StudioDebugAction::Scan:m_device.scan(s.platform->seconds(),command.text.empty()?m_deviceAddress:command.text);break;
             case StudioDebugAction::Connect:
                 if(!m_device.active()){m_deviceAddress=command.text;m_deviceFeedback.clear();m_device.connect(m_deviceAddress,s.platform->seconds());}
                 break;
@@ -5807,7 +5807,7 @@ namespace nx
                 m_deviceWatchEditing=true;m_deviceAddressEditing=false;input.setTyping(true);return;
             }
         }
-        if(click&&in(x,y,520,150,710,190)&&!m_device.active()&&!m_device.scanning()){m_deviceAddressEditing=false;input.setTyping(false);m_device.scan(s.platform->seconds());return;}
+        if(click&&in(x,y,520,150,710,190)&&!m_device.active()&&!m_device.scanning()){m_deviceAddressEditing=false;input.setTyping(false);m_device.scan(s.platform->seconds(),m_deviceAddress);return;}
         bool attach=click&&in(x,y,730,150,900,190);
         if(!m_device.active()&&!m_device.scanning()&&click&&in(x,y,140,150,510,190)){m_deviceAddressEditing=true;input.setTyping(true);}
         if(m_deviceAddressEditing)for(u32 i=0;i<input.typedCount();++i)
@@ -7284,8 +7284,8 @@ namespace nx
                 if(!m_browsing){m_projectCreate=0;input.setTyping(false);}
                 m_left=left;return;
             }
-            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere"};
-            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere"};
+            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles"};
+            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles"};
             if(click&&in(x,y,28,166,250,302))
             {
                 if(y<206)m_projectPage=0;else if(y>=214&&y<254)m_projectPage=1;else if(y>=262)m_projectPage=2;else {m_left=left;return;}
@@ -7317,7 +7317,7 @@ namespace nx
             {
                 const unsigned column=static_cast<unsigned>((x-280)/320),row=static_cast<unsigned>((y-166)/114);
                 const unsigned index=row*3+column;
-                if(index<8&&in(x,y,280+320.f*column,166+114.f*row,580+320.f*column,268+114.f*row))selectTemplate(index+1);
+                if(index<9&&in(x,y,280+320.f*column,166+114.f*row,580+320.f*column,268+114.f*row))selectTemplate(index+1);
             }
             else if(click&&in(x,y,860,116,1000,150))
             {m_browsing=false;m_projectCreate=0;input.setTyping(false);}
@@ -8616,10 +8616,10 @@ namespace nx
                 projectButton(860,116,140,"Editor");projectButton(1010,116,225,"Close Studio");
                 if(m_projectPage==1)
                 {
-                    const char* names[]={"Blank","First person","Third person","Cinematic","Flight","Rolling ball","Health HUD","Bouncing sphere"};
-                    const char* descriptions[]={"Start from scratch","Character and camera","Chase camera","Camera sequence","Aerial controls","Physics ball","Segmented UI","Physics and collision"};
-                    const char* icons[]={"field","label","component","image","scaleBox","toggle","progress","grid"};
-                    for(unsigned i=0;i<8;++i)
+                    const char* names[]={"Blank","First person","Third person","Cinematic","Flight","Rolling ball","Health HUD","Bouncing sphere","Redux Tiles"};
+                    const char* descriptions[]={"Start from scratch","Character and camera","Chase camera","Camera sequence","Aerial controls","Physics ball","Segmented UI","Physics and collision","Editable native tilemap"};
+                    const char* icons[]={"field","label","component","image","scaleBox","toggle","progress","grid","grid"};
+                    for(unsigned i=0;i<9;++i)
                     {
                         const float x=280+320.f*(i%3),y=166+114.f*(i/3);
                         const bool selected=m_projectCreate==i+1;

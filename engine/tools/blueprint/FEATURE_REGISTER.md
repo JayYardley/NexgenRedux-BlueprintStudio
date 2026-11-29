@@ -53,3 +53,9 @@ Added Linux X11 and macOS Cocoa modeless tool-window implementations of StudioPa
 ### Acceptance coverage
 
 Added X11 interaction regression for the scene divider and separate graph tool window (open, resize, close, retain project). See [original Xbox hardware acceptance](XBOX_HARDWARE_ACCEPTANCE.md) for the required physical test matrix. Hardware is explicitly NOT RUN. The release branch should not be created until the intended 8.2 scope is completed and verified.
+
+### Real Redux project editing: Tiles
+
+Added **Redux Tiles** under New project. It imports an adapted version of the actual pinned Redux Tiles showcase into normal editable nodes and preserves its original scene JSON, terrain sheet, source and manifest in the new project's private media. The original showcase is never overwritten. The source adaptation moves asset loads into onEnter, makes numeric and colour types explicit, expresses clamped brush movement with branches, and captures the position before the tile actions. The original and generated scripts are exercised against identical native media by the runtime regression. New importer coverage includes comma-separated member/module field declarations and existing Vec2 component and sine/cosine nodes.
+
+Remaining tooling exposed by this exercise: direct tile-map painting in the native Studio scene workspace; expression-based field initializers with construction semantics; automatic unambiguous typed conversions; nested effectful calls with evaluation-order preservation; source-to-node mapping and lossless mixed source editing; named colour constants. These are not marked complete. See REDUX_PROJECT_EDIT_AUDIT.md.

@@ -4004,3 +4004,42 @@ NX_TEST(beta31BouncingSphereEditableProject)
     NX_INFO("Bounce summary: minimum y=%.3f, rebound apex=%.3f",low,highAfter);
     NX_EXPECT(fell && bounced && low>0.2f && low<0.8f && highAfter>1.5f);
 }
+
+#ifdef NX_DESKTOP_BLUEPRINT
+NX_TEST(nativeReduxTilesTemplateUsesRealShowcaseFiles)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string error,bytes,code;
+    if(!blueprintProjectTemplate("redux-tiles",doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,code,error))
+    {NX_ERROR("Redux Tiles template: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(reopened.function("Screen","placeOf")&&code.find("Scene::setTile")!=std::string::npos&&code.find("Scene::draw")!=std::string::npos);
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error));
+    if(!blueprintStageTemplateMedia(r.platform,doc.assetRoot,"redux-tiles",error)){NX_ERROR("Tiles assets: %s",error.c_str());NX_EXPECT(false);return;}
+    const auto prefix="own/"+doc.assetRoot+"/Screen/asset/";
+    for(const char* name:{"scene.json","terrain.png","reference/tiles-original.as","reference/screen-original.json"})
+    {NX_EXPECT(r.platform.files.count(prefix+name)&&!r.platform.files[prefix+name].empty());}
+    FileData original,scene;NX_EXPECT(r.platform.readFile("showcase/tiles/main.as",original,MemTag::General));
+    const std::string originalSource(reinterpret_cast<const char*>(original.data),original.size);
+    NX_EXPECT(originalSource==r.platform.files[prefix+"reference/tiles-original.as"]);
+    NX_EXPECT(r.platform.readFile("showcase/tiles/asset/scene.json",scene,MemTag::General));
+    NX_EXPECT(std::string(reinterpret_cast<const char*>(scene.data),scene.size)==r.platform.files[prefix+"scene.json"]);
+    // Use native runtime files, not a replacement renderer. Exercise both actual
+    // original code and generated code against the same original map and texture.
+    for(const auto& script:std::vector<std::string>{originalSource,code})
+    {
+        Rig playback;NX_EXPECT(playback.ok);if(!playback.ok)return;
+        playback.platform.files["project/main/screen.json"]="{\"title\":\"Redux Tiles\"}";
+        playback.platform.files["project/main/main.as"]=script;
+        playback.platform.files["project/main/asset/scene.json"]=r.platform.files[prefix+"scene.json"];
+        playback.platform.files["project/main/asset/terrain.png"]=r.platform.files[prefix+"terrain.png"];
+        if(!playback.screens.init(playback.services,"project","main")){NX_EXPECT(false);return;}
+        playback.step(5);NX_EXPECT(!playback.screens.failed());
+        playback.platform.state.keys[static_cast<size_t>(Key::Right)]=true;
+        playback.step(12);playback.platform.state.keys[static_cast<size_t>(Key::Right)]=false;
+        playback.platform.state.keys[static_cast<size_t>(Key::Enter)]=true;
+        playback.step(3);playback.platform.state.keys[static_cast<size_t>(Key::Enter)]=false;
+        playback.step(3);NX_EXPECT(!playback.screens.failed());
+    }
+}
+#endif
