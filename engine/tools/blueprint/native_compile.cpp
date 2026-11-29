@@ -236,6 +236,21 @@ namespace nx
                     const auto phase="(("+turns+") == floor("+turns+") ? float(0) : ("+turns+") * float(6.283185307179586))";
                     result="(("+center+") + Vec3(sin("+phase+") * ("+radius+"), "+height+", cos("+phase+") * ("+radius+")))";return true;
                 }
+                if((n.kind=="data:method-call"||n.kind=="data:method-value")&&pin=="result")
+                {
+                    if(n.kind=="data:method-call")
+                    {
+                        if(!available[node])return fail(node,"Method result used before execution.");
+                        result="bp_value_"+std::to_string(node);return true;
+                    }
+                    const auto* method=document.objectMethodGraph(n.ref);
+                    if(!method)return fail(node,"Unknown object method.");
+                    std::string target;if(!value(node,"target",target,depth))return false;
+                    result="("+target+").bp_method_"+method->objectMethod+"(";
+                    for(size_t i=0;i<method->parameters.size();++i)
+                    {std::string arg;if(!value(node,"arg_"+method->parameters[i].name,arg,depth))return false;if(i)result+=", ";result+=arg;}
+                    result+=")";return true;
+                }
                 if(n.kind.rfind("data:",0)==0)
                 {
                     const auto* decl=document.dataType(n.ref);if(!decl)return fail(node,"Unknown custom type.");
@@ -258,7 +273,14 @@ namespace nx
                     {
                         std::string v;if(!value(node,"value",v,depth))return false;result="int("+v+")";return true;
                     }
-                    if(n.kind=="data:new-object"){result=type+"()";return true;}
+                    if(n.kind=="data:object-self"){result="this";return true;}
+                    if(n.kind=="data:new-object")
+                    {
+                        result=type+"(";
+                        if(const auto* ctor=document.objectMethod(n.ref,"constructor"))for(size_t i=0;i<ctor->parameters.size();++i)
+                        {std::string arg;if(!value(node,"arg_"+ctor->parameters[i].name,arg,depth))return false;if(i)result+=", ";result+=arg;}
+                        result+=")";return true;
+                    }
                     if(n.kind=="data:null-object"){result="null";return true;}
                     if(n.kind=="data:capture-object"&&pin=="result")
                     {
@@ -718,6 +740,19 @@ namespace nx
                     source+=pad+"bp_bound_"+n.ref+(n.kind=="dispatch:bind"?" = true;\n":" = false;\n");
                     mark(start,to);node=to;pin="then";++depth;continue;
                 }
+                if(n.kind=="data:method-call")
+                {
+                    const auto* method=document.objectMethodGraph(n.ref);
+                    if(!method||method->objectMethod=="constructor")return fail(to,"Unknown object method.");
+                    std::string target;if(!value(to,"target",target,0))return false;
+                    std::string call="("+target+").bp_method_"+method->objectMethod+"(";
+                    for(size_t i=0;i<method->parameters.size();++i)
+                    {std::string arg;if(!value(to,"arg_"+method->parameters[i].name,arg,0))return false;if(i)call+=", ";call+=arg;}
+                    call+=")";
+                    if(method->returnType=="void")source+=pad+call+";\n";
+                    else {source+=pad+method->returnType+" bp_value_"+std::to_string(to)+" = "+call+";\n";available[to]=true;}
+                    mark(start,to);node=to;pin="then";++depth;continue;
+                }
                 if(n.kind=="data:write-struct"||n.kind=="data:write-object")
                 {
                     const auto* decl=document.dataType(n.ref);
@@ -1109,7 +1144,24 @@ namespace nx
                     args+=p.type+" value_"+p.name;
                     body+="        "+std::string(p.type.ends_with("@")?"@":"")+"bp_"+p.name+" = value_"+p.name+";\n";
                 }
-                result+="    "+type+"() {}\n    "+type+"("+args+")\n    {\n"+body+"    }\n}\n";
+                if(!document.objectMethod(g.name,"constructor"))
+                    result+="    "+type+"() {}\n    "+type+"("+args+")\n    {\n"+body+"    }\n";
+                for(size_t gi=0;gi<document.graphs.size();++gi)
+                {
+                    const auto& method=document.graphs[gi];if(method.objectType!=g.name)continue;
+                    const auto entry=std::find_if(method.nodes.begin(),method.nodes.end(),[](const BlueprintDocument::Node& n){return n.kind=="entry";});
+                    if(entry==method.nodes.end()){error="Missing object method entry.";return false;}
+                    const auto index=static_cast<size_t>(entry-method.nodes.begin());
+                    std::string signature;for(const auto& p:method.parameters){if(!signature.empty())signature+=", ";signature+=p.type+" bp_arg_"+p.name;}
+                    const auto start=result.size();
+                    result+="    "+(method.objectMethod=="constructor"?type:method.returnType+" bp_method_"+method.objectMethod)+"("+signature+")\n    {\n";
+                    spans.push_back({start,result.size(),{gi,index}});
+                    Emitter e{document,method,result,error,std::vector<bool>(method.nodes.size(),false),std::vector<bool>(method.nodes.size(),false),gi,location,spans};
+                    if(method.returnType!="void"&&!e.returns(index,"then",0))return e.fail(index,"Not every object method path returns a value.");
+                    if(!e.flow(index,"then",2,0))return false;
+                    result+="    }\n";
+                }
+                result+="}\n";
             }
         }
         for(size_t gi=0;gi<document.graphs.size();++gi)
@@ -1234,7 +1286,7 @@ namespace nx
         for(size_t graphIndex=0;graphIndex<document.graphs.size();++graphIndex)
         {
             const auto& graph=document.graphs[graphIndex];
-            if(graph.owner!=classOwner||graph.sharedLibrary||graph.dataRole=="enum"||graph.dataRole=="struct")continue;
+            if(graph.owner!=classOwner||graph.sharedLibrary||!graph.objectType.empty()||graph.dataRole=="enum"||graph.dataRole=="struct")continue;
             const bool inheritedEmpty=!parent.empty()&&graph.kind=="event"&&graph.nodes.size()==1;
             const bool timerWrapper=inheritedEmpty&&graph.name=="update"&&!deferred.empty();
             if(inheritedEmpty&&!timerWrapper)continue;
@@ -1633,6 +1685,7 @@ uint bp_audio_normalize(Samples@ s, uint start, uint frames, float peak)
             for(const auto& p:graph.parameters)if(pin=="arg_"+p.name)return "bp_arg_"+p.name;
             return {};
         }
+        if(n.kind=="data:capture-object"&&pin=="result")return "bp_object_local_"+suffix;
         if(n.kind.rfind("capture:",0)==0&&pin=="result")return "bp_local_"+n.ref+"_"+suffix;
         if((n.kind=="repeat"||n.kind=="flow:for-int"||n.kind=="flow:for-uint")&&pin=="index")return "bp_index_"+suffix;
         if(n.kind.rfind("flow:foreach:",0)==0&&(pin=="index"||pin=="element"))return "bp_"+pin+"_"+suffix;
@@ -1643,7 +1696,7 @@ uint bp_audio_normalize(Samples@ s, uint start, uint frames, float peak)
             if(pin=="found"&&n.kind=="camera:orbit-timed")return "bp_orbit_found_"+suffix;
             if(pin=="progress"||pin=="elapsed"||pin=="finished")return "bp_timeline_"+pin+"_"+suffix;
         }
-        if(pin=="result"&&(n.kind=="call:function"||n.kind=="call:library"||n.kind=="call:parent"||n.kind=="spawn:box"||n.kind=="spawn:plane"||n.kind=="actor:spawn-asset"||n.kind=="level:attach"||n.kind=="attach:behaviour"||
+        if(pin=="result"&&(n.kind=="data:method-call"||n.kind=="call:function"||n.kind=="call:library"||n.kind=="call:parent"||n.kind=="spawn:box"||n.kind=="spawn:plane"||n.kind=="actor:spawn-asset"||n.kind=="level:attach"||n.kind=="attach:behaviour"||
             (!spec->pure&&!spec->call.empty()&&!spec->result.empty()&&spec->result!="void")))return "bp_value_"+suffix;
         if(spec->hasOut&&pin!="result"&&pin!="then")for(const auto& p:spec->outputs)if(p.name==pin)return "bp_out_"+suffix+"_"+pin;
         return {};

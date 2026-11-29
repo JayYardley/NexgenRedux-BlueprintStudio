@@ -687,8 +687,8 @@ namespace nx
         const auto& g=m_document.graphs[m_graph];
         if(m_selection>=g.nodes.size()){m_status="Select a function call first.";return;}
         const auto& n=g.nodes[m_selection];
-        if(n.kind!="call:function"&&n.kind!="call:expression"&&n.kind!="call:library"&&n.kind!="call:parent"&&n.kind!="call:event"&&n.kind!="async:start"){m_status="Select a function call first.";return;}
-        const auto* target=n.kind=="call:library"?m_document.libraryFunction(n.ref):n.kind=="call:parent"?m_document.function(m_document.parentBehaviour(g.owner),g.name):m_document.function(g.owner,n.ref);
+        if(n.kind!="data:method-call"&&n.kind!="data:method-value"&&n.kind!="data:new-object"&&n.kind!="call:function"&&n.kind!="call:expression"&&n.kind!="call:library"&&n.kind!="call:parent"&&n.kind!="call:event"&&n.kind!="async:start"){m_status="Select a function call first.";return;}
+        const auto* target=n.kind=="data:method-call"||n.kind=="data:method-value"?m_document.objectMethodGraph(n.ref):n.kind=="data:new-object"?m_document.objectMethod(n.ref,"constructor"):n.kind=="call:library"?m_document.libraryFunction(n.ref):n.kind=="call:parent"?m_document.function(m_document.parentBehaviour(g.owner),g.name):m_document.function(g.owner,n.ref);
         if(!target){m_status="Function target is missing.";return;}
         if(m_graphBack.size()>=32)m_graphBack.erase(m_graphBack.begin());
         m_graphBack.emplace_back(g.owner,g.name);selectGraph(static_cast<size_t>(target-m_document.graphs.data()));m_status="Opened function. Back returns to caller.";
@@ -871,6 +871,11 @@ namespace nx
                     BlueprintNodeSpec resolved;
                     if(m_document.nodeSpec(graph,{"",base->id,fn.name},resolved))consider(resolved,fn.name,(fn.inlineMacro?"Macro":base->title)+" "+fn.name);
                 }
+            }
+            else if(base->id=="data:method-call"||base->id=="data:method-value")
+            {
+                for(const auto& method:m_document.graphs)if(!method.objectType.empty())
+                {BlueprintNodeSpec resolved;if(m_document.nodeSpec(graph,{"",base->id,method.name},resolved))consider(resolved,method.name,resolved.title);}
             }
             else if(base->id.rfind("data:",0)==0)
             {
@@ -5255,7 +5260,7 @@ namespace nx
     {
         std::vector<VariableRow> rows;
         const auto& owner=m_document.graphs[m_graph].owner;
-        for(const auto& g:m_document.graphs)if(g.owner==owner)for(const auto& f:g.fields)rows.push_back({f,false,true});
+        for(const auto& g:m_document.graphs)if(g.owner==owner&&g.dataRole!="struct")for(const auto& f:g.fields)rows.push_back({f,false,true});
         for(auto at=m_document.parentBehaviour(owner);!at.empty();at=m_document.parentBehaviour(at))
             for(const auto& g:m_document.graphs)if(g.owner==at)for(const auto& field:g.fields)
             {
@@ -7996,7 +8001,7 @@ namespace nx
             if(click&&in(x,y,300,5,404,33)){m_layoutMenu=true;clearWire();m_left=left;return;}
             if(click&&in(x,y,1134,39,1266,69)){returnToRedux(s);m_left=left;return;}
             if(click&&in(x,y,410,5,560,33)&&m_graph<m_document.graphs.size()&&m_document.graphs[m_graph].kind=="function")
-            {m_edit=m_document.functionSignature(m_graph);m_focus=9;input.setTyping(true);m_status="Signature: void(value:int), event(value:int), coroutine(), enum(Idle,Run), struct(x:int).";m_left=left;return;}
+            {m_edit=m_document.functionSignature(m_graph);m_focus=9;input.setTyping(true);m_status="Signature: struct(x:int), constructor Enemy void(hp:int), method Enemy.hit void(damage:int), or void(value:int).";m_left=left;return;}
             if(click&&in(x,y,410,5,560,33)&&m_graph<m_document.graphs.size()&&m_document.graphs[m_graph].owner.rfind("behaviour:",0)!=0)
             {
                 const auto owner=m_document.graphs[m_graph].owner;
@@ -8303,7 +8308,7 @@ namespace nx
                 }
                 const double now=s.platform->seconds();
                 if(!held(Key::Shift)&&m_nodeClickTime>=0&&now-m_nodeClickTime<0.35&&m_nodeClickGraph==m_graph&&m_nodeClickIndex==i-1&&std::hypot(x-m_nodeClickX,y-m_nodeClickY)<9)
-                {m_selection=i-1;const auto& kind=n.kind;if(kind=="call:function"||kind=="call:expression"||kind=="call:library"||kind=="call:parent"||kind=="call:event"||kind=="async:start")openSelectedFunction();else if(kind=="camera:sequence")beginSequenceEditor(input);else beginNodeEditor(i-1,input);m_left=left;return;}
+                {m_selection=i-1;const auto& kind=n.kind;if(kind=="data:method-call"||kind=="data:method-value"||kind=="call:function"||kind=="call:expression"||kind=="call:library"||kind=="call:parent"||kind=="call:event"||kind=="async:start")openSelectedFunction();else if(kind=="camera:sequence")beginSequenceEditor(input);else beginNodeEditor(i-1,input);m_left=left;return;}
                 m_nodeClickTime=held(Key::Shift)?-1:now;m_nodeClickGraph=m_graph;m_nodeClickIndex=i-1;m_nodeClickX=x;m_nodeClickY=y;
                 if(found==m_selectedNodes.end())m_selectedNodes={i-1};
                 m_selection=i-1;m_drag=true;m_dragMoved=false;m_dragX=n.x;m_dragY=n.y;

@@ -72,7 +72,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1668);
+    NX_EXPECT(blueprintCatalogue().size()==1671);
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
     if(save&&save->inputs.size()==3)NX_EXPECT(save->inputs[0].type=="exec"&&save->inputs[2].type=="string");
@@ -2779,6 +2779,46 @@ NX_TEST(nativeCustomObjectHandlesArraysAndMemberDefaults)
     NX_EXPECT(doc.serialize(bytes,error)&&copy.load(bytes.data(),bytes.size(),error)&&compileBlueprint(copy,code,error));
     NX_EXPECT(!importBlueprintScreen("class Item { Item child; } class Demo : Screen {}",doc,error));
     std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+}
+
+NX_TEST(nativeCustomObjectConstructorsAndMethodsAreEditableGraphs)
+{
+    const auto* original=R"(class Enemy {
+        int hp;
+        Enemy(int start){hp=start;}
+        void hit(int amount){hp=hp-amount;}
+        int remaining(){return hp;}
+    }
+    class Demo : Screen {
+        Enemy@ enemy;
+        void onEnter(){
+            @enemy=Enemy(10);
+            enemy.hit(3);
+            int left=enemy.remaining();
+            if(left==7) Save::set("enemy","ok");
+        }
+    })";
+    BlueprintDocument doc,copy;std::string error,code,bytes;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,code,error))
+    {NX_ERROR("Object methods: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(doc.objectMethod("Enemy","constructor")&&doc.objectMethod("Enemy","hit")&&doc.objectMethod("Enemy","remaining"));
+    NX_EXPECT(code.find("BP_Data_Enemy(int bp_arg_start)")!=std::string::npos);
+    NX_EXPECT(code.find("void bp_method_hit(int bp_arg_amount)")!=std::string::npos);
+    NX_EXPECT(code.find("int bp_method_remaining()")!=std::string::npos);
+    NX_EXPECT(doc.serialize(bytes,error)&&copy.load(bytes.data(),bytes.size(),error)&&compileBlueprint(copy,code,error));
+    const auto* method=copy.objectMethod("Enemy","hit");if(!method){NX_EXPECT(false);return;}
+    const size_t mi=static_cast<size_t>(method-copy.graphs.data());
+    NX_EXPECT(copy.functionSignature(mi)=="method Enemy.hit void(amount:int)");
+    NX_EXPECT(!copy.removeFunction(mi,error));
+    NX_EXPECT(!importBlueprintScreen("class Bad { int hp; void recur(){recur();} } class Demo : Screen {}",doc,error));
+    std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+    BlueprintDocument author;author.create();
+    NX_EXPECT(author.addFunction("Enemy",error)&&author.editFunctionSignature(author.graphs.size()-1,"struct(hp:int)",error));
+    NX_EXPECT(author.addFunction("Enemy_hit",error)&&author.editFunctionSignature(author.graphs.size()-1,"method Enemy.hit void(amount:int)",error));
+    NX_EXPECT(author.addNode(author.graphs.size()-1,"data:object-self",0,0,error,"Enemy"));
+    NX_EXPECT(author.addFunction("Enemy_ctor",error)&&author.editFunctionSignature(author.graphs.size()-1,"constructor Enemy void(start:int)",error));
+    NX_EXPECT(author.addNode(0,"data:new-object",0,0,error,"Enemy"));
+    BlueprintNodeSpec spec;NX_EXPECT(author.nodeSpec(author.graphs[0],author.graphs[0].nodes.back(),spec)&&spec.inputs.size()==1&&spec.inputs[0].name=="arg_start");
 }
 
 NX_TEST(nativeTileMapPaintPreservesOtherSceneData)

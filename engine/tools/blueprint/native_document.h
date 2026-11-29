@@ -73,6 +73,7 @@ namespace nx
             bool sharedLibrary=false;
             bool collapsed=false; // private, function-backed editor subgraph
             std::string dataRole{}; // enum, struct or custom event
+            std::string objectType{},objectMethod{}; // native object class and member; "constructor" for its constructor
             // Explicit imported fields live on the owner lifecycle entry graph.
             std::vector<Field> fields{};
             std::vector<Field> globals{};
@@ -193,6 +194,8 @@ namespace nx
         const Graph* function(const std::string& owner,const std::string& name) const;
         const Graph* libraryFunction(const std::string& name) const;
         const Graph* dataType(const std::string& name) const;
+        const Graph* objectMethod(const std::string& type,const std::string& method) const;
+        const Graph* objectMethodGraph(const std::string& graphName) const;
         std::vector<const Graph*> dispatcherListeners(const std::string& owner,const std::string& signal) const;
         bool setSharedLibrary(size_t graph,bool enabled,std::string& error);
         bool exportLibrary(std::string& result,std::string& error) const;

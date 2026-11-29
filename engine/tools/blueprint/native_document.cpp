@@ -187,6 +187,9 @@ namespace nx
             {"data:break-struct","Break structure","Custom types","",""},
             {"data:write-struct","Set structure members","Custom types","in:exec","then:exec"},
             {"data:new-object","New object (each evaluation)","Custom types / Objects","",""},
+            {"data:object-self","This object","Custom types / Objects","",""},
+            {"data:method-call","Call object method","Custom types / Objects","in:exec","then:exec"},
+            {"data:method-value","Evaluate object method (each use)","Custom types / Objects","",""},
             {"data:null-object","Null object reference","Custom types / Objects","",""},
             {"data:read-object","Read object members","Custom types / Objects","",""},
             {"data:write-object","Set object members","Custom types / Objects","in:exec","then:exec"},
@@ -2699,6 +2702,10 @@ namespace nx
             const auto role=value["dataRole"];const std::string roleText=role.text();
             if(role.exists()&&(!role.isString()||g.kind!="function"||(roleText!="enum"&&roleText!="struct"&&roleText!="event"&&roleText!="coroutine"))){error="Invalid graph role.";return false;}
             g.dataRole=roleText;
+            const auto objectType=value["objectType"],objectMethod=value["objectMethod"];
+            if(objectType.exists()!=objectMethod.exists()||(objectType.exists()&&(!objectType.isString()||!objectMethod.isString()||!identifier(objectType.text())||!identifier(objectMethod.text()))))
+            {error="Invalid object method metadata.";return false;}
+            g.objectType=objectType.text();g.objectMethod=objectMethod.text();
             if(!validSignature(g.parameters,g.returnType,g.dataRole=="struct"?32u:8u)||(g.kind!="function"&&(!g.parameters.empty()||g.returnType!="void")))
             {error="Invalid function signature in "+g.name;return false;}
             const auto declarations=value["fields"];
@@ -2961,6 +2968,7 @@ namespace nx
             if(g.collapsed){auto* field=v->put("collapsed");if(!field)return fail();field->setFlag(true);}
             if(g.sharedLibrary){auto* shared=v->put("sharedLibrary");if(!shared)return fail();shared->setFlag(true);}
             if(!g.dataRole.empty()&&!text(*v,"dataRole",g.dataRole))return fail();
+            if(!g.objectType.empty()&&(!text(*v,"objectType",g.objectType)||!text(*v,"objectMethod",g.objectMethod)))return fail();
             if(g.kind=="function")
             {
                 if(!text(*v,"returnType",g.returnType))return fail();
@@ -3193,7 +3201,8 @@ namespace nx
         }
         if(typeNode(kind))
         {
-            const auto it=std::find_if(graphs.begin(),graphs.end(),[&](const Graph& declaration){BlueprintNodeSpec resolved;return (functionTarget.empty()||functionTarget==declaration.name)&&dataType(declaration.name)==&declaration&&nodeSpec(g,{"",kind,declaration.name},resolved);});
+            const bool method=kind=="data:method-call"||kind=="data:method-value";
+            const auto it=std::find_if(graphs.begin(),graphs.end(),[&](const Graph& declaration){BlueprintNodeSpec resolved;return (functionTarget.empty()||functionTarget==declaration.name)&&(method?objectMethodGraph(declaration.name)==&declaration:dataType(declaration.name)==&declaration)&&nodeSpec(g,{"",kind,declaration.name},resolved);});
             if(it==graphs.end()){error="Create a matching custom type first.";return false;}value=it->name;
         }
         if(blueprintBehaviourReference(kind))
@@ -3786,7 +3795,7 @@ namespace nx
             record(graph);n.ref=value;error.clear();return true;
         }
         const auto type=n.kind.substr(8);
-        for(const auto& g:graphs)if(g.owner==graphs[graph].owner)for(const auto& f:g.fields)
+        for(const auto& g:graphs)if(g.owner==graphs[graph].owner&&g.dataRole!="struct")for(const auto& f:g.fields)
             if(f.name==value&&f.type!=type){error="Declared variable has a different type.";return false;}
         for(const auto& g:graphs)if(g.owner==graphs[graph].owner)for(const auto& other:g.nodes)
             if(&other!=&n&&variableKind(other.kind)&&other.ref==value&&other.kind.substr(8)!=type)
@@ -3795,9 +3804,26 @@ namespace nx
     }
     bool BlueprintDocument::functions(std::string& error) const
     {
-        std::unordered_set<std::string> dataNames;
+        std::unordered_set<std::string> dataNames,objectMethods,methodGraphs;
         for(const auto& g:graphs)
         {
+            if(!g.objectType.empty()||!g.objectMethod.empty())
+            {
+                const auto* decl=dataType(g.objectType);
+                if(!decl||decl->dataRole!="struct"||g.kind!="function"||behaviourOwner(g.owner)||
+                    !identifier(g.objectMethod)||!g.dataRole.empty()||g.sharedLibrary||g.inlineMacro||g.collapsed||
+                    (g.objectMethod=="constructor"&&g.returnType!="void")||
+                    !objectMethods.insert(g.objectType+"/"+g.objectMethod).second||!methodGraphs.insert(g.name).second)
+                {error="Invalid, duplicate or overloaded object method.";return false;}
+                for(const auto& n:g.nodes)
+                {
+                    const auto& k=n.kind;
+                    if(variableKind(k)||(typedVariable(k)&&!typedGlobal(k))||blueprintNamedCall(k)||k=="call:parent"||
+                        k.rfind("event:",0)==0||k.rfind("time:",0)==0||k.rfind("camera:",0)==0||
+                        k.rfind("level:",0)==0||k.rfind("flow:do-",0)==0||k=="flow:flip-flop"||k=="flow:multi-gate"||k=="flow:controlled-gate")
+                    {error="Object methods cannot access Screen instance state: "+k;return false;}
+                }
+            }
             if(g.collapsed&&(g.kind!="function"||g.inlineMacro||g.sharedLibrary||!g.dataRole.empty())){error="Invalid private collapsed graph.";return false;}
             if(g.dataRole=="coroutine"&&(behaviourOwner(g.owner)||g.returnType!="void"||!g.parameters.empty()||g.inlineMacro||g.sharedLibrary||g.name=="Construction")){error="Coroutines must be local screen void() graphs.";return false;}
             if(g.dataRole=="event"&&(g.returnType!="void"||g.inlineMacro||g.sharedLibrary||g.name=="Construction")){error="Custom events must be local callable void graphs.";return false;}
@@ -3862,6 +3888,12 @@ namespace nx
         std::vector<unsigned> collapsedUses(graphs.size(),0);
         for(size_t i=0;i<graphs.size();++i)for(const auto& node:graphs[i].nodes)
         {
+            if(node.kind=="data:method-call"||node.kind=="data:method-value"||node.kind=="data:new-object")
+            {
+                const auto* method=node.kind=="data:new-object"?objectMethod(node.ref,"constructor"):objectMethodGraph(node.ref);
+                if(method)calls[i].push_back(static_cast<size_t>(method-graphs.data()));
+                continue;
+            }
             if(!blueprintInvokesFunction(node.kind)&&node.kind!="call:parent")continue;
             const auto* target=node.kind=="call:library"?libraryFunction(node.ref):node.kind=="call:parent"?function(parentBehaviour(graphs[i].owner),graphs[i].name):function(graphs[i].owner,node.ref);
             if(!target){error="Missing function: "+node.ref;return false;}
@@ -3915,7 +3947,7 @@ namespace nx
         for(unsigned depth=0;depth<16&&!at.empty();++depth,at=parentBehaviour(at))
         {
             const auto found=std::find_if(graphs.begin(),graphs.end(),[&](const Graph& g)
-            {return g.owner==at&&g.name==functionName&&g.kind=="function"&&g.dataRole!="enum"&&g.dataRole!="struct";});
+            {return g.owner==at&&g.name==functionName&&g.kind=="function"&&g.dataRole!="enum"&&g.dataRole!="struct"&&g.objectType.empty();});
             if(found!=graphs.end())return &*found;
         }
         return nullptr;
@@ -3923,6 +3955,17 @@ namespace nx
     const BlueprintDocument::Graph* BlueprintDocument::libraryFunction(const std::string& functionName) const
     {
         const auto at=std::find_if(graphs.begin(),graphs.end(),[&](const Graph& g){return g.sharedLibrary&&g.name==functionName;});
+        return at==graphs.end()?nullptr:&*at;
+    }
+    const BlueprintDocument::Graph* BlueprintDocument::objectMethod(const std::string& type,const std::string& method) const
+    {
+        if(type.empty()||method.empty())return nullptr;
+        const auto at=std::find_if(graphs.begin(),graphs.end(),[&](const Graph& g){return g.objectType==type&&g.objectMethod==method;});
+        return at==graphs.end()?nullptr:&*at;
+    }
+    const BlueprintDocument::Graph* BlueprintDocument::objectMethodGraph(const std::string& graphName) const
+    {
+        const auto at=std::find_if(graphs.begin(),graphs.end(),[&](const Graph& g){return g.name==graphName&&!g.objectType.empty();});
         return at==graphs.end()?nullptr:&*at;
     }
     const BlueprintDocument::Graph* BlueprintDocument::dataType(const std::string& typeName) const
@@ -3962,7 +4005,7 @@ namespace nx
     bool BlueprintDocument::exportLibrary(std::string& result,std::string& error) const
     {
         BlueprintDocument package;package.create();package.name="Shared Blueprint library";
-        for(const auto& g:graphs)if(g.sharedLibrary||g.dataRole=="enum"||g.dataRole=="struct")
+        for(const auto& g:graphs)if(g.sharedLibrary||!g.objectType.empty()||g.dataRole=="enum"||g.dataRole=="struct")
         {
             if(package.graphs.size()>=kMaxGraphs){error="Library package exceeds graph limit.";return false;}
             if(std::any_of(package.graphs.begin(),package.graphs.end(),[&](const Graph& item){return item.name==g.name;})){error="Library package has a duplicate or reserved name: "+g.name;return false;}
@@ -3980,7 +4023,7 @@ namespace nx
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
         staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
         size_t added=0;
-        for(const auto& g:package.graphs)if(g.sharedLibrary||g.dataRole=="enum"||g.dataRole=="struct")
+        for(const auto& g:package.graphs)if(g.sharedLibrary||!g.objectType.empty()||g.dataRole=="enum"||g.dataRole=="struct")
         {
             if(staged.graphs.size()>=kMaxGraphs||std::any_of(staged.graphs.begin(),staged.graphs.end(),[&](const Graph& item){return item.name==g.name&&(item.owner==target||item.sharedLibrary||item.dataRole=="enum"||item.dataRole=="struct");}))
             {error="Library import conflicts with existing graph: "+g.name;return false;}
@@ -4021,13 +4064,29 @@ namespace nx
             if(node.kind.ends_with(":set"))spec.inputs.push_back({"value",p->type});
             else {spec.outputs={{"value",p->type}};spec.pure=true;spec.result=p->type;}
         }
+        if(node.kind=="data:method-call"||node.kind=="data:method-value")
+        {
+            const auto* method=objectMethodGraph(node.ref);
+            if(!method||method->objectMethod=="constructor"||(node.kind=="data:method-value"&&method->returnType=="void"))return false;
+            spec.pure=node.kind=="data:method-value";
+            spec.inputs=spec.pure?std::vector<BlueprintPin>{}:std::vector<BlueprintPin>{{"in","exec"}};
+            spec.inputs.push_back({"target","BP_Data_"+method->objectType+"@"});
+            for(const auto& p:method->parameters)spec.inputs.push_back({"arg_"+p.name,p.type});
+            spec.outputs=spec.pure?std::vector<BlueprintPin>{}:std::vector<BlueprintPin>{{"then","exec"}};
+            spec.result=method->returnType;if(spec.result!="void")spec.outputs.push_back({"result",spec.result});
+            spec.title=method->objectType+"."+method->objectMethod+(spec.pure?" (evaluate)":"");
+            return true;
+        }
         if(typeNode(node.kind))
         {
             const auto* decl=dataType(node.ref);if(!decl||((node.kind.rfind("data:enum-",0)==0)!=(decl->dataRole=="enum")))return false;
             const auto type="BP_Data_"+decl->name;spec.pure=true;
-            if(node.kind=="data:new-object"||node.kind=="data:null-object")
+            if(node.kind=="data:new-object"||node.kind=="data:null-object"||node.kind=="data:object-self")
             {
+                if(node.kind=="data:object-self"&&graph.objectType!=decl->name)return false;
                 spec.result=type+"@";spec.outputs={{"result",spec.result}};
+                if(node.kind=="data:new-object")if(const auto* ctor=objectMethod(decl->name,"constructor"))
+                    for(const auto& p:ctor->parameters)spec.inputs.push_back({"arg_"+p.name,p.type});
             }
             else if(node.kind=="data:read-object")
             {spec.inputs={{"value",type+"@"}};spec.outputs=decl->parameters;}
@@ -4064,7 +4123,7 @@ namespace nx
             {spec.pure=false;spec.inputs={{"in","exec"},{"value",type}};spec.outputs.clear();for(const auto& p:decl->parameters)spec.outputs.push_back({"case_"+p.name,"exec"});spec.outputs.push_back({"default","exec"});spec.outputs.push_back({"then","exec"});}
             else if(node.kind=="data:enum-equal"){spec.inputs={{"a",type},{"b",type}};}
             else if(node.kind=="data:enum-index"){spec.inputs={{"value",type}};}
-            else if(node.kind=="data:make-struct"){spec.inputs=decl->parameters;spec.outputs={{"result",type}};}
+            else if(node.kind=="data:make-struct"){if(objectMethod(decl->name,"constructor"))return false;spec.inputs=decl->parameters;spec.outputs={{"result",type}};}
             else if(node.kind=="data:break-struct"){spec.inputs={{"value",type}};spec.outputs=decl->parameters;}
             else if(node.kind=="data:write-struct")
             {
@@ -4126,7 +4185,7 @@ namespace nx
     std::string BlueprintDocument::functionSignature(size_t graph)const
     {
         if(graph>=graphs.size()||graphs[graph].kind!="function")return "";
-        const auto& g=graphs[graph];std::string s=(g.dataRole.empty()?g.returnType:g.dataRole)+"(";
+        const auto& g=graphs[graph];std::string s=(g.objectType.empty()?"":g.objectMethod=="constructor"?"constructor "+g.objectType+" ":"method "+g.objectType+"."+g.objectMethod+" ")+(g.dataRole.empty()?g.returnType:g.dataRole)+"(";
         for(size_t i=0;i<g.parameters.size();++i)
         {if(i)s+=", ";s+=g.parameters[i].name;if(g.dataRole!="enum")s+=":"+g.parameters[i].type;}
         return s+")";
@@ -4141,7 +4200,23 @@ namespace nx
         const auto s=trim(signature);const auto open=s.find('(');
         auto fail=[&](){error="Use returnType(name:type, name:type), e.g. float(amount:float).";return false;};
         if(open==std::string::npos||s.empty()||s.back()!=')')return fail();
-        const auto result=trim(s.substr(0,open));const auto body=trim(s.substr(open+1,s.size()-open-2));
+        auto result=trim(s.substr(0,open));const auto body=trim(s.substr(open+1,s.size()-open-2));
+        std::string objectType,objectMember;
+        const bool ctor=result.rfind("constructor ",0)==0;
+        if(ctor||result.rfind("method ",0)==0)
+        {
+            const auto start=ctor?12u:7u;const auto space=result.find(' ',start);
+            if(space==std::string::npos)return fail();
+            const auto target=result.substr(start,space-start);
+            if(ctor){objectType=target;objectMember="constructor";}
+            else
+            {
+                const auto dot=target.find('.');if(dot==std::string::npos)return fail();
+                objectType=target.substr(0,dot);objectMember=target.substr(dot+1);
+            }
+            result=trim(result.substr(space+1));
+            if(!identifier(objectType)||!identifier(objectMember)||!dataType(objectType)||(ctor&&result!="void"))return fail();
+        }
         std::vector<BlueprintPin> parameters;
         if(!body.empty())
         {
@@ -4154,6 +4229,15 @@ namespace nx
                 if(comma==std::string::npos)break;
                 at=comma+1;
             }
+        }
+        if(!objectType.empty()||(graph<graphs.size()&&!graphs[graph].objectType.empty()))
+        {
+            if(graph>=graphs.size()||graphs[graph].kind!="function"||!validSignature(parameters,result)||!graphs[graph].dataRole.empty())
+            {error="Use a function graph and a valid object method signature.";return false;}
+            auto& g=graphs[graph];const auto old=g;
+            g.objectType=objectType;g.objectMethod=objectMember;g.returnType=result;g.parameters=parameters;
+            std::string checked;const bool ok=serialize(checked,error);const auto next=g;g=old;if(!ok)return false;
+            record(graph);g=next;error.clear();return true;
         }
         if(result=="enum"||result=="struct"||result=="event"||result=="coroutine"||(graph<graphs.size()&&!graphs[graph].dataRole.empty()))
         {
@@ -4242,7 +4326,7 @@ namespace nx
     {
         if(graph>=graphs.size()||graphs[graph].kind!="function"||!identifier(functionName)||ownerEvent(graphs[graph].owner,functionName))
         {error="Choose a valid function name.";return false;}
-        if(graphs[graph].sharedLibrary||graphs[graph].dataRole=="enum"||graphs[graph].dataRole=="struct"){error="Shared libraries and custom data types cannot be renamed while published.";return false;}
+        if(graphs[graph].sharedLibrary||!graphs[graph].objectType.empty()||graphs[graph].dataRole=="enum"||graphs[graph].dataRole=="struct"){error="Shared libraries and custom data types cannot be renamed while published.";return false;}
         const auto owner=graphs[graph].owner,old=graphs[graph].name;
         if(old==functionName){error.clear();return true;}
         if(visualWidgetUsesFunction(owner,old)){error="Unbind the widget callback before renaming it.";return false;}
@@ -4268,7 +4352,7 @@ namespace nx
         if(graph>=graphs.size()||graphs[graph].kind!="function"||graphs.size()>=kMaxGraphs||!identifier(functionName)||ownerEvent(graphs[graph].owner,functionName)||
             std::any_of(graphs.begin(),graphs.end(),[&](const Graph& g){return g.owner==graphs[graph].owner&&g.name==functionName;}))
         {error="Choose a unique name for the copied function.";return false;}
-        Graph copy=graphs[graph];copy.name=functionName;copy.sharedLibrary=false;copy.collapsed=false;copy.dataRole.clear();
+        Graph copy=graphs[graph];copy.name=functionName;copy.sharedLibrary=false;copy.collapsed=false;copy.dataRole.clear();copy.objectType.clear();copy.objectMethod.clear();
         recordGraphList();graphs.push_back(std::move(copy));error.clear();return true;
     }
     bool BlueprintDocument::collapseToFunction(size_t graph,const std::vector<size_t>& nodes,const std::string& functionName,std::string& error,bool collapsed)

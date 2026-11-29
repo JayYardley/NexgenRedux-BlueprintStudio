@@ -4183,6 +4183,40 @@ NX_TEST(nativeReduxCustomObjectReferenceIdentityAndArrays)
     }
 }
 
+NX_TEST(nativeReduxCustomConstructorsMethodsAndIndependentInstances)
+{
+    const auto* original=R"(class Enemy {
+        int hp;
+        Enemy(int start){hp=start;}
+        void hit(int amount){hp=hp-amount;}
+        int remaining(){return hp;}
+    }
+    class Demo : Screen {
+        Enemy@ first;
+        Enemy@ second;
+        void onEnter(){
+            @first=Enemy(10);
+            @second=Enemy(20);
+            first.hit(3);
+            second.hit(1);
+            int a=first.remaining();
+            int b=second.remaining();
+            if(a==7&&b==19) Save::set("enemy","ok");
+        }
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Object method runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& script:std::vector<std::string>{original,generated})
+    {
+        Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+        r.platform.files["project/main/screen.json"]="{\"title\":\"Object constructors\"}";
+        r.platform.files["project/main/main.as"]=script;
+        if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+        r.step(3);NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("enemy","missing"),"ok")==0);
+    }
+}
+
 NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;

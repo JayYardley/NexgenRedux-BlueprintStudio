@@ -211,6 +211,12 @@ namespace nx
                 if(blueprintSpec(ordinary))return ordinary;
                 return std::string(global?"typed:global:":"typed:field:")+(setter?"set":"get");
             }
+            bool objectSelf(Value& v)
+            {
+                if(currentObject.empty())return fail("This object is only available inside its method.");
+                size_t n;if(!add("data:object-self",n,currentObject))return false;
+                v={"BP_Data_"+currentObject+"@","","result",n};return true;
+            }
             bool field(const std::string& id,Value& v,bool instanceOnly=false)
             {
                 if(!instanceOnly)
@@ -237,6 +243,8 @@ namespace nx
                     size_t n;if(!add(variableNode(global->second,true,false),n,id))return false;
                     v={global->second,"","value",n};return true;
                 }
+                if(!currentObject.empty())
+                {Value self;if(!objectSelf(self))return false;return objectRead(self,id,v);}
                 size_t n;if(!add(variableNode(found->second,false,false),n,id))return false;
                 v={found->second,"","value",n};return true;
             }
@@ -355,6 +363,16 @@ namespace nx
                 if(flow)chain(*flow,n);
                 result={op=="length"?"uint":"void","","result",n};return true;
             }
+            bool objectCall(const Value& receiver,const std::string& member,const std::vector<Value>& args,Value& result,Flow* flow)
+            {
+                const auto* method=doc.objectMethod(blueprintObjectTypeName(receiver.type),member);
+                if(!method||member=="constructor"||args.size()!=method->parameters.size()||(!flow&&method->returnType=="void"))
+                    return fail("Unknown or incompatible object method: "+member+".");
+                size_t n;if(!add(flow?"data:method-call":"data:method-value",n,method->name)||!bind(n,"target",receiver))return false;
+                for(size_t i=0;i<args.size();++i)if(!bind(n,"arg_"+method->parameters[i].name,args[i]))return false;
+                if(flow)chain(*flow,n);
+                result={method->returnType,"","result",n};return true;
+            }
             bool objectRead(const Value& target,const std::string& member,Value& v)
             {
                 const auto object=blueprintObjectTypeName(target.type);const auto* decl=doc.dataType(object);
@@ -394,7 +412,9 @@ namespace nx
                     {
                         std::string member;if(!name(member))return false;
                         Value receiver=v;
-                        if(is("(")){std::vector<Value> args;if(!arguments(args))return false;return api(member,args,&receiver,true,"",v,nullptr);}
+                        if(is("(")){std::vector<Value> args;if(!arguments(args))return false;
+                            if(!blueprintObjectTypeName(receiver.type).empty())return objectCall(receiver,member,args,v,nullptr);
+                            return api(member,args,&receiver,true,"",v,nullptr);}
                         if(!blueprintObjectTypeName(receiver.type).empty())return objectRead(receiver,member,v);
                         return api(member,{},&receiver,true,"get",v,nullptr);
                     }
@@ -408,6 +428,7 @@ namespace nx
                     {
                         if(!arguments(args))return false;
                         if(!blueprintArrayElement(target.type).empty())return arrayMethod(id,target,args,v,nullptr);
+                        if(!blueprintObjectTypeName(target.type).empty())return objectCall(target,id,args,v,nullptr);
                         return api(id,args,&target,true,"",v,nullptr);
                     }
                     if(!blueprintObjectTypeName(target.type).empty())return objectRead(target,id,v);
@@ -415,6 +436,11 @@ namespace nx
                 }
                 if(is("("))
                 {
+                    if(!currentObject.empty()&&doc.objectMethod(currentObject,id))
+                    {
+                        Value self;std::vector<Value> args;if(!objectSelf(self)||!arguments(args))return false;
+                        return objectCall(self,id,args,v,nullptr);
+                    }
                     if(doc.function(doc.graphs[graph].owner,id))
                     {
                         std::vector<Value> args;if(!arguments(args))return false;
@@ -430,8 +456,11 @@ namespace nx
                     std::vector<Value> args;if(!arguments(args))return false;
                     if(const auto* decl=doc.dataType(id);decl&&decl->dataRole=="struct")
                     {
-                        if(!args.empty())return fail("Default object constructor takes no arguments.");
-                        size_t n;if(!add("data:new-object",n,id))return false;v={"BP_Data_"+id+"@","","result",n};return true;
+                        const auto* ctor=doc.objectMethod(id,"constructor");
+                        if(args.size()!=(ctor?ctor->parameters.size():0u))return fail("Constructor argument count mismatch.");
+                        size_t n;if(!add("data:new-object",n,id))return false;
+                        for(size_t i=0;i<args.size();++i)if(!bind(n,"arg_"+ctor->parameters[i].name,args[i]))return false;
+                        v={"BP_Data_"+id+"@","","result",n};return true;
                     }
                     if(id=="int"||id=="uint"||id=="int64"||id=="uint64"||id=="float"||id=="double")
                     {
@@ -524,7 +553,7 @@ namespace nx
             bool functionCall(const std::string& id,const std::vector<Value>& args,Flow& flow,Value& result,bool instanceOnly=false)
             {
                 const bool standalone=doc.graphs[graph].owner=="Screen"&&freeFunctions.count(id)!=0;
-                if((inFreeFunction&&!standalone)||(instanceOnly&&(inFreeFunction||standalone)))
+                if(!currentObject.empty()||(inFreeFunction&&!standalone)||(instanceOnly&&(inFreeFunction||standalone)))
                     return fail("Function call crosses unsupported standalone/instance scope: "+id+".");
                 const auto* fn=doc.function(doc.graphs[graph].owner,id);
                 if(!fn||args.size()!=fn->parameters.size())return fail("Unsupported function arguments: "+id+".");
@@ -535,7 +564,7 @@ namespace nx
             bool expressionCall(const std::string& id,const std::vector<Value>& args,Value& result,bool instanceOnly)
             {
                 const bool standalone=doc.graphs[graph].owner=="Screen"&&freeFunctions.count(id)!=0;
-                if((inFreeFunction&&!standalone)||(instanceOnly&&(inFreeFunction||standalone)))
+                if(!currentObject.empty()||(inFreeFunction&&!standalone)||(instanceOnly&&(inFreeFunction||standalone)))
                     return fail("Function call crosses unsupported standalone/instance scope: "+id+".");
                 const auto* fn=doc.function(doc.graphs[graph].owner,id);
                 if(!fn||fn->returnType=="void"||args.size()!=fn->parameters.size())
@@ -564,7 +593,7 @@ namespace nx
             {
                 size_t methodAt=at;
                 if(is("this")&&at+3<tokens.size()&&tokens[at+1].text==".")methodAt=at+2;
-                if(tokens[methodAt].kind==Kind::Name&&methodAt+1<tokens.size()&&tokens[methodAt+1].text=="("&&completeCall(methodAt+1)&&doc.function(doc.graphs[graph].owner,tokens[methodAt].text))
+                if(currentObject.empty()&&tokens[methodAt].kind==Kind::Name&&methodAt+1<tokens.size()&&tokens[methodAt+1].text=="("&&completeCall(methodAt+1)&&doc.function(doc.graphs[graph].owner,tokens[methodAt].text))
                 {
                     const bool instanceOnly=methodAt!=at;
                     const auto id=tokens[methodAt].text;at=methodAt+1;
@@ -774,7 +803,8 @@ namespace nx
                         }
                         if(handleAssignment)return fail("Unexpected handle assignment.");
                         std::vector<Value> args;if(!arguments(args)||!expect(";"))return false;
-                        Value unused;return api(member,args,&receiver,false,"",unused,&flow);
+                        Value unused;if(!blueprintObjectTypeName(element).empty())return objectCall(receiver,member,args,unused,&flow);
+                        return api(member,args,&receiver,false,"",unused,&flow);
                     }
                     if(handleAssignment!=supportedHandle(element)||!expect("=")||!expression(v)||!expect(";"))return fail("Array assignment must match element handle semantics.");
                     size_t n;if(!arrayNode("set",element,n)||!bind(n,"target",array)||!bind(n,"index",index)||!bind(n,"value",v))return false;
@@ -832,6 +862,8 @@ namespace nx
                         if(found==fields.end()&&(instanceOnly||global==globals.end()))return fail("Assignment requires a declared field or module variable.");
                         const auto type=found==fields.end()?global->second:found->second;
                         if(handleAssignment!=supportedHandle(type))return fail("Handle reassignment requires explicit @; scalar assignment must not use @.");
+                        if(!currentObject.empty()&&found!=fields.end())
+                        {Value self;if(!objectSelf(self))return false;return objectWrite(self,id,v,handleAssignment,flow);}
                         size_t n;if(!add(variableNode(type,found==fields.end(),true),n,id)||!bind(n,"value",v))return false;
                         chain(flow,n);
                     }
@@ -857,6 +889,9 @@ namespace nx
                 std::vector<Value> args;Value unused;
                 if(!arguments(args)||!expect(";"))return false;
                 if(member&&!blueprintArrayElement(member->type).empty())return arrayMethod(id,*member,args,unused,&flow);
+                if(member&&!blueprintObjectTypeName(member->type).empty())return objectCall(*member,id,args,unused,&flow);
+                if(!member&&!currentObject.empty()&&doc.objectMethod(currentObject,id))
+                {Value self;if(!objectSelf(self))return false;return objectCall(self,id,args,unused,&flow);}
                 if(!member&&doc.function(doc.graphs[graph].owner,id))
                 {if(!functionCall(id,args,flow,unused,instanceOnly))return false;}
                 else
@@ -1047,17 +1082,49 @@ namespace nx
                         if(take("{"))
                         {
                             currentObject=className;
+                            const size_t declarationIndex=doc.graphs.size();
+                            if(!doc.addFunction(className,error))return fail("Invalid custom class name.");
+                            doc.graphs[declarationIndex].dataRole="struct";
                             std::vector<BlueprintPin> members;
                             std::vector<BlueprintDocument::Field> defaults;
                             while(!take("}"))
                             {
-                                std::string type;if(!declaredType(type))return false;
+                                std::string type,member;if(!declaredType(type))return false;
+                                const bool ctor=type=="BP_Data_"+className&&is("(");
+                                if(ctor){member="constructor";type="void";}
+                                else if(!name(member))return false;
+                                if(is("("))
+                                {
+                                    if(!ctor&&member=="constructor")return fail("Reserved object method name.");
+                                    const auto methodName=className+"_"+member;
+                                    if(doc.objectMethod(className,member)||!doc.addFunction(methodName,error))
+                                        return fail("Overloaded or duplicate object method.");
+                                    const size_t gi=doc.graphs.size()-1;
+                                    auto& method=doc.graphs[gi];method.objectType=className;method.objectMethod=member;method.returnType=type;
+                                    if(!expect("("))return false;
+                                    if(!is(")"))do
+                                    {
+                                        BlueprintPin p;
+                                        if(method.parameters.size()>=8||!declaredType(p.type)||!name(p.name))return fail("Invalid object method parameter.");
+                                        method.parameters.push_back(std::move(p));
+                                    }while(take(","));
+                                    if(!expect(")")||!is("{"))return fail("Expected object method body.");
+                                    const auto start=at;unsigned braces=0;
+                                    do
+                                    {
+                                        if(peek().kind==Kind::End)return fail("Unclosed object method.");
+                                        if(is("{"))++braces;
+                                        if(is("}"))--braces;
+                                        ++at;
+                                    }while(braces);
+                                    bodies.push_back({gi,start,at,"","",false});
+                                    continue;
+                                }
                                 if(!blueprintLiteralType(type)&&type!="Vec2"&&type!="Vec3"&&type!="Color"&&!supportedHandle(type)&&blueprintObjectTypeName(type).empty())
                                     return fail("Unsupported custom object member type.");
                                 do
                                 {
-                                    std::string member;
-                                    if(members.size()>=32||!name(member)||std::any_of(members.begin(),members.end(),[&](const BlueprintPin& p){return p.name==member;}))
+                                    if(members.size()>=32||std::any_of(members.begin(),members.end(),[&](const BlueprintPin& p){return p.name==member;}))
                                         return fail("Custom object requires up to 32 unique members.");
                                     members.push_back({member,type});
                                     if(take("="))
@@ -1072,11 +1139,13 @@ namespace nx
                                         if(conversionRank(item,type)<0||!blueprintFieldDefaultValid(type,item.literal))return fail("Invalid member default.");
                                         field.value=item.literal;defaults.push_back(std::move(field));
                                     }
-                                }while(take(","));
-                                if(!expect(";"))return fail("Custom class methods are not yet supported.");
+                                    if(!take(","))break;
+                                    if(!name(member))return false;
+                                }while(true);
+                                if(!expect(";"))return false;
                             }
-                            if(members.empty()||!doc.addFunction(className,error))return fail("Invalid or empty custom structure.");
-                            auto& declarationGraph=doc.graphs.back();declarationGraph.dataRole="struct";declarationGraph.parameters=std::move(members);declarationGraph.fields=std::move(defaults);
+                            if(members.empty())return fail("Custom object requires at least one member.");
+                            auto& declarationGraph=doc.graphs[declarationIndex];declarationGraph.parameters=std::move(members);declarationGraph.fields=std::move(defaults);
                             currentObject.clear();
                             take(";");continue;
                         }
@@ -1108,7 +1177,14 @@ namespace nx
                     inFreeFunction=method.standalone;
                     // A standalone function has no implicit instance state. Lower it to an
                     // owner-local function graph only when its entire body is convertible.
+                    currentObject=doc.graphs[graph].objectType;
                     fields=inFreeFunction?std::unordered_map<std::string,std::string>{}:classFields[doc.graphs[graph].owner];
+                    if(!currentObject.empty())
+                    {
+                        fields.clear();const auto* decl=doc.dataType(currentObject);
+                        if(!decl)return fail("Missing object declaration.");
+                        for(const auto& p:decl->parameters)fields.emplace(p.name,p.type);
+                    }
                     const bool ok=block({},0)&&at==method.end;
                     if(!ok)return fail("Method body could not be converted completely.");
                 }

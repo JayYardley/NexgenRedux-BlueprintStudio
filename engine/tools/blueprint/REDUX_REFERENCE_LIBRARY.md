@@ -37,3 +37,6 @@ The #283 macOS log contained 85 first-blocker rows: 43 lexer unsupported-charact
 
 
 Verification #285 passed every job and the corrected audit produced 1 direct (main), 1 adapted (tiles), 83 blocked. Custom object and handle arrays address first blockers in cases, memory, particles, embers, gallery, lights, loading and other demos; no complete conversion is asserted until the next audit.
+
+
+Object graphs now include native constructors and member functions (typed instance target, self, execution and expression calls). The new object/array capabilities are exercised by document and native-runtime regression tests. The actual 85-demo audit must be checked after the new candidate; the #285 baseline is 1 direct / 1 adapted / 83 blocked.
