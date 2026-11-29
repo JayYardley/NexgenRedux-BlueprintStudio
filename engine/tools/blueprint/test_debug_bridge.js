@@ -31,4 +31,4 @@ async function main(){const fixture=process.argv[2];if(!fixture)throw Error('Pas
 // Fail with diagnostics instead of an opaque CTest timeout if Windows leaves
 // an HTTP request or child handle pending. All normal assertions still run.
 const watchdog=setTimeout(()=>{console.error('Debugger integration exceeded 75 seconds');process.exit(1);},75000);
-main().then(()=>clearTimeout(watchdog),e=>{clearTimeout(watchdog);console.error(e);process.exitCode=1;});
+main().then(()=>clearTimeout(watchdog),e=>{clearTimeout(watchdog);console.error(e);process.exit(1);});
