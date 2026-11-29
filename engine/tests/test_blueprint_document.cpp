@@ -2570,3 +2570,20 @@ NX_TEST(nativeDebugWatchListPersistsAndUndoes)
     NX_EXPECT(doc.undo()&&doc.debugWatches().empty());
     NX_EXPECT(doc.redo()&&doc.debugWatches().size()==2);
 }
+
+NX_TEST(nativeImportMultipleInitializedLocalsPreservesEvaluationOrder)
+{
+    BlueprintDocument doc;std::string error,source,saved;
+    const auto* script=R"(class Example : Screen { int score; void onEnter() {
+        int a = 1, b = a + 2, c = b + a;
+        a = 9; score = c;
+    } })";
+    const bool imported=importBlueprintScreen(script,doc,error);
+    if(!imported)NX_ERROR("Import diagnostic: %s",error.c_str());
+    NX_EXPECT(imported&&compileBlueprint(doc,source,error));
+    const auto a=source.find("int bp_local_a_"),b=source.find("int bp_local_b_"),c=source.find("int bp_local_c_");
+    NX_EXPECT(a!=std::string::npos&&a<b&&b<c&&c!=std::string::npos);
+    NX_EXPECT(doc.serialize(saved,error));
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen { void onEnter(){ int a = 1, a = 2; } }",doc,error));
+    std::string after;NX_EXPECT(doc.serialize(after,error)&&after==saved);
+}

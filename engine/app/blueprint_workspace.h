@@ -249,6 +249,8 @@ namespace nx
             float sideDx=0,sideDy=0,toolsDx=0,toolsDy=0,bottomDy=0;
         };
         SceneLayout sceneLayout() const;
+        float m_sceneLeftWidth=224,m_sceneRightWidth=300,m_sceneContentHeight=112,m_sceneDetailsHeight=280;
+        int m_sceneSplitter=0;
         std::vector<std::pair<unsigned,std::string>> m_placementRoots;
         float m_placementGrabWorldX=0,m_placementGrabWorldZ=0;
         void cancelVisualPlacement(){m_placementGrabWorldX=m_placementGrabWorldZ=0;m_gizmoAxis=-1;m_placementDragging=false;m_placementAsset.clear();m_placementPrimitive.clear();m_placementGraph=m_placementNode=static_cast<size_t>(-1);}
@@ -477,6 +479,7 @@ namespace nx
         bool m_sequencePlaying=false,m_sequenceScrub=false,m_sequenceReplace=true;
         bool m_sequenceMoving=false;
         float m_sequenceMoveX=0,m_sequenceMoveDuration=0;
+        float m_sequenceZoom=1,m_sequenceOffset=0,m_sequenceMoveOffset=0,m_sequenceMoveSpan=1;
         int m_sequenceField=-1;
         std::string m_sequenceText;
         bool beginSequenceEditor(Input& input);

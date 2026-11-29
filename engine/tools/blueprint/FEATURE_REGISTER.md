@@ -35,3 +35,13 @@ Candidate base: c46fcba2929055929023ea4d918f38bbc8969bb1. Compared every existin
 Verification at base: run 275 passed document, debugger and platform-file tests, plus native X11 project-library, integrated scene and widget, template preview/export, deletion and recovery interaction. Runtime CTest failed two tests that still navigated the pre-three-view project browser. Beta 8.1 updates those tests to explicitly select Import & recover; all original data/manifest/recovery assertions retained. Exact candidate must pass all native and platform publication checks before release. No hardware or full Unreal-equivalent UI claim.
 
 Incomplete work remains tracked above: universal docking, detachable tools on all desktop platforms, arbitrary native scene-file authoring, UMG/Sequencer visual parity. See POST_BETA_2_ROADMAP.md for longer-term runtime and authoring scope.
+
+## Beta 8.2 development — first implementation slice
+
+- Scene workspace: independently resizable placement palette, outliner/details widths, content height and outliner/details split; layout saved with existing editor preferences. Exposes the native Redux scene-file editor directly from the integrated Scene workspace, with existing save/return behavior. Arbitrary native scene entities are still not directly editable inside the Blueprint placement viewport.
+- Sequencer: colored position/target/FOV/event lanes, diamond keys, cursor-centered wheel zoom and Shift+wheel pan; existing timeline data and authoring operations retained. Complete dockable track/curve/viewport redesign remains outstanding.
+- UMG: hierarchy heading, drag target hint and active palette selection feedback. Further redesign required.
+- Reverse import: sequential initialized local declarators in one statement; original strict failure/transaction semantics retained. New document regression test. Complete AngelScript coverage remains outstanding.
+- Hardware validation: requires an actual console; do not certify hardware based on CI or emulator output.
+
+Exact development revision needs native CI and desktop interaction tests before promotion.

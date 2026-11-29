@@ -607,15 +607,20 @@ namespace nx
                 if(!instanceOnly&&supportedHandle(id+"@")&&take("@"))id+="@";
                 if(!instanceOnly&&!handleAssignment&&blueprintSpec("capture:"+id)&&peek().kind==Kind::Name)
                 {
-                    const auto type=id;std::string local;
-                    if(!name(local))return false;
-                    const auto& params=doc.graphs[graph].parameters;
-                    if(locals.count(local)||fields.count(local)||local==eventArg||
-                        std::any_of(params.begin(),params.end(),[&](const BlueprintPin& p){return p.name==local;}))
-                        return fail("Local shadowing is not supported: "+local+".");
-                    Value v;if(!expect("=")||!directValue(v,flow)||!expect(";"))return false;
-                    size_t n;if(!add("capture:"+type,n,local)||!bind(n,"value",v))return false;
-                    chain(flow,n);locals.emplace(local,Value{type,"","result",n});return true;
+                    const auto type=id;
+                    // Capture each initializer before evaluating the next declarator.
+                    do
+                    {
+                        std::string local;if(!name(local))return false;
+                        const auto& params=doc.graphs[graph].parameters;
+                        if(locals.count(local)||fields.count(local)||local==eventArg||
+                            std::any_of(params.begin(),params.end(),[&](const BlueprintPin& p){return p.name==local;}))
+                            return fail("Local shadowing is not supported: "+local+".");
+                        Value v;if(!expect("=")||!directValue(v,flow))return false;
+                        size_t n;if(!add("capture:"+type,n,local)||!bind(n,"value",v))return false;
+                        chain(flow,n);locals.emplace(local,Value{type,"","result",n});
+                    }while(take(","));
+                    return expect(";");
                 }
                 if(take("["))
                 {
