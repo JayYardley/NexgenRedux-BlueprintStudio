@@ -24,7 +24,8 @@ namespace nx
         std::string takeDiscoveredAddress(){std::string result;result.swap(m_scanAddress);return result;}
         void stopScan()
         {
-            m_scanSocket.close();if(m_scanNetwork)netStop();m_scanNetwork=false;
+            for(size_t i=0;i<m_scanCount;++i)m_scanSockets[i].close();
+            m_scanCount=0;if(m_scanNetwork)netStop();m_scanNetwork=false;
         }
         void scan(double now)
         {
@@ -32,7 +33,18 @@ namespace nx
             m_scanAddress.clear();m_scanResults.clear();m_scanStatus="Scanning local network for Xbox...";
             if(!netStart()){m_scanStatus="Network unavailable; enter the IP manually.";return;}
             m_scanNetwork=true;
-            if(!m_scanSocket.open(0,false)){stopScan();m_scanStatus="Cannot open discovery socket; enter IP manually.";return;}
+            BroadcastInterface interfaces[kScanAdapters];
+            const auto count=netBroadcastInterfaces(interfaces,kScanAdapters);
+            for(size_t i=0;i<count;++i)
+            {
+                if(!m_scanSockets[m_scanCount].openOn(0,interfaces[i].address))continue;
+                m_scanTargets[m_scanCount++]=interfaces[i].broadcast;
+            }
+            // Keep limited broadcast as a fallback when adapter enumeration/binding
+            // is unavailable, without relying on a single default route otherwise.
+            if(!m_scanCount&&m_scanSockets[0].open(0,false))m_scanTargets[m_scanCount++]=kBroadcast;
+            if(!m_scanCount){stopScan();m_scanStatus="Cannot open discovery socket; enter IP manually.";return;}
+            m_scanStatus="Scanning "+std::to_string(m_scanCount)+" local network interface(s) for Xbox...";
             m_scanEnd=now+3;m_scanNext=now;
         }
         bool active()const{return m_network;}
@@ -230,12 +242,12 @@ namespace nx
             if(now>=m_scanNext&&now<m_scanEnd)
             {
                 constexpr char request[]="NX-STUDIO-DISCOVER-1";
-                m_scanSocket.send({kBroadcast,4711},request,sizeof(request)-1);
+                for(size_t i=0;i<m_scanCount;++i)m_scanSockets[i].send({m_scanTargets[i],4711},request,sizeof(request)-1);
                 m_scanNext=now+1;
             }
-            for(unsigned i=0;i<16;++i)
+            for(size_t adapter=0;adapter<m_scanCount;++adapter)for(unsigned i=0;i<4;++i)
             {
-                Endpoint from;char packet[64];const auto count=m_scanSocket.receive(from,packet,sizeof(packet));if(!count)break;
+                Endpoint from;char packet[64];const auto count=m_scanSockets[adapter].receive(from,packet,sizeof(packet));if(!count)break;
                 constexpr char reply[]="NX-STUDIO-XBOX-1";
                 if(from.port!=4711||!from.ip||from.ip==kBroadcast||count!=sizeof(reply)-1||std::memcmp(packet,reply,count)!=0)continue;
                 if(m_scanResults.size()<32&&std::find(m_scanResults.begin(),m_scanResults.end(),from.ip)==m_scanResults.end())m_scanResults.push_back(from.ip);
@@ -252,7 +264,10 @@ namespace nx
                 for(const auto ip:m_scanResults){netFormatAddress(ip,address);m_scanStatus+=std::string(address)+" ";}
             }
         }
-        UdpSocket m_scanSocket;
+        static constexpr size_t kScanAdapters=32;
+        UdpSocket m_scanSockets[kScanAdapters];
+        u32 m_scanTargets[kScanAdapters]={};
+        size_t m_scanCount=0;
         bool m_scanNetwork=false;
         double m_scanEnd=0,m_scanNext=0;
         std::vector<u32> m_scanResults;
