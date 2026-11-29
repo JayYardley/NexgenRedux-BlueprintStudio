@@ -61,6 +61,14 @@ To see what touches what, `Space::showShapes` and `Scene::showShapes` draw every
 bodies (darker asleep), blue walkers and characters, orange ragdolls, yellow areas that only feel. `Space::showNavigation` draws the
 squares that `Space::navigate` found can be walked on. In Guards, Tumble, Topple and Physics, C or the left trigger shows them.
 
+### Versions
+
+Nexgen's version, as 1.0.2, is said once, in `VERSION` at the top of the repository: the engine, cook, Nexgen Cook, the VS Code extension and these
+pages all read it there. `nexgen --version` and `cook --version` print it, the log's first line has it, and a script has it as
+`App::version` (and `App::commit`, the commit a release was built from). The last number goes up for fixes, the middle one for
+what is added, and the first for changes that old scripts must follow. Changing it and pushing to main makes a release: CI tags
+the commit `v1.0.2` and publishes the packages under that name, with the commits since the version before as its notes.
+
 ## Screens
 
 A screen is a class that implements `Screen`. The engine calls the methods it has:
@@ -107,12 +115,13 @@ cyan, gray) or `#rrggbb`. It wraps as `paragraph` does, and `richHeight` says ho
 ### Making SSFN fonts
 
 `cook font` makes an SSFN font from TrueType and OpenType fonts (`.ttf`, `.otf`, and a collection's with `--face`), WOFF and
-WOFF 2, other SSFN fonts, and bitmap fonts: BDF, PSF console fonts (gzipped too), Unifont `.hex`, BMFont `.fnt`, Windows `.fon` and
+WOFF 2 (collections too), other SSFN fonts, and bitmap fonts: BDF, PSF console fonts (gzipped too), Unifont `.hex`, BMFont `.fnt`, Windows `.fon` and
 `.fnt`, and image fonts (a picture, with `--glyphs` giving its characters in order). Only the characters a game needs keep it
 small: `-r` takes code points or a Unicode block by name (or the start of one, as `latin-1`), `--codes` a list of them, and
 `--sample` only the characters in a text file, such as all of a game's words. Several fonts merge into one, each giving what is
 asked of it (the first to give a character keeps it, unless `--replace`): letters from one font, arrows from another, icons from a
 third. `--copy U+0041=U+E000` puts a glyph at another code point, `--skip` leaves one out, `--edits` takes glyphs drawn by hand,
+`--kerning` pairs kerned by hand (a line each of two code points and how much nearer, as `--list` gives them),
 and `--bitmap 16` makes a bitmap 16 pixels high instead of outlines, sharp at that size; with `--fit` each glyph is fitted
 to the pixels first, as hinting does: stems as wide as each other, corners square.
 
@@ -129,7 +138,8 @@ colour tints, so white leaves them as they are.
 
 Nexgen Cook's "Make a font…" does the same in a window, as the scalable-font2 editor does: each glyph in a grid, kept or left out
 one by one or a block at a time, taken from one font or another, copied and pasted to other code points, or only a text's
-characters. Double-clicking a glyph opens its outline to change: drag its points and controls, make a segment a line, a curve or a
+characters. A picture of letters can be added too, saying which characters it has. *Kerning…* lists the pairs the fonts kern,
+to change, take out or add to, with a line of text drawn as they are. Double-clicking a glyph opens its outline to change: drag its points and controls, make a segment a line, a curve or a
 cubic curve, split one, draw new shapes, reverse one to make a hole, move its advance. Or its pixels, as a paint program has
 them: a bitmap glyph opens as pixels, and any glyph can be drawn into them, so many pixels high, sharp or with soft edges, and fitted to the pixels first as hinting does (its straight edges, tops and bottoms on their edges: stems even, corners square, round letters alike on both sides). Draw, rub out, fill, take a colour; choose pixels with
 a box or a wand that takes colours as alike as a closeness asks (0% only the same colour), touching or all through the glyph; then
@@ -993,7 +1003,8 @@ Its saves are kept by its folder's name. Without one, the game is the showcase. 
 folder with a `game.json` is beside the app: then that is the game. `cook new` makes a game to start from (see the
 cook tool's README): `cook new 2d star-quest --title "Star Quest"` writes a media folder with the engine's files, a `game.json`, and a title screen
 and a game to change. Its templates are blank, 2d (drawn on the canvas), 3d (in space), platformer and topdown (levels of rows of
-letters in a scene file), and menus (a title menu, options and credits made of widgets); `cook new --list` says what each has.
+letters in a scene file), digger (a mine where rocks fall), and menus (a title menu, options and credits made of widgets); `cook new --list` says what each has. Every game it makes has `shared/sfx.as`, sounds made by script (chimes, jumps, thuds, a win
+and a loss) that its screens `#include` and play until the game has recordings of its own.
 
 A name can be an address too: `Assets::texture("https://...")` fetches a picture from the web.
 

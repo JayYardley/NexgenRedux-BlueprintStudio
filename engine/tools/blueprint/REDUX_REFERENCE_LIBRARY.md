@@ -1,6 +1,6 @@
 # Permanent Redux reference library
 
-Pinned media revision: `96e63b52afe5b40df522f2f5040dbe6f8aca285e`. All 85 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
+Pinned media revision: `e17946615c49831835c66b2df51850a7ae735fcc`. All 85 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
 
 ## Acceptance states
 
@@ -40,3 +40,6 @@ Verification #285 passed every job and the corrected audit produced 1 direct (ma
 
 
 Object graphs now include native constructors and member functions (typed instance target, self, execution and expression calls). The new object/array capabilities are exercised by document and native-runtime regression tests. The actual 85-demo audit must be checked after the new candidate; the #285 baseline is 1 direct / 1 adapted / 83 blocked.
+
+
+Upstream 1.0.2 media delta changes only showcase/main/main.as (version display); no reference IDs were added or removed. All 85 entries remain permanent. Rerun the native import audit with the new pin; previous audit counts are historical.

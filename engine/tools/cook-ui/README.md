@@ -26,13 +26,16 @@ Drop a folder or a file on it, choose the platform and press Cook. With "Again a
 | 3d | A title screen, and a game in space: a capsule that walks a yard of crates and gathers gems; a best time kept |
 | platformer | A title screen, and a level of rows of letters in a scene file: run, jump, wall-jump, squash crawlers, light the beacon |
 | topdown | A title screen, and a dungeon seen from above, of a scene file: coins, slimes, a key for locked doors, stairs down |
+| digger | A title screen, and a mine of rows of letters: dig, gather gems, keep from under falling rocks, get out |
 | menus | A game's shell of the engine's widgets: a title menu, options kept between runs, credits, and a screen for the game |
+
+Every game has sounds made by script in `shared/sfx.as`, which its screens play until it has recordings of its own.
  It writes a `media` folder with the engine's own files
 (`media/engine`), a `game.json` naming the game, and the game's screens and a `shared` folder for what they share. Given an
 engine download, it copies its program too, and the game runs at once.
 
 "Make a font…" opens a window for making an SSFN font, as the scalable-font2 editor does: add TrueType, OpenType, WOFF, SSFN or
-bitmap fonts (BDF, PSF, .hex, BMFont, .fon),
+bitmap fonts (BDF, PSF, .hex, BMFont, .fon), or a picture of letters (it asks which characters it has),
 see their glyphs in a grid by Unicode block, keep or leave out each (Enter and Delete, or a whole block at once), keep only the
 characters of a text, take a glyph from another font, and copy a glyph and paste it at another code point. A coloured dot says
 which font each glyph comes from. Double-clicking a glyph opens its outline to change: drag points and controls, make a segment
@@ -42,7 +45,8 @@ pixels (the wand by closeness of colour, as a percentage, touching or not); grad
 strokes and flips on what is chosen; and a picture pasted (Ctrl+V) or opened becomes the glyph, as high as a line, its soft edges kept. Glyphs changed
 have a green edge, and coloured pixels show in their colours in the grid. Under the grid's buttons, the glyphs chosen, or every
 one kept, are made pixels of one size (so many to a line, fitted, with soft edges or not), or given an effect: a gradient down
-the line, one colour, an outline, a shadow, thicker strokes. It asks `cook font` to make it.
+the line, one colour, an outline, a shadow, thicker strokes. "Kerning…" lists the pairs drawn nearer together or further apart, to change, take out or add to, with a line of
+text drawn as they are. It asks `cook font` to make it.
 
 ## The command
 
