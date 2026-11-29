@@ -85,7 +85,16 @@ with log.open("wb") as out:
         capture("01-redux-library")
         # The synthetic development tile is the first visible library item.
         click(170,176)
-        wait_for(lambda:logged("project library opened"),"Blueprint Studio library tile")
+        browser_window=window
+        def find_studio():
+            global window
+            try:
+                window=int(xdo("search","--onlyvisible","--name","^Nexgen Blueprint Studio$").splitlines()[0])
+                return window!=browser_window
+            except (subprocess.CalledProcessError, IndexError, ValueError):
+                return False
+        wait_for(lambda:logged("project library opened") and find_studio(),"Blueprint Studio library tile")
+        xdo("windowfocus","--sync",window)
         capture("02-project-browser")
         click(140,295)
         click(120,429)
@@ -127,6 +136,9 @@ with log.open("wb") as out:
             except Exception: pass
         raise
     finally:
+        if window is not None and "browser_window" in locals() and window != browser_window:
+            try: xdo("windowclose",window)
+            except subprocess.CalledProcessError: pass
         process.terminate()
         process.wait(timeout=10)
         conn.close()

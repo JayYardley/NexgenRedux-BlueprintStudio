@@ -26,6 +26,7 @@ def connect_display():
 display_guard = connect_display()
 
 binary = pathlib.Path(sys.argv[1]).resolve()
+browser = binary.with_name("nexgen")
 root = pathlib.Path(sys.argv[2]).resolve()
 own = root / "own"
 own.mkdir(parents=True, exist_ok=False)
@@ -123,7 +124,7 @@ def run_session(index):
             def find_window():
                 nonlocal window
                 try:
-                    window = int(xdo("search", "--onlyvisible", "--name", "^Nexgen$").splitlines()[0])
+                    window = int(xdo("search", "--onlyvisible", "--name", "^Nexgen Blueprint Studio$").splitlines()[0])
                     return True
                 except (subprocess.CalledProcessError, IndexError, ValueError):
                     return False
@@ -248,7 +249,7 @@ menu_root = root / "menu-launch"
 menu_root.mkdir()
 menu_log = root / "menu-launch.log"
 with menu_log.open("wb") as out:
-    process = subprocess.Popen([str(binary), "--silent", "--size", "1280", "720",
+    process = subprocess.Popen([str(browser), "--silent", "--size", "1280", "720",
                                 "--saves", str(menu_root)], stdout=out, stderr=subprocess.STDOUT)
     try:
         def menu_window():
@@ -258,7 +259,8 @@ with menu_log.open("wb") as out:
                 return None
 
         wait_for(menu_window, "ordinary Redux window", process)
-        window = menu_window()
+        browser_window = menu_window()
+        window = browser_window
         xdo("windowfocus", "--sync", window)
         wait_for(lambda: "AngelScript" in menu_log.read_text(errors="replace"),
                  "normal engine initialization", process)
@@ -273,12 +275,24 @@ with menu_log.open("wb") as out:
         def count_launches():
             return menu_log.read_text(errors="replace").count("workspace ready")
 
+        def studio_window():
+            try:
+                return int(xdo("search", "--onlyvisible", "--name", "^Nexgen Blueprint Studio$").splitlines()[0])
+            except (subprocess.CalledProcessError, IndexError, ValueError):
+                return None
+
         launch_from_menu()
-        wait_for(lambda: count_launches() == 1, "Studio opened from Redux menu", process)
+        wait_for(lambda: count_launches() == 1 and studio_window(), "Studio opened from Redux menu", process)
+        window = studio_window()
+        assert window != browser_window and menu_window() == browser_window
+        xdo("windowfocus", "--sync", window)
         click(1200, 53, window)
-        time.sleep(0.5)
+        wait_for(lambda: not studio_window(), "Studio closed independently", process)
+        xdo("windowfocus", "--sync", browser_window)
         launch_from_menu()
-        wait_for(lambda: count_launches() == 2, "Studio reopened from Redux menu", process)
+        wait_for(lambda: count_launches() == 2 and studio_window(), "Studio reopened from Redux menu", process)
+        window = studio_window()
+        xdo("windowfocus", "--sync", window)
 
         # Author a fresh graph entirely through the real native UI, rather than
         # starting with serialized fixture nodes. These coordinates are shared
@@ -487,7 +501,8 @@ with menu_log.open("wb") as out:
         assert "Preview error:" not in menu_log.read_text(errors="replace")
         print("Native Content Browser: actor hierarchy, physics inspector, linked actor and UI authoring passed.", flush=True)
         click(1200, 53, window)
-        request_close(window)
+        wait_for(lambda: not studio_window(), "Studio closed independently", process)
+        request_close(browser_window)
         assert process.wait(timeout=20) == 0
     finally:
         if process.poll() is None:

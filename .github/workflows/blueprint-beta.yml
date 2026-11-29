@@ -99,7 +99,7 @@ jobs:
           fi
           cat > notes.md <<'EOF'
           Native Blueprint Studio prerelease for Nexgen Redux.
-          Open Blueprint Studio from the desktop engine menu, or start nexgen with --blueprint-studio.
+          Open Blueprint Studio from the desktop engine menu, or run the separate nexgen-blueprint-studio executable alongside Redux.
 
           Desktop editor: Windows x64/ARM64, Linux x64, macOS Intel/Apple Silicon.
           Console runtime packages: original Xbox (XBE folder and XISO) and UWP x64 (Windows/Xbox Developer Mode).

@@ -88,7 +88,7 @@ jobs:
 
     - name: Native Blueprint Studio startup
       if: runner.os == 'Linux'
-      run: build/showcase/nexgen --blueprint-studio --null --frames 10
+      run: build/showcase/nexgen-blueprint-studio --null --frames 10
 
     # With a real window and GPU driver, though a software one.
     - name: Draw every screen
@@ -109,12 +109,17 @@ jobs:
         package="Nexgen-${{ matrix.name }}"
         mkdir -p "dist/$package"
         case "$RUNNER_OS" in
-          Windows) cp -r build/showcase/Release/nexgen.exe build/showcase/Release/media "dist/$package/" ;;
-          Linux)   cp -r build/showcase/nexgen build/showcase/media "dist/$package/" ;;
+          Windows) cp -r build/showcase/Release/nexgen.exe build/showcase/Release/nexgen-blueprint-studio.exe build/showcase/Release/media "dist/$package/" ;;
+          Linux)   cp -r build/showcase/nexgen build/showcase/nexgen-blueprint-studio build/showcase/media "dist/$package/" ;;
           macOS)   cp -R build/showcase/nexgen.app "dist/$package/Nexgen.app"
                    codesign --force --deep --sign - "dist/$package/Nexgen.app" ;;
         esac
-        # Native Studio is compiled into nexgen. Legacy web tooling remains in source, not in the desktop package.
+        # A separate Studio executable shares the single packaged media tree.
+        case "$RUNNER_OS" in
+          Windows) test -f "dist/$package/nexgen-blueprint-studio.exe" ;;
+          Linux) test -x "dist/$package/nexgen-blueprint-studio" ;;
+          macOS) test -x "dist/$package/Nexgen.app/Contents/MacOS/nexgen-blueprint-studio" ;;
+        esac
         test ! -e "dist/$package/NexgenBlueprintStudio.html"
         test ! -d "dist/$package/BlueprintTools"
         # The demos have to be there, not just the program.

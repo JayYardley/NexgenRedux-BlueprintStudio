@@ -11,8 +11,11 @@
 #include "platform/platform.h"
 #include "screens/screens.h"
 #include "script/debugger.h"
-#ifdef NX_DESKTOP_BLUEPRINT
+#ifdef NX_STUDIO_EXECUTABLE
 #include "app/blueprint_workspace.h"
+#endif
+#if defined(NX_DESKTOP_BLUEPRINT) && !defined(NX_STUDIO_EXECUTABLE)
+#include "app/studio_launcher.h"
 #endif
 
 #include <stdio.h>
@@ -497,7 +500,11 @@ namespace
     bool run(Platform& platform, const Options& options)
     {
         WindowDesc window;
+#ifdef NX_STUDIO_EXECUTABLE
+        window.title = "Nexgen Blueprint Studio";
+#else
         window.title = "Nexgen";
+#endif
         window.width = options.width;
         window.height = options.height;
         window.hidden = options.hidden;
@@ -526,8 +533,9 @@ namespace
             Coroutines coroutines;
             Services services;
             Screens screens;
-#ifdef NX_DESKTOP_BLUEPRINT
+#ifdef NX_STUDIO_EXECUTABLE
             BlueprintWorkspace studio;
+#elif defined(NX_DESKTOP_BLUEPRINT)
             static unsigned studioRequested = 0;
             studioRequested = 0;
 #endif
@@ -552,7 +560,11 @@ namespace
             ok = ok && audio.init(options.null || options.docs || options.hidden || options.silent || options.record ? createNullAudioOutput(options.record == nullptr) : createAudioOutput());
             audio.onFinished([](void* asset, void* cache) { static_cast<Assets*>(cache)->release(static_cast<Asset*>(asset)); }, &assets);
             coroutines.init(host);
+#ifdef NX_STUDIO_EXECUTABLE
+            save.init(platform, "blueprint-studio");
+#else
             save.init(platform, "showcase");
+#endif
             if (options.frames || options.tour || (options.demo > 0 && !options.saves) || options.docs)
             {
                 save.setReadOnly();
@@ -579,7 +591,7 @@ namespace
             {
                 debugger.waitForReady();
             }
-#ifdef NX_DESKTOP_BLUEPRINT
+#if defined(NX_DESKTOP_BLUEPRINT) && !defined(NX_STUDIO_EXECUTABLE)
             if (!options.null && !options.hidden && !options.frames && !options.tour && options.demo <= 0 && !options.docs && !options.screen)
             {
                 screens.setBlueprintLauncher([]() { studioRequested = 1; return true; });
@@ -595,7 +607,7 @@ namespace
                     screens.push(options.screen);
                 }
                 bool done = false;
-#ifdef NX_DESKTOP_BLUEPRINT
+#ifdef NX_STUDIO_EXECUTABLE
                 if (options.blueprintStudio||options.blueprintProjects)
                 {
                     studio.open(services,options.blueprintProjects);
@@ -648,7 +660,7 @@ namespace
                     {
                         nextLook = now + 0.5;
                         assets.reloadChanged();
-#ifdef NX_DESKTOP_BLUEPRINT
+#ifdef NX_STUDIO_EXECUTABLE
                         if (!studio.active())
 #endif
                         screens.reloadChanged();
@@ -679,26 +691,28 @@ namespace
                         }
                         else input.update(platform.input(), kStep);
                         services.time += kStep;
-#ifdef NX_DESKTOP_BLUEPRINT
+#ifdef NX_STUDIO_EXECUTABLE
                         if (studio.active())
                         {
                             if (studio.previewing()) studio.updatePreview(services, kStep);
                             else studio.update(services);
                             studio.checkpoint(services);
-                            if (!studio.active()) screens.setDevelopmentPaused(false);
+                            if (!studio.active()) done = true;
                         }
                         else
 #endif
                         {
                             screens.update(kStep);
-#ifdef NX_DESKTOP_BLUEPRINT
+#if defined(NX_DESKTOP_BLUEPRINT) && !defined(NX_STUDIO_EXECUTABLE)
+                            platform.pollBlueprintProcess();
                             if (studioRequested)
                             {
-                                const bool projects=studioRequested==2;
+                                std::vector<std::string> args{studioRequested == 2 ? "--blueprint-projects" : "--blueprint-studio"};
                                 studioRequested = 0;
-                                studio.open(services,projects);
-                                if (studio.active()) screens.setDevelopmentPaused(true);
-                                else screens.blueprintLaunchFailed();
+                                if (options.saves) { args.push_back("--saves"); args.push_back(options.saves); }
+                                if (options.silent) args.push_back("--silent");
+                                args.push_back("--size"); args.push_back(std::to_string(options.width)); args.push_back(std::to_string(options.height));
+                                if (!launchBlueprintStudio(platform, args)) screens.blueprintLaunchFailed();
                             }
 #endif
                         }
@@ -722,12 +736,12 @@ namespace
                     if (device->beginFrame({ 0, 0, 0, 1 }))
                     {
                         canvas.begin();
-#ifdef NX_DESKTOP_BLUEPRINT
+#ifdef NX_STUDIO_EXECUTABLE
                         if (studio.active() && (!studio.previewing()||studio.tracePaused()||studio.playPaused()||studio.liveTraceView())) studio.draw(canvas);
                         else
 #endif
                         screens.draw();
-#ifdef NX_DESKTOP_BLUEPRINT
+#ifdef NX_STUDIO_EXECUTABLE
                         if(studio.active()&&studio.previewing())studio.drawPreviewOverlay(canvas);
 #endif
                         // Where nothing else shows the pointer, it is drawn here: an arrow, outlined.
@@ -790,7 +804,7 @@ namespace
                     ok = saveCapture(*device, options.capture) && ok;
                 }
             }
-#ifdef NX_DESKTOP_BLUEPRINT
+#ifdef NX_STUDIO_EXECUTABLE
             studio.stopPreview(services);
             studio.recover(services);
             studio.close(services);
@@ -909,6 +923,9 @@ int main(int argc, char** argv)
         else if (strcmp(a, "--meeting") == 0) options.meeting = atoi(value(i));
     }
 
+#ifdef NX_STUDIO_EXECUTABLE
+    options.blueprintStudio = true;
+#endif
     nx::Platform* platform = nx::createPlatform();
     bool ok = platform != nullptr;
     if (platform)
@@ -922,6 +939,21 @@ int main(int argc, char** argv)
             NX_ERROR("cannot keep saves in %s", options.saves);
             ok = false;
         }
+#if defined(NX_DESKTOP_BLUEPRINT) && !defined(NX_STUDIO_EXECUTABLE)
+        if (ok && (options.blueprintStudio || options.blueprintProjects))
+        {
+            std::vector<std::string> args;
+            for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
+            ok = launchBlueprintStudio(*platform, args);
+            if (ok)
+            {
+                int status = -1;
+                while ((status = platform->pollBlueprintProcess()) == -1) platform->sleep(0.02);
+                ok = status == 0;
+            }
+        }
+        else
+#endif
         ok = ok && (options.meeting ? meet(*platform, options) : run(*platform, options));
     }
     nx::destroy(platform);

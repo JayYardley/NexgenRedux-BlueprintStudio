@@ -39,7 +39,7 @@ with log.open("wb") as output:
 
     try:
         def window_id():
-            return int(xdo("search", "--onlyvisible", "--name", "^Nexgen$").splitlines()[0])
+            return int(xdo("search", "--onlyvisible", "--name", "^Nexgen Blueprint Studio$").splitlines()[0])
         wait_for(window_id, "visible desktop")
         window = window_id()
         win = conn.create_resource_object("window", window)
