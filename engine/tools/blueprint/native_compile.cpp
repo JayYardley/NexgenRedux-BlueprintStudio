@@ -258,13 +258,26 @@ namespace nx
                     {
                         std::string v;if(!value(node,"value",v,depth))return false;result="int("+v+")";return true;
                     }
+                    if(n.kind=="data:new-object"){result=type+"()";return true;}
+                    if(n.kind=="data:null-object"){result="null";return true;}
+                    if(n.kind=="data:capture-object"&&pin=="result")
+                    {
+                        if(!available[node])return fail(node,"Object reference used before capture or outside its scope.");
+                        result="bp_object_local_"+std::to_string(node);return true;
+                    }
+                    if(n.kind.rfind("data:array-",0)==0&&pin=="result")
+                    {
+                        std::string target;if(!value(node,"target",target,depth))return false;
+                        if(n.kind.rfind("data:array-length",0)==0){result="("+target+").length()";return true;}
+                        if(n.kind.rfind("data:array-get",0)==0){std::string index;if(!value(node,"index",index,depth))return false;result="("+target+")["+index+"]";return true;}
+                    }
                     if(n.kind=="data:make-struct")
                     {
                         result=type+"(";for(size_t i=0;i<decl->parameters.size();++i)
                         {std::string v;if(!value(node,decl->parameters[i].name,v,depth))return false;if(i)result+=", ";result+=v;}
                         result+=")";return true;
                     }
-                    if(n.kind=="data:break-struct")
+                    if(n.kind=="data:break-struct"||n.kind=="data:read-object")
                     {
                         std::string v;if(!value(node,"value",v,depth))return false;
                         result="("+v+").bp_"+pin;return true;
@@ -579,11 +592,39 @@ namespace nx
                     source+=pad+n.kind.substr(8)+" bp_local_"+n.ref+"_"+std::to_string(to)+" = "+v+";\n";
                     available[to]=true;mark(start,to);node=to;pin="then";++depth;continue;
                 }
+                if(n.kind=="data:capture-object")
+                {
+                    std::string v;if(!value(to,"value",v,0))return false;
+                    source+=pad+"BP_Data_"+n.ref+"@ bp_object_local_"+std::to_string(to)+" = "+v+";\n";
+                    available[to]=true;mark(start,to);node=to;pin="then";++depth;continue;
+                }
+                if(n.kind=="data:assign-object")
+                {
+                    const auto* local=incoming(to,"local");
+                    if(!local||local->output!="local"||graph.nodes[local->from].kind!="data:capture-object"||
+                        graph.nodes[local->from].ref!=n.ref||!available[local->from])return fail(to,"Connect a matching in-scope captured object reference.");
+                    std::string v;if(!value(to,"value",v,0))return false;
+                    source+=pad+"@bp_object_local_"+std::to_string(local->from)+" = "+v+";\n";
+                    mark(start,to);node=to;pin="then";++depth;continue;
+                }
+                if(n.kind.rfind("data:array-",0)==0)
+                {
+                    std::string target,index,v;if(!value(to,"target",target,0))return false;
+                    const auto member="("+target+")";std::string statement;
+                    if(n.kind.rfind("data:array-set",0)==0)
+                    {if(!value(to,"index",index,0)||!value(to,"value",v,0))return false;statement=std::string(n.kind.ends_with("-refs")?"@":"")+member+"["+index+"] = "+v;}
+                    else if(n.kind.rfind("data:array-append",0)==0){if(!value(to,"value",v,0))return false;statement=member+".insertLast("+v+")";}
+                    else if(n.kind.rfind("data:array-remove",0)==0){if(!value(to,"index",index,0))return false;statement=member+".removeAt("+index+")";}
+                    else if(n.kind.rfind("data:array-resize",0)==0){if(!value(to,"size",v,0))return false;statement=member+".resize("+v+")";}
+                    else if(n.kind.rfind("data:array-clear",0)==0)statement=member+".resize(0)";
+                    else return fail(to,"Unsupported object array action.");
+                    source+=pad+statement+";\n";mark(start,to);node=to;pin="then";++depth;continue;
+                }
                 if(n.kind.rfind("array:",0)==0)
                 {
                     std::string target,index,v;if(!value(to,"target",target,0))return false;
                     const auto member="("+target+")";std::string statement;
-                    if(n.kind.rfind("array:set:",0)==0){if(!value(to,"index",index,0)||!value(to,"value",v,0))return false;statement=member+"["+index+"] = "+v;}
+                    if(n.kind.rfind("array:set:",0)==0){if(!value(to,"index",index,0)||!value(to,"value",v,0))return false;statement=std::string(n.kind.ends_with("@")?"@":"")+member+"["+index+"] = "+v;}
                     else if(n.kind.rfind("array:append:",0)==0){if(!value(to,"value",v,0))return false;statement=member+".insertLast("+v+")";}
                     else if(n.kind.rfind("array:remove:",0)==0){if(!value(to,"index",index,0))return false;statement=member+".removeAt("+index+")";}
                     else if(n.kind.rfind("array:resize:",0)==0){if(!value(to,"size",v,0))return false;statement=member+".resize("+v+")";}
@@ -677,13 +718,13 @@ namespace nx
                     source+=pad+"bp_bound_"+n.ref+(n.kind=="dispatch:bind"?" = true;\n":" = false;\n");
                     mark(start,to);node=to;pin="then";++depth;continue;
                 }
-                if(n.kind=="data:write-struct")
+                if(n.kind=="data:write-struct"||n.kind=="data:write-object")
                 {
                     const auto* decl=document.dataType(n.ref);
                     const auto* wire=incoming(to,"target");
                     if(!decl||!wire)return fail(to,"Connect a structure field or module variable.");
                     const auto& targetNode=graph.nodes[wire->from];
-                    if(targetNode.kind!="typed:field:get"&&targetNode.kind!="typed:global:get")
+                    if(n.kind=="data:write-struct"&&targetNode.kind!="typed:field:get"&&targetNode.kind!="typed:global:get")
                         return fail(to,"Set structure members requires a stored variable, not a temporary object.");
                     std::string target;if(!value(to,"target",target,0))return false;
                     size_t writes=0;
@@ -692,7 +733,7 @@ namespace nx
                         const auto pinName="member_"+p.name;
                         if(!incoming(to,pinName)&&std::none_of(n.values.begin(),n.values.end(),[&](const BlueprintDocument::InputValue& v){return v.pin==pinName;}))continue;
                         std::string member;if(!value(to,pinName,member,0))return false;
-                        source+=pad+target+".bp_"+p.name+" = "+member+";\n";++writes;
+                        source+=pad+(p.type.ends_with("@")?"@":"")+"("+target+").bp_"+p.name+" = "+member+";\n";++writes;
                     }
                     if(!writes)return fail(to,"Connect or enter at least one member value.");
                     mark(start,to);node=to;pin="then";++depth;continue;
@@ -1056,10 +1097,17 @@ namespace nx
                 std::string args,body;
                 for(const auto& p:g.parameters)
                 {
-                    result+="    "+p.type+" bp_"+p.name+";\n";
+                    result+="    "+p.type+" bp_"+p.name;
+                    const auto field=std::find_if(g.fields.begin(),g.fields.end(),[&](const BlueprintDocument::Field& f){return f.name==p.name&&f.initialized;});
+                    if(field!=g.fields.end())
+                    {
+                        Emitter e{document,g,result,error,{}, {},static_cast<size_t>(&g-document.graphs.data()),location,spans};
+                        std::string initial;if(!e.fieldValue(p.type,field->value,initial))return false;result+=" = "+initial;
+                    }
+                    result+=";\n";
                     if(!args.empty())args+=", ";
                     args+=p.type+" value_"+p.name;
-                    body+="        bp_"+p.name+" = value_"+p.name+";\n";
+                    body+="        "+std::string(p.type.ends_with("@")?"@":"")+"bp_"+p.name+" = value_"+p.name+";\n";
                 }
                 result+="    "+type+"() {}\n    "+type+"("+args+")\n    {\n"+body+"    }\n}\n";
             }
@@ -1126,7 +1174,7 @@ namespace nx
         if(!parent.empty()&&!document.variables(inherited,error,parent))return false;
         // Source declaration order matters when native asset calls run during construction.
         std::vector<std::string> declaredOrder;
-        for(const auto& g:document.graphs)if(g.owner==classOwner)
+        for(const auto& g:document.graphs)if(g.owner==classOwner&&g.dataRole!="struct")
             for(const auto& field:g.fields)declaredOrder.push_back(field.name);
         std::stable_sort(vars.begin(),vars.end(),[&](const BlueprintPin& a,const BlueprintPin& b)
         {return std::find(declaredOrder.begin(),declaredOrder.end(),a.name)<std::find(declaredOrder.begin(),declaredOrder.end(),b.name);});
@@ -1135,7 +1183,7 @@ namespace nx
         {
             if(std::any_of(inherited.begin(),inherited.end(),[&](const BlueprintPin& p){return p.name==v.name;}))
             {
-                for(const auto& g:document.graphs)if(g.owner==classOwner)for(const auto& field:g.fields)if(field.name==v.name&&field.initialized)
+                for(const auto& g:document.graphs)if(g.owner==classOwner&&g.dataRole!="struct")for(const auto& field:g.fields)if(field.name==v.name&&field.initialized)
                 {
                     std::string literal;Emitter e{document,g,result,error,{}, {},0,location,spans};
                     if(!e.fieldValue(field.type,field.value,literal))return false;
@@ -1145,7 +1193,7 @@ namespace nx
                 continue;
             }
             result+="    "+v.type+" bp_var_"+v.name;
-            for(const auto& g:document.graphs)if(g.owner==classOwner)for(const auto& f:g.fields)
+            for(const auto& g:document.graphs)if(g.owner==classOwner&&g.dataRole!="struct")for(const auto& f:g.fields)
                 if(f.name==v.name&&f.initialized)
                 {
                     std::string literal;

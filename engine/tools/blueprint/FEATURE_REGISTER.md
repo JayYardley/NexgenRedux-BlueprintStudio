@@ -116,3 +116,8 @@ Added native zero-based int/uint For loop nodes whose bound is evaluated on ever
 
 
 Verification #284 compiled native document tests with sanitizers and ran 152 tests / 2210 checks; four failed assertions in two old regressions expected nested arithmetic calls to be rejected. Replaced obsolete assertions with positive checks and retained transaction, explicit-instance and unknown-method rejection checks. Added Model@ to typed variables, capture, null and native construction asset defaults. The previous source audit log contained 43 unsupported-character/directive diagnostics, 31 unsupported field initializer diagnostics, 1 array initializer, 3 expected-colon, 3 expected-parenthesis, 2 string escape, 1 unsupported declaration and 1 invalid validation-host diagnostic. These were first blockers, not complete capability counts. Exact head still requires native verification.
+
+
+### 8.2 native custom object references and arrays
+
+Verification #285 passed all five jobs; corrected audit recorded 1 direct (main), 1 adapted (tiles), 83 blocked. Custom type nodes now include native new reference, null, capture/reassign, read/write members, value arrays and reference arrays with typed operations. Added arrays for Entity, Texture, Model, Sound, Font and Widget handles. Custom data members support up to 32 fields, typed engine handles, self references and literal defaults. Explicitly reject recursive value members; reference cycles retain native AngelScript GC semantics. Variables UI exposes custom value/reference/array types. New tests compare original and generated object state and lifetime semantics. Exact revision verification required.

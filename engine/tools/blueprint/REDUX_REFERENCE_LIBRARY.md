@@ -34,3 +34,6 @@ The next shared importer pass includes live-bound native int/uint loops, nested 
 
 
 The #283 macOS log contained 85 first-blocker rows: 43 lexer unsupported-character/directive, 31 field initializer, 1 array initializer, 3 expected-colon, 3 expected-parenthesis, 2 string escape, 1 unsupported declaration and 1 invalid validation-host diagnostic. Prioritize safe native language support (including reference parameter syntax and bitwise expressions where appropriate) after the corrected audit reruns. These counts are not complete conversion results.
+
+
+Verification #285 passed every job and the corrected audit produced 1 direct (main), 1 adapted (tiles), 83 blocked. Custom object and handle arrays address first blockers in cases, memory, particles, embers, gallery, lights, loading and other demos; no complete conversion is asserted until the next audit.

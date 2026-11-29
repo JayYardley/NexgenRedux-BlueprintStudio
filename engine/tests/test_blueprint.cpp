@@ -4151,6 +4151,38 @@ NX_TEST(nativeReduxLiveLoopsAndNestedExpressionsPreserveRuntimeState)
     }
 }
 
+NX_TEST(nativeReduxCustomObjectReferenceIdentityAndArrays)
+{
+    const auto* original=R"(class Particle {int life=2; Particle@ next; string name="spark";}
+    class Demo : Screen {
+        array<Particle> particles(3);
+        array<Particle@> refs;
+        Particle@ retained;
+        void onEnter(){
+            Particle@ p=Particle();
+            p.life=7;
+            refs.insertLast(p);
+            @retained=p;
+            @p=null;
+            particles[1].life=9;
+            @retained.next=refs[0];
+            int life=refs[0].life;
+            if(life==7&&particles[1].life==9&&particles[0].life==2) Save::set("objects","ok");
+        }
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Object runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& script:std::vector<std::string>{original,generated})
+    {
+        Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+        r.platform.files["project/main/screen.json"]="{\"title\":\"Object arrays\"}";
+        r.platform.files["project/main/main.as"]=script;
+        if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+        r.step(3);NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("objects","missing"),"ok")==0);
+    }
+}
+
 NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;

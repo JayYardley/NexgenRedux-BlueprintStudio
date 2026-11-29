@@ -42,7 +42,7 @@ namespace nx
         constexpr float kNodeWidth = 196, kNodeHeight = 72;
         // Each native pin is provided by the generated catalogue.
         constexpr float kPinStart=38, kPinStep=22;
-        constexpr const char* variableTypes[]={"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Voice","Curve@","Batch@","Packed@","Zip@","Font@","Texture@","Model@","array<int>","array<uint>","array<float>","array<bool>","array<string>","array<Vec2>","array<Color>","BP_MapInt","BP_MapString","BP_SetInt","BP_SetString"};
+        constexpr const char* variableTypes[]={"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Voice","Curve@","Batch@","Packed@","Zip@","Font@","Texture@","Model@","array<int>","array<uint>","array<float>","array<bool>","array<string>","array<Vec2>","array<Color>","array<Entity@>","array<Texture@>","array<Model@>","array<Sound@>","array<Font@>","array<Widget@>","BP_MapInt","BP_MapString","BP_SetInt","BP_SetString"};
         constexpr Color text = {0.88f, 0.91f, 0.96f, 1};
         constexpr Color muted = {0.57f, 0.65f, 0.76f, 1};
         constexpr Color accent = {0.27f, 0.65f, 0.98f, 1};
@@ -5275,7 +5275,11 @@ namespace nx
     {
         std::vector<std::string> types;for(const auto* type:variableTypes)types.emplace_back(type);
         const auto& owner=m_document.graphs[m_graph].owner;
-        for(const auto& g:m_document.graphs)if(m_document.dataType(g.name)==&g)types.push_back("BP_Data_"+g.name);
+        for(const auto& g:m_document.graphs)if(m_document.dataType(g.name)==&g)
+        {
+            const auto type="BP_Data_"+g.name;types.push_back(type);
+            if(g.dataRole=="struct"){types.push_back(type+"@");types.push_back("array<"+type+">");types.push_back("array<"+type+"@>");}
+        }
         for(const auto& type:m_document.behaviours())if(m_document.canAttach(owner,type))types.push_back("BP_Behaviour_"+type+"@");
         return types;
     }

@@ -186,6 +186,12 @@ namespace nx
             {"data:make-struct","Make structure","Custom types","",""},
             {"data:break-struct","Break structure","Custom types","",""},
             {"data:write-struct","Set structure members","Custom types","in:exec","then:exec"},
+            {"data:new-object","New object (each evaluation)","Custom types / Objects","",""},
+            {"data:null-object","Null object reference","Custom types / Objects","",""},
+            {"data:read-object","Read object members","Custom types / Objects","",""},
+            {"data:write-object","Set object members","Custom types / Objects","in:exec","then:exec"},
+            {"data:capture-object","Capture object reference","Custom types / Objects","in:exec","then:exec"},
+            {"data:assign-object","Assign object reference","Custom types / Objects","in:exec","then:exec"},
             {"call:library","Call shared library","Functions / Libraries","in:exec","then:exec"},
             {"call:event","Call custom event","Events","in:exec","then:exec"},
             {"async:start","Start coroutine","Time / Async","in:exec","then:exec"},
@@ -280,7 +286,8 @@ namespace nx
                 (kind!="event:levelWhat"||(!behaviour&&event=="onLevelAgent"))&&
                 (kind!="attach:behaviour"||!behaviour)&&(!behaviour||kind.rfind("level:",0)!=0);
         }
-        bool customTypeName(const std::string& type){return type.rfind("BP_Data_",0)==0&&identifier(type.substr(8));}
+        bool customTypeName(const std::string& type){return !blueprintObjectTypeName(type).empty();}
+        bool customArrayType(const std::string& type){return !blueprintObjectTypeName(blueprintArrayElement(type)).empty();}
         bool classTypeName(const std::string& type){return type.size()>14&&type.rfind("BP_Behaviour_",0)==0&&type.back()=='@'&&identifier(type.substr(13,type.size()-14));}
         bool typedVariable(const std::string& kind){return kind.rfind("typed:",0)==0;}
         bool typedGlobal(const std::string& kind){return kind.rfind("typed:global:",0)==0;}
@@ -288,9 +295,9 @@ namespace nx
         bool listenerNode(const std::string& kind){return kind=="dispatch:bind-listener"||kind=="dispatch:unbind-listener";}
         bool signatureType(const std::string& type)
         {return blueprintLiteralType(type)||type=="Vec2"||type=="Vec3"||type=="Color"||type=="Entity@"||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@"||type=="Canvas@"||customTypeName(type)||classTypeName(type);}
-        bool validSignature(const std::vector<BlueprintPin>& parameters,const std::string& result)
+        bool validSignature(const std::vector<BlueprintPin>& parameters,const std::string& result,size_t limit=8)
         {
-            if(parameters.size()>8||(result!="void"&&!signatureType(result)))return false;
+            if(parameters.size()>limit||(result!="void"&&!signatureType(result)))return false;
             std::unordered_set<std::string> names;
             for(const auto& p:parameters)if(!identifier(p.name)||!signatureType(p.type)||!names.insert(p.name).second)return false;
             return true;
@@ -455,11 +462,18 @@ namespace nx
         }
         components.swap(result);return true;
     }
+    std::string blueprintObjectTypeName(const std::string& type)
+    {
+        if(type.rfind("BP_Data_",0)!=0)return {};
+        const auto name=type.substr(8,type.size()-8-(type.ends_with("@")?1u:0u));
+        return identifier(name)?name:std::string{};
+    }
     std::string blueprintArrayElement(const std::string& type)
     {
         if(type.size()<8||type.rfind("array<",0)!=0||!type.ends_with(">"))return "";
         const auto element=type.substr(6,type.size()-7);
-        return element=="int"||element=="uint"||element=="float"||element=="bool"||element=="string"||element=="Vec2"||element=="Color"?element:"";
+        return element=="int"||element=="uint"||element=="float"||element=="bool"||element=="string"||element=="Vec2"||element=="Color"||
+            element=="Entity@"||element=="Texture@"||element=="Model@"||element=="Sound@"||element=="Font@"||element=="Widget@"||customTypeName(element)?element:"";
     }
     bool blueprintAssetDefaultType(const std::string& type)
     {return type=="Font@"||type=="Texture@"||type=="Model@"||type=="Sound@";}
@@ -628,7 +642,7 @@ namespace nx
                 assign.inputs={{"in","exec"},{"local","local:"+type},{"value",type}};
                 assign.outputs={{"then","exec"}};result.push_back(std::move(assign));
             }
-            for(const std::string element:{"int","uint","float","bool","string","Vec2","Color"})
+            for(const std::string element:{"int","uint","float","bool","string","Vec2","Color","Entity@","Texture@","Model@","Sound@","Font@","Widget@"})
             {
                 const auto type="array<"+element+">";
                 for(const std::string scope:{"var","global"})
@@ -651,6 +665,12 @@ namespace nx
                     else {spec.result="void";spec.outputs.push_back({"then","exec"});}
                     result.push_back(std::move(spec));
                 }
+            }
+            for(const std::string suffix:{"","-refs"})for(const std::string op:{"length","get","set","append","remove","resize","clear"})
+            {
+                BlueprintNodeSpec spec;spec.id="data:array-"+op+suffix;
+                spec.title="Object array "+op+(suffix.empty()?" (values)":" (references)");spec.category="Arrays / Objects";
+                spec.pure=op=="length"||op=="get";result.push_back(std::move(spec));
             }
             for(const std::string collection:{"Map","Set"})for(const std::string element:{"Int","String"})
             {
@@ -2662,7 +2682,7 @@ namespace nx
             auto parameters=value["parameters"];
             if(parameters.exists())
             {
-                if(!parameters.isArray()||parameters.count()>8){error="Invalid function parameters.";return false;}
+                if(!parameters.isArray()||parameters.count()>(std::string(value["dataRole"].text())=="struct"?32u:8u)){error="Invalid function parameters.";return false;}
                 for(auto p=parameters.first();p.exists();p=p.next())
                     g.parameters.push_back({p["name"].text(),p["type"].text()});
             }
@@ -2679,12 +2699,12 @@ namespace nx
             const auto role=value["dataRole"];const std::string roleText=role.text();
             if(role.exists()&&(!role.isString()||g.kind!="function"||(roleText!="enum"&&roleText!="struct"&&roleText!="event"&&roleText!="coroutine"))){error="Invalid graph role.";return false;}
             g.dataRole=roleText;
-            if(!validSignature(g.parameters,g.returnType)||(g.kind!="function"&&(!g.parameters.empty()||g.returnType!="void")))
+            if(!validSignature(g.parameters,g.returnType,g.dataRole=="struct"?32u:8u)||(g.kind!="function"&&(!g.parameters.empty()||g.returnType!="void")))
             {error="Invalid function signature in "+g.name;return false;}
             const auto declarations=value["fields"];
             if(declarations.exists())
             {
-                if(g.name!=(behaviourOwner(owner)?"start":"onEnter")||g.kind!="event"||!declarations.isArray()||declarations.count()>256)
+                if((g.dataRole!="struct"&&(g.name!=(behaviourOwner(owner)?"start":"onEnter")||g.kind!="event"))||!declarations.isArray()||declarations.count()>256)
                 {error="Invalid field declarations.";return false;}
                 std::unordered_set<std::string> names;
                 for(auto f=declarations.first();f.exists();f=f.next())
@@ -2695,7 +2715,7 @@ namespace nx
                         (field.initialized&&(!f["value"].isString()||!blueprintFieldDefaultValid(field.type,field.value))))
                     {error="Invalid or duplicate field declaration.";return false;}
                     const auto exposed=f["exposed"];
-                    if(exposed.exists()&&(exposed.type()!=JsonTree::Type::Bool||!behaviourOwner(owner)||!blueprintLiteralType(field.type)))
+                    if(exposed.exists()&&(g.dataRole=="struct"||exposed.type()!=JsonTree::Type::Bool||!behaviourOwner(owner)||!blueprintLiteralType(field.type)))
                     {error="Invalid exposed spawn field.";return false;}
                     field.exposed=exposed.flag();g.fields.push_back(std::move(field));
                 }
@@ -3168,12 +3188,12 @@ namespace nx
             std::vector<BlueprintPin> vars;
             if(typedGlobal(kind)){for(const auto& f:moduleGlobals(g.owner))vars.push_back({f.name,f.type});}
             else if(!variables(vars,error,g.owner))return false;
-            const auto it=std::find_if(vars.begin(),vars.end(),[&](const BlueprintPin& p){return (functionTarget.empty()||p.name==functionTarget)&&(customTypeName(p.type)||classTypeName(p.type)||p.type=="Thread@"||p.type=="Channel@"||p.type=="Samples@"||p.type=="AudioStream@"||p.type=="Voice"||p.type=="Sound@"||p.type=="Curve@"||p.type=="Batch@"||p.type=="Packed@"||p.type=="Zip@"||p.type=="Font@"||p.type=="Texture@"||p.type=="Model@");});
+            const auto it=std::find_if(vars.begin(),vars.end(),[&](const BlueprintPin& p){return (functionTarget.empty()||p.name==functionTarget)&&(customTypeName(p.type)||customArrayType(p.type)||classTypeName(p.type)||p.type=="Thread@"||p.type=="Channel@"||p.type=="Samples@"||p.type=="AudioStream@"||p.type=="Voice"||p.type=="Sound@"||p.type=="Curve@"||p.type=="Batch@"||p.type=="Packed@"||p.type=="Zip@"||p.type=="Font@"||p.type=="Texture@"||p.type=="Model@");});
             if(it==vars.end()){error="Declare a custom typed variable first.";return false;}value=it->name;
         }
         if(typeNode(kind))
         {
-            const auto it=std::find_if(graphs.begin(),graphs.end(),[&](const Graph& declaration){return (functionTarget.empty()||functionTarget==declaration.name)&&dataType(declaration.name)==&declaration&&((kind.rfind("data:enum-",0)==0)==(declaration.dataRole=="enum"));});
+            const auto it=std::find_if(graphs.begin(),graphs.end(),[&](const Graph& declaration){BlueprintNodeSpec resolved;return (functionTarget.empty()||functionTarget==declaration.name)&&dataType(declaration.name)==&declaration&&nodeSpec(g,{"",kind,declaration.name},resolved);});
             if(it==graphs.end()){error="Create a matching custom type first.";return false;}value=it->name;
         }
         if(blueprintBehaviourReference(kind))
@@ -3339,7 +3359,7 @@ namespace nx
             for(const auto& f:vars)if(f.name==variableName){type=f.type;break;}
         }
         if(setter&&!blueprintArrayElement(type).empty()){error="Use array element operations rather than whole-array assignment.";return false;}
-        const auto kind=(customTypeName(type)||classTypeName(type)||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@")?std::string(global?"typed:global:":"typed:field:")+(setter?"set":"get"):std::string(global?"global:":"var:")+(setter?"set:":"get:")+type;
+        const auto kind=(customTypeName(type)||customArrayType(type)||classTypeName(type)||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@")?std::string(global?"typed:global:":"typed:field:")+(setter?"set":"get"):std::string(global?"global:":"var:")+(setter?"set:":"get:")+type;
         if(type.empty()||!blueprintSpec(kind)||!context(g.name,kind,g.owner)){error="Variable is not available in this graph.";return false;}
         std::string id;do{id="n"+std::to_string(++m_nextId);}while(std::any_of(g.nodes.begin(),g.nodes.end(),[&](const Node& n){return n.id==id;}));
         Node added{id,kind,variableName,x,y};added.displayName=nodeDisplayName(graph,added);record(graph);g.nodes.push_back(std::move(added));error.clear();return true;
@@ -3629,7 +3649,7 @@ namespace nx
                 if(!seen.insert(at).second||seen.size()>16){error="Invalid Behaviour inheritance.";return false;}
             if(!variables(result,error,parent))return false;
         }
-        for(const auto& graph:graphs)if(graph.owner==owner)for(const auto& field:graph.fields)
+        for(const auto& graph:graphs)if(graph.owner==owner&&graph.dataRole!="struct")for(const auto& field:graph.fields)
         {
             const auto inherited=std::find_if(result.begin(),result.end(),[&](const BlueprintPin& p){return p.name==field.name;});
             if(!identifier(field.name)||!blueprintVariableType(field.type)||(inherited!=result.end()&&inherited->type!=field.type))
@@ -3784,16 +3804,27 @@ namespace nx
             if(g.dataRole=="enum"||g.dataRole=="struct")
             {
                 if(behaviourOwner(g.owner)||g.sharedLibrary||g.inlineMacro||g.returnType!="void"||g.parameters.empty()||g.nodes.size()!=1||!dataNames.insert(g.name).second){error="Custom types must be unique nonempty declarations in a screen.";return false;}
-                for(const auto& p:g.parameters)if((g.dataRole=="enum"&&p.type!="int")||(g.dataRole=="struct"&&(!blueprintLiteralType(p.type)&&p.type!="Vec2"&&p.type!="Vec3"&&p.type!="Color"&&!customTypeName(p.type)))){error="Invalid custom type member.";return false;}
+                for(const auto& p:g.parameters)if((g.dataRole=="enum"&&p.type!="int")||(g.dataRole=="struct"&&(!signatureType(p.type)||p.type=="Canvas@"||classTypeName(p.type)))){error="Invalid custom type member.";return false;}
             }
         }
         for(const auto& g:graphs)
         {
             for(const auto& n:g.nodes)if((n.kind=="async:wait"||n.kind=="async:next")&&g.dataRole!="coroutine"){error="Wait nodes require a Coroutine graph.";return false;}
-            const auto validType=[&](const std::string& type){return (!customTypeName(type)||dataType(type.substr(8)))&&(!classTypeName(type)||(canAttach(g.owner,type.substr(13,type.size()-14))&&(!g.sharedLibrary||moduleForOwner("behaviour:"+type.substr(13,type.size()-14)).empty())));};
+            const auto validType=[&](const std::string& type)
+            {
+                const auto array=blueprintArrayElement(type),object=blueprintObjectTypeName(array.empty()?type:array);
+                const auto* decl=object.empty()?nullptr:dataType(object);
+                if(!object.empty()&&(!decl||((type.ends_with("@")||(!array.empty()&&array.ends_with("@"))||!array.empty())&&decl->dataRole!="struct")))return false;
+                return !classTypeName(type)||(canAttach(g.owner,type.substr(13,type.size()-14))&&(!g.sharedLibrary||moduleForOwner("behaviour:"+type.substr(13,type.size()-14)).empty()));
+            };
             if(!validType(g.returnType)){error="Unknown or out-of-scope return type.";return false;}
             for(const auto& p:g.parameters)if(!validType(p.type)){error="Unknown or out-of-scope parameter type.";return false;}
-            for(const auto& f:g.fields)if(!validType(f.type)){error="Unknown or out-of-scope field type.";return false;}
+            for(const auto& f:g.fields)
+            {
+                if(!validType(f.type)){error="Unknown or out-of-scope field type.";return false;}
+                if(g.dataRole=="struct"&&std::none_of(g.parameters.begin(),g.parameters.end(),[&](const BlueprintPin& p){return p.name==f.name&&p.type==f.type;}))
+                {error="Object default must match a declared member.";return false;}
+            }
             for(const auto& f:g.globals)if(!validType(f.type)){error="Unknown or out-of-scope global type.";return false;}
         }
         std::vector<unsigned> typeState(graphs.size(),0);
@@ -3803,8 +3834,8 @@ namespace nx
             if(typeState[index]==1){error="Recursive structure declarations are not supported.";return false;}
             if(typeState[index]==2)return true;
             typeState[index]=1;
-            if(g.dataRole=="struct")for(const auto& p:g.parameters)if(customTypeName(p.type))
-            {const auto* dep=dataType(p.type.substr(8));if(!dep||!self(self,*dep))return false;}
+            if(g.dataRole=="struct")for(const auto& p:g.parameters)if(customTypeName(p.type)&&!p.type.ends_with("@"))
+            {const auto* dep=dataType(blueprintObjectTypeName(p.type));if(!dep||!self(self,*dep))return false;}
             typeState[index]=2;return true;
         };
         for(const auto& g:graphs)if((g.dataRole=="struct"||g.dataRole=="enum")&&!visitType(visitType,g))return false;
@@ -3917,6 +3948,11 @@ namespace nx
     }
     bool BlueprintDocument::classAssignable(const std::string& from,const std::string& to) const
     {
+        if(!from.ends_with("@")&&to==from+"@")
+        {
+            const auto* decl=dataType(blueprintObjectTypeName(from));
+            if(decl&&decl->dataRole=="struct")return true;
+        }
         if(!classTypeName(from)||!classTypeName(to))return false;
         const auto target="behaviour:"+to.substr(13,to.size()-14);
         auto current="behaviour:"+from.substr(13,from.size()-14);
@@ -3980,7 +4016,7 @@ namespace nx
             std::vector<BlueprintPin> vars;std::string why;
             if(typedGlobal(node.kind)){for(const auto& f:moduleGlobals(graph.owner))vars.push_back({f.name,f.type});}
             else if(!variables(vars,why,graph.owner))return false;
-            const auto p=std::find_if(vars.begin(),vars.end(),[&](const BlueprintPin& v){return v.name==node.ref&&(customTypeName(v.type)||classTypeName(v.type)||v.type=="Thread@"||v.type=="Channel@"||v.type=="Samples@"||v.type=="AudioStream@"||v.type=="Voice"||v.type=="Sound@"||v.type=="Curve@"||v.type=="Batch@"||v.type=="Packed@"||v.type=="Zip@"||v.type=="Font@"||v.type=="Texture@"||v.type=="Model@");});
+            const auto p=std::find_if(vars.begin(),vars.end(),[&](const BlueprintPin& v){return v.name==node.ref&&(customTypeName(v.type)||customArrayType(v.type)||classTypeName(v.type)||v.type=="Thread@"||v.type=="Channel@"||v.type=="Samples@"||v.type=="AudioStream@"||v.type=="Voice"||v.type=="Sound@"||v.type=="Curve@"||v.type=="Batch@"||v.type=="Packed@"||v.type=="Zip@"||v.type=="Font@"||v.type=="Texture@"||v.type=="Model@");});
             if(p==vars.end())return false;
             if(node.kind.ends_with(":set"))spec.inputs.push_back({"value",p->type});
             else {spec.outputs={{"value",p->type}};spec.pure=true;spec.result=p->type;}
@@ -3989,7 +4025,41 @@ namespace nx
         {
             const auto* decl=dataType(node.ref);if(!decl||((node.kind.rfind("data:enum-",0)==0)!=(decl->dataRole=="enum")))return false;
             const auto type="BP_Data_"+decl->name;spec.pure=true;
-            if(node.kind=="data:enum-value"){spec.inputs={{"member","string"}};spec.outputs={{"result",type}};if(!decl->parameters.empty())spec.defaults={{"member","\""+decl->parameters.front().name+"\""}};}
+            if(node.kind=="data:new-object"||node.kind=="data:null-object")
+            {
+                spec.result=type+"@";spec.outputs={{"result",spec.result}};
+            }
+            else if(node.kind=="data:read-object")
+            {spec.inputs={{"value",type+"@"}};spec.outputs=decl->parameters;}
+            else if(node.kind=="data:write-object")
+            {
+                spec.pure=false;spec.inputs={{"in","exec"},{"target",type+"@"}};spec.outputs={{"then","exec"}};
+                for(const auto& p:decl->parameters)spec.inputs.push_back({"member_"+p.name,p.type});
+            }
+            else if(node.kind=="data:capture-object")
+            {
+                spec.pure=false;spec.inputs={{"in","exec"},{"value",type+"@"}};
+                spec.outputs={{"then","exec"},{"result",type+"@"},{"local","local:"+type+"@"}};
+            }
+            else if(node.kind=="data:assign-object")
+            {
+                spec.pure=false;spec.inputs={{"in","exec"},{"local","local:"+type+"@"},{"value",type+"@"}};spec.outputs={{"then","exec"}};
+            }
+            else if(node.kind.rfind("data:array-",0)==0)
+            {
+                const bool handles=node.kind.ends_with("-refs");
+                const auto element=type+(handles?"@":""),array="array<"+element+">";
+                const auto op=node.kind.substr(11,node.kind.size()-11-(handles?5u:0u));
+                spec.pure=op=="length"||op=="get";spec.inputs.clear();spec.outputs.clear();
+                if(!spec.pure)spec.inputs.push_back({"in","exec"});
+                spec.inputs.push_back({"target",array});
+                if(op=="get"||op=="set"||op=="remove")spec.inputs.push_back({"index","uint"});
+                if(op=="set"||op=="append")spec.inputs.push_back({"value",element});
+                if(op=="resize")spec.inputs.push_back({"size","uint"});
+                if(spec.pure){spec.result=op=="length"?"uint":element;spec.outputs={{"result",spec.result}};}
+                else spec.outputs={{"then","exec"}};
+            }
+            else if(node.kind=="data:enum-value"){spec.inputs={{"member","string"}};spec.outputs={{"result",type}};if(!decl->parameters.empty())spec.defaults={{"member","\""+decl->parameters.front().name+"\""}};}
             else if(node.kind=="data:enum-switch")
             {spec.pure=false;spec.inputs={{"in","exec"},{"value",type}};spec.outputs.clear();for(const auto& p:decl->parameters)spec.outputs.push_back({"case_"+p.name,"exec"});spec.outputs.push_back({"default","exec"});spec.outputs.push_back({"then","exec"});}
             else if(node.kind=="data:enum-equal"){spec.inputs={{"a",type},{"b",type}};}

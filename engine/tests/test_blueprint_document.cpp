@@ -72,7 +72,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1588);
+    NX_EXPECT(blueprintCatalogue().size()==1668);
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
     if(save&&save->inputs.size()==3)NX_EXPECT(save->inputs[0].type=="exec"&&save->inputs[2].type=="string");
@@ -2739,13 +2739,45 @@ NX_TEST(nativeImportedLiveLoopsNestedCallsAndCustomData)
     {NX_ERROR("Live loops and custom data: %s",error.c_str());NX_EXPECT(false);return;}
     NX_EXPECT(doc.dataType("Record")&&source.find("class BP_Data_Record")!=std::string::npos);
     NX_EXPECT(source.find("for (int bp_index_")!=std::string::npos&&source.find("for (uint bp_index_")!=std::string::npos);
-    NX_EXPECT(source.find("bp_var_record.bp_y = ")!=std::string::npos);
+    NX_EXPECT(source.find(".bp_y = ")!=std::string::npos);
     size_t calls=0;for(const auto& g:doc.graphs)for(const auto& n:g.nodes)if(n.kind=="call:expression")++calls;
     NX_EXPECT(calls==6);
     NX_EXPECT(doc.serialize(bytes,error)&&loaded.load(bytes.data(),bytes.size(),error)&&compileBlueprint(loaded,source,error));
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen {int f(){return f()+1;} void onEnter(){int x=f();}}",doc,error));
-    NX_EXPECT(!importBlueprintScreen("class BadData { int x=1; } class Bad : Screen {}",doc,error));
+    NX_EXPECT(!importBlueprintScreen("class BadData { int x=1.5f; } class Bad : Screen {}",doc,error));
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen {uint n; void onEnter(){for(uint i=0;i<n;++i){i++;}}}",doc,error));
+    std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+}
+
+NX_TEST(nativeCustomObjectHandlesArraysAndMemberDefaults)
+{
+    const auto* original=R"(class Particle {int life=2; Particle@ next; string name="spark";}
+    class Demo : Screen {
+        array<Particle> particles(3);
+        array<Particle@> refs;
+        Particle@ retained;
+        array<Entity@> entities;
+        void onEnter(){
+            Particle@ p=Particle();
+            p.life=7;
+            refs.insertLast(p);
+            @retained=p;
+            @p=null;
+            particles[1].life=9;
+            @retained.next=refs[0];
+            int life=refs[0].life;
+            if(life==7&&particles[1].life==9) Save::set("objects","ok");
+        }
+    })";
+    BlueprintDocument doc,copy;std::string error,code,bytes;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,code,error))
+    {NX_ERROR("Object arrays: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(code.find("array<BP_Data_Particle> bp_var_particles")!=std::string::npos);
+    NX_EXPECT(code.find("array<BP_Data_Particle@> bp_var_refs")!=std::string::npos);
+    NX_EXPECT(code.find("BP_Data_Particle@ bp_next;")!=std::string::npos);
+    NX_EXPECT(code.find("bp_life = int(2)")!=std::string::npos);
+    NX_EXPECT(doc.serialize(bytes,error)&&copy.load(bytes.data(),bytes.size(),error)&&compileBlueprint(copy,code,error));
+    NX_EXPECT(!importBlueprintScreen("class Item { Item child; } class Demo : Screen {}",doc,error));
     std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
 }
 

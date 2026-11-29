@@ -102,6 +102,7 @@ namespace nx
             std::unordered_set<std::string> freeFunctions{};
             bool inFreeFunction=false;
             std::unordered_map<std::string,std::string> globals{};
+            std::string currentObject{};
             const Token& peek()const{return tokens[at];}
             bool is(const char* s)const{return peek().kind!=Kind::String&&peek().kind!=Kind::End&&peek().text==s;}
             bool take(const char* s){if(!is(s))return false;++at;return true;}
@@ -114,10 +115,10 @@ namespace nx
                 out=peek().text;++at;return true;
             }
             static bool supportedHandle(const std::string& type)
-            {return type=="Entity@"||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@";}
+            {return type=="Entity@"||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@"||(type.ends_with("@")&&!blueprintObjectTypeName(type).empty());}
             static bool compatible(const std::string& from,const std::string& to)
             {
-                return from==to||(!blueprintArrayElement(from).empty()&&to==from+"@")||
+                return from==to||(!blueprintArrayElement(from).empty()&&to==from+"@")||(!from.ends_with("@")&&!blueprintObjectTypeName(from).empty()&&to==from+"@")||
                     (from=="null"&&supportedHandle(to));
             }
             static int conversionRank(const Value& value,const std::string& to)
@@ -158,11 +159,14 @@ namespace nx
                 if(!name(type))return false;
                 if(type=="array")
                 {
-                    std::string element;if(!expect("<")||!name(element)||!expect(">"))return false;
+                    std::string element;if(!expect("<")||!name(element))return false;
+                    if(doc.dataType(element)||element==currentObject)element="BP_Data_"+element;
+                    if(take("@"))element+="@";
+                    if(!expect(">"))return false;
                     type="array<"+element+">";
                 }
                 else if(take("[")){if(!expect("]"))return false;type="array<"+type+">";}
-                if(doc.dataType(type))type="BP_Data_"+type;
+                if(doc.dataType(type)||type==currentObject)type="BP_Data_"+type;
                 if(take("@"))type+="@";
                 return true;
             }
@@ -190,8 +194,10 @@ namespace nx
                 }
                 if(v.type=="null")
                 {
-                    size_t n;if(!add(nullKind(found->type),n))return false;
-                    g.links.push_back({n,node,"value",pin});return true;
+                    size_t n;const auto object=blueprintObjectTypeName(found->type);
+                    if(!object.empty()){if(!add("data:null-object",n,object))return false;g.links.push_back({n,node,"result",pin});}
+                    else {if(!add(nullKind(found->type),n))return false;g.links.push_back({n,node,"value",pin});}
+                    return true;
                 }
                 if(v.node==static_cast<size_t>(-1))g.nodes[node].values.push_back({pin,v.literal});
                 else g.links.push_back({v.node,node,v.pin,pin});
@@ -322,6 +328,11 @@ namespace nx
                 size_t n;if(!add("cast:int:uint",n)||!bind(n,"a",index))return false;
                 index={"uint","","result",n};return true;
             }
+            bool arrayNode(const std::string& op,const std::string& element,size_t& n)
+            {
+                const auto object=blueprintObjectTypeName(element);
+                return object.empty()?add("array:"+op+":"+element,n):add("data:array-"+op+(element.ends_with("@")?"-refs":""),n,object);
+            }
             bool arrayMethod(const std::string& method,const Value& target,const std::vector<Value>& args,Value& result,Flow* flow)
             {
                 const auto element=blueprintArrayElement(target.type);if(element.empty())return fail("Unsupported array type.");
@@ -331,7 +342,7 @@ namespace nx
                 else if(flow&&method=="removeAt"&&args.size()==1){op="remove";pin="index";}
                 else if(flow&&method=="resize"&&args.size()==1){op="resize";pin="size";}
                 else return fail("Unsupported array method or argument count: "+method+".");
-                size_t n;if(!add("array:"+op+":"+element,n)||!bind(n,"target",target))return false;
+                size_t n;if(!arrayNode(op,element,n)||!bind(n,"target",target))return false;
                 if(!pin.empty())
                 {
                     Value arg=args.front();
@@ -343,6 +354,24 @@ namespace nx
                 }
                 if(flow)chain(*flow,n);
                 result={op=="length"?"uint":"void","","result",n};return true;
+            }
+            bool objectRead(const Value& target,const std::string& member,Value& v)
+            {
+                const auto object=blueprintObjectTypeName(target.type);const auto* decl=doc.dataType(object);
+                if(!decl||decl->dataRole!="struct")return fail("Unknown custom object.");
+                const auto field=std::find_if(decl->parameters.begin(),decl->parameters.end(),[&](const BlueprintPin& p){return p.name==member;});
+                if(field==decl->parameters.end())return fail("Unknown object member: "+member+".");
+                size_t n;if(!add("data:read-object",n,object)||!bind(n,"value",target))return false;
+                v={field->type,"",member,n};return true;
+            }
+            bool objectWrite(const Value& target,const std::string& member,const Value& v,bool handleAssignment,Flow& flow)
+            {
+                const auto object=blueprintObjectTypeName(target.type);const auto* decl=doc.dataType(object);
+                if(!decl||decl->dataRole!="struct")return fail("Unknown custom object.");
+                const auto field=std::find_if(decl->parameters.begin(),decl->parameters.end(),[&](const BlueprintPin& p){return p.name==member;});
+                if(field==decl->parameters.end()||handleAssignment!=supportedHandle(field->type))return fail("Unknown member or incorrect handle assignment: "+member+".");
+                size_t n;if(!add("data:write-object",n,object)||!bind(n,"target",target)||!bind(n,"member_"+member,v))return false;
+                chain(flow,n);return true;
             }
             bool primary(Value& v)
             {
@@ -359,8 +388,17 @@ namespace nx
                 {
                     Value target,index;if(!field(id,target,instanceOnly)||!arrayIndex(index))return false;
                     const auto element=blueprintArrayElement(target.type);if(element.empty())return fail("Indexing requires a supported array field.");
-                    size_t n;if(!add("array:get:"+element,n)||!bind(n,"target",target)||!bind(n,"index",index))return false;
-                    v={element,"","result",n};return true;
+                    size_t n;if(!arrayNode("get",element,n)||!bind(n,"target",target)||!bind(n,"index",index))return false;
+                    v={element,"","result",n};
+                    if(take("."))
+                    {
+                        std::string member;if(!name(member))return false;
+                        Value receiver=v;
+                        if(is("(")){std::vector<Value> args;if(!arguments(args))return false;return api(member,args,&receiver,true,"",v,nullptr);}
+                        if(!blueprintObjectTypeName(receiver.type).empty())return objectRead(receiver,member,v);
+                        return api(member,{},&receiver,true,"get",v,nullptr);
+                    }
+                    return true;
                 }
                 if(take("."))
                 {
@@ -372,15 +410,7 @@ namespace nx
                         if(!blueprintArrayElement(target.type).empty())return arrayMethod(id,target,args,v,nullptr);
                         return api(id,args,&target,true,"",v,nullptr);
                     }
-                    if(target.type.rfind("BP_Data_",0)==0)
-                    {
-                        const auto name=target.type.substr(8);const auto* decl=doc.dataType(name);
-                        if(!decl||decl->dataRole!="struct")return fail("Unknown custom structure.");
-                        const auto member=std::find_if(decl->parameters.begin(),decl->parameters.end(),[&](const BlueprintPin& p){return p.name==id;});
-                        if(member==decl->parameters.end())return fail("Unknown structure member: "+id+".");
-                        size_t n;if(!add("data:break-struct",n,name)||!bind(n,"value",target))return false;
-                        v={member->type,"",id,n};return true;
-                    }
+                    if(!blueprintObjectTypeName(target.type).empty())return objectRead(target,id,v);
                     return api(id,args,&target,true,"get",v,nullptr);
                 }
                 if(is("("))
@@ -398,6 +428,11 @@ namespace nx
                         {v={id,(neg?"-":"")+tokens[number].text,"",static_cast<size_t>(-1)};at=number+2;return true;}
                     }
                     std::vector<Value> args;if(!arguments(args))return false;
+                    if(const auto* decl=doc.dataType(id);decl&&decl->dataRole=="struct")
+                    {
+                        if(!args.empty())return fail("Default object constructor takes no arguments.");
+                        size_t n;if(!add("data:new-object",n,id))return false;v={"BP_Data_"+id+"@","","result",n};return true;
+                    }
                     if(id=="int"||id=="uint"||id=="int64"||id=="uint64"||id=="float"||id=="double")
                     {
                         if(args.size()!=1)return fail("Expected one numeric conversion argument.");
@@ -698,8 +733,9 @@ namespace nx
                 if(!prefix.empty()&&(handleAssignment||id.find("::")!=std::string::npos||!is(";")))
                     return fail("Prefix increment requires a standalone plain local or field.");
                 // A local declaration creates an execution-ordered capture, not an instance field.
+                if(!instanceOnly&&doc.dataType(id)&&is("@"))id="BP_Data_"+id;
                 if(!instanceOnly&&supportedHandle(id+"@")&&take("@"))id+="@";
-                if(!instanceOnly&&!handleAssignment&&blueprintSpec("capture:"+id)&&peek().kind==Kind::Name)
+                if(!instanceOnly&&!handleAssignment&&(blueprintSpec("capture:"+id)||(id.ends_with("@")&&!blueprintObjectTypeName(id).empty()))&&peek().kind==Kind::Name)
                 {
                     const auto type=id;
                     // Capture each initializer before evaluating the next declarator.
@@ -711,17 +747,37 @@ namespace nx
                             std::any_of(params.begin(),params.end(),[&](const BlueprintPin& p){return p.name==local;}))
                             return fail("Local shadowing is not supported: "+local+".");
                         Value v;if(!expect("=")||!directValue(v,flow))return false;
-                        size_t n;if(!add("capture:"+type,n,local)||!bind(n,"value",v))return false;
+                        size_t n;const auto object=blueprintObjectTypeName(type);
+                        if(object.empty()){if(!add("capture:"+type,n,local))return false;}
+                        else {if(!add("data:capture-object",n,object))return false;doc.graphs[graph].nodes[n].displayName="Capture "+local;}
+                        if(!bind(n,"value",v))return false;
                         chain(flow,n);locals.emplace(local,Value{type,"","result",n});
                     }while(take(","));
                     return expect(";");
                 }
                 if(take("["))
                 {
-                    if(handleAssignment||!prefix.empty())return fail("Unsupported array assignment.");
-                    Value array,index,v;if(!field(id,array,instanceOnly)||!arrayIndex(index)||!expect("=")||!expression(v)||!expect(";"))return false;
-                    const auto element=blueprintArrayElement(array.type);size_t n=0;
-                    if(element.empty()||!add("array:set:"+element,n)||!bind(n,"target",array)||!bind(n,"index",index)||!bind(n,"value",v))return false;
+                    if(!prefix.empty())return fail("Unsupported array assignment.");
+                    Value array,index,v;if(!field(id,array,instanceOnly)||!arrayIndex(index))return false;
+                    const auto element=blueprintArrayElement(array.type);
+                    if(element.empty())return fail("Unsupported array element type.");
+                    if(take("."))
+                    {
+                        size_t n;if(!arrayNode("get",element,n)||!bind(n,"target",array)||!bind(n,"index",index))return false;
+                        Value receiver{element,"","result",n};std::string member;if(!name(member))return false;
+                        if(take("="))
+                        {
+                            if(!expression(v)||!expect(";"))return false;
+                            if(!blueprintObjectTypeName(element).empty())return objectWrite(receiver,member,v,handleAssignment,flow);
+                            if(handleAssignment)return fail("Unsupported handle property assignment.");
+                            Value unused;return api(member,{v},&receiver,false,"set",unused,&flow);
+                        }
+                        if(handleAssignment)return fail("Unexpected handle assignment.");
+                        std::vector<Value> args;if(!arguments(args)||!expect(";"))return false;
+                        Value unused;return api(member,args,&receiver,false,"",unused,&flow);
+                    }
+                    if(handleAssignment!=supportedHandle(element)||!expect("=")||!expression(v)||!expect(";"))return fail("Array assignment must match element handle semantics.");
+                    size_t n;if(!arrayNode("set",element,n)||!bind(n,"target",array)||!bind(n,"index",index)||!bind(n,"value",v))return false;
                     chain(flow,n);return true;
                 }
                 Value target;const Value* member=nullptr;
@@ -764,7 +820,8 @@ namespace nx
                             const auto& ref=local->second;
                             if(ref.pin=="index")return fail("The imported loop index cannot be reassigned.");
                             if(handleAssignment!=supportedHandle(ref.type))return fail("Handle reassignment requires explicit @; scalar assignment must not use @.");
-                            size_t n;if(!add("local:set:"+ref.type,n)||!bind(n,"local",Value{"local:"+ref.type,"","local",ref.node})||!bind(n,"value",v))return false;
+                            size_t n;const auto object=blueprintObjectTypeName(ref.type);
+                            if(!(object.empty()?add("local:set:"+ref.type,n):add("data:assign-object",n,object))||!bind(n,"local",Value{"local:"+ref.type,"","local",ref.node})||!bind(n,"value",v))return false;
                             chain(flow,n);return true;
                         }
                         const auto found=fields.find(id);
@@ -780,16 +837,9 @@ namespace nx
                     }
                     else
                     {
-                        if(handleAssignment)return fail("Handle property assignment is not supported.");
-                        if(member&&member->type.rfind("BP_Data_",0)==0)
-                        {
-                            const auto name=member->type.substr(8);const auto* decl=doc.dataType(name);
-                            if(!decl||decl->dataRole!="struct"||std::none_of(decl->parameters.begin(),decl->parameters.end(),[&](const BlueprintPin& p){return p.name==id;}))
-                                return fail("Unknown structure member: "+id+".");
-                            size_t n;if(!add("data:write-struct",n,name)||!bind(n,"target",*member)||!bind(n,"member_"+id,v))return false;
-                            chain(flow,n);
-                        }
-                        else {Value unused;if(!api(id,{v},member,false,"set",unused,&flow))return false;}
+                        if(member&&!blueprintObjectTypeName(member->type).empty())
+                        {if(!objectWrite(*member,id,v,handleAssignment,flow))return false;}
+                        else {if(handleAssignment)return fail("Handle property assignment is not supported.");Value unused;if(!api(id,{v},member,false,"set",unused,&flow))return false;}
                     }
                     return true;
                 }
@@ -957,7 +1007,7 @@ namespace nx
                     {
                         // Preserve only types supported by the native function signature model.
                         const auto supported=[](const std::string& t)
-                        {return blueprintLiteralType(t)||t=="Vec2"||t=="Vec3"||t=="Color"||supportedHandle(t);};
+                        {return blueprintLiteralType(t)||t=="Vec2"||t=="Vec3"||t=="Color"||supportedHandle(t)||!blueprintObjectTypeName(t).empty();};
                         if(type!="void"&&!supported(type))return fail("Unsupported function return type.");
                         std::vector<BlueprintPin> parameters;
                         if(!is(")"))
@@ -996,25 +1046,38 @@ namespace nx
                         if(!name(className)||!classNames.insert(className).second)return fail("Duplicate or invalid class name.");
                         if(take("{"))
                         {
-                            // Data-only classes map to Studio's existing editable custom structures.
-                            // Reject methods, initializers and handles rather than changing their semantics.
+                            currentObject=className;
                             std::vector<BlueprintPin> members;
+                            std::vector<BlueprintDocument::Field> defaults;
                             while(!take("}"))
                             {
                                 std::string type;if(!declaredType(type))return false;
-                                if(!blueprintLiteralType(type)&&type!="Vec2"&&type!="Vec3"&&type!="Color")
-                                    return fail("Data-only custom class requires supported value members.");
+                                if(!blueprintLiteralType(type)&&type!="Vec2"&&type!="Vec3"&&type!="Color"&&!supportedHandle(type)&&blueprintObjectTypeName(type).empty())
+                                    return fail("Unsupported custom object member type.");
                                 do
                                 {
                                     std::string member;
-                                    if(members.size()>=8||!name(member)||std::any_of(members.begin(),members.end(),[&](const BlueprintPin& p){return p.name==member;}))
-                                        return fail("Custom structure requires up to eight unique members.");
+                                    if(members.size()>=32||!name(member)||std::any_of(members.begin(),members.end(),[&](const BlueprintPin& p){return p.name==member;}))
+                                        return fail("Custom object requires up to 32 unique members.");
                                     members.push_back({member,type});
+                                    if(take("="))
+                                    {
+                                        BlueprintDocument::Field field{member,type,"",true};
+                                        const bool neg=take("-");Value item;
+                                        if(peek().kind==Kind::Number){if(!numeric(item))return false;}
+                                        else if(!neg&&peek().kind==Kind::String){item.type="string";item.literal=peek().text;++at;}
+                                        else if(!neg&&(is("true")||is("false"))){item.type="bool";item.literal=peek().text;++at;}
+                                        else return fail("Unsupported object member initializer.");
+                                        if(neg)item.literal="-"+item.literal;
+                                        if(conversionRank(item,type)<0||!blueprintFieldDefaultValid(type,item.literal))return fail("Invalid member default.");
+                                        field.value=item.literal;defaults.push_back(std::move(field));
+                                    }
                                 }while(take(","));
-                                if(!expect(";"))return fail("Custom class methods and member initializers are not yet supported.");
+                                if(!expect(";"))return fail("Custom class methods are not yet supported.");
                             }
                             if(members.empty()||!doc.addFunction(className,error))return fail("Invalid or empty custom structure.");
-                            auto& declarationGraph=doc.graphs.back();declarationGraph.dataRole="struct";declarationGraph.parameters=std::move(members);
+                            auto& declarationGraph=doc.graphs.back();declarationGraph.dataRole="struct";declarationGraph.parameters=std::move(members);declarationGraph.fields=std::move(defaults);
+                            currentObject.clear();
                             take(";");continue;
                         }
                         if(!expect(":")||!name(base)||!expect("{"))return false;
