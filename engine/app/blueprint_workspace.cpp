@@ -5818,7 +5818,7 @@ namespace nx
         view.trace=m_device.tracing();view.traceSupported=m_device.traceSupported();view.follow=m_remoteFollow;
         view.sourceIdentity=m_device.sourceIdentity()&&!m_device.liveBusy();view.preview=m_device.previewSupported();view.actors=m_device.actorsSupported();
         view.liveUpdate=canPushLiveSource();view.watches=m_device.watchesSupported();
-        view.canNavigate=!m_playing&&(!m_focus||m_focus==27)&&!m_visualInput&&!m_actorEditor&&!visualTabOpen()&&!m_browsing&&!m_assetBrowser&&!m_drag&&!m_pinMenu&&!m_quickMenu;
+        view.canNavigate=!m_tileActive&&!m_playing&&(!m_focus||m_focus==27)&&!m_visualInput&&!m_actorEditor&&!visualTabOpen()&&!m_browsing&&!m_assetBrowser&&!m_drag&&!m_pinMenu&&!m_quickMenu;
         view.deployFields.assign(m_deployFields,m_deployFields+7);view.deployScreens=m_document.screens();
         view.deployContext=m_document.name+"/"+m_document.assetRoot;view.deployStatus=m_deployStatus;
         if(!view.deployScreens.empty())view.deployStart=view.deployScreens[m_deployStart%view.deployScreens.size()];
@@ -7022,7 +7022,7 @@ namespace nx
         const auto held=[&](Key key){return raw.keys[static_cast<size_t>(key)];};
         const bool control=held(Key::Control);
         const bool panelsKey=control&&held(Key::Shift)&&held(Key::P);
-        if(panelsKey&&!m_panelShortcut)openFloatingPanel(s,0);
+        if(panelsKey&&!m_panelShortcut&&!m_tileActive)openFloatingPanel(s,0);
         m_panelShortcut=panelsKey;
         const unsigned keys=(control&&held(Key::S)?1u:0u)|(control&&held(Key::Z)&&!held(Key::Shift)?2u:0u)|
             (control&&(held(Key::Y)||(held(Key::Z)&&held(Key::Shift)))?4u:0u)|(!control&&held(Key::Q)?8u:0u)|(control&&held(Key::F)?16u:0u)|(!control&&held(Key::C)?32u:0u)|(held(Key::Delete)?64u:0u)|(held(Key::Enter)?128u:0u);

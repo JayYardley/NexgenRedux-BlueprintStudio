@@ -31,7 +31,8 @@ namespace nx
             const auto end=debug.summary.find('\n',at);auto text=debug.summary.substr(at,end==std::string::npos?end:end-at);
             if(!text.empty()&&text.back()=='\r')text.pop_back();
             if(!text.empty())panel.rows.push_back({"info:"+std::to_string(line++),text,"",false});
-            if(end==std::string::npos)break;at=end+1;
+            if(end==std::string::npos)break;
+            at=end+1;
         }
         return panel;
     }

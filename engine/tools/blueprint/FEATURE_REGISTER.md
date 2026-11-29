@@ -83,3 +83,5 @@ Floating tools can be individually docked from Window / Floating panels, or dock
 ### 8.2 camera curve editor
 
 Sequencer now switches its path preview to one of seven editable scalar curves (camera XYZ, target XYZ and FOV). Dragging a key vertically modifies the existing native sequence draft using the same strict key validation as typed edits; Apply retains the existing undoable asset/node transaction. Preview samples the actual interpolation and cuts. Independent per-property key times, tangent handles, track docking and rendered scene camera preview remain outstanding. Added document regression tests for valid and rejected curve edits.
+
+Verification #279 (4869079): document and macOS native jobs passed; Linux compilation reported -Werror=misleading-indentation in the shared debugger panel. Corrected the line rather than weakening the build flags. Later layout/curve changes require the next exact-revision verification. Hardware acceptance remains NOT RUN.
