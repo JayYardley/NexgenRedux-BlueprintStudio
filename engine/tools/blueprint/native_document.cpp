@@ -1403,6 +1403,22 @@ namespace nx
         }
         error="Widget page not found.";return false;
     }
+    bool BlueprintDocument::resizeVisualWidget(const std::string& id,const std::string& widget,float x,float y,float width,float height,std::string& error)
+    {
+        if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(width)||!std::isfinite(height)||std::abs(x)>100000||std::abs(y)>100000||width<1||height<1||width>100000||height>100000)
+        {error="Invalid widget dimensions.";return false;}
+        auto assets=m_visualAssets;
+        for(auto& page:assets)if(page.id==id&&page.kind=="widget")
+        {
+            JsonValue root;if(!root.parse(page.source.data(),page.source.size(),error))return false;
+            WidgetMatch match;findVisualWidget(root,widget,match);
+            if(match.matches!=1){error="Select a unique widget.";return false;}
+            if(!number(*match.item,"translateX",x)||!number(*match.item,"translateY",y)||!number(*match.item,"width",width)||!number(*match.item,"height",height))return false;
+            const auto changed=root.write(true);if(changed==page.source){error.clear();return true;}
+            page.source=changed;return replaceVisualAssets(assets,error);
+        }
+        error="Widget page not found.";return false;
+    }
     bool BlueprintDocument::wrapVisualWidget(const std::string& id,const std::string& widget,const std::string& container,std::string& error)
     {
         if(container!="column"&&container!="row"&&container!="grid"&&container!="stack"&&container!="scroll"){error="Choose column, row, grid, stack or scroll.";return false;}

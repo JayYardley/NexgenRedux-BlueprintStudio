@@ -417,19 +417,19 @@ with menu_log.open("wb") as out:
         # Open native UI Designer: add a container, nest a label, edit its
         # width, and switch the native-rendered preview to 4:3 and back.
         click(445, 564, window)
-        click(67, 145, window)  # Vertical Box in persistent palette
+        click(67, 169, window)  # Vertical Box in persistent palette
         # New widgets are selected on insertion, so adding Text now nests it
         # directly in the selected column; verify both native edits occurred.
         wait_for(lambda: "(column)" in menu_log.read_text(errors="replace"), "add vertical box", process)
         # Exercise explicit hierarchy selection too; an insertion must not
         # depend on the designer preview retaining keyboard or mouse focus.
-        click(172, 475, window)
+        click(172, 523, window)
         wait_for(lambda: "widget hierarchy selected item-4" in menu_log.read_text(errors="replace"), "select new column", process)
         # The palette is a vertical list and must remain interactive in UMG.
-        click(100, 310, window)  # Text palette row
+        click(100, 334, window)  # Text palette row
         wait_for(lambda: "palette request label, parent item-4" in menu_log.read_text(errors="replace"), "request nested text", process)
         wait_for(lambda: "added widget item-5 (label)" in menu_log.read_text(errors="replace"), "add nested text", process)
-        click(1110, 231, window)
+        click(1110, 255, window)
         enter_text("320")
         click(1178, 112, window)
         click(1080, 221, window)  # 720p preview

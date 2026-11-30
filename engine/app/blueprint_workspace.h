@@ -276,6 +276,13 @@ namespace nx
         bool m_widgetAdvanced=false,m_widgetNavigation=false;
         std::string m_widgetChoiceProperty;
         bool m_widgetInlineReplace=false;
+        std::string m_widgetPaletteQuery,m_widgetHierarchyQuery,m_widgetPropertyQuery;
+        std::vector<std::string> m_widgetLocks;
+        bool m_widgetGrid=false,m_widgetSnap=false,m_widgetSafeZones=false;
+        int m_widgetResizeX=0,m_widgetResizeY=0;
+        float m_widgetResizeWidth=0,m_widgetResizeHeight=0;
+        double m_widgetScrollAt=0;
+        bool widgetLocked(const std::string& id) const;
         size_t m_widgetPropertyFirst=0;
         bool m_widgetTimeline=false,m_widgetTimelinePlay=false,m_widgetTimelineScrub=false;
         unsigned m_widgetTimelineTrack=0;
@@ -303,7 +310,7 @@ namespace nx
             float previewX=0,previewY=0,previewWidth=0,previewHeight=208,previewScale=208.f/720.f,previewScaleX=208.f/720.f;
             float timelineX=0,timelineY=0,timelineWidth=0,timelineScale=1;
             float leftScale=1,rightScale=1,centerLeft=0,centerRight=0;
-            float paletteEnd=322,hierarchyStart=342,hierarchyEnd=522,propertyEnd=619;
+            float paletteStart=192,paletteEnd=322,hierarchyStart=342,hierarchyEnd=522,propertyEnd=619;
             unsigned paletteRows=5,hierarchyRows=6;
         };
         WidgetLayout widgetLayout() const;

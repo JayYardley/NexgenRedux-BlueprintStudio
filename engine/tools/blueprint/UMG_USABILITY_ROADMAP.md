@@ -1,0 +1,42 @@
+# UMG usability redesign — approved development scope
+
+This is the implementation checklist approved for Nexgen Redux Blueprint Studio. Preserve native runtime, asset identity, backward-compatible loading, undo/redo, existing widget graph ownership and independent instances. Use the native Canvas, UI and platform tool system; no browser or additional external runtime. Existing features in FEATURE_REGISTER.md and VISUAL_AUTHORING_ROADMAP.md remain in scope.
+
+Status legend: **initial** = code exists, exact revision verification and interactive acceptance required; **partial** = foundation exists, remaining behavior required; **open** = not delivered in this pass. Do not mark complete on CI compilation alone. Test realistic HUD, main menu, inventory, nested controls, reusable components and controller navigation on Windows; retain cross-platform release gates.
+
+## Phase 1 — shared controls and workspace foundation
+- [ ] Universal in-client drag-tab docking and detachment of all panels including rendered designer, preview, details and timeline; remove docked duplicate, persist bounds/layout, dock/restore/reset, separate monitor support (partial: existing native tool windows).
+- [ ] Reusable labeled inline fields with axis colors, paired min/max, Auto/Fill, direct entry and cursor (partial: UMG scalar/paired fields exist); apply same controls to actor, scene, graph and Sequencer.
+- [ ] Tab focus traversal, numeric scrub/drag, wheel stepping, safe arithmetic expression evaluation, per-component reset, keyboard focus and accessibility.
+- [ ] Robust shared selection/drag state, no underlying hidden editor input, transactional changes and Escape rollback.
+
+## Phase 2 — designer and hierarchy
+- [x] Initial search boxes for palette, hierarchy and inspector (case-insensitive, search reveals collapsed hierarchy descendants and searches both property tabs).
+- [x] Initial eight resize handles, transactional native width/height plus translation, drag preview and undo. Flow layout, min/max and native clipping still apply.
+- [x] Initial editor-only movement/resize lock, independent of runtime visibility and enabled state. Persist lock metadata and inherited locking later.
+- [x] Initial 8-pixel drag snapping (Shift or toggle), 16-pixel grid overlay and 5%/10% TV safe-zone overlays.
+- [x] Initial hierarchy insertion line/highlight and drag edge autoscroll.
+- [ ] Configurable snapping, smart alignment guides, edge/center alignment and distribution, rulers, cursor-centered zoom, middle mouse pan, focus selected and fullscreen preview.
+- [ ] Multi-select (Ctrl+Click and marquee), group movement and resizing, multi-edit, group/ungroup.
+- [ ] Context menus, F2 rename, clipboard copy/paste including across assets; stable unique IDs and callback/reference remapping.
+- [ ] Hierarchy expand/collapse all, searchable collapsible palette categories, favorites/recent widgets, folders/colors, reusable thumbnails; drag target feedback for palette insertion and auto-placement.
+- [ ] Single searchable inspector with collapsible Transform, Slot/Layout, Appearance, Behavior, Events categories instead of Details/Advanced, selected ID/name, reset controls, visual alignment buttons and relevant properties only.
+- [ ] Palette and hierarchy independent vertical resizing and full docking.
+
+## Phase 3 — appearance
+- [ ] Expose existing theme and native state properties directly in widget inspector: RGBA/HEX picker, font previews, Normal/Hover/Pressed/Focused/Disabled state editor, shared styles and presets.
+- [ ] Gradients, independent border sides and corner radii, shadow offset/blur/opacity, image brushes and nine-slice, mask images, copy/paste appearance. Add native runtime functionality where absent; preserve Xbox compatibility and budget.
+- [ ] Render opacity, scale, pivot, rotation, independent per-axis transform controls and safe runtime/editor hit-test parity.
+
+## Phase 4 — behavior, animation and testing
+- [ ] Is Variable checkbox, graph-scoped typed designer reference picker, Bind property dropdowns, jump-to-event shortcuts, graph-to-designer highlighting.
+- [ ] Live variable values and sample data, widget breakpoints, independent public properties and instance overrides, event dispatchers, cross-instance public calls with type checks.
+- [ ] Proper multi-track animation timeline, named reusable clips, automatic key recording, easing/curve editor, multi-selection and key editing, graph-triggered playback.
+- [ ] Controller navigation test mode, interactive preview, live draw-call and texture-memory metrics, resolution comparisons, performance warnings and actual retail Xbox validation.
+
+## Phase 5 — widget/runtime expansion
+- [ ] Rich text, combo box, list view and tree view, inventory grid, tab switcher, radial progress, numeric input, expandable panel, tooltip, modal dialog, carousel, color selector, masked image, reticle, scrolling text.
+- [ ] Reuse existing native list/choice/tab/dialog support before adding distinct widget types; validate actual behavior, not palette labels alone. Avoid unnecessary allocations and rendering cost on original Xbox.
+
+## Verification
+Windows-only development workflow for iterations; Quick document checks and focused Windows runtime/platform tests. Full verification remains mandatory before numbered releases. Exact candidate status is tracked in the feature register. This roadmap is not a completion claim.
