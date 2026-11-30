@@ -25,6 +25,8 @@ extern char** environ;
 #include <X11/cursorfont.h>
 #include <GL/glx.h>
 #undef None
+#include "platform/linux/studio_panel_x11.h"
+#include "platform/studio_debug_panel.h"
 
 namespace nx
 {
@@ -52,10 +54,12 @@ namespace nx
             case XK_Escape: return Key::Escape;
             case XK_Tab: return Key::Tab;
             case XK_BackSpace: return Key::Backspace;
+            case XK_Delete: return Key::Delete;
             case XK_Shift_L:
             case XK_Shift_R: return Key::Shift;
             case XK_Control_L:
             case XK_Control_R: return Key::Control;
+            case XK_Alt_L: case XK_Alt_R: return Key::Alt;
             default: return Key::None;
             }
         }
@@ -210,6 +214,7 @@ namespace nx
         public:
             ~PlatformLinux() override
             {
+                closeStudioPanels();
                 for (EvdevPad& pad : m_pads)
                 {
                     pad.close();
@@ -335,10 +340,21 @@ namespace nx
                 return !m_quit;
             }
 
+            bool openStudioPanel(StudioPanel panel,const StudioPanelView& view) override
+            {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)&&m_studioPanels[i].open(view);}
+            StudioPanelCommand updateStudioPanel(StudioPanel panel,const StudioPanelView& view) override
+            {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)?m_studioPanels[i].update(view):StudioPanelCommand{};}
+            void closeStudioPanel(StudioPanel panel) override {const auto i=static_cast<size_t>(panel);if(i<static_cast<size_t>(StudioPanel::Count))m_studioPanels[i].destroy();}
+            void closeStudioPanels() override {for(auto& panel:m_studioPanels)panel.destroy();}
+            bool openStudioDebugger(const StudioDebugView& view) override {return m_debugPanel.open(studioDebugPanel(view));}
+            StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override {return studioDebugPanelCommand(m_debugPanel.update(studioDebugPanel(view)),view);}
+            void closeStudioDebugger() override {m_debugPanel.destroy();}
             const InputState& input() const override { return m_input; }
             const char* name() const override { return "Linux"; }
 
         private:
+            StudioX11Panel m_debugPanel;
+            StudioX11Panel m_studioPanels[static_cast<size_t>(StudioPanel::Count)];
             bool createContext(GLXFBConfig config)
             {
                 using Create = GLXContext (*)(Display*, GLXFBConfig, GLXContext, Bool, const int*);

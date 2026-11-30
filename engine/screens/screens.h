@@ -43,6 +43,9 @@ namespace nx
 
         // Restarts the current screen if its script file has changed. For development.
         void reloadChanged();
+        // In-memory development override for one active screen. Disk is unchanged.
+        std::string liveFingerprint() const;
+        bool applyLiveSource(const std::string& screen,const std::string& expected,const std::string& code,std::string& error);
 
         // One fixed step, then any changes it asked for.
         void update(float dt);
@@ -50,6 +53,8 @@ namespace nx
 
         u32 depth() const { return m_depth; }
         const char* current() const { return m_depth ? m_stack[m_depth - 1].info.id : ""; }
+        u32 liveWorldEpoch()const{return m_depth?m_stack[m_depth-1].group:0;}
+        World* liveWorld()const{return m_depth?m_stack[m_depth-1].world:nullptr;}
         bool menuOpen() const { return m_menuOpen; }
         bool loading() const { return m_depth && m_stack[m_depth - 1].loading; }
         bool failed() const { return m_depth && m_stack[m_depth - 1].failed; }
@@ -59,9 +64,30 @@ namespace nx
         bool quitRequested() const { return m_quit; }
         // Off where closing the app makes no sense.
         void setCanQuit(bool can) { m_canQuit = can; }
+        // Native desktop host may supply an optional development-tool action.
+        void setBlueprintLauncher(bool (*launch)()) { m_blueprintLauncher = launch; }
+#ifdef NX_DESKTOP_BLUEPRINT
+        void setBlueprintProjectLauncher(bool (*launch)()) { m_blueprintProjectLauncher=launch; }
+#endif
+        // A deferred native workspace launch can fail after the menu has closed.
+        void blueprintLaunchFailed() { setMenu(true); m_blueprintError = true; }
+        // The desktop workspace takes input while the home screen stays paused.
+        void setDevelopmentPaused(bool paused) { setMenu(paused); }
 
-        u32 count() const { return m_count; }
-        const ScreenInfo* info(u32 index) const { return index < m_count ? &m_infos[index] : nullptr; }
+#ifdef NX_DESKTOP_BLUEPRINT
+        // Desktop authoring only: transient screen, no files staged or replaced.
+        struct PreviewScreen { ScreenInfo info; std::string source; std::string manifest{}; };
+        bool startPreview(const std::string& source, std::string& error);
+        bool startProjectPreview(const std::vector<PreviewScreen>& screens,const std::string& start,std::string& error,const std::string& assetRoot="");
+        bool startSceneEditor(const std::string& assetRoot,const std::string& screen,std::string& error);
+        bool validateBlueprintSource(const std::string& source,std::string& error);
+        void stopPreview();
+        bool previewing() const { return m_previewSave != nullptr; }
+        bool resolvePreviewGlobal(const char* name,char* out,size_t size) const;
+#endif
+
+        u32 count() const;
+        const ScreenInfo* info(u32 index) const;
 
     private:
         static constexpr u32 kMaxDepth = 8;
@@ -104,9 +130,10 @@ namespace nx
         const ScreenInfo* findInfo(const char* id) const;
         u32 menuItems(const char** items) const;
         void updateMenu();
-        void drawMenu();
-        void drawError(const Entry& entry);
-        void drawLoading(const Entry& entry);
+        // engine/menu.as draws the menu, the loading screen and the error screen; a game may give its own.
+        void loadMenu();
+        void drawMenu(const Entry& entry, u32 kind);
+        void drawPlain(const Entry& entry, u32 kind, const char** items, u32 count);
 
         Services* m_services = nullptr;
         char m_folder[64] = {};
@@ -120,12 +147,32 @@ namespace nx
         Change m_change = Change::None;
         char m_changeId[48] = {};
 
-        Asset* m_font = nullptr;
-        Asset* m_smallFont = nullptr;
+        Asset* m_font = nullptr;  // for when engine/menu.as is missing or broken
+        asIScriptFunction* m_drawPause = nullptr;
+        asIScriptFunction* m_drawLoading = nullptr;
+        asIScriptFunction* m_drawError = nullptr;
+        u64 m_menuTime = 0;
         bool m_menuOpen = false;
         u32 m_menuChoice = 0;
         bool m_canQuit = true;
         bool m_quit = false;
+        bool (*m_blueprintLauncher)() = nullptr;
+#ifdef NX_DESKTOP_BLUEPRINT
+        bool (*m_blueprintProjectLauncher)() = nullptr;
+#endif
+        bool m_blueprintError = false;
         std::vector<std::string> m_included;
+        std::string m_liveScreen,m_liveSource;
+#ifdef NX_DESKTOP_BLUEPRINT
+        bool startPreviewSession(const std::vector<PreviewScreen>& screens,const std::string& start,std::string& error,const std::string& assetRoot,bool sceneEditor);
+        std::vector<PreviewScreen> m_previewScreens;
+        std::string m_previewRoot;
+        bool m_previewNavigation=false;
+        Save* m_previewSave = nullptr;
+        Save* m_previewSettings = nullptr;
+        Save* m_originalSave = nullptr;
+        u32 m_previewRandom = 0;
+        bool m_previewDevelopment = false;
+#endif
     };
 }

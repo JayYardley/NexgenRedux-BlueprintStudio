@@ -1,0 +1,45 @@
+# Permanent Redux reference library
+
+Pinned media revision: `e17946615c49831835c66b2df51850a7ae735fcc`. All 85 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
+
+## Acceptance states
+
+- Try original import: not certified; use strict importer, validate original and generated AngelScript.
+- Editable adaptation: a documented implementation of the original behavior using existing native APIs (Tiles initially). Do not label this lossless.
+- Direct import / compiled: original source imported and both compile. Behavioral comparison and editor authoring regression still required.
+- Needs importer work / asset tooling / compile failed: keep the catalogue entry and source intact; record first blocker. No dummy graphs.
+
+## Iteration
+
+1. Run nativeReduxPermanentReferenceCatalogueAudit with the pinned media, retain REFERENCE AUDIT log rows per screen. Inventory all first failures, group by shared language/API/asset capability.
+2. Implement the common capability in native importer/catalogue/editor, with exact types, execution semantics and understandable node names/pins. Prefer Unreal-style graph, construction, widget and scene authoring over project-specific substitutions.
+3. Retest the original sources, then compare runtime output and input-driven state against original demos. Preserve original media and screen manifests. No claim of parity based only on compilation.
+4. Add a reviewed adapted source only where necessary and document each difference, retire it when the original can be imported directly. Keep every reference permanent across releases.
+5. When updating the media submodule, regenerate studio_reference_catalog.inc from the pinned Git tree and reconcile additions/removals; retain prior reference fixtures when a demo is retired upstream. Validate catalogue and asset paths.
+
+The first pass does not implement all conversions or lossless mixed source. Cross-screen references and case-sensitive/uppercase asset paths remain explicit blockers. Original native demo dependencies are copied from pinned media into private roots; no runtime dependency on a separate game engine. 
+
+The project browser reference folder has a title/ID/category/description search, and the native desktop regression opens Tiles by clicking where a normal project delete button would be: the permanent entry opens as a private copy instead, never producing a deletable managed project file automatically.
+
+
+### Audit visibility and first shared fixes
+
+Run #281 passed Windows/macOS runtime tests but did not expose successful CTest stdout. The workspace workflow now emits all 85 per-screen rows, checks unique coverage and groups the exact first diagnostics. Read the `Report all 85 native Redux reference import results` step, not just the test's pass/fail. Source inspection of 20 original pinned screens (not native conversion counts) found conditional expressions in arena, blend, blocks, cache, clip, gauges, input, moves, sounds, system, text, tweens, widgets and wireframe, and ordinary numeric field defaults throughout. Typed Select and exact numeric field defaults address those shared gaps; no complete demo conversion is claimed until the audit reruns. Asset-loading field initializers are still a separate priority and must preserve original construction semantics.
+
+
+Run #283 logs exposed widespread field initializer blockers and a broken validation setup: the test called validateBlueprintSource before initializing Screens. Do not treat its 0 direct/0 adapted count as a valid baseline. A paused audit host now enables actual source validation. The first construction-default pass supports literal Font/Texture/Sound factories and typed sized/list array defaults. See FEATURE_REGISTER.md.
+
+
+The next shared importer pass includes live-bound native int/uint loops, nested value-returning local function expressions and plain data-only classes mapped to Studio structures. These are bounded first implementations, not general AngelScript parity; user-authored live loops should be profiled on original Xbox. See FEATURE_REGISTER.md for precise limits.
+
+
+The #283 macOS log contained 85 first-blocker rows: 43 lexer unsupported-character/directive, 31 field initializer, 1 array initializer, 3 expected-colon, 3 expected-parenthesis, 2 string escape, 1 unsupported declaration and 1 invalid validation-host diagnostic. Prioritize safe native language support (including reference parameter syntax and bitwise expressions where appropriate) after the corrected audit reruns. These counts are not complete conversion results.
+
+
+Verification #285 passed every job and the corrected audit produced 1 direct (main), 1 adapted (tiles), 83 blocked. Custom object and handle arrays address first blockers in cases, memory, particles, embers, gallery, lights, loading and other demos; no complete conversion is asserted until the next audit.
+
+
+Object graphs now include native constructors and member functions (typed instance target, self, execution and expression calls). The new object/array capabilities are exercised by document and native-runtime regression tests. The actual 85-demo audit must be checked after the new candidate; the #285 baseline is 1 direct / 1 adapted / 83 blocked.
+
+
+Upstream 1.0.2 media delta changes only showcase/main/main.as (version display); no reference IDs were added or removed. All 85 entries remain permanent. Rerun the native import audit with the new pin; previous audit counts are historical.

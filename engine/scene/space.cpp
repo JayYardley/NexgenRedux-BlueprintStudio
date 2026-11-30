@@ -31,6 +31,23 @@ namespace nx
         }
     }
 
+    namespace
+    {
+        void buildSolid(MeshData& d, Solid solid, u32 around)
+        {
+        switch (solid)
+        {
+        case Solid::Box: d.box({}, { 0.5f, 0.5f, 0.5f }, kWhite); break;
+        case Solid::Sphere: d.sphere({}, 0.5f, around, kWhite); break;
+        case Solid::Cylinder: d.cylinder({ 0, -0.5f, 0 }, 1, 0.5f, 0.5f, around, kWhite); break;
+        case Solid::Cone: d.cylinder({ 0, -0.5f, 0 }, 1, 0.5f, 0, around, kWhite); break;
+        case Solid::Torus: d.torus(0.35f, 0.15f, around, kWhite); break;
+        case Solid::Capsule: d.capsule(0.5f, 0.5f, around, kWhite); break;
+        default: d.plane(0.5f, 0.5f, 1, kWhite); break;
+        }
+        }
+    }
+
     // --- Meshes that everyone uses ---
 
     bool SolidMeshes::make()
@@ -48,16 +65,7 @@ namespace nx
             for (u32 s = 1; s < static_cast<u32>(Solid::Count); s++)
             {
                 MeshData d;
-                switch (static_cast<Solid>(s))
-                {
-                case Solid::Box: d.box({}, { 0.5f, 0.5f, 0.5f }, kWhite); break;
-                case Solid::Sphere: d.sphere({}, 0.5f, around, kWhite); break;
-                case Solid::Cylinder: d.cylinder({ 0, -0.5f, 0 }, 1, 0.5f, 0.5f, around, kWhite); break;
-                case Solid::Cone: d.cylinder({ 0, -0.5f, 0 }, 1, 0.5f, 0, around, kWhite); break;
-                case Solid::Torus: d.torus(0.35f, 0.15f, around, kWhite); break;
-                case Solid::Capsule: d.capsule(0.5f, 0.5f, around, kWhite); break;
-                default: d.plane(0.5f, 0.5f, 1, kWhite); break;
-                }
+                buildSolid(d,static_cast<Solid>(s),around);
                 m_meshes[s][detail] = device.createMesh(d.vertices.begin(), d.vertices.count(), d.indices.begin(), d.indices.count(), false);
                 ok = ok && m_meshes[s][detail];
             }
@@ -351,6 +359,7 @@ namespace nx
 
     void Space::clear()
     {
+        m_cameraEntity=0;m_cameraUp={0,1,0};
         m_decals.clear();
         if (m_navMesh && m_solids)
         {
@@ -374,6 +383,7 @@ namespace nx
         if (device)
         {
             device->destroyMesh(m_waterMesh);
+            device->destroyMesh(m_editorGridMesh);
             for (gpu::Mesh& m : m_particleMeshes)
             {
                 device->destroyMesh(m);
@@ -385,7 +395,7 @@ namespace nx
                 m = {};
             }
         }
-        m_waterMesh = {};
+        m_waterMesh = {};m_editorGridMesh={};
         while (m_chunks.count())
         {
             removeChunk(m_chunks.count() - 1);
@@ -634,8 +644,39 @@ namespace nx
 
     // --- Every step ---
 
+    bool Space::activateActorCamera(u32 actor,const char* componentName)
+    {
+        if(!m_world.alive(actor)||!componentName)return false;
+        u32 selected=0,matches=0;
+        m_world.eachEntity([&](u32 id,const World::Entity& entity)
+        {
+            const auto* camera=getSpatial(id);
+            if(!camera||camera->cameraFov<=0||(*componentName&&strcmp(componentName,entity.name)!=0))return;
+            for(u32 at=id;at;at=m_world.parentOf(at))
+                if(at==actor){selected=id;++matches;break;}
+        });
+        if(matches!=1)return false;
+        m_cameraEntity=selected;refreshActorCamera(false);return true;
+    }
+
+    void Space::refreshActorCamera(bool focus)
+    {
+        if(!m_cameraEntity)return;
+        const auto* e=m_world.find(m_cameraEntity);const auto* camera=getSpatial(m_cameraEntity);
+        if(!e||!camera||camera->cameraFov<=0){m_cameraEntity=0;m_cameraUp={0,1,0};return;}
+        Vec3 forward=camera->turn.rotate({0,0,1}),up=camera->turn.rotate({0,1,0});
+        for(u32 at=e->parent;at!=kNone;at=m_world.m_entities[at].parent)
+        {
+            const u32 part=m_world.m_entities[at].parts3[0];
+            if(part!=kNone){forward=m_spatials[part].turn.rotate(forward);up=m_spatials[part].turn.rotate(up);}
+        }
+        m_from=worldPlace(m_cameraEntity);m_to=m_from+forward;m_cameraUp=up;m_angle=camera->cameraFov;
+        if(focus){m_focusTo[m_focusCount<3?m_focusCount:3]=m_to;m_focus[m_focusCount<3?m_focusCount++:3]=m_from;}
+    }
+
     void Space::update(float dt)
     {
+        refreshActorCamera(true);
         m_look.exposureAdapt = 1 - expf(-dt * m_exposureSpeed);
         m_time += dt;
         listen(dt);
@@ -1327,6 +1368,68 @@ namespace nx
         return (m_lastView.forward + m_lastView.right * x + m_lastView.up * y).normalized();
     }
 
+    bool Space::pickSurface(u32 id,const Vec3& from,const Vec3& direction,float& distance)
+    {
+        auto* a=getAppearance(id);
+        const auto* spatial=getSpatial(id);
+        if(!a||!spatial||a->sprite||a->glowBall||a->color.a<=0)return false;
+        const auto& world=spatial->world;
+        const auto intersect=[&](const MeshData& mesh,const gpu::MeshVertex* vertices,u32 vertexCount,u32 first,u32 count,bool twoSided)
+        {
+            bool hit=false;
+            if(first>mesh.indices.count()||count>mesh.indices.count()-first||!vertices)return false;
+            for(u32 i=first;i+2<first+count;i+=3)
+            {
+                const auto ia=mesh.indices[i],ib=mesh.indices[i+1],ic=mesh.indices[i+2];
+                if(ia>=vertexCount||ib>=vertexCount||ic>=vertexCount)continue;
+                const auto point=[&](u32 j){const auto& v=vertices[j];return world.transformPoint({v.x,v.y,v.z});};
+                const Vec3 p=point(ia),edge1=point(ib)-p,edge2=point(ic)-p;
+                const Vec3 cross=direction.cross(edge2);
+                const float det=edge1.dot(cross);
+                // Selection is geometric; double-sided tests also allow mirrored transforms.
+                (void)twoSided;
+                if(fabsf(det)<1e-8f)continue;
+                const float inv=1.f/det;
+                const Vec3 delta=from-p;
+                const float u=delta.dot(cross)*inv;if(u<0||u>1)continue;
+                const Vec3 q=delta.cross(edge1);
+                const float v=direction.dot(q)*inv;if(v<0||u+v>1)continue;
+                const float t=edge2.dot(q)*inv;
+                if(t>0&&t<distance){distance=t;hit=true;}
+            }
+            return hit;
+        };
+        if(a->model)
+        {
+            const auto* model=a->model->model;if(!model)return false;
+            const auto& mesh=model->mesh;
+            const auto* vertices=mesh.vertices.begin();
+            u32 count=mesh.vertices.count();
+            gpu::MeshVertex* moved=nullptr;
+            if(model->weights.count())
+            {
+                count=model->weights.count();
+                moved=static_cast<gpu::MeshVertex*>(memAlloc(count*sizeof(gpu::MeshVertex),MemTag::Frame));
+                if(!moved)return false;
+                Mat4 bones[kModelBones];poseOf(*a,bones);model->bend(bones,moved);vertices=moved;
+            }
+            bool hit=false;const u32 detail=std::min(2u,static_cast<u32>(a->detail));
+            for(const auto& part:model->parts)
+                if(part.color.a>0&&intersect(mesh,vertices,count,part.first[detail],part.count[detail],part.twoSided))hit=true;
+            if(moved)memFree(moved);
+            return hit;
+        }
+        if(a->custom)
+        {
+            const auto& mesh=a->custom->data;
+            return intersect(mesh,mesh.vertices.begin(),mesh.vertices.count(),0,mesh.indices.count(),a->twoSided);
+        }
+        if(a->solid==Solid::None||a->solid>=Solid::Count)return false;
+        static const u32 rounds[3]={28,14,8};
+        MeshData mesh;buildSolid(mesh,a->solid,rounds[std::min(2u,static_cast<u32>(a->detail))]);
+        return intersect(mesh,mesh.vertices.begin(),mesh.vertices.count(),0,mesh.indices.count(),a->twoSided);
+    }
+
     void Space::boundsOf(const Appearance& a, const Mat4& world, Vec3& middle, float& radius) const
     {
         Vec3 local;
@@ -1510,6 +1613,7 @@ namespace nx
 
     void Space::draw(Canvas& canvas, float x, float y, float w, float h)
     {
+        refreshActorCamera(false);
         if (m_solids == nullptr || !m_solids->make())
         {
             return;
@@ -1532,7 +1636,7 @@ namespace nx
         }
         const float aspect = static_cast<float>(view.area.width) / static_cast<float>(view.area.height);
         const float angle = m_angle * kDegrees;
-        view.view = Mat4::lookAt(m_from, m_to, { 0, 1, 0 });
+        view.view = Mat4::lookAt(m_from, m_to, m_cameraUp);
         view.projection = Mat4::perspective(angle, aspect, 0.1f, m_far);
         view.eye = m_from;
         const float tall = tanf(angle * 0.5f);
@@ -1756,6 +1860,28 @@ namespace nx
             d.cull = gpu::Cull::None;
             d.depthWrite = d.lit = d.fogged = false;
             device.drawMesh(d);
+        }
+        // Render the authoring reference as actual world geometry, not a
+        // 2D Canvas overlay. Opaque meshes can occlude it through the depth buffer.
+        if(m_editorGrid)
+        {
+            if(!m_editorGridMesh)
+            {
+                MeshData data;
+                for(int i=-20;i<=20;++i)
+                {
+                    const float n=static_cast<float>(i),half=i%5==0?0.012f:0.005f;
+                    const gpu::Color ink=i==0?gpu::Color{0.48f,0.49f,0.53f,1}:i%5==0?gpu::Color{0.30f,0.31f,0.34f,1}:gpu::Color{0.19f,0.20f,0.22f,1};
+                    data.quad({n-half,0,-20},{n+half,0,-20},{n+half,0,20},{n-half,0,20},ink);
+                    data.quad({-20,0,n-half},{20,0,n-half},{20,0,n+half},{-20,0,n+half},ink);
+                }
+                m_editorGridMesh=device.createMesh(data.vertices.begin(),data.vertices.count(),data.indices.begin(),data.indices.count(),false);
+            }
+            if(m_editorGridMesh)
+            {
+                gpu::MeshDraw grid;grid.mesh=m_editorGridMesh;grid.world=Mat4::translation({m_editorGridX,m_editorGridHeight-0.002f,m_editorGridZ});
+                grid.cull=gpu::Cull::None;grid.lit=grid.fogged=false;device.drawMesh(grid);
+            }
         }
         drawLand(view, frustum, false);
         drawVoxels(view, frustum, false);

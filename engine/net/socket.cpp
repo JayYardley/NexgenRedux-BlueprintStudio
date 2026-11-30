@@ -14,6 +14,10 @@
 #elif defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#if defined(NX_DESKTOP_DISCOVERY_WIN32)
+#include <iphlpapi.h>
+#include <vector>
+#endif
 #define NX_WINSOCK 1
 #else
 #include <arpa/inet.h>
@@ -120,9 +124,9 @@ namespace nx
             return { static_cast<u32>(ntohl(a.sin_addr.s_addr)), static_cast<u16>(ntohs(a.sin_port)) };
         }
 
-        u16 bindTo(uintptr_t s, u16 port, bool onlyHere)
+        u16 bindTo(uintptr_t s, u16 port, u32 localAddress)
         {
-            sockaddr_in a = address({ onlyHere ? kLoopback : 0, port });
+            sockaddr_in a = address({ localAddress, port });
 #if defined(_XBOX)
             a.sin_addr.s_addr = INADDR_ANY;  // there is no loopback to bind to
 #endif
@@ -223,6 +227,65 @@ namespace nx
 #endif
     }
 
+    size_t netBroadcastInterfaces(BroadcastInterface* out,size_t capacity)
+    {
+        if(!out||!capacity)return 0;
+#if defined(NX_DESKTOP_DISCOVERY_WIN32) || !defined(_WIN32) && !defined(_XBOX)
+        size_t count=0;
+        const auto add=[&](u32 ip,u32 mask)
+        {
+            const u32 broadcast=netSubnetBroadcast(ip,mask);
+            if(!broadcast||count>=capacity)return;
+            for(size_t i=0;i<count;++i)if(out[i].address==ip&&out[i].broadcast==broadcast)return;
+            out[count++]={ip,broadcast,mask};
+        };
+#if defined(NX_DESKTOP_DISCOVERY_WIN32)
+        // Windows ICS/bridges can live on adapters without a default gateway.
+        // Enumerate unicast prefixes rather than asking which route reaches the Internet.
+        ULONG bytes=15000;
+        constexpr ULONG flags=GAA_FLAG_SKIP_ANYCAST|GAA_FLAG_SKIP_MULTICAST|GAA_FLAG_SKIP_DNS_SERVER;
+        for(unsigned attempt=0;attempt<3&&bytes<=1024*1024;++attempt)
+        {
+            std::vector<unsigned char> buffer(bytes);
+            auto* adapters=reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
+            const ULONG result=GetAdaptersAddresses(AF_INET,flags,nullptr,adapters,&bytes);
+            if(result==ERROR_BUFFER_OVERFLOW)continue;
+            if(result!=NO_ERROR)break;
+            for(auto* adapter=adapters;adapter&&count<capacity;adapter=adapter->Next)
+            {
+                if(adapter->OperStatus!=IfOperStatusUp||adapter->IfType==IF_TYPE_SOFTWARE_LOOPBACK||
+                    adapter->IfType==IF_TYPE_TUNNEL||adapter->IfType==IF_TYPE_PPP)continue;
+                for(auto* entry=adapter->FirstUnicastAddress;entry&&count<capacity;entry=entry->Next)
+                {
+                    const auto* addr=entry->Address.lpSockaddr;
+                    const unsigned prefix=entry->OnLinkPrefixLength;
+                    if(!addr||addr->sa_family!=AF_INET||prefix==0||prefix>30)continue;
+                    add(ntohl(reinterpret_cast<const sockaddr_in*>(addr)->sin_addr.s_addr),0xffffffffu<<(32-prefix));
+                }
+            }
+            break;
+        }
+#else
+        ifaddrs* list=nullptr;
+        if(getifaddrs(&list)==0)
+        {
+            for(const ifaddrs* i=list;i&&count<capacity;i=i->ifa_next)
+            {
+                if(!i->ifa_addr||!i->ifa_netmask||i->ifa_addr->sa_family!=AF_INET||
+                    i->ifa_netmask->sa_family!=AF_INET||!(i->ifa_flags&IFF_UP)||
+                    !(i->ifa_flags&IFF_BROADCAST)||(i->ifa_flags&(IFF_LOOPBACK|IFF_POINTOPOINT)))continue;
+                add(ntohl(reinterpret_cast<const sockaddr_in*>(i->ifa_addr)->sin_addr.s_addr),
+                    ntohl(reinterpret_cast<const sockaddr_in*>(i->ifa_netmask)->sin_addr.s_addr));
+            }
+            freeifaddrs(list);
+        }
+#endif
+        return count;
+#else
+        return 0;
+#endif
+    }
+
     bool netResolve(const char* host, u32& ip)
     {
         if (netParseAddress(host, ip))
@@ -266,6 +329,11 @@ namespace nx
 
     bool UdpSocket::open(u16 port, bool onlyHere)
     {
+        return openOn(port,onlyHere?kLoopback:0);
+    }
+
+    bool UdpSocket::openOn(u16 port,u32 localAddress)
+    {
         close();
         m_socket = make(SOCK_DGRAM, IPPROTO_UDP);
         if (m_socket == kNone)
@@ -279,7 +347,7 @@ namespace nx
         DWORD off = 0, bytes = 0;
         WSAIoctl(handle(m_socket), _WSAIOW(IOC_VENDOR, 12), &off, sizeof(off), nullptr, 0, &bytes, nullptr, nullptr);
 #endif
-        m_port = bindTo(m_socket, port, onlyHere);
+        m_port = bindTo(m_socket, port, localAddress);
         if (m_port == 0)
         {
             close();
@@ -364,7 +432,7 @@ namespace nx
         const int on = 1;
         setsockopt(handle(m_socket), SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
 #endif
-        m_port = bindTo(m_socket, port, onlyHere);
+        m_port = bindTo(m_socket, port, onlyHere?kLoopback:0);
         if (m_port == 0 || ::listen(handle(m_socket), 8) != 0)
         {
             close();

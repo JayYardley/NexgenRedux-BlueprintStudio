@@ -1,4 +1,5 @@
 #include "ui/ui.h"
+#include "ui/design_geometry.h"
 
 #include <math.h>
 #include <string.h>
@@ -26,11 +27,41 @@ namespace nx
         }
     }
 
-    void Ui::animate(Widget& w, float dt)
+    void Ui::animate(Widget& w, float dt,const Widget* preview,int state,float timelineTime)
     {
         if (!w.visible)
         {
             return;
+        }
+        if(w.animationDuration>0)
+        {
+            if(timelineTime>=0)w.animationTime=fminf(timelineTime,w.animationDuration);
+            else if(w.animationDirection&&dt>0)
+            {
+                const float t=w.animationTime+dt*static_cast<float>(w.animationDirection);
+                if(w.animationLoop)
+                {
+                    float wrapped=fmodf(t,w.animationDuration);
+                    w.animationTime=wrapped<0?wrapped+w.animationDuration:wrapped;
+                }
+                else
+                {
+                    w.animationTime=fminf(fmaxf(t,0),w.animationDuration);
+                    if((w.animationDirection>0&&t>=w.animationDuration)||(w.animationDirection<0&&t<=0))w.animationDirection=0;
+                }
+            }
+            for(unsigned i=0;i<5;++i)
+            {
+                const auto& keys=w.animationKeys[i];if(keys.empty())continue;
+                float value=keys.front().value;
+                for(size_t j=1;j<keys.size();++j)
+                {
+                    const auto& a=keys[j-1];const auto& b=keys[j];
+                    if(w.animationTime<b.time){value=mix(a.value,b.value,fmaxf(0,(w.animationTime-a.time)/(b.time-a.time)));break;}
+                    value=b.value;
+                }
+                w.animationValues[i]=value;
+            }
         }
         if (w.style)
         {
@@ -40,12 +71,12 @@ namespace nx
             UiLook wanted = s.looks[0];
             for (u32 i = 1; i < static_cast<u32>(UiState::Count); i++)
             {
-                if (on[i])
+                if (&w==preview&&state>=0?i==static_cast<u32>(state):on[i])
                 {
                     put(wanted, s.looks[i], s.given[i]);
                 }
             }
-            const float k = !w.lookReady || s.seconds <= 0 ? 1 : 1 - powf(0.05f, dt / s.seconds);
+            const float k = (&w==preview&&state>=0)||!w.lookReady || s.seconds <= 0 ? 1 : 1 - powf(0.05f, dt / s.seconds);
             UiLook& l = w.look;
             l.back = mix(l.back, wanted.back, k);
             l.text = mix(l.text, wanted.text, k);
@@ -64,7 +95,7 @@ namespace nx
         w.scroll = fabsf(w.scrollTo - w.scroll) < 0.3f ? w.scrollTo : mix(w.scroll, w.scrollTo, m_dragged == &w ? 1 : 1 - powf(0.001f, dt / 0.35f));
         for (Widget* child : w.children)
         {
-            animate(*child, dt);
+            animate(*child, dt,preview,state,timelineTime);
         }
     }
 
@@ -182,15 +213,17 @@ namespace nx
         {
             return;
         }
-        float x = px + w.x, y = py + w.y;
+        float x = px + w.x+w.animationValues[0], y = py + w.y+w.animationValues[1];
         const UiLook& look = w.look;
         const UiStyle& style = *w.style;
-        const bool scaled = fabsf(look.scale - 1) > 0.001f;
+        const float scale=look.scale*w.animationValues[2];
+        const bool scaled = fabsf(scale - 1) > 0.001f||w.animationValues[3]!=1||w.animationValues[4]!=0;
         if (scaled)
         {
             c.push();
             c.translate(x + w.w * 0.5f, y + w.h * 0.5f);
-            c.scale(look.scale, look.scale);
+            c.setAlpha(c.alpha()*w.animationValues[3]);
+            c.rotate(w.animationValues[4]);c.scale(scale,scale);
             c.translate(-(x + w.w * 0.5f), -(y + w.h * 0.5f));
         }
         const bool boxed = w.kind != WidgetKind::Progress && w.kind != WidgetKind::Line && w.kind != WidgetKind::Slider;
@@ -249,8 +282,8 @@ namespace nx
             const float from = left + knob, length = inner - knob * 2;
             const float ty = y + (w.h - thick) * 0.5f;
             const float part = w.amount < 0 ? 0 : w.amount > 1 ? 1 : w.amount;
-            c.roundRect(from, ty, length, thick, thick * 0.5f, look.track);
-            if (length * part > thick)
+            if(length>0&&thick>0)c.roundRect(from, ty, length, thick, thick * 0.5f, look.track);
+            if (length > 0 && (slider ? length * part > thick : part > 0))
             {
                 c.roundRect(from, ty, length * part, thick, thick * 0.5f, look.line);
             }
@@ -294,6 +327,17 @@ namespace nx
         default:
             break;
         }
+        if(w.scaleMode!=UiScaleMode::None)
+        {
+            if(w.childScale>0&&w.children.count())
+            {
+                c.push();c.clip(left,top,inner,innerH);
+                c.translate(x,y);c.scale(w.childScale,w.childScale);
+                drawWidget(c,*w.children[0],0,-w.scroll,alpha);c.pop();
+            }
+            if(scaled)c.pop();
+            return;
+        }
         const bool clips = w.kind == WidgetKind::Scroll || w.kind == WidgetKind::List;
         if (clips)
         {
@@ -332,8 +376,31 @@ namespace nx
         }
     }
 
+    void Ui::drawDesign(Canvas& c,float x,float y,float w,float h,const char* stateWidget,int state,float timelineTime)
+    {
+        animate(*m_root,1.f,stateWidget&&*stateWidget?find(stateWidget):nullptr,state,timelineTime);
+        draw(c,x,y,w,h);
+    }
+
+    void Ui::drawAuthored(Canvas& c)
+    {
+        if(m_designResolution>=uiDesignResolutionCount)
+        {draw(c,0,0,c.width(),c.height());return;}
+        const auto size=uiDesignSize(m_designResolution);
+        // Exact 720x480 anamorphic output assumes display-side stretching.
+        const float outputAspect=m_designResolution==1&&c.pixelWidth()==720&&c.pixelHeight()==480?size.pixelAspect:1.f;
+        const auto viewport=fitUiDesign(0,0,c.width(),c.height(),size,outputAspect);
+        c.push();c.clip(viewport.x,viewport.y,viewport.w,viewport.h);
+        c.translate(viewport.x,viewport.y);c.scale(viewport.scaleX,viewport.scaleY);
+        draw(c,0,0,static_cast<float>(size.width),static_cast<float>(size.height));
+        c.pop();
+        m_inputOffsetX=viewport.x;m_inputOffsetY=viewport.y;
+        m_inputScaleX=viewport.scaleX;m_inputScaleY=viewport.scaleY;
+    }
+
     void Ui::draw(Canvas& c, float x, float y, float w, float h)
     {
+        m_inputOffsetX=m_inputOffsetY=0;m_inputScaleX=m_inputScaleY=1;
         if (x != m_x || y != m_y || w != m_w || h != m_h || !m_drawn)
         {
             m_x = x;

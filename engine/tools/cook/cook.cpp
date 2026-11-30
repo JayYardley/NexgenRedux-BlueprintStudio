@@ -10,6 +10,7 @@
 #include "audio/decoder.h"
 #include "base/log.h"
 #include "base/memory.h"
+#include "base/version.h"
 
 #include "third_party/stb/stb_dxt.h"
 #include "tools/cook/third_party.h"
@@ -347,6 +348,8 @@ namespace
         "\n"
         "  cook [options] <media folder> <new folder>    a folder, and all in it, under the same names\n"
         "  cook [options] <file> [<file or folder>]      one file; a model becomes a .glb\n"
+        "  cook font ...                                 an SSFN font from TrueType, OpenType and SSFN fonts: cook font --help\n"
+        "  cook new <template> <folder>                  a game to start from: cook new --help\n"
         "\n"
         "  -p, --platform NAME   desktop, or xboxog for the original Xbox (desktop if not said)\n"
         "  -s, --skip WHAT       leave images, sounds or models as they are; can be given again\n"
@@ -412,11 +415,26 @@ namespace
         fflush(stdout);
     }
 
+    // Pictures in a folder called font or fonts are fonts drawn in pixels: kept as they are, sharp, and readable
+    // pixel by pixel, as image fonts need.
+    bool inFontFolder(const fs::path& source)
+    {
+        for (const fs::path& part : source.parent_path())
+        {
+            const std::string name = lower(utf8(part));
+            if (name == "font" || name == "fonts")
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // What to do with a file, and what comes of it. Nothing in `out`: it stays as it is.
     const char* cookOne(const fs::path& source, const Bytes& in, Bytes& out, std::string& why)
     {
         const std::string extension = lower(utf8(source.extension()));
-        if (isImage(extension) && g_options.images)
+        if (isImage(extension) && g_options.images && !inFontFolder(source))
         {
             if (!cookImage(in, g_options.xbox, out))
             {
@@ -662,8 +680,19 @@ namespace
     }
 }
 
+int cookFont(int argc, char** argv);
+int cookNew(int argc, char** argv);
+
 int main(int argc, char** argv)
 {
+    if (argc > 1 && strcmp(argv[1], "font") == 0)
+    {
+        return cookFont(argc - 2, argv + 2);
+    }
+    if (argc > 1 && strcmp(argv[1], "new") == 0)
+    {
+        return cookNew(argc - 2, argv + 2);
+    }
     Options& o = g_options;
     for (int i = 1; i < argc; i++)
     {
@@ -676,7 +705,7 @@ int main(int argc, char** argv)
         }
         if (a == "--version")
         {
-            printf("Nexgen cook %s, format %u\n", NX_VERSION, static_cast<unsigned>(kVersion));
+            printf("Nexgen cook %s%s%s, format %u\n", NX_VERSION, NX_COMMIT[0] ? " " : "", NX_COMMIT, static_cast<unsigned>(kVersion));
             return 0;
         }
         if (is("-a", "--sounds-as"))

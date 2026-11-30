@@ -119,7 +119,7 @@ NX_TEST(screensWaitForTheirAssets)
     openCode(w, R"(
         class A : Screen
         {
-            Texture@ t = Assets::texture("global:missing.png");
+            Texture@ t = Assets::texture("engine:missing.png");
             bool entered;
             void onEnter() { entered = true; Save::set("ready", "" + t.ready); }
             void update(float dt) { if (!entered) Save::set("early", "yes"); }
@@ -261,7 +261,7 @@ NX_TEST(soundsFromScripts)
     openCode(w, R"(
         class A : Screen
         {
-            Sound@ s = Assets::sound("global:missing.wav");
+            Sound@ s = Assets::sound("engine:missing.wav");
             void onEnter()
             {
                 Voice v = s.play(1, 0, 1, true);
@@ -379,7 +379,7 @@ NX_TEST(picturesComeFromTheWeb)
 NX_TEST(effectsAreLeftOutWhereThereAreNone)
 {
     Rig w;
-    openCode(w, "class S : Screen { Effect@ e = Assets::effect(\"global:effect/tube.fx\"); Effect@ none = Assets::effect(\"global:effect/nothing.fx\"); Entity@ box;"
+    openCode(w, "class S : Screen { Effect@ e = Assets::effect(\"shared:effect/tube.fx\"); Effect@ none = Assets::effect(\"shared:effect/nothing.fx\"); Entity@ box;"
                 "void onEnter() { e.set(0, 1); @box = Space::spawn(Vec3()); box.shape(SolidBox, Red); box.effect(e);"
                 "  Save::set(\"works\", e.works ? \"yes\" : \"no\"); Save::set(\"failed\", none.failed ? \"yes\" : \"no\"); }"
                 "void draw(Canvas@ c) { c.design(1280, 720); Space::draw(c); Save::set(\"bloom\", c.bloom() ? \"yes\" : \"no\"); Save::set(\"effect\", c.effect(e) ? \"yes\" : \"no\"); } }");
@@ -445,4 +445,41 @@ NX_TEST(eachMachineSaysWhatItHas)
     NX_EXPECT(!w.screens.failed());
     // Exactly one desktop, here.
     NX_EXPECT(saved(w, "here", "1") && saved(w, "named", "yes") && saved(w, "elsewhere", "yes") && saved(w, "battery", "yes"));
+}
+
+NX_TEST(menusAreDrawnByScript)
+{
+    // engine/menu.as draws the pause menu; the engine keeps what it does.
+    Rig w;
+    w.platform.extraPath = "engine/menu.as";
+    w.platform.extraText = R"(
+        void drawPause(Canvas@ c, const string &in title, const array<string> &in items, int chosen) { Save::set("menu", items[chosen] + " of " + items.length()); }
+        void drawLoading(Canvas@ c, const string &in title, float seconds) {}
+        void drawError(Canvas@ c, const string &in title, const string &in error, const array<string> &in items, int chosen) {}
+    )";
+    w.screens.init(w.services, "showcase", "main");
+    w.step(5);
+    w.press(Action::Menu);
+    NX_EXPECT(w.screens.menuOpen());
+    w.press(Action::Down);
+    NX_EXPECT(saved(w, "menu", "Restart of 3"));  // Resume, Restart, Quit
+
+    // One that breaks while drawing: from then on the menu is plain text, and it still works.
+    w.screens.shutdown();
+    w.platform.extraText = R"(
+        void drawPause(Canvas@ c, const string &in title, const array<string> &in items, int chosen) { array<int> a; a[5] = 1; }
+    )";
+    w.screens.init(w.services, "showcase", "main");
+    w.step(5);
+    w.press(Action::Menu);
+    w.press(Action::Menu);
+    NX_EXPECT(!w.screens.menuOpen() && !w.screens.failed());
+
+    // One that does not compile: plain text too.
+    w.screens.shutdown();
+    w.platform.extraText = "void drawPause(";
+    w.screens.init(w.services, "showcase", "main");
+    w.step(5);
+    w.press(Action::Menu);
+    NX_EXPECT(w.screens.menuOpen() && !w.screens.failed());
 }

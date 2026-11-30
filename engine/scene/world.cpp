@@ -259,6 +259,33 @@ namespace nx
         return 0;
     }
 
+    u32 World::findComponent(u32 root,const char* name) const
+    {
+        const auto* owner=find(root);
+        if(!owner||!name||!*name)return 0;
+        const u32 rootIndex=root&((1u<<kIndexBits)-1);
+        u32 result=0,at=owner->child;
+        // Walk just this actor's descendants, with no allocation or recursion.
+        // The native parent/child/sibling indices already define the hierarchy.
+        while(at!=kNone&&at!=rootIndex)
+        {
+            const auto& entity=m_entities[at];
+            if(entity.live&&!entity.dying)
+            {
+                if(strcmp(entity.name,name)==0)
+                {
+                    if(result)return 0;
+                    result=idOf(at);
+                }
+                if(entity.child!=kNone){at=entity.child;continue;}
+            }
+            while(at!=rootIndex&&m_entities[at].next==kNone)at=m_entities[at].parent;
+            if(at==rootIndex)break;
+            at=m_entities[at].next;
+        }
+        return result;
+    }
+
     void World::clearParticles()
     {
         for (auto& particles : m_particles)
@@ -819,6 +846,19 @@ namespace nx
     {
         const Entity* e = find(id);
         return e && e->behaviour != kNone ? m_behaviours[e->behaviour].object : nullptr;
+    }
+
+    asIScriptObject* World::behaviourAt(u32 id, u32 index) const
+    {
+        const Entity* e = find(id);
+        if (!e) return nullptr;
+        u32 at = e->behaviour;
+        while (at != kNone && index != 0)
+        {
+            at = m_behaviours[at].next;
+            --index;
+        }
+        return at != kNone ? m_behaviours[at].object : nullptr;
     }
 
     bool World::startBehaviours()

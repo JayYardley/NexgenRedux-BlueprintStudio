@@ -1,6 +1,8 @@
 #include "bindings/script_refs.h"
 #include "screens/screens.h"
 #include "ui/ui.h"
+#include "ui/slot_anchor.h"
+#include <cmath>
 
 #include <scriptarray/scriptarray.h>
 
@@ -26,7 +28,7 @@ namespace nx
             Widget* child = w->add(kind, style);
             if (child == nullptr)
             {
-                scriptError("this widget's screen has closed");
+                scriptError(w->sizeBox&&w->children.count()?"a Size Box supports one child":"this widget's screen has closed");
             }
             return child;
         }
@@ -51,6 +53,23 @@ namespace nx
             if (c) c->gap = gap;
             return c;
         }
+        Widget* addSizeBox(float width,float height,Widget* w)
+        {
+            if(!std::isfinite(width)||!std::isfinite(height)||width<0||height<0||width>100000||height>100000)
+            {scriptError("invalid Size Box dimensions");return nullptr;}
+            Widget* c=added(w,WidgetKind::Column);
+            if(c){c->sizeBox=true;c->width=width;c->height=height;c->gap=0;for(float& pad:c->padding)pad=0;}
+            return c;
+        }
+        Widget* addScaleBox(float width,float height,const std::string& mode,Widget* w)
+        {
+            const auto scaling=uiScaleMode(mode.c_str());
+            if(scaling==UiScaleMode::None){scriptError("invalid Scale Box mode");return nullptr;}
+            Widget* c=addSizeBox(width,height,w);
+            if(c)c->scaleMode=scaling;
+            return c;
+        }
+        bool widgetScaleMode(const std::string& mode,Widget* w){return w->setScaleMode(mode);}
         Widget* addRow(float gap, Widget* w)
         {
             Widget* c = added(w, WidgetKind::Row);
@@ -310,6 +329,18 @@ namespace nx
         void setMinWidth(float v, Widget* w) { w->minWidth = v; w->changed(); }
         float getMaxWidth(const Widget* w) { return w->maxWidth; }
         void setMaxWidth(float v, Widget* w) { w->maxWidth = v; w->changed(); }
+        float getMinHeight(const Widget* w) { return w->minHeight; }
+        void setMinHeight(float v,Widget* w) { if(std::isfinite(v)&&v>=0&&v<=100000){w->minHeight=v;w->changed();} }
+        float getMaxHeight(const Widget* w) { return w->maxHeight; }
+        void setMaxHeight(float v,Widget* w) { if(std::isfinite(v)&&v>=0&&v<=100000){w->maxHeight=v;w->changed();} }
+        bool setGridSlot(int row,int column,int rowSpan,int columnSpan,Widget* w)
+        {
+            if(!w->ui||!w->parent||w->parent->kind!=WidgetKind::Grid)return false;
+            const GridSlot slot{row,column,rowSpan,columnSpan};
+            if(row==-1&&column==-1){w->gridSlot={};w->changed();return true;}
+            if(!slot.valid())return false;
+            w->gridSlot=slot;w->changed();return true;
+        }
         float getColumnWidth(const Widget* w) { return w->columnWidth; }
         void setColumnWidth(float v, Widget* w) { w->columnWidth = v; w->columns = 0; w->changed(); }
         float getRowHeight(const Widget* w) { return w->rowHeight; }
@@ -332,12 +363,28 @@ namespace nx
             w->padding[3] = bottom;
             w->changed();
         }
-        UiPlace getAlign(const Widget* w) { return w->align; }
+        // Whole ints, as scripts' enums are.
+        int getAlign(const Widget* w) { return static_cast<int>(w->align); }
         void setAlign(UiPlace v, Widget* w) { if (v <= UiPlace::Inherit) { w->align = v; w->changed(); } }
-        UiPlace getJustify(const Widget* w) { return w->justify; }
+        int getJustify(const Widget* w) { return static_cast<int>(w->justify); }
         void setJustify(UiPlace v, Widget* w) { if (v <= UiPlace::Inherit) { w->justify = v; w->changed(); } }
-        UiPlace getSelf(const Widget* w) { return w->self; }
+        int getSelf(const Widget* w) { return static_cast<int>(w->self); }
         void setSelf(UiPlace v, Widget* w) { if (v <= UiPlace::Inherit) { w->self = v; w->changed(); } }
+        std::string getAnchor(const Widget* w) { return uiSlotAnchorName(w->anchor); }
+        Vec2 getOffset(const Widget* w) { return {w->offsetX,w->offsetY}; }
+        bool setAnchor(const std::string& anchor,float x,float y,Widget* w)
+        {
+            if(!w->ui||!w->parent||w->parent->kind!=WidgetKind::Stack||
+                !std::isfinite(x)||!std::isfinite(y)||std::abs(x)>100000.f||std::abs(y)>100000.f)return false;
+            const int index=uiSlotAnchorIndex(anchor.c_str());
+            if(index<0&&!anchor.empty())return false;
+            w->anchor=index;w->offsetX=index<0?0.f:x;w->offsetY=index<0?0.f:y;
+            w->changed();return true;
+        }
+        bool widgetNavigation(const std::string& direction,const std::string& destination,Widget* w){return w->setNavigation(direction,destination);}
+        bool widgetAnimation(const std::string& mode,bool restart,Widget* w){return w->controlAnimation(mode,restart);}
+        float getAnimationTime(const Widget* w){return w->animationTime;}
+        bool getAnimationPlaying(const Widget* w){return w->animationDuration>0&&w->animationDirection!=0;}
         Color getColor(const Widget* w) { return w->color; }
         void setColor(const Color& v, Widget* w) { w->color = v; }
         float getScroll(const Widget* w) { return w->scroll; }
@@ -348,7 +395,7 @@ namespace nx
             if (w->ui) w->ui->place(*w, out.x, out.y);
             return out;
         }
-        Vec2 getSize(const Widget* w) { return { w->w, w->h }; }
+        Vec2 getSize(const Widget* w) { const float s=w->visualScale();return { w->w*s, w->h*s }; }
         bool getFocused(const Widget* w) { return w->ui && w->ui->focused() == w; }
         bool getAlive(const Widget* w) { return w->ui != nullptr; }
         Widget* getParent(Widget* w) { return held(w->parent); }
@@ -367,7 +414,7 @@ namespace nx
         {
             if (c)
             {
-                ui().draw(*c, 0, 0, c->width(), c->height());
+                ui().drawAuthored(*c);
             }
         }
         void uiDrawIn(Canvas* c, float x, float y, float w, float h)
@@ -392,6 +439,16 @@ namespace nx
         {
             Widget& w = into ? *into : ui().root();
             report(ui().load(name.c_str(), w, services().screens->object()));
+        }
+        void uiLoadThemeSource(const std::string& source)
+        {
+            if(source.size()>64*1024){scriptError("Inline UI theme exceeds 64 KiB.");return;}
+            report(ui().loadThemeSource(source.data(),source.size()));
+        }
+        void uiLoadPage(const std::string& source)
+        {
+            if(source.size()>64*1024){scriptError("Inline UI page exceeds 64 KiB.");return;}
+            report(ui().loadPage(source.data(),source.size(),ui().root(),services().screens->object()));
         }
         Widget* uiFind(const std::string& id) { return held(ui().find(id.c_str())); }
         void uiClear() { ui().root().removeAll(); }
@@ -433,6 +490,9 @@ namespace nx
         b.funcdef("void WidgetAnswer(int)", "Is told which of a dialog's buttons was pressed, or -1.");
         b.reopen("Widget");
         b.method("Widget@ column(float gap = 12)", NX_OBJ_LAST(addColumn), "Adds a container of things one under another.");
+        b.method("Widget@ sizeBox(float width, float height)", NX_OBJ_LAST(addSizeBox), "Adds a single-child Size Box with preferred width and height; zero uses content size.");
+        b.method("Widget@ scaleBox(float width, float height, const string &in mode)", NX_OBJ_LAST(addScaleBox), "Adds a single-child Scale Box; mode fit or down-only preserves content aspect ratio.");
+        b.method("bool setScaleMode(const string &in mode)", NX_OBJ_LAST(widgetScaleMode), "Changes a Scale Box mode to fit or down-only, returning false for other widgets or invalid modes.");
         b.method("Widget@ row(float gap = 12)", NX_OBJ_LAST(addRow), "One beside another.");
         b.method("Widget@ grid(uint columns, float gap = 12)", NX_OBJ_LAST(addGrid), "In rows of so many, each as wide as the rest.");
         b.method("Widget@ stack()", NX_OBJ_LAST(addStack), "One over another.");
@@ -511,6 +571,11 @@ namespace nx
         b.method("void set_minWidth(float) property", NX_OBJ_LAST(setMinWidth), "Changes it.");
         b.method("float get_maxWidth() const property", NX_OBJ_LAST(getMaxWidth), "At most this wide. 0: any.");
         b.method("void set_maxWidth(float) property", NX_OBJ_LAST(setMaxWidth), "Changes it.");
+        b.method("float get_minHeight() const property", NX_OBJ_LAST(getMinHeight), "Preferred minimum height in design units.");
+        b.method("void set_minHeight(float) property", NX_OBJ_LAST(setMinHeight), "Changes the preferred minimum height.");
+        b.method("float get_maxHeight() const property", NX_OBJ_LAST(getMaxHeight), "Maximum height; zero means unlimited.");
+        b.method("void set_maxHeight(float) property", NX_OBJ_LAST(setMaxHeight), "Changes the maximum height.");
+        b.method("bool setGridSlot(int row, int column, int rowSpan, int columnSpan)", NX_OBJ_LAST(setGridSlot), "Sets an explicit Grid child slot; row and column -1 restore automatic placement.");
         b.method("float get_grow() const property", NX_OBJ_LAST(getGrow), "Its share of what is left over in a row or a column.");
         b.method("void set_grow(float) property", NX_OBJ_LAST(setGrow), "Changes it.");
         b.method("float get_gap() const property", NX_OBJ_LAST(getGap), "Between what is in it.");
@@ -524,6 +589,13 @@ namespace nx
         b.method("void set_justify(Place) property", NX_OBJ_LAST(setJustify), "Changes it.");
         b.method("Place get_self() const property", NX_OBJ_LAST(getSelf), "Where it goes itself, across what it is in.");
         b.method("void set_self(Place) property", NX_OBJ_LAST(setSelf), "Changes it.");
+        b.method("string get_anchor() const property", NX_OBJ_LAST(getAnchor), "The named Stack slot anchor, or an empty string for automatic layout.");
+        b.method("Vec2 get_offset() const property", NX_OBJ_LAST(getOffset), "The Stack slot offset in authored design units.");
+        b.method("bool setAnchor(const string &in anchor, float x, float y)", NX_OBJ_LAST(setAnchor), "Sets a Stack child anchor and XY offset; empty clears the anchor. Returns false for invalid slots or values.");
+        b.method("bool setNavigation(const string &in direction, const string &in destination)", NX_OBJ_LAST(widgetNavigation), "Sets up/down/left/right focus target ID, @stop, or blank for automatic navigation.");
+        b.method("bool controlAnimation(const string &in mode, bool restart)", NX_OBJ_LAST(widgetAnimation), "Controls authored animation: forward, reverse, pause or stop. Restart starts at the appropriate endpoint.");
+        b.method("float get_animationTime() const property", NX_OBJ_LAST(getAnimationTime), "Current authored animation time in seconds.");
+        b.method("bool get_animationPlaying() const property", NX_OBJ_LAST(getAnimationPlaying), "Whether the authored animation is playing forward or in reverse.");
         b.method("Color get_color() const property", NX_OBJ_LAST(getColor), "Multiplies its picture, or its text.");
         b.method("void set_color(const Color &in) property", NX_OBJ_LAST(setColor), "Changes it.");
         b.method("void set_picture(Texture@+) property", NX_OBJ_LAST(giveImage), "The picture of an image, or in a button.");
@@ -549,6 +621,8 @@ namespace nx
         b.function("void draw(Canvas@ canvas, float x, float y, float width, float height)", NX_FN(uiDrawIn), "Over part of it.");
         b.function("void theme(const string &in name)", NX_FN(uiTheme), "Reads how everything looks from a file, over the engine's own. \"\" for only that.");
         b.function("void load(const string &in name, Widget@+ into = null)", NX_FN(uiLoad), "Adds widgets from a file, to the page or to one of it. See the guide.");
+        b.function("void loadThemeSource(const string &in source)", NX_FN(uiLoadThemeSource), "Loads an inline native UI theme.");
+        b.function("void loadPage(const string &in source)", NX_FN(uiLoadPage), "Adds widgets from inline native page JSON.");
         b.function("void words(const string &in name)", NX_FN(uiWords), "Reads what `@name` says, for another language. Anything not in it says its own name.");
         b.function("string word(const string &in name)", NX_FN(uiWord), "One of them.");
         b.function("Widget@ find(const string &in id)", NX_FN(uiFind), "The widget with that id, or null.");

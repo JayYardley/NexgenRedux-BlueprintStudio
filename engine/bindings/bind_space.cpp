@@ -426,6 +426,12 @@ namespace nx
         void spaceDraw(Canvas* c) { if (c) space().draw(*c, 0, 0, 0, 0); }
         void spaceDrawIn(Canvas* c, float x, float y, float w, float h) { if (c && w > 0 && h > 0) space().draw(*c, x, y, w, h); }
         void spaceCamera(const Vec3& from, const Vec3& to, float angle) { space().setCamera(from, to, angle); }
+        bool spaceActorCamera(EntityRef* actor,const std::string& component)
+        {return actor&&actor->world==services().world&&actor->world&&space().activateActorCamera(actor->id,component.c_str());}
+        EntityRef* spaceActorComponent(EntityRef* actor,const std::string& component)
+        {return actor&&actor->world&&actor->world==services().world?actor->world->ref(actor->world->findComponent(actor->id,component.c_str())):nullptr;}
+        bool spaceValidEntity(EntityRef* entity)
+        {return entity&&entity->world&&entity->world==services().world&&entity->world->alive(entity->id);}
         void spaceSun(const Vec3& direction, const Color& color) { space().setSun(direction, color); }
         void spaceAmbient(const Color& sky, const Color& ground) { space().setAmbient(sky, ground); }
         void spaceSky(const Color& top, const Color& horizon) { space().setSky(top, horizon); }
@@ -521,7 +527,7 @@ namespace nx
             char path[192];
             if (!resolveAsset(s, name.c_str(), path, sizeof(path)))
             {
-                scriptError("asset names start with asset: or global: (" + name + ")");
+                scriptError("asset names start with asset:, shared: or engine: (" + name + ")");
                 return 0;
             }
             FileData file;
@@ -554,6 +560,17 @@ namespace nx
                 scriptError(s.world->takeError());
                 return nullptr;
             }
+            return s.world->ref(id);
+        }
+        EntityRef* spaceMakeActor(JsonValue* json, const Vec3& at)
+        {
+            Services& s=services();
+            if(!json){scriptError("null actor json");return nullptr;}
+            const auto text=json->write(true);
+            JsonTree tree;
+            if(!tree.parse(text.data(),text.size())){scriptError("Invalid actor JSON");return nullptr;}
+            const u32 id=space().makeActor(tree.root(),s.folder,at);
+            if(!id){scriptError(s.world->takeError());return nullptr;}
             return s.world->ref(id);
         }
         void setStreamed(bool v, EntityRef* e) { if (e->world) e->world->space().setStreamed(e->id, v); }
@@ -846,6 +863,9 @@ namespace nx
         b.function("void draw(Canvas@ canvas)", NX_FN(spaceDraw), "Draws everything, from the camera. Call it from draw(), after design(); what is drawn on the canvas after it is in front.");
         b.function("void draw(Canvas@ canvas, float x, float y, float w, float h)", NX_FN(spaceDrawIn), "The same in part of the screen. Move the camera and draw again for a split screen.");
         b.function("void camera(const Vec3 &in from, const Vec3 &in to, float angle = 60)", NX_FN(spaceCamera), "Where it is, what it looks at, and the degrees it sees from top to bottom.");
+        b.function("bool activateActorCamera(Entity@+ actor, const string &in component)", NX_FN(spaceActorCamera), "Select one named camera inside a specific actor; an empty name requires exactly one camera.");
+        b.function("Entity@ actorComponent(Entity@+ actor, const string &in component)", NX_FN(spaceActorComponent), "Find one uniquely named descendant of a live actor; null when missing or ambiguous.");
+        b.function("bool validEntity(Entity@+ entity)", NX_FN(spaceValidEntity), "True for a non-null live entity in this world.");
         b.function("void sun(const Vec3 &in direction, const Color &in color)", NX_FN(spaceSun), "Light from far away; the direction is towards it.");
         b.function("void ambient(const Color &in sky, const Color &in ground)", NX_FN(spaceAmbient), "Light from everywhere: on what faces up, and on what faces down.");
         b.function("void sky(const Color &in top, const Color &in horizon)", NX_FN(spaceSky), "Draws a sky, with the sun in it. Without one, what is on the canvas already is behind.");
@@ -908,6 +928,7 @@ namespace nx
         b.function("uint get_regionsWaiting() property", NX_FN(spaceRegionsWaiting), "How many are still to come.");
         b.function("int load(const string &in name, const Vec3 &in at = Vec3(), bool streamed = false)", NX_FN(spaceLoad), "Makes the entities listed in a file, around a place, and returns how many. Their models arrive in the background. See the guide.");
         b.function("Entity@ make(Json@+ thing, const Vec3 &in at = Vec3())", NX_FN(spaceMake), "One entity, as such a file describes it.");
+        b.function("Entity@ makeActor(Json@+ actor, const Vec3 &in at = Vec3())", NX_FN(spaceMakeActor), "Creates a parent-first actor hierarchy from native entity definitions.");
         b.function("void landColors(const Color &in low, const Color &in middle, const Color &in high, const Color &in steep, float lowHeight, float highHeight)", NX_FN(spaceLandColors), "Colours them by height and slope.");
         b.function("void flatten(float x, float z, float radius)", NX_FN(spaceFlatten), "Levels the land around a place, to build on.");
         b.function("void flatten(float x, float z, float radius, float height)", NX_FN(spaceFlattenTo), "The same, to a height.");

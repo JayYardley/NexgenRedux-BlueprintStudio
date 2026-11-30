@@ -1,10 +1,20 @@
 #include "screens/screens.h"
+#include "script/source_fingerprint.h"
 #include "ui/ui.h"
 #include "base/json.h"
 #include "base/log.h"
 #include "bindings/bindings.h"
 #include "screens/playlist.h"
 #include "video/video.h"
+#include "script/script_host.h"
+#include "save/save.h"
+#include <algorithm>
+#include <utility>
+#ifdef NX_DESKTOP_BLUEPRINT
+#include "base/json_tree.h"
+#include <cmath>
+#include <limits>
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -18,6 +28,7 @@ namespace nx
         const char kRetry[] = "Try again";
         const char kHome[] = "Main menu";
         const char kQuit[] = "Quit";
+        const char kBlueprint[] = "Blueprint Studio";
     }
 
     bool Screens::init(Services& services, const char* folder, const char* home)
@@ -41,8 +52,8 @@ namespace nx
         }
 
         services.canvas->design(1280, 720);
-        m_font = services.assets->font("global/freesans.sfn", 34);
-        m_smallFont = services.assets->font("global/freesans.sfn", 22);
+        m_font = services.assets->font("engine/freesans.sfn", 24);
+        loadMenu();
 
         const ScreenInfo* first = findInfo(home);
         if (first == nullptr)
@@ -55,21 +66,32 @@ namespace nx
 
     void Screens::shutdown()
     {
+        m_liveScreen.clear();std::string().swap(m_liveSource);
         if (m_services == nullptr)
         {
             return;
         }
+#ifdef NX_DESKTOP_BLUEPRINT
+        stopPreview();
+#endif
         while (m_depth)
         {
             close(true);
         }
+        m_services->host->discard("menu");
         m_services->assets->release(m_font);
-        m_services->assets->release(m_smallFont);
+        m_menuOpen = false;
+        m_menuChoice = 0;
         m_services = nullptr;
     }
 
     void Screens::addInfo(const char* folderName)
     {
+        // What the game's screens share, as shared:..., is not a screen.
+        if (strcmp(folderName, "shared") == 0)
+        {
+            return;
+        }
         if (m_count == kMaxScreens || strlen(folderName) >= sizeof(ScreenInfo::id))
         {
             NX_WARN("screen left out: %s", folderName);
@@ -98,8 +120,40 @@ namespace nx
         m_infos[m_count++] = info;
     }
 
+    u32 Screens::count() const
+    {
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(previewing())return static_cast<u32>(m_previewScreens.size());
+#endif
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(m_blueprintProjectLauncher&&strcmp(m_folder,"showcase")==0)return m_count+1;
+#endif
+        return m_count;
+    }
+    const ScreenInfo* Screens::info(u32 index) const
+    {
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(previewing())return index<m_previewScreens.size()?&m_previewScreens[index].info:nullptr;
+#endif
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(m_blueprintProjectLauncher&&strcmp(m_folder,"showcase")==0)
+        {
+            static const ScreenInfo projects={"blueprint-projects","Blueprint Studio","Create games from templates, browse and manage projects.","Development"};
+            if(index==0)return &projects;
+            --index;
+        }
+#endif
+        return index<m_count?&m_infos[index]:nullptr;
+    }
     const ScreenInfo* Screens::findInfo(const char* id) const
     {
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(previewing())
+        {
+            for(const auto& screen:m_previewScreens)if(strcmp(screen.info.id,id)==0)return &screen.info;
+            return nullptr;
+        }
+#endif
         for (u32 i = 0; i < m_count; i++)
         {
             if (strcmp(m_infos[i].id, id) == 0)
@@ -110,10 +164,215 @@ namespace nx
         return nullptr;
     }
 
+#ifdef NX_DESKTOP_BLUEPRINT
+    bool Screens::resolvePreviewGlobal(const char* name,char* out,size_t size) const
+    {
+        if(!previewing()||m_services->sceneEditorAssets||m_previewRoot.rfind("own/",0)!=0||!name||!*name)return false;
+        // Only portable relative paths may resolve inside the private project tree.
+        const std::string relative=name;
+        if(relative.size()>90||relative.front()=='/'||relative.back()=='/'||relative.find("..")!=std::string::npos||relative.find("//")!=std::string::npos||
+            relative.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-/ .")!=std::string::npos||relative.find(' ')!=std::string::npos)return false;
+        for(size_t at=0;at<relative.size();)
+        {
+            if(relative[at]=='.')return false;
+            const auto slash=relative.find('/',at);if(slash==std::string::npos)break;at=slash+1;
+        }
+        const int length=snprintf(out,size,"%s/_global/%s",m_previewRoot.c_str(),name);
+        return length>0&&static_cast<size_t>(length)<size&&m_services->platform->fileTime(out)!=0;
+    }
+    bool Screens::startPreview(const std::string& source, std::string& error)
+    {
+        PreviewScreen screen;
+        snprintf(screen.info.id,sizeof(screen.info.id),"__blueprint_preview");
+        snprintf(screen.info.title,sizeof(screen.info.title),"Blueprint play test");
+        screen.source=source;
+        const bool valid=startProjectPreview({screen},screen.info.id,error);
+        if(valid){m_previewNavigation=false;m_change=Change::None;}
+        return valid;
+    }
+
+    bool Screens::startProjectPreview(const std::vector<PreviewScreen>& screens,const std::string& start,std::string& error,const std::string& assetRoot)
+    {
+        return startPreviewSession(screens,start,error,assetRoot,false);
+    }
+
+    bool Screens::validateBlueprintSource(const std::string& code,std::string& error)
+    {
+        if(!m_services||previewing()||code.empty()||code.size()>1024*1024)
+        {error="No valid Blueprint source to validate.";return false;}
+        auto& host=*m_services->host;
+        auto* bytes=static_cast<u8*>(memAlloc(code.size()+1,MemTag::Script));
+        if(!bytes){error="Cannot allocate validation source.";return false;}
+        memcpy(bytes,code.data(),code.size());
+        FileData source;source.take(bytes,code.size());
+        m_included.clear();host.clearSections();
+        if(!include(source,"blueprint.as",error,0)){host.clearSections();m_included.clear();return false;}
+        const char* module="bp_native_validation";
+        const bool compiled=host.compile(module,"blueprint.as",reinterpret_cast<const char*>(source.data),source.size);
+        const bool valid=compiled&&host.findClass(module,"Screen");
+        if(!valid)error=compiled?"Generated script needs a Screen class.":host.lastError();
+        else error.clear();
+        host.discard(module);host.clearSections();m_included.clear();return valid;
+    }
+
+    bool Screens::startSceneEditor(const std::string& assetRoot,const std::string& screen,std::string& error)
+    {
+        if(!m_services||assetRoot.empty()||screen.empty()||screen.size()>40||
+            (screen!="Screen"&&screen.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=std::string::npos))
+        {error="Select a valid project screen.";return false;}
+        // Use the exact original editor shipped with this engine's pinned media, not a forked script.
+        FileData source;
+        if(!m_services->platform->readFile("showcase/editor/main.as",source,MemTag::Script)||!source.size||source.size>1024*1024)
+        {error="The installed Redux scene editor is missing or invalid.";return false;}
+        PreviewScreen item;
+        snprintf(item.info.id,sizeof(item.info.id),"%s",screen.c_str());
+        snprintf(item.info.title,sizeof(item.info.title),"Scene editor");
+        item.source.assign(reinterpret_cast<const char*>(source.data),source.size);
+        return startPreviewSession({item},screen,error,assetRoot,true);
+    }
+
+    namespace
+    {
+        // Match the installed screen menu field limits, without rewriting the original JSON.
+        bool previewManifest(Screens::PreviewScreen& screen,std::string& error)
+        {
+            if(screen.manifest.empty())return true; // Existing standalone/scene-editor callers.
+            JsonTree tree;
+            const auto& source=screen.manifest;
+            if(source.size()>64*1024||source.find('\0')!=std::string::npos||
+                !tree.parse(source.data(),source.size())||!tree.root().isObject()||
+                !tree.root()["title"].isString()||!tree.root()["title"].text()[0])
+            {error=std::string(screen.info.id)+": invalid preview screen.json.";return false;}
+            const auto root=tree.root();
+            auto copy=[](char* dest,size_t capacity,const char* value)
+            {
+                size_t n=std::min(strlen(value),capacity-1);
+                // Do not leave the first bytes of a truncated UTF-8 codepoint.
+                while(n&&(static_cast<unsigned char>(value[n])&0xc0)==0x80)--n;
+                memcpy(dest,value,n);dest[n]=0;
+            };
+            auto& info=screen.info;
+            copy(info.title,sizeof(info.title),root["title"].text());
+            copy(info.description,sizeof(info.description),root["description"].text());
+            copy(info.category,sizeof(info.category),root["category"].text());
+            copy(info.demo,sizeof(info.demo),root["demo"].text());
+            const auto seconds=root["seconds"],order=root["order"];
+            const double duration=seconds.isNumber()?seconds.exact():0.0;
+            const double priority=order.isNumber()?order.exact():1000.0;
+            info.seconds=std::isfinite(duration)&&duration>=0&&duration<=std::numeric_limits<float>::max()?static_cast<float>(duration):0.f;
+            info.order=std::isfinite(priority)&&priority>=std::numeric_limits<int>::min()&&priority<=std::numeric_limits<int>::max()?static_cast<int>(priority):1000;
+            return true;
+        }
+    }
+    bool Screens::startPreviewSession(const std::vector<PreviewScreen>& screens,const std::string& start,std::string& error,const std::string& assetRoot,bool sceneEditor)
+    {
+        const auto selected=std::find_if(screens.begin(),screens.end(),[&](const PreviewScreen& s){return start==s.info.id;});
+        if (!m_services || m_depth != 1 || !m_menuOpen || previewing() || screens.empty() ||
+            screens.size()>kMaxScreens || selected==screens.end())
+        {
+            error = "Preview requires the home screen and a valid generated script.";
+            return false;
+        }
+        if(!assetRoot.empty()&&(assetRoot.size()<=4||assetRoot.size()>32||assetRoot.rfind("bpa-",0)!=0||
+            assetRoot[4]<'0'||assetRoot[4]>'9'||assetRoot.back()<'0'||assetRoot.back()>'9'||assetRoot.find_first_not_of("0123456789-",4)!=std::string::npos))
+        {error="Invalid preview asset root.";return false;}
+        for(size_t i=0;i<screens.size();++i)
+        {
+            const auto& p=screens[i];
+            if(!p.info.id[0]||p.source.empty()||p.source.size()>1024*1024)
+            {error="Invalid preview screen.";return false;}
+            for(size_t j=0;j<i;++j)if(strcmp(p.info.id,screens[j].info.id)==0)
+            {error="Duplicate preview screen ID.";return false;}
+        }
+        auto prepared=screens;
+        bool hasManifest=false;
+        for(auto& p:prepared)
+        {
+            hasManifest=hasManifest||!p.manifest.empty();
+            if(!previewManifest(p,error))return false;
+        }
+        if(hasManifest)std::stable_sort(prepared.begin(),prepared.end(),[](const PreviewScreen& a,const PreviewScreen& b)
+        {
+            return a.info.order!=b.info.order?a.info.order<b.info.order:strcmp(a.info.title,b.info.title)<0;
+        });
+        m_previewSave = create<Save>(MemTag::General);
+        m_previewSettings = create<Save>(MemTag::General);
+        if (!m_previewSave || !m_previewSettings)
+        {
+            destroy(m_previewSave);destroy(m_previewSettings);m_previewSave=m_previewSettings=nullptr;
+            error = "Not enough memory for preview."; return false;
+        }
+        m_previewSave->setReadOnly(); // No platform or filename: entirely transient.
+        m_originalSave = m_services->save;
+        m_services->save = m_previewSettings;
+        saveSettings(*m_services); // Snapshot settings without writing to the real save.
+        m_previewRandom = m_services->random;
+        m_previewDevelopment = m_services->development;
+        m_previewScreens=std::move(prepared);m_previewNavigation=!sceneEditor;
+        m_previewRoot=assetRoot.empty()?"__blueprint_preview":"own/"+assetRoot;
+        m_services->save = m_previewSave;
+        m_services->development = sceneEditor;
+        m_services->sceneEditorAssets = sceneEditor;
+        m_services->previewAssets = true;
+        m_change = Change::None;
+        // Home must already be paused by the workspace. Do not run its suspend/resume
+        // callbacks against the temporary save or generated module.
+        m_services->audio->pauseGroup(m_stack[0].group, true);
+        m_menuOpen = false;
+        const auto* startInfo=findInfo(start.c_str());
+        if (!startInfo || !open(*startInfo))
+        {
+            error = this->error();
+            stopPreview();
+            return false;
+        }
+        m_services->input->consume();
+        error.clear();
+        return true;
+    }
+
+    void Screens::stopPreview()
+    {
+        if (!previewing()) return;
+        // Never close or resume the original home while preview state is active.
+        while (m_depth > 1) close(true);
+        m_change = Change::None;
+        m_services->save = m_previewSettings;
+        loadSettings(*m_services);
+        destroy(m_previewSettings);m_previewSettings=nullptr;
+        m_services->save = m_originalSave;
+        m_originalSave = nullptr;
+        m_services->random = m_previewRandom;
+        m_services->development = m_previewDevelopment;
+        m_services->previewAssets = false;
+        m_services->sceneEditorAssets = false;
+        destroy(m_previewSave);
+        m_previewSave = nullptr;
+        m_previewScreens.clear();m_previewRoot.clear();m_previewNavigation=false;
+        if (m_depth) enter(m_stack[m_depth-1]);
+        m_menuOpen = false;
+        setMenu(true); // The workspace is visible again; keep the home screen paused.
+        m_services->input->consume();
+    }
+#endif
+
     // --- Requests ---
 
     void Screens::request(Change change, const char* id)
     {
+#ifdef NX_DESKTOP_BLUEPRINT
+        if (previewing())
+        {
+            if(!m_previewNavigation)return;
+            if((change==Change::Push||change==Change::Replace)&&!findInfo(id))
+            {NX_WARN("Screen %s is not in this preview project",id);return;}
+            if((change==Change::Pop&&m_depth<=2)||change==Change::Home)
+            {
+                if(change==Change::Pop)return;
+                // Home within the preview means its root, not the original Redux home.
+            }
+        }
+#endif
         m_change = change;
         snprintf(m_changeId, sizeof(m_changeId), "%s", id);
     }
@@ -135,6 +394,13 @@ namespace nx
         setMenu(false);
         m_services->input->consume();
 
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(!previewing()&&change==Change::Push&&m_blueprintProjectLauncher&&strcmp(m_folder,"showcase")==0&&strcmp(m_changeId,"blueprint-projects")==0)
+        {
+            if(!m_blueprintProjectLauncher())blueprintLaunchFailed();
+            return;
+        }
+#endif
         const ScreenInfo* next = nullptr;
         if (change == Change::Push || change == Change::Replace)
         {
@@ -145,6 +411,10 @@ namespace nx
                 return;
             }
         }
+        u32 floor=1;
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(previewing())floor=2;
+#endif
         switch (change)
         {
         case Change::Push:
@@ -158,7 +428,7 @@ namespace nx
             open(*next);
             break;
         case Change::Pop:
-            if (m_depth > 1)
+            if (m_depth > floor)
             {
                 close(true);
                 m_services->audio->pauseGroup(m_stack[m_depth - 1].group, false);
@@ -170,14 +440,14 @@ namespace nx
             open(*next);
             break;
         case Change::Home:
-            if (m_depth > 1)
+            if (m_depth > floor)
             {
-                while (m_depth > 1)
+                while (m_depth > floor)
                 {
                     close(true);
                 }
-                m_services->audio->pauseGroup(m_stack[0].group, false);
-                callOptional(m_stack[0], "void onResume()");
+                m_services->audio->pauseGroup(m_stack[floor-1].group, false);
+                callOptional(m_stack[floor-1], "void onResume()");
             }
             break;
         case Change::Restart:
@@ -219,6 +489,7 @@ namespace nx
     {
         ScriptHost& host = *m_services->host;
         entry.failed = false;
+        entry.updated = false;
         entry.error[0] = 0;
         entry.loading = false;
         entry.loadingFor = 0;
@@ -231,37 +502,74 @@ namespace nx
             entry.world->space().init(m_services->solids, m_services->audio);
         }
         char folder[160];
-        snprintf(folder, sizeof(folder), "%s/%s", m_folder, entry.info.id);
+        const char* root=m_folder;
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(previewing())root=m_previewRoot.c_str();
+#endif
+        snprintf(folder, sizeof(folder), "%s/%s", root, entry.info.id);
+#ifdef NX_DESKTOP_BLUEPRINT
+        // The original editor UI theme belongs to the installed tool; scene and media paths belong to the project.
+        if(previewing()&&m_services->sceneEditorAssets)snprintf(folder,sizeof(folder),"showcase/editor");
+#endif
         entry.ui = create<Ui>(MemTag::UI, *m_services->canvas, *m_services->assets, *m_services->audio, *m_services->input, host, *m_services->platform, folder);
         enter(entry);
+#ifdef NX_DESKTOP_BLUEPRINT
+        if (previewing() && (!entry.world || !entry.ui))
+        {entry.failed=true;snprintf(entry.error,sizeof(entry.error),"Cannot allocate preview world or UI");return false;}
+#endif
 
         char path[192];
         snprintf(path, sizeof(path), "%s/main.as", m_services->folder);
         FileData source;
         entry.scriptTime = m_services->platform->fileTime(path);
-        if (!m_services->platform->readFile(path, source, MemTag::Script))
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(previewing()&&m_services->sceneEditorAssets)snprintf(path,sizeof(path),"showcase/editor/main.as");
+#endif
+#ifdef NX_DESKTOP_BLUEPRINT
+        if (previewing())
+        {
+            const auto found=std::find_if(m_previewScreens.begin(),m_previewScreens.end(),[&](const PreviewScreen& p){return strcmp(p.info.id,entry.info.id)==0;});
+            if(found==m_previewScreens.end()){entry.failed=true;snprintf(entry.error,sizeof(entry.error),"Missing preview source");return false;}
+            const auto& code=found->source;
+            auto* bytes=static_cast<u8*>(memAlloc(code.size()+1,MemTag::Script));
+            if(!bytes){entry.failed=true;snprintf(entry.error,sizeof(entry.error),"Cannot allocate preview source");return false;}
+            memcpy(bytes,code.data(),code.size());bytes[code.size()]=0;
+            source.take(bytes,code.size());
+        }
+        else
+#endif
+        if(entry.info.id==m_liveScreen&&!m_liveSource.empty())
+        {
+            auto* bytes=static_cast<u8*>(memAlloc(m_liveSource.size()+1,MemTag::Script));
+            if(!bytes){entry.failed=true;snprintf(entry.error,sizeof(entry.error),"Cannot allocate live source.");return false;}
+            memcpy(bytes,m_liveSource.data(),m_liveSource.size());bytes[m_liveSource.size()]=0;
+            source.take(bytes,m_liveSource.size());
+        }
+        else if (!m_services->platform->readFile(path, source, MemTag::Script))
         {
             entry.failed = true;
             snprintf(entry.error, sizeof(entry.error), "cannot read %s", path);
             return false;
         }
-        // `#include "global:scene.as"`: other files, which the screen shares. The line itself is made blank.
+        // `#include "engine:scene.as"`: other files, which the screen shares. The line itself is made blank.
+        const auto originalFingerprint=scriptFingerprint(reinterpret_cast<const char*>(source.data),source.size);
         std::string included;
-        m_included.clear();
+        m_included.clear();host.clearSections();
         if (!include(source, shown(entry), included, 0))
         {
             entry.failed = true;
             snprintf(entry.error, sizeof(entry.error), "%s", included.c_str());
+            host.clearSections();m_included.clear();
             return false;
         }
         // Its path is in every error message, so leave out the part that is always the same.
         char shown[96];
         snprintf(shown, sizeof(shown), "%s/main.as", entry.info.id);
         host.setSource(shown, path);
-        if (!host.compile(entry.module, shown, reinterpret_cast<const char*>(source.data), source.size))
+        if (!host.compile(entry.module, shown, reinterpret_cast<const char*>(source.data), source.size,originalFingerprint))
         {
             entry.failed = true;
-            snprintf(entry.error, sizeof(entry.error), "%s. The log has the details.", host.lastError());
+            snprintf(entry.error, sizeof(entry.error), "%s", host.lastError());
             return false;
         }
         asITypeInfo* type = host.findClass(entry.module, "Screen");
@@ -362,10 +670,64 @@ namespace nx
             m_services->audio->pauseGroup(m_stack[m_depth - 1].group, open);
         }
         m_menuOpen = open;
+        if (!open) m_blueprintError = false;
     }
 
+    std::string Screens::liveFingerprint() const
+    {
+        if(!m_services||!m_services->development||!m_depth||strcmp(m_folder,"showcase")!=0)return {};
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(previewing())return {};
+#endif
+        const auto& entry=m_stack[m_depth-1];
+        if(entry.loading||entry.failed||!entry.object)return {};
+        return m_services->host->compiledFingerprint(entry.module,shown(entry));
+    }
+    bool Screens::applyLiveSource(const std::string& screen,const std::string& expected,const std::string& code,std::string& error)
+    {
+        if(!m_services||!m_services->development||!m_depth||screen!=current()||expected.empty()||
+            liveFingerprint()!=expected||code.empty()||code.size()>128*1024||m_change!=Change::None)
+        {error="Active screen or source changed; refresh Live Link.";return false;}
+        if(m_services->platform->totalMemory()&&m_services->platform->totalMemory()<=128u*1024*1024&&
+            m_services->platform->freeMemory()<8u*1024*1024)
+        {error="Live compile requires at least 8 MiB free RAM; use deployment instead.";return false;}
+        auto& entry=m_stack[m_depth-1];auto& host=*m_services->host;
+        enter(entry);
+        FileData source;auto* bytes=static_cast<u8*>(memAlloc(code.size()+1,MemTag::Script));
+        if(!bytes){error="Cannot allocate validation source.";return false;}
+        memcpy(bytes,code.data(),code.size());bytes[code.size()]=0;source.take(bytes,code.size());
+        m_included.clear();host.clearSections();
+        if(!include(source,shown(entry),error,0)){host.clearSections();m_included.clear();return false;}
+        const char* validation="studio_live_validation";
+        const bool compiled=host.compile(validation,shown(entry),reinterpret_cast<const char*>(source.data),source.size,{},false);
+        const bool valid=compiled&&host.findClass(validation,"Screen");
+        if(!valid)error=compiled?"Updated source must implement Screen.":host.lastError();
+        host.discard(validation);host.clearSections();m_included.clear();source.clear();
+        if(!valid)return false;
+        // The old module remains intact until the preflight succeeds.
+        auto previousScreen=std::move(m_liveScreen);auto previousSource=std::move(m_liveSource);
+        m_liveScreen=screen;m_liveSource=code;
+        setMenu(false);m_services->input->consume();
+        unload(entry,true);m_change=Change::None;
+        if(load(entry))
+        {
+            ++m_services->reloads;error.clear();return true;
+        }
+        error=entry.error;
+        unload(entry,false);m_change=Change::None;
+        m_liveScreen=std::move(previousScreen);m_liveSource=std::move(previousSource);
+        if(!load(entry))error+="; rollback could not reload the previous screen.";
+        else error+="; previous source restored.";
+        return false;
+    }
     void Screens::reloadChanged()
     {
+#ifdef NX_DESKTOP_BLUEPRINT
+        if (previewing()) return;
+#endif
+        char menuPath[192];
+        const u64 menuTime = resolveAsset(*m_services, "engine:menu.as", menuPath, sizeof(menuPath)) ? m_services->platform->fileTime(menuPath) : 0;
+        if(menuTime && menuTime != m_menuTime)loadMenu();
         if (m_depth == 0 || m_stack[m_depth - 1].loading)
         {
             return;
@@ -409,7 +771,11 @@ namespace nx
 
     void Screens::enter(const Entry& entry)
     {
-        snprintf(m_services->folder, sizeof(m_services->folder), "%s/%s", m_folder, entry.info.id);
+        const char* root=m_folder;
+#ifdef NX_DESKTOP_BLUEPRINT
+        if(previewing())root=m_previewRoot.c_str();
+#endif
+        snprintf(m_services->folder, sizeof(m_services->folder), "%s/%s", root, entry.info.id);
         m_services->world = entry.world;
         m_services->ui = entry.ui;
         m_services->audio->setGroup(entry.group);
@@ -454,6 +820,9 @@ namespace nx
         Input& input = *m_services->input;
         if (m_menuOpen || entry.failed)
         {
+#ifdef NX_DESKTOP_BLUEPRINT
+            if(previewing()&&entry.failed)return;
+#endif
             updateMenu();
         }
         else if (input.pressed(Action::Menu))
@@ -505,7 +874,7 @@ namespace nx
         if ((entry.loading || !entry.updated) && !entry.failed)
         {
             // Not until it has been updated once: before then a 3D screen's camera is wherever it began.
-            drawLoading(entry);
+            drawMenu(entry, 1);
         }
         else if (!entry.failed && entry.draw)
         {
@@ -517,11 +886,11 @@ namespace nx
         }
         if (entry.failed)
         {
-            drawError(entry);
+            drawMenu(entry, 2);
         }
         else if (m_menuOpen)
         {
-            drawMenu();
+            drawMenu(entry, 0);
         }
     }
 
@@ -539,6 +908,10 @@ namespace nx
         if (m_depth > 1)
         {
             items[count++] = kHome;
+        }
+        if (!broken && m_depth == 1 && m_blueprintLauncher)
+        {
+            items[count++] = kBlueprint;
         }
         if (m_canQuit && m_depth == 1)
         {
@@ -570,8 +943,14 @@ namespace nx
         else if (input.pressed(Action::Accept))
         {
             const char* item = items[m_menuChoice];
-            setMenu(false);
             input.consume();
+            if (item == kBlueprint)
+            {
+                m_blueprintError = !m_blueprintLauncher();
+                if (!m_blueprintError) setMenu(false);
+                return;
+            }
+            setMenu(false);
             if (item == kRestart || item == kRetry)
             {
                 restart();
@@ -587,63 +966,89 @@ namespace nx
         }
     }
 
-    void Screens::drawMenu()
+    void Screens::loadMenu()
     {
-        Canvas& c = *m_services->canvas;
-        c.designHeight(720);
-        const float middle = c.width() * 0.5f;
-        c.rect(0, 0, c.width(), 720, { 0.02f, 0.03f, 0.06f, 0.75f });
-        const char* items[4];
-        const u32 count = menuItems(items);
-        const float height = 110 + static_cast<float>(count) * 62;
-        const float top = (720 - height) * 0.5f;
-        c.roundRect(middle - 200, top, 400, height, 18, { 0.1f, 0.13f, 0.2f, 1 });
-        c.text(*m_smallFont, m_stack[m_depth - 1].info.title, middle, top + 26, { 0.6f, 0.68f, 0.8f, 1 }, Align::Center);
-        for (u32 i = 0; i < count; i++)
+        ScriptHost& host = *m_services->host;
+        host.discard("menu");
+        m_drawPause = m_drawLoading = m_drawError = nullptr;
+        char path[192];
+        FileData source;
+        std::string error;
+        m_included.clear();host.clearSections();
+        if (!resolveAsset(*m_services, "engine:menu.as", path, sizeof(path)) || !m_services->platform->readFile(path, source, MemTag::Script))
         {
-            const float y = top + 76 + static_cast<float>(i) * 62;
-            const bool chosen = i == m_menuChoice;
-            if (chosen)
-            {
-                c.roundRect(middle - 176, y, 352, 52, 12, { 0.22f, 0.45f, 0.9f, 1 });
-            }
-            c.text(*m_font, items[i], middle, y + 11, chosen ? Color{ 1, 1, 1, 1 } : Color{ 0.75f, 0.8f, 0.88f, 1 }, Align::Center);
+            NX_WARN("no engine/menu.as: the menus are plain text");
+            return;
+        }
+        m_menuTime = m_services->platform->fileTime(path);
+        if (!include(source, "engine/menu.as", error, 0))
+        {
+            host.clearSections();m_included.clear();
+            NX_ERROR("%s. The menus are plain text", error.c_str());
+            return;
+        }
+        host.setSource("engine/menu.as", path);
+        if (!host.compile("menu", "engine/menu.as", reinterpret_cast<const char*>(source.data), source.size))
+        {
+            NX_ERROR("%s. The menus are plain text", host.lastError());
+            return;
+        }
+        m_drawPause = host.find("menu", "void drawPause(Canvas@, const string &in, const array<string> &in, int)");
+        m_drawLoading = host.find("menu", "void drawLoading(Canvas@, const string &in, float)");
+        m_drawError = host.find("menu", "void drawError(Canvas@, const string &in, const string &in, const array<string> &in, int)");
+    }
+
+    // kind: 0 the menu, 1 loading, 2 the error screen.
+    void Screens::drawMenu(const Entry& entry, u32 kind)
+    {
+        const char* items[4];
+        const u32 count = kind == 1 ? 0 : menuItems(items);
+        asIScriptFunction*& function = kind == 0 ? m_drawPause : kind == 1 ? m_drawLoading : m_drawError;
+        if (function == nullptr)
+        {
+            drawPlain(entry, kind, items, count);
+            if(kind==0&&m_blueprintError)m_services->canvas->text(*m_font,"Studio could not open. Check the log and installation.",80,380,{1,0.65f,0.65f,1});
+            return;
+        }
+        ScriptHost& host = *m_services->host;
+        void* canvas = m_services->canvas;
+        std::string title = entry.info.title;
+        std::string error = entry.error;
+        void* list = makeStringArray(host.engine(), items, count);
+        const int chosen = static_cast<int>(m_menuChoice);
+        const ScriptHost::Argument pause[] = { canvas, &title, list, chosen };
+        const ScriptHost::Argument loading[] = { canvas, &title, entry.loadingFor };
+        const ScriptHost::Argument failed[] = { canvas, &title, &error, list, chosen };
+        const bool ok = kind == 0 ? host.callWith(function, pause, 4) : kind == 1 ? host.callWith(function, loading, 3) : host.callWith(function, failed, 5);
+        releaseArray(list);
+        if(ok&&kind==0&&m_blueprintError)m_services->canvas->text(*m_font,"Studio could not open. Check the log and installation.",80,380,{1,0.65f,0.65f,1});
+        if (!ok)
+        {
+            // Once: a broken menu must not leave anyone stuck, so from now on it is plain text.
+            NX_ERROR("%s. The menus are plain text", host.lastError());
+            function = nullptr;
+            drawPlain(entry, kind, items, count);
         }
     }
 
-    void Screens::drawLoading(const Entry& entry)
+    // Without engine/menu.as: words only, on a dark ground.
+    void Screens::drawPlain(const Entry& entry, u32 kind, const char** items, u32 count)
     {
-        // Most screens open at once: nothing is shown for those, so it doesn't flicker.
-        if (entry.loadingFor < 0.2f)
+        Canvas& c = *m_services->canvas;
+        c.designHeight(720);
+        if (kind == 1)
         {
             return;
         }
-        Canvas& c = *m_services->canvas;
-        c.designHeight(720);
-        const float middle = c.width() * 0.5f;
-        c.text(*m_smallFont, entry.info.title, middle, 400, { 0.6f, 0.68f, 0.8f, 1 }, Align::Center);
-        const float turn = entry.loadingFor * 240;
-        c.arc(middle, 330, 36, 7, turn, turn + 270, { 0.27f, 0.55f, 0.96f, 1 });
-    }
-
-    void Screens::drawError(const Entry& entry)
-    {
-        Canvas& c = *m_services->canvas;
-        c.designHeight(720);
-        c.rect(0, 0, c.width(), 720, { 0.16f, 0.04f, 0.06f, 1 });
-        c.text(*m_font, "This screen stopped", 80, 130, { 1, 1, 1, 1 });
-        c.text(*m_smallFont, entry.info.title, 80, 180, { 1, 0.7f, 0.7f, 1 });
-        c.paragraph(*m_smallFont, entry.error, 80, 240, c.width() - 160, { 1, 0.9f, 0.85f, 1 });
-        const char* items[4];
-        const u32 count = menuItems(items);
+        c.rect(0, 0, c.width(), 720, kind == 2 ? Color{ 0.16f, 0.04f, 0.06f, 1 } : Color{ 0, 0, 0, 0.75f });
+        c.text(*m_font, kind == 2 ? "This screen stopped" : entry.info.title, 80, 130, { 1, 1, 1, 1 });
+        if (kind == 2)
+        {
+            c.paragraph(*m_font, entry.error, 80, 180, c.width() - 160, { 1, 0.9f, 0.85f, 1 });
+        }
         for (u32 i = 0; i < count; i++)
         {
-            const float y = 440 + static_cast<float>(i) * 62;
-            if (i == m_menuChoice)
-            {
-                c.roundRect(70, y, 320, 52, 12, { 0.8f, 0.25f, 0.28f, 1 });
-            }
-            c.text(*m_font, items[i], 94, y + 11, { 1, 1, 1, 1 });
+            c.text(*m_font, items[i], 80, 440 + static_cast<float>(i) * 44, i == m_menuChoice ? Color{ 1, 0.85f, 0.3f, 1 } : Color{ 0.7f, 0.7f, 0.7f, 1 });
         }
     }
 }

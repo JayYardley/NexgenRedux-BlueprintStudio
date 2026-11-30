@@ -1,6 +1,8 @@
 #pragma once
 
 #include "audio/audio.h"
+#include "ui/grid_slot.h"
+#include "ui/scale_box.h"
 #include "base/grow_array.h"
 #include "base/json_tree.h"
 #include "canvas/canvas.h"
@@ -43,20 +45,28 @@ namespace nx
         const UiStyle* style = nullptr;
 
         bool visible = true, enabled = true;
+        bool sizeBox = false; // Column wrapper with zero or one child
+        UiScaleMode scaleMode=UiScaleMode::None;
+        float childScale=1; // Scale Box transform, inherited by descendants
+        float visualScale() const;
+        bool setScaleMode(const std::string& mode);
         bool checked = false;        // a toggle
         bool wrap = false;           // text
         bool secret = false;         // a field's text is hidden
         bool numeric = false;        // a field takes only digits
         float width = 0, height = 0; // 0: as large as what is in it
-        float minWidth = 0, maxWidth = 0;
+        float minWidth = 0, maxWidth = 0, minHeight = 0, maxHeight = 0;
         float grow = 0;              // its share of what is left over
         float gap = -1;              // below 0: the style's
         float padding[4] = { -1, -1, -1, -1 };
         UiPlace align = UiPlace::Inherit;    // of what is in it, across
         UiPlace justify = UiPlace::Start;    // and along
+        int anchor = -1;           // stack child: 3x3 anchor, -1 uses ordinary layout
+        float offsetX = 0, offsetY = 0;
         UiPlace self = UiPlace::Inherit;     // of itself, across what it is in
         u32 columns = 0;             // of a grid or a list; 0: as many as fit
         float columnWidth = 0;
+        GridSlot gridSlot, resolvedGridSlot; // explicit request and transient layout placement
         float value = 0, low = 0, high = 1, step = 0.1f;
         int chosen = 0;              // of a choice, tabs or a list
         std::vector<std::string> items;
@@ -75,6 +85,14 @@ namespace nx
         float naturalW = 0, naturalH = 0;
         float scroll = 0, scrollTo = 0, contentH = 0;
 
+        struct AnimationKey {float time,value;};
+        std::vector<AnimationKey> animationKeys[5];
+        float animationDuration=0,animationTime=0,animationValues[5]={0,0,1,1,0};
+        bool animationLoop=false;
+        int animationDirection=1; // -1 reverse, 0 stopped/paused, 1 forward
+        std::vector<std::string> navigation; // allocated only for explicit rules
+        bool setNavigation(const std::string& direction,const std::string& target);
+        bool controlAnimation(const std::string& mode,bool restart);
         UiLook look;
         bool lookReady = false;
         float amount = 0;            // of a switch or a slider, as it moves
@@ -113,12 +131,18 @@ namespace nx
         bool update(float dt);
         // In the canvas's design, which is remembered for the next layout.
         void draw(Canvas& canvas, float x, float y, float w, float h);
+        void drawAuthored(Canvas& canvas);
 
         // --- Pages ---
 
+        void readGameTheme();
         bool loadTheme(const char* name);
+        bool loadThemeSource(const char* data,size_t size);
         // Widgets from a file, put into one of them. Click and change name methods of the screen.
         bool load(const char* name, Widget& into, asIScriptObject* screen);
+        bool loadPage(const char* data,size_t size,Widget& into,asIScriptObject* screen,const char* path="inline UI page",bool designOnly=false);
+        // Renders normal native layout/styles without processing input or callbacks.
+        void drawDesign(Canvas& canvas,float x,float y,float w,float h,const char* stateWidget=nullptr,int state=-1,float timelineTime=0);
         bool words(const char* name);
         const char* word(const char* key) const;
         const char* error() const { return m_error; }
@@ -219,7 +243,7 @@ namespace nx
         void drawText(Canvas& c, const Widget& w, const char* text, float x, float y, float width, float height, const Color& color, Align align);
         void drawField(Canvas& c, Widget& w, float x, float y);
         void drawScrollBar(Canvas& c, const Widget& w, float x, float y);
-        void animate(Widget& w, float dt);
+        void animate(Widget& w, float dt,const Widget* preview=nullptr,int state=-1,float timelineTime=-1);
 
         // ui.cpp
         Widget& top() { return m_layerCount ? *m_layers[m_layerCount - 1].root : *m_root; }
@@ -249,7 +273,7 @@ namespace nx
         bool readFile(const char* name, FileData& out, char (&path)[192]);
         bool fail(const char* file, u32 line, const char* what, const char* name);
         // load.cpp
-        Widget* build(JsonTree::Value v, Widget& into, const char* file, asIScriptObject* screen);
+        Widget* build(JsonTree::Value v, Widget& into, const char* file, asIScriptObject* screen,bool designOnly);
         bool watch(const char* path);
 
         Canvas& m_canvas;
@@ -289,6 +313,8 @@ namespace nx
         u32 m_watchedCount = 0;
 
         float m_x = 0, m_y = 0, m_w = 1280, m_h = 720;
+        unsigned m_designResolution=4; // no linked design by default
+        float m_inputOffsetX=0,m_inputOffsetY=0,m_inputScaleX=1,m_inputScaleY=1;
         bool m_dirty = true;
         bool m_drawn = false;
         float m_time = 0;

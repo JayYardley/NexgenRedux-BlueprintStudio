@@ -216,10 +216,10 @@ NX_TEST(uiFilesAreChecked)
     Ui& ui = *w.services.ui;
     const auto load = [&](const char* text)
     {
-        w.platform.extraPath = "global/page.json";
+        w.platform.extraPath = "engine/page.json";
         w.platform.extraText = text;
         ui.root().removeAll();
-        return ui.load("global:page.json", ui.root(), w.screens.object());
+        return ui.load("engine:page.json", ui.root(), w.screens.object());
     };
     NX_EXPECT(load("{ \"column\": [ { \"label\": \"@hello\", \"id\": \"l\" }, { \"tabs\": [ { \"title\": \"A\", \"page\": [ { \"button\": \"b\", \"id\": \"b\" } ] }, { \"title\": \"B\", \"page\": [] } ] } ], \"grow\": 1 }"));
     NX_EXPECT(named(w, "b") && named(w, "l"));
@@ -230,14 +230,14 @@ NX_TEST(uiFilesAreChecked)
     NX_EXPECT(!load("{ \"button\": "));
     NX_EXPECT(!ui.load("secret.json", ui.root(), nullptr));
     w.platform.extraText = "{ \"hello\": \"Bonjour\" }";
-    NX_EXPECT(ui.words("global:page.json") && strcmp(ui.word("hello"), "Bonjour") == 0 && strcmp(ui.word("other"), "other") == 0);
+    NX_EXPECT(ui.words("engine:page.json") && strcmp(ui.word("hello"), "Bonjour") == 0 && strcmp(ui.word("other"), "other") == 0);
     for (const char* bad : { "{ \"colors\": { \"accent\": \"#12\" } }", "{ \"styles\": { \"button\": { \"bakc\": \"#ffffff\" } } }", "{ \"styles\": { \"x\": { \"base\": \"nothing\" } } }", "{ \"stiles\": {} }", "{ \"styles\": { \"x\": { \"back\": \"$nothing\" } } }", "{" })
     {
         w.platform.extraText = bad;
-        NX_EXPECT(!ui.loadTheme("global:page.json") && ui.error()[0]);
+        NX_EXPECT(!ui.loadTheme("engine:page.json") && ui.error()[0]);
     }
     w.platform.extraText = "{ \"colors\": { \"accent\": \"#ff0000\" } }";
-    NX_EXPECT(ui.loadTheme("global:page.json"));
+    NX_EXPECT(ui.loadTheme("engine:page.json"));
     w.step(2);
     NX_EXPECT(!w.screens.failed());
 }
@@ -275,4 +275,33 @@ NX_TEST(uiScriptsMayPullTheRugOut)
     w.step(3);
     NX_EXPECT(!w.screens.failed() && named(w, "new"));
     NX_EXPECT(w.services.ui->focused() == named(w, "new"));
+}
+
+NX_TEST(uiDisabledHierarchyBlocksMouseAndCancelsCapture)
+{
+    Rig w;
+    if(!openPage(w, "Widget@ p = Ui::root; Widget@ r = p.row(10); r.id = \"group\"; r.button(\"nested\", WidgetEvent(this.hit)).id = \"nested\"; r.slider(0, 0, 100).id = \"slider\"; p.button(\"other\").id = \"other\";", "void hit(Widget@ x) { note(\"hit\", x.id); }"))
+    {NX_EXPECT(false);return;}
+    auto* group=named(w,"group");auto* slider=named(w,"slider");
+    NX_EXPECT(group&&slider);if(!group||!slider)return;
+    float x=0,y=0;at(w,"nested",x,y);
+    group->enabled=false;group->changed();
+    w.platform.state.hasMouse=true;w.platform.state.mouseX=x;w.platform.state.mouseY=y;
+    w.step();w.platform.state.mouseButtons[0]=true;w.step(2);
+    w.platform.state.mouseButtons[0]=false;w.step(2);
+    NX_EXPECT(is(w,"hit",""));
+    group->enabled=true;group->changed();w.step();
+    at(w,"slider",x,y);w.platform.state.mouseX=x;w.platform.state.mouseY=y;
+    w.platform.state.mouseButtons[0]=true;w.step(2);
+    const float before=slider->value;
+    NX_EXPECT(near(before,50));
+    group->enabled=false;group->changed();
+    w.platform.state.mouseX=x+slider->w*0.35f;w.step(2);
+    NX_EXPECT(near(slider->value,before));
+    w.platform.state.mouseButtons[0]=false;w.step(2);
+    group->enabled=true;group->changed();w.step();
+    at(w,"nested",x,y);w.platform.state.mouseX=x;w.platform.state.mouseY=y;
+    w.platform.state.mouseButtons[0]=true;w.step(2);
+    w.platform.state.mouseButtons[0]=false;w.step(2);
+    NX_EXPECT(is(w,"hit","nested"));
 }

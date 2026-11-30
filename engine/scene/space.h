@@ -100,6 +100,7 @@ namespace nx
         Quat turn;
         Vec3 size;
         bool streamed;
+        float cameraFov;       // 0: ordinary entity; otherwise a linked actor camera
         Mat4 world;
         float made[10];        // the place, turn and size that it was made from
         u32 version;           // goes up when it moves
@@ -351,7 +352,7 @@ namespace nx
 
         // --- Surroundings ---
 
-        void setCamera(const Vec3& from, const Vec3& to, float angle) { m_from = from; m_to = to; m_focusTo[m_focusCount < 3 ? m_focusCount : 3] = to; m_focus[m_focusCount < 3 ? m_focusCount++ : 3] = from; m_angle = angle < 5 ? 5 : angle > 150 ? 150 : angle; }
+        void setCamera(const Vec3& from, const Vec3& to, float angle) { m_cameraEntity=0; m_cameraUp={0,1,0}; m_from = from; m_to = to; m_focusTo[m_focusCount < 3 ? m_focusCount : 3] = to; m_focus[m_focusCount < 3 ? m_focusCount++ : 3] = from; m_angle = angle < 5 ? 5 : angle > 150 ? 150 : angle; }
         void setSun(const Vec3& direction, const gpu::Color& color) { m_sun = direction.normalized(); m_sunColor = color; }
         void setAmbient(const gpu::Color& sky, const gpu::Color& ground) { m_ambientSky = sky; m_ambientGround = ground; }
         void setSky(const gpu::Color& top, const gpu::Color& horizon) { m_skyTop = top; m_skyHorizon = horizon; m_hasSky = true; }
@@ -443,6 +444,8 @@ namespace nx
         int load(const char* path, const FileData& file, const char* folder, const Vec3& at, bool streamed);
         // One thing, as a file has them. 0 if there is something wrong with it.
         u32 make(JsonTree::Value json, const char* folder, const Vec3& at);
+        // Parent-first actor components; all are native Space entities.
+        u32 makeActor(JsonTree::Value json, const char* folder, const Vec3& at);
         // Levels the land towards a height around a place.
         void flatten(float x, float z, float radius, float level);
         // By hand, on any land: more in the middle of the radius than at its edge. False where
@@ -549,7 +552,12 @@ namespace nx
         bool toScreen(const Vec3& place, Vec2& out) const;
         // From the camera through a place on the screen.
         Vec3 rayThrough(const Vec2& screen) const;
+        // Editor selection: nearest actual rendered triangle, independent of physics.
+        // Returns false for non-mesh appearances. Distance is in world units.
+        bool pickSurface(u32 id,const Vec3& from,const Vec3& direction,float& distance);
         Vec3 cameraPlace() const { return m_from; }
+        // Select one unambiguous camera under this specific live actor, not by global name.
+        bool activateActorCamera(u32 actor,const char* componentName);
 
         // --- Every step, and every frame ---
 
@@ -894,6 +902,9 @@ namespace nx
         Audio* m_audio = nullptr;
 
         Vec3 m_from = { 0, 2, 6 }, m_to;
+        Vec3 m_cameraUp={0,1,0};
+        u32 m_cameraEntity=0;
+        void refreshActorCamera(bool focus);
         float m_angle = 60, m_far = 400;
         Vec3 m_sun = { 0.4f, 0.8f, 0.45f };
         gpu::Color m_sunColor = { 0.9f, 0.86f, 0.78f, 1 };
@@ -945,9 +956,12 @@ namespace nx
         GrowArray<u32> m_decals;
         u32 m_decalLimit = 64;
         gpu::SpaceLook m_look;
+        gpu::Mesh m_editorGridMesh;
         gpu::Mesh m_navMesh;
         u32 m_navVersion = 0, m_navMeshVersion = 0;
     public:
+        bool m_editorGrid = false; // native depth-tested reference grid, editor previews only
+        float m_editorGridHeight = 0,m_editorGridX=0,m_editorGridZ=0;
         bool m_showShapes = false;      // colliders drawn as lines: grey walls, green bodies, blue walkers, orange ragdolls, yellow areas
         bool m_showNavigation = false;  // where things can walk, from navigate
         float m_doppler = 0;      // how much sounds in space bend with how fast they come and go; 1 as they would

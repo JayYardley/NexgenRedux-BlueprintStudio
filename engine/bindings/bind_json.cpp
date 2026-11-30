@@ -226,10 +226,17 @@ namespace nx
             FileData file;
             if (!readOwn(s, name.c_str(), file))
             {
-                scriptError(name + " can't be read: it must be asset: or global:, and there");
+                scriptError(name + " can't be read: it must be asset:, shared: or engine:, and there");
                 return "";
             }
             return std::string(reinterpret_cast<const char*>(file.data), file.size);
+        }
+
+        bool editorSceneName(const std::string& name)
+        {
+            if(name=="asset:scenes.json"||name=="asset:scene.json")return true;
+            return name.size()>16&&name.size()<=22&&name.rfind("asset:scene",0)==0&&
+                name.ends_with(".json")&&name.substr(11,name.size()-16).find_first_not_of("0123456789")==std::string::npos;
         }
 
         bool writeText(const std::string& name, const std::string& text)
@@ -237,6 +244,25 @@ namespace nx
             Services& s = services();
             std::string kept;
             char path[192];
+            if(s.sceneEditorAssets)
+            {
+                // Only the installed scene editor receives this permission, never generated game scripts.
+                if(!editorSceneName(name)||strncmp(s.folder,"own/bpa-",8)!=0||text.size()>kMaxFile||
+                    !resolveAsset(s,name.c_str(),path,sizeof(path)))return false;
+                JsonValue check;std::string error;
+                if(!check.parse(text.data(),text.size(),error)||check.type()!=JsonValue::Type::Object)return false;
+                // Keep a single previous version outside the visible asset list, then atomically replace.
+                FileData old;
+                if(s.platform->readFile(path,old,MemTag::General))
+                {
+                    const std::string backup=std::string(s.folder)+"/asset/."+name.substr(6)+".backup";
+                    if(!s.platform->writeFile(backup.c_str(),old.data,old.size))return false;
+                }
+                if(!s.platform->writeFile(path,text.data(),text.size()))return false;
+                FileData written;
+                return s.platform->readFile(path,written,MemTag::General)&&written.size==text.size()&&
+                    memcmp(written.data,text.data(),text.size())==0;
+            }
             if (!keptName(s, name, kept) || !resolveAsset(s, name.c_str(), path, sizeof(path)))
             {
                 scriptError("only asset: files that end in .json can be written, with short, plain names (" + name + ")");
@@ -269,10 +295,12 @@ namespace nx
         {
             Services& s = services();
             std::vector<std::string> names;
+            // Prevent the editor from offering loose machine-local files as project assets.
+            if(s.sceneEditorAssets&&folder.rfind("own:",0)==0)return texts(names);
             char path[192];
             if (folder.find("..") != std::string::npos || !resolveAsset(s, folder.c_str(), path, sizeof(path)))
             {
-                scriptError("folders start with asset:, global: or own: (" + folder + ")");
+                scriptError("folders start with asset:, shared:, engine: or own: (" + folder + ")");
                 return texts(names);
             }
             for (size_t end = strlen(path); end && path[end - 1] == '/';)
@@ -289,7 +317,7 @@ namespace nx
             std::vector<std::string> names;
             for (std::string name; services().platform->takeDropped(name);)
             {
-                names.push_back(name);
+                if(!services().sceneEditorAssets)names.push_back(name);
             }
             return texts(names);
         }
@@ -297,6 +325,7 @@ namespace nx
         void forgetText(const std::string& name)
         {
             Services& s = services();
+            if(s.sceneEditorAssets)return; // Preserve project files; the native scene list controls visibility.
             std::string kept;
             if (!keptName(s, name, kept))
             {
@@ -313,14 +342,14 @@ namespace nx
     {
         std::string kept;
         char path[192];
-        if (!s.development && keptName(s, name, kept) && s.platform->loadSave(kept.c_str(), out))
+        if (!s.development && !s.previewAssets && keptName(s, name, kept) && s.platform->loadSave(kept.c_str(), out))
         {
             return true;
         }
         return strncmp(name, "http", 4) != 0 && resolveAsset(s, name, path, sizeof(path)) && s.platform->readFile(path, out, MemTag::General);
     }
 
-    void bindJson(Binder& b)
+    void bindJsonValue(Binder& b)
     {
         b.refType("Json", 0, "Numbers, text and flags, in lists and by name: for files, and for what comes from the web. One that isn't there is null, and can be asked things all the same: `j[\"player\"][\"score\"].number()`.");
         b.behaviour(asBEHAVE_FACTORY, "Json@ f()", NX_FN(makeJson));
@@ -360,10 +389,15 @@ namespace nx
         b.method("void add(Json@+ value)", NX_OBJ_LAST(jsonAddJson), "The same, with a copy of another.");
         b.method("void remove(const string &in key)", NX_OBJ_LAST(jsonRemove), "Takes a part out.");
         b.method("void remove(uint index)", NX_OBJ_LAST(jsonRemoveAt), "The same, by number.");
+    }
+
+    void bindJson(Binder& b)
+    {
+        bindJsonValue(b);
 
         b.names("Assets");
         b.function("string read(const string &in name)", NX_FN(readText), "What is in a text file, at once. If the screen has written one of that name, that is what it is.");
-        b.function("array<string>@ list(const string &in folder)", NX_FN(listFiles), "The names of the files in a folder: `own:`, or `asset:` or `global:` and a name.");
+        b.function("array<string>@ list(const string &in folder)", NX_FN(listFiles), "The names of the files in a folder: `own:`, or `asset:`, `shared:` or `engine:` and a name.");
         b.function("array<string>@ dropped()", NX_FN(dropped), "The names of files that were dropped on the window since it last asked. They are in `own:`, which is kept from one time to the next.");
         b.function("void forget(const string &in name)", NX_FN(forgetText), "Goes back to the file that came with the screen, and loses what was written over it. While developing it is the only one, and nothing is done.");
         b.function("bool write(const string &in name, const string &in text)", NX_FN(writeText), "Writes one of the screen's own files: `asset:` something `.json`. While developing it is the file itself; otherwise it is kept with the saves, and read from there from then on. False if it couldn't be.");

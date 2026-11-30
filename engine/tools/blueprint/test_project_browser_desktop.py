@@ -1,0 +1,268 @@
+"""Native X11 project-library and first-person starter regression."""
+import json
+import pathlib
+import struct
+import subprocess
+import sys
+import time
+import zlib
+from Xlib import X, display
+
+binary = pathlib.Path(sys.argv[1]).resolve()
+root = pathlib.Path(sys.argv[2]).resolve()
+root.mkdir(parents=True)
+own = root / "own"
+log = root / "library.log"
+conn = display.Display()
+
+def xdo(*args):
+    return subprocess.check_output(["xdotool", *map(str,args)], text=True, stderr=subprocess.DEVNULL, timeout=10).strip()
+
+def wait_for(predicate, label, timeout=45):
+    until = time.monotonic()+timeout
+    while time.monotonic()<until:
+        if process.poll() is not None:
+            raise RuntimeError(f"Redux exited during {label}: {process.returncode}")
+        if predicate():
+            return
+        time.sleep(0.1)
+    raise RuntimeError(f"Timed out: {label}")
+
+def find_window():
+    global window
+    try:
+        window = int(xdo("search","--onlyvisible","--name","^Nexgen$").splitlines()[0])
+        return True
+    except (subprocess.CalledProcessError, IndexError, ValueError):
+        return False
+
+def logged(message):
+    return message in log.read_text(errors="replace")
+
+def click(x,y):
+    xdo("mousemove","--window",window,x,y)
+    time.sleep(0.15)
+    xdo("mousedown",1)
+    time.sleep(0.2)
+    xdo("mouseup",1)
+    time.sleep(0.3)
+
+def drag(x1,y1,x2,y2):
+    xdo("mousemove","--window",window,x1,y1)
+    time.sleep(0.15)
+    xdo("mousedown",1)
+    try:
+        time.sleep(0.2)
+        xdo("mousemove","--window",window,x2,y2)
+        time.sleep(0.5)
+    finally:
+        xdo("mouseup",1)
+    time.sleep(0.5)
+
+def key(name, duration=0.2):
+    xdo("keydown",name)
+    try:
+        time.sleep(duration)
+    finally:
+        xdo("keyup",name)
+    time.sleep(0.35)
+
+def capture(name):
+    win=conn.create_resource_object("window",window)
+    geo=win.get_geometry()
+    image=win.get_image(0,0,geo.width,geo.height,X.ZPixmap,0xffffffff)
+    data=image.data
+    assert len(data)==geo.width*geo.height*4
+    scanlines=[]
+    for yy in range(geo.height):
+        row=data[yy*geo.width*4:(yy+1)*geo.width*4]
+        rgb=bytearray(geo.width*3)
+        rgb[0::3],rgb[1::3],rgb[2::3]=row[2::4],row[1::4],row[0::4]
+        scanlines.append(b"\x00"+rgb)
+    def chunk(kind,payload):
+        return struct.pack(">I",len(payload))+kind+payload+struct.pack(">I",zlib.crc32(kind+payload)&0xffffffff)
+    png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",geo.width,geo.height,8,2,0,0,0))
+    png+=chunk(b"IDAT",zlib.compress(b"".join(scanlines)))+chunk(b"IEND",b"")
+    (root/(name+".png")).write_bytes(png)
+    return zlib.crc32(data)
+
+# Bare executable launch must open the library, without --blueprint-projects.
+direct=root/"direct-start"
+direct.mkdir()
+direct_log=root/"direct-start.log"
+with direct_log.open("wb") as out:
+    process=subprocess.Popen([str(binary.with_name("nexgen-blueprint-studio")),"--silent","--size","1280","720","--saves",str(direct)],stdout=out,stderr=subprocess.STDOUT)
+    try:
+        def direct_window():
+            global window
+            try:
+                window=int(xdo("search","--onlyvisible","--name","^Nexgen Blueprint Studio$").splitlines()[0])
+                return True
+            except (subprocess.CalledProcessError, IndexError, ValueError):
+                return False
+        wait_for(lambda:direct_window() and "project library opened" in direct_log.read_text(errors="replace"),"bare Studio project library")
+        capture("00-direct-launch")
+        # Separate host/save root so the editable reference draft cannot affect
+        # the existing first-person project/recovery interaction regression.
+        xdo("windowfocus","--sync",window)
+        click(140,338)
+        capture("00b-redux-reference-folder")
+        click(126,418)
+        xdo("type","--delay",35,"tiles")
+        key("Return")
+        capture("00c-reference-search")
+        click(1205,180)  # Where a user project would have its delete control.
+        wait_for(lambda:"opened Redux reference tiles" in direct_log.read_text(errors="replace"),"open permanent Tiles reference")
+        direct_own=direct/"own"
+        assert not list(direct_own.glob("blueprint-project-*.bp.json")), "Reference was installed as a deletable user project"
+        reference=list(direct_own.glob("bpa-*/Screen/asset/studio-reference/original.as"))
+        assert reference and reference[0].stat().st_size>0
+        click(850,18)
+        click(140,338)
+        capture("00d-reference-reopened")
+        click(1120,133)
+        process.wait(timeout=10)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+
+with log.open("wb") as out:
+    process=subprocess.Popen([str(binary),"--silent","--size","1280","720","--saves",str(root)],stdout=out,stderr=subprocess.STDOUT)
+    window=None
+    try:
+        wait_for(find_window,"normal Redux library")
+        xdo("windowfocus","--sync",window)
+        wait_for(lambda:logged("AngelScript"),"engine initialization")
+        time.sleep(2)
+        capture("01-redux-library")
+        # The synthetic development tile is the first visible library item.
+        click(170,176)
+        browser_window=window
+        def find_studio():
+            global window
+            try:
+                window=int(xdo("search","--onlyvisible","--name","^Nexgen Blueprint Studio$").splitlines()[0])
+                return window!=browser_window
+            except (subprocess.CalledProcessError, IndexError, ValueError):
+                return False
+        wait_for(lambda:logged("project library opened") and find_studio(),"Blueprint Studio library tile")
+        xdo("windowfocus","--sync",window)
+        capture("02-project-browser")
+        click(140,234)  # New project
+        click(740,215)  # First person template
+        click(500,565)  # Project name
+        xdo("type","--delay",50,"First Person Test")
+        key("Return")
+        path=own/"blueprint-project-First Person Test.bp.json"
+        wait_for(lambda:path.is_file() and logged("Created First Person Test from first-person"),"compile and save named template")
+        project=json.loads(path.read_text())
+        assert len(project["graphs"])==13
+        assert all(g.get("comments") for g in project["graphs"])
+        assert (own/project["assetRoot"]/"_global/model/robot.glb").stat().st_size>0
+        capture("03-initial-graph")
+        click(553,53)
+        wait_for(lambda:logged("preview started: Screen"),"native first person preview")
+        time.sleep(2)
+        first=capture("04-first-person")
+        key("w",1.0)
+        second=capture("05-walk")
+        assert first!=second,"Movement did not change the rendered view"
+        key("space",0.15)
+        capture("06-jump")
+        key("Escape")
+        wait_for(lambda:logged("preview stopped"),"return from play")
+        assert not logged("Preview error:")
+        click(675,53)
+        wait_for(lambda:bool(list(own.glob("bp-*/Screen/main.as"))),"export native source")
+        source=sorted(own.glob("bp-*/Screen/main.as"))[-1]
+        assert "bp_player_motion" in source.read_text()
+        assert (source.parent.parent/"_global/model/robot.glb").stat().st_size>0
+        click(850,18)
+        capture("07-reopen-project-library")
+        click(500,180)
+        wait_for(lambda:logged("Opened "+path.name),"reopen saved project")
+        assert json.loads(path.read_text())==project
+        # Integrated tabs must be reachable directly from the graph toolbar.
+        assert len([a for a in project.get("visualAssets",[]) if a["kind"]=="actor"])==8
+        def placed_count():
+            return sum(n["kind"]=="actor:spawn-asset" for g in json.loads(path.read_text())["graphs"] for n in g["nodes"])
+        assert placed_count()==8
+        click(373,53)
+        wait_for(lambda:logged("Framed scene actors."),"integrated scene viewport")
+        capture("08-integrated-scene")
+        click(270,90)
+        drag(100,135,660,375)
+        click(803,53)
+        wait_for(lambda:placed_count()==9,"primitive placement saved from scene")
+        # The scene divider changes the persistent editor layout, not the project document.
+        layout_file=own/"blueprint-editor-layout.json"
+        drag(224,320,260,320)
+        wait_for(lambda:layout_file.is_file() and abs(json.loads(layout_file.read_text()).get("sceneLeft",0)-260)<5,"scene divider persistence")
+        capture("08b-resized-scene")
+        drag(260,320,224,320)
+        wait_for(lambda:abs(json.loads(layout_file.read_text()).get("sceneLeft",0)-224)<5,"scene divider restored")
+        click(455,53)
+        time.sleep(0.5)
+        drag(67,145,170,290)
+        click(803,53)
+        wait_for(lambda:any(a["kind"]=="widget" and len(json.loads(a["source"]))>0 for a in json.loads(path.read_text()).get("visualAssets",[])),"dragged widget saved")
+        capture("09-integrated-ui")
+        click(290,53)
+        project=json.loads(path.read_text())
+        # Modeless X11 panels must open, resize and close without closing Studio.
+        studio_window=window
+        key("ctrl+shift+p")
+        def find_tool(title):
+            try:
+                return int(xdo("search","--onlyvisible","--name",title).splitlines()[0])
+            except (subprocess.CalledProcessError,IndexError,ValueError):
+                return None
+        wait_for(lambda:find_tool("^Window / Floating panels$"),"native floating panel manager")
+        manager=find_tool("^Window / Floating panels$")
+        window=manager
+        xdo("windowfocus","--sync",window)
+        click(60,131) # My Blueprint
+        click(25,545) # Open panel
+        wait_for(lambda:find_tool("^My Blueprint$"),"native floating graph navigation")
+        window=find_tool("^My Blueprint$")
+        xdo("windowsize",window,600,480)
+        time.sleep(0.5)
+        assert conn.create_resource_object("window",window).get_geometry().width==600
+        capture("09b-detached-graph-panel")
+        click(460,465) # Dock / close
+        wait_for(lambda:not find_tool("^My Blueprint$"),"close floating graph navigation")
+        window=manager
+        click(450,545)
+        wait_for(lambda:not find_tool("^Window / Floating panels$"),"close panel manager")
+        window=studio_window
+        xdo("windowfocus","--sync",window)
+        assert json.loads(path.read_text())==project
+        # Delete is a confirmed, recoverable action and must not erase media.
+        click(850,18)
+        click(1205,180)
+        click(590,415)
+        assert path.is_file()
+        click(1205,180)
+        click(770,415)
+        wait_for(lambda:not path.exists() and logged("project deleted: First Person Test"),"delete project")
+        archives=list(own.glob("blueprint-deleted-*-First Person Test.bp.json.bak"))
+        assert len(archives)==1 and json.loads(archives[0].read_text())==project
+        assert (own/project["assetRoot"]/"_global/model/robot.glb").stat().st_size>0
+        click(140,282)  # Import & recover
+        click(500,180)
+        wait_for(lambda:logged("Opened recovery archive "+archives[0].name),"recover deleted project")
+        print("Native Redux tile, project library, template, preview, export, reopen and recoverable delete passed.",flush=True)
+    except Exception:
+        if window is not None and process.poll() is None:
+            try: capture("failure-state")
+            except Exception: pass
+        raise
+    finally:
+        if window is not None and "browser_window" in locals() and window != browser_window:
+            try: xdo("windowclose",window)
+            except subprocess.CalledProcessError: pass
+        process.terminate()
+        process.wait(timeout=10)
+        conn.close()
+        print(log.read_text(errors="replace"))

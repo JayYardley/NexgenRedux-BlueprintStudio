@@ -9,6 +9,8 @@
 
 #include <string.h>
 #include <wchar.h>
+#include "platform/win32/studio_debug_window.h"
+#include "platform/win32/studio_tool_window.h"
 
 namespace nx
 {
@@ -20,11 +22,72 @@ namespace nx
         public:
             ~PlatformWin32() override
             {
+                closeStudioPanels();
+                m_studioDebug.close();
+                if(m_blueprintProcess)CloseHandle(m_blueprintProcess);
                 if (m_window)
                 {
                     DestroyWindow(m_window);
                 }
                 UnregisterClassW(kWindowClass, GetModuleHandleW(nullptr));
+            }
+
+            bool openStudioDebugger(const StudioDebugView& view) override { return m_studioDebug.open(m_window,view); }
+            StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override { return m_studioDebug.update(view); }
+            void closeStudioDebugger() override { m_studioDebug.close(); }
+            bool openStudioPanel(StudioPanel panel,const StudioPanelView& view) override {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)&&m_studioTools[i].open(m_window,view);}
+            StudioPanelCommand updateStudioPanel(StudioPanel panel,const StudioPanelView& view) override {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)?m_studioTools[i].update(view):StudioPanelCommand{};}
+            void closeStudioPanel(StudioPanel panel) override {const auto i=static_cast<size_t>(panel);if(i<static_cast<size_t>(StudioPanel::Count))m_studioTools[i].destroy();}
+            void closeStudioPanels() override {for(auto& tool:m_studioTools)tool.destroy();}
+
+            bool startBlueprintProcess(const std::string& program,const std::vector<std::string>& args,const std::string& secret) override
+            {
+                if(m_blueprintProcess||program.empty()||secret.size()>256)return false;
+                const auto wide=[](const std::string& value)
+                {
+                    const int size=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.c_str(),-1,nullptr,0);
+                    std::wstring result;if(size<=0)return result;
+                    result.resize(static_cast<size_t>(size));
+                    if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.c_str(),-1,result.data(),size)){result.clear();return result;}
+                    result.pop_back();return result;
+                };
+                const auto quote=[](const std::wstring& value)
+                {
+                    std::wstring out=L"\"";size_t slashes=0;
+                    for(wchar_t ch:value)
+                    {
+                        if(ch==L'\\'){++slashes;continue;}
+                        out.append(slashes*(ch==L'"'?2u:1u),L'\\');slashes=0;
+                        if(ch==L'"')out+=L'\\';
+                        out+=ch;
+                    }
+                    out.append(slashes*2,L'\\');out+=L'"';return out;
+                };
+                const auto executable=wide(program);if(executable.empty())return false;
+                std::wstring command=quote(executable);
+                for(const auto& arg:args){const auto converted=wide(arg);if(!arg.empty()&&converted.empty())return false;command+=L" "+quote(converted);}
+                SECURITY_ATTRIBUTES security={sizeof(SECURITY_ATTRIBUTES),nullptr,TRUE};
+                HANDLE reader=nullptr,writer=nullptr;
+                if(!CreatePipe(&reader,&writer,&security,0))return false;
+                const std::string data=secret+"\n";DWORD written=0;
+                const bool supplied=WriteFile(writer,data.data(),static_cast<DWORD>(data.size()),&written,nullptr)&&written==static_cast<DWORD>(data.size());
+                CloseHandle(writer);
+                HANDLE sink=CreateFileW(L"NUL",GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&security,OPEN_EXISTING,0,nullptr);
+                STARTUPINFOW startup={};startup.cb=sizeof(startup);startup.dwFlags=STARTF_USESTDHANDLES;
+                startup.hStdInput=reader;startup.hStdOutput=sink;startup.hStdError=sink;
+                PROCESS_INFORMATION process={};
+                const bool started=supplied&&sink!=INVALID_HANDLE_VALUE&&CreateProcessW(executable.c_str(),command.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&process);
+                CloseHandle(reader);if(sink!=INVALID_HANDLE_VALUE)CloseHandle(sink);
+                if(started){CloseHandle(process.hThread);m_blueprintProcess=process.hProcess;}
+                return started;
+            }
+            int pollBlueprintProcess() override
+            {
+                if(!m_blueprintProcess)return -2;
+                if(WaitForSingleObject(m_blueprintProcess,0)==WAIT_TIMEOUT)return -1;
+                DWORD code=1;GetExitCodeProcess(m_blueprintProcess,&code);
+                CloseHandle(m_blueprintProcess);m_blueprintProcess=nullptr;
+                return code==0?0:1;
             }
 
             bool init()
@@ -70,7 +133,15 @@ namespace nx
                     NX_ERROR("CreateWindow failed (%lu)", GetLastError());
                     return false;
                 }
+                // Windows makes a window no bigger than the screen as it is made. A hidden one, which is drawn to be
+                // recorded, is given the size asked for: its frames must be the size the recorder reads.
+                m_hidden = desc.hidden;
+                if (m_hidden)
+                {
+                    SetWindowPos(m_window, nullptr, 0, 0, rect.right - rect.left, rect.bottom - rect.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                }
                 DragAcceptFiles(m_window, TRUE);
+                applyTitleBar();   // dark, if the system's apps are
                 // How far the mouse moves, as it is told, whatever the pointer does.
                 RAWINPUTDEVICE mouse = {};
                 mouse.usUsagePage = 1;
@@ -95,6 +166,9 @@ namespace nx
                     {
                         m_quit = true;
                     }
+                    if(m_studioDebug.dialogMessage(message))continue;
+                    bool toolMessage=false;for(auto& tool:m_studioTools)if(tool.dialogMessage(message)){toolMessage=true;break;}
+                    if(toolMessage)continue;
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
                 }
@@ -147,6 +221,67 @@ namespace nx
                 {
                     SetWindowTextW(m_window, title);
                 }
+            }
+
+            bool setTitleBar(const TitleBar& bar) override
+            {
+                m_titleBar = bar;
+                return applyTitleBar();
+            }
+
+            void setEditorChrome(bool enabled) override
+            {
+                if(m_editorChrome==enabled)return;
+                m_editorChrome=enabled;
+                applyTitleBar();
+            }
+
+            // Through DWM, found when it is first wanted, so that the program starts where there is none to ask.
+            bool applyTitleBar()
+            {
+                using SetAttribute = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+                static SetAttribute set = []
+                {
+                    HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+                    return dwm ? reinterpret_cast<SetAttribute>(reinterpret_cast<void*>(GetProcAddress(dwm, "DwmSetWindowAttribute"))) : nullptr;
+                }();
+                if (m_window == nullptr || set == nullptr)
+                {
+                    return false;
+                }
+                // The editor override is temporary. Keep the original script-owned
+                // title bar even when a script sets properties during authoring.
+                TitleBar editor;
+                editor.dark=1;
+                if(m_editorChrome && windows::build()>=22000)
+                {
+                    editor.back=0x18181A;editor.text=0xE0E8F5;editor.border=0x30343B;
+                    editor.corners=TitleBar::Corners::SmallRound;
+                }
+                const TitleBar& t = m_editorChrome ? editor : m_titleBar;
+                const auto put = [&](DWORD what, DWORD value) { return SUCCEEDED(set(m_window, what, &value, sizeof(value))); };
+                const auto colour = [](u32 rgb) -> DWORD { return rgb >= TitleBar::kNone ? rgb : ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF); };
+                // DWMWA_USE_IMMERSIVE_DARK_MODE, 20, from Windows 10 2004 on; Windows 11 has the rest.
+                bool done = put(20, t.dark < 0 ? windows::darkMode() : t.dark > 0);
+                const bool coloured = t.back != TitleBar::kSystem || t.text != TitleBar::kSystem || t.border != TitleBar::kSystem;
+                if (coloured || m_coloured)
+                {
+                    done = put(35, colour(t.back)) && done;    // DWMWA_CAPTION_COLOR
+                    done = put(36, colour(t.text)) && done;    // DWMWA_TEXT_COLOR
+                    done = put(34, colour(t.border)) && done;  // DWMWA_BORDER_COLOR
+                    m_coloured = coloured;
+                }
+                if (t.corners != TitleBar::Corners::System || m_cornered)
+                {
+                    done = put(33, static_cast<DWORD>(t.corners)) && done;   // DWMWA_WINDOW_CORNER_PREFERENCE: 0 as it is, 1 square, 2 round, 3 small
+                    m_cornered = t.corners != TitleBar::Corners::System;
+                }
+                if (t.backdrop != TitleBar::Backdrop::System || m_backed)
+                {
+                    done = put(38, static_cast<DWORD>(t.backdrop)) && done;  // DWMWA_SYSTEMBACKDROP_TYPE, Windows 11 22H2 on
+                    m_backed = t.backdrop != TitleBar::Backdrop::System;
+                }
+                return done;
             }
 
             bool setWindowSize(u32 width, u32 height) override
@@ -324,9 +459,25 @@ namespace nx
             {
                 switch (message)
                 {
+                case WM_GETMINMAXINFO:
+                    if (m_hidden)
+                    {
+                        MINMAXINFO* sizes = reinterpret_cast<MINMAXINFO*>(lParam);
+                        sizes->ptMaxTrackSize.x = sizes->ptMaxSize.x = 16384;
+                        sizes->ptMaxTrackSize.y = sizes->ptMaxSize.y = 16384;
+                        return 0;
+                    }
+                    break;
                 case WM_CLOSE:
                     m_quit = true;  // the window stays until the GPU has let go of it
                     return 0;
+                case WM_SETTINGCHANGE:
+                    // Apps were set to look dark or light: a frame that follows the system follows it.
+                    if (lParam && wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet") == 0 && m_titleBar.dark < 0)
+                    {
+                        applyTitleBar();
+                    }
+                    break;
                 case WM_SETFOCUS:
                     m_focused = true;
                     return 0;
@@ -351,6 +502,10 @@ namespace nx
                         setFullscreen(!m_fullscreen);
                         return 0;
                     }
+                    m_input.keys[static_cast<size_t>(Key::Alt)] = (HIWORD(lParam)&KF_ALTDOWN)!=0||wParam==VK_MENU;
+                    break;
+                case WM_SYSKEYUP:
+                    if(wParam==VK_MENU||wParam==VK_LMENU||wParam==VK_RMENU)m_input.keys[static_cast<size_t>(Key::Alt)]=false;
                     break;
                 case WM_KEYDOWN:
                 case WM_KEYUP:
@@ -422,8 +577,14 @@ namespace nx
                 return self ? self->handle(window, message, wParam, lParam) : DefWindowProcW(window, message, wParam, lParam);
             }
 
+            StudioDebugWindow m_studioDebug;
+            StudioToolWindow m_studioTools[static_cast<size_t>(StudioPanel::Count)];
+            HANDLE m_blueprintProcess=nullptr;
             HWND m_window = nullptr;
             HCURSOR m_pointer = nullptr;
+            TitleBar m_titleBar;
+            bool m_editorChrome = false;
+            bool m_coloured = false, m_cornered = false, m_backed = false;   // set once, so put back when asked
             WINDOWPLACEMENT m_placement = {};
             bool m_fullscreen = false;
             InputState m_input;
@@ -431,6 +592,7 @@ namespace nx
             bool m_focused = false;
             bool m_wantLocked = false, m_locked = false;
             bool m_quit = false;
+            bool m_hidden = false;
         };
     }
 

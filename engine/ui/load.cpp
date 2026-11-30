@@ -1,9 +1,14 @@
+#include "assets/asset_scope.h"
 #include "ui/ui.h"
+#include "ui/design_geometry.h"
+#include "ui/slot_anchor.h"
+#include "ui/navigation_rule.h"
 #include "base/log.h"
 
 #include <angelscript.h>
 
 #include <stdio.h>
+#include <cmath>
 #include <string.h>
 
 // Pages, themes and words from files. A name that means nothing is an error with its line.
@@ -14,7 +19,7 @@ namespace nx
     namespace
     {
         const struct { const char* name; WidgetKind kind; } kKinds[] = {
-            { "column", WidgetKind::Column }, { "row", WidgetKind::Row }, { "grid", WidgetKind::Grid }, { "stack", WidgetKind::Stack }, { "scroll", WidgetKind::Scroll },
+            { "column", WidgetKind::Column }, { "sizeBox", WidgetKind::Column }, { "scaleBox", WidgetKind::Column }, { "row", WidgetKind::Row }, { "grid", WidgetKind::Grid }, { "stack", WidgetKind::Stack }, { "scroll", WidgetKind::Scroll },
             { "label", WidgetKind::Label }, { "paragraph", WidgetKind::Label }, { "image", WidgetKind::Image }, { "button", WidgetKind::Button }, { "toggle", WidgetKind::Toggle },
             { "slider", WidgetKind::Slider }, { "progress", WidgetKind::Progress }, { "choice", WidgetKind::Choice }, { "field", WidgetKind::Field }, { "list", WidgetKind::List },
             { "tabs", WidgetKind::Tabs }, { "space", WidgetKind::Space }, { "line", WidgetKind::Line }, { "custom", WidgetKind::Custom },
@@ -78,7 +83,7 @@ namespace nx
         m_error[0] = 0;
         if (!Theme::path(m_folder, name, path, sizeof(path)) || strncmp(path, "http", 4) == 0)
         {
-            snprintf(m_error, sizeof(m_error), "file names start with asset: or global: (%s)", name);
+            snprintf(m_error, sizeof(m_error), "file names start with asset:, shared: or engine: (%s)", name);
             return false;
         }
         watch(path);
@@ -90,12 +95,36 @@ namespace nx
         return true;
     }
 
+    // The game's own theme, under every screen's: shared/theme.json in its folder, if it has one.
+    void Ui::readGameTheme()
+    {
+        char shared[96], path[192];
+        const int sharedLength=sharedAssetPath(m_folder,"",shared,sizeof(shared));
+        if(sharedLength<=0||static_cast<size_t>(sharedLength)>=sizeof(shared)){m_theme.setBase("","");return;}
+        shared[sharedLength-1]=0;
+        snprintf(path, sizeof(path), "%s/theme.json", shared);
+        // Looked for first: a game may well have none.
+        bool there = false;
+        m_platform.list(shared, false, [](const char* name, void* user) { *static_cast<bool*>(user) = *static_cast<bool*>(user) || strcmp(name, "theme.json") == 0; }, &there);
+        FileData file;
+        if (there && m_platform.readFile(path, file, MemTag::UI))
+        {
+            watch(path);
+            m_theme.setBase(std::string(reinterpret_cast<const char*>(file.data), file.size), path);
+        }
+        else
+        {
+            m_theme.setBase("", "");
+        }
+    }
+
     bool Ui::loadTheme(const char* name)
     {
         FileData file;
         char path[192];
         bool ok = true;
         m_themeReady = true;
+        readGameTheme();
         if (*name == 0)
         {
             ok = m_theme.load(m_assets, nullptr, 0, "", m_folder);
@@ -119,6 +148,14 @@ namespace nx
         return ok;
     }
 
+    bool Ui::loadThemeSource(const char* data,size_t size)
+    {
+        m_error[0]=0;m_themeReady=true;
+        const bool ok=m_theme.load(m_assets,data,size,"inline UI theme",m_folder);
+        if(!ok)snprintf(m_error,sizeof(m_error),"%s",m_theme.error());
+        for(Widget* widget=m_all;widget;widget=widget->nextAll)restyle(*widget);
+        return ok;
+    }
     bool Ui::words(const char* name)
     {
         FileData file;
@@ -149,31 +186,47 @@ namespace nx
     {
         FileData file;
         char path[192];
-        JsonTree tree;
         if (!readFile(name, file, path))
         {
             return false;
         }
-        if (!tree.parse(reinterpret_cast<const char*>(file.data), file.size))
+        return loadPage(reinterpret_cast<const char*>(file.data),file.size,into,screen,path);
+    }
+
+    bool Ui::loadPage(const char* data,size_t size,Widget& into,asIScriptObject* screen,const char* path,bool designOnly)
+    {
+        m_error[0]=0;
+        JsonTree tree;
+        if (!data || !tree.parse(data,size))
         {
-            return fail(path, tree.errorLine(), tree.error(), "");
+            return fail(path,tree.errorLine(),tree.error(),"");
         }
-        const Json root = tree.root();
-        if (!root.isArray())
+        const auto previous=into.children.count();
+        const auto rollback=[&]()
         {
-            return build(root, into, path, screen) != nullptr;
-        }
-        for (Json v = root.first(); v.exists(); v = v.next())
+            while(into.children.count()>previous)into.children[into.children.count()-1]->remove();
+            return false;
+        };
+        Json root=tree.root();
+        unsigned resolution=uiDesignResolutionCount;
+        if(root.isObject()&&root["designResolution"].exists())
         {
-            if (build(v, into, path, screen) == nullptr)
-            {
-                return false;
-            }
+            const auto value=root["designResolution"];
+            const double n=value.exact();
+            if(&into!=m_root||!value.isNumber()||!std::isfinite(n)||n<0||n>=uiDesignResolutionCount||std::floor(n)!=n||
+                !root["page"].isArray()||(!designOnly&&m_designResolution<uiDesignResolutionCount&&m_designResolution!=static_cast<unsigned>(n)))
+                return fail(path,root.line(),"invalid or conflicting design resolution","page");
+            resolution=static_cast<unsigned>(n);
+            root=root["page"];
         }
+        if(!root.isArray())return build(root,into,path,screen,designOnly)!=nullptr||rollback();
+        for(Json v=root.first();v.exists();v=v.next())
+            if(!build(v,into,path,screen,designOnly))return rollback();
+        if(!designOnly&&resolution<uiDesignResolutionCount)m_designResolution=resolution;
         return true;
     }
 
-    Widget* Ui::build(Json v, Widget& into, const char* file, asIScriptObject* screen)
+    Widget* Ui::build(Json v, Widget& into, const char* file, asIScriptObject* screen,bool designOnly)
     {
         u32 which = 0;
         constexpr u32 kCount = sizeof(kKinds) / sizeof(kKinds[0]);
@@ -194,8 +247,13 @@ namespace nx
             return nullptr;
         }
         w->release();   // its parent has it
+        if(strcmp(kKinds[which].name,"scaleBox")==0)w->scaleMode=UiScaleMode::Fit;
+        w->sizeBox=strcmp(kKinds[which].name,"sizeBox")==0||w->scaleMode!=UiScaleMode::None;
+        if(w->sizeBox&&(!main.isArray()||main.count()>1))
+        {fail(file,v.line(),"requires an array of zero or one child",kKinds[which].name);return nullptr;}
         w->wrap = strcmp(kKinds[which].name, "paragraph") == 0;
         w->gap = kind <= WidgetKind::Scroll && !v["style"].exists() ? 12.0f : -1.0f;
+        if(w->sizeBox){w->gap=0;for(float& pad:w->padding)pad=0;}
         if (kind == WidgetKind::Tabs)
         {
             for (Json t = main.first(); t.exists(); t = t.next())
@@ -204,7 +262,7 @@ namespace nx
                 page->release();
                 for (Json c = t["page"].first(); c.exists(); c = c.next())
                 {
-                    if (build(c, *page, file, screen) == nullptr)
+                    if (build(c, *page, file, screen, designOnly) == nullptr)
                     {
                         return nullptr;
                     }
@@ -215,7 +273,7 @@ namespace nx
         {
             for (Json c = main.first(); c.exists(); c = c.next())
             {
-                if (build(c, *w, file, screen) == nullptr)
+                if (build(c, *w, file, screen, designOnly) == nullptr)
                 {
                     return nullptr;
                 }
@@ -260,7 +318,7 @@ namespace nx
         {
             const char* key = p.key();
             const struct { const char* name; float* number; } numbers[] = {
-                { "width", &w->width }, { "height", &w->height }, { "minWidth", &w->minWidth }, { "maxWidth", &w->maxWidth }, { "grow", &w->grow }, { "gap", &w->gap },
+                { "width", &w->width }, { "height", &w->height }, { "minWidth", &w->minWidth }, { "maxWidth", &w->maxWidth }, { "minHeight", &w->minHeight }, { "maxHeight", &w->maxHeight }, { "grow", &w->grow }, { "gap", &w->gap },
                 { "columnWidth", &w->columnWidth }, { "value", &w->value }, { "low", &w->low }, { "high", &w->high }, { "step", &w->step }, { "rowHeight", &w->rowHeight },
             };
             const struct { const char* name; bool* flag; } flags[] = { { "visible", &w->visible }, { "enabled", &w->enabled }, { "checked", &w->checked }, { "wrap", &w->wrap }, { "secret", &w->secret }, { "numeric", &w->numeric } };
@@ -300,6 +358,7 @@ namespace nx
                 if (strcmp(key, e.name) == 0)
                 {
                     known = true;
+                    if(designOnly)continue; // Never bind or execute a game method in the designer.
                     char declaration[96];
                     snprintf(declaration, sizeof(declaration), e.event == UiEvent::Draw ? "void %s(Canvas@, Widget@)" : e.event == UiEvent::Row ? "void %s(Widget@, int)" : "void %s(Widget@)", p.text());
                     asIScriptFunction* method = screen ? screen->GetObjectType()->GetMethodByDecl(declaration) : nullptr;
@@ -337,6 +396,70 @@ namespace nx
             else if (strcmp(key, "columns") == 0) w->columns = static_cast<u32>(p.number());
             else if (strcmp(key, "limit") == 0) w->limit = static_cast<u32>(p.number());
             else if (strcmp(key, "tag") == 0) w->tag = static_cast<int>(p.number());
+            else if(strcmp(key,"scaleMode")==0)
+            {
+                if(!p.isString()||!w->setScaleMode(p.text()))
+                {fail(file,p.line(),"requires a Scale Box and fit or down-only","scaleMode");return nullptr;}
+            }
+            else if (strcmp(key, "gridSlot") == 0)
+            {
+                if(into.kind!=WidgetKind::Grid||!p.isArray()||p.count()!=4)
+                {fail(file,p.line(),"requires a Grid parent and row,column,rowSpan,columnSpan","gridSlot");return nullptr;}
+                int parts[4]={};
+                for(unsigned i=0;i<4;++i)
+                {
+                    const auto n=p[i];
+                    if(!n.isNumber()||!std::isfinite(n.exact())||n.exact()<0||n.exact()>256||std::floor(n.exact())!=n.exact())
+                    {fail(file,p.line(),"requires integer slot coordinates","gridSlot");return nullptr;}
+                    parts[i]=static_cast<int>(n.exact());
+                }
+                const GridSlot slot{parts[0],parts[1],parts[2],parts[3]};
+                if(!slot.valid()){fail(file,p.line(),"outside bounded grid","gridSlot");return nullptr;}
+                w->gridSlot=slot;
+            }
+            else if (strcmp(key, "anchor") == 0)
+            {
+                const int anchor=uiSlotAnchorIndex(p.text());
+                if(into.kind!=WidgetKind::Stack||anchor<0)
+                {fail(file,p.line(),"requires a stack parent and a valid anchor",p.text());return nullptr;}
+                w->anchor=anchor;
+            }
+            else if (strcmp(key, "offset") == 0)
+            {
+                if(into.kind!=WidgetKind::Stack||!p.isArray()||p.count()!=2||!p[0u].isNumber()||!p[1u].isNumber()||
+                    !std::isfinite(p[0u].exact())||!std::isfinite(p[1u].exact())||std::abs(p[0u].exact())>100000||std::abs(p[1u].exact())>100000)
+                {fail(file,p.line(),"requires a stack parent and two finite offsets","offset");return nullptr;}
+                w->offsetX=p[0u].number();w->offsetY=p[1u].number();
+            }
+            else if(uiNavigationIndex(key)>=0)
+            {
+                if(!p.isString()||!w->setNavigation(key,p.text()))
+                {fail(file,p.line(),"invalid directional focus target",key);return nullptr;}
+            }
+            else if(strcmp(key,"animation")==0)
+            {
+                const auto d=p["duration"],loop=p["loop"],autoPlay=p["autoPlay"];
+                if(!p.isObject()||!d.isNumber()||!(d.exact()>=0.01&&d.exact()<=60)||(loop.exists()&&loop.type()!=JsonTree::Type::Bool)||(autoPlay.exists()&&autoPlay.type()!=JsonTree::Type::Bool))
+                {fail(file,p.line(),"invalid animation duration or loop","animation");return nullptr;}
+                w->animationDuration=d.number();w->animationLoop=loop.flag();w->animationDirection=!autoPlay.exists()||autoPlay.flag()?1:0;
+                const char* tracks[]={"x","y","scale","opacity","rotation"};
+                const double low[]={-10000,-10000,0.05,0,-3600},high[]={10000,10000,4,1,3600};
+                for(unsigned i=0;i<5;++i)
+                {
+                    const auto keys=p[tracks[i]];if(!keys.exists())continue;
+                    if(!keys.isArray()||keys.count()>64){fail(file,p.line(),"invalid key track",tracks[i]);return nullptr;}
+                    double last=-1;
+                    for(auto k=keys.first();k.exists();k=k.next())
+                    {
+                        if(!k.isArray()||k.count()!=2||!k[0u].isNumber()||!k[1u].isNumber()||
+                            !(k[0u].exact()>last&&k[0u].exact()>=0&&k[0u].exact()<=d.exact())||
+                            !(k[1u].exact()>=low[i]&&k[1u].exact()<=high[i]))
+                        {fail(file,k.line(),"invalid or unsorted key",tracks[i]);return nullptr;}
+                        last=k[0u].exact();w->animationKeys[i].push_back({k[0u].number(),k[1u].number()});
+                    }
+                    if(!w->animationKeys[i].empty())w->animationValues[i]=w->animationKeys[i].front().value;
+                }
+            }
             else if (strcmp(key, "padding") == 0)
             {
                 for (u32 i = 0; i < 4; i++)
@@ -350,6 +473,7 @@ namespace nx
                 return nullptr;
             }
         }
+        if(v["offset"].exists()&&w->anchor<0){fail(file,v.line(),"requires an anchor","offset");return nullptr;}
         touch();
         return w;
     }

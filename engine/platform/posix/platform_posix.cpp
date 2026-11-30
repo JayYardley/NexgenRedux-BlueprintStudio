@@ -2,6 +2,8 @@
 #include "base/log.h"
 
 #include <dirent.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +11,10 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <spawn.h>
+#include <sys/wait.h>
+
+extern char** environ;
 
 namespace nx
 {
@@ -76,6 +82,72 @@ namespace nx
         }
         const bool ok = fwrite(data, 1, size, file) == size;
         return fclose(file) == 0 && ok && rename(fresh, full) == 0;
+    }
+
+    PlatformPosix::~PlatformPosix(){releaseBlueprintLease();pollBlueprintProcess();}
+    bool PlatformPosix::archiveBlueprintProject(const char* source,const char* destination)
+    {
+        if(!source||!destination||strncmp(source,"own/blueprint-project-",22)!=0||
+            strncmp(destination,"own/blueprint-deleted-",22)!=0||
+            strchr(source+4,'/')||strchr(destination+4,'/')||strchr(source+4,'\\')||strchr(destination+4,'\\')||
+            strstr(source,"..")||strstr(destination,".."))return false;
+        char from[kMaxPath],to[kMaxPath];
+        if(!mediaPath(source,from)||!mediaPath(destination,to))return false;
+        // Hard-link first: never overwrite an existing archive. Roll back on unlink failure.
+        if(link(from,to)!=0)return false;
+        if(unlink(from)==0)return true;
+        unlink(to);return false;
+    }
+    bool PlatformPosix::blueprintOwnPath(const char* path,std::string& out)
+    {
+        char full[kMaxPath];
+        if(strncmp(path,"own/",4)!=0||strstr(path,"..")||!mediaPath(path,full))return false;
+        out=full;return true;
+    }
+    bool PlatformPosix::startBlueprintProcess(const std::string& program,const std::vector<std::string>& args,const std::string& secret)
+    {
+        if(m_blueprintChild>=0||program.empty()||secret.size()>256)return false;
+        int pipeEnds[2];if(pipe(pipeEnds)!=0)return false;
+        const std::string data=secret+"\n";
+        if(write(pipeEnds[1],data.data(),data.size())!=static_cast<ssize_t>(data.size()))
+        {close(pipeEnds[0]);close(pipeEnds[1]);return false;}
+        close(pipeEnds[1]);
+        std::vector<std::string> words={program};words.insert(words.end(),args.begin(),args.end());
+        std::vector<char*> argv;for(auto& word:words)argv.push_back(word.data());argv.push_back(nullptr);
+        posix_spawn_file_actions_t actions;
+        if(posix_spawn_file_actions_init(&actions)!=0){close(pipeEnds[0]);return false;}
+        const bool configured=posix_spawn_file_actions_adddup2(&actions,pipeEnds[0],STDIN_FILENO)==0&&
+            (pipeEnds[0]==STDIN_FILENO||posix_spawn_file_actions_addclose(&actions,pipeEnds[0])==0);
+        pid_t child=0;
+        const bool started=configured&&posix_spawnp(&child,argv[0],&actions,nullptr,argv.data(),environ)==0;
+        posix_spawn_file_actions_destroy(&actions);close(pipeEnds[0]);
+        if(started)m_blueprintChild=static_cast<int>(child);
+        return started;
+    }
+    int PlatformPosix::pollBlueprintProcess()
+    {
+        if(m_blueprintChild<0)return -2;
+        int status=0;const auto result=waitpid(m_blueprintChild,&status,WNOHANG);
+        if(result==0||(result<0&&errno==EINTR))return -1;
+        m_blueprintChild=-1;
+        return result>0&&WIFEXITED(status)?WEXITSTATUS(status):1;
+    }
+
+    bool PlatformPosix::acquireBlueprintLease()
+    {
+        if(m_blueprintLease>=0)return false;
+        char folder[kMaxPath],full[kMaxPath];
+        if(!mediaPath("own",folder)||!mediaPath("own/.blueprint-studio.lock",full))return false;
+        makeFolders(folder);
+        const int fd=open(full,O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600);
+        if(fd<0)return false;
+        if(flock(fd,LOCK_EX|LOCK_NB)!=0){close(fd);return false;}
+        m_blueprintLease=fd;return true;
+    }
+    void PlatformPosix::releaseBlueprintLease()
+    {
+        // Never unlink: another process could acquire the same inode between close and unlink.
+        if(m_blueprintLease>=0){close(m_blueprintLease);m_blueprintLease=-1;}
     }
 
     bool PlatformPosix::setFolders(const char* media, const char* saves)
@@ -168,6 +240,7 @@ namespace nx
 
     bool PlatformPosix::setSaveFolder(const char* path)
     {
+        if(m_blueprintLease>=0)return false;
         const int length = snprintf(m_saves, sizeof(m_saves), "%s", path);
         return length > 0 && static_cast<size_t>(length) < sizeof(m_saves);
     }
@@ -188,12 +261,43 @@ namespace nx
             return;
         }
         FileData data;
-        char folder[kMaxPath], full[kMaxPath + 64], fresh[kMaxPath + 70];
+        char folder[kMaxPath], full[kMaxPath + 96], fresh[kMaxPath + 102];
         if (!mediaPath("own", folder) || !readWhole(from, data, MemTag::General))
         {
             return;
         }
         makeFolders(folder);
+        if(m_blueprintLease>=0||protectedBlueprintDrop(name))
+        {
+            // Write to an exclusive temporary file, then publish with link()
+            // (which fails rather than replacing an existing destination).
+            // Keep the extension so Studio still recognizes the imported type.
+            char temporary[kMaxPath+32];
+            snprintf(temporary,sizeof(temporary),"%s/.bp-drop-XXXXXX",folder);
+            const int fd=mkstemp(temporary);
+            if(fd<0){NX_WARN("cannot stage dropped Blueprint file");return;}
+            FILE* out=fdopen(fd,"wb");
+            if(!out){close(fd);unlink(temporary);return;}
+            const bool written=fwrite(data.data,1,data.size,out)==data.size;
+            const bool closed=fclose(out)==0;
+            if(written&&closed)
+            {
+                for(unsigned attempt=0;attempt<100;++attempt)
+                {
+                    const auto candidate=blueprintDropName(name,attempt);
+                    snprintf(full,sizeof(full),"%s/%s",folder,candidate.c_str());
+                    if(link(temporary,full)==0)
+                    {m_dropped.push_back(candidate);unlink(temporary);return;}
+                    if(errno!=EEXIST)break;
+                    FileData existing;
+                    if(readWhole(full,existing,MemTag::General)&&existing.size==data.size&&
+                        (!data.size||memcmp(existing.data,data.data,data.size)==0))
+                    {m_dropped.push_back(candidate);unlink(temporary);return;}
+                }
+            }
+            unlink(temporary);
+            NX_WARN("cannot keep dropped Blueprint file without replacing existing data");return;
+        }
         snprintf(full, sizeof(full), "%s/%s", folder, name.c_str());
         snprintf(fresh, sizeof(fresh), "%s.new", full);
         if (swapIn(full, fresh, name.c_str(), data.data, data.size))
@@ -213,6 +317,24 @@ namespace nx
         return true;
     }
 
+    bool PlatformPosix::createOwnFolder(const char* name)
+    {
+        if(!name||!*name||strlen(name)>166)return false;
+        unsigned slash=0;bool empty=true;
+        for(const char* c=name;*c;++c)
+        {
+            if(*c=='/'){if(empty||++slash>7)return false;empty=true;continue;}
+            if(!((*c>='a'&&*c<='z')||(*c>='A'&&*c<='Z')||(*c>='0'&&*c<='9')||*c=='-'||*c=='_'))return false;
+            empty=false;
+        }
+        if(empty)return false;
+        char root[kMaxPath], full[kMaxPath], relative[176];
+        if (!mediaPath("own",root)) return false;
+        makeFolders(root);
+        snprintf(relative,sizeof(relative),"own/%s",name);
+        return mediaPath(relative,full)&&mkdir(full,0755)==0;
+    }
+
     bool PlatformPosix::writeFile(const char* path, const void* data, size_t size)
     {
         char full[kMaxPath];
@@ -220,6 +342,12 @@ namespace nx
         if (!mediaPath(path, full))
         {
             return false;
+        }
+        if (strncmp(path, "own/", 4) == 0)
+        {
+            char folder[kMaxPath];
+            if (!mediaPath("own", folder)) return false;
+            makeFolders(folder);
         }
         snprintf(fresh, sizeof(fresh), "%s.new", full);
         return swapIn(full, fresh, path, data, size);
@@ -274,6 +402,20 @@ namespace nx
             }
         }
         return std::string();
+    }
+
+    bool PlatformPosix::localTime(u32& hour, u32& minute, u32& second)
+    {
+        const time_t now = time(nullptr);
+        struct tm t;
+        if (localtime_r(&now, &t) == nullptr)
+        {
+            return false;
+        }
+        hour = static_cast<u32>(t.tm_hour);
+        minute = static_cast<u32>(t.tm_min);
+        second = static_cast<u32>(t.tm_sec);
+        return true;
     }
 
     u32 PlatformPosix::processors()

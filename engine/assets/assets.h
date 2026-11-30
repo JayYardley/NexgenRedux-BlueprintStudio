@@ -19,6 +19,17 @@ namespace nx
         float u0, v0, u1, v1;
         float x, y, width, height;  // pixels, from the pen on the baseline
         float advance;
+        u8 page;                    // 0 on the font's texture, 1 on the texture of its characters beyond Latin-1
+    };
+
+    // Characters beyond Latin-1: made the first time they are drawn, on a texture of their own (see glyphs.cpp).
+    struct FontExtras;
+
+    // How much nearer (less than 0) or further a character is from the one before it, in pixels.
+    struct KernPair
+    {
+        u32 left, right;
+        float amount;
     };
 
     struct FontData
@@ -27,7 +38,27 @@ namespace nx
         float ascent = 0;      // pixels
         float lineHeight = 0;  // pixels
         float scale = 1;       // pixels to the size that was asked for
+        FontExtras* extras = nullptr;
+        KernPair* kerning = nullptr;   // by left, then right
+        u32 kernings = 0;
+        bool more = false;     // an SSFN font with characters beyond Latin-1, made when they are first drawn
+        bool coloured = false; // glyphs with colours of their own, which text's colour tints; others are white
+        u32 pixels = 0;        // the size its glyphs are made at
+        char path[128] = {};   // its file, read again for those
     };
+
+    // A glyph beyond Latin-1 that has been made, or nullptr: drawn as '?'.
+    const Glyph* extraGlyph(const FontData& font, u32 code);
+    // The texture of those that are on page 1.
+    gpu::Texture extraTexture(const FontData& font);
+    // One given beforehand, as a BMFont's are, on its own texture.
+    bool addExtraGlyph(FontData& font, u32 code, const Glyph& glyph);
+    // Its kerning, in any order. False if there was no memory for it.
+    bool setKerning(FontData& font, const KernPair* pairs, u32 count);
+    // Between two characters, in pixels; 0 for most.
+    float kerningOf(const FontData& font, u32 left, u32 right);
+    // What a font holds besides its glyphs: those beyond Latin-1, and its kerning.
+    void freeExtras(FontData& font, gpu::Device& device);
 
     struct ModelData;
 
@@ -101,12 +132,19 @@ namespace nx
         Asset* effect(const char* path);
         // Size is in design units; the glyphs are made at the size they will appear on screen.
         Asset* font(const char* path, u32 size);
+        // A font drawn beforehand: a BMFont .fnt beside its picture, as font() loads too, or a strip of glyphs in a
+        // picture (see bitmap_font.h). size is its line's height in design units; 0 is as it was drawn.
+        Asset* bitmapFont(const char* path, u32 size);
+        Asset* imageFont(const char* path, const char* glyphs, u32 spacing, u32 size);
 
         void addRef(Asset* asset) { asset->refs++; }
         void release(Asset* asset);
 
         // Once a frame: takes in what has finished loading.
         void update();
+        // Makes the glyphs of a font's characters beyond Latin-1 that a text has and that haven't been made, before it
+        // is drawn or measured. end is where it stops, or nullptr for its end.
+        void prepareText(const Asset& font, const char* text, const char* end = nullptr);
         // Requests not yet finished.
         u32 pending() const { return m_pending; }
         // Waits for all of them.
@@ -159,6 +197,7 @@ namespace nx
         void finishLoad(Load& load);
         void fail(Asset& asset);
         bool loadFont(Asset& asset, const char* path, u32 size);
+        bool loadBitmapFont(Asset& asset, const char* path, const char* glyphs, u32 spacing);
         void makeRoom(AssetType type, size_t bytes);
         bool evictOne(size_t budget);
         bool evictAny();
@@ -187,5 +226,7 @@ namespace nx
             double when;
         } m_evicted[kEvictedMemory] = {};
         u32 m_evictedNext = 0;
+        // Textures of characters beyond Latin-1 that grew: kept until the next frame, which no longer draws them.
+        std::vector<gpu::Texture> m_retired;
     };
 }

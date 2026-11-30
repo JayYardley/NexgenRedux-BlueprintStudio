@@ -1,0 +1,133 @@
+#pragma once
+#include "platform/platform.h"
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/keysym.h>
+#include <algorithm>
+#include <utility>
+#undef None
+
+namespace nx
+{
+    // Separate connection: tool events never leak into the game/graph input queue.
+    // The workspace still owns every edit and validates the document context.
+    class StudioX11Panel
+    {
+    public:
+        ~StudioX11Panel(){destroy();}
+        bool open(const StudioPanelView& view)
+        {
+            if(m_display){XRaiseWindow(m_display,m_window);return true;}
+            m_display=XOpenDisplay(nullptr);if(!m_display)return false;
+            const int screen=DefaultScreen(m_display);
+            m_window=XCreateSimpleWindow(m_display,RootWindow(m_display,screen),80,80,520,560,0,BlackPixel(m_display,screen),WhitePixel(m_display,screen));
+            if(!m_window){destroy();return false;}
+            m_gc=XCreateGC(m_display,m_window,0,nullptr);
+            if(!m_gc){destroy();return false;}
+            m_close=XInternAtom(m_display,"WM_DELETE_WINDOW",False);
+            XSetWMProtocols(m_display,m_window,&m_close,1);
+            XStoreName(m_display,m_window,view.title.c_str());
+            XSizeHints hints={};hints.flags=PMinSize;hints.min_width=360;hints.min_height=280;XSetWMNormalHints(m_display,m_window,&hints);
+            XSelectInput(m_display,m_window,ExposureMask|StructureNotifyMask|ButtonPressMask|KeyPressMask);
+            m_view=view;m_width=520;m_height=560;m_first=0;m_focus=0;rebuild();
+            XMapRaised(m_display,m_window);XFlush(m_display);return true;
+        }
+        StudioPanelCommand update(const StudioPanelView& view)
+        {
+            if(!m_display)return {};
+            if(m_view.context!=view.context){m_key.clear();m_value.clear();m_first=0;m_focus=0;}
+            const bool changed=m_view.context!=view.context||m_view.rows!=view.rows||m_view.enabled!=view.enabled||m_view.help!=view.help||m_view.action!=view.action;
+            m_view=view;
+            if(changed)rebuild();
+            StudioPanelCommand command;
+            bool paint=changed;
+            while(XPending(m_display))
+            {
+                XEvent event;XNextEvent(m_display,&event);paint=true;
+                if(event.type==ClientMessage&&static_cast<Atom>(event.xclient.data.l[0])==m_close)
+                {destroy();return {StudioPanelAction::Close,{},{},{}};}
+                if(event.type==DestroyNotify){m_window=0;destroy();return {StudioPanelAction::Close,{},{},{}};}
+                if(event.type==ConfigureNotify){m_width=event.xconfigure.width;m_height=event.xconfigure.height;clampFirst();}
+                if(event.type==ButtonPress)
+                {
+                    const int x=event.xbutton.x,y=event.xbutton.y;
+                    if(event.xbutton.button==4||event.xbutton.button==5)
+                    {if(event.xbutton.button==4){if(m_first)--m_first;}else if(m_first+capacity()<m_rows.size())++m_first;continue;}
+                    if(event.xbutton.button!=1)continue;
+                    if(y>=42&&y<68){m_focus=1;continue;}
+                    if(y>=76&&y<m_height-75)
+                    {const auto i=m_first+static_cast<size_t>((y-76)/22);if(i<m_rows.size()){const auto& row=m_view.rows[m_rows[i]];m_key=row.key;m_value=row.value;m_focus=0;}continue;}
+                    if(y>=m_height-67&&y<m_height-41){m_focus=2;continue;}
+                    if(y>=m_height-35){if(x>=2*m_width/3){destroy();return {StudioPanelAction::Close,{},{},{}};}
+                        command=submit(x<m_width/3?StudioPanelAction::Activate:StudioPanelAction::Apply);}
+                }
+                if(event.type==KeyPress)
+                {
+                    char bytes[64]={};KeySym key=0;const int n=XLookupString(&event.xkey,bytes,sizeof(bytes),&key,nullptr);
+                    if(key==XK_Escape){m_focus=0;continue;}
+                    if(key==XK_Return||key==XK_KP_Enter){if(m_focus==2)command=submit(StudioPanelAction::Apply);else if(m_focus==0)command=submit(StudioPanelAction::Activate);continue;}
+                    if(m_focus==0)continue;
+                    auto& buffer=m_focus==1?m_search:m_value;
+                    if(key==XK_BackSpace){if(!buffer.empty())buffer.pop_back();}
+                    else if(n>0&&buffer.size()+static_cast<size_t>(n)<=4096)
+                        for(int i=0;i<n;++i)if(static_cast<unsigned char>(bytes[i])>=32&&static_cast<unsigned char>(bytes[i])<127)buffer+=bytes[i];
+                    if(m_focus==1){m_first=0;rebuild();}
+                }
+                if(command.action!=StudioPanelAction::None)break;
+            }
+            if(paint)draw();
+            return command;
+        }
+        void destroy()
+        {
+            if(m_display){if(m_gc)XFreeGC(m_display,m_gc);if(m_window)XDestroyWindow(m_display,m_window);XCloseDisplay(m_display);}
+            m_display=nullptr;m_window=0;m_gc=nullptr;m_view={};m_rows.clear();m_key.clear();m_search.clear();m_value.clear();m_first=0;
+        }
+    private:
+        static std::string lower(std::string s){for(char& c:s)if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');return s;}
+        size_t capacity() const{return static_cast<size_t>(std::max(1,(m_height-151)/22));}
+        void clampFirst(){m_first=std::min(m_first,m_rows.size()>capacity()?m_rows.size()-capacity():size_t(0));}
+        void rebuild()
+        {
+            m_rows.clear();const auto query=lower(m_search);bool selected=false;
+            for(size_t i=0;i<m_view.rows.size();++i){const auto& row=m_view.rows[i];if(lower(row.label+" "+row.value).find(query)==std::string::npos)continue;m_rows.push_back(i);if(row.key==m_key)selected=true;}
+            if(!selected){m_key.clear();m_value.clear();}
+            clampFirst();
+        }
+        StudioPanelCommand submit(StudioPanelAction action)const
+        {
+            StudioPanelCommand cmd{action,m_view.context,m_key,action==StudioPanelAction::Apply?m_value:std::string{}};
+            return studioPanelCommandMatches(cmd,m_view)?cmd:StudioPanelCommand{};
+        }
+        void draw()
+        {
+            const auto fg=BlackPixel(m_display,DefaultScreen(m_display)),bg=WhitePixel(m_display,DefaultScreen(m_display));
+            XSetForeground(m_display,m_gc,bg);XFillRectangle(m_display,m_window,m_gc,0,0,static_cast<unsigned>(m_width),static_cast<unsigned>(m_height));
+            auto label=[&](int x,int y,const std::string& value,bool inverse=false)
+            {
+                XSetForeground(m_display,m_gc,inverse?bg:fg);
+                const auto limit=static_cast<size_t>(std::max(0,(m_width-x-4)/6));
+                const auto text=value.substr(0,limit);XDrawString(m_display,m_window,m_gc,x,y,text.c_str(),static_cast<int>(text.size()));
+            };
+            auto field=[&](int y,const std::string& value,bool active)
+            {XSetForeground(m_display,m_gc,fg);XDrawRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-13),24);label(12,y+17,value+(active?" |":""));};
+            label(8,17,m_view.title);label(8,35,m_view.enabled?m_view.help:"Panel unavailable in the current editor context");
+            field(42,m_search.empty()?"Search this panel...":m_search,m_focus==1);
+            for(size_t i=0;i<capacity()&&m_first+i<m_rows.size();++i)
+            {
+                const auto& row=m_view.rows[m_rows[m_first+i]];const int y=76+22*static_cast<int>(i);
+                const bool selected=row.key==m_key;
+                if(selected){XSetForeground(m_display,m_gc,fg);XFillRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-12),21);}
+                label(12,y+15,row.label+(row.value.empty()?"":" = "+row.value),selected);
+            }
+            field(m_height-67,m_key.empty()?"Select an item":m_value,m_focus==2);
+            label(12,m_height-12,m_view.action.empty()?"Open":m_view.action);label(m_width/3+10,m_height-12,"Apply value");label(2*m_width/3+8,m_height-12,"Dock / close");
+            XFlush(m_display);
+        }
+        Display* m_display=nullptr;Window m_window=0;GC m_gc=nullptr;Atom m_close=0;
+        int m_width=520,m_height=560,m_focus=0;
+        size_t m_first=0;
+        StudioPanelView m_view;std::vector<size_t> m_rows;
+        std::string m_key,m_search,m_value;
+    };
+}

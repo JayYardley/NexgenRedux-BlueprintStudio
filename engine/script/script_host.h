@@ -8,6 +8,7 @@ class asIScriptFunction;
 class asIScriptObject;
 class asITypeInfo;
 
+#include <atomic>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,9 +46,10 @@ namespace nx
         asITypeInfo* hold(const char* declaration);
 
         // Compile errors are logged with file, line and column.
-        bool compile(const char* module, const char* file, const char* code, size_t length);
+        bool compile(const char* module, const char* file, const char* code, size_t length,const std::string& originalFingerprint={},bool initializeGlobals=true);
         // Other files, put in with the next to be compiled: those that it includes.
         void addSection(const char* file, const char* code, size_t length);
+        void clearSections() { m_sections.clear(); }
         void discard(const char* module);
 
         // Looks up a function by declaration; nullptr if the module doesn't have it.
@@ -73,6 +75,19 @@ namespace nx
         // used inside another call, which waits.
         // What it gives back, if it gives back a handle, is held for the caller, who releases it.
         bool callEvent(asIScriptFunction* function, void* first, void* second, const int* number, void** returned = nullptr);
+        // A function with any mix of arguments, in order: objects (a handle, or an object passed by
+        // reference, such as a string or an array), whole numbers and fractions. Not for use inside another call.
+        struct Argument
+        {
+            Argument(void* value) : object(value) {}
+            Argument(int value) : kind(1), number(value) {}
+            Argument(float value) : kind(2), fraction(value) {}
+            u8 kind = 0;
+            void* object = nullptr;
+            int number = 0;
+            float fraction = 0;
+        };
+        bool callWith(asIScriptFunction* function, const Argument* arguments, u32 count);
 
         // For coroutines: a context of their own, with the same limits.
         asIScriptContext* createContext();
@@ -88,9 +103,12 @@ namespace nx
         void setSource(const char* section, const char* path);
         // The file, or the section's own name.
         const char* sourceOf(const char* section) const;
+        const char* compiledFingerprint(const char* module,const char* section) const;
 
         // Statements a single call may run before it is treated as stuck.
         void setStatementLimit(u32 statements) { m_statementLimit = statements; }
+        // No limit, for a thread's script: it runs until it is done, or this is set, at its next statement.
+        void setStop(const std::atomic<bool>* stop) { m_stop = stop; }
 
         // Some garbage collection, for calling every frame: more when there is more to look at.
         void collectStep();
@@ -117,11 +135,14 @@ namespace nx
         std::vector<std::pair<std::string, std::string>> m_sections;
         asITypeInfo* m_held[kHeldTypes] = {};
         u32 m_statementLimit = 20000000;
+        const std::atomic<bool>* m_stop = nullptr;
         u32 m_statements = 0;
         char m_error[256] = {};
         ScriptWatcher* m_watcher = nullptr;
         u32 m_runs = 0;
         std::vector<std::pair<std::string, std::string>> m_sources;
+        struct CompiledSource {std::string module,section,fingerprint;};
+        std::vector<CompiledSource> m_compiledSources;
     };
 
     // Vec2 and Vec3, with every operator. Called by ScriptHost::init.

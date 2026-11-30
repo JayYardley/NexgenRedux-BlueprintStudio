@@ -38,8 +38,13 @@ namespace nx
         char folder[96] = {};  // of the screen whose script is running
         double time = 0;
         float fps = 0;
+        // Measured CPU-side wall time (may include driver/IO waits), not CPU utilisation.
+        float updateMs=0,submitMs=0;
+        bool frameTimingValid=false;
         u32 draws = 0;
         u32 reloads = 0;
+        bool sceneEditorAssets = false; // trusted native scene tool may write only project scene JSON
+        bool previewAssets = false; // ignore persisted JSON overlays during isolated authoring previews
         bool development = false;      // reloading what changes, and writing to the media: --dev, a dev folder, or a script
         ScriptDebugger* debugger = nullptr;
         u32 random = 2463534242u;
@@ -55,6 +60,10 @@ namespace nx
     // Code that every script module is given.
     const char* behaviourPrelude();
 
-    // "asset:ship.png" is in the running screen's asset folder and "global:x" in the shared one.
+    // "asset:ship.png" is in the running screen's asset folder, "shared:x" in its game's shared folder (beside its
+    // screens), and "engine:x" among the engine's own files.
     bool resolveAsset(const Services& services, const char* name, char* out, size_t size);
+    // A script array<string> of these, for passing to a script; let go of it with releaseArray.
+    void* makeStringArray(asIScriptEngine* engine, const char** items, u32 count);
+    void releaseArray(void* array);
 }

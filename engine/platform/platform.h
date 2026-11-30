@@ -4,6 +4,7 @@
 #include "base/types.h"
 
 #include <string>
+#include <vector>
 
 namespace nx
 {
@@ -45,7 +46,7 @@ namespace nx
         None,
         A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
         Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9,
-        Up, Down, Left, Right, Space, Enter, Escape, Tab, Backspace, Shift, Control,
+        Up, Down, Left, Right, Space, Enter, Escape, Tab, Backspace, Shift, Control, Alt, Delete,
         Count
     };
 
@@ -112,9 +113,116 @@ namespace nx
         return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' ? c : '_';
     }
 
+    // The generic drop receiver must never replace Studio's managed or recovery files.
+    // Stage reserved names under a distinct, portable import name.
+    inline bool protectedBlueprintDrop(const std::string& name)
+    {
+        return name.rfind("blueprint-project-",0)==0||name.rfind("blueprint-recovery",0)==0||
+            (name.size()>=8&&name.compare(name.size()-8,8,".bp.json")==0);
+    }
+    inline std::string blueprintDropName(const std::string& name,unsigned attempt)
+    {
+        std::string staged=name;
+        if(name.rfind("blueprint-project-",0)==0||name.rfind("blueprint-recovery",0)==0)staged="import-"+name;
+        if(!attempt)return staged;
+        size_t extension=staged.rfind('.');
+        if(staged.size()>=8&&staged.compare(staged.size()-8,8,".bp.json")==0)extension=staged.size()-8;
+        if(extension==std::string::npos)extension=staged.size();
+        staged.insert(extension,"-"+std::to_string(attempt+1));
+        return staged;
+    }
+
     // The pointer's look over the window.
     enum class PointerShape : u8 { Arrow, Hand, Text, Crosshair, Wait, Move, ResizeAcross, ResizeUpDown, NotAllowed, Count };
 
+    // How Windows 11 draws a window's frame. Colours are 0xRRGGBB, or kSystem for the system's own.
+    struct TitleBar
+    {
+        static constexpr u32 kSystem = 0xFFFFFFFFu;
+        static constexpr u32 kNone = 0xFFFFFFFEu;   // a border that isn't drawn
+        enum class Corners : u8 { System, Square, Round, SmallRound };
+        enum class Backdrop : u8 { System, None, Mica, Acrylic, Tabbed };
+
+        int dark = -1;                 // -1 as the system's apps are, 0 light, 1 dark
+        u32 back = kSystem, text = kSystem, border = kSystem;
+        Corners corners = Corners::System;
+        Backdrop backdrop = Backdrop::System;
+    };
+
+    // A modeless desktop tool shares the workspace's single remote connection.
+    enum class StudioDebugAction : u8 { None, Connect, Disconnect, PauseResume, StepOver, StepInto, StepOut, Trace, Sync, Locate, Follow, Preview, Actors, LiveUpdate, Deploy, SaveWatches, Scan, BuildTitle, UpdateTitle, LaunchTitle, CancelScan, SetAddress, Close, ScanFtp };
+    struct StudioDebugView
+    {
+        std::string address,watchNames,summary,scanStatus;
+        bool scanning=false;
+        std::vector<std::string> deployFields{},deployScreens{};
+        std::string deployContext{},deployStatus{},deployStart{};
+        bool deployBusy=false,deployReady=false,deployUpdate=false,deployLaunch=false;
+        bool active=false,ready=false,paused=false,trace=false,traceSupported=false,follow=false,sourceIdentity=false,preview=false,actors=false,liveUpdate=false,canNavigate=false,watches=false;
+    };
+    inline bool studioDebugActionEnabled(StudioDebugAction action,const StudioDebugView& view)
+    {
+        const bool paused=view.ready&&view.paused;
+        switch(action)
+        {
+            case StudioDebugAction::Connect:case StudioDebugAction::Scan:return !view.active&&!view.scanning;
+            case StudioDebugAction::CancelScan:return view.scanning;
+            case StudioDebugAction::ScanFtp:return !view.active&&!view.scanning&&!view.deployBusy&&view.canNavigate;
+            case StudioDebugAction::SetAddress:return !view.active&&!view.scanning;
+            case StudioDebugAction::Close:return true;
+            case StudioDebugAction::Disconnect:return view.active;
+            case StudioDebugAction::PauseResume:return view.ready;
+            case StudioDebugAction::StepOver:case StudioDebugAction::StepInto:case StudioDebugAction::StepOut:return paused;
+            case StudioDebugAction::Trace:return view.ready&&view.traceSupported;
+            case StudioDebugAction::Sync:return view.ready&&view.sourceIdentity;
+            case StudioDebugAction::Locate:return paused&&view.canNavigate;
+            case StudioDebugAction::Follow:return view.ready;
+            case StudioDebugAction::Preview:return view.ready&&view.preview&&view.canNavigate;
+            case StudioDebugAction::Actors:return view.ready&&view.actors&&view.canNavigate;
+            case StudioDebugAction::LiveUpdate:return view.liveUpdate&&view.canNavigate;
+            case StudioDebugAction::Deploy:return view.canNavigate;
+            case StudioDebugAction::SaveWatches:return view.watches;
+            case StudioDebugAction::BuildTitle:return view.canNavigate&&!view.deployBusy&&!view.scanning&&view.deployReady;
+            case StudioDebugAction::UpdateTitle:return view.canNavigate&&!view.deployBusy&&!view.scanning&&view.deployUpdate;
+            case StudioDebugAction::LaunchTitle:return view.canNavigate&&!view.deployBusy&&view.deployLaunch;
+            default:return false;
+        }
+    }
+    struct StudioDebugCommand
+    {
+        StudioDebugAction action=StudioDebugAction::None;
+        std::string text;
+        std::vector<std::string> fields{};
+        std::string context{},screen{};
+    };
+    // Native floating tools use stable document keys, not pointers or a second project.
+    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, Count };
+    struct StudioPanelRow
+    {
+        std::string key,label,value;
+        bool editable=false;
+        bool operator==(const StudioPanelRow&) const = default;
+    };
+    struct StudioPanelView
+    {
+        std::string title,context,help,action;
+        std::vector<StudioPanelRow> rows;
+        bool enabled=false;
+    };
+    enum class StudioPanelAction : u8 { None, Close, Activate, Apply };
+    struct StudioPanelCommand
+    {
+        StudioPanelAction action=StudioPanelAction::None;
+        std::string context,key,value;
+    };
+    inline bool studioPanelCommandMatches(const StudioPanelCommand& command,const StudioPanelView& view)
+    {
+        if(!view.enabled||command.context!=view.context||
+            (command.action!=StudioPanelAction::Apply&&command.action!=StudioPanelAction::Activate))return false;
+        for(const auto& row:view.rows)
+            if(row.key==command.key)return command.action==StudioPanelAction::Apply?row.editable:!view.action.empty();
+        return false;
+    }
     class Platform
     {
     public:
@@ -142,6 +250,26 @@ namespace nx
         virtual bool loadSave(const char* name, FileData& out) = 0;
         // Over a file in the media, while developing. False where it can't be.
         virtual bool writeFile(const char*, const void*, size_t) { return false; }
+        // Development exports: exclusively create a directory under own/, with validated relative components.
+        virtual bool createOwnFolder(const char*) { return false; }
+        // Desktop-only, no shell; secret delivered through child stdin.
+        virtual bool blueprintOwnPath(const char*,std::string&) { return false; }
+        // Move one managed project manifest to a non-overwriting archive in own/.
+        virtual bool archiveBlueprintProject(const char*,const char*) { return false; }
+        virtual bool startBlueprintProcess(const std::string&,const std::vector<std::string>&,const std::string&) { return false; }
+        // -2 absent, -1 running, otherwise exit code.
+        virtual int pollBlueprintProcess() { return -2; }
+        virtual bool openStudioDebugger(const StudioDebugView&) { return false; }
+        virtual StudioDebugCommand updateStudioDebugger(const StudioDebugView&) { return {}; }
+        virtual void closeStudioDebugger() {}
+        virtual bool openStudioPanel(StudioPanel,const StudioPanelView&) {return false;}
+        virtual StudioPanelCommand updateStudioPanel(StudioPanel,const StudioPanelView&) {return {};}
+        virtual void closeStudioPanel(StudioPanel) {}
+        virtual void closeStudioPanels() {}
+        // Exclusive desktop authoring lease for the current own/ directory.
+        // Released by the OS if the process exits unexpectedly.
+        virtual bool acquireBlueprintLease() { return false; }
+        virtual void releaseBlueprintLease() {}
         virtual bool writeSave(const char* name, const void* data, size_t size) = 0;
         virtual void removeSave(const char* name) = 0;
         // Somewhere else for them, so that a trial leaves the player's own alone. False if there is no such place.
@@ -173,6 +301,11 @@ namespace nx
         virtual bool setFullscreen(bool) { return false; }
         virtual bool fullscreen() const { return false; }
         virtual void setTitle(const char*) {}
+        // Windows 11's frame: dark or light, colours, corners and backdrop. False where it can't be, wholly or in part
+        // (Windows 10 has only dark and light, and other systems none of it).
+        virtual bool setTitleBar(const TitleBar&) { return false; }
+        // Temporary editor chrome, independent of script-owned frame settings.
+        virtual void setEditorChrome(bool) {}
         // Its inside, in pixels, while it isn't full-screen.
         virtual bool setWindowSize(u32, u32) { return false; }
         virtual void setPointer(PointerShape) {}
@@ -186,6 +319,8 @@ namespace nx
         virtual std::string locale() { return std::string(); }
         // Threads that can run at once.
         virtual u32 processors() { return 1; }
+        // The time of day where the machine is, as it is set. False if it can't be told.
+        virtual bool localTime(u32&, u32&, u32&) { return false; }
     };
 
     // nullptr on failure, after logging why. Release with nx::destroy.

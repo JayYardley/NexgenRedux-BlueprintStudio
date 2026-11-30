@@ -24,6 +24,35 @@ namespace nx
     void netStop();
     // This machine's own address, or 0 while it has none.
     u32 netLocalAddress();
+    // Directed broadcast for a usable IPv4 broadcast interface; 0 for invalid
+    // masks, loopback, point-to-point /31 or host-only /32 networks.
+    constexpr u32 netSubnetBroadcast(u32 ip,u32 mask)
+    {
+        const u32 host=~mask;
+        if(!ip||!mask||host<3||(host&(host+1))!=0||(ip>>24)==0||(ip>>24)==127||(ip>>28)>=14||
+            (ip&host)==0||(ip&host)==host)return 0;
+        return ip|host;
+    }
+    struct BroadcastInterface {u32 address=0,broadcast=0,mask=0;};
+    // Bound the direct-discovery sweep to at most 254 hosts per adapter. Wider
+    // prefixes still get their actual directed broadcast, plus their local /24.
+    struct DiscoveryRange {u32 first=0,last=0;};
+    constexpr DiscoveryRange netDiscoveryRange(const BroadcastInterface& adapter)
+    {
+        if(netSubnetBroadcast(adapter.address,adapter.mask)!=adapter.broadcast||!adapter.broadcast)return {};
+        const u32 mask=adapter.mask<0xffffff00u?0xffffff00u:adapter.mask;
+        const u32 network=adapter.address&mask;
+        return {network+1,(network|~mask)-1};
+    }
+    constexpr bool netDiscoveryOnLink(const BroadcastInterface& adapter,u32 target)
+    {
+        return netSubnetBroadcast(adapter.address,adapter.mask)==adapter.broadcast&&adapter.broadcast&&
+            (target&adapter.mask)==(adapter.address&adapter.mask)&&target!=(adapter.address&adapter.mask)&&
+            target!=adapter.address&&target!=adapter.broadcast;
+    }
+    // Enumerates current active IPv4 broadcast interfaces, bounded by capacity.
+    // Requires netStart(); no DNS or changes to network configuration.
+    size_t netBroadcastInterfaces(BroadcastInterface* out,size_t capacity);
     // "a.b.c.d", with no name to look up.
     bool netParseAddress(const char* text, u32& ip);
     void netFormatAddress(u32 ip, char (&out)[16]);
@@ -37,6 +66,8 @@ namespace nx
 
         // Port 0 is any that is free. Closed to other machines if it is only for this one.
         bool open(u16 port, bool onlyHere);
+        // Bind to a specific local IPv4 interface (0 = wildcard).
+        bool openOn(u16 port,u32 localAddress);
         void close();
         bool isOpen() const { return m_socket != kNone; }
         u16 port() const { return m_port; }

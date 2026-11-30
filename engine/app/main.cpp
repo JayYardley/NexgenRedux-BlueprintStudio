@@ -1,5 +1,7 @@
 #include "assets/assets.h"
 #include "base/endian.h"
+#include "base/json.h"
+#include "base/version.h"
 #include "base/log.h"
 #include "bindings/bindings.h"
 #include "audio/audio.h"
@@ -11,6 +13,12 @@
 #include "platform/platform.h"
 #include "screens/screens.h"
 #include "script/debugger.h"
+#ifdef NX_STUDIO_EXECUTABLE
+#include "app/blueprint_workspace.h"
+#endif
+#if defined(NX_DESKTOP_BLUEPRINT) && !defined(NX_STUDIO_EXECUTABLE)
+#include "app/studio_launcher.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +40,7 @@
 //                   it first, and --debug-remote lets one on another machine connect
 //   --saves FOLDER  keep saves there, and keep them with --demo too
 //   --size W H      window size
-//   --hidden (and silent), --null, --menu (open the engine's menu for a capture)
+//   --hidden (and silent), --silent (visible window without audio), --null, --menu (open the engine's menu for a capture)
 //   --clean         with --demo: no captions over the demos, for footage
 //   --meeting PORT  be a meeting place for rooms on the internet, with no window, until stopped
 namespace
@@ -57,6 +65,7 @@ namespace
         size_t budget = 0;
         u32 width = 1280, height = 720;
         bool hidden = false;
+        bool silent = false;
         bool clean = false;        // demos without their captions, for footage
         bool null = false;
         bool menu = false;
@@ -64,6 +73,9 @@ namespace
         int debug = 0;             // the port a script debugger connects to, if one may
         bool debugWait = false;
         bool debugRemote = false;
+#ifdef NX_DESKTOP_BLUEPRINT
+        bool blueprintStudio = false, blueprintProjects = false;
+#endif
     };
 
     // A 32-bit BMP, stored top row first.
@@ -243,8 +255,8 @@ namespace
             }
             if (m_title == nullptr)
             {
-                m_title = s.assets->font("global/freesans.sfn", 44);
-                m_text = s.assets->font("global/freesans.sfn", 24);
+                m_title = s.assets->font("engine/freesans.sfn", 44);
+                m_text = s.assets->font("engine/freesans.sfn", 24);
             }
             Canvas& c = *s.canvas;
             c.designHeight(720);
@@ -487,10 +499,52 @@ namespace
         return true;
     }
 
+    // Which game the media is: game.json beside its folders names it, its folder of screens (which its saves are
+    // kept by too) and the screen it opens on. Without one, the showcase.
+    struct Game
+    {
+        char title[64] = "Nexgen";
+        char folder[64] = "showcase";
+        char home[64] = "main";
+    };
+
+    Game readGame(Platform& platform)
+    {
+        Game game;
+        FileData file;
+        // Looked for first, so that its being absent, as for the showcase, says nothing.
+        bool there = false;
+        platform.list("", false, [](const char* name, void* user) { *static_cast<bool*>(user) = *static_cast<bool*>(user) || strcmp(name, "game.json") == 0; }, &there);
+        if (!there || !platform.readFile("game.json", file, MemTag::General))
+        {
+            return game;
+        }
+        const char* text = reinterpret_cast<const char*>(file.data);
+        char folder[64] = "", home[64] = "";
+        jsonString(text, "title", game.title, sizeof(game.title));
+        // A folder's name alone: nothing above the media, nor in another folder.
+        const auto plain = [](const char* name) { return name[0] && name[0] != '.' && !strpbrk(name, "/\\:"); };
+        if (jsonString(text, "folder", folder, sizeof(folder)) && plain(folder))
+        {
+            snprintf(game.folder, sizeof(game.folder), "%s", folder);
+        }
+        if (jsonString(text, "home", home, sizeof(home)) && plain(home))
+        {
+            snprintf(game.home, sizeof(game.home), "%s", home);
+        }
+        NX_INFO("%s, in %s", game.title, game.folder);
+        return game;
+    }
+
     bool run(Platform& platform, const Options& options)
     {
+        const Game game = readGame(platform);
         WindowDesc window;
-        window.title = "Nexgen";
+#ifdef NX_STUDIO_EXECUTABLE
+        window.title = "Nexgen Blueprint Studio";
+#else
+        window.title = game.title;
+#endif
         window.width = options.width;
         window.height = options.height;
         window.hidden = options.hidden;
@@ -519,6 +573,12 @@ namespace
             Coroutines coroutines;
             Services services;
             Screens screens;
+#ifdef NX_STUDIO_EXECUTABLE
+            BlueprintWorkspace studio;
+#elif defined(NX_DESKTOP_BLUEPRINT)
+            static unsigned studioRequested = 0;
+            studioRequested = 0;
+#endif
             services.platform = &platform;
             services.device = device;
             services.assets = &assets;
@@ -537,10 +597,14 @@ namespace
             const bool small = platform.totalMemory() && platform.totalMemory() <= 128u * 1024 * 1024;
             const size_t textures = options.budget ? options.budget : (small ? 20u : 256u) * 1024 * 1024;
             ok = assets.init(*device, platform, textures, (small ? 6u : 64u) * 1024 * 1024) && canvas.init(*device, assets) && host.init();
-            ok = ok && audio.init(options.null || options.docs || options.hidden || options.record ? createNullAudioOutput(options.record == nullptr) : createAudioOutput());
+            ok = ok && audio.init(options.null || options.docs || options.hidden || options.silent || options.record ? createNullAudioOutput(options.record == nullptr) : createAudioOutput());
             audio.onFinished([](void* asset, void* cache) { static_cast<Assets*>(cache)->release(static_cast<Asset*>(asset)); }, &assets);
             coroutines.init(host);
-            save.init(platform, "showcase");
+#ifdef NX_STUDIO_EXECUTABLE
+            save.init(platform, "blueprint-studio");
+#else
+            save.init(platform, game.folder);
+#endif
             if (options.frames || options.tour || (options.demo > 0 && !options.saves) || options.docs)
             {
                 save.setReadOnly();
@@ -556,7 +620,8 @@ namespace
             {
                 Binder binder(host);
                 ok = bindEngine(binder, services);
-                NX_INFO("%s, %s, %s, AngelScript %s, %u documented script calls", platform.name(), device->name(), audio.outputName(), ScriptHost::version(), static_cast<unsigned>(binder.count()));
+                NX_INFO("Nexgen %s%s%s on %s, %s, %s, AngelScript %s, %u documented script calls", NX_VERSION, NX_COMMIT[0] ? " " : "", NX_COMMIT, platform.name(),
+                        device->name(), audio.outputName(), ScriptHost::version(), static_cast<unsigned>(binder.count()));
                 if (ok && options.docs)
                 {
                     ok = writeText(options.docs, "# Script reference\n\nGenerated by `showcase --docs`. Do not edit.\n" + binder.reference());
@@ -567,7 +632,14 @@ namespace
             {
                 debugger.waitForReady();
             }
-            ok = ok && (options.docs || screens.init(services, "showcase", "main"));
+#if defined(NX_DESKTOP_BLUEPRINT) && !defined(NX_STUDIO_EXECUTABLE)
+            if (strcmp(game.folder, "showcase") == 0 && !options.null && !options.hidden && !options.frames && !options.tour && options.demo <= 0 && !options.docs && !options.screen)
+            {
+                screens.setBlueprintLauncher([]() { studioRequested = 1; return true; });
+                screens.setBlueprintProjectLauncher([]() { studioRequested = 2; return true; });
+            }
+#endif
+            ok = ok && (options.docs || screens.init(services, game.folder, game.home));
 
             if (ok && !options.docs)
             {
@@ -576,6 +648,14 @@ namespace
                     screens.push(options.screen);
                 }
                 bool done = false;
+#ifdef NX_STUDIO_EXECUTABLE
+                if (options.blueprintStudio||options.blueprintProjects)
+                {
+                    studio.open(services,options.blueprintProjects);
+                    if (studio.active()) screens.setDevelopmentPaused(true);
+                    else { ok = false; done = true; }
+                }
+#endif
                 Tour tour(options.tour);
                 device->setWait(!options.bench && !options.record);
                 Recording recording;
@@ -621,6 +701,9 @@ namespace
                     {
                         nextLook = now + 0.5;
                         assets.reloadChanged();
+#ifdef NX_STUDIO_EXECUTABLE
+                        if (!studio.active())
+#endif
                         screens.reloadChanged();
                     }
 
@@ -642,9 +725,38 @@ namespace
                         u32 screenWidth = 0, screenHeight = 0;
                         device->size(screenWidth, screenHeight);
                         input.setScreen(static_cast<float>(screenWidth), static_cast<float>(screenHeight));
-                        input.update(platform.input(), kStep);
+                        if(debugger.remoteInputActive(now))
+                        {
+                            InputState combined=platform.input();
+                            debugger.applyRemoteInput(combined,now);input.update(combined,kStep);
+                        }
+                        else input.update(platform.input(), kStep);
                         services.time += kStep;
-                        screens.update(kStep);
+#ifdef NX_STUDIO_EXECUTABLE
+                        if (studio.active())
+                        {
+                            if (studio.previewing()) studio.updatePreview(services, kStep);
+                            else studio.update(services);
+                            studio.checkpoint(services);
+                            if (!studio.active()) done = true;
+                        }
+                        else
+#endif
+                        {
+                            screens.update(kStep);
+#if defined(NX_DESKTOP_BLUEPRINT) && !defined(NX_STUDIO_EXECUTABLE)
+                            platform.pollBlueprintProcess();
+                            if (studioRequested)
+                            {
+                                std::vector<std::string> args{studioRequested == 2 ? "--blueprint-projects" : "--blueprint-studio"};
+                                studioRequested = 0;
+                                if (options.saves) { args.push_back("--saves"); args.push_back(options.saves); }
+                                if (options.silent) args.push_back("--silent");
+                                args.push_back("--size"); args.push_back(std::to_string(options.width)); args.push_back(std::to_string(options.height));
+                                if (!launchBlueprintStudio(platform, args)) screens.blueprintLaunchFailed();
+                            }
+#endif
+                        }
                         unspent -= kStep;
                         if (options.tour)
                         {
@@ -661,10 +773,18 @@ namespace
                     }
                     const double updated = platform.seconds();
                     updating += updated - now;
+                    const double updateMs=(updated-now)*1000.0;
                     if (device->beginFrame({ 0, 0, 0, 1 }))
                     {
                         canvas.begin();
+#ifdef NX_STUDIO_EXECUTABLE
+                        if (studio.active() && (!studio.previewing()||studio.tracePaused()||studio.playPaused()||studio.liveTraceView())) studio.draw(canvas);
+                        else
+#endif
                         screens.draw();
+#ifdef NX_STUDIO_EXECUTABLE
+                        if(studio.active()&&studio.previewing())studio.drawPreviewOverlay(canvas);
+#endif
                         // Where nothing else shows the pointer, it is drawn here: an arrow, outlined.
                         if ((platform.drawsPointer() && input.raw().hasMouse) || input.stickPointing())
                         {
@@ -681,7 +801,12 @@ namespace
                             demo.caption(services);
                         }
                         canvas.end();
-                        drawing += platform.seconds() - updated;
+                        const double submitted=platform.seconds();
+                        drawing += submitted - updated;
+                        const double submitMs=(submitted-updated)*1000.0;
+                        // Exclude long stalls (such as a suspended debugger) from the last-frame sample.
+                        if(updateMs>=0&&updateMs<=250&&submitMs>=0&&submitMs<=250)
+                        {services.updateMs=static_cast<float>(updateMs);services.submitMs=static_cast<float>(submitMs);services.frameTimingValid=true;}
                         device->endFrame();
                         services.draws = canvas.draws();
                         if (options.record && !recording.frame(*device, audio))
@@ -720,6 +845,11 @@ namespace
                     ok = saveCapture(*device, options.capture) && ok;
                 }
             }
+#ifdef NX_STUDIO_EXECUTABLE
+            studio.stopPreview(services);
+            studio.recover(services);
+            studio.close(services);
+#endif
             screens.shutdown();
             // No pad goes on shaking after the program has gone.
             for (u32 i = 0; i < kMaxPads; i++)
@@ -806,6 +936,11 @@ int main(int argc, char** argv)
     for (int i = 1; i < argc; i++)
     {
         const char* a = argv[i];
+        if (strcmp(a, "--version") == 0)
+        {
+            printf("Nexgen %s%s%s\n", NX_VERSION, NX_COMMIT[0] ? " " : "", NX_COMMIT);
+            return 0;
+        }
         if (strcmp(a, "--screen") == 0) options.screen = value(i);
         else if (strcmp(a, "--capture") == 0) options.capture = value(i);
         else if (strcmp(a, "--record") == 0) options.record = value(i);
@@ -818,9 +953,14 @@ int main(int argc, char** argv)
         else if (strcmp(a, "--budget") == 0) options.budget = static_cast<size_t>(atof(value(i)) * 1024 * 1024);
         else if (strcmp(a, "--size") == 0) { options.width = static_cast<u32>(atoi(value(i))); options.height = static_cast<u32>(atoi(value(i))); }
         else if (strcmp(a, "--hidden") == 0) options.hidden = true;
+        else if (strcmp(a, "--silent") == 0) options.silent = true;
         else if (strcmp(a, "--clean") == 0) options.clean = true;
         else if (strcmp(a, "--null") == 0) options.null = true;
         else if (strcmp(a, "--menu") == 0) options.menu = true;
+#ifdef NX_DESKTOP_BLUEPRINT
+        else if (strcmp(a, "--blueprint-studio") == 0) options.blueprintStudio = true;
+        else if (strcmp(a, "--blueprint-projects") == 0) options.blueprintProjects = true;
+#endif
         else if (strcmp(a, "--bench") == 0) options.bench = true;
         else if (strcmp(a, "--dev") == 0) options.dev = true;
         else if (strcmp(a, "--debug") == 0) options.debug = i + 1 < argc && atoi(argv[i + 1]) > 0 ? atoi(argv[++i]) : 4711;
@@ -829,6 +969,12 @@ int main(int argc, char** argv)
         else if (strcmp(a, "--meeting") == 0) options.meeting = atoi(value(i));
     }
 
+#ifdef NX_STUDIO_EXECUTABLE
+    // Bare executable opens the project library. Explicit --blueprint-studio
+    // remains a direct graph entry for existing automation and recovery tools.
+    if(!options.blueprintStudio&&!options.blueprintProjects)options.blueprintProjects=true;
+    options.blueprintStudio = true;
+#endif
     nx::Platform* platform = nx::createPlatform();
     bool ok = platform != nullptr;
     if (platform)
@@ -842,6 +988,21 @@ int main(int argc, char** argv)
             NX_ERROR("cannot keep saves in %s", options.saves);
             ok = false;
         }
+#if defined(NX_DESKTOP_BLUEPRINT) && !defined(NX_STUDIO_EXECUTABLE)
+        if (ok && (options.blueprintStudio || options.blueprintProjects))
+        {
+            std::vector<std::string> args;
+            for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
+            ok = launchBlueprintStudio(*platform, args);
+            if (ok)
+            {
+                int status = -1;
+                while ((status = platform->pollBlueprintProcess()) == -1) platform->sleep(0.02);
+                ok = status == 0;
+            }
+        }
+        else
+#endif
         ok = ok && (options.meeting ? meet(*platform, options) : run(*platform, options));
     }
     nx::destroy(platform);

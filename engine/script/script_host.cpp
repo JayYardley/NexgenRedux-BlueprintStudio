@@ -1,4 +1,6 @@
 #include "script/script_host.h"
+#include "script/source_fingerprint.h"
+#include <algorithm>
 #include "base/log.h"
 #include "base/memory.h"
 #include "script/bind.h"
@@ -59,17 +61,21 @@ namespace nx
         return result >= 0;
     }
 
-    void ScriptHost::messageCallback(const void* data, void*)
+    void ScriptHost::messageCallback(const void* data, void* self)
     {
         const asSMessageInfo* message = static_cast<const asSMessageInfo*>(data);
         const LogLevel level = message->type == asMSGTYPE_ERROR ? LogLevel::Error : message->type == asMSGTYPE_WARNING ? LogLevel::Warning : LogLevel::Info;
         log(level, "%s (%d, %d): %s", message->section, message->row, message->col, message->message);
+        auto* host=static_cast<ScriptHost*>(self);
+        if(host&&message->type==asMSGTYPE_ERROR&&!host->m_error[0])
+            snprintf(host->m_error,sizeof(host->m_error),"%s:%d: %s",message->section,message->row,message->message);
     }
 
     bool ScriptHost::init()
     {
         NX_ASSERT(m_engine == nullptr);
         asSetGlobalMemoryFunctions(scriptAlloc, scriptFree);
+        asPrepareMultithread();
 
         m_engine = asCreateScriptEngine();
         if (m_engine == nullptr)
@@ -111,6 +117,7 @@ namespace nx
 
     void ScriptHost::shutdown()
     {
+        m_compiledSources.clear();
         if (m_context)
         {
             m_context->Release();
@@ -129,6 +136,9 @@ namespace nx
         {
             m_engine->ShutDownAndRelease();
             m_engine = nullptr;
+            // What AngelScript keeps for this thread, made again if another engine here needs it.
+            asThreadCleanup();
+            asUnprepareMultithread();   // given back for the asPrepareMultithread in init
         }
     }
 
@@ -154,8 +164,10 @@ namespace nx
         m_sections.emplace_back(file, std::string(code, length));
     }
 
-    bool ScriptHost::compile(const char* module, const char* file, const char* code, size_t length)
+    bool ScriptHost::compile(const char* module, const char* file, const char* code, size_t length,const std::string& originalFingerprint,bool initializeGlobals)
     {
+        m_error[0]=0;
+        m_compiledSources.erase(std::remove_if(m_compiledSources.begin(),m_compiledSources.end(),[&](const CompiledSource& s){return s.module==module;}),m_compiledSources.end());
         asIScriptModule* m = m_engine->GetModule(module, asGM_ALWAYS_CREATE);
         bool added = m != nullptr;
         for (const auto& section : m_sections)
@@ -165,10 +177,12 @@ namespace nx
         m_sections.clear();
         if (!added || (m_prelude && m->AddScriptSection("engine", m_prelude) < 0) || m->AddScriptSection(file, code, length) < 0 || m->Build() < 0)
         {
-            snprintf(m_error, sizeof(m_error), "%s did not compile", file);
+            if(!m_error[0])snprintf(m_error, sizeof(m_error), "%s did not compile", file);
             discard(module);
             return false;
         }
+        if(!initializeGlobals)return true;
+        m_compiledSources.push_back({module,file,originalFingerprint.empty()?scriptFingerprint(code,length):originalFingerprint});
         m_statements = 0;
         if (m_watcher)
         {
@@ -294,8 +308,22 @@ namespace nx
         return ok;
     }
 
+    bool ScriptHost::callWith(asIScriptFunction* function, const Argument* arguments, u32 count)
+    {
+        if(!prepare(function))return false;
+        bool ok = true;
+        for (u32 at = 0; at < count; at++)
+        {
+            const Argument& a = arguments[at];
+            const int set = a.kind == 0 ? m_context->SetArgObject(at, a.object) : a.kind == 1 ? m_context->SetArgDWord(at, static_cast<asDWORD>(a.number)) : m_context->SetArgFloat(at, a.fraction);
+            ok = ok && set >= 0;
+        }
+        return ok && run();
+    }
+
     void ScriptHost::discard(const char* module)
     {
+        m_compiledSources.erase(std::remove_if(m_compiledSources.begin(),m_compiledSources.end(),[&](const CompiledSource& s){return s.module==module;}),m_compiledSources.end());
         m_context->Unprepare();
         m_engine->DiscardModule(module);
     }
@@ -309,7 +337,7 @@ namespace nx
     void ScriptHost::lineCallback(asIScriptContext* context, void* data)
     {
         ScriptHost* host = static_cast<ScriptHost*>(data);
-        if (++host->m_statements > host->m_statementLimit)
+        if (host->m_stop ? host->m_stop->load(std::memory_order_relaxed) : ++host->m_statements > host->m_statementLimit)
         {
             context->Abort();
             return;
@@ -340,6 +368,13 @@ namespace nx
             }
         }
         m_sources.emplace_back(section, path);
+    }
+
+    const char* ScriptHost::compiledFingerprint(const char* module,const char* section) const
+    {
+        if(module&&section)for(const auto& source:m_compiledSources)
+            if(source.module==module&&source.section==section)return source.fingerprint.c_str();
+        return "";
     }
 
     const char* ScriptHost::sourceOf(const char* section) const
@@ -405,6 +440,11 @@ namespace nx
         {
             const int line = context->GetExceptionLineNumber(nullptr, &section);
             snprintf(m_error, sizeof(m_error), "%s:%d: %s", section ? section : "?", line, context->GetExceptionString());
+        }
+        else if (result == asEXECUTION_ABORTED && m_stop && m_stop->load())
+        {
+            snprintf(m_error, sizeof(m_error), "stopped");   // as asked: nothing went wrong
+            return false;
         }
         else if (result == asEXECUTION_ABORTED)
         {

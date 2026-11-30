@@ -1,18 +1,16 @@
 name: Engine
 
-# Builds the engine, with all the script demos from NexgenRedux-Media, for every platform that runs so
-# far, and tests it. Each package is an artifact of the run. A push to main also puts them in the
-# rolling "latest" release, and a v* tag makes a release of its own.
+# Builds and tests the engine and all platform packages.
+# Blueprint Studio publishes only through blueprint-beta.yml. Promoting an already
+# verified numbered beta to main does not rebuild or publish another release.
+# Upstream engine publishing is retained below, guarded to the upstream repository.
 
 on:
-  push:
-    branches: [ "main" ]
-    tags: [ "v*" ]
-    paths: [ "engine/**", "NexgenRedux-Media", ".github/workflows/engine.yml" ]
   pull_request:
     branches: [ "main" ]
-    paths: [ "engine/**", "NexgenRedux-Media", ".github/workflows/engine.yml" ]
+    paths: [ "engine/**", "NexgenRedux-Media", "VERSION", ".github/workflows/engine.yml" ]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -22,25 +20,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  withdraw-reported-cook:
-    if: github.repository == 'TroJanVirus/NexgenRedux-BlueprintStudio' && github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-    - name: Withdraw only the reported Windows x64 archive
-      env:
-        GH_TOKEN: ${{ github.token }}
-        GH_REPO: ${{ github.repository }}
-      shell: bash
-      run: |
-        set -euo pipefail
-        digest=$(gh api "repos/$GH_REPO/releases/tags/latest" --jq '.assets[] | select(.name=="Nexgen-cook-windows-x64.zip") | .digest')
-        if [[ "$digest" == "sha256:908f544180ba49d3f70b0259fd3e5f2281ec09a967045ad99e054a7e40a81067" ]]; then
-          gh release delete-asset latest Nexgen-cook-windows-x64.zip --yes
-          echo 'Withdrew reported archive; replacement requires scan.'
-        fi
-
   desktop:
     strategy:
       fail-fast: false
@@ -76,6 +55,38 @@ jobs:
     - name: Test
       run: ctest --test-dir build -C Release --output-on-failure --timeout 300
 
+    - name: Test Blueprint graph compiler
+      run: |
+        python3 engine/tools/blueprint/generate_catalog.py --check
+        python3 engine/tools/blueprint/generate_native_catalog.py --check
+        node engine/tools/blueprint/make_examples.js --check
+        node engine/tools/blueprint/test_compiler.js
+        node engine/tools/blueprint/test_scene_editor.js
+        node engine/tools/blueprint/test_layout.js
+        node engine/tools/blueprint/test_workspace.js
+        node engine/tools/blueprint/test_polish.js
+        node engine/tools/blueprint/test_organise.js
+        node engine/tools/blueprint/test_game_tools.js
+        node engine/tools/blueprint/test_playtest.js
+        node engine/tools/blueprint/test_ui_design.js
+        node engine/tools/blueprint/test_shared_behaviours.js
+        node engine/tools/blueprint/test_shared_media.js
+        node engine/tools/blueprint/test_scene_viewport.js
+        node engine/tools/blueprint/test_native_scene.js
+        node engine/tools/blueprint/test_node_library.js
+        if [ "$RUNNER_OS" = Windows ]; then
+          export NEXGEN_NATIVE_VALIDATE="$PWD/build/Release/nx_blueprint_validate.exe"
+        else
+          export NEXGEN_NATIVE_VALIDATE="$PWD/build/nx_blueprint_validate"
+        fi
+        node engine/tools/blueprint/test_script_import.js
+        node engine/tools/blueprint/test_mixed_script.js
+        node engine/tools/blueprint/test_folder_import.js
+
+    - name: Native Blueprint Studio startup
+      if: runner.os == 'Linux'
+      run: build/showcase/nexgen-blueprint-studio --null --frames 10
+
     # With a real window and GPU driver, though a software one.
     - name: Draw every screen
       if: runner.os == 'Linux'
@@ -95,11 +106,20 @@ jobs:
         package="Nexgen-${{ matrix.name }}"
         mkdir -p "dist/$package"
         case "$RUNNER_OS" in
-          Windows) cp -r build/showcase/Release/nexgen.exe build/showcase/Release/media "dist/$package/" ;;
-          Linux)   cp -r build/showcase/nexgen build/showcase/media "dist/$package/" ;;
+          Windows) cp -r build/showcase/Release/nexgen.exe build/showcase/Release/nexgen-blueprint-studio.exe build/showcase/Release/media "dist/$package/" ;;
+          Linux)   cp -r build/showcase/nexgen build/showcase/nexgen-blueprint-studio build/showcase/media "dist/$package/" ;;
           macOS)   cp -R build/showcase/nexgen.app "dist/$package/Nexgen.app"
                    codesign --force --deep --sign - "dist/$package/Nexgen.app" ;;
         esac
+        # A separate Studio executable shares the single packaged media tree.
+        case "$RUNNER_OS" in
+          Windows) test -f "dist/$package/nexgen-blueprint-studio.exe" ;;
+          Linux) test -x "dist/$package/nexgen-blueprint-studio" ;;
+          macOS) test -x "dist/$package/Nexgen.app/Contents/MacOS/nexgen-blueprint-studio" ;;
+        esac
+        test "$(find "dist/$package" -name deploy_xbox.py -type f | wc -l)" -eq 0
+        test ! -e "dist/$package/NexgenBlueprintStudio.html"
+        test ! -d "dist/$package/BlueprintTools"
         # The demos have to be there, not just the program.
         test "$(find "dist/$package" -path '*media/showcase/*/main.as' | wc -l)" -ge 20
         cd dist
@@ -109,7 +129,7 @@ jobs:
           macOS)   ditto -c -k --keepParent "$package" "$package.zip" ;;
         esac
 
-    - uses: actions/upload-artifact@v5
+    - uses: actions/upload-artifact@v6
       with:
         name: Nexgen-${{ matrix.name }}
         path: |
@@ -193,6 +213,7 @@ jobs:
         "$cook" --quiet --platform xboxog NexgenRedux-Media/media cooked
         "$cook" --quiet --platform xboxog NexgenRedux-Media/media cooked | grep "^0 cooked, 0 copied"
         echo "COOK=$cook" >> "$GITHUB_ENV"
+        NEXGEN_COOK="$PWD/$cook" node engine/tools/blueprint/test_cook_package.js
 
     - name: Package
       run: |
@@ -206,6 +227,9 @@ jobs:
                    mkdir -p "$app/Contents/MacOS"
                    cp build-ui/nexgen-cook "$COOK" "$app/Contents/MacOS/"
                    cp engine/tools/cook-ui/Info.plist "$app/Contents/"
+                   version="$(head -n1 VERSION | tr -d '\r')"
+                   plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+                   plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
                    codesign --force --deep --sign - "$app" ;;
         esac
         cp engine/tools/cook-ui/README.md "dist/$package/README.md"
@@ -217,7 +241,7 @@ jobs:
           macOS)   ditto -c -k --keepParent "$package" "$package.zip" ;;
         esac
 
-    - uses: actions/upload-artifact@v5
+    - uses: actions/upload-artifact@v6
       with:
         name: Nexgen-cook-${{ matrix.name }}
         path: |
@@ -301,7 +325,7 @@ jobs:
         test "$(find "dist/$package" -path '*media/showcase/*/main.as' | wc -l)" -ge 20
         cd dist && 7z a -bso0 "$package.zip" "$package"
 
-    - uses: actions/upload-artifact@v5
+    - uses: actions/upload-artifact@v6
       with:
         name: Nexgen-xbox-og
         path: |
@@ -344,7 +368,7 @@ jobs:
         if ($demos -lt 20) { throw "only $demos demos in the package" }
         Compress-Archive "dist/$package" "dist/$package.zip"
 
-    - uses: actions/upload-artifact@v5
+    - uses: actions/upload-artifact@v6
       with:
         name: Nexgen-uwp-x64
         path: dist/*.zip
@@ -367,7 +391,7 @@ jobs:
         python3 engine/tools/vscode/package.py dist/Nexgen-vscode.vsix
         python3 -c "import zipfile; names = zipfile.ZipFile('dist/Nexgen-vscode.vsix').namelist(); assert 'extension/extension.js' in names and 'extension.vsixmanifest' in names, names"
 
-    - uses: actions/upload-artifact@v5
+    - uses: actions/upload-artifact@v6
       with:
         name: Nexgen-vscode
         path: dist/*.vsix
@@ -376,13 +400,17 @@ jobs:
   release:
     name: Release
     needs: [ desktop, cook, variants, xboxog, uwp, vscode ]
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: github.repository == 'Team-Resurgent/NexgenRedux' && ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-    - uses: actions/download-artifact@v5
+    - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0    # every commit and tag, for the notes of a version
+
+    - uses: actions/download-artifact@v7
       with:
         path: dist
         pattern: Nexgen-*
@@ -407,7 +435,21 @@ jobs:
         | `cook-*` | The cook tool by itself, for x64 and arm64: `cook` is the command, `nexgen-cook` the window. On macOS, right-click the app and choose Open the first time |
 
         EOF
-        echo "Built from ${GITHUB_SHA}." >> notes.md
+        version="$(head -n1 VERSION | tr -d '\r')"
+        echo "Nexgen ${version}, built from ${GITHUB_SHA}." >> notes.md
+        if [[ "$GITHUB_REF" == refs/heads/main ]] && ! git rev-parse -q --verify "refs/tags/v${version}" > /dev/null; then
+          # A version with no release yet: its own, tagged, with what changed since the one before.
+          cp notes.md version.md
+          before="$(git tag --list 'v*' --sort=-v:refname | head -n1)"
+          echo "" >> version.md
+          if [ -n "$before" ]; then
+            echo "## Since ${before}" >> version.md
+            git log --no-merges --format='- %s' "${before}..${GITHUB_SHA}" | cut -c1-300 >> version.md
+          else
+            echo "The first version." >> version.md
+          fi
+          gh release create "v${version}" dist/* --target "$GITHUB_SHA" --title "Nexgen ${version}" --notes-file version.md
+        fi
         if [[ "$GITHUB_REF" == refs/tags/* ]]; then
           gh release create "$GITHUB_REF_NAME" dist/* --title "Nexgen $GITHUB_REF_NAME" --notes-file notes.md
         else
@@ -419,10 +461,10 @@ jobs:
               [ -f "dist/$name" ] || gh release delete-asset latest "$name" --yes
             done
             gh release upload latest dist/* --clobber
-            gh release edit latest --title "Nexgen Redux latest" --notes-file notes.md --latest
+            gh release edit latest --title "Nexgen Redux latest (${version})" --notes-file notes.md --latest
           else
             # A tag left behind would point at an old build.
             gh api -X DELETE "repos/$GH_REPO/git/refs/tags/latest" > /dev/null 2>&1 || true
-            gh release create latest dist/* --target "$GITHUB_SHA" --title "Nexgen Redux latest" --notes-file notes.md --latest
+            gh release create latest dist/* --target "$GITHUB_SHA" --title "Nexgen Redux latest (${version})" --notes-file notes.md --latest
           fi
         fi
