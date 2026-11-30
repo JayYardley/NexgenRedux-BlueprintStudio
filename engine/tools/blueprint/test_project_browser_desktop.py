@@ -216,6 +216,24 @@ with log.open("wb") as out:
             return any(a["kind"]=="widget" and any(isinstance(item,dict) and "column" in item for item in json.loads(a["source"])) for a in assets)
         wait_for(dragged_widget_saved,"dragged widget saved")
         capture("09-integrated-ui")
+        # Direct palette/hierarchy Float buttons, rather than only the global
+        # floating-tool manager. Dock via the actual native window control.
+        main_window=window
+        def find_widget_tool(title):
+            try:
+                return int(xdo("search","--onlyvisible","--name","^"+title+"$").splitlines()[0])
+            except (subprocess.CalledProcessError,IndexError,ValueError):
+                return None
+        for title,button_x in (("Widget Palette",228),("Widget Hierarchy",304)):
+            click(button_x,357)
+            wait_for(lambda:find_widget_tool(title),"direct "+title+" float")
+            window=find_widget_tool(title)
+            xdo("windowfocus","--sync",window)
+            capture("09-float-"+title.replace(" ","-"))
+            click(430,545)
+            wait_for(lambda:not find_widget_tool(title),"direct "+title+" dock")
+            window=main_window
+            xdo("windowfocus","--sync",window)
         click(290,53)
         key("ctrl+s")
         wait_for(lambda:any(g.get("widgetAsset") and g["name"].startswith("WidgetGraph_") for g in json.loads(path.read_text())["graphs"]),"save newly created widget graph")
