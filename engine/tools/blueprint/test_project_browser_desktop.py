@@ -205,9 +205,16 @@ with log.open("wb") as out:
         wait_for(lambda:abs(json.loads(layout_file.read_text()).get("sceneLeft",0)-224)<5,"scene divider restored")
         click(455,53)
         time.sleep(0.5)
-        drag(67,145,170,290)
+        # The searchable single-column palette starts at client y=156.
+        # The Page Root row starts at y=392 with the default 720p layout.
+        drag(67,169,170,405)
+        wait_for(lambda:logged("palette request column, parent <root>"),"drag from palette to Page Root")
+        wait_for(lambda:logged("added widget item-1 (column)"),"native widget insertion")
         click(803,53)
-        wait_for(lambda:any(a["kind"]=="widget" and len(json.loads(a["source"]))>0 for a in json.loads(path.read_text()).get("visualAssets",[])),"dragged widget saved")
+        def dragged_widget_saved():
+            assets=json.loads(path.read_text()).get("visualAssets",[])
+            return any(a["kind"]=="widget" and any(isinstance(item,dict) and "column" in item for item in json.loads(a["source"])) for a in assets)
+        wait_for(dragged_widget_saved,"dragged widget saved")
         capture("09-integrated-ui")
         click(290,53)
         key("ctrl+s")
