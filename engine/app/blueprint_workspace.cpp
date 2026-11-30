@@ -299,7 +299,7 @@ namespace nx
             ",\"actorRight\":"+std::to_string(m_actorRightPanel)+",\"scale\":"+std::to_string(m_uiScale)+
             ",\"componentRows\":"+std::to_string(m_componentRowBias)+",\"navRows\":"+std::to_string(m_navRowBias)+",\"paletteRows\":"+std::to_string(m_paletteRowBias)+
             ",\"sceneLeft\":"+std::to_string(m_sceneLeftWidth)+",\"sceneRight\":"+std::to_string(m_sceneRightWidth)+",\"sceneContent\":"+std::to_string(m_sceneContentHeight)+",\"sceneDetails\":"+std::to_string(m_sceneDetailsHeight)+
-            ",\"widgetLeft\":"+std::to_string(m_widgetLeftWidth)+",\"widgetRight\":"+std::to_string(m_widgetRightWidth)+",\"widgetTimeline\":"+std::to_string(m_widgetTimelineHeight)+
+            ",\"widgetLeft\":"+std::to_string(m_widgetLeftWidth)+",\"widgetRight\":"+std::to_string(m_widgetRightWidth)+",\"widgetTimeline\":"+std::to_string(m_widgetTimelineHeight)+",\"widgetPaletteFraction\":"+std::to_string(m_widgetPaletteFraction)+
             ",\"collapsed\":"+std::to_string(m_actorCollapsed)+",\"content\":"+(m_contentDrawer?"true":"false")+
             ",\"contentFloating\":"+(m_contentFloating?"true":"false")+",\"contentX\":"+std::to_string(m_contentPanelX)+
             ",\"contentY\":"+std::to_string(m_contentPanelY)+",\"contentWidth\":"+std::to_string(m_contentPanelWidth)+
@@ -315,7 +315,7 @@ namespace nx
         m_restoreFloatPanels=0;m_floatPanels=0;
         m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();
         m_componentRowBias=m_navRowBias=m_paletteRowBias=0;
-        m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=280;m_sceneSplitter=0;
+        m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetPaletteFraction=0.38f;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=280;m_sceneSplitter=0;
         m_wireStyle=0;m_confirmDelete=true;m_skipDeleteConfirmation=false;m_deleteSelection.clear();
         FileData file;JsonTree tree;
         if(s.platform->readFile("own/blueprint-editor-layout.json",file,MemTag::General)&&file.size&&file.size<=4096&&
@@ -330,7 +330,7 @@ namespace nx
                     return v.isNumber()&&std::isfinite(n)&&n>=lo&&n<=hi?n:fallback;
                 };
                 m_leftPanel=bounded("left",248,220,400);m_graphRightPanel=bounded("graphRight",268,250,420);
-                m_widgetLeftWidth=bounded("widgetLeft",330,220,1100);m_widgetRightWidth=bounded("widgetRight",370,260,1100);m_widgetTimelineHeight=bounded("widgetTimeline",194,150,700);
+                m_widgetLeftWidth=bounded("widgetLeft",330,220,1100);m_widgetRightWidth=bounded("widgetRight",370,260,1100);m_widgetTimelineHeight=bounded("widgetTimeline",194,150,700);m_widgetPaletteFraction=bounded("widgetPaletteFraction",0.38f,0.10f,0.75f);
                 m_sceneLeftWidth=bounded("sceneLeft",224,180,320);m_sceneRightWidth=bounded("sceneRight",300,240,400);
                 m_sceneContentHeight=bounded("sceneContent",112,112,220);m_sceneDetailsHeight=bounded("sceneDetails",280,260,380);
                 m_componentRowBias=static_cast<int>(bounded("componentRows",0,-2,8));m_navRowBias=static_cast<int>(bounded("navRows",0,-2,12));m_paletteRowBias=static_cast<int>(bounded("paletteRows",0,-6,20));
@@ -600,7 +600,7 @@ namespace nx
         if(found==m_document.graphs.end())return;
         selectGraph(static_cast<size_t>(found-m_document.graphs.begin()));
         m_assetBrowser=m_assetLibrary=true;m_visualInput=0;m_visualSelection=tab.asset;
-        m_widgetMulti.clear();m_widgetZoom=1;m_widgetPanX=m_widgetPanY=0;m_widgetPanning=m_widgetMarquee=false;m_widgetChoiceProperty.clear();m_widgetPaletteQuery.clear();m_widgetHierarchyQuery.clear();m_widgetPropertyQuery.clear();m_widgetPropertyFirst=0;m_widgetDesigner=tab.widget;m_visualPlacement=!tab.widget;m_visualWorkspace=tab.workspace;m_widgetPaletteFirst=0;m_widgetPaletteCategory=0;m_widgetPaletteDrag.clear();
+        m_widgetMulti.clear();m_widgetAppearance=false;m_widgetThemeEditId.clear();m_widgetZoom=1;m_widgetPanX=m_widgetPanY=0;m_widgetPanning=m_widgetMarquee=false;m_widgetChoiceProperty.clear();m_widgetPaletteQuery.clear();m_widgetHierarchyQuery.clear();m_widgetPropertyQuery.clear();m_widgetPropertyFirst=0;m_widgetDesigner=tab.widget;m_visualPlacement=!tab.widget;m_visualWorkspace=tab.workspace;m_widgetPaletteFirst=0;m_widgetPaletteCategory=0;m_widgetPaletteDrag.clear();
         m_widgetPalette=m_widgetEvents=m_widgetNavigation=m_widgetUnbind=m_widgetAnchors=m_widgetTimeline=m_widgetTimelinePlay=false;
         m_widgetTimelineTime=0;m_widgetSelection=tab.selection;m_widgetFirst=tab.widget?tab.first:0;
         m_widgetFourThree=tab.fourThree;
@@ -2465,6 +2465,19 @@ namespace nx
             return out;
         }
     }
+    std::string BlueprintWorkspace::widgetThemeId() const
+    {
+        const auto* page=m_document.visualAsset(m_visualSelection);
+        if(page)for(const auto& dependency:page->dependencies)
+            if(const auto* asset=m_document.visualAsset(dependency);asset&&asset->kind=="theme")return dependency;
+        return {};
+    }
+    std::string BlueprintWorkspace::widgetStyleName() const
+    {
+        if(m_designUi&&!m_widgetSelection.empty())
+            if(const auto* item=m_designUi->find(m_widgetSelection.c_str()))return item->styleName;
+        return {};
+    }
     bool BlueprintWorkspace::widgetGroupActive() const
     {
         return !m_widgetSelection.empty()&&m_widgetMulti.size()>1&&std::find(m_widgetMulti.begin(),m_widgetMulti.end(),m_widgetSelection)!=m_widgetMulti.end();
@@ -2549,6 +2562,70 @@ namespace nx
         if(!m_document.translateVisualWidgets(m_visualSelection,positions,m_status))return false;
         m_status=mode>=6?"Selection distributed. Ctrl+Z restores positions.":"Selection aligned. Ctrl+Z restores positions.";return true;
     }
+    std::vector<BlueprintWorkspace::WidgetResizePart> BlueprintWorkspace::widgetResizeParts() const
+    {
+        std::vector<WidgetResizePart> parts;
+        if(!m_designUi||m_widgetSelection.empty())return parts;
+        const auto ids=widgetGroupActive()?m_widgetMulti:std::vector<std::string>{m_widgetSelection};
+        for(const auto& id:ids)
+        {
+            auto* item=m_designUi->find(id.c_str());if(!item||widgetLocked(id)||!item->paints())continue;
+            bool skip=false;
+            for(auto* parent=item->parent;parent;parent=parent->parent)
+                if(!parent->paints()||(!parent->id.empty()&&!widgetLocked(parent->id)&&std::find(ids.begin(),ids.end(),parent->id)!=ids.end())){skip=true;break;}
+            const float factor=item->visualScale();if(skip||factor<=0||item->w<=0||item->h<=0)continue;
+            float sx=0,sy=0;m_designUi->place(*item,sx,sy);
+            parts.push_back({id,{sx,sy,item->w*factor,item->h*factor},item->translateX,item->translateY,factor});
+        }
+        return parts;
+    }
+    BlueprintWorkspace::WidgetBounds BlueprintWorkspace::widgetBounds(const std::vector<WidgetResizePart>& parts)
+    {
+        if(parts.empty())return {};
+        float x=parts.front().bounds.x,y=parts.front().bounds.y,r=x+parts.front().bounds.w,b=y+parts.front().bounds.h;
+        for(const auto& part:parts){const auto& box=part.bounds;x=std::min(x,box.x);y=std::min(y,box.y);r=std::max(r,box.x+box.w);b=std::max(b,box.y+box.h);}
+        return {x,y,r-x,b-y};
+    }
+    BlueprintWorkspace::WidgetBounds BlueprintWorkspace::widgetResizedBounds() const
+    {
+        const auto& old=m_widgetResizeBounds;
+        float minW=1,minH=1;
+        for(const auto& part:m_widgetResizeParts)
+        {minW=std::max(minW,old.w*part.scale/part.bounds.w);minH=std::max(minH,old.h*part.scale/part.bounds.h);}
+        const float w=std::max(minW,old.w+static_cast<float>(m_widgetResizeX)*m_widgetPreviewDx),h=std::max(minH,old.h+static_cast<float>(m_widgetResizeY)*m_widgetPreviewDy);
+        return {old.x+(m_widgetResizeX<0?old.w-w:0.f),old.y+(m_widgetResizeY<0?old.h-h:0.f),w,h};
+    }
+    void BlueprintWorkspace::snapWidgetMove(float toleranceX,float toleranceY)
+    {
+        m_widgetGuideX=m_widgetGuideY=false;
+        if(!m_widgetSmartGuides||!m_designUi||m_widgetResizeX||m_widgetResizeY)return;
+        const auto parts=widgetResizeParts();if(parts.empty())return;
+        const auto box=widgetBounds(parts);
+        const float movingX[]={box.x+m_widgetPreviewDx,box.x+box.w*0.5f+m_widgetPreviewDx,box.x+box.w+m_widgetPreviewDx};
+        const float movingY[]={box.y+m_widgetPreviewDy,box.y+box.h*0.5f+m_widgetPreviewDy,box.y+box.h+m_widgetPreviewDy};
+        float bestX=toleranceX,bestY=toleranceY,deltaX=0,deltaY=0;
+        const auto candidate=[&](float x,float y,float w,float h)
+        {
+            const float xs[]={x,x+w*0.5f,x+w},ys[]={y,y+h*0.5f,y+h};
+            for(float dest:xs)for(float from:movingX)if(std::abs(dest-from)<bestX)
+            {bestX=std::abs(dest-from);deltaX=dest-from;m_widgetGuideAtX=dest;m_widgetGuideX=true;}
+            for(float dest:ys)for(float from:movingY)if(std::abs(dest-from)<bestY)
+            {bestY=std::abs(dest-from);deltaY=dest-from;m_widgetGuideAtY=dest;m_widgetGuideY=true;}
+        };
+        const auto& target=m_document.target();candidate(0,0,static_cast<float>(target.width()),static_cast<float>(target.height()));
+        const auto visit=[&](auto&& self,Widget& item)->void
+        {
+            if(!item.paints()||(!item.id.empty()&&widgetSelected(item.id)))return;
+            bool containsSelection=false;
+            for(const auto& part:parts)if(auto* selected=m_designUi->find(part.id.c_str()))
+                for(auto* parent=selected->parent;parent;parent=parent->parent)if(parent==&item){containsSelection=true;break;}
+            if(!containsSelection&&!item.id.empty()&&item.id.find('/')==std::string::npos)
+            {float sx=0,sy=0;m_designUi->place(item,sx,sy);const float factor=item.visualScale();if(factor>0)candidate(sx,sy,item.w*factor,item.h*factor);}
+            for(auto* child:item.children)self(self,*child);
+        };
+        visit(visit,m_designUi->root());
+        m_widgetPreviewDx+=deltaX;m_widgetPreviewDy+=deltaY;
+    }
     bool BlueprintWorkspace::widgetLocked(const std::string& id) const
     {
         return std::find(m_widgetLocks.begin(),m_widgetLocks.end(),m_visualSelection+"/"+id)!=m_widgetLocks.end();
@@ -2596,7 +2673,9 @@ namespace nx
         layout.leftDx=12-ox-280;layout.leftDy=96-oy-156;
         layout.rightDx=kWidth-12-rightWidth-ox-630;layout.rightDy=96-oy-156;
         layout.propsDy=layout.rightDy-161;
-        layout.paletteRows=static_cast<unsigned>(std::clamp(std::floor((kBottom-200.f)*0.38f/24.f),8.f,14.f));
+        const float maxPaletteRows=std::max(3.f,std::floor((kBottom-340.f)/24.f));
+        const float requestedRows=std::floor((kBottom-200.f)*m_widgetPaletteFraction/24.f);
+        layout.paletteRows=static_cast<unsigned>(std::clamp(m_widgetPaletteFraction==0.38f?std::clamp(requestedRows,8.f,14.f):requestedRows,3.f,maxPaletteRows));
         layout.paletteStart=216;layout.paletteEnd=layout.paletteStart+24.f*layout.paletteRows;layout.hierarchyStart=layout.paletteEnd+44;
         layout.hierarchyRows=static_cast<unsigned>(std::max(3.f,std::floor((kBottom-48-(layout.hierarchyStart+layout.leftDy+oy)-70)/30.f)));
         layout.hierarchyEnd=layout.hierarchyStart+30.f*layout.hierarchyRows;
@@ -2665,6 +2744,7 @@ namespace nx
                 if(y>=112-modalY()&&y<kBottom-48-modalY()&&std::abs(x-(layout.centerLeft-6))<=5)m_widgetSplitter=1;
                 else if(y>=112-modalY()&&y<kBottom-48-modalY()&&std::abs(x-(layout.centerRight+6))<=5)m_widgetSplitter=2;
                 else if(m_widgetTimeline&&x>=layout.centerLeft&&x<=layout.centerRight&&std::abs(y-(layout.timelineY-4))<=5)m_widgetSplitter=3;
+                else if(x>=280+layout.leftDx&&x<=280+layout.leftDx+330*layout.leftScale&&std::abs(y-(layout.paletteEnd+layout.leftDy-2))<=4)m_widgetSplitter=4;
             }
             if(m_widgetSplitter)
             {
@@ -2672,7 +2752,8 @@ namespace nx
                 {
                     if(m_widgetSplitter==1)m_widgetLeftWidth=std::clamp(x+modalX()-18.f,220.f,std::max(220.f,kWidth-(layout.rightScale*370.f)-290.f));
                     else if(m_widgetSplitter==2)m_widgetRightWidth=std::clamp(kWidth-(x+modalX())-18.f,260.f,std::max(260.f,kWidth-(layout.leftScale*330.f)-290.f));
-                    else m_widgetTimelineHeight=std::clamp(kBottom-52.f-(y+modalY()),150.f,std::max(150.f,(kBottom-160)*0.6f));
+                    else if(m_widgetSplitter==3)m_widgetTimelineHeight=std::clamp(kBottom-52.f-(y+modalY()),150.f,std::max(150.f,(kBottom-160)*0.6f));
+                    else m_widgetPaletteFraction=std::clamp((y-layout.leftDy-layout.paletteStart)/std::max(1.f,kBottom-200.f),0.10f,0.75f);
                 }
                 else {m_widgetSplitter=0;saveLayout(s);}
                 return;
@@ -2709,8 +2790,8 @@ namespace nx
             if(in(ax,ay,630,top,1000,top+33))
             {
                 m_widgetChoiceProperty.clear();
-                if(ax<730){m_widgetAnchors=!m_widgetAnchors;m_widgetEvents=m_widgetTimeline=m_widgetTimelinePlay=false;}
-                else if(ax<820){m_widgetTimeline=!m_widgetTimeline;m_widgetTimelinePlay=m_widgetTimelineScrub=false;m_widgetTimelineTime=0;m_widgetAnchors=m_widgetEvents=false;}
+                if(ax<730){m_widgetAnchors=!m_widgetAnchors;m_widgetAppearance=m_widgetEvents=m_widgetTimeline=m_widgetTimelinePlay=false;}
+                else if(ax<820){m_widgetAppearance=false;m_widgetTimeline=!m_widgetTimeline;m_widgetTimelinePlay=m_widgetTimelineScrub=false;m_widgetTimelineTime=0;m_widgetAnchors=m_widgetEvents=false;}
                 else if(ax<910)deleteSelectedWidget();
                 else
                 {
@@ -2894,7 +2975,7 @@ namespace nx
             if(in(pointerX,pointerY,barX,barY,layout.centerRight,barY+20))
             {
                 if(pointerX<barX+60)m_widgetGrid=!m_widgetGrid;
-                else if(pointerX<barX+120)m_widgetSnap=!m_widgetSnap;
+                else if(pointerX<barX+120){if(m_widgetSnap){m_widgetSnap=false;m_widgetSmartGuides=false;}else if(m_widgetSmartGuides){m_widgetSmartGuides=false;m_widgetSnap=true;}else m_widgetSmartGuides=true;}
                 else if(pointerX<barX+180)m_widgetSafeZones=!m_widgetSafeZones;
                 else{m_widgetZoom=1;m_widgetPanX=m_widgetPanY=0;}
                 return;
@@ -2904,8 +2985,11 @@ namespace nx
         {
             m_widgetPreviewDx=(pointerX-m_widgetDragX)/layout.previewScaleX;
             m_widgetPreviewDy=(pointerY-m_widgetDragY)/previewScale;
-            if(m_widgetSnap||s.input->raw().keys[static_cast<size_t>(Key::Shift)])
+            const bool gridSnap=m_widgetSnap||s.input->raw().keys[static_cast<size_t>(Key::Shift)];
+            m_widgetGuideX=m_widgetGuideY=false;
+            if(gridSnap)
             {const float step=8.f*m_widgetDragScale;m_widgetPreviewDx=std::round(m_widgetPreviewDx/step)*step;m_widgetPreviewDy=std::round(m_widgetPreviewDy/step)*step;}
+            else snapWidgetMove(6.f/layout.previewScaleX,6.f/previewScale);
             if(left)return;
             m_widgetPreviewDrag=false;
             if(m_widgetDragRevision==m_document.revision()&&
@@ -2913,16 +2997,25 @@ namespace nx
             {
                 if(m_widgetResizeX||m_widgetResizeY)
                 {
-                    const float dx=m_widgetPreviewDx/m_widgetDragScale,dy=m_widgetPreviewDy/m_widgetDragScale;
-                    const float nextW=std::max(1.f,m_widgetResizeWidth+static_cast<float>(m_widgetResizeX)*dx),nextH=std::max(1.f,m_widgetResizeHeight+static_cast<float>(m_widgetResizeY)*dy);
-                    const float nextX=m_widgetBaseX+(m_widgetResizeX<0?m_widgetResizeWidth-nextW:0.f),nextY=m_widgetBaseY+(m_widgetResizeY<0?m_widgetResizeHeight-nextH:0.f);
-                    if(m_document.resizeVisualWidget(m_visualSelection,m_widgetSelection,nextX,nextY,nextW,nextH,m_status))m_status="Widget size updated. Ctrl+Z restores the entire resize.";
+                    const auto next=widgetResizedBounds();const auto& old=m_widgetResizeBounds;
+                    std::vector<BlueprintDocument::WidgetDimensions> dimensions;
+                    if(old.w>0&&old.h>0)
+                    {
+                        const float rx=next.w/old.w,ry=next.h/old.h;
+                        for(const auto& part:m_widgetResizeParts)
+                        {
+                            const auto& box=part.bounds;
+                            const float x=next.x+(box.x-old.x)*rx,y=next.y+(box.y-old.y)*ry;
+                            dimensions.push_back({part.id,part.tx+(x-box.x)/part.scale,part.ty+(y-box.y)/part.scale,std::max(1.f,box.w*rx/part.scale),std::max(1.f,box.h*ry/part.scale)});
+                        }
+                    }
+                    if(m_document.resizeVisualWidgets(m_visualSelection,dimensions,m_status))m_status="Widget size updated. Ctrl+Z restores the entire resize.";
                 }
-                else if(moveWidgetSelection(std::round(m_widgetPreviewDx),std::round(m_widgetPreviewDy)))
+                else if(moveWidgetSelection(m_widgetPreviewDx,m_widgetPreviewDy))
                     m_status="Widget position updated. Ctrl+Z undoes the entire drag.";
             }
             else m_status="Widget drag cancelled or unchanged.";
-            m_widgetResizeX=m_widgetResizeY=0;return;
+            m_widgetResizeX=m_widgetResizeY=0;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;return;
         }
         if(m_widgetDragging)
         {
@@ -2968,7 +3061,9 @@ namespace nx
         }
         if(!click)
         {
-            if(layout.wide&&!m_widgetEvents&&!m_widgetAnchors&&m_widgetChoiceProperty.empty()&&in(x,y,630,439,1000,layout.propertyEnd))
+            if(m_widgetAppearance&&in(x,y,630,475,1000,layout.propertyEnd))
+            {const size_t rowsVisible=static_cast<size_t>(std::max(1.f,std::floor((layout.propertyEnd-475)/28.f)));const size_t rowsTotal=m_themeState?4u:9u;if(s.input->wheel()<0&&m_widgetPropertyFirst+rowsVisible<rowsTotal)++m_widgetPropertyFirst;if(s.input->wheel()>0&&m_widgetPropertyFirst)--m_widgetPropertyFirst;}
+            if(layout.wide&&!m_widgetAppearance&&!m_widgetEvents&&!m_widgetAnchors&&m_widgetChoiceProperty.empty()&&in(x,y,630,439,1000,layout.propertyEnd))
             {
                 auto props=widgetDetailsFor(tree.root(),m_widgetSelection,m_widgetAdvanced);
                 if(!m_widgetPropertyQuery.empty()){auto extra=widgetDetailsFor(tree.root(),m_widgetSelection,!m_widgetAdvanced);props.insert(props.end(),extra.begin(),extra.end());props.erase(std::remove_if(props.begin(),props.end(),[&](const char* q){const std::string key=q;const std::string pair=key=="minWidth"?" maxWidth max width":key=="minHeight"?" maxHeight max height":key=="translateX"?" translateY render position":"";return !widgetSearchMatch(key+" "+studioPropertyLabel(q)+pair,m_widgetPropertyQuery);}),props.end());}
@@ -2988,23 +3083,18 @@ namespace nx
             {
                 m_widgetMarquee=true;m_widgetMarqueeX=m_widgetMarqueeEndX=pointerX;m_widgetMarqueeY=m_widgetMarqueeEndY=pointerY;return;
             }
-            if(!control&&!widgetGroupActive()&&!m_widgetSelection.empty()&&!widgetLocked(m_widgetSelection)&&!m_widgetTimeline)
+            if(!control&&!m_widgetSelection.empty()&&!m_widgetTimeline)
             {
-                if(auto* selected=m_designUi->find(m_widgetSelection.c_str()))
+                const auto parts=widgetResizeParts();const auto bounds=widgetBounds(parts);
+                if(!parts.empty())for(int iy=-1;iy<=1;++iy)for(int ix=-1;ix<=1;++ix)if(ix||iy)
                 {
-                    float sx=0,sy=0;m_designUi->place(*selected,sx,sy);
-                    const float factor=selected->visualScale(),w=selected->w*factor,h=selected->h*factor;
-                    for(int iy=-1;iy<=1;++iy)for(int ix=-1;ix<=1;++ix)if(ix||iy)
+                    const float hx=bounds.x+bounds.w*(static_cast<float>(ix)+1.f)*0.5f,hy=bounds.y+bounds.h*(static_cast<float>(iy)+1.f)*0.5f;
+                    if(std::abs(localX-hx)*layout.previewScaleX<=7.f&&std::abs(localY-hy)*previewScale<=7.f)
                     {
-                        const float hx=sx+w*(static_cast<float>(ix)+1.f)*0.5f,hy=sy+h*(static_cast<float>(iy)+1.f)*0.5f;
-                        if(std::abs(localX-hx)*layout.previewScaleX<=7.f&&std::abs(localY-hy)*previewScale<=7.f)
-                        {
-                            m_widgetResizeX=ix;m_widgetResizeY=iy;m_widgetResizeWidth=selected->w;m_widgetResizeHeight=selected->h;
-                            m_widgetBaseX=selected->translateX;m_widgetBaseY=selected->translateY;
-                            m_widgetDragX=pointerX;m_widgetDragY=pointerY;m_widgetPreviewDx=m_widgetPreviewDy=0;
-                            m_widgetDragRevision=m_document.revision();m_widgetDragScale=std::max(factor,0.000001f);m_widgetPreviewDrag=true;
-                            m_status="Resize widget. Shift snaps to the 8-pixel grid.";return;
-                        }
+                        m_widgetResizeX=ix;m_widgetResizeY=iy;m_widgetResizeParts=parts;m_widgetResizeBounds=bounds;
+                        m_widgetDragX=pointerX;m_widgetDragY=pointerY;m_widgetPreviewDx=m_widgetPreviewDy=0;
+                        m_widgetDragRevision=m_document.revision();m_widgetDragScale=1;m_widgetPreviewDrag=true;
+                        m_status="Resize selection. Shift snaps to the 8-pixel grid.";return;
                     }
                 }
             }
@@ -3040,7 +3130,7 @@ namespace nx
             return;
         }
         if(in(x,y,510,156,610,189)){m_widgetPreviewState=m_widgetPreviewState>=5?-1:m_widgetPreviewState+1;return;}
-        if(in(x,y,752,156,818,189)){openFloatingPanel(s,0);return;}
+        if(in(x,y,752,156,818,189)){const auto panel=StudioPanel::WidgetDetails;const auto bit=1u<<static_cast<unsigned>(panel);if(m_floatPanels&bit){s.platform->closeStudioPanel(panel);m_floatPanels&=~bit;saveLayout(s);}else openFloatingPanel(s,static_cast<unsigned>(panel));return;}
         if(in(x,y,630,156,752,189)){if(m_visualWorkspace){rememberVisualTab();m_visualWorkspace=false;}m_widgetDesigner=false;releaseWidgetPreview();return;}
         if(in(x,y,820,156,1000,189)){m_targetResolutionMenu=true;return;}
         if(in(x,y,280,156,500,189))
@@ -3112,7 +3202,42 @@ namespace nx
             {m_widgetMulti.clear();m_widgetSelection=created;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;m_status="Duplicated widget subtree.";}
             return;
         }
-        if(in(x,y,630,420,1000,438)){if((m_widgetTimeline&&!layout.wide)||m_widgetAnchors){m_widgetTimeline=m_widgetTimelinePlay=m_widgetAnchors=false;return;}m_widgetPropertyFirst=0;m_widgetEvents=x>=877;m_widgetAdvanced=x>=753&&x<877;m_widgetUnbind=m_widgetNavigation=false;return;}
+        if(in(x,y,630,420,1000,438)){if((m_widgetTimeline&&!layout.wide)||m_widgetAnchors){m_widgetTimeline=m_widgetTimelinePlay=m_widgetAnchors=false;return;}m_widgetPropertyFirst=0;m_widgetEvents=x>=907.5f;m_widgetAppearance=x>=815.f&&x<907.5f;m_widgetAdvanced=x>=722.5f&&x<815.f;m_widgetUnbind=m_widgetNavigation=false;return;}
+        if(m_widgetAppearance)
+        {
+            if(m_widgetSelection.empty())return;
+            const auto themeId=widgetThemeId(),styleName=widgetStyleName();
+            if(in(x,y,630,439,1000,472))
+            {
+                if(themeId.empty())
+                {
+                    std::string created;
+                    if(m_document.createVisualAsset("theme",created,m_status)&&m_document.setVisualTheme(m_visualSelection,created,m_status))m_status="Created a theme for this widget page. Styles may be shared by multiple widgets.";
+                }
+                else {m_themeState=(m_themeState+1)%6;m_widgetPropertyFirst=0;m_widgetPreviewState=static_cast<int>(m_themeState);}
+                return;
+            }
+            if(themeId.empty()||styleName.empty())return;
+            const unsigned count=m_themeState?8u:18u;
+            if(!in(x,y,630,475,1000,layout.propertyEnd))return;
+            const auto index=(m_widgetPropertyFirst+static_cast<size_t>((y-475)/28))*2+static_cast<unsigned>(x>=815);
+            if(index>=count)return;
+            const char* prop=index<16?themeProps[index]:index==16?"font":"image";
+            m_visualProperty=prop;m_themeStyle=styleName;m_widgetThemeEditId=themeId;
+            const auto* asset=m_document.visualAsset(themeId);JsonTree themeTree;
+            if(!asset||!themeTree.parse(asset->source.data(),asset->source.size()))return;
+            const auto base=themeTree.root()["styles"][styleName.c_str()];
+            const auto state=m_themeState?base[themeStates[m_themeState]]:base;
+            const auto field=state[prop];m_visualText=field.isNumber()?std::to_string(field.exact()):field.text();
+            if(themeColorProperty(prop)&&!m_visualText.empty()&&m_visualText.front()=='#')m_visualText.erase(0,1);
+            if(themeMediaProperty(prop))
+            {
+                m_themeMediaFiles.clear();m_themeMediaFirst=0;std::vector<std::string> available;std::string error;
+                if(blueprintListAssets(*s.platform,m_document.assetRoot,assetScreen(),available,error))
+                    for(const auto& file:available)if(themeMediaMatch(prop,file))m_themeMediaFiles.push_back(file);
+            }
+            m_visualInput=7;s.input->setTyping(true);m_status="Edit shared style "+styleName+"; blank restores the default.";return;
+        }
         if(m_widgetTimeline&&!layout.wide)
         {
             if(m_widgetSelection.empty())return;
@@ -3250,6 +3375,19 @@ namespace nx
             m_visualInput=layout.wide&&widgetInlineProperty(m_visualProperty)?17:4;m_widgetInlineReplace=true;s.input->setTyping(true);m_status=m_visualProperty=="padding"?"Padding: one number, X,Y, or left,top,right,bottom.":m_visualProperty=="grow"?"Slot size: 0 = Auto; positive = relative Fill weight.":m_visualProperty=="gridSlot"?"Grid: row,column,rowSpan,columnSpan (zero-based; blank = Auto).":m_visualProperty=="scaleMode"?"Scale Box: fit or down-only (blank = fit).":"Edit property; blank uses default (except text).";
         }
     }
+    void BlueprintWorkspace::drawInspectorField(Canvas& c,float x,float y,float w,float h,const std::string& value,bool active,const char* prefix,bool hover)
+    {
+        const Color ink{0.88f,0.92f,0.97f,1},mutedInk{0.65f,0.72f,0.80f,1},highlight{0.38f,0.72f,1,1};
+        studioButton(c,x,y,w,h,active||hover?studioSelected:studioField,active?highlight:studioBorder);
+        float offset=5;
+        if(prefix&&*prefix)
+        {
+            const Color axisInk=prefix[0]=='X'?Color{0.95f,0.42f,0.40f,1}:prefix[0]=='Y'?Color{0.45f,0.85f,0.55f,1}:prefix[0]=='Z'?Color{0.48f,0.70f,1,1}:mutedInk;
+            c.text(*m_font,prefix,x+5,y+3,axisInk);offset=prefix[1]?36.f:17.f;
+        }
+        c.push();c.clip(x+offset,y,w-offset-3,h);
+        drawEntryText(c,value.c_str(),x+offset,y+3,ink,active,nullptr,Align::Left,w-offset-5);c.pop();
+    }
     void BlueprintWorkspace::drawWidgetDesigner(Canvas& c)
     {
         const auto button=[&](float x,float y,float width,const char* label)
@@ -3285,6 +3423,7 @@ namespace nx
             editorWidgetIcon(c,designPalette[at],xx+5,yy+5,accent);
             c.clip(xx+23,yy,302,23);c.text(*m_font,paletteLabels[at],xx+23,yy+2,text);c.noClip();
         }
+        if(layout.wide)c.rect(280,layout.paletteEnd-3,330,3,studioBorder);
         studioSection(c,280,layout.paletteEnd,330,19);
         c.text(*m_font,"HIERARCHY v",284,layout.paletteEnd+2,accent);
         studioButton(c,420,layout.paletteEnd,98,19,studioRaised);c.text(*m_font,paletteCategories[m_widgetPaletteCategory],469,layout.paletteEnd+2,text,Align::Center);
@@ -3343,7 +3482,7 @@ namespace nx
         }
         c.pop();
         c.push();c.translate(layout.rightDx+630,layout.rightDy);c.scale(layout.rightScale,1);c.translate(-630,0);
-        button(630,156,120,"Back to content");button(752,156,66,"Float");button(820,156,180,(std::to_string(m_document.target().width())+" x "+std::to_string(m_document.target().height())+" v").c_str());
+        button(630,156,120,"Back to content");button(752,156,66,(m_floatPanels&(1u<<static_cast<unsigned>(StudioPanel::WidgetDetails)))?"Dock":"Float");button(820,156,180,(std::to_string(m_document.target().width())+" x "+std::to_string(m_document.target().height())+" v").c_str());
         const float actionsY=layout.wide?194.f:620.f;
         button(630,actionsY,98,"Anchors");button(730,actionsY,88,"Timeline");button(820,actionsY,88,"Delete");button(910,actionsY,90,"UI report");
         c.pop();
@@ -3372,7 +3511,7 @@ namespace nx
             c.rect(layout.centerLeft,112-modalY(),layout.centerRight-layout.centerLeft,m_widgetTimeline?layout.timelineY+modalY()-120:kBottom-160,{0.065f,0.065f,0.07f,1});
             c.clip(layout.centerLeft+6,92-modalY(),std::max(0.f,layout.centerRight-layout.centerLeft-246),20);c.text(*m_font,(std::string("DESIGN PREVIEW / ")+target.resolutionName()).c_str(),layout.centerLeft+12,92-modalY(),muted);c.noClip();
             const std::string fitLabel=m_widgetZoom==1&&m_widgetPanX==0&&m_widgetPanY==0?"Fit":std::to_string(static_cast<int>(m_widgetZoom*100))+"%";
-            const char* tools[]={"Grid","Snap","Safe",fitLabel.c_str()};const bool states[]={m_widgetGrid,m_widgetSnap,m_widgetSafeZones,false};
+            const char* tools[]={"Grid",m_widgetSnap?"Snap 8":m_widgetSmartGuides?"Smart":"Snap off","Safe",fitLabel.c_str()};const bool states[]={m_widgetGrid,m_widgetSnap||m_widgetSmartGuides,m_widgetSafeZones,false};
             for(unsigned i=0;i<4;++i){const float tx=layout.centerRight-236+60.f*i;studioButton(c,tx,92-modalY(),i==3?54.f:58.f,19,states[i]?studioSelected:studioRaised);c.text(*m_font,tools[i],tx+27,93-modalY(),text,Align::Center);}
         }
         c.push();
@@ -3393,12 +3532,6 @@ namespace nx
                 float sx=0,sy=0;m_designUi->place(*selected,sx,sy);
                 const float selectedWidth=selected->w*selected->visualScale(),selectedHeight=selected->h*selected->visualScale();
                 c.roundLine(sx,sy,selectedWidth,selectedHeight,0,2,widgetLocked(m_widgetSelection)?muted:accent);
-                if(!widgetGroupActive()&&!widgetLocked(m_widgetSelection)&&!m_widgetTimeline)
-                {
-                    const float hw=4.f/layout.previewScaleX,hh=4.f/scale;
-                    for(int iy=-1;iy<=1;++iy)for(int ix=-1;ix<=1;++ix)if(ix||iy)
-                    {const float hx=sx+selectedWidth*(static_cast<float>(ix)+1.f)*0.5f,hy=sy+selectedHeight*(static_cast<float>(iy)+1.f)*0.5f;c.rect(hx-hw,hy-hh,hw*2,hh*2,accent);}
-                }
                 if(m_widgetNavigation)
                 {
                     const auto source=designItem(tree.root(),m_widgetSelection);
@@ -3416,21 +3549,38 @@ namespace nx
                         c.line(ax,ay,dx,dy,3,ink[i]);c.circle(dx,dy,6,ink[i]);
                     }
                 }
-                if(m_widgetPreviewDrag)
-                {
-                    const bool resizing=m_widgetResizeX||m_widgetResizeY;
-                    const float gw=resizing?std::max(m_widgetDragScale,selectedWidth+static_cast<float>(m_widgetResizeX)*m_widgetPreviewDx):selectedWidth,gh=resizing?std::max(m_widgetDragScale,selectedHeight+static_cast<float>(m_widgetResizeY)*m_widgetPreviewDy):selectedHeight;
-                    const float gx=sx+(resizing?(m_widgetResizeX<0?selectedWidth-gw:0.f):m_widgetPreviewDx),gy=sy+(resizing?(m_widgetResizeY<0?selectedHeight-gh:0.f):m_widgetPreviewDy);
-                    c.rect(gx,gy,gw,gh,{0.25f,0.85f,0.55f,0.12f});
-                    c.roundLine(gx,gy,gw,gh,0,2,accent);
-                }
             }
             if(widgetGroupActive())for(const auto& id:m_widgetMulti)if(id!=m_widgetSelection)
             {
                 auto* item=m_designUi->find(id.c_str());if(!item)continue;
                 float sx=0,sy=0;m_designUi->place(*item,sx,sy);const float factor=item->visualScale();
                 c.roundLine(sx,sy,item->w*factor,item->h*factor,0,2,widgetLocked(id)?muted:accent);
-                if(m_widgetPreviewDrag&&!widgetLocked(id))c.roundLine(sx+m_widgetPreviewDx,sy+m_widgetPreviewDy,item->w*factor,item->h*factor,0,2,accent);
+            }
+            if(!m_widgetTimeline)
+            {
+                const bool resizing=m_widgetPreviewDrag&&(m_widgetResizeX||m_widgetResizeY);
+                const auto parts=resizing?m_widgetResizeParts:widgetResizeParts();
+                const auto bounds=widgetBounds(parts);
+                if(!parts.empty())
+                {
+                    const auto next=resizing?widgetResizedBounds():bounds;
+                    if(widgetGroupActive())c.roundLine(bounds.x,bounds.y,bounds.w,bounds.h,0,1,accent);
+                    if(m_widgetPreviewDrag)
+                    {
+                        for(const auto& part:parts)
+                        {
+                            const auto& box=part.bounds;
+                            const float rx=resizing?next.w/bounds.w:1.f,ry=resizing?next.h/bounds.h:1.f;
+                            const float gx=resizing?next.x+(box.x-bounds.x)*rx:box.x+m_widgetPreviewDx,gy=resizing?next.y+(box.y-bounds.y)*ry:box.y+m_widgetPreviewDy;
+                            c.rect(gx,gy,box.w*rx,box.h*ry,{0.25f,0.85f,0.55f,0.12f});c.roundLine(gx,gy,box.w*rx,box.h*ry,0,2,accent);
+                        }
+                        if(m_widgetGuideX)c.line(m_widgetGuideAtX,0,m_widgetGuideAtX,height,1.f/scale,{1,0.65f,0.2f,1});
+                        if(m_widgetGuideY)c.line(0,m_widgetGuideAtY,width,m_widgetGuideAtY,1.f/scale,{1,0.65f,0.2f,1});
+                    }
+                    const float hw=4.f/layout.previewScaleX,hh=4.f/scale;
+                    for(int iy=-1;iy<=1;++iy)for(int ix=-1;ix<=1;++ix)if(ix||iy)
+                    {const float hx=next.x+next.w*(static_cast<float>(ix)+1.f)*0.5f,hy=next.y+next.h*(static_cast<float>(iy)+1.f)*0.5f;c.rect(hx-hw,hy-hh,hw*2,hh*2,accent);}
+                }
             }
             c.pop();
         }
@@ -3518,16 +3668,43 @@ namespace nx
         }
         else
         {
-            const char* names[]={"Details","Advanced","Events"};
-            for(unsigned i=0;i<3;++i)
+            const char* names[]={"Details","Advanced","Appearance","Events"};
+            for(unsigned i=0;i<4;++i)
             {
-                const bool selected=i==0?!m_widgetAdvanced&&!m_widgetEvents:i==1?m_widgetAdvanced&&!m_widgetEvents:m_widgetEvents;
-                const float x=630+123.34f*i;
-                studioButton(c,x,420,121,18,selected?studioAction:studioRaised,selected?accent:studioBorder);
-                c.text(*m_font,names[i],x+60,420,text,Align::Center);
+                const bool selected=i==0?!m_widgetAdvanced&&!m_widgetEvents&&!m_widgetAppearance:i==1?m_widgetAdvanced:i==2?m_widgetAppearance:m_widgetEvents;
+                const float x=630+92.5f*i;
+                studioButton(c,x,420,90,18,selected?studioAction:studioRaised,selected?accent:studioBorder);
+                c.clip(x,420,90,18);c.text(*m_font,names[i],x+45,420,text,Align::Center);c.noClip();
             }
         }
-        if(m_widgetTimeline&&!layout.wide)
+        if(m_widgetAppearance&&!m_widgetAnchors&&!(m_widgetTimeline&&!layout.wide))
+        {
+            const auto themeId=widgetThemeId(),styleName=widgetStyleName();
+            if(m_widgetSelection.empty())c.text(*m_font,"Select a widget to edit its style.",635,450,muted);
+            else if(themeId.empty())button(630,439,370,"Create page theme");
+            else
+            {
+                button(630,439,370,("Style: "+styleName+" / "+themeStates[m_themeState]+" >").c_str());
+                const auto* asset=m_document.visualAsset(themeId);JsonTree themeTree;
+                if(asset&&themeTree.parse(asset->source.data(),asset->source.size()))
+                {
+                    const auto base=themeTree.root()["styles"][styleName.c_str()],state=m_themeState?base[themeStates[m_themeState]]:base;
+                    const unsigned count=m_themeState?8u:18u;
+                    for(size_t i=m_widgetPropertyFirst*2;i<count;++i)
+                    {
+                        const float xx=630+185.f*static_cast<float>(i%2),yy=475+28.f*static_cast<float>(i/2-m_widgetPropertyFirst);if(yy+27>layout.propertyEnd)break;
+                        const char* prop=i<16?themeProps[i]:i==16?"font":"image";const auto field=state[prop];
+                        const std::string value=field.isNumber()?shorten(std::to_string(field.exact()),7):field.isString()?shorten(field.text(),12):"Default";
+                        studioButton(c,xx,yy,182,26,studioField);c.push();c.clip(xx+4,yy,174,26);c.text(*m_font,prop,xx+4,yy+4,muted);
+                        if(themeColorProperty(prop)&&field.isString()){c.rect(xx+100,yy+5,20,16,themePickerColor(field.text()));c.text(*m_font,value.c_str(),xx+123,yy+4,text);}
+                        else c.text(*m_font,value.c_str(),xx+178,yy+4,text,Align::Right);
+                        c.pop();
+                    }
+                    if(475+28.f*static_cast<float>((count+1)/2)+18<layout.propertyEnd)c.text(*m_font,"Shared style: changes affect matching widgets.",635,475+28.f*static_cast<float>((count+1)/2),muted);
+                }
+            }
+        }
+        else if(m_widgetTimeline&&!layout.wide)
         {
             const auto a=designItem(tree.root(),m_widgetSelection)["animation"];
             const float duration=a["duration"].exists()?std::clamp(a["duration"].number(),0.01f,60.f):2.f;
@@ -3631,15 +3808,14 @@ namespace nx
                             const auto part=key=="offset"?field[axis]:selected[partName];
                             const bool active=m_visualInput==17&&m_visualProperty==partName;
                             const std::string partText=active?m_visualText:part.exists()?shorten(std::to_string(part.exact()),8):"Auto";
-                            studioButton(c,fx,yy+1,106,23,active?studioSelected:studioField,active?accent:studioBorder);
-                            const std::string prefix=key=="offset"||key=="translateX"?(axis?"Y ":"X "):(axis?"Max ":"Min ");
-                            c.clip(fx+4,yy,100,24);c.text(*m_font,(prefix+partText+(active&&m_caretVisible?"|":"")).c_str(),fx+4,yy+3,text);c.noClip();
+                            const char* prefix=key=="offset"||key=="translateX"?(axis?"Y":"X"):(axis?"Max":"Min");
+                            drawInspectorField(c,fx,yy+1,106,23,partText,active,prefix);
                         }
                     }
                     else
                     {
                         const bool active=m_visualInput==17&&m_visualProperty==prop;
-                        studioButton(c,xx+150,yy+1,216,23,active||hover?studioSelected:studioField,active?accent:studioBorder);c.clip(xx+155,yy,186,25);c.text(*m_font,active?(m_visualText+(m_caretVisible?"|":"")).c_str():value.c_str(),xx+155,yy+3,text);c.noClip();
+                        drawInspectorField(c,xx+150,yy+1,216,23,active?m_visualText:value,active,nullptr,hover);
                         if(!widgetChoiceOptions(prop).empty())c.text(*m_font,"v",xx+352,yy+3,muted);
                     }
                     continue;
@@ -3733,7 +3909,7 @@ namespace nx
         if(m_visualInput)
         {
             const bool colorPicker=m_visualInput==7&&themeColorProperty(m_visualProperty),mediaPicker=m_visualInput==7&&themeMediaProperty(m_visualProperty);
-            if(colorPicker){unsigned colour=0;if(!m_rgbOpen){const auto old=themePickerColor(m_visualText);startRGB(themePickerHex(old).substr(0,6),true,old.a);}updateRGB(input,x,y,left,click,colour);if(!m_rgbOpen){if(m_rgbApplied){const auto value=colour?"#"+themePickerHex(rgbColour(colour,{1,1,1,1})).substr(0,6)+themePickerHex({0,0,0,m_rgbAlpha}).substr(6):std::string{};if(!m_document.setVisualThemeProperty(m_visualSelection,m_themeStyle,themeStates[m_themeState],m_visualProperty,value,m_status)){m_rgbOpen=true;return;}}m_visualInput=0;input.setTyping(false);}return;}
+            if(colorPicker){unsigned colour=0;if(!m_rgbOpen){const auto old=themePickerColor(m_visualText);startRGB(themePickerHex(old).substr(0,6),true,old.a);}updateRGB(input,x,y,left,click,colour);if(!m_rgbOpen){if(m_rgbApplied){const auto value=colour?"#"+themePickerHex(rgbColour(colour,{1,1,1,1})).substr(0,6)+themePickerHex({0,0,0,m_rgbAlpha}).substr(6):std::string{};if(!m_document.setVisualThemeProperty(m_widgetDesigner&&!m_widgetThemeEditId.empty()?m_widgetThemeEditId:m_visualSelection,m_themeStyle,themeStates[m_themeState],m_visualProperty,value,m_status)){m_rgbOpen=true;return;}}m_visualInput=0;input.setTyping(false);}return;}
             const float dialogTop=colorPicker?250.f:mediaPicker?265.f:286.f,footer=colorPicker?445.f:mediaPicker?505.f:379.f;
             if(mediaPicker&&m_visualProperty=="font"&&click&&in(x,y,650,270,840,298))
             {
@@ -3782,7 +3958,7 @@ namespace nx
                             (m_visualText.front()>='0'&&m_visualText.front()<='9')){m_status="Enter a valid style identifier.";break;}
                         m_themeStyle=m_visualText;
                     }
-                    if(m_visualInput==7){const auto nativeValue=themeColorProperty(m_visualProperty)&&!m_visualText.empty()&&m_visualText.front()!='#'?"#"+m_visualText:m_visualText;if(!m_document.setVisualThemeProperty(m_visualSelection,m_themeStyle,themeStates[m_themeState],m_visualProperty,nativeValue,m_status))break;}
+                    if(m_visualInput==7){const auto nativeValue=themeColorProperty(m_visualProperty)&&!m_visualText.empty()&&m_visualText.front()!='#'?"#"+m_visualText:m_visualText;if(!m_document.setVisualThemeProperty(m_widgetDesigner&&!m_widgetThemeEditId.empty()?m_widgetThemeEditId:m_visualSelection,m_themeStyle,themeStates[m_themeState],m_visualProperty,nativeValue,m_status))break;}
                     if(m_visualInput==10&&!m_document.editVisualActorPlacement(m_placementSelectedOwner,m_placementSelectedId,m_visualProperty,m_visualText,m_status))break;
                     if(m_visualInput==11){m_outlinerQuery=m_visualText;m_placementFirst=0;}
                     if(m_visualInput==9&&!m_document.setWidgetKey(m_visualSelection,m_widgetSelection,m_visualProperty,m_visualText,m_widgetTimelineTime,m_status))break;
@@ -3903,6 +4079,7 @@ namespace nx
         if(selected->kind=="sequence"){if(in(x,y,630,232,1000,266)){const auto id=selected->id;m_assetBrowser=false;beginSequenceAsset(id,input);}return;}
         if(selected->kind=="theme")
         {
+            m_widgetThemeEditId.clear();
             if(in(x,y,630,232,810,266))
             {m_visualInput=6;m_visualText=m_themeStyle;input.setTyping(true);m_status="Enter style name (e.g. button or custom).";return;}
             if(in(x,y,820,232,1000,266)){m_themeState=(m_themeState+1)%6;m_themeMedia=false;return;}
@@ -7468,7 +7645,7 @@ namespace nx
         const float cursor=atTime(m_sequenceTime);c.line(cursor,181,cursor,320,2,accent);c.triangle({cursor-5,181},{cursor+5,181},{cursor,190},accent,accent,accent);c.noClip();
         const auto& key=m_sequenceKeys[m_sequenceKey];const float values[]={key.time,key.from[0],key.from[1],key.from[2],key.to[0],key.to[1],key.to[2],key.fov};const char* labels[]={"Time (s)","Position X","Position Y","Position Z","Target X","Target Y","Target Z","FOV"};
         studioSection(c,120,338,1030,29);const auto keyLabel="KEY "+std::to_string(m_sequenceKey+1)+" / "+std::to_string(m_sequenceKeys.size())+"    |    Drag to retime (Shift = free)";c.text(*m_font,keyLabel.c_str(),130,344,accent);
-        for(unsigned i=0;i<8;++i){const float xx=120.f+129.f*static_cast<float>(i);c.text(*m_font,labels[i],xx,374,muted);c.roundRect(xx,395,123,26,3,static_cast<int>(i)==m_sequenceField?Color{0.24f,0.35f,0.48f,1}:Color{0.20f,0.23f,0.28f,1});const auto value=static_cast<int>(i)==m_sequenceField?m_sequenceText:std::to_string(values[i]);c.clip(xx+4,395,115,26);drawEntryText(c,value.c_str(),xx+5,400,text,static_cast<int>(i)==m_sequenceField,nullptr,Align::Left,112);c.noClip();}
+        for(unsigned i=0;i<8;++i){const float xx=120.f+129.f*static_cast<float>(i);c.text(*m_font,labels[i],xx,374,muted);const auto value=static_cast<int>(i)==m_sequenceField?m_sequenceText:std::to_string(values[i]);drawInspectorField(c,xx,395,123,26,value,static_cast<int>(i)==m_sequenceField);}
         const char* curves[]={"Camera path XZ","Position X","Position Y","Position Z","Target X","Target Y","Target Z","Field of view"};
         if(m_sequenceCurveTrack)
         {
@@ -8044,7 +8221,7 @@ namespace nx
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
-            if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
+            if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}

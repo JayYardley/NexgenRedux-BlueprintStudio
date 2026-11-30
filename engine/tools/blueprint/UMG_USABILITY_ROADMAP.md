@@ -6,7 +6,7 @@ Status legend: **initial** = code exists, exact revision verification and intera
 
 ## Phase 1 — shared controls and workspace foundation
 - [ ] Universal in-client drag-tab docking and detachment of all panels including rendered designer, preview, details and timeline; remove docked duplicate, persist bounds/layout, dock/restore/reset, separate monitor support (partial: existing native tool windows).
-- [ ] Reusable labeled inline fields with axis colors, paired min/max, Auto/Fill, direct entry and cursor (partial: UMG scalar/paired fields exist); apply same controls to actor, scene, graph and Sequencer.
+- [ ] Reusable labeled inline fields with axis colors, paired min/max, Auto/Fill, direct entry and cursor (partial: shared UMG/Sequencer field renderer); migrate editing/input behavior and actor, scene and graph fields.
 - [ ] Tab focus traversal, numeric scrub/drag, wheel stepping, safe arithmetic expression evaluation, per-component reset, keyboard focus and accessibility.
 - [ ] Robust shared selection/drag state, no underlying hidden editor input, transactional changes and Escape rollback.
 
@@ -18,17 +18,21 @@ Status legend: **initial** = code exists, exact revision verification and intera
 - [x] Initial hierarchy insertion line/highlight and drag edge autoscroll.
 - [x] Initial cursor-centered viewport zoom, middle mouse pan, Fit reset and F focus selected; zoom is relative to fitted view.
 - [x] Initial group left/center/right/top/center/bottom alignment and horizontal/vertical equal-gap distribution.
-- [ ] Configurable snapping, smart guides, rulers and fullscreen preview.
+- [x] Initial smart edge/center alignment guides for movement, with Smart/Grid/Off selector.
+- [ ] Configurable grid size, resize guides, rulers and fullscreen preview.
 - [x] Initial Ctrl+Click multi-selection in preview/hierarchy, Alt+drag or blank-area marquee, transactional group drag and arrow-key movement; Shift nudges eight pixels.
-- [ ] Group resizing, multi-edit and group/ungroup.
+- [x] Initial group bounding-box resize with atomic document transaction, rollback and undo; native flow constraints remain.
+- [ ] Multi-edit and group/ungroup.
 - [ ] Context menus, F2 rename, clipboard copy/paste including across assets; stable unique IDs and callback/reference remapping.
 - [x] Initial hierarchy expand/collapse all by clicking heading.
 - [ ] Searchable collapsible palette categories, favorites/recent widgets, folders/colors, reusable thumbnails; drag target feedback for palette insertion and auto-placement.
 - [ ] Single searchable inspector with collapsible Transform, Slot/Layout, Appearance, Behavior, Events categories instead of Details/Advanced, selected ID/name, reset controls, visual alignment buttons and relevant properties only.
-- [ ] Palette and hierarchy independent vertical resizing and full docking.
+- [x] Initial persisted independent palette/hierarchy divider.
+- [ ] Full docking, remove mirrored panels, detachable rendered viewports.
 
 ## Phase 3 — appearance
-- [ ] Expose existing theme and native state properties directly in widget inspector: RGBA/HEX picker, font previews, Normal/Hover/Pressed/Focused/Disabled state editor, shared styles and presets.
+- [x] Initial Appearance tab editing selected widget's shared native style, linked theme creation, RGBA/HEX picker, normal/hover/checked/focused/pressed/disabled state properties, font/image selection.
+- [ ] Font previews, per-widget style isolation, shared presets and appearance copy.
 - [ ] Gradients, independent border sides and corner radii, shadow offset/blur/opacity, image brushes and nine-slice, mask images, copy/paste appearance. Add native runtime functionality where absent; preserve Xbox compatibility and budget.
 - [ ] Render opacity, scale, pivot, rotation, independent per-axis transform controls and safe runtime/editor hit-test parity.
 

@@ -3021,3 +3021,19 @@ NX_TEST(studioGroupWidgetTranslationIsAtomic)
     NX_EXPECT(doc.undo()&&doc.visualAsset(id)->source==before);
     NX_EXPECT(doc.redo()&&doc.visualAsset(id)->source!=before);
 }
+
+NX_TEST(studioGroupWidgetResizeIsAtomic)
+{
+    BlueprintDocument doc;doc.create();std::string id,error;
+    NX_EXPECT(doc.createVisualAsset("widget",id,error)&&doc.appendVisualWidget(id,"button","A",error)&&doc.appendVisualWidget(id,"button","B",error));
+    const auto* initial=doc.visualAsset(id);NX_EXPECT(initial!=nullptr);if(!initial)return;
+    const std::string before=initial->source;const auto revision=doc.revision();
+    NX_EXPECT(!doc.resizeVisualWidgets(id,{{"item-1",20,30,40,50},{"item-2",0,0,0,20}},error)&&doc.revision()==revision);
+    NX_EXPECT(doc.visualAsset(id)->source==before);
+    NX_EXPECT(doc.resizeVisualWidgets(id,{{"item-1",20,30,40,50},{"item-2",-40,50,80,90}},error));
+    const auto* page=doc.visualAsset(id);NX_EXPECT(page!=nullptr);if(!page)return;
+    JsonTree tree;NX_EXPECT(tree.parse(page->source.data(),page->source.size()));
+    NX_EXPECT(tree.root()[0u]["width"].number()==40&&tree.root()[1u]["height"].number()==90);
+    NX_EXPECT(doc.undo()&&doc.visualAsset(id)->source==before);
+    NX_EXPECT(doc.redo()&&doc.visualAsset(id)->source!=before);
+}
