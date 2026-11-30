@@ -69,7 +69,7 @@ namespace nx
         int m_splitter=0;
         int m_componentRowBias=0,m_navRowBias=0,m_paletteRowBias=0,m_splitStartBias=0;
         size_t m_componentRows=3;
-        float m_widgetLeftWidth=330,m_widgetRightWidth=370,m_widgetTimelineHeight=194;
+        float m_widgetLeftWidth=330,m_widgetRightWidth=370,m_widgetTimelineHeight=194,m_widgetPaletteFraction=0.38f;
         int m_widgetSplitter=0;
         float m_splitStartY=0;
         bool m_detachLeft=false,m_detachRight=false,m_panelShortcut=false;
@@ -273,7 +273,10 @@ namespace nx
         bool m_widgetDesigner=false,m_widgetPalette=false,m_widgetFourThree=false,m_widgetEvents=false,m_widgetUnbind=false,m_widgetAnchors=false;
         bool m_targetResolutionMenu=false;
         unsigned m_widgetGuideMask=7; // editor-only overlays
-        bool m_widgetAdvanced=false,m_widgetNavigation=false;
+        bool m_widgetAdvanced=false,m_widgetNavigation=false,m_widgetAppearance=false;
+        std::string m_widgetThemeEditId;
+        std::string widgetThemeId() const;
+        std::string widgetStyleName() const;
         std::string m_widgetChoiceProperty;
         bool m_widgetInlineReplace=false;
         std::string m_widgetPaletteQuery,m_widgetHierarchyQuery,m_widgetPropertyQuery;
@@ -286,9 +289,19 @@ namespace nx
         void selectWidget(const std::string& id,bool toggle=false,bool keepGroup=false);
         bool moveWidgetSelection(float dx,float dy);
         bool alignWidgetSelection(unsigned mode);
+        struct WidgetBounds {float x=0,y=0,w=0,h=0;};
+        struct WidgetResizePart {std::string id;WidgetBounds bounds;float tx=0,ty=0,scale=1;};
+        std::vector<WidgetResizePart> widgetResizeParts() const;
+        static WidgetBounds widgetBounds(const std::vector<WidgetResizePart>& parts);
+        std::vector<WidgetResizePart> m_widgetResizeParts;
+        WidgetBounds m_widgetResizeBounds;
+        bool m_widgetSmartGuides=true,m_widgetGuideX=false,m_widgetGuideY=false;
+        float m_widgetGuideAtX=0,m_widgetGuideAtY=0;
+        void snapWidgetMove(float toleranceX,float toleranceY);
+        WidgetBounds widgetResizedBounds() const;
+        void drawInspectorField(Canvas& c,float x,float y,float w,float h,const std::string& value,bool active,const char* prefix=nullptr,bool hover=false);
         bool m_widgetGrid=false,m_widgetSnap=false,m_widgetSafeZones=false;
         int m_widgetResizeX=0,m_widgetResizeY=0;
-        float m_widgetResizeWidth=0,m_widgetResizeHeight=0;
         double m_widgetScrollAt=0;
         bool widgetLocked(const std::string& id) const;
         size_t m_widgetPropertyFirst=0;
@@ -297,7 +310,7 @@ namespace nx
         float m_widgetTimelineTime=0;
         double m_widgetTimelineLast=0;
         bool m_widgetDragging=false,m_widgetPreviewDrag=false;
-        float m_widgetPreviewDx=0,m_widgetPreviewDy=0,m_widgetBaseX=0,m_widgetBaseY=0,m_widgetDragScale=1;
+        float m_widgetPreviewDx=0,m_widgetPreviewDy=0,m_widgetDragScale=1;
         size_t m_widgetDragRevision=0;
         float m_widgetDragX=0,m_widgetDragY=0;
         std::string m_widgetDragId;

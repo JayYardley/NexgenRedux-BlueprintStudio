@@ -128,6 +128,8 @@ namespace nx
         struct WidgetPosition {std::string id;float x=0,y=0;};
         bool translateVisualWidgets(const std::string& id,const std::vector<WidgetPosition>& positions,std::string& error);
         bool translateVisualWidget(const std::string& id,const std::string& widget,float x,float y,std::string& error);
+        struct WidgetDimensions {std::string id;float x=0,y=0,width=1,height=1;};
+        bool resizeVisualWidgets(const std::string& id,const std::vector<WidgetDimensions>& dimensions,std::string& error);
         bool resizeVisualWidget(const std::string& id,const std::string& widget,float x,float y,float width,float height,std::string& error);
         bool duplicateVisualWidget(const std::string& id,const std::string& widget,std::string& created,std::string& error);
         bool moveVisualWidget(const std::string& id,const std::string& widget,int direction,std::string& error);

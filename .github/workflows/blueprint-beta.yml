@@ -218,6 +218,20 @@ jobs:
           Physical original Xbox validation remains outstanding; unrecognised FTP greetings require manual IP.
           EOF
           fi
+          if [[ "$suffix" == 8.6 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.6 — UMG authoring improvements
+          - Independent widget graphs, local variables and widget lifecycle support.
+          - Searchable palette, hierarchy and inspector; flexible hierarchy reparenting and render-position editing.
+          - Cursor-centred zoom, middle-button pan, multi-selection, marquee, group movement and alignment/distribution.
+          - Smart edge/centre snapping, proportional group resizing with atomic undo, grid and TV safe-area overlays.
+          - Shared inline inspector fields in UMG and Sequencer, and a native Appearance tab for shared theme styles, colours, interaction states, fonts and images.
+          - Persistent palette/hierarchy resizing and native floating tool controls.
+
+          Universal drag-anywhere docking and detachable rendered viewports remain incomplete. Appearance changes apply to matching shared styles, not isolated widget instances. Full inspector migration and physical Xbox testing remain outstanding. See the feature register and UMG usability roadmap for exact scope.
+          EOF
+          fi
           printf '\nBuilt from commit %s.\n' "$GITHUB_SHA" >> notes.md
           printf '\nVerification: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> notes.md
           gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Blueprint Studio Beta $suffix" --notes-file notes.md --prerelease --latest=false
