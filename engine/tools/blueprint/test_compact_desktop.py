@@ -231,6 +231,24 @@ with log.open("wb") as output:
             return "column" in widget["source"]
         wait_for(widget_has_column,"wide widget hierarchy authoring")
         shot("widget-designer-1920.png")
+        # At 1080p the inspector expands to two columns; edit the width
+        # through the second card and verify the native document, not only pixels.
+        click(1810,180)
+        xdo("type","240")
+        key("Return")
+        key("ctrl+s")
+        def widget_width_edited():
+            assets=json.loads(project.read_text())["visualAssets"]
+            widget=next(a for a in assets if a["kind"]=="widget")
+            def has_width(value):
+                if isinstance(value,dict):
+                    return value.get("width")==240 or any(has_width(v) for v in value.values())
+                if isinstance(value,list):
+                    return any(has_width(v) for v in value)
+                return False
+            return has_width(json.loads(widget["source"]))
+        wait_for(widget_width_edited,"two-column widget inspector width edit")
+        shot("widget-inspector-wide-1920.png")
         click(1812,110)
         shot("widget-designer-4x3-1920.png")
         click(1812,110)

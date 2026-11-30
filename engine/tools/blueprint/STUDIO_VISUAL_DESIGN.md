@@ -23,3 +23,8 @@ The README concept illustrations are the visual direction, not the implementatio
 ## Release gates
 
 Use the existing native verification suite, including document/sanitizer tests, real Linux GUI interaction, Windows and macOS compilation. Capture actual screenshots and compare them with the illustrated direction before claiming visual parity. Check native graph interaction, project browsing, drag/drop, tab switches, UMG preview, sequencer timing, typed fields, save/restore layouts and detached tools. The numbered beta workflow remains the sole publisher and requires all platform packages. Physical Xbox acceptance remains a separate check; editor chrome does not change console runtime visuals.
+
+
+## Second visual pass
+
+Actual run 46338639855 screenshots confirmed the native palette and showed dense inspector controls and a clipped title. The next revision uses measured title fitting, wide graph statistics, hover states, a category and pin-count inspector header, and adaptive two-column UMG property cards on tall workspaces with matching native input geometry. Compact layouts retain the three-column grid. Verify the new inspector by editing a property in the native X11 regression; compare fresh screenshots before release. The visual target remains prospective.

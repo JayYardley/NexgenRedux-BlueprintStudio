@@ -369,6 +369,7 @@ namespace nx
         std::string m_notice;
         size_t m_graph = 0, m_selection = static_cast<size_t>(-1), m_first = 0;
         float m_x = 0, m_y = 0, m_zoom = 1, m_lastX = 0, m_lastY = 0;
+        float m_studioPointerX=-10000,m_studioPointerY=-10000; // presentation only; never used for hit testing
         bool m_left = false, m_pan = false, m_wantedPointer = false;
         bool m_drag = false, m_dragMoved = false;
         bool m_marquee=false;
