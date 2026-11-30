@@ -27,7 +27,7 @@ namespace nx
     // Along or across a container.
     enum class UiPlace : u8 { Start, Center, End, Stretch, Spread, Inherit };
 
-    enum class UiEvent : u8 { Click, Change, Focus, Done, Draw, Row, Count };
+    enum class UiEvent : u8 { Click, Change, Focus, Done, Draw, Row, Construct, Destruct, Count };
 
     // One thing on a page. Counted: its parent holds it, and so may scripts. Outlives its Ui, and then does nothing.
     struct Widget : NonCopyable
@@ -77,6 +77,15 @@ namespace nx
         Color color{ 1, 1, 1, 1 };
         int index = -1;              // of a row in a list
         int tag = 0;                 // whatever a script likes
+        // State is owned by the actual native instance, not by a screen or asset ID.
+        // Storage allocates only when a script writes a local value.
+        enum class LocalType : u8 { Int, Float, Bool, Text };
+        struct LocalState { std::string name; LocalType type; double number=0; std::string text; };
+        std::vector<LocalState> locals;
+        const LocalState* localState(const std::string& name, LocalType type) const;
+        LocalState* writableLocalState(const std::string& name, LocalType type);
+        bool instanceRoot=false,lifecycleReady=false;
+        Widget* widgetInstance();
         asIScriptFunction* events[static_cast<size_t>(UiEvent::Count)] = {};
         void (*native)(Ui& ui, Widget& w) = nullptr;   // instead, for the engine's own
 
@@ -174,6 +183,9 @@ namespace nx
         void touch() { m_dirty = true; }
         void forget(Widget& w);
         void queue(Widget& w, UiEvent event, int number = 0);
+        // Lifecycle callbacks are queued only after successful JSON load and on explicit removal.
+        void beginLifecycle(Widget& w);
+        void endLifecycle(Widget& w);
         Widget* make(WidgetKind kind, const char* style);
         Assets& assets() { return m_assets; }
         const char* shown(const Widget& w) const;   // its text, in the language chosen

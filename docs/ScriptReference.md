@@ -1268,6 +1268,15 @@ Is told which of a dialog's buttons was pressed, or -1.
 | `void set_limit(uint) property` | Changes it. |
 | `int get_tag() const property` | A number for your own use. |
 | `void set_tag(int) property` | Changes it. |
+| `Widget@ get_widgetInstance() const property` | Nearest authored widget instance root, or null. |
+| `int getLocalInt(const string &in name, int fallback) const` | Reads a named instance-local integer; returns fallback if absent or wrong type. |
+| `bool setLocalInt(const string &in name, int value)` | Writes a named instance-local integer; false on invalid name, type or storage limit. |
+| `float getLocalFloat(const string &in name, float fallback) const` | Reads a named instance-local float; returns fallback if absent or wrong type. |
+| `bool setLocalFloat(const string &in name, float value)` | Writes a named instance-local float; false on invalid name, type or storage limit. |
+| `bool getLocalBool(const string &in name, bool fallback) const` | Reads a named instance-local Boolean; returns fallback if absent or wrong type. |
+| `bool setLocalBool(const string &in name, bool value)` | Writes a named instance-local Boolean; false on invalid name, type or storage limit. |
+| `string getLocalText(const string &in name, const string &in fallback) const` | Reads a named instance-local text; returns fallback if absent or wrong type. |
+| `bool setLocalText(const string &in name, const string &in value)` | Writes a named instance-local text; false on invalid name, type or storage limit. |
 | `int get_index() const property` | Which row of a list this is, or -1. |
 | `float get_width() const property` | How wide it must be. 0: as wide as it is given, or needs. |
 | `void set_width(float) property` | Changes it. |

@@ -189,6 +189,30 @@ namespace nx
         return page;
     }
 
+    const Widget::LocalState* Widget::localState(const std::string& name, LocalType type) const
+    {
+        if(!ui)return nullptr;
+        for(const auto& state:locals)if(state.name==name)return state.type==type?&state:nullptr;
+        return nullptr;
+    }
+
+    Widget::LocalState* Widget::writableLocalState(const std::string& name, LocalType type)
+    {
+        if(!ui||name.empty()||name.size()>64)return nullptr;
+        for(char ch:name)if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='_'))return nullptr;
+        for(auto& state:locals)if(state.name==name)return state.type==type?&state:nullptr;
+        if(locals.size()>=32)return nullptr;
+        locals.push_back({name,type,0,{}});
+        return &locals.back();
+    }
+
+    Widget* Widget::widgetInstance()
+    {
+        if(!ui)return nullptr;
+        for(auto* at=this;at;at=at->parent)if(at->instanceRoot)return at;
+        return nullptr;
+    }
+
     void Widget::remove()
     {
         Widget* from = parent;
@@ -196,6 +220,7 @@ namespace nx
         {
             return;
         }
+        if(ui)ui->endLifecycle(*this);
         for (u32 i = 0; i < from->children.count(); i++)
         {
             if (from->children[i] == this)
@@ -327,6 +352,7 @@ namespace nx
             }
             w->children.clear();
             w->style = nullptr;
+            w->locals.clear();w->lifecycleReady=false;
             w->ui = nullptr;
         }
         for (u32 i = 0; i < m_layerCount; i++)
@@ -416,6 +442,22 @@ namespace nx
         }
     }
 
+    void Ui::beginLifecycle(Widget& w)
+    {
+        if(w.lifecycleReady)return;
+        w.lifecycleReady=true;
+        queue(w,UiEvent::Construct);
+        for(auto* child:w.children)beginLifecycle(*child);
+    }
+
+    void Ui::endLifecycle(Widget& w)
+    {
+        if(!w.lifecycleReady)return;
+        w.lifecycleReady=false;
+        for(auto* child:w.children)endLifecycle(*child);
+        queue(w,UiEvent::Destruct);
+    }
+
     bool Ui::dispatch()
     {
         bool ok = true;
@@ -424,7 +466,7 @@ namespace nx
         now.swap(m_waiting);
         for (Waiting& w : now)
         {
-            if (ok && (w.widget == nullptr || w.widget->ui))
+            if (ok && (w.widget == nullptr || (w.widget->ui&&(w.event!=UiEvent::Construct||w.widget->lifecycleReady))))
             {
                 ok = m_host.callEvent(w.function, w.widget, nullptr, w.widget ? nullptr : &w.number);
             }

@@ -219,10 +219,21 @@ namespace nx
             resolution=static_cast<unsigned>(n);
             root=root["page"];
         }
-        if(!root.isArray())return build(root,into,path,screen,designOnly)!=nullptr||rollback();
-        for(Json v=root.first();v.exists();v=v.next())
+        if(!root.isArray())
+        {
+            if(!build(root,into,path,screen,designOnly))return rollback();
+        }
+        else for(Json v=root.first();v.exists();v=v.next())
             if(!build(v,into,path,screen,designOnly))return rollback();
-        if(!designOnly&&resolution<uiDesignResolutionCount)m_designResolution=resolution;
+        if(!designOnly)
+        {
+            if(resolution<uiDesignResolutionCount)m_designResolution=resolution;
+            for(u32 i=previous;i<into.children.count();++i)
+            {
+                auto* instance=into.children[i];instance->instanceRoot=true;
+                beginLifecycle(*instance);
+            }
+        }
         return true;
     }
 
@@ -321,9 +332,9 @@ namespace nx
                 { "width", &w->width }, { "height", &w->height }, { "minWidth", &w->minWidth }, { "maxWidth", &w->maxWidth }, { "minHeight", &w->minHeight }, { "maxHeight", &w->maxHeight }, { "grow", &w->grow }, { "gap", &w->gap },
                 { "columnWidth", &w->columnWidth }, { "value", &w->value }, { "low", &w->low }, { "high", &w->high }, { "step", &w->step }, { "rowHeight", &w->rowHeight },
             };
-            const struct { const char* name; bool* flag; } flags[] = { { "visible", &w->visible }, { "enabled", &w->enabled }, { "checked", &w->checked }, { "wrap", &w->wrap }, { "secret", &w->secret }, { "numeric", &w->numeric } };
+            const struct { const char* name; bool* flag; } flags[] = { { "visible", &w->visible }, { "enabled", &w->enabled }, { "checked", &w->checked }, { "wrap", &w->wrap }, { "secret", &w->secret }, { "numeric", &w->numeric }, { "instanceRoot", &w->instanceRoot } };
             const struct { const char* name; UiPlace* place; } places[] = { { "align", &w->align }, { "justify", &w->justify }, { "self", &w->self } };
-            const struct { const char* name; UiEvent event; } events[] = { { "click", UiEvent::Click }, { "change", UiEvent::Change }, { "focus", UiEvent::Focus }, { "done", UiEvent::Done }, { "draw", UiEvent::Draw }, { "makeRow", UiEvent::Row } };
+            const struct { const char* name; UiEvent event; } events[] = { { "click", UiEvent::Click }, { "change", UiEvent::Change }, { "focus", UiEvent::Focus }, { "done", UiEvent::Done }, { "draw", UiEvent::Draw }, { "makeRow", UiEvent::Row }, { "construct", UiEvent::Construct }, { "destruct", UiEvent::Destruct } };
             bool known = strcmp(key, kKinds[which].name) == 0 || strcmp(key, "style") == 0;
             for (const auto& n : numbers)
             {

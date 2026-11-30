@@ -72,7 +72,8 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1673);
+    NX_EXPECT(blueprintCatalogue().size()==1683);
+    NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
     if(save&&save->inputs.size()==3)NX_EXPECT(save->inputs[0].type=="exec"&&save->inputs[2].type=="string");
@@ -1727,6 +1728,19 @@ NX_TEST(nativeWidgetFunctionAccessAndScopedElement)
     NX_EXPECT(source.find("bp_widget_element(bp_arg_root, \"Health\")")!=std::string::npos);
     NX_EXPECT(copy.setWidgetFunctionPrivate(helper,false,error));
     NX_EXPECT(copy.canCallFunction(0,"WidgetHelper"));
+}
+NX_TEST(nativeWidgetLifecycleCallbacksRoundTrip)
+{
+    BlueprintDocument doc;doc.create();std::string page,error,source,bytes;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error)&&doc.appendVisualWidget(page,"column","",error));
+    NX_EXPECT(doc.connectVisualWidget("Screen",page,error));
+    size_t born=0,gone=0;
+    NX_EXPECT(doc.openVisualWidgetEvent("Screen",page,"item-1","construct",born,error));
+    NX_EXPECT(doc.openVisualWidgetEvent("Screen",page,"item-1","destruct",gone,error)&&gone!=born);
+    NX_EXPECT(doc.graphs[born].parameters.size()==1&&doc.graphs[born].parameters[0].type=="Widget@");
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&compileBlueprint(copy,source,error));
+    NX_EXPECT(copy.visualAsset(page)->source.find("construct")!=std::string::npos&&copy.visualAsset(page)->source.find("destruct")!=std::string::npos);
 }
 NX_TEST(nativeWidgetDeleteSubtreeIsUndoable)
 {

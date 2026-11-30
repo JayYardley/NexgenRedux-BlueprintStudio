@@ -1080,6 +1080,7 @@ namespace nx
                         const std::string target=ref->text();JsonValue nested;
                         if(!self(self,target,qualified+"/",depth+1,nested))return false;
                         node.remove("component");
+                        auto* boundary=node.put("instanceRoot");if(!boundary)return false;boundary->setFlag(true);
                         auto* content=node.put("column");
                         if(!content||!content->setCopy(nested)){error="Expanded widget nesting limit exceeded.";return false;}
                         return true;
@@ -1489,7 +1490,7 @@ namespace nx
     namespace
     {
         bool widgetEvent(const std::string& event)
-        {return event=="click"||event=="change"||event=="focus"||event=="done"||event=="draw"||event=="makeRow";}
+        {return event=="click"||event=="change"||event=="focus"||event=="done"||event=="draw"||event=="makeRow"||event=="construct"||event=="destruct";}
         std::vector<BlueprintPin> widgetEventParameters(const std::string& event)
         {
             if(event=="draw")return {{"canvas","Canvas@"},{"widget","Widget@"}};
@@ -1505,7 +1506,7 @@ namespace nx
                 {
                     bool widget=false;
                     for(const char* kind:widgetKinds)if(item[kind].exists()){widget=true;break;}
-                    if(widget)for(const char* event:{"click","change","focus","done","draw","makeRow"})
+                    if(widget)for(const char* event:{"click","change","focus","done","draw","makeRow","construct","destruct"})
                         if(item[event].exists())out.push_back({event,item[event].text()});
                 }
                 for(auto child=item.first();child.exists();child=child.next())widgetHandlers(child,out);

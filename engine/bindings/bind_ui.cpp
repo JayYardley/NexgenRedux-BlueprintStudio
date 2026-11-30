@@ -320,6 +320,23 @@ namespace nx
         void setLimit(u32 v, Widget* w) { w->limit = v; }
         int getTag(const Widget* w) { return w->tag; }
         void setTag(int v, Widget* w) { w->tag = v; }
+        Widget* getWidgetInstance(Widget* w) { return held(w->widgetInstance()); }
+        int getLocalInt(const std::string& name,int fallback,const Widget* w)
+        {const auto* slot=w->localState(name,Widget::LocalType::Int);return slot?static_cast<int>(slot->number):fallback;}
+        bool setLocalInt(const std::string& name,int value,Widget* w)
+        {auto* slot=w->writableLocalState(name,Widget::LocalType::Int);if(!slot)return false;slot->number=value;return true;}
+        float getLocalFloat(const std::string& name,float fallback,const Widget* w)
+        {const auto* slot=w->localState(name,Widget::LocalType::Float);return slot?static_cast<float>(slot->number):fallback;}
+        bool setLocalFloat(const std::string& name,float value,Widget* w)
+        {if(!std::isfinite(value))return false;auto* slot=w->writableLocalState(name,Widget::LocalType::Float);if(!slot)return false;slot->number=value;return true;}
+        bool getLocalBool(const std::string& name,bool fallback,const Widget* w)
+        {const auto* slot=w->localState(name,Widget::LocalType::Bool);return slot?slot->number!=0:fallback;}
+        bool setLocalBool(const std::string& name,bool value,Widget* w)
+        {auto* slot=w->writableLocalState(name,Widget::LocalType::Bool);if(!slot)return false;slot->number=value?1:0;return true;}
+        std::string getLocalText(const std::string& name,const std::string& fallback,const Widget* w)
+        {const auto* slot=w->localState(name,Widget::LocalType::Text);return slot?slot->text:fallback;}
+        bool setLocalText(const std::string& name,const std::string& value,Widget* w)
+        {if(value.size()>256)return false;auto* slot=w->writableLocalState(name,Widget::LocalType::Text);if(!slot)return false;slot->text=value;return true;}
         int getIndex(const Widget* w) { return w->index; }
         float getWidth(const Widget* w) { return w->width; }
         void setWidth(float v, Widget* w) { w->width = v; w->changed(); }
@@ -562,6 +579,15 @@ namespace nx
         b.method("void set_limit(uint) property", NX_OBJ_LAST(setLimit), "Changes it.");
         b.method("int get_tag() const property", NX_OBJ_LAST(getTag), "A number for your own use.");
         b.method("void set_tag(int) property", NX_OBJ_LAST(setTag), "Changes it.");
+        b.method("Widget@ get_widgetInstance() const property", NX_OBJ_LAST(getWidgetInstance), "Nearest authored widget instance root, or null.");
+        b.method("int getLocalInt(const string &in name, int fallback) const", NX_OBJ_LAST(getLocalInt), "Reads a named instance-local integer; returns fallback if absent or wrong type.");
+        b.method("bool setLocalInt(const string &in name, int value)", NX_OBJ_LAST(setLocalInt), "Writes a named instance-local integer; false on invalid name, type or storage limit.");
+        b.method("float getLocalFloat(const string &in name, float fallback) const", NX_OBJ_LAST(getLocalFloat), "Reads a named instance-local float; returns fallback if absent or wrong type.");
+        b.method("bool setLocalFloat(const string &in name, float value)", NX_OBJ_LAST(setLocalFloat), "Writes a named instance-local float; false on invalid name, type or storage limit.");
+        b.method("bool getLocalBool(const string &in name, bool fallback) const", NX_OBJ_LAST(getLocalBool), "Reads a named instance-local Boolean; returns fallback if absent or wrong type.");
+        b.method("bool setLocalBool(const string &in name, bool value)", NX_OBJ_LAST(setLocalBool), "Writes a named instance-local Boolean; false on invalid name, type or storage limit.");
+        b.method("string getLocalText(const string &in name, const string &in fallback) const", NX_OBJ_LAST(getLocalText), "Reads a named instance-local text; returns fallback if absent or wrong type.");
+        b.method("bool setLocalText(const string &in name, const string &in value)", NX_OBJ_LAST(setLocalText), "Writes a named instance-local text; false on invalid name, type or storage limit.");
         b.method("int get_index() const property", NX_OBJ_LAST(getIndex), "Which row of a list this is, or -1.");
         b.method("float get_width() const property", NX_OBJ_LAST(getWidth), "How wide it must be. 0: as wide as it is given, or needs.");
         b.method("void set_width(float) property", NX_OBJ_LAST(setWidth), "Changes it.");

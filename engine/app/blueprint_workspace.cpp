@@ -2360,7 +2360,7 @@ namespace nx
             else if(kind=="space"||kind=="line"){c.line(x,y+7,x+13,y+7,1.5f,ink);if(kind=="space"){c.line(x,y+3,x,y+11,1,ink);c.line(x+13,y+3,x+13,y+11,1,ink);}}
             else {c.roundLine(x,y+1,13,12,2,1,ink);if(kind=="button"||kind=="field")c.line(x+3,y+7,x+10,y+7,1.5f,ink);else{c.rect(x+3,y+4,7,6,ink);}}
         }
-        constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow"};
+        constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow","construct","destruct"};
         constexpr const char* navigationDesignProps[]={"navUp","navDown","navLeft","navRight"};
         constexpr const char* designProps[]={"text","width","height","gap","padding","grow","align","justify","self","style","value","visible","scaleMode"};
         constexpr const char* advancedDesignProps[]={"minWidth","maxWidth","columns","columnWidth","rowHeight","low","high","step","enabled","checked","wrap","count","minHeight","maxHeight","gridSlot"};
@@ -2882,7 +2882,7 @@ namespace nx
         }
         if(m_widgetEvents)
         {
-            if(in(x,y,630,558,1000,591)){m_widgetNavigation=!m_widgetNavigation;return;}
+            if(in(x,y,630,584,1000,617)){m_widgetNavigation=!m_widgetNavigation;return;}
             if(m_widgetNavigation)
             {
                 if(m_widgetSelection.empty()||!in(x,y,630,439,1000,511))return;
@@ -2892,8 +2892,8 @@ namespace nx
                 m_visualText=designItem(tree.root(),m_widgetSelection)[m_visualProperty.c_str()].text();
                 m_visualInput=4;s.input->setTyping(true);m_status="Enter target widget ID, @stop, or blank for automatic.";return;
             }
-            if(in(x,y,630,520,1000,553)){m_widgetUnbind=!m_widgetUnbind;return;}
-            if(m_widgetSelection.empty()||!in(x,y,630,439,1000,511))return;
+            if(in(x,y,630,548,1000,581)){m_widgetUnbind=!m_widgetUnbind;return;}
+            if(m_widgetSelection.empty()||!in(x,y,630,439,1000,547))return;
             const size_t index=static_cast<size_t>((y-439)/36)*3+static_cast<size_t>((x-630)/123.34f);
             if(index>=sizeof(designEvents)/sizeof(designEvents[0]))return;
             if(m_widgetUnbind)
@@ -3194,9 +3194,9 @@ namespace nx
             {
                 for(size_t i=0;i<sizeof(designEvents)/sizeof(designEvents[0]);++i)
                     button(630+123.34f*static_cast<float>(i%3),439+36*static_cast<float>(i/3),119,designEvents[i]);
-                button(630,520,370,m_widgetUnbind?"Mode: unbind event":"Mode: open event graph");
+                button(630,548,370,m_widgetUnbind?"Mode: unbind event":"Mode: open event graph");
             }
-            button(630,558,370,m_widgetNavigation?"Back to widget events":"Controller navigation");
+            button(630,584,370,m_widgetNavigation?"Back to widget events":"Controller navigation");
         }
         else
         {
