@@ -3005,8 +3005,8 @@ namespace nx
                         for(const auto& part:m_widgetResizeParts)
                         {
                             const auto& box=part.bounds;
-                            const float x=next.x+(box.x-old.x)*rx,y=next.y+(box.y-old.y)*ry;
-                            dimensions.push_back({part.id,part.tx+(x-box.x)/part.scale,part.ty+(y-box.y)/part.scale,std::max(1.f,box.w*rx/part.scale),std::max(1.f,box.h*ry/part.scale)});
+                            const float nextPartX=next.x+(box.x-old.x)*rx,nextPartY=next.y+(box.y-old.y)*ry;
+                            dimensions.push_back({part.id,part.tx+(nextPartX-box.x)/part.scale,part.ty+(nextPartY-box.y)/part.scale,std::max(1.f,box.w*rx/part.scale),std::max(1.f,box.h*ry/part.scale)});
                         }
                     }
                     if(m_document.resizeVisualWidgets(m_visualSelection,dimensions,m_status))m_status="Widget size updated. Ctrl+Z restores the entire resize.";
@@ -3121,7 +3121,6 @@ namespace nx
                 if(m_widgetTimeline){m_widgetTimelinePlay=false;m_widgetTimelineTime=0;return;}
                 if(widgetLocked(item->id)){m_status="Widget is locked. Unlock it in the hierarchy to move it.";return;}
                 m_widgetResizeX=m_widgetResizeY=0;
-                m_widgetBaseX=item->translateX;m_widgetBaseY=item->translateY;
                 m_widgetDragX=pointerX;m_widgetDragY=pointerY;m_widgetPreviewDx=m_widgetPreviewDy=0;
                 m_widgetDragRevision=m_document.revision();m_widgetDragScale=std::max(item->visualScale(),0.000001f);m_widgetPreviewDrag=true;
                 m_status="Drag or use arrow keys to move. Render position preserves the parent layout.";

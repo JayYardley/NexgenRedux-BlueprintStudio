@@ -302,7 +302,6 @@ namespace nx
         void drawInspectorField(Canvas& c,float x,float y,float w,float h,const std::string& value,bool active,const char* prefix=nullptr,bool hover=false);
         bool m_widgetGrid=false,m_widgetSnap=false,m_widgetSafeZones=false;
         int m_widgetResizeX=0,m_widgetResizeY=0;
-        float m_widgetResizeWidth=0,m_widgetResizeHeight=0;
         double m_widgetScrollAt=0;
         bool widgetLocked(const std::string& id) const;
         size_t m_widgetPropertyFirst=0;
@@ -311,8 +310,7 @@ namespace nx
         float m_widgetTimelineTime=0;
         double m_widgetTimelineLast=0;
         bool m_widgetDragging=false,m_widgetPreviewDrag=false;
-        float m_widgetPreviewDx=0,m_widgetPreviewDy=0,m_widgetBaseX=0,m_widgetBaseY=0,m_widgetDragScale=1;
-        int m_widgetDragAnchor=0;
+        float m_widgetPreviewDx=0,m_widgetPreviewDy=0,m_widgetDragScale=1;
         size_t m_widgetDragRevision=0;
         float m_widgetDragX=0,m_widgetDragY=0;
         std::string m_widgetDragId;
