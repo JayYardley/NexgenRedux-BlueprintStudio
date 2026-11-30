@@ -3785,6 +3785,29 @@ NX_TEST(nativeRuntimeStackSlotAnchorMutation)
     if(item&&item->parent)NX_EXPECT(fabsf(item->x-(item->parent->w-item->parent->pad(2)-item->w-10))<0.01f);
 }
 
+NX_TEST(nativeStudioVisibilityKeepsSlotUntilDisabled)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const std::string page=R"UI([{"column":[{"row":[{"label":"Inside"}],"id":"first","height":40,"studioLayout":true},{"label":"Next","id":"next","height":20}],"id":"col","padding":0,"gap":5}])UI";
+    NX_EXPECT(doc.replaceVisualAssets({{"widget-1","widget","Visibility test",page,{}}},error));
+    if(!doc.connectVisualWidget("Screen","widget-1",error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Visibility test: %s",error.c_str());NX_EXPECT(false);return;}
+    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Visibility test\"}";
+    r.platform.files["showcase/main/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.step(3);if(!r.services.ui){NX_EXPECT(false);return;}
+    auto* first=r.services.ui->find("first");auto* next=r.services.ui->find("next");
+    NX_EXPECT(first&&next);if(!first||!next)return;
+    const float before=next->y, originalHeight=first->h;
+    first->visible=false;first->changed();r.step(2);
+    NX_EXPECT(!first->paints()&&first->participatesInLayout()&&fabsf(next->y-before)<0.01f&&fabsf(first->h-originalHeight)<0.01f);
+    first->enabled=false;first->changed();r.step(2);
+    NX_EXPECT(!first->paints()&&!first->participatesInLayout()&&next->y<before&&first->h==0);
+    first->enabled=true;first->visible=true;first->changed();r.step(2);
+    NX_EXPECT(first->paints()&&fabsf(next->y-before)<0.01f);
+}
+
 NX_TEST(nativeExplicitGridSpanLayout)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;

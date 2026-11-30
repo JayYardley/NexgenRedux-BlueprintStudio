@@ -29,7 +29,7 @@ namespace nx
 
     void Ui::animate(Widget& w, float dt,const Widget* preview,int state,float timelineTime)
     {
-        if (!w.visible)
+        if (!w.paints())
         {
             return;
         }
@@ -209,7 +209,7 @@ namespace nx
 
     void Ui::drawWidget(Canvas& c, Widget& w, float px, float py, float alpha)
     {
-        if (!w.visible || w.style == nullptr)
+        if (!w.paints() || w.style == nullptr)
         {
             return;
         }

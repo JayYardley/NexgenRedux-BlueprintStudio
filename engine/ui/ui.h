@@ -45,6 +45,9 @@ namespace nx
         const UiStyle* style = nullptr;
 
         bool visible = true, enabled = true;
+        bool studioLayout = false; // Studio widgets reserve invisible slots; disabled slots collapse.
+        bool participatesInLayout() const {return studioLayout?enabled:visible;}
+        bool paints() const {return visible&&(!studioLayout||enabled);}
         bool sizeBox = false; // Column wrapper with zero or one child
         UiScaleMode scaleMode=UiScaleMode::None;
         float childScale=1; // Scale Box transform, inherited by descendants

@@ -57,7 +57,7 @@ namespace nx
         constexpr Color studioAction={0.12f,0.30f,0.52f,1};
         constexpr Color studioSelected={0.15f,0.31f,0.50f,1};
         constexpr Color studioNodeBody={0.065f,0.095f,0.145f,0.96f};
-        unsigned studioPropertyColumns(bool wide,float height){return wide&&height>=900.f?2u:3u;}
+        unsigned studioPropertyColumns(bool wide,float){return wide?1u:3u;}
         const char* studioPropertyLabel(const char* name)
         {
             const std::string key=name;
@@ -330,7 +330,7 @@ namespace nx
                     return v.isNumber()&&std::isfinite(n)&&n>=lo&&n<=hi?n:fallback;
                 };
                 m_leftPanel=bounded("left",248,220,400);m_graphRightPanel=bounded("graphRight",268,250,420);
-                m_widgetLeftWidth=bounded("widgetLeft",330,280,440);m_widgetRightWidth=bounded("widgetRight",370,310,450);m_widgetTimelineHeight=bounded("widgetTimeline",194,170,300);
+                m_widgetLeftWidth=bounded("widgetLeft",330,220,1100);m_widgetRightWidth=bounded("widgetRight",370,260,1100);m_widgetTimelineHeight=bounded("widgetTimeline",194,150,700);
                 m_sceneLeftWidth=bounded("sceneLeft",224,180,320);m_sceneRightWidth=bounded("sceneRight",300,240,400);
                 m_sceneContentHeight=bounded("sceneContent",112,112,220);m_sceneDetailsHeight=bounded("sceneDetails",280,260,380);
                 m_componentRowBias=static_cast<int>(bounded("componentRows",0,-2,8));m_navRowBias=static_cast<int>(bounded("navRows",0,-2,12));m_paletteRowBias=static_cast<int>(bounded("paletteRows",0,-6,20));
@@ -600,7 +600,7 @@ namespace nx
         if(found==m_document.graphs.end())return;
         selectGraph(static_cast<size_t>(found-m_document.graphs.begin()));
         m_assetBrowser=m_assetLibrary=true;m_visualInput=0;m_visualSelection=tab.asset;
-        m_widgetDesigner=tab.widget;m_visualPlacement=!tab.widget;m_visualWorkspace=tab.workspace;m_widgetPaletteFirst=0;m_widgetPaletteCategory=0;m_widgetPaletteDrag.clear();
+        m_widgetChoiceProperty.clear();m_widgetDesigner=tab.widget;m_visualPlacement=!tab.widget;m_visualWorkspace=tab.workspace;m_widgetPaletteFirst=0;m_widgetPaletteCategory=0;m_widgetPaletteDrag.clear();
         m_widgetPalette=m_widgetEvents=m_widgetNavigation=m_widgetUnbind=m_widgetAnchors=m_widgetTimeline=m_widgetTimelinePlay=false;
         m_widgetTimelineTime=0;m_widgetSelection=tab.selection;m_widgetFirst=tab.widget?tab.first:0;
         m_widgetFourThree=tab.fourThree;
@@ -2362,8 +2362,17 @@ namespace nx
         }
         constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow","construct","destruct"};
         constexpr const char* navigationDesignProps[]={"navUp","navDown","navLeft","navRight"};
-        constexpr const char* designProps[]={"text","width","height","gap","padding","grow","align","justify","self","style","value","visible","scaleMode"};
-        constexpr const char* advancedDesignProps[]={"minWidth","maxWidth","columns","columnWidth","rowHeight","low","high","step","enabled","checked","wrap","count","minHeight","maxHeight","gridSlot"};
+        constexpr const char* designProps[]={"text","width","height","visible","enabled","gap","padding","grow","align","justify","self","style","value","scaleMode"};
+        bool widgetBoolProperty(const std::string& p){return p=="visible"||p=="enabled"||p=="checked"||p=="wrap";}
+        bool widgetBoolValue(JsonTree::Value item,const std::string& p){const auto f=item[p.c_str()];return f.exists()?f.flag():p=="visible"||p=="enabled"||(p=="wrap"&&item["paragraph"].exists());}
+        std::vector<const char*> widgetChoiceOptions(const std::string& p)
+        {
+            if(p=="align"||p=="justify"||p=="self")return {"","start","center","end","stretch","spread"};
+            if(p=="scaleMode")return {"","fit","down-only"};
+            if(p=="anchor")return {"","top-left","top-center","top-right","middle-left","center","middle-right","bottom-left","bottom-center","bottom-right","stretch-x","stretch-y","stretch-both"};
+            return {};
+        }
+        constexpr const char* advancedDesignProps[]={"minWidth","maxWidth","columns","columnWidth","rowHeight","low","high","step","checked","wrap","count","minHeight","maxHeight","gridSlot"};
         void designRows(JsonTree::Value value,std::vector<DesignRow>& rows,unsigned depth)
         {
             if(depth>12||rows.size()>=256)return;
@@ -2430,7 +2439,7 @@ namespace nx
                 return true;
             };
             if(advanced){for(const auto* p:advancedDesignProps)if(applicable(p))out.push_back(p);}
-            else{for(const auto* p:designProps)if(applicable(p))out.push_back(p);if(stack){out.push_back("anchor");out.push_back("offset");}}
+            else{for(const auto* p:designProps)if(applicable(p))out.push_back(p);if(stack){out.push_back("anchor");if(item["anchor"].exists())out.push_back("offset");}}
             return out;
         }
     }
@@ -2472,16 +2481,20 @@ namespace nx
         if(kWidth<1280||kHeight<720)return layout;
         layout.wide=true;
         const float ox=modalX(),oy=modalY();
-        const float leftWidth=std::max(330.f,m_widgetLeftWidth),rightWidth=std::max(370.f,m_widgetRightWidth);
-        layout.leftScale=layout.rightScale=1;
+        const float leftWidth=std::clamp(m_widgetLeftWidth,220.f,kWidth-560.f),rightWidth=std::clamp(m_widgetRightWidth,260.f,kWidth-leftWidth-290.f);
+        layout.leftScale=leftWidth/330.f;layout.rightScale=rightWidth/370.f;
         layout.leftDx=12-ox-280;layout.leftDy=96-oy-156;
         layout.rightDx=kWidth-12-rightWidth-ox-630;layout.rightDy=96-oy-156;
-        layout.propsDy=layout.rightDy-218;
+        layout.propsDy=layout.rightDy-185;
+        layout.hierarchyRows=static_cast<unsigned>(std::max(6.f,std::floor((kBottom-48-(342+layout.leftDy+oy)-70)/30.f)));
+        layout.hierarchyEnd=342+30.f*layout.hierarchyRows;
+        layout.propertyEnd=kBottom-48-oy-layout.propsDy;
         layout.headerDx=kWidth-12-ox-1000;layout.headerDy=12-oy-116;
         const float l=24+leftWidth-ox,r=kWidth-24-rightWidth-ox,t=112-oy;
         layout.centerLeft=l;layout.centerRight=r;
-        layout.timelineScale=1;
-        layout.timelineX=l;layout.timelineY=kBottom-48-m_widgetTimelineHeight-oy;layout.timelineWidth=r-l;
+        const float timelineHeight=std::clamp(m_widgetTimelineHeight,150.f,std::max(150.f,(kBottom-160)*0.6f));
+        layout.timelineScale=timelineHeight/194.f;
+        layout.timelineX=l;layout.timelineY=kBottom-48-timelineHeight-oy;layout.timelineWidth=r-l;
         const float bottom=m_widgetTimeline?layout.timelineY-8:kBottom-48-oy;
         apply(fitUiDesign(l+10,t+10,r-l-20,std::max(20.f,bottom-t-20),uiDesignSize(target.resolution)));
         return layout;
@@ -2514,9 +2527,9 @@ namespace nx
             {
                 if(left)
                 {
-                    if(m_widgetSplitter==1)m_widgetLeftWidth=std::clamp(x+modalX()-18.f,330.f,440.f);
-                    else if(m_widgetSplitter==2)m_widgetRightWidth=std::clamp(kWidth-(x+modalX())-18.f,370.f,450.f);
-                    else m_widgetTimelineHeight=std::clamp(kBottom-52.f-(y+modalY()),194.f,300.f);
+                    if(m_widgetSplitter==1)m_widgetLeftWidth=std::clamp(x+modalX()-18.f,220.f,std::max(220.f,kWidth-(layout.rightScale*370.f)-290.f));
+                    else if(m_widgetSplitter==2)m_widgetRightWidth=std::clamp(kWidth-(x+modalX())-18.f,260.f,std::max(260.f,kWidth-(layout.leftScale*330.f)-290.f));
+                    else m_widgetTimelineHeight=std::clamp(kBottom-52.f-(y+modalY()),150.f,std::max(150.f,(kBottom-160)*0.6f));
                 }
                 else {m_widgetSplitter=0;saveLayout(s);}
                 return;
@@ -2545,16 +2558,46 @@ namespace nx
             }
             return;
         }
+        if(click&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&!m_widgetPreviewDrag)
+        {
+            const float ax=630+(pointerX-630-layout.rightDx)/layout.rightScale;
+            const float ay=pointerY-layout.rightDy;
+            const float top=layout.wide?194.f:620.f;
+            if(in(ax,ay,630,top,1000,top+33))
+            {
+                m_widgetChoiceProperty.clear();
+                if(ax<730){m_widgetAnchors=!m_widgetAnchors;m_widgetEvents=m_widgetTimeline=m_widgetTimelinePlay=false;}
+                else if(ax<820){m_widgetTimeline=!m_widgetTimeline;m_widgetTimelinePlay=m_widgetTimelineScrub=false;m_widgetTimelineTime=0;m_widgetAnchors=m_widgetEvents=false;}
+                else if(ax<910)deleteSelectedWidget();
+                else
+                {
+                    if(!m_designUi||!m_designPreviewError.empty()){m_status="Widget preview unavailable.";return;}
+                    const auto countWidgets=[&](auto&& self,const Widget& widget)->size_t{size_t total=1;for(const auto* child:widget.children)total+=self(self,*child);return total;};
+                    m_status=std::to_string(countWidgets(countWidgets,m_designUi->root())-1)+" expanded preview widgets / "+std::to_string(memStats(MemTag::UI).bytes/1024)+" KiB tracked UI heap / "+std::to_string(m_document.target().surfaceBytes()/1024)+" KiB target surfaces.";
+                }
+                return;
+            }
+        }
         if(layout.wide)
         {
-            if(in(x,y,280+layout.leftDx,156+layout.leftDy,280+layout.leftDx+330*layout.leftScale,620+layout.leftDy))
+            if(in(x,y,280+layout.leftDx,156+layout.leftDy,280+layout.leftDx+330*layout.leftScale,layout.hierarchyEnd+75+layout.leftDy))
             {x=280+(x-280-layout.leftDx)/layout.leftScale;y-=layout.leftDy;}
             else if(in(x,y,630+layout.rightDx,156+layout.rightDy,630+layout.rightDx+370*layout.rightScale,189+layout.rightDy))
             {x=630+(x-630-layout.rightDx)/layout.rightScale;y-=layout.rightDy;}
             else if(in(x,y,630+layout.rightDx,420+layout.propsDy,630+layout.rightDx+370*layout.rightScale,
-                (studioPropertyColumns(layout.wide,kHeight)==2&&!m_widgetEvents&&!m_widgetAnchors?727.f:620.f)+layout.propsDy))
+                layout.propertyEnd+layout.propsDy))
             {x=630+(x-630-layout.rightDx)/layout.rightScale;y-=layout.propsDy;}
             else {x=-10000;y=-10000;}
+        }
+        if(!m_widgetChoiceProperty.empty()&&click)
+        {
+            const auto options=widgetChoiceOptions(m_widgetChoiceProperty);
+            if(in(x,y,630,439,1000,std::min(layout.propertyEnd,439+26.f*static_cast<float>(options.size()))))
+            {
+                const auto index=static_cast<size_t>((y-439)/26);
+                if(index<options.size())m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,m_widgetChoiceProperty,options[index],m_status);
+            }
+            m_widgetChoiceProperty.clear();return;
         }
         std::vector<DesignRow> rows;designRows(tree.root(),rows,0);
         filterCollapsedWidgets(rows,m_widgetCollapsed,m_visualSelection);
@@ -2566,15 +2609,15 @@ namespace nx
         {m_widgetPaletteCategory=(m_widgetPaletteCategory+1)%5;m_widgetPaletteFirst=0;return;}
         if(in(x,y,280,192,610,322)&&!m_widgetDragging&&m_widgetPaletteDrag.empty())
         {
-            if(s.input->wheel()<0&&m_widgetPaletteFirst+15<paletteCount)m_widgetPaletteFirst+=3;
-            if(s.input->wheel()>0&&m_widgetPaletteFirst>=3)m_widgetPaletteFirst-=3;
+            if(s.input->wheel()<0&&m_widgetPaletteFirst+10<paletteCount)m_widgetPaletteFirst+=2;
+            if(s.input->wheel()>0&&m_widgetPaletteFirst>=2)m_widgetPaletteFirst-=2;
         }
         if(!m_widgetPaletteDrag.empty())
         {
             if(left)return;
             const auto kind=m_widgetPaletteDrag;m_widgetPaletteDrag.clear();
             std::string parent=m_widgetSelection;
-            if(in(x,y,280,342,610,522))
+            if(in(x,y,280,342,610,layout.hierarchyEnd))
             {
                 const auto at=m_widgetFirst+static_cast<size_t>((y-342)/30);
                 if(at>=count)return;
@@ -2597,9 +2640,9 @@ namespace nx
             return;
         }
         if(m_widgetFirst>=count)m_widgetFirst=0;
-        if(in(x,y,280,342,610,522))
+        if(in(x,y,280,342,610,layout.hierarchyEnd))
         {
-            if(s.input->wheel()<0&&m_widgetFirst+6<count)++m_widgetFirst;
+            if(s.input->wheel()<0&&m_widgetFirst+layout.hierarchyRows<count)++m_widgetFirst;
             if(s.input->wheel()>0&&m_widgetFirst)--m_widgetFirst;
         }
         const auto animation=designItem(tree.root(),m_widgetSelection)["animation"];
@@ -2691,7 +2734,7 @@ namespace nx
         {
             if(left)return;
             m_widgetDragging=false;
-            if((std::abs(x-m_widgetDragX)>6||std::abs(y-m_widgetDragY)>6)&&in(x,y,280,342,610,522))
+            if((std::abs(x-m_widgetDragX)>6||std::abs(y-m_widgetDragY)>6)&&in(x,y,280,342,610,layout.hierarchyEnd))
             {
                 const size_t target=m_widgetFirst+static_cast<size_t>((y-342)/30);
                 if(target<=rows.size()&&(!target||!rows[target-1].id.empty()))
@@ -2709,7 +2752,7 @@ namespace nx
             // with a stable ID. Bounds use native layout, not a second renderer.
             const auto hit=[&](auto&& self,Widget& item)->Widget*
             {
-                if(!item.visible)return nullptr;
+                if(!item.paints())return nullptr;
                 float sx=0,sy=0;m_designUi->place(item,sx,sy);
                 const float factor=item.visualScale();
                 if(factor<=0||!in(localX,localY,sx,sy,sx+item.w*factor,sy+item.h*factor))return nullptr;
@@ -2752,14 +2795,14 @@ namespace nx
         }
         if(in(x,y,280,192,610,322))
         {
-            for(size_t i=0;i<15&&m_widgetPaletteFirst+i<paletteCount;++i)
+            for(size_t i=0;i<10&&m_widgetPaletteFirst+i<paletteCount;++i)
             {
-                const float xx=280+110.f*static_cast<float>(i%3),yy=192+26.f*static_cast<float>(i/3);
-                if(in(x,y,xx,yy,xx+106,yy+23)){m_widgetPaletteDrag=designPalette[paletteIndices[m_widgetPaletteFirst+i]];m_status="Click to add or drag to hierarchy / preview.";break;}
+                const float xx=280+165.f*static_cast<float>(i%2),yy=192+26.f*static_cast<float>(i/2);
+                if(in(x,y,xx,yy,xx+161,yy+23)){m_widgetPaletteDrag=designPalette[paletteIndices[m_widgetPaletteFirst+i]];m_status="Click to add or drag to hierarchy / preview.";break;}
             }
             return;
         }
-        if(in(x,y,280,342,610,522))
+        if(in(x,y,280,342,610,layout.hierarchyEnd))
         {
             const auto row=m_widgetFirst+static_cast<size_t>((y-342)/30);
             if(row>=count)return;
@@ -2767,19 +2810,19 @@ namespace nx
             if(row)
             {
                 const auto& entry=rows[row-1];
-                if(x<304&&entry.hasChildren)
+                const float indent=std::min(100.f,12.f*entry.depth);
+                if(x>=280+indent&&x<304+indent&&entry.hasChildren)
                 {
                     const auto key=m_visualSelection+"/"+entry.id;
                     const auto it=std::find(m_widgetCollapsed.begin(),m_widgetCollapsed.end(),key);
                     if(it==m_widgetCollapsed.end())m_widgetCollapsed.push_back(key);else m_widgetCollapsed.erase(it);
                     return;
                 }
-                if(x>=580){deleteSelectedWidget();return;}
                 if(x>=550)
                 {
                     const auto visible=designItem(tree.root(),entry.id)["visible"];
                     if(m_document.setVisualWidgetProperty(m_visualSelection,entry.id,"visible",!visible.exists()||visible.flag()?"false":"true",m_status))
-                        m_status="Runtime visibility changed. Ctrl+Z to undo.";
+                        m_status="Visibility changed without moving other widgets. Ctrl+Z to undo.";
                     return;
                 }
             }
@@ -2788,38 +2831,18 @@ namespace nx
             m_widgetTimelinePlay=false;m_widgetTimelineTime=0;
             return;
         }
-        if(in(x,y,500,584,610,617))
-        {
-            if(!m_designUi||!m_designPreviewError.empty()){m_status="Widget preview unavailable.";return;}
-            const auto countWidgets=[&](auto&& self,const Widget& widget)->size_t
-            {
-                size_t total=1;for(const auto* child:widget.children)total+=self(self,*child);return total;
-            };
-            const auto widgets=countWidgets(countWidgets,m_designUi->root())-1;
-            const auto uiBytes=memStats(MemTag::UI).bytes;
-            m_status=std::to_string(widgets)+" expanded preview widgets / "+std::to_string(uiBytes/1024)+" KiB tracked UI heap (editor total) / "+std::to_string(m_document.target().surfaceBytes()/1024)+" KiB estimated target surfaces. Runtime memory and draws: Device Manager.";
-            return;
-        }
-        if(!m_widgetSelection.empty()&&in(x,y,390,584,496,617)){deleteSelectedWidget();return;}
-        if(!m_widgetSelection.empty()&&in(x,y,280,584,386,617))
+        const float moveY=layout.hierarchyEnd+26;
+        if(!m_widgetSelection.empty()&&in(x,y,280,moveY,440,moveY+33))
+        {if(m_document.moveVisualWidget(m_visualSelection,m_widgetSelection,-1,m_status))m_status="Moved widget up.";return;}
+        if(!m_widgetSelection.empty()&&in(x,y,450,moveY,610,moveY+33))
+        {if(m_document.moveVisualWidget(m_visualSelection,m_widgetSelection,1,m_status))m_status="Moved widget down.";return;}
+        if(!m_widgetSelection.empty()&&in(x,y,280,layout.hierarchyEnd,610,layout.hierarchyEnd+25))
         {
             std::string created;
             if(m_document.duplicateVisualWidget(m_visualSelection,m_widgetSelection,created,m_status))
-            {m_widgetSelection=created;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;m_status="Duplicated widget subtree; event handlers shared, internal navigation remapped.";}
+            {m_widgetSelection=created;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;m_status="Duplicated widget subtree.";}
             return;
         }
-        if(m_widgetAnchors&&in(x,y,280,548,610,581))
-        {
-            const size_t at=static_cast<size_t>((x-280)/110);const char* modes[]={"stretch-x","stretch-y","stretch-both"};
-            if(at<3&&!m_widgetSelection.empty()&&m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,"anchor",modes[at],m_status))m_status="Stretch anchor updated.";
-            return;
-        }
-        if(!m_widgetSelection.empty()&&in(x,y,280,548,440,581))
-        {if(m_document.moveVisualWidget(m_visualSelection,m_widgetSelection,-1,m_status))m_status="Moved widget up.";return;}
-        if(!m_widgetSelection.empty()&&in(x,y,450,548,610,581))
-        {if(m_document.moveVisualWidget(m_visualSelection,m_widgetSelection,1,m_status))m_status="Moved widget down.";return;}
-        if(in(x,y,500,524,610,545)){m_widgetTimeline=!m_widgetTimeline;m_widgetTimelinePlay=m_widgetTimelineScrub=false;m_widgetTimelineTime=0;m_widgetAnchors=m_widgetEvents=false;return;}
-        if(in(x,y,280,524,500,545)){m_widgetAnchors=!m_widgetAnchors;m_widgetEvents=m_widgetTimeline=m_widgetTimelinePlay=false;return;}
         if(in(x,y,630,420,1000,438)){if((m_widgetTimeline&&!layout.wide)||m_widgetAnchors){m_widgetTimeline=m_widgetTimelinePlay=m_widgetAnchors=false;return;}m_widgetEvents=x>=877;m_widgetAdvanced=x>=753&&x<877;m_widgetUnbind=m_widgetNavigation=false;return;}
         if(m_widgetTimeline&&!layout.wide)
         {
@@ -2872,11 +2895,17 @@ namespace nx
             }
             if(in(x,y,820,548,1000,581))
             {
-                m_visualProperty="offset";m_visualText="";
+                const unsigned axis=x<910?0u:1u;
+                m_visualProperty=axis==0?"offsetX":"offsetY";m_visualText="0";
                 const auto offset=designItem(tree.root(),m_widgetSelection)["offset"];
-                if(offset.isArray())m_visualText=std::to_string(offset[0u].exact())+","+std::to_string(offset[1u].exact());
+                if(offset.isArray())m_visualText=std::to_string(offset[axis].exact());
                 m_visualInput=4;s.input->setTyping(true);
-                m_status="Enter X,Y offset; stretch axes use symmetric insets.";return;
+                m_status="Edit offset axis; stretch axes use symmetric insets.";return;
+            }
+            if(in(x,y,630,584,1000,617))
+            {
+                const size_t at=std::min<size_t>(2,static_cast<size_t>((x-630)/123.34f));const char* modes[]={"stretch-x","stretch-y","stretch-both"};
+                m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,"anchor",modes[at],m_status);
             }
             return;
         }
@@ -2913,10 +2942,10 @@ namespace nx
         }
         const auto properties=widgetDetailsFor(tree.root(),m_widgetSelection,m_widgetAdvanced);
         const unsigned propertyColumns=studioPropertyColumns(layout.wide,kHeight);
-        const float propertyWidth=370.f/static_cast<float>(propertyColumns);
-        if(!m_widgetSelection.empty()&&in(x,y,630,439,1000,propertyColumns==2?727.f:619.f))
+        const float propertyWidth=370.f/static_cast<float>(propertyColumns),propertyStep=layout.wide?26.f:36.f;
+        if(!m_widgetSelection.empty()&&in(x,y,630,439,1000,layout.propertyEnd))
         {
-            const size_t column=static_cast<size_t>((x-630)/propertyWidth),row=static_cast<size_t>((y-439)/36);
+            const size_t column=static_cast<size_t>((x-630)/propertyWidth),row=static_cast<size_t>((y-439)/propertyStep);
             const size_t prop=row*propertyColumns+column;if(prop>=properties.size())return;
             m_visualProperty=properties[prop];
             JsonTree::Value selected;
@@ -2926,6 +2955,9 @@ namespace nx
                 if(node.isArray()||node.isObject())for(auto child=node.first();child.exists();child=child.next())self(self,child);
             };
             find(find,tree.root());if(!selected.exists())return;
+            if(widgetBoolProperty(m_visualProperty)){m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,m_visualProperty,widgetBoolValue(selected,m_visualProperty)?"false":"true",m_status);return;}
+            if(!widgetChoiceOptions(m_visualProperty).empty()&&(layout.wide||m_visualProperty!="anchor")){m_widgetChoiceProperty=m_visualProperty;return;}
+            if(m_visualProperty=="offset"&&layout.wide){const unsigned axis=x<890?0u:1u;m_visualProperty=axis==0?"offsetX":"offsetY";m_visualText=std::to_string(selected["offset"][axis].exact());m_visualInput=4;s.input->setTyping(true);return;}
             const auto field=selected[m_visualProperty.c_str()];
             m_visualText=field.isString()?field.text():field.isNumber()?std::to_string(field.exact()):
                 field.type()==JsonTree::Type::Bool?(field.flag()?"true":"false"):"";
@@ -2944,8 +2976,8 @@ namespace nx
         const auto layout=widgetLayout();
         if(layout.wide)
         {
-            c.rect(280+layout.leftDx-6,156+layout.leftDy-6,std::max(330.f,m_widgetLeftWidth)+12,kBottom-112,studioPanel);
-            c.rect(630+layout.rightDx-6,156+layout.rightDy-6,std::max(370.f,m_widgetRightWidth)+12,kBottom-112,studioPanel);
+            c.rect(280+layout.leftDx-6,156+layout.leftDy-6,330*layout.leftScale+12,kBottom-112,studioPanel);
+            c.rect(630+layout.rightDx-6,156+layout.rightDy-6,370*layout.rightScale+12,kBottom-112,studioPanel);
             c.rect(layout.centerLeft-8,112-modalY(),4,kBottom-160,studioBorder);
             c.rect(layout.centerRight+4,112-modalY(),4,kBottom-160,studioBorder);
         }
@@ -2957,17 +2989,17 @@ namespace nx
         if(page&&tree.parse(page->source.data(),page->source.size()))designRows(tree.root(),rows,0);
         filterCollapsedWidgets(rows,m_widgetCollapsed,m_visualSelection);
         const auto paletteIndices=widgetPaletteIndices(m_widgetPaletteCategory);
-        for(size_t i=0;i<15&&m_widgetPaletteFirst+i<paletteIndices.size();++i)
+        for(size_t i=0;i<10&&m_widgetPaletteFirst+i<paletteIndices.size();++i)
         {
             const auto at=paletteIndices[m_widgetPaletteFirst+i];
-            const float xx=280+110.f*static_cast<float>(i%3),yy=192+26.f*static_cast<float>(i/3);
-            studioButton(c,xx,yy,106,23,m_widgetPaletteDrag==designPalette[at]?studioSelected:studioRaised);
+            const float xx=280+165.f*static_cast<float>(i%2),yy=192+26.f*static_cast<float>(i/2);
+            studioButton(c,xx,yy,161,23,m_widgetPaletteDrag==designPalette[at]?studioSelected:studioRaised);
             editorWidgetIcon(c,designPalette[at],xx+5,yy+5,accent);
-            c.clip(xx+23,yy,80,23);c.text(*m_font,paletteLabels[at],xx+23,yy+2,text);c.noClip();
+            c.clip(xx+23,yy,135,23);c.text(*m_font,paletteLabels[at],xx+23,yy+2,text);c.noClip();
         }
         studioSection(c,280,322,330,17);
         c.text(*m_font,"HIERARCHY",284,324,accent);c.rect(442,322,168,17,{0.22f,0.29f,0.37f,1});c.text(*m_font,(std::string("Palette: ")+paletteCategories[m_widgetPaletteCategory]+" >").c_str(),606,324,text,Align::Right);
-        for(size_t i=0;i<6&&i+m_widgetFirst<rows.size()+1;++i)
+        for(size_t i=0;i<layout.hierarchyRows&&i+m_widgetFirst<rows.size()+1;++i)
         {
             const size_t at=i+m_widgetFirst;const float y=342+30*static_cast<float>(i);
             const auto id=!at?"":rows[at-1].id;
@@ -2978,8 +3010,8 @@ namespace nx
             {
                 const auto key=m_visualSelection+"/"+id;
                 const bool closed=std::find(m_widgetCollapsed.begin(),m_widgetCollapsed.end(),key)!=m_widgetCollapsed.end();
-                if(closed){c.line(289,y+8,295,y+13,1.5f,muted);c.line(295,y+13,289,y+18,1.5f,muted);}
-                else{c.line(287,y+10,292,y+16,1.5f,muted);c.line(292,y+16,297,y+10,1.5f,muted);}
+                if(closed){c.line(289+indent,y+8,295+indent,y+13,1.5f,muted);c.line(295+indent,y+13,289+indent,y+18,1.5f,muted);}
+                else{c.line(287+indent,y+10,292+indent,y+16,1.5f,muted);c.line(292+indent,y+16,297+indent,y+10,1.5f,muted);}
             }
             editorWidgetIcon(c,at?rows[at-1].kind:"stack",307+indent,y+6,accent);
             c.clip(326+indent,y,220-indent,27);c.text(*m_font,label.c_str(),326+indent,y+4,text);c.noClip();
@@ -2991,19 +3023,20 @@ namespace nx
                 c.line(554,y+13,562,y+8,1,eye);c.line(562,y+8,574,y+13,1,eye);
                 c.line(554,y+13,562,y+18,1,eye);c.line(562,y+18,574,y+13,1,eye);
                 if(shown)c.circle(563,y+13,3,eye);else c.line(555,y+5,573,y+21,1.5f,eye);
-                const Color red{0.90f,0.40f,0.40f,1};
-                c.line(587,y+8,599,y+8,1.5f,red);c.roundLine(589,y+10,8,11,1,1,red);
+                const auto enabledFlag=designItem(tree.root(),id)["enabled"];
+                if(enabledFlag.exists()&&!enabledFlag.flag())c.text(*m_font,"OFF",580,y+4,muted);
             }
         }
-        if(m_widgetAnchors){button(280,548,106,"Fill X");button(390,548,106,"Fill Y");button(500,548,110,"Fill both");}
-        else {button(280,548,160,"Move up");button(450,548,160,"Move down");}
-        if(!m_widgetSelection.empty()){button(280,584,106,"Duplicate");button(390,584,106,"Delete");}
-        button(500,584,110,"UI report");
-        c.rect(280,524,220,21,studioAction);c.text(*m_font,m_widgetAnchors?"Back to properties":"Anchors / offset",390,525,text,Align::Center);
-        c.rect(502,524,108,21,studioAction);c.text(*m_font,"Timeline",556,525,text,Align::Center);
+        if(!m_widgetSelection.empty())
+        {
+            studioButton(c,280,layout.hierarchyEnd,330,25,studioRaised);c.text(*m_font,"Duplicate",445,layout.hierarchyEnd+3,text,Align::Center);
+            button(280,layout.hierarchyEnd+26,160,"Move up");button(450,layout.hierarchyEnd+26,160,"Move down");
+        }
         c.pop();
         c.push();c.translate(layout.rightDx+630,layout.rightDy);c.scale(layout.rightScale,1);c.translate(-630,0);
         button(630,156,180,"Back to content");button(820,156,180,(std::to_string(m_document.target().width())+" x "+std::to_string(m_document.target().height())+" v").c_str());
+        const float actionsY=layout.wide?194.f:620.f;
+        button(630,actionsY,98,"Anchors");button(730,actionsY,88,"Timeline");button(820,actionsY,88,"Delete");button(910,actionsY,90,"UI report");
         c.pop();
         const auto& target=m_document.target();
         const float width=static_cast<float>(target.width()),height=static_cast<float>(target.height()),scale=layout.previewScale,screenWidth=layout.previewWidth;
@@ -3174,7 +3207,8 @@ namespace nx
         {
             const char* const labels[]={"Top left","Top center","Top right","Middle left","Center","Middle right","Bottom left","Bottom center","Bottom right"};
             for(size_t i=0;i<9;++i)button(630+123.34f*static_cast<float>(i%3),439+36*static_cast<float>(i/3),119,labels[i]);
-            button(630,548,180,"Clear anchor");button(820,548,180,"Set XY offset");
+            button(630,548,180,"Clear anchor");button(820,548,88,"Offset X");button(910,548,90,"Offset Y");
+            button(630,584,120,"Fill X");button(753,584,120,"Fill Y");button(877,584,123,"Fill both");
         }
         else if(m_widgetEvents)
         {
@@ -3198,6 +3232,17 @@ namespace nx
             }
             button(630,584,370,m_widgetNavigation?"Back to widget events":"Controller navigation");
         }
+        else if(!m_widgetChoiceProperty.empty())
+        {
+            const auto options=widgetChoiceOptions(m_widgetChoiceProperty);
+            const auto current=designItem(tree.root(),m_widgetSelection)[m_widgetChoiceProperty.c_str()];
+            for(size_t i=0;i<options.size();++i)
+            {
+                const float yy=439+26.f*static_cast<float>(i);if(yy+25>layout.propertyEnd)break;
+                studioButton(c,630,yy,370,25,std::string(options[i])==current.text()?studioSelected:studioField);
+                c.text(*m_font,*options[i]?options[i]:"Default / automatic",640,yy+3,text);
+            }
+        }
         else
         {
             const auto selected=designItem(tree.root(),m_widgetSelection);
@@ -3208,16 +3253,35 @@ namespace nx
                 const char* prop=properties[i];
                 const auto field=selected[prop];
                 std::string value=field.isString()?field.text():field.isNumber()?shorten(std::to_string(field.exact()),12):field.type()==JsonTree::Type::Bool?(field.flag()?"True":"False"):field.isArray()?"Custom":"Default";
-                if(std::string(prop)=="visible"&&!field.exists())value="True";
+                if(widgetBoolProperty(prop))value=widgetBoolValue(selected,prop)?"True":"False";
                 if(std::string(prop)=="text"&&!field.exists())
                     for(const char* key:{"label","paragraph","button","toggle","field"})if(selected[key].isString()){value=selected[key].text();break;}
                 if(std::string(prop)=="offset"&&field.isArray())value=shorten(std::to_string(field[0u].exact()),7)+", "+shorten(std::to_string(field[1u].exact()),7);
                 const unsigned propertyCols=studioPropertyColumns(layout.wide,kHeight);
                 const float cell=370.f/static_cast<float>(propertyCols);
-                const float xx=630+cell*static_cast<float>(i%propertyCols),yy=439+36*static_cast<float>(i/propertyCols);
+                const float xx=630+cell*static_cast<float>(i%propertyCols),yy=439+(layout.wide?26.f:36.f)*static_cast<float>(i/propertyCols);
+                if(yy+(layout.wide?25.f:33.f)>layout.propertyEnd)break;
                 const float hoverX=m_studioPointerX-modalX(),hoverY=m_studioPointerY-modalY();
                 const bool hover=!m_visualInput&&in(hoverX,hoverY,630+layout.rightDx+(xx-630)*layout.rightScale,yy+layout.propsDy,
                     630+layout.rightDx+(xx-630+cell-4)*layout.rightScale,yy+layout.propsDy+33);
+                if(layout.wide)
+                {
+                    c.rect(xx,yy,cell,25,studioChrome);c.clip(xx+4,yy,145,25);c.text(*m_font,studioPropertyLabel(prop),xx+5,yy+3,muted);c.noClip();
+                    if(widgetBoolProperty(prop))
+                    {
+                        studioButton(c,xx+157,yy+3,19,19,studioField);if(widgetBoolValue(selected,prop)){c.line(xx+161,yy+12,xx+166,yy+17,2,accent);c.line(xx+166,yy+17,xx+173,yy+7,2,accent);}
+                    }
+                    else if(std::string(prop)=="offset")
+                    {
+                        for(unsigned axis=0;axis<2;++axis){const float fx=xx+150+110.f*axis;studioButton(c,fx,yy+1,106,23,studioField);const auto part=field[axis];const std::string axisLabel=std::string(axis?"Y  ":"X  ")+shorten(std::to_string(part.exact()),9);c.text(*m_font,axisLabel.c_str(),fx+5,yy+3,text);}
+                    }
+                    else
+                    {
+                        studioButton(c,xx+150,yy+1,216,23,hover?studioSelected:studioField);c.clip(xx+155,yy,186,25);c.text(*m_font,value.c_str(),xx+155,yy+3,text);c.noClip();
+                        if(!widgetChoiceOptions(prop).empty())c.text(*m_font,"v",xx+352,yy+3,muted);
+                    }
+                    continue;
+                }
                 studioButton(c,xx,yy,cell-4,33,hover?studioSelected:studioField,hover?accent:studioBorder);
                 c.clip(xx+5,yy,cell-14,33);c.text(*m_font,studioPropertyLabel(prop),xx+6,yy+1,muted);
                 c.text(*m_font,value.c_str(),xx+6,yy+16,value=="Default"?muted:text);c.noClip();

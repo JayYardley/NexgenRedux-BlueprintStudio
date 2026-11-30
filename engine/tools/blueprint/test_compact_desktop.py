@@ -231,9 +231,8 @@ with log.open("wb") as output:
             return "column" in widget["source"]
         wait_for(widget_has_column,"wide widget hierarchy authoring")
         shot("widget-designer-1920.png")
-        # At 1080p the inspector expands to two columns; edit the width
-        # through the first contextual card and verify the native document, not only pixels.
-        click(1640,180)
+        # The labeled inspector exposes the width in its first property row.
+        click(1770,205)
         xdo("type","240")
         key("Return")
         key("ctrl+s")
@@ -247,7 +246,7 @@ with log.open("wb") as output:
                     return any(has_width(v) for v in value)
                 return False
             return has_width(json.loads(widget["source"]))
-        wait_for(widget_width_edited,"two-column widget inspector width edit")
+        wait_for(widget_width_edited,"labeled widget inspector width edit")
         shot("widget-inspector-wide-1920.png")
         click(1812,110)
         shot("widget-designer-4x3-1920.png")

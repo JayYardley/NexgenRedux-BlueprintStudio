@@ -428,10 +428,10 @@ with menu_log.open("wb") as out:
         # Deliberately hit the region overlapping the underlying graph's
         # component-row resize handle (y=199). It must reach UMG, not resize
         # the hidden graph navigator.
-        click(175, 199, window)  # Text palette button
+        click(240, 215, window)  # Text palette button
         wait_for(lambda: "palette request label, parent item-4" in menu_log.read_text(errors="replace"), "request nested text", process)
         wait_for(lambda: "added widget item-5 (label)" in menu_log.read_text(errors="replace"), "add nested text", process)
-        click(1078, 177, window)
+        click(1110, 231, window)
         enter_text("320")
         click(1178, 112, window)
         click(1080, 221, window)  # 720p preview

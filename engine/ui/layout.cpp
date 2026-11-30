@@ -29,13 +29,13 @@ namespace nx
         bool explicitGrid(const Widget& w)
         {
             if(w.kind!=WidgetKind::Grid)return false;
-            for(const auto* child:w.children)if(child->visible&&child->gridSlot.valid())return true;
+            for(const auto* child:w.children)if(child->participatesInLayout()&&child->gridSlot.valid())return true;
             return false;
         }
         unsigned explicitColumns(const Widget& w,unsigned fallback)
         {
             unsigned columns=fallback<1?1:fallback>64?64:fallback;
-            for(const auto* child:w.children)if(child->visible&&child->gridSlot.valid())
+            for(const auto* child:w.children)if(child->participatesInLayout()&&child->gridSlot.valid())
             {
                 const unsigned end=static_cast<unsigned>(child->gridSlot.column+child->gridSlot.columnSpan);
                 if(end>columns)columns=end;
@@ -48,16 +48,16 @@ namespace nx
             for(auto* child:w.children)
             {
                 child->resolvedGridSlot={};
-                if(child->visible&&child->gridSlot.valid())
+                if(child->participatesInLayout()&&child->gridSlot.valid())
                 {child->resolvedGridSlot=child->gridSlot;occupancy.reserve(child->gridSlot);}
             }
             for(auto* child:w.children)
-                if(child->visible&&!child->resolvedGridSlot.valid())child->resolvedGridSlot=occupancy.nextFree(columns);
+                if(child->participatesInLayout()&&!child->resolvedGridSlot.valid())child->resolvedGridSlot=occupancy.nextFree(columns);
         }
         unsigned explicitRows(const Widget& w)
         {
             unsigned rows=0;
-            for(const auto* child:w.children)if(child->visible&&child->resolvedGridSlot.valid())
+            for(const auto* child:w.children)if(child->participatesInLayout()&&child->resolvedGridSlot.valid())
             {
                 const unsigned end=static_cast<unsigned>(child->resolvedGridSlot.row+child->resolvedGridSlot.rowSpan);
                 if(end>rows)rows=end;
@@ -67,7 +67,7 @@ namespace nx
         float explicitRowHeight(const Widget& w)
         {
             float height=larger(w.rowHeight,0);
-            for(const auto* child:w.children)if(child->visible&&child->resolvedGridSlot.valid())
+            for(const auto* child:w.children)if(child->participatesInLayout()&&child->resolvedGridSlot.valid())
             {
                 const float span=static_cast<float>(child->resolvedGridSlot.rowSpan);
                 height=larger(height,(child->naturalH-(span-1)*w.space())/span);
@@ -139,7 +139,7 @@ namespace nx
 
     float Ui::naturalWidth(Widget& w)
     {
-        if (!w.visible)
+        if (!w.participatesInLayout())
         {
             return w.naturalW = 0;
         }
@@ -176,7 +176,7 @@ namespace nx
         for (Widget* child : w.children)
         {
             const float n = naturalWidth(*child);
-            if (child->visible)
+            if (child->participatesInLayout())
             {
                 sum += n;
                 most = larger(most, n);
@@ -193,7 +193,7 @@ namespace nx
             if(explicitGrid(w))
             {
                 most=0;
-                for(const auto* child:w.children)if(child->visible)
+                for(const auto* child:w.children)if(child->participatesInLayout())
                 {
                     const float span=child->gridSlot.valid()?static_cast<float>(child->gridSlot.columnSpan):1.f;
                     most=larger(most,(child->naturalW-(span-1)*w.space())/span);
@@ -211,11 +211,12 @@ namespace nx
 
     void Ui::giveWidth(Widget& w, float width)
     {
+        if(w.studioLayout&&!w.enabled){w.w=0;return;}
         w.w = width;
         const float inner = larger(width - w.pad(0) - w.pad(2), 0);
         if(w.scaleMode!=UiScaleMode::None)
         {
-            if(w.children.count()){auto& child=*w.children[0];giveWidth(child,child.visible?larger(child.naturalW,1):0);}
+            if(w.children.count()){auto& child=*w.children[0];giveWidth(child,child.participatesInLayout()?larger(child.naturalW,1):0);}
             return;
         }
         if (w.kind == WidgetKind::Row)
@@ -224,7 +225,7 @@ namespace nx
             u32 seen = 0;
             for (const Widget* child : w.children)
             {
-                if (child->visible)
+                if (child->participatesInLayout())
                 {
                     seen++;
                     grow += child->grow;
@@ -235,7 +236,7 @@ namespace nx
             const float left = inner - fixed - (seen ? static_cast<float>(seen - 1) * w.space() : 0);
             for (Widget* child : w.children)
             {
-                if(!child->visible){giveWidth(*child,0);continue;}
+                if(!child->participatesInLayout()){giveWidth(*child,0);continue;}
                 float give = child->naturalW;
                 if (child->grow > 0&&grow>0)
                 {
@@ -247,7 +248,7 @@ namespace nx
                     // Words give way first.
                     give = larger(give + left * give / soft, 0);
                 }
-                giveWidth(*child, child->visible ? give : 0);
+                giveWidth(*child, child->participatesInLayout() ? give : 0);
             }
             return;
         }
@@ -279,13 +280,13 @@ namespace nx
             const bool fillX=w.kind==WidgetKind::Stack&&(child->anchor==9||child->anchor==11);
             float give = fillX?larger(cell-2*larger(child->offsetX,0),0):stretch ? cell : smaller(child->naturalW, cell);
             give = !fillX&&child->maxWidth > 0 ? smaller(give, child->maxWidth) : give;
-            giveWidth(*child, child->visible ? give : 0);
+            giveWidth(*child, child->participatesInLayout() ? give : 0);
         }
     }
 
     float Ui::naturalHeight(Widget& w)
     {
-        if (!w.visible)
+        if (!w.participatesInLayout())
         {
             return w.naturalH = 0;
         }
@@ -311,7 +312,7 @@ namespace nx
         for (Widget* child : w.children)
         {
             const float n = naturalHeight(*child);
-            if (!child->visible)
+            if (!child->participatesInLayout())
             {
                 continue;
             }
@@ -359,6 +360,7 @@ namespace nx
 
     void Ui::giveHeight(Widget& w, float height)
     {
+        if(w.studioLayout&&!w.enabled){w.h=0;return;}
         w.h = height;
         w.childScale=1;
         const float left = w.pad(0), top = w.pad(1);
@@ -384,8 +386,8 @@ namespace nx
             u32 seen = 0;
             for (const Widget* child : w.children)
             {
-                total += child->visible ? child->w : 0;
-                seen += child->visible;
+                total += child->participatesInLayout() ? child->w : 0;
+                seen += child->participatesInLayout();
             }
             float spread = gap;
             const float over = innerW - total - (seen ? static_cast<float>(seen - 1) * gap : 0);
@@ -402,7 +404,7 @@ namespace nx
                 child->x = at;
                 child->y = top + (place == UiPlace::Center ? (innerH - tall) * 0.5f : place == UiPlace::End ? innerH - tall : 0);
                 giveHeight(*child, tall);
-                at += child->visible ? child->w + spread : 0;
+                at += child->participatesInLayout() ? child->w + spread : 0;
             }
         }
         else if (explicitGrid(w))
@@ -413,7 +415,7 @@ namespace nx
             for(auto* child:w.children)
             {
                 const auto& slot=child->resolvedGridSlot;
-                if(!child->visible||!slot.valid()){giveHeight(*child,0);continue;}
+                if(!child->participatesInLayout()||!slot.valid()){giveHeight(*child,0);continue;}
                 const float spanX=static_cast<float>(slot.columnSpan),spanY=static_cast<float>(slot.rowSpan);
                 const float wide=spanX*cell+(spanX-1)*gap,high=spanY*row+(spanY-1)*gap;
                 const auto place=across(w,*child);
@@ -432,7 +434,7 @@ namespace nx
             for (u32 i = 0; i < w.children.count(); i++)
             {
                 Widget& child = *w.children[i];
-                if (!child.visible)
+                if (!child.participatesInLayout())
                 {
                     continue;
                 }
@@ -444,7 +446,7 @@ namespace nx
                     u32 ahead = 0;
                     for (u32 j = i; j < w.children.count() && ahead < columns; j++)
                     {
-                        if (w.children[j]->visible)
+                        if (w.children[j]->participatesInLayout())
                         {
                             row = larger(row, w.children[j]->naturalH);
                             ahead++;
@@ -492,7 +494,7 @@ namespace nx
             if(w.children.count())
             {
                 auto& child=*w.children[0];const float tall=child.naturalH;
-                const float factor=child.visible?fitUiChild(innerW,innerH,child.w,tall,w.scaleMode):0;
+                const float factor=child.participatesInLayout()?fitUiChild(innerW,innerH,child.w,tall,w.scaleMode):0;
                 if(factor>0)
                 {
                     const auto place=across(w,child);const float align=place==UiPlace::Start?0.f:place==UiPlace::End?1.f:0.5f;
@@ -508,7 +510,7 @@ namespace nx
             {
                 auto& child=*w.children[0];
                 const auto place=across(w,child);
-                const float tall=child.visible?limitHeight(child,place==UiPlace::Stretch&&child.height<=0?innerH:smaller(child.naturalH,innerH)):0;
+                const float tall=child.participatesInLayout()?limitHeight(child,place==UiPlace::Stretch&&child.height<=0?innerH:smaller(child.naturalH,innerH)):0;
                 child.x=left+(place==UiPlace::Center?(innerW-child.w)*0.5f:place==UiPlace::End?innerW-child.w:0);
                 child.y=top+(place==UiPlace::Center?(innerH-tall)*0.5f:place==UiPlace::End?innerH-tall:0);
                 giveHeight(child,tall);
@@ -521,7 +523,7 @@ namespace nx
             u32 seen = 0;
             for (const Widget* child : w.children)
             {
-                if (child->visible)
+                if (child->participatesInLayout())
                 {
                     seen++;
                     grow += child->grow;
@@ -556,8 +558,8 @@ namespace nx
                 const UiPlace place = across(w, *child);
                 child->x = left + (place == UiPlace::Center ? (innerW - child->w) * 0.5f : place == UiPlace::End ? innerW - child->w : 0);
                 child->y = at;
-                giveHeight(*child, child->visible ? tall : 0);
-                at += child->visible ? tall + spread : 0;
+                giveHeight(*child, child->participatesInLayout() ? tall : 0);
+                at += child->participatesInLayout() ? tall + spread : 0;
             }
         }
         const float furthest = larger(w.contentH - w.h, 0);

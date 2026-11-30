@@ -274,6 +274,7 @@ namespace nx
         bool m_targetResolutionMenu=false;
         unsigned m_widgetGuideMask=7; // editor-only overlays
         bool m_widgetAdvanced=false,m_widgetNavigation=false;
+        std::string m_widgetChoiceProperty;
         bool m_widgetTimeline=false,m_widgetTimelinePlay=false,m_widgetTimelineScrub=false;
         unsigned m_widgetTimelineTrack=0;
         float m_widgetTimelineTime=0;
@@ -300,6 +301,8 @@ namespace nx
             float previewX=0,previewY=0,previewWidth=0,previewHeight=208,previewScale=208.f/720.f,previewScaleX=208.f/720.f;
             float timelineX=0,timelineY=0,timelineWidth=0,timelineScale=1;
             float leftScale=1,rightScale=1,centerLeft=0,centerRight=0;
+            float hierarchyEnd=522,propertyEnd=619;
+            unsigned hierarchyRows=6;
         };
         WidgetLayout widgetLayout() const;
         int m_visualInput=0; // 1 rename asset, 2 palette label, 3 actor property, 4 widget property

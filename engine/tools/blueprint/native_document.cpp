@@ -994,6 +994,7 @@ namespace nx
             }
             JsonValue item;
             if(!text(item,"id",widgetId))return false;
+            auto* layoutMode=item.put("studioLayout");if(!layoutMode)return false;layoutMode->setFlag(true);
             if(container)
             {
                 auto* children=item.put(kind);if(!children)return false;children->setArray();
@@ -1150,6 +1151,13 @@ namespace nx
             WidgetMatch match;findVisualWidget(root,widget,match);
             if(match.matches!=1){error="Select a widget with a unique ID.";return false;}
             auto& item=*match.item;
+            if(property=="offsetX"||property=="offsetY")
+            {
+                const auto* offset=item.find("offset");
+                const auto axis=property=="offsetX"?0u:1u;
+                const auto other=offset&&offset->at(1u-axis)?std::to_string(offset->at(1u-axis)->number()):std::string("0");
+                return setVisualWidgetProperty(id,widget,"offset",axis==0?value+","+other:other+","+value,error);
+            }
             const std::string allowed="|text|style|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
             if(property.empty()||property.find('|')!=std::string::npos||allowed.find("|"+property+"|")==std::string::npos)
             {error="Unsupported widget property.";return false;}
@@ -1284,6 +1292,7 @@ namespace nx
                 auto* field=item.put(property);if(!field)return false;field->setFlag(value=="true");
             }
             else {error="Unsupported widget property.";return false;}
+            if(property=="visible"||property=="enabled"){auto* layoutMode=item.put("studioLayout");if(!layoutMode)return false;layoutMode->setFlag(true);}
             const auto changed=root.write(true);if(changed==asset.source){error.clear();return true;}
             asset.source=changed;return replaceVisualAssets(assets,error);
         }
