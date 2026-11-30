@@ -407,11 +407,11 @@ namespace nx
                 if(!designOnly)for(auto field=p.first();field.exists();field=field.next())
                 {
                     const std::string name=field["name"].text(),type=field["type"].text(),value=field["value"].text();
-                    const auto kind=type=="int"?Widget::LocalType::Int:type=="float"?Widget::LocalType::Float:type=="bool"?Widget::LocalType::Bool:Widget::LocalType::Text;
+                    const auto localType=type=="int"?Widget::LocalType::Int:type=="float"?Widget::LocalType::Float:type=="bool"?Widget::LocalType::Bool:Widget::LocalType::Text;
                     if(!field["name"].isString()||!field["type"].isString()||!field["value"].isString()||
-                        (type!="int"&&type!="float"&&type!="bool"&&type!="string")||value.size()>256||w->localState(name,kind))
+                        (type!="int"&&type!="float"&&type!="bool"&&type!="string")||value.size()>256||w->localState(name,localType))
                     {fail(file,field.line(),"invalid widget local declaration",name.c_str());return nullptr;}
-                    auto* slot=w->writableLocalState(name,kind);
+                    auto* slot=w->writableLocalState(name,localType);
                     if(!slot){fail(file,field.line(),"invalid widget local name or type",name.c_str());return nullptr;}
                     if(type=="string")slot->text=value;
                     else if(type=="bool")

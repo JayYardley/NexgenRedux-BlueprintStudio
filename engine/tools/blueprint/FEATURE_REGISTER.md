@@ -214,3 +214,7 @@ Corrected generated legacy fixture drift from the nine Widget API additions (run
 ### Beta 8.6 independent widget script receivers (opt-in)
 
 The widget variable manager exposes Script: Screen (legacy) / Independent. Enabling creates a dedicated generated AngelScript class per widget asset and a fresh native VM object per loaded instance. UI callbacks are bound to that object rather than the screen; stateful flow fields are instance-local. Legacy widgets retain the old callback receiver, including legacy nested component boundaries. Independent mode validates a single root and compatible graph nodes, rejects screen-state access, shared callback ambiguity and direct cross-instance calls, and emits no duplicate screen methods. The first mode supports native widget API, ordinary local functions, shared-library calls, typed instance state, lifecycle and supported flow nodes; cross-instance public method dispatch, timers and arbitrary legacy screen-variable migration remain unimplemented. Added native VM receiver isolation and compiler round-trip regression tests. Exact build/GUI/retail validation pending.
+
+### Beta 8.6 Windows verification repair
+
+Run 46393005478 passed document verification; Windows native build failed under MSVC C4456/C2220 because a widget-local type variable shadowed the enclosing WidgetKind in engine/ui/load.cpp. Renamed the local to localType throughout that block; no change to semantics or warning policy. Other jobs were cancelled, not confirmed successful for this revision. New verification required.
