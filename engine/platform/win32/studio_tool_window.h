@@ -23,15 +23,16 @@ namespace nx
                 m_window=CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,wide(view.title).c_str(),
                     WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,460,550,owner,nullptr,wc.hInstance,this);
                 if(!m_window)return false;
+                m_background=CreateSolidBrush(RGB(19,27,40));m_fieldBrush=CreateSolidBrush(RGB(25,36,52));
                 m_help=child(L"STATIC",L"",0,1);
                 m_search=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,2,WS_EX_CLIENTEDGE);
                 SendMessageW(m_search,0x1501,TRUE,reinterpret_cast<LPARAM>(L"Search this panel...")); // EM_SETCUEBANNER (not declared by older SDKs)
                 m_list=child(L"LISTBOX",L"",WS_TABSTOP|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_HSCROLL,3,WS_EX_CLIENTEDGE);
                 m_value=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,4,WS_EX_CLIENTEDGE);
                 SendMessageW(m_value,EM_SETLIMITTEXT,4096,0);
-                m_activate=child(L"BUTTON",L"Open",WS_TABSTOP|BS_PUSHBUTTON,5);
-                m_apply=child(L"BUTTON",L"Apply value",WS_TABSTOP|BS_PUSHBUTTON,6);
-                m_dock=child(L"BUTTON",L"Dock back / close",WS_TABSTOP|BS_PUSHBUTTON,7);
+                m_activate=child(L"BUTTON",L"Open",WS_TABSTOP|BS_OWNERDRAW,5);
+                m_apply=child(L"BUTTON",L"Apply value",WS_TABSTOP|BS_OWNERDRAW,6);
+                m_dock=child(L"BUTTON",L"Dock back / close",WS_TABSTOP|BS_OWNERDRAW,7);
                 if(!m_help||!m_search||!m_list||!m_value||!m_activate||!m_apply||!m_dock){destroy();return false;}
                 layout();
             }
@@ -62,6 +63,8 @@ namespace nx
         {
             if(m_window)DestroyWindow(m_window);
             m_window=m_help=m_search=m_list=m_value=m_activate=m_apply=m_dock=nullptr;
+            if(m_background)DeleteObject(m_background);if(m_fieldBrush)DeleteObject(m_fieldBrush);
+            m_background=m_fieldBrush=nullptr;
             m_pending={};m_view={};m_visible.clear();m_selectedKey.clear();
         }
     private:
@@ -163,6 +166,30 @@ namespace nx
             if(self)
             {
                 if(message==WM_CLOSE){self->hide();return 0;}
+                if(message==WM_ERASEBKGND&&self->m_background)
+                {RECT rect={};GetClientRect(window,&rect);FillRect(reinterpret_cast<HDC>(wParam),&rect,self->m_background);return 1;}
+                if(message==WM_CTLCOLORSTATIC||message==WM_CTLCOLOREDIT||message==WM_CTLCOLORLISTBOX)
+                {
+                    const bool field=message!=WM_CTLCOLORSTATIC;
+                    const HDC dc=reinterpret_cast<HDC>(wParam);
+                    SetTextColor(dc,RGB(225,230,240));SetBkColor(dc,field?RGB(25,36,52):RGB(19,27,40));
+                    if(self->m_background&&self->m_fieldBrush)return reinterpret_cast<LRESULT>(field?self->m_fieldBrush:self->m_background);
+                }
+                if(message==WM_DRAWITEM)
+                {
+                    const auto* item=reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+                    if(item->CtlType==ODT_BUTTON)
+                    {
+                        const bool disabled=(item->itemState&ODS_DISABLED)!=0,pressed=(item->itemState&ODS_SELECTED)!=0;
+                        HBRUSH brush=CreateSolidBrush(disabled?RGB(31,40,53):pressed?RGB(38,79,128):RGB(35,49,70));
+                        if(brush){FillRect(item->hDC,&item->rcItem,brush);DeleteObject(brush);}
+                        SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,disabled?RGB(130,136,148):RGB(240,244,252));
+                        wchar_t label[160]={};GetWindowTextW(item->hwndItem,label,160);RECT rect=item->rcItem;
+                        DrawTextW(item->hDC,label,-1,&rect,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_END_ELLIPSIS);
+                        if(item->itemState&ODS_FOCUS)DrawFocusRect(item->hDC,&rect);
+                        return TRUE;
+                    }
+                }
                 if(message==WM_SIZE){self->layout();return 0;}
                 if(message==WM_GETMINMAXINFO)
                 {
@@ -182,6 +209,7 @@ namespace nx
             return DefWindowProcW(window,message,wParam,lParam);
         }
         HWND m_window=nullptr,m_help=nullptr,m_search=nullptr,m_list=nullptr,m_value=nullptr,m_activate=nullptr,m_apply=nullptr,m_dock=nullptr;
+        HBRUSH m_background=nullptr,m_fieldBrush=nullptr;
         StudioPanelView m_view;
         StudioPanelCommand m_pending;
         std::vector<size_t> m_visible;

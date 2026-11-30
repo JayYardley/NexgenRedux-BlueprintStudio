@@ -47,6 +47,30 @@ namespace nx
         constexpr Color text = {0.88f, 0.91f, 0.96f, 1};
         constexpr Color muted = {0.57f, 0.65f, 0.76f, 1};
         constexpr Color accent = {0.27f, 0.65f, 0.98f, 1};
+        // Editor-only visual language: project colours and runtime assets remain unchanged.
+        constexpr Color studioCanvas={0.043f,0.063f,0.095f,1};
+        constexpr Color studioChrome={0.075f,0.105f,0.155f,1};
+        constexpr Color studioPanel={0.095f,0.125f,0.175f,1};
+        constexpr Color studioRaised={0.135f,0.18f,0.245f,1};
+        constexpr Color studioBorder={0.23f,0.31f,0.42f,1};
+        constexpr Color studioField={0.065f,0.09f,0.135f,1};
+        constexpr Color studioAction={0.12f,0.30f,0.52f,1};
+        constexpr Color studioSelected={0.15f,0.31f,0.50f,1};
+        constexpr Color studioNodeBody={0.065f,0.095f,0.145f,0.96f};
+        Color studioShade(Color color,float scale,float alpha=1)
+        {return {std::clamp(color.r*scale,0.f,1.f),std::clamp(color.g*scale,0.f,1.f),std::clamp(color.b*scale,0.f,1.f),alpha};}
+        Color studioCategory(const std::string& kind,const BlueprintNodeSpec* spec)
+        {
+            if(kind=="entry"||kind.rfind("event:",0)==0)return {0.83f,0.45f,0.10f,1};
+            if(kind=="branch"||kind=="sequence"||kind=="repeat"||kind.rfind("flow:",0)==0||(spec&&spec->category=="Logic"))return {0.75f,0.20f,0.40f,1};
+            if(kind=="camera:sequence"||kind.rfind("timeline:",0)==0||kind.rfind("curve:",0)==0)return {0.53f,0.33f,0.83f,1};
+            if(kind.rfind("var:",0)==0||kind.rfind("global:",0)==0||kind.rfind("typed:",0)==0||kind.rfind("literal:",0)==0||(spec&&spec->pure))return {0.15f,0.56f,0.34f,1};
+            return {0.13f,0.43f,0.78f,1};
+        }
+        void studioButton(Canvas& c,float x,float y,float w,float h,Color fill,Color edge=studioBorder)
+        {c.roundRect(x,y,w,h,5,fill);c.roundLine(x,y,w,h,5,1,edge);}
+        void studioSection(Canvas& c,float x,float y,float w,float h)
+        {c.gradient(x,y,w,h,studioRaised,studioPanel);c.rect(x,y+h-1,w,1,studioBorder);}
         std::string projectGameFolder(const std::string& name)
         {return "bp-game-"+scriptFingerprint(name.data(),name.size());}
         bool in(float x, float y, float left, float top, float right, float bottom)
@@ -539,7 +563,7 @@ namespace nx
         for(unsigned i=0;i<3;++i)
         {
             const float x=252+82.f*i;const bool selected=i==0?!visualTabOpen():i==1?m_visualPlacement:m_widgetDesigner;
-            c.roundRect(x,39,78,30,3,selected?Color{0.24f,0.40f,0.56f,1}:Color{0.23f,0.24f,0.26f,1});
+            studioButton(c,x,39,78,30,selected?studioSelected:studioRaised,selected?accent:studioBorder);
             const Color ink=selected?accent:muted;
             if(i==0){c.roundLine(x+7,47,7,6,1,1,ink);c.roundLine(x+14,57,7,6,1,1,ink);c.line(x+12,53,x+17,57,1,ink);}
             else if(i==1){c.roundLine(x+8,46,12,13,1,1,ink);c.line(x+8,50,x+14,54,1,ink);c.line(x+14,54,x+20,50,1,ink);c.line(x+14,54,x+14,59,1,ink);}
@@ -677,8 +701,8 @@ namespace nx
                 selected=visualTabOpen()&&m_activeVisualTab==std::make_pair(tab.widget,tab.id)&&assetScreen()==tab.screen;
                 label=tab.widget?(asset?"UI / "+asset->title:"Closed widget"):"Scene / "+tab.screen;
             }
-            c.rect(x,top+3,142,27,selected?Color{0.33f,0.34f,0.37f,1}:Color{0.22f,0.22f,0.24f,1});
-            if(selected)c.rect(x,top+3,142,2,accent);
+            studioButton(c,x,top+3,142,27,selected?studioSelected:studioPanel,selected?accent:studioBorder);
+            if(selected)c.rect(x+5,top+28,132,2,accent);
             c.clip(x+5,top+5,112,23);c.text(*m_font,label.c_str(),x+6,top+7,text);c.noClip();
             if(count>1&&(index>=m_graphTabs.size()||m_graphTabs.size()>1)){c.line(x+125,top+11,x+133,top+19,1,muted);c.line(x+133,top+11,x+125,top+19,1,muted);}
         }
@@ -978,9 +1002,8 @@ namespace nx
     {
         GraphMap map;if(!graphMap(map))return;
         const auto& graph=m_document.graphs[m_graph];
-        c.roundRect(map.x,map.y,map.w,map.h,4,{0.11f,0.12f,0.14f,0.97f});
-        c.roundLine(map.x,map.y,map.w,map.h,4,1,{0.42f,0.44f,0.47f,1});
-        c.rect(map.x+1,map.y+1,map.w-2,19,{0.24f,0.25f,0.27f,1});
+        studioButton(c,map.x,map.y,map.w,map.h,studioChrome);
+        studioSection(c,map.x+2,map.y+2,map.w-4,18);
         c.clip(map.x+6,map.y+1,map.w-12,19);
         c.text(*m_font,"GRAPH OVERVIEW",map.x+6,map.y+1,muted);c.noClip();
         c.clip(map.x+2,map.y+20,map.w-4,map.h-22);
@@ -998,7 +1021,7 @@ namespace nx
         {
             const auto& node=graph.nodes[i];const bool selected=i==m_selection;
             const auto* spec=blueprintSpec(node.kind);
-            const Color color=selected?accent:node.kind=="entry"||node.kind.rfind("event:",0)==0?Color{0.66f,0.29f,0.31f,1}:spec&&spec->pure?Color{0.32f,0.57f,0.39f,1}:Color{0.32f,0.47f,0.64f,1};
+            const Color color=selected?accent:rgbColour(node.colour,studioCategory(node.kind,spec));
             c.rect(px(node.x),py(node.y),std::max(2.f,m_rows[i].width*map.scale),std::max(2.f,m_rows[i].height*map.scale),color);
         }
         const float left=px((graphAreaLeft()-kLeft-m_x)/m_zoom),top=py((graphAreaTop()-kTop-m_y)/m_zoom);
@@ -1866,9 +1889,9 @@ namespace nx
         const float planLeft=layout.left,planTop=layout.top,planRight=layout.right,planBottom=layout.bottom;
         const float planCenterX=(planLeft+planRight)*0.5f,planCenterY=(planTop+planBottom)*0.5f;
         if(!m_visualWorkspace){c.push();c.translate(layout.toolsDx,layout.toolsDy);
-        c.roundRect(630,208,190,33,4,{0.19f,0.33f,0.50f,1});
+        c.roundRect(630,208,190,33,4,studioAction);
         c.text(*m_font,"Back",725,215,text,Align::Center);
-        c.roundRect(825,208,175,33,4,{0.19f,0.33f,0.50f,1});
+        c.roundRect(825,208,175,33,4,studioAction);
         c.text(*m_font,m_placement3D?"Plan view":"3D viewport",912,215,text,Align::Center);
         c.pop();}
         c.rect(planLeft,planTop,planRight-planLeft,planBottom-planTop,{0.07f,0.10f,0.15f,1});
@@ -1889,8 +1912,8 @@ namespace nx
         if(!m_placement3D)for(int i=-static_cast<int>(std::ceil(std::max(planRight-planLeft,planBottom-planTop)/(2*planScale)));i<=static_cast<int>(std::ceil(std::max(planRight-planLeft,planBottom-planTop)/(2*planScale)));++i)
         {
             const float offset=static_cast<float>(i)*planScale;
-            c.rect(planCenterX+offset,planTop,i?1.f:2.f,planBottom-planTop,i?Color{0.16f,0.21f,0.28f,1}:Color{0.37f,0.49f,0.60f,1});
-            c.rect(planLeft,planCenterY+offset,planRight-planLeft,i?1.f:2.f,i?Color{0.16f,0.21f,0.28f,1}:Color{0.37f,0.49f,0.60f,1});
+            c.rect(planCenterX+offset,planTop,i?1.f:2.f,planBottom-planTop,i?studioField:Color{0.37f,0.49f,0.60f,1});
+            c.rect(planLeft,planCenterY+offset,planRight-planLeft,i?1.f:2.f,i?studioField:Color{0.37f,0.49f,0.60f,1});
         }
         const auto authoredMarkers=actorMarkers(m_document,assetScreen());
         const auto& target=m_document.target();
@@ -1928,7 +1951,7 @@ namespace nx
         if(m_placement3D)
         {
             const char* labels[]={"Orbit L","Orbit R","Zoom +","Zoom -","Frame"};
-            for(unsigned i=0;i<5;++i){const float x=630+74*static_cast<float>(i);c.rect(x,551,71,22,{0.19f,0.33f,0.50f,1});c.text(*m_font,labels[i],x+35,552,text,Align::Center);}
+            for(unsigned i=0;i<5;++i){const float x=630+74*static_cast<float>(i);c.rect(x,551,71,22,studioAction);c.text(*m_font,labels[i],x+35,552,text,Align::Center);}
             c.text(*m_font,"Height -",635,575,text);c.text(*m_font,"Height +",925,575,text);
             if(layout.wide){c.text(*m_font,("Plane Y: "+std::to_string(m_placementHeight)).c_str(),1010,551,muted);c.text(*m_font,"Right drag: orbit | Middle drag: pan | Wheel: zoom",1010,575,muted);
                 const auto context=m_sceneNativeError.empty()?"Native scene context: "+std::to_string(m_sceneNativeShown)+" visible / "+std::to_string(m_sceneNativeOmitted)+" omitted (read-only)":m_sceneNativeError;
@@ -2125,9 +2148,9 @@ namespace nx
         const float ox=modalX(),oy=modalY(),right=kWidth-m_sceneRightWidth,detailsTop=kBottom-m_sceneDetailsHeight,top=detailsTop,contentTop=kBottom-30-m_sceneContentHeight;
         const auto button=[&](float x,float y,float width,const std::string& label){c.roundRect(x,y,width,30,3,{0.22f,0.25f,0.29f,1});c.clip(x+4,y,width-8,30);c.text(*m_font,label.c_str(),x+8,y+6,text);c.noClip();};
         c.push();c.translate(-ox,-oy);
-        c.rect(0,0,kWidth,kHeight,{0.10f,0.11f,0.13f,1});c.rect(0,0,kWidth,76,{0.16f,0.16f,0.17f,1});
+        c.rect(0,0,kWidth,kHeight,studioCanvas);c.rect(0,0,kWidth,76,studioChrome);
         c.text(*m_font,("SCENE / "+assetScreen()).c_str(),12,13,accent);
-        c.rect(0,76,m_sceneLeftWidth,kBottom-76,{0.17f,0.17f,0.19f,1});c.text(*m_font,"PLACE ACTORS",12,88,accent);
+        c.rect(0,76,m_sceneLeftWidth,kBottom-76,studioPanel);c.text(*m_font,"PLACE ACTORS",12,88,accent);
         const char* labels[]={"Cube (solid)","Sphere","Capsule","Plane"};
         for(unsigned n=0;n<4;++n)button(8,120+34.f*n,m_sceneLeftWidth-12,labels[n]);
         button(8,270,m_sceneLeftWidth-12,"New actor class");button(8,308,m_sceneLeftWidth-12,"New UI widget");button(8,346,m_sceneLeftWidth-12,"+ Launch pad example");
@@ -2135,12 +2158,12 @@ namespace nx
         button(8,456,m_sceneLeftWidth-12,"Edit native scene file");
         c.paragraph(*m_font,"Save in Redux's scene editor, then Escape to return.",12,494,m_sceneLeftWidth-24,muted);
         button(8,548,m_sceneLeftWidth-12,"Paint native tile map");
-        c.rect(right,76,m_sceneRightWidth,kBottom-76,{0.17f,0.17f,0.19f,1});c.text(*m_font,"WORLD OUTLINER",right+8,84,accent);button(right+6,108,m_sceneRightWidth-12,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
+        c.rect(right,76,m_sceneRightWidth,kBottom-76,studioPanel);studioSection(c,right+1,76,m_sceneRightWidth-1,30);c.text(*m_font,"WORLD OUTLINER",right+8,84,accent);button(right+6,108,m_sceneRightWidth-12,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
         auto markers=actorMarkers(m_document,assetScreen());std::erase_if(markers,[&](const ActorMarker& m){return !outlinerMatch(m.label,m.id,m.asset,m_outlinerQuery);});
         const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-8-144)/28));
         for(size_t i=0;i<count&&m_placementFirst+i<markers.size();++i){const auto& m=markers[m_placementFirst+i];const float yy=144+28.f*static_cast<float>(i);c.rect(right+6,yy,m_sceneRightWidth-12,26,m.id==m_placementSelectedId?Color{0.30f,0.43f,0.57f,1}:Color{0.22f,0.23f,0.25f,1});c.clip(right+10,yy,m_sceneRightWidth-20,26);c.text(*m_font,m.label.c_str(),right+12,yy+4,text);c.noClip();}
         if(markers.empty())c.text(*m_font,"No placed actors",right+12,150,muted);
-        c.rect(right,top,m_sceneRightWidth,m_sceneDetailsHeight,{0.13f,0.14f,0.16f,1});c.text(*m_font,"DETAILS / INSTANCE",right+8,top+8,accent);
+        c.rect(right,top,m_sceneRightWidth,m_sceneDetailsHeight,studioPanel);studioSection(c,right+1,top,m_sceneRightWidth-1,32);c.text(*m_font,"DETAILS / INSTANCE",right+8,top+8,accent);
         const char* props[]={"Position XYZ","Rotation XYZ","Scale XYZ","Instance name","Edit actor class / components","Open spawn graph"};
         for(unsigned n=0;n<6;++n)button(right+6,top+36+32.f*n,m_sceneRightWidth-12,props[n]);
         c.text(*m_font,m_placementSelectedId.empty()?"Select an actor":"Linked actor selected",right+8,top+236,muted);
@@ -2720,14 +2743,14 @@ namespace nx
     void BlueprintWorkspace::drawWidgetDesigner(Canvas& c)
     {
         const auto button=[&](float x,float y,float width,const char* label)
-        {c.roundRect(x,y,width,33,4,{0.19f,0.33f,0.50f,1});c.clip(x,y,width,33);c.text(*m_font,label,x+width*0.5f,y+7,text,Align::Center);c.noClip();};
+        {studioButton(c,x,y,width,33,studioAction);c.clip(x,y,width,33);c.text(*m_font,label,x+width*0.5f,y+7,text,Align::Center);c.noClip();};
         const auto layout=widgetLayout();
         if(layout.wide)
         {
-            c.rect(280+layout.leftDx-6,156+layout.leftDy-6,m_widgetLeftWidth+12,kBottom-112,{0.17f,0.17f,0.18f,1});
-            c.rect(630+layout.rightDx-6,156+layout.rightDy-6,m_widgetRightWidth+12,kBottom-112,{0.17f,0.17f,0.18f,1});
-            c.rect(layout.centerLeft-8,112-modalY(),4,kBottom-160,{0.42f,0.45f,0.48f,1});
-            c.rect(layout.centerRight+4,112-modalY(),4,kBottom-160,{0.42f,0.45f,0.48f,1});
+            c.rect(280+layout.leftDx-6,156+layout.leftDy-6,m_widgetLeftWidth+12,kBottom-112,studioPanel);
+            c.rect(630+layout.rightDx-6,156+layout.rightDy-6,m_widgetRightWidth+12,kBottom-112,studioPanel);
+            c.rect(layout.centerLeft-8,112-modalY(),4,kBottom-160,studioBorder);
+            c.rect(layout.centerRight+4,112-modalY(),4,kBottom-160,studioBorder);
         }
         c.push();c.translate(layout.leftDx+280,layout.leftDy);c.scale(layout.leftScale,1);c.translate(-280,0);
         button(280,156,106,"Wrap with");button(390,156,110,"Replace");
@@ -2744,14 +2767,14 @@ namespace nx
             editorWidgetIcon(c,designPalette[at],xx+5,yy+5,accent);
             c.clip(xx+23,yy,80,23);c.text(*m_font,paletteLabels[at],xx+23,yy+2,text);c.noClip();
         }
-        c.rect(280,322,330,17,{0.10f,0.12f,0.14f,1});
+        studioSection(c,280,322,330,17);
         c.text(*m_font,"HIERARCHY",284,324,accent);c.rect(442,322,168,17,{0.22f,0.29f,0.37f,1});c.text(*m_font,(std::string("Palette: ")+paletteCategories[m_widgetPaletteCategory]+" >").c_str(),606,324,text,Align::Right);
         for(size_t i=0;i<6&&i+m_widgetFirst<rows.size()+1;++i)
         {
             const size_t at=i+m_widgetFirst;const float y=342+30*static_cast<float>(i);
             const auto id=!at?"":rows[at-1].id;
             const auto label=!at?"Page Root":rows[at-1].kind+" / "+(rows[at-1].label.empty()?id:rows[at-1].label);
-            c.rect(280,y,330,27,id==m_widgetSelection?Color{0.19f,0.33f,0.50f,1}:Color{0.15f,0.17f,0.20f,1});
+            c.rect(280,y,330,27,id==m_widgetSelection?studioAction:Color{0.15f,0.17f,0.20f,1});
             const float indent=at?std::min(100.f,12.f*rows[at-1].depth):0.f;
             editorWidgetIcon(c,at?rows[at-1].kind:"stack",287+indent,y+6,accent);
             c.clip(307+indent,y,298-indent,27);c.text(*m_font,label.c_str(),307+indent,y+4,text);c.noClip();
@@ -2760,8 +2783,8 @@ namespace nx
         else {button(280,548,160,"Move up");button(450,548,160,"Move down");}
         if(!m_widgetSelection.empty())button(280,584,160,"Duplicate");
         button(450,584,160,"UI report");
-        c.rect(280,524,220,21,{0.19f,0.33f,0.50f,1});c.text(*m_font,m_widgetAnchors?"Back to properties":"Anchors / offset",390,525,text,Align::Center);
-        c.rect(502,524,108,21,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Timeline",556,525,text,Align::Center);
+        c.rect(280,524,220,21,studioAction);c.text(*m_font,m_widgetAnchors?"Back to properties":"Anchors / offset",390,525,text,Align::Center);
+        c.rect(502,524,108,21,studioAction);c.text(*m_font,"Timeline",556,525,text,Align::Center);
         c.pop();
         c.push();c.translate(layout.rightDx+630,layout.rightDy);c.scale(layout.rightScale,1);c.translate(-630,0);
         button(630,156,180,"Back to content");button(820,156,180,(std::to_string(m_document.target().width())+" x "+std::to_string(m_document.target().height())+" v").c_str());
@@ -2851,7 +2874,7 @@ namespace nx
             const auto animation=designItem(tree.root(),m_widgetSelection)["animation"];
             const float duration=animation["duration"].exists()?std::clamp(animation["duration"].number(),0.01f,60.f):2.f;
             const float tw=layout.timelineWidth,trackLeft=100.f,trackWidth=tw-trackLeft-12.f;
-            c.rect(layout.timelineX,layout.timelineY-6,layout.timelineWidth,4,{0.42f,0.45f,0.48f,1});
+            c.rect(layout.timelineX,layout.timelineY-6,layout.timelineWidth,4,studioBorder);
             c.push();c.translate(layout.timelineX,layout.timelineY);c.scale(1,layout.timelineScale);
             c.rect(0,0,tw,194,{0.13f,0.16f,0.20f,1});
             const auto compactButton=[&](float xx,float yy,float ww,const char* label,bool selected)
@@ -2900,7 +2923,7 @@ namespace nx
         c.push();c.translate(layout.rightDx+630,layout.propsDy);c.scale(layout.rightScale,1);c.translate(-630,0);
         if((m_widgetTimeline&&!layout.wide)||m_widgetAnchors)
         {
-            c.rect(630,420,370,18,{0.19f,0.33f,0.50f,1});
+            c.rect(630,420,370,18,studioAction);
             c.text(*m_font,m_widgetTimeline&&!layout.wide?"TIMELINE / click to exit":"ANCHORS / Stack children / click to exit",630,420,text);
         }
         else
@@ -2910,7 +2933,7 @@ namespace nx
             {
                 const bool selected=i==0?!m_widgetAdvanced&&!m_widgetEvents:i==1?m_widgetAdvanced&&!m_widgetEvents:m_widgetEvents;
                 const float x=630+123.34f*i;
-                c.rect(x,420,121,18,selected?Color{0.19f,0.33f,0.50f,1}:Color{0.22f,0.22f,0.24f,1});
+                c.rect(x,420,121,18,selected?studioAction:studioRaised);
                 c.text(*m_font,names[i],x+60,420,text,Align::Center);
             }
         }
@@ -3727,8 +3750,8 @@ namespace nx
     }
     void BlueprintWorkspace::drawActorEditor(Canvas& c)
     {
-        c.rect(0,0,kWidth,kHeight,{0.10f,0.10f,0.11f,1});
-        c.rect(0,0,kWidth,kTop,{0.16f,0.16f,0.17f,1});
+        c.rect(0,0,kWidth,kHeight,studioCanvas);
+        c.rect(0,0,kWidth,kTop,studioChrome);
         const auto* selected=m_document.visualAsset(m_visualSelection);
         if(!selected)return;
         const auto button=[&](float x,float y,float w,const char* label)
@@ -3766,9 +3789,9 @@ namespace nx
         }
         button(746,39,146,m_actorCollision?"Collision on":"Collision off");button(900,39,158,"Construction");
         button(1066,39,142,m_uiScale==0?"UI: Auto":m_uiScale==1?"UI: 100%":m_uiScale==2?"UI: 125%":"UI: 150%");
-        c.rect(0,kTop,kLeft,kBottom-kTop,{0.16f,0.16f,0.17f,1});
-        c.rect(right,kTop,kWidth-right,kBottom-kTop,{0.16f,0.16f,0.17f,1});
-        c.rect(kLeft,kTop,right-kLeft,kBottom-kTop,{0.10f,0.10f,0.11f,1});
+        c.rect(0,kTop,kLeft,kBottom-kTop,studioChrome);
+        c.rect(right,kTop,kWidth-right,kBottom-kTop,studioChrome);
+        c.rect(kLeft,kTop,right-kLeft,kBottom-kTop,studioCanvas);
         c.text(*m_font,"COMPONENTS",12,kTop+12,text);
         c.text(*m_font,"DETAILS / COMPONENT",right+12,kTop+12,text);
         unsigned selectedEntity=0;std::string resolved,why;JsonTree tree;
@@ -3802,7 +3825,7 @@ namespace nx
                 const auto i=static_cast<size_t>(row.property);const auto v=item[actorProperties[i]];
                 c.rect(right+8,y,m_actorRightPanel-16,34,{0.20f,0.20f,0.21f,1});
                 c.text(*m_font,actorPropertyLabels[i],right+12,y+1,muted);
-                if(i==7){c.roundRect(kWidth-114,y,104,16,3,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Generate box",kWidth-62,y,text,Align::Center);}
+                if(i==7){c.roundRect(kWidth-114,y,104,16,3,studioAction);c.text(*m_font,"Generate box",kWidth-62,y,text,Align::Center);}
                 if(i>=1&&i<=3)
                 {
                     const float fallback=i==3?1.f:0.f;const Color colors[]={{0.75f,0.22f,0.22f,1},{0.20f,0.56f,0.28f,1},{0.23f,0.43f,0.78f,1}};
@@ -3869,8 +3892,8 @@ namespace nx
         else c.text(*m_font,"Preparing isolated native preview",kLeft+16,top+14,muted);
         button(kLeft+12,kTop+8,90,"Orbit L");button(kLeft+108,kTop+8,90,"Orbit R");button(kLeft+204,kTop+8,90,"Reset");button(kLeft+300,kTop+8,90,"Focus");
         if(right-kLeft>540)c.text(*m_font,"Perspective",right-12,kTop+14,muted,Align::Right);
-        c.rect(kLeft-2,kTop,4,kBottom-kTop,{0.32f,0.32f,0.34f,1});c.rect(right-2,kTop,4,kBottom-kTop,{0.32f,0.32f,0.34f,1});
-        c.rect(0,kBottom,kWidth,kHeight-kBottom,{0.16f,0.16f,0.17f,1});
+        c.rect(kLeft-2,kTop,4,kBottom-kTop,studioBorder);c.rect(right-2,kTop,4,kBottom-kTop,studioBorder);
+        c.rect(0,kBottom,kWidth,kHeight-kBottom,studioChrome);
         c.clip(10,kBottom+4,kWidth-20,34);c.text(*m_font,(m_placementOmitted?"Preview unavailable for this definition; "+m_status:m_status).c_str(),12,kBottom+10,text);c.noClip();
         drawGraphTabs(c);
         if(m_visualInput)
@@ -4117,7 +4140,7 @@ namespace nx
         const auto bounds=contentBounds();const float top=bounds.top,left=bounds.left,right=bounds.right;
         const float height=bounds.bottom-top;
         if(m_contentFloating)c.rect(left+5,top+5,right-left,height,{0,0,0,0.6f});
-        c.rect(left,top,right-left,height,{0.16f,0.16f,0.17f,1});
+        c.rect(left,top,right-left,height,studioChrome);
         c.rect(left,top,right-left,30,{0.24f,0.24f,0.26f,1});
         const bool narrow=right-left<360;
         c.clip(left+8,top,std::max(1.f,right-left-(narrow?150:216)),30);c.text(*m_font,narrow?"CONTENT":"CONTENT / PROJECT ASSETS",left+10,top+6,text);c.noClip();
@@ -4127,7 +4150,7 @@ namespace nx
         for(size_t i=0;i<capacity&&m_contentFirst+i<assets.size();++i)
         {
             const auto& asset=assets[m_contentFirst+i];const float x=left+8+148.f*static_cast<float>(i%columns),y=top+37+112.f*static_cast<float>(i/columns);
-            c.rect(x,y,140,108,asset.id==m_contentDrag?Color{0.34f,0.31f,0.20f,1}:Color{0.22f,0.22f,0.24f,1});
+            c.rect(x,y,140,108,asset.id==m_contentDrag?Color{0.34f,0.31f,0.20f,1}:studioRaised);
             c.rect(x+5,y+5,130,62,{0.12f,0.12f,0.14f,1});
             const float cx=x+70,cy=y+35;const Color ink={0.66f,0.70f,0.76f,1};
             const auto preview=std::find_if(m_contentPreviews.begin(),m_contentPreviews.end(),[&](const ContentPreview& p){return p.id==asset.id&&(p.world||p.ui);});
@@ -4176,12 +4199,12 @@ namespace nx
         const bool wide=(m_widgetDesigner&&layout.wide)||(m_visualPlacement&&scene.wide);
         if(wide)
         {
-            c.rect(-modalX(),-modalY(),kWidth,kHeight,{0.10f,0.10f,0.11f,1});
-            c.rect(-modalX(),-modalY(),kWidth,kTop,{0.16f,0.16f,0.17f,1});
+            c.rect(-modalX(),-modalY(),kWidth,kHeight,studioCanvas);
+            c.rect(-modalX(),-modalY(),kWidth,kTop,studioChrome);
         }
-        else c.roundRect(260,100,760,actorClass?565.f:525.f,9,{0.16f,0.16f,0.17f,1});
+        else c.roundRect(260,100,760,actorClass?565.f:525.f,9,studioChrome);
         const auto button=[&](float x,float y,float w,const char* label)
-        {c.roundRect(x,y,w,33,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,label,x+w*0.5f,y+7,text,Align::Center);};
+        {c.roundRect(x,y,w,33,4,studioAction);c.text(*m_font,label,x+w*0.5f,y+7,text,Align::Center);};
         if(wide)c.text(*m_font,(m_visualPlacement?"SCENE PLACEMENT / "+assetScreen():"WIDGET DESIGNER / "+(current?current->title:std::string())).c_str(),12-modalX(),18-modalY(),text);
         else c.text(*m_font,"CONTENT / PROJECT LIBRARY",280,122,accent);
         if(m_widgetDesigner||m_visualPlacement){const auto info=m_document.target().label();c.clip(wide?12-modalX():280,wide?36-modalY():142,wide?kWidth-30:720,16);c.text(*m_font,info.c_str(),wide?12-modalX():280,wide?36-modalY():142,muted);c.noClip();}
@@ -4200,7 +4223,7 @@ namespace nx
         if(m_visualPlacement&&scene.wide)
         {
             c.translate(scene.sideDx,scene.sideDy);
-            c.rect(274,150,342,kBottom-112,{0.17f,0.17f,0.18f,1});
+            c.rect(274,150,342,kBottom-112,studioPanel);
         }
         button(280,156,159,m_visualPlacement?"Content library":"New actor");button(449,156,161,m_visualPlacement?"World outliner":"New widget");
         if(m_visualPlacement&&m_placementOutliner)
@@ -4212,7 +4235,7 @@ namespace nx
             for(size_t i=0;i<7&&m_placementFirst+i<markers.size();++i)
             {
                 const auto& marker=markers[m_placementFirst+i];const float y=234+36*static_cast<float>(i);
-                c.rect(280,y,330,33,marker.id==m_placementSelectedId?Color{0.28f,0.40f,0.52f,1}:Color{0.22f,0.22f,0.24f,1});
+                c.rect(280,y,330,33,marker.id==m_placementSelectedId?Color{0.28f,0.40f,0.52f,1}:studioRaised);
                 c.clip(287,y,316,33);c.text(*m_font,(marker.label+" / "+marker.id).c_str(),290,y+8,text);c.noClip();
             }
             if(markers.empty())c.text(*m_font,total?"No matching actors.":"No constant linked actors.",290,246,muted);
@@ -4226,7 +4249,7 @@ namespace nx
         for(size_t i=0;i<9&&m_visualFirst+i<assets.size();++i)
         {
             const auto& a=assets[m_visualFirst+i];const float y=198+36*static_cast<float>(i);
-            c.rect(280,y,330,33,a.id==m_visualSelection?Color{0.19f,0.33f,0.50f,1}:Color{0.22f,0.22f,0.24f,1});
+            c.rect(280,y,330,33,a.id==m_visualSelection?studioAction:studioRaised);
             c.clip(287,y,316,33);c.text(*m_font,((a.kind=="actor"?"ACTOR  ":a.kind=="theme"?"THEME  ":a.kind=="sequence"?"SEQUENCE  ":"UI  ")+a.title).c_str(),290,y+8,text);c.noClip();
         }
         if(assets.empty())c.text(*m_font,"Create a reusable asset.",290,210,muted);
@@ -4268,7 +4291,7 @@ namespace nx
                         const float row=387+28*static_cast<float>(index);
                         const char* kind=item["label"].exists()?"label":item["button"].exists()?"button":item["progress"].exists()?"progress":item["toggle"].exists()?"toggle":"widget";
                         const std::string label=std::string(kind)+"  "+item[kind].text()+"  "+item["id"].text();
-                        c.rect(630,row,370,25,{0.22f,0.22f,0.24f,1});
+                        c.rect(630,row,370,25,studioRaised);
                         c.clip(635,row,360,25);c.text(*m_font,label.c_str(),638,row+4,text);c.noClip();
                     }
                     if(tree.root().count()>5)c.text(*m_font,("+"+std::to_string(tree.root().count()-5)+" more widgets").c_str(),630,528,muted);
@@ -4337,7 +4360,7 @@ namespace nx
                         const auto item=entries[index];const float yy=366+33*static_cast<float>(i);
                         const auto label=std::to_string(index)+"  "+item["name"].text("Component")+" / "+item["shape"].text(item["camera"].exists()?"camera":"custom")+
                             (index?"  (parent "+std::to_string(static_cast<int>(parents[index].number()))+")":"  (root)");
-                        c.rect(630,yy,370,31,index==m_visualComponent?Color{0.19f,0.33f,0.50f,1}:Color{0.22f,0.22f,0.24f,1});
+                        c.rect(630,yy,370,31,index==m_visualComponent?studioAction:studioRaised);
                         c.clip(635,yy,360,31);c.text(*m_font,label.c_str(),638,yy+6,text);c.noClip();
                     }
                 }
@@ -4370,7 +4393,7 @@ namespace nx
                 c.text(*m_font,label.c_str(),xx+10,yy+1,text,Align::Center);
             }
             const auto glyphButton=[&](float xx,float yy,float ww,const char* label)
-            {c.roundRect(xx,yy,ww,28,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,label,xx+ww*0.5f,yy+4,text,Align::Center);};
+            {c.roundRect(xx,yy,ww,28,4,studioAction);c.text(*m_font,label,xx+ww*0.5f,yy+4,text,Align::Center);};
             glyphButton(440,545,100,"Clear");glyphButton(546,545,102,"Reset glyph");
             glyphButton(650,580,100,"Save font");glyphButton(756,580,100,"Back");
             c.clip(440,580,204,30);c.text(*m_font,"8 x 8 | Shared asset",440,584,muted);c.noClip();
@@ -4384,11 +4407,11 @@ namespace nx
         {
             c.roundRect(420,265,440,277,6,{0.08f,0.12f,0.18f,1});
             c.text(*m_font,m_visualProperty.c_str(),440,275,accent);
-            if(m_visualProperty=="font"){c.roundRect(650,270,190,28,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"New pixel font",745,274,text,Align::Center);}
+            if(m_visualProperty=="font"){c.roundRect(650,270,190,28,4,studioAction);c.text(*m_font,"New pixel font",745,274,text,Align::Center);}
             c.clip(440,305,400,30);drawEntryText(c,m_visualText.c_str(),440,305,text,true,"Default / enter asset:, shared: or engine: path");c.noClip();
             for(size_t i=0;i<5&&m_themeMediaFirst+i<m_themeMediaFiles.size();++i)
             {
-                const float y=345+30.f*static_cast<float>(i);c.rect(440,y,400,28,{0.22f,0.22f,0.24f,1});
+                const float y=345+30.f*static_cast<float>(i);c.rect(440,y,400,28,studioRaised);
                 c.clip(446,y,388,28);c.text(*m_font,m_themeMediaFiles[m_themeMediaFirst+i].c_str(),446,y+4,text);c.noClip();
             }
             if(m_themeMediaFiles.empty())c.text(*m_font,"No matching imported media on this screen.",440,365,muted);
@@ -4572,13 +4595,13 @@ namespace nx
     }
     void BlueprintWorkspace::drawTone(Canvas& c)
     {
-        const Color selected={0.19f,0.33f,0.50f,1},normal={0.22f,0.22f,0.24f,1};
+        const Color selected=studioAction,normal=studioRaised;
         const auto button=[&](float x,float y,float width,float height,const char* name,bool active)
         {
             c.roundRect(x,y,width,height,4,active?selected:normal);
             c.text(*m_font,name,x+width/2,y+6,text,Align::Center);
         };
-        c.roundRect(260,100,760,525,9,{0.16f,0.16f,0.17f,1});
+        c.roundRect(260,100,760,525,9,studioChrome);
         c.text(*m_font,m_clipSource.empty()?"AUDIO SYNTHESIS":"AUDIO CLIP EDITOR",280,122,accent);
         button(550,116,96,34,m_clipSource.empty()?"Synth":"Clip",!m_toneEffects);button(650,116,96,34,"Effects",m_toneEffects);
         button(750,116,100,34,"Preset +",false);
@@ -4650,7 +4673,7 @@ namespace nx
         }
         const float waveTop=m_toneEffects||m_clipSource.empty()?414.f:388.f;
         const float middle=(waveTop+492)*0.5f,half=(492-waveTop)*0.5f-4;
-        c.rect(280,waveTop,720,492-waveTop,{0.09f,0.12f,0.16f,1});
+        studioButton(c,280,waveTop,720,492-waveTop,studioCanvas);
         c.line(280,middle,1000,middle,1,muted);
         const size_t frames=m_toneWav.size()>44?(m_toneWav.size()-44)/(2*m_tone.channels):0;
         const auto sample=[&](size_t i)
@@ -5183,13 +5206,13 @@ namespace nx
             c.text(*m_font,"EXECUTION TRACE / FRAME-BOUNDARY PAUSE",24,358,accent);
             c.text(*m_font,"Historical samples, not live VM state",24,386,muted);
             c.text(*m_font,"Recent statements (scroll and select)",24,407,muted);
-            auto tab=[&](float x,float w,const char* label,bool selected){c.roundRect(x,382,w,32,4,selected?Color{0.19f,0.33f,0.50f,1}:Color{0.16f,0.21f,0.28f,1});c.text(*m_font,label,x+w*0.5f,388,text,Align::Center);};
+            auto tab=[&](float x,float w,const char* label,bool selected){c.roundRect(x,382,w,32,4,selected?studioAction:studioField);c.text(*m_font,label,x+w*0.5f,388,text,Align::Center);};
             tab(620,205,"Sampled values",!m_traceShowStack);tab(832,205,"Call stack",m_traceShowStack);tab(1044,212,"Focus node",false);
             c.clip(24,424,580,176);
             for(size_t i=m_traceFirst;i<std::min(m_traceFirst+8,m_traceHits.size());++i)
             {
                 const auto& hit=m_traceHits[i];const auto& graph=m_document.graphs[hit.location.graph];const float y=424+22*static_cast<float>(i-m_traceFirst);
-                if(i==m_traceSelected)c.rect(24,y,580,22,{0.19f,0.33f,0.50f,1});
+                if(i==m_traceSelected)c.rect(24,y,580,22,studioAction);
                 c.text(*m_font,shorten(graph.name+" / "+title(graph.nodes[hit.location.node])+" : "+std::to_string(hit.line),64).c_str(),30,y+2,text);
             }
             c.noClip();c.clip(620,424,636,176);
@@ -5200,7 +5223,7 @@ namespace nx
                 if(details.empty())c.text(*m_font,"No sampled details",626,424,muted);
             }
             c.noClip();
-            for(float x:{270.f,462.f,682.f})c.roundRect(x,624,x==270.f?180.f:208.f,36,4,{0.19f,0.33f,0.50f,1});
+            for(float x:{270.f,462.f,682.f})c.roundRect(x,624,x==270.f?180.f:208.f,36,4,studioAction);
             c.text(*m_font,"Continue",360,631,text,Align::Center);c.text(*m_font,"Step update",566,631,text,Align::Center);c.text(*m_font,"Stop preview",786,631,text,Align::Center);
             return;
         }
@@ -5211,16 +5234,16 @@ namespace nx
             c.text(*m_font,"PLAY TEST PAUSED / simulation halted",220,578,accent);
             c.text(*m_font,"Ctrl+P resume | Ctrl+N one update | Ctrl+R restart | Esc stop",220,601,muted);
             const char* labels[]={"Resume","Step update","Restart","Stop"};
-            for(unsigned i=0;i<4;++i){const float x=220.f+208.f*static_cast<float>(i);c.roundRect(x,624,196,36,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,labels[i],x+98,631,text,Align::Center);}
+            for(unsigned i=0;i<4;++i){const float x=220.f+208.f*static_cast<float>(i);c.roundRect(x,624,196,36,4,studioAction);c.text(*m_font,labels[i],x+98,631,text,Align::Center);}
             return;
         }
         if(!m_sceneEditor||!m_sceneExit||!m_font)return;
         c.design(kBaseWidth,kBaseHeight);c.noClip();
         c.rect(0,0,kBaseWidth,kBaseHeight,{0,0,0,0.72f});
-        c.roundRect(300,250,680,220,9,{0.16f,0.16f,0.17f,1});
+        c.roundRect(300,250,680,220,9,studioChrome);
         c.text(*m_font,"Return to Blueprint Studio?",640,276,text,Align::Center);
         c.paragraph(*m_font,"Only scenes saved using the original editor's Save button are kept. Unsaved scene edits will be discarded.",320,316,640,muted);
-        c.roundRect(320,392,310,50,6,{0.19f,0.33f,0.50f,1});
+        c.roundRect(320,392,310,50,6,studioAction);
         c.text(*m_font,"Keep editing (Esc / B)",475,407,text,Align::Center);
         c.roundRect(650,392,310,50,6,{0.32f,0.19f,0.23f,1});
         c.text(*m_font,"Return (Enter / A)",805,407,text,Align::Center);
@@ -5724,7 +5747,7 @@ namespace nx
         static const char* buttons[]={"D-pad up","D-pad down","D-pad left","D-pad right","Start","Back","Left stick","Right stick","A","B","X","Y","Left shoulder","Right shoulder","None"};
         c.roundRect(100,64,1080,594,8,{0.15f,0.17f,0.20f,1});c.text(*m_font,"INPUT ACTION EDITOR / HELD QUERIES",120,78,accent);
         c.text(*m_font,"Project-scoped keyboard and controller 1 bindings. Stored as shared Blueprint functions.",120,110,muted);
-        const auto button=[&](float x,float y,float width,const char* label){c.roundRect(x,y,width,34,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,label,x+width/2,y+7,text,Align::Center);};
+        const auto button=[&](float x,float y,float width,const char* label){c.roundRect(x,y,width,34,4,studioAction);c.text(*m_font,label,x+width/2,y+7,text,Align::Center);};
         const auto actions=m_document.inputActions();c.text(*m_font,"NAMED ACTIONS",120,150,accent);
         for(size_t i=0;i<8&&m_actionFirst+i<actions.size();++i){const auto& a=actions[m_actionFirst+i];const float yy=176.f+42.f*static_cast<float>(i);c.rect(120,yy,330,38,a.name==m_actionName?Color{0.20f,0.34f,0.47f,1}:Color{0.20f,0.23f,0.27f,1});c.clip(128,yy,314,38);c.text(*m_font,a.name.c_str(),132,yy+4,text);c.text(*m_font,(a.key+" / "+buttons[a.button]).c_str(),132,yy+20,muted);c.noClip();}
         if(actions.empty())c.text(*m_font,"No input actions yet.",132,190,muted);
@@ -5773,12 +5796,12 @@ namespace nx
         c.roundRect(100,64,1080,594,8,{0.15f,0.17f,0.20f,1});c.text(*m_font,"BUILD & PACKAGE MANAGER",120,78,accent);
         c.text(*m_font,m_document.name.c_str(),120,111,text);
         c.text(*m_font,("Scenes: "+std::to_string(m_document.screens().size())+" | Graphs: "+std::to_string(m_document.graphs.size())+" | Linked assets: "+std::to_string(m_document.visualAssets().size())).c_str(),120,140,muted);
-        const auto row=[&](float y,const char* title,const char* detail){c.roundRect(140,y,1000,55,5,{0.20f,0.32f,0.45f,1});c.text(*m_font,title,154,y+6,text);c.text(*m_font,detail,154,y+28,muted);};
+        const auto row=[&](float y,const char* title,const char* detail){c.roundRect(140,y,1000,55,5,studioAction);c.text(*m_font,title,154,y+6,text);c.text(*m_font,detail,154,y+28,muted);};
         row(195,"Check runtime integrity","Compile every scene; check source media readability and direct local references.");
         row(275,"Compile & export native project","Export native screen manifests, generated scripts and project media into a new folder.");
         row(355,"Validate & package editable project","Export a portable Blueprint ZIP containing the document and media.");
         const auto& target=m_document.target();
-        const auto setting=[&](float x,float width,const std::string& label){c.roundRect(x,420,width,35,4,{0.20f,0.32f,0.45f,1});c.clip(x+5,420,width-10,35);c.text(*m_font,label.c_str(),x+width/2,428,text,Align::Center);c.noClip();};
+        const auto setting=[&](float x,float width,const std::string& label){c.roundRect(x,420,width,35,4,studioAction);c.clip(x+5,420,width-10,35);c.text(*m_font,label.c_str(),x+width/2,428,text,Align::Center);c.noClip();};
         setting(140,330,std::string(target.platformName())+" >");
         setting(480,310,target.xbox()?std::to_string(target.ram)+" MiB RAM >":"Platform RAM / n/a");
         setting(800,340,std::string(target.resolutionName())+" >");
@@ -5786,9 +5809,9 @@ namespace nx
         c.text(*m_font,estimate,140,460,muted);
         c.text(*m_font,target.warning().c_str(),140,484,{1.f,0.72f,0.22f,1.f});
         c.text(*m_font,"Exports are source/media. Actual target runtime integrity and performance remain unverified.",140,508,muted);
-        c.roundRect(140,600,285,38,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,"Xbox Debugger",282,609,text,Align::Center);
-        c.roundRect(435,600,285,38,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,"Play on Xbox",577,609,text,Align::Center);
-        c.roundRect(1000,600,150,38,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,"Back",1075,609,text,Align::Center);
+        c.roundRect(140,600,285,38,4,studioAction);c.text(*m_font,"Xbox Debugger",282,609,text,Align::Center);
+        c.roundRect(435,600,285,38,4,studioAction);c.text(*m_font,"Play on Xbox",577,609,text,Align::Center);
+        c.roundRect(1000,600,150,38,4,studioAction);c.text(*m_font,"Back",1075,609,text,Align::Center);
         c.clip(120,535,1030,58);c.paragraph(*m_font,m_status.c_str(),120,540,1020,text);c.noClip();
     }
     void BlueprintWorkspace::syncDeviceBreakpoints()
@@ -5907,7 +5930,7 @@ namespace nx
         for(unsigned i=0;i<8;++i)
         {
             const float x=12+100.f*static_cast<float>(i);
-            c.roundRect(x,y,96,21,3,{0.20f,0.32f,0.45f,1});c.text(*m_font,labels[i],x+48,y+1,text,Align::Center);
+            c.roundRect(x,y,96,21,3,studioAction);c.text(*m_font,labels[i],x+48,y+1,text,Align::Center);
         }
         if(kWidth>1120)c.text(*m_font,m_device.paused()&&m_device.pinsSupported()?(m_device.pinsCapped()?"Pin snapshot capped":"Paused pin values"):m_remoteGap?"Trace capped / gaps":"Remote debug",824,y+1,muted);
     }
@@ -6120,7 +6143,7 @@ namespace nx
         c.text(*m_font,"XBOX DEBUGGER / CONNECT AND CONTROL",120,78,accent);
         c.text(*m_font,"Start Redux on the console with a media/debug folder. Trusted LAN only; TCP 4711.",140,116,muted);
         const auto button=[&](float x,float y,float w,const char* label,bool enabled)
-        {c.roundRect(x,y,w,40,4,enabled?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,label,x+w/2,y+10,enabled?text:muted,Align::Center);};
+        {c.roundRect(x,y,w,40,4,enabled?studioAction:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,label,x+w/2,y+10,enabled?text:muted,Align::Center);};
         c.roundRect(140,150,370,40,4,m_deviceAddressEditing?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
         drawEntryText(c,m_deviceAddress.c_str(),154,160,text,m_deviceAddressEditing,"Enter console IPv4 address");
         button(520,150,190,m_device.scanning()?"Cancel scan":"Auto-scan Xbox",!m_device.active());
@@ -6152,12 +6175,12 @@ namespace nx
             const size_t perColumn=m_deviceView==2?6:7;
             for(size_t i=0;i+first<rows.size()&&i<capacity;++i)
             {const float x=140+500.f*static_cast<float>(i/perColumn),y=314+23.f*static_cast<float>(i%perColumn);c.clip(x,y,490,26);c.text(*m_font,rows[first+i].c_str(),x,y,text);c.noClip();}
-            if(m_deviceView==2){c.rect(940,450,200,24,{0.20f,0.32f,0.45f,1});c.text(*m_font,"Edit watches",1040,452,text,Align::Center);}
+            if(m_deviceView==2){c.rect(940,450,200,24,studioAction);c.text(*m_font,"Edit watches",1040,452,text,Align::Center);}
         }
         c.clip(140,480,230,32);c.text(*m_font,(m_device.liveStatus().empty()?"Live Link: "+m_device.liveScreen():m_device.liveStatus()).c_str(),140,490,muted);c.noClip();
-        c.roundRect(380,480,240,32,4,m_device.ready()&&m_device.previewSupported()?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Console preview",500,486,text,Align::Center);
-        c.roundRect(630,480,250,32,4,m_device.ready()&&m_device.actorsSupported()?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Live actors",755,486,text,Align::Center);
-        c.roundRect(900,480,240,32,4,canPushLiveSource()?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});
+        c.roundRect(380,480,240,32,4,m_device.ready()&&m_device.previewSupported()?studioAction:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Console preview",500,486,text,Align::Center);
+        c.roundRect(630,480,250,32,4,m_device.ready()&&m_device.actorsSupported()?studioAction:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Live actors",755,486,text,Align::Center);
+        c.roundRect(900,480,240,32,4,canPushLiveSource()?studioAction:Color{0.20f,0.22f,0.25f,1});
         c.text(*m_font,m_device.liveBusy()?"Updating...":"Apply script changes",1020,486,canPushLiveSource()?text:muted,Align::Center);
         c.clip(140,520,1000,24);c.text(*m_font,m_device.file().empty()?"Script location: none":(m_device.file()+":"+std::to_string(m_device.line())).c_str(),140,520,accent);c.noClip();
         c.clip(140,550,1000,24);c.text(*m_font,("Last log: "+m_device.log()).c_str(),140,550,muted);c.noClip();
@@ -6221,7 +6244,7 @@ namespace nx
             for(unsigned i=0;i<studioPadCount;++i)
             {
                 const float bx=815+80.f*static_cast<float>(i%4),by=195+45.f*static_cast<float>(i/4);
-                c.roundRect(bx,by,75,40,4,enabled?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});
+                c.roundRect(bx,by,75,40,4,enabled?studioAction:Color{0.20f,0.22f,0.25f,1});
                 c.text(*m_font,studioPadLabels[i],bx+37.5f,by+10,enabled?text:muted,Align::Center);
             }
             c.paragraph(*m_font,enabled?"Click a control to send one short pulse. Physical pads take priority.":"Attach to the current installed development title and resume.",820,435,305,muted);
@@ -6230,7 +6253,7 @@ namespace nx
         const std::string status=m_device.paused()?"Paused: last frame held.":m_device.previewStatus();
         c.clip(140,570,1000,26);c.text(*m_font,status.c_str(),140,573,muted);c.noClip();
         const auto button=[&](float x,float w,const char* label,bool enabled)
-        {c.roundRect(x,600,w,38,4,enabled?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,label,x+w/2,608,enabled?text:muted,Align::Center);};
+        {c.roundRect(x,600,w,38,4,enabled?studioAction:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,label,x+w/2,608,enabled?text:muted,Align::Center);};
         button(140,210,m_remotePreviewOn?"Stop preview":"Start preview",m_device.ready());
         button(360,210,"Capture frame",m_device.ready()&&!m_device.paused()&&!m_device.previewBusy());
         button(580,240,m_remotePadOpen?"Hide gamepad":"Remote gamepad",m_device.inputSupported());
@@ -6294,7 +6317,7 @@ namespace nx
         c.text(*m_font,"LIVE ACTORS / RUNTIME COMPONENTS",120,78,accent);
         c.text(*m_font,"Remote snapshot only. Edits change the running game, not the authored Blueprint or saved assets.",140,110,muted);
         const auto button=[&](float x,float y,float w,const char* label,bool enabled)
-        {c.roundRect(x,y,w,38,4,enabled?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,label,x+w/2,y+8,enabled?text:muted,Align::Center);};
+        {c.roundRect(x,y,w,38,4,enabled?studioAction:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,label,x+w/2,y+8,enabled?text:muted,Align::Center);};
         const auto& actors=m_device.actors();const auto& props=m_device.actorProperties();
         const std::string screen="Scene: "+m_device.actorScreen()+" | "+std::to_string(m_device.actorCount())+" actors";
         c.clip(140,145,380,32);c.text(*m_font,screen.c_str(),140,151,accent);c.noClip();
@@ -6302,14 +6325,14 @@ namespace nx
         for(size_t i=0;i<9&&m_actorFirst+i<actors.size();++i)
         {
             const auto& a=actors[m_actorFirst+i];const float yy=182+36.f*static_cast<float>(i);
-            c.rect(140,yy,380,34,a.id==m_device.selectedActor()&&!props.empty()?Color{0.19f,0.33f,0.50f,1}:Color{0.20f,0.23f,0.27f,1});
+            c.rect(140,yy,380,34,a.id==m_device.selectedActor()&&!props.empty()?studioAction:Color{0.20f,0.23f,0.27f,1});
             const std::string label=(a.spatial?"3D ":"2D ")+(a.name.empty()?std::string("(unnamed)"):a.name)+" #"+std::to_string(a.id)+(a.parent?" / parent "+std::to_string(a.parent):"");
             c.clip(146,yy,368,34);c.text(*m_font,label.c_str(),150,yy+8,text);c.noClip();
         }
         for(size_t i=0;i<9&&m_actorPropertyFirst+i<props.size();++i)
         {
             const auto& p=props[m_actorPropertyFirst+i];const float yy=182+36.f*static_cast<float>(i);
-            c.rect(540,yy,600,34,p.name==m_actorEditName?Color{0.19f,0.33f,0.50f,1}:Color{0.20f,0.23f,0.27f,1});
+            c.rect(540,yy,600,34,p.name==m_actorEditName?studioAction:Color{0.20f,0.23f,0.27f,1});
             c.text(*m_font,p.name.c_str(),550,yy+8,p.editable?text:muted);
             c.clip(725,yy,408,34);drawEntryText(c,(p.name==m_actorEditName?m_actorEditValue:p.value).c_str(),730,yy+8,p.editable?accent:muted,p.name==m_actorEditName);c.noClip();
         }
@@ -6483,25 +6506,25 @@ namespace nx
             c.roundRect(420,y,i==3?570.f:720.f,36,4,m_deployField==i?Color{0.24f,0.35f,0.48f,1}:Color{0.18f,0.22f,0.29f,1});
             const std::string value=i==6?std::string(m_deployPassword.size(),'*'):m_deployFields[i];
             c.clip(430,y,i==3?550.f:700.f,36);drawEntryText(c,value.c_str(),430,y+8,text,m_deployField==i,nullptr,Align::Left,i==3?546.f:696.f);c.noClip();
-            if(i==3){c.roundRect(1000,y,140,36,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,m_device.scanning()?"Cancel scan":"Auto-scan",1070,y+8,text,Align::Center);}
+            if(i==3){c.roundRect(1000,y,140,36,4,studioAction);c.text(*m_font,m_device.scanning()?"Cancel scan":"Auto-scan",1070,y+8,text,Align::Center);}
         }
         const auto screens=m_document.screens();
-        c.roundRect(140,493,1000,33,4,{0.20f,0.32f,0.45f,1});
+        c.roundRect(140,493,1000,33,4,studioAction);
         c.text(*m_font,("Start screen: "+(screens.empty()?std::string("None"):screens[m_deployStart%screens.size()])+" >").c_str(),150,500,text);
         const auto status=m_device.scanning()||(!m_device.scanStatus().empty()&&m_deployStatus.empty())?m_device.scanStatus():m_device.launchStatus().empty()?m_deployStatus:m_deployStatus+" | "+m_device.launchStatus();
         c.clip(140,533,1000,62);c.paragraph(*m_font,status.empty()?"Use matching runtime and cooker. FTP is optional; password is not written to the job file.":status.c_str(),140,535,1000,muted);c.noClip();
-        c.roundRect(140,600,290,38,4,m_deployRunning?Color{0.20f,0.22f,0.25f,1}:Color{0.20f,0.32f,0.45f,1});
+        c.roundRect(140,600,290,38,4,m_deployRunning?Color{0.20f,0.22f,0.25f,1}:studioAction);
         c.text(*m_font,m_deployRunning?"Working...":"Build / install new title",285,608,text,Align::Center);
-        c.roundRect(440,600,290,38,4,canUpdateXbox()?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Update installed title",585,608,canUpdateXbox()?text:muted,Align::Center);
-        c.roundRect(740,600,250,38,4,canLaunchXbox()?Color{0.20f,0.32f,0.45f,1}:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Launch installed title",865,608,canLaunchXbox()?text:muted,Align::Center);
-        c.roundRect(1000,600,150,38,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,"Back",1075,608,text,Align::Center);
+        c.roundRect(440,600,290,38,4,canUpdateXbox()?studioAction:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Update installed title",585,608,canUpdateXbox()?text:muted,Align::Center);
+        c.roundRect(740,600,250,38,4,canLaunchXbox()?studioAction:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Launch installed title",865,608,canLaunchXbox()?text:muted,Align::Center);
+        c.roundRect(1000,600,150,38,4,studioAction);c.text(*m_font,"Back",1075,608,text,Align::Center);
     }
     void BlueprintWorkspace::drawSceneBrowser(Canvas& c)
     {
         c.roundRect(100,64,1080,594,8,{0.15f,0.17f,0.20f,1});c.text(*m_font,"SCENES & CINEMATICS",120,78,accent);
         c.text(*m_font,"Scenes are native Redux screens. Cinematics are reusable project assets.",120,108,muted);
         c.text(*m_font,"SCENES",120,137,accent);c.text(*m_font,"CAMERA SEQUENCES / shared assets",470,137,accent);
-        const auto button=[&](float x,float y,float w,const char* label){c.roundRect(x,y,w,34,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,label,x+w/2,y+7,text,Align::Center);};
+        const auto button=[&](float x,float y,float w,const char* label){c.roundRect(x,y,w,34,4,studioAction);c.text(*m_font,label,x+w/2,y+7,text,Align::Center);};
         const auto scenes=m_document.screens();for(size_t i=0;i<8&&m_sceneFirst+i<scenes.size();++i){const auto& scene=scenes[m_sceneFirst+i];const float yy=160.f+44.f*static_cast<float>(i);c.rect(120,yy,330,40,scene==m_sceneBrowserOwner?Color{0.20f,0.34f,0.47f,1}:Color{0.20f,0.23f,0.27f,1});c.clip(128,yy,314,40);c.text(*m_font,scene.c_str(),132,yy+10,text);c.noClip();}
         size_t index=0;for(const auto& asset:m_document.visualAssets())if(asset.kind=="sequence")
         {
@@ -6651,17 +6674,32 @@ namespace nx
     void BlueprintWorkspace::drawSequenceEditor(Canvas& c)
     {
         c.roundRect(100,64,1080,594,8,{0.15f,0.17f,0.20f,1});c.text(*m_font,("SEQUENCER / "+(m_sequenceAsset.empty()?m_document.graphs[m_graph].owner:m_sequenceAsset)).c_str(),120,78,accent);
-        const auto button=[&](float x,float y,float w,const char* label){c.roundRect(x,y,w,33,4,{0.20f,0.32f,0.45f,1});c.text(*m_font,label,x+w/2,y+7,text,Align::Center);};
+        const auto button=[&](float x,float y,float w,const char* label){c.roundRect(x,y,w,33,4,studioAction);c.text(*m_font,label,x+w/2,y+7,text,Align::Center);};
         button(120,115,110,m_sequencePlaying?"Pause":"Play");button(240,115,110,"Rewind");button(360,115,140,"+ Key here");button(510,115,140,"Delete key");button(660,115,160,m_sequenceKeys[m_sequenceKey].cut?"Cut":m_sequenceKeys[m_sequenceKey].smooth?"Ease in/out":"Linear");button(830,115,140,"Append +1s");
         const float duration=m_sequenceMoving?m_sequenceMoveDuration:m_sequenceKeys.back().time;
         char timeLabel[64];std::snprintf(timeLabel,sizeof(timeLabel),"%.2f / %.2fs",m_sequenceTime,duration);c.text(*m_font,timeLabel,982,123,text);
         const float span=m_sequenceMoving?m_sequenceMoveSpan:duration/m_sequenceZoom;
         const float offset=m_sequenceMoving?m_sequenceMoveOffset:std::clamp(m_sequenceOffset,0.f,duration-span);
         const auto atTime=[&](float time){return 280+870*(time-offset)/span;};
-        c.rect(120,165,1030,165,{0.10f,0.12f,0.15f,1});const char* tracks[]={"Position XYZ","Look target XYZ","Field of view","Events"};
+        studioButton(c,120,165,1030,165,studioCanvas);const char* tracks[]={"Position XYZ","Look target XYZ","Field of view","Events"};
         const Color trackColors[]={{0.35f,0.65f,0.95f,1},{0.36f,0.79f,0.55f,1},{0.93f,0.66f,0.30f,1},{0.83f,0.49f,0.93f,1}};
         for(unsigned i=0;i<4;++i){const float yy=207.f+29.f*static_cast<float>(i);c.rect(120,yy,1030,27,i%2?Color{0.16f,0.18f,0.21f,1}:Color{0.20f,0.22f,0.25f,1});c.rect(120,yy,3,27,trackColors[i]);c.text(*m_font,tracks[i],132,yy+5,text);}
         c.clip(280,165,870,158);
+        // A coloured segment represents the interpolation between real camera keys.
+        // Event rows have point markers only; a cut does not imply an interpolated span.
+        for(size_t i=1;i<m_sequenceKeys.size();++i)
+        {
+            if(m_sequenceKeys[i].cut)continue;
+            const float x0=std::max(280.f,atTime(m_sequenceKeys[i-1].time));
+            const float x1=std::min(1150.f,atTime(m_sequenceKeys[i].time));
+            if(x1-x0<2)continue;
+            for(unsigned track=0;track<3;++track)
+            {
+                const float yy=211.f+29.f*static_cast<float>(track);
+                c.roundRect(x0,yy,x1-x0,18,3,studioShade(trackColors[track],0.44f));
+                c.roundLine(x0,yy,x1-x0,18,3,1,studioShade(trackColors[track],0.78f));
+            }
+        }
         for(unsigned i=0;i<=10;++i){const float xx=280.f+87.f*static_cast<float>(i);c.line(xx,184,xx,320,1,{0.29f,0.31f,0.34f,1});char tick[24];std::snprintf(tick,sizeof(tick),"%.2f",offset+span*static_cast<float>(i)/10.f);c.text(*m_font,tick,xx,169,muted,Align::Center);}
         for(size_t i=0;i<m_sequenceKeys.size();++i)
         {
@@ -6674,7 +6712,7 @@ namespace nx
                 c.line(xx-radius,yy,xx,yy-radius,2,ink);c.line(xx,yy-radius,xx+radius,yy,2,ink);c.line(xx+radius,yy,xx,yy+radius,2,ink);c.line(xx,yy+radius,xx-radius,yy,2,ink);
             }
         }
-        const float cursor=atTime(m_sequenceTime);c.line(cursor,181,cursor,320,2,{1,0.45f,0.25f,1});c.noClip();
+        const float cursor=atTime(m_sequenceTime);c.line(cursor,181,cursor,320,2,accent);c.triangle({cursor-5,181},{cursor+5,181},{cursor,190},accent,accent,accent);c.noClip();
         const auto& key=m_sequenceKeys[m_sequenceKey];const float values[]={key.time,key.from[0],key.from[1],key.from[2],key.to[0],key.to[1],key.to[2],key.fov};const char* labels[]={"Time (s)","Position X","Position Y","Position Z","Target X","Target Y","Target Z","FOV"};
         c.text(*m_font,"SELECTED CAMERA KEY / drag keys to retime (Shift = free)",120,344,accent);
         for(unsigned i=0;i<8;++i){const float xx=120.f+129.f*static_cast<float>(i);c.text(*m_font,labels[i],xx,374,muted);c.roundRect(xx,395,123,26,3,static_cast<int>(i)==m_sequenceField?Color{0.24f,0.35f,0.48f,1}:Color{0.20f,0.23f,0.28f,1});const auto value=static_cast<int>(i)==m_sequenceField?m_sequenceText:std::to_string(values[i]);c.clip(xx+4,395,115,26);drawEntryText(c,value.c_str(),xx+5,400,text,static_cast<int>(i)==m_sequenceField,nullptr,Align::Left,112);c.noClip();}
@@ -6706,7 +6744,7 @@ namespace nx
         for(size_t i=1;i<m_sequenceKeys.size();++i){const auto& a=m_sequenceKeys[i-1];const auto& b=m_sequenceKeys[i];if(!b.cut)c.line(px(a.from[0]),pz(a.from[2]),px(b.from[0]),pz(b.from[2]),2,accent);}
         const auto sample=blueprintCameraSample(m_sequenceKeys,m_sequenceTime);c.line(px(sample.from[0]),pz(sample.from[2]),px(sample.to[0]),pz(sample.to[2]),2,{1,0.75f,0.25f,1});c.circle(px(sample.from[0]),pz(sample.from[2]),5,accent);c.circle(px(sample.to[0]),pz(sample.to[2]),4,{1,0.75f,0.25f,1});
         }
-        c.roundRect(800,515,350,23,3,{0.20f,0.32f,0.45f,1});
+        c.roundRect(800,515,350,23,3,studioAction);
         c.text(*m_font,(std::string("Preview: ")+curves[m_sequenceCurveTrack]+" >").c_str(),975,518,text,Align::Center);
         c.text(*m_font,"Event at selected key (local void function)",800,447,muted);
         c.roundRect(800,475,350,37,4,m_sequenceField==8?Color{0.24f,0.35f,0.48f,1}:Color{0.20f,0.23f,0.28f,1});const auto marker=m_sequenceField==8?m_sequenceText:key.event;c.clip(805,475,340,37);drawEntryText(c,marker.c_str(),810,483,text,m_sequenceField==8,"Optional function name");c.noClip();
@@ -6796,10 +6834,10 @@ namespace nx
     {
         const auto details=inputDetails(m_selection);
         const bool three=std::any_of(details.begin(),details.end(),[](const InputDetail& row){return row.type=="Vec3";});
-        const Color panel={0.19f,0.33f,0.50f,1},dark={0.13f,0.15f,0.18f,1};
+        const Color panel=studioAction,dark={0.13f,0.15f,0.18f,1};
         const auto button=[&](float x,float y,float width,const char* label,bool active)
         {c.roundRect(x,y,width,31,4,active?panel:dark);c.text(*m_font,label,x+width/2,y+5,text,Align::Center);};
-        c.roundRect(210,95,900,530,8,{0.16f,0.16f,0.17f,1});
+        c.roundRect(210,95,900,530,8,studioChrome);
         const auto& node=m_document.graphs[m_graph].nodes[m_selection];
         c.text(*m_font,("PHYSICS JOINT / "+title(node)).c_str(),230,117,accent);button(990,110,100,"Close",false);
         button(230,155,90,"XY",m_jointPlane==0);if(three){button(324,155,90,"XZ",m_jointPlane==1);button(418,155,90,"YZ",m_jointPlane==2);}
@@ -8536,6 +8574,7 @@ namespace nx
             {++shown;while((static_cast<unsigned char>(*shown)&0xc0)==0x80)++shown;}
         }
         c.text(*m_font,shown,x,y,empty&&placeholder?muted:ink,align);
+        if(focused&&available>0&&align==Align::Left)c.rect(x,y+19,available,1,accent);
         if(!focused||!m_caretVisible)return;
         const float width=c.measure(*m_font,shown).x;
         const float start=align==Align::Center?x-width*0.5f:align==Align::Right?x-width:x;
@@ -8549,24 +8588,26 @@ namespace nx
         c.design(kWidth,kHeight);
         if(m_tileActive){drawTileEditor(c);return;}
         if(m_actorEditor){drawActorEditor(c);return;}
-        c.rect(0,0,kWidth,kHeight,{0.10f,0.10f,0.11f,1});
-        c.rect(0,0,kWidth,kTop,{0.16f,0.16f,0.17f,1});
-        c.rect(0,34,kWidth,1,{0.30f,0.30f,0.32f,1});
-        c.text(*m_font,"NEXGEN  /  BLUEPRINT STUDIO",18,13,text);
+        c.rect(0,0,kWidth,kHeight,studioCanvas);
+        c.gradient(0,0,kWidth,kTop,studioChrome,studioPanel);
+        c.rect(0,34,kWidth,1,studioBorder);
+        c.roundRect(9,8,23,22,5,studioAction);c.roundLine(9,8,23,22,5,1,accent);
+        c.line(15,15,25,23,1.5f,text);c.circle(15,15,2,text);c.circle(25,23,2,text);
+        c.clip(38,5,256,28);c.text(*m_font,"NEXGEN REDUX / BLUEPRINT STUDIO",38,10,text);c.noClip();
         if(kWidth>1530)c.text(*m_font,"EVENT GRAPH / NATIVE EDITOR",kWidth-18,13,muted,Align::Right);
-        c.roundRect(300,5,104,28,3,{0.23f,0.24f,0.26f,1});c.text(*m_font,"Layout",352,9,text,Align::Center);
-        c.roundRect(1088,5,86,28,3,{0.23f,0.24f,0.26f,1});c.text(*m_font,"Watch",1131,9,text,Align::Center);
-        c.roundRect(1180,5,88,28,4,(m_device.ready()?m_device.tracing():m_traceEnabled)?Color{0.23f,0.48f,0.29f,1}:Color{0.19f,0.33f,0.50f,1});
+        c.roundRect(300,5,104,28,3,studioRaised);c.text(*m_font,"Layout",352,9,text,Align::Center);
+        c.roundRect(1088,5,86,28,3,studioRaised);c.text(*m_font,"Watch",1131,9,text,Align::Center);
+        c.roundRect(1180,5,88,28,4,(m_device.ready()?m_device.tracing():m_traceEnabled)?Color{0.23f,0.48f,0.29f,1}:studioAction);
         c.text(*m_font,m_device.ready()?(m_device.tracing()?"Xbox trace +":"Xbox trace -"):(m_traceEnabled?"Local trace +":"Local trace -"),1224,9,text,Align::Center);
         if(!m_document.graphs.empty()&&m_document.graphs[m_graph].kind=="function")
-        {c.roundRect(410,5,150,28,3,{0.23f,0.24f,0.26f,1});c.text(*m_font,"Signature",485,9,text,Align::Center);}
+        {c.roundRect(410,5,150,28,3,studioRaised);c.text(*m_font,"Signature",485,9,text,Align::Center);}
         else if(m_graph<m_document.graphs.size()&&m_document.graphs[m_graph].owner.rfind("behaviour:",0)!=0)
-        {c.roundRect(410,5,150,28,3,{0.23f,0.24f,0.26f,1});c.text(*m_font,"Level events",485,9,text,Align::Center);}
-        c.roundRect(566,5,168,28,3,{0.23f,0.24f,0.26f,1});
+        {c.roundRect(410,5,150,28,3,studioRaised);c.text(*m_font,"Level events",485,9,text,Align::Center);}
+        c.roundRect(566,5,168,28,3,studioRaised);
         c.clip(566,5,168,28);drawEntryText(c,m_focus==8?m_edit.c_str():"New behaviour",650,9,text,m_focus==8,"Type name...",Align::Center);c.noClip();
-        c.roundRect(740,5,122,28,3,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Projects",801,9,text,Align::Center);
-        c.roundRect(868,5,98,28,3,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Xbox debug",917,9,text,Align::Center);
-        c.roundRect(972,5,110,28,3,{0.23f,0.24f,0.26f,1});c.text(*m_font,"Assets",1027,9,text,Align::Center);
+        c.roundRect(740,5,122,28,3,studioAction);c.text(*m_font,"Projects",801,9,text,Align::Center);
+        c.roundRect(868,5,98,28,3,studioAction);c.text(*m_font,"Xbox debug",917,9,text,Align::Center);
+        c.roundRect(972,5,110,28,3,studioRaised);c.text(*m_font,"Assets",1027,9,text,Align::Center);
         const std::string titleText=(m_document.name.empty()?"No document open":m_document.name)+(m_document.dirty()?" *":"");
         if(!m_actorTabId.empty()&&m_document.visualAsset(m_actorTabId))
         {c.rect(12,39,233,30,{0.25f,0.25f,0.27f,1});c.text(*m_font,"Actor viewport",128,44,text,Align::Center);c.clip(252,38,244,34);c.text(*m_font,shorten(titleText,32).c_str(),258,43,accent);c.noClip();}
@@ -8574,11 +8615,10 @@ namespace nx
         drawWorkspaceModes(c);
         const auto button=[&](float x,float width,const char* label,bool enabled){
             const bool play=x==504;const Color ink=enabled?(play?Color{0.45f,0.90f,0.59f,1}:text):Color{0.42f,0.44f,0.47f,1};
-            c.roundRect(x,39,width,30,3,enabled?(play?Color{0.16f,0.29f,0.21f,1}:Color{0.23f,0.24f,0.26f,1}):Color{0.17f,0.18f,0.19f,1});
-            c.roundLine(x,39,width,30,3,1,{0.32f,0.33f,0.35f,1});
+            studioButton(c,x,39,width,30,enabled?(play?Color{0.085f,0.25f,0.16f,1}:studioRaised):studioChrome,enabled&&play?Color{0.19f,0.65f,0.39f,1}:studioBorder);
             const float a=x+12,b=54;
             if(play){c.line(a-3,b-6,a+6,b,2,ink);c.line(a+6,b,a-3,b+6,2,ink);c.line(a-3,b+6,a-3,b-6,2,ink);}
-            else if(x==748){c.rect(a-5,b-6,12,12,ink);c.rect(a-2,b-5,7,4,{0.23f,0.24f,0.26f,1});c.rect(a-2,b+1,6,4,{0.23f,0.24f,0.26f,1});}
+            else if(x==748){c.rect(a-5,b-6,12,12,ink);c.rect(a-2,b-5,7,4,studioRaised);c.rect(a-2,b+1,6,4,studioRaised);}
             else if(x==864||x==954||x==1134)
             {
                 const float dir=x==954?1.f:-1.f;
@@ -8591,14 +8631,20 @@ namespace nx
         button(504,100,"Play test",!m_document.graphs.empty());
         button(610,132,"Export project",!m_document.graphs.empty());button(748,110,"Save",!m_document.graphs.empty());button(864,84,"Undo",m_document.canUndo());
         button(954,84,"Redo",m_document.canRedo());button(1044,84,"Fit",!m_document.graphs.empty());button(1134,132,"Return",true);
-        if(!graphLeftHidden()){c.rect(0,kTop,kLeft,kBottom-kTop,{0.17f,0.17f,0.18f,1});c.rect(kLeft-2,kTop,4,kBottom-kTop,{0.32f,0.32f,0.34f,1});}
-        if(!graphRightHidden()){c.rect(kRight,kTop,kWidth-kRight,kBottom-kTop,{0.17f,0.17f,0.18f,1});c.rect(kRight-2,kTop,4,kBottom-kTop,{0.32f,0.32f,0.34f,1});}
+        if(!graphLeftHidden()){c.rect(0,kTop,kLeft,kBottom-kTop,studioPanel);c.rect(kLeft-2,kTop,4,kBottom-kTop,studioBorder);}
+        if(!graphRightHidden()){c.rect(kRight,kTop,kWidth-kRight,kBottom-kTop,studioPanel);c.rect(kRight-2,kTop,4,kBottom-kTop,studioBorder);}
         c.clip(graphAreaLeft(),graphAreaTop(),graphAreaRight()-graphAreaLeft(),std::max(1.f,tabTop()-graphAreaTop()));
         const float step=32*m_zoom,areaLeft=graphAreaLeft(),areaRight=graphAreaRight();
-        for(float gx=areaLeft+std::fmod(kLeft+m_x-areaLeft,step);gx<areaRight;gx+=step)
-            c.line(gx,kTop,gx,kBottom,1,{0.14f,0.14f,0.15f,1});
-        for(float gy=kTop+std::fmod(m_y,step);gy<kBottom;gy+=step)
-            c.line(areaLeft,gy,areaRight,gy,1,{0.14f,0.14f,0.15f,1});
+        c.rect(areaLeft,graphAreaTop(),areaRight-areaLeft,std::max(1.f,tabTop()-graphAreaTop()),studioCanvas);
+        const auto grid=[&](float spacing,Color ink)
+        {
+            for(float gx=areaLeft+std::fmod(kLeft+m_x-areaLeft,spacing);gx<areaRight;gx+=spacing)
+                c.line(gx,kTop,gx,kBottom,1,ink);
+            for(float gy=kTop+std::fmod(m_y,spacing);gy<kBottom;gy+=spacing)
+                c.line(areaLeft,gy,areaRight,gy,1,ink);
+        };
+        if(step>=10)grid(step,{0.085f,0.115f,0.16f,1});
+        grid(step*4,{0.13f,0.17f,0.23f,1});
         if (m_document.graphs.empty())
         {
             c.text(*m_font,"Drop a Blueprint JSON or supported .as source file",630,330,text,Align::Center);
@@ -8651,7 +8697,11 @@ namespace nx
                 {
                     const auto& a=points[j-1];const auto& b=points[j];
                     if(std::max(a.x,b.x)<areaLeft||std::min(a.x,b.x)>areaRight||std::max(a.y,b.y)<kTop||std::min(a.y,b.y)>kBottom)continue;
-                    c.line(a.x,a.y,b.x,b.y,wire==m_highlightWire?3.5f:2.f+2*pulse,color);
+                    const bool exec=rows[l.from].outputTypes[pins.output]=="exec";
+                    const float thickness=wire==m_highlightWire?3.5f:(exec?2.5f:2.f)+2*pulse;
+                    if(m_zoom>=0.55f&&(wire==m_highlightWire||pulse>0||graph.links.size()<=128))
+                        c.line(a.x,a.y,b.x,b.y,thickness+4,{color.r,color.g,color.b,color.a*0.16f});
+                    c.line(a.x,a.y,b.x,b.y,thickness,color);
                 }
                 if(points.size()>1){const auto& a=points[points.size()/2-1];const auto& b=points[points.size()/2];const float dx=b.x-a.x,dy=b.y-a.y,len=std::hypot(dx,dy);if(len>1){const float xx=(a.x+b.x)*.5f,yy=(a.y+b.y)*.5f,ux=dx/len,uy=dy/len;c.line(xx,yy,xx-6*ux+4*uy,yy-6*uy-4*ux,1.8f,color);c.line(xx,yy,xx-6*ux-4*uy,yy-6*uy+4*ux,1.8f,color);}}
                 for(size_t j=0;j<l.route.size();++j){const auto p=routeLayoutPosition(wire,j);c.circle(kLeft+m_x+p.x*m_zoom,kTop+m_y+p.y*m_zoom,6,color);}
@@ -8691,14 +8741,15 @@ namespace nx
                 const auto* spec=blueprintSpec(n.kind);
                 const bool event=n.kind=="entry"||n.kind.rfind("event:",0)==0;
                 const bool pure=spec&&spec->pure;
-                const bool flow=n.kind=="branch"||n.kind=="sequence"||n.kind=="repeat"||n.kind.rfind("flow:",0)==0;
-                const Color header=rgbColour(n.colour,event?Color{0.49f,0.19f,0.23f,1}:pure?Color{0.22f,0.39f,0.27f,1}:flow?Color{0.35f,0.29f,0.44f,1}:Color{0.20f,0.34f,0.48f,1});
-                c.roundRect(x+3*m_zoom,y+4*m_zoom,w,h,5,{0,0,0,0.16f});
-                c.roundRect(x,y,w,h,5,{0.115f,0.12f,0.14f,0.83f});
+                const Color header=rgbColour(n.colour,studioCategory(n.kind,spec));
+                const float radius=std::max(3.f,7*m_zoom);
+                c.roundRect(x+3*m_zoom,y+4*m_zoom,w,h,radius,{0,0,0,0.35f});
+                c.roundRect(x,y,w,h,radius,studioNodeBody);
                 const float headerHeight=std::max(11.f,24*m_zoom);
-                c.roundRect(x,y,w,headerHeight,4,header);
-                c.rect(x,y+headerHeight-1,w,1,{0.065f,0.07f,0.08f,1});
-                c.roundLine(x,y,w,h,5,1,{0.29f,0.30f,0.33f,1});
+                c.roundRect(x,y,w,headerHeight,radius,studioShade(header,0.65f));
+                c.gradient(x+radius,y+1,std::max(1.f,w-2*radius),std::max(1.f,headerHeight-2),studioShade(header,0.95f),studioShade(header,0.54f));
+                c.rect(x+3*m_zoom,y+headerHeight-1,std::max(1.f,w-6*m_zoom),1,studioShade(header,0.8f));
+                c.roundLine(x,y,w,h,radius,1.3f,header);
                 const float ix=x+10*m_zoom,iy=y+12*m_zoom;
                 if(event){c.line(ix-4*m_zoom,iy,ix+4*m_zoom,iy,1.5f*m_zoom,text);c.line(ix,iy-4*m_zoom,ix,iy+4*m_zoom,1.5f*m_zoom,text);}
                 else if(pure)c.circle(ix,iy,3*m_zoom,text);
@@ -8722,13 +8773,14 @@ namespace nx
                     const Color ink=pinColor(type);const float r=5*m_zoom;
                     if(type=="exec")
                     {
+                        if(connected)c.triangle({px-r,py-r},{px+r,py},{px-r,py+r},ink,ink,ink);
                         c.line(px-r,py-r,px+r,py,1.7f*m_zoom,ink);c.line(px+r,py,px-r,py+r,1.7f*m_zoom,ink);
                         c.line(px-r,py+r,px-r,py-r,1.7f*m_zoom,ink);
                     }
                     else
                     {
                         c.circle(px,py,r,ink);
-                        if(!connected)c.circle(px,py,2.7f*m_zoom,{0.115f,0.12f,0.14f,1});
+                        if(!connected)c.circle(px,py,2.7f*m_zoom,studioNodeBody);
                     }
                 };
                 for(size_t p=first;p<std::min(last,rows[i].inputs.size());++p)
@@ -8750,14 +8802,14 @@ namespace nx
                     else if(!labels.empty()&&!blueprintInputComponents(type,value,parts)){parts.assign(labels.size(),"0");if(type=="Color")parts[3]="1";}
                     const auto field=[&](float bx,float bw,const std::string& label,const std::string& part,bool active)
                     {
-                        c.roundRect(bx,py-9*m_zoom,bw,18*m_zoom,3,active?Color{0.23f,0.37f,0.49f,1}:Color{0.21f,0.22f,0.24f,1});
+                        c.roundRect(bx,py-9*m_zoom,bw,18*m_zoom,3,active?Color{0.23f,0.37f,0.49f,1}:studioField);
                         const float inset=(label.empty()?4.f:17.f)*m_zoom;
                         if(!label.empty()){const Color axis=label=="X"||label=="R"?Color{0.95f,0.45f,0.45f,1}:label=="Y"||label=="G"?Color{0.44f,0.85f,0.47f,1}:label=="Z"||label=="B"?Color{0.42f,0.68f,1.f,1}:muted;graphText(label,bx+3*m_zoom,py-9*m_zoom,13*m_zoom,18*m_zoom,m_zoom,axis);}
                         if(active&&m_inlineSelectAll)c.rect(bx+inset,py-8*m_zoom,std::max(0.f,bw-inset-2*m_zoom),16*m_zoom,{0.18f,0.43f,0.70f,1});
                         graphText(part.empty()&&!active?"Edit":part,bx+inset,py-9*m_zoom,bw-inset-3*m_zoom,18*m_zoom,m_zoom,text);
                         if(active&&m_caretVisible){const float at=bx+inset+c.measure(*m_font,part.substr(0,m_inlineCaret).c_str()).x*m_zoom;if(at<bx+bw-2*m_zoom)c.rect(at,py-7*m_zoom,std::max(1.f,m_zoom),14*m_zoom,accent);}
                     };
-                    if(type=="bool"){const float side=14*m_zoom;c.roundRect(fx,py-side*.5f,side,side,2,{0.21f,0.22f,0.24f,1});if(value=="true")c.rect(fx+3*m_zoom,py-side*.5f+3*m_zoom,side-6*m_zoom,side-6*m_zoom,accent);graphText(value=="true"?"True":"False",fx+side+4*m_zoom,py-9*m_zoom,fw-side-4*m_zoom,18*m_zoom,m_zoom,text);}
+                    if(type=="bool"){const float side=14*m_zoom;c.roundRect(fx,py-side*.5f,side,side,2,studioField);if(value=="true")c.rect(fx+3*m_zoom,py-side*.5f+3*m_zoom,side-6*m_zoom,side-6*m_zoom,accent);graphText(value=="true"?"True":"False",fx+side+4*m_zoom,py-9*m_zoom,fw-side-4*m_zoom,18*m_zoom,m_zoom,text);}
                     else if(!parts.empty()&&parts.size()==labels.size()){const float cell=fw/static_cast<float>(parts.size());for(size_t k=0;k<parts.size();++k)field(fx+cell*static_cast<float>(k),cell-2*m_zoom,labels[k],parts[k],editing&&k==m_inputComponent);}
                     else field(fx,fw,"",value,editing);
                 };
@@ -8808,12 +8860,12 @@ namespace nx
         c.noClip();
         if(!graphLeftHidden())
         {
-        c.rect(0,kTop,kLeft,28,{0.13f,0.15f,0.18f,1});c.text(*m_font,"COMPONENTS",10,kTop+5,accent);c.roundRect(kLeft-76,kTop+2,72,24,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Assets",kLeft-40,kTop+5,text,Align::Center);
+        studioSection(c,0,kTop,kLeft,28);c.text(*m_font,"COMPONENTS",10,kTop+5,accent);c.roundRect(kLeft-76,kTop+2,72,24,4,studioAction);c.text(*m_font,"Assets",kLeft-40,kTop+5,text,Align::Center);
         const auto components=componentNavigation();const auto componentFirst=std::min(m_componentNavFirst,components.size()>m_componentRows?components.size()-m_componentRows:0);
         for(size_t i=0;i<m_componentRows&&componentFirst+i<components.size();++i){const auto& item=components[componentFirst+i];const float yy=kTop+30.f+29.f*static_cast<float>(i);const float indent=10.f+12.f*static_cast<float>(std::min(item.depth,5u));c.rect(5,yy,kLeft-10,26,{0.20f,0.23f,0.27f,1});c.roundLine(indent,yy+7,10,10,2,1,accent);c.clip(indent+16,yy,kLeft-indent-21,26);c.text(*m_font,item.label.c_str(),indent+16,yy+5,text);c.noClip();}
         if(components.empty())c.text(*m_font,"No associated actor components",10,kTop+42,muted);
-        c.rect(0,kNavTop-33,kLeft,4,{0.42f,0.45f,0.48f,1});
-        c.rect(0,kNavTop-30,kLeft,28,{0.13f,0.15f,0.18f,1});c.text(*m_font,"MY BLUEPRINT",10,kNavTop-24,accent);c.roundRect(kLeft-82,kNavTop-28,78,24,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Scenes",kLeft-43,kNavTop-24,text,Align::Center);
+        c.rect(0,kNavTop-33,kLeft,4,studioBorder);
+        studioSection(c,0,kNavTop-30,kLeft,28);c.text(*m_font,"MY BLUEPRINT",10,kNavTop-24,accent);c.roundRect(kLeft-82,kNavTop-28,78,24,4,studioAction);c.text(*m_font,"Scenes",kLeft-43,kNavTop-24,text,Align::Center);
         const auto navigation=navigationRows();
         const size_t navFirst=m_graphTree?std::min(m_navigationFirst,navigation.size()>kRows?navigation.size()-kRows:0):m_first;
         for(size_t row=0;row<kRows&&navFirst+row<navigation.size();++row)
@@ -8824,7 +8876,7 @@ namespace nx
             c.clip(5,y,kLeft-10,31);
             if(i>=m_document.graphs.size())
             {
-                c.rect(5,y+2,kLeft-10,28,{0.22f,0.22f,0.24f,1});
+                c.rect(5,y+2,kLeft-10,28,studioRaised);
                 const bool closed=std::find(m_navigationCollapsed.begin(),m_navigationCollapsed.end(),item.key)!=m_navigationCollapsed.end();
                 if(closed){c.line(indent,y+11,indent+5,y+15,1,muted);c.line(indent+5,y+15,indent,y+19,1,muted);}
                 else {c.line(indent,y+12,indent+4,y+17,1,muted);c.line(indent+4,y+17,indent+8,y+12,1,muted);}
@@ -8839,7 +8891,7 @@ namespace nx
             }
             c.noClip();
         }
-        c.rect(0,kVariableTop-29,kLeft,4,{0.42f,0.45f,0.48f,1});
+        c.rect(0,kVariableTop-29,kLeft,4,studioBorder);
         c.text(*m_font,"VARIABLES",10,kVariableTop-20,accent);
         c.roundRect(kLeft-77,kVariableTop-24,73,22,3,{0.24f,0.24f,0.26f,1});
         c.text(*m_font,m_graphTree?"Groups":"List",kLeft-40,kVariableTop-23,text,Align::Center);
@@ -8848,17 +8900,17 @@ namespace nx
         for(size_t i=0;i<kVariableRows&&quickFirst+i<quickRows.size();++i)
         {
             const auto& r=quickRows[quickFirst+i];const float y=kVariableTop+31*static_cast<float>(i);
-            c.rect(5,y+2,kLeft-10,28,{0.22f,0.22f,0.24f,1});c.circle(14,y+16,4,pinColor(r.field.type));
+            c.rect(5,y+2,kLeft-10,28,studioRaised);c.circle(14,y+16,4,pinColor(r.field.type));
             c.clip(24,y,kLeft-30,31);c.text(*m_font,shorten(std::string(r.global?"Global / ":"")+r.field.name+" : "+r.field.type,28).c_str(),24,y+6,text);c.noClip();
         }
         if(quickRows.empty())c.text(*m_font,"Create variables below.",12,kVariableTop+8,muted);
         const char* actions[]={"Variables","+ Screen","- Screen","+ Function","- Function","New BP"};
-        for(unsigned i=0;i<6;++i){const float cell=kLeft/3.f,xx=cell*static_cast<float>(i%3),yy=kBottom-(i<3?66.f:34.f);c.roundRect(xx+2,yy,cell-4,30,4,i==2||i==4?Color{0.32f,0.19f,0.23f,1}:Color{0.19f,0.33f,0.50f,1});c.clip(xx+3,yy,cell-6,30);c.text(*m_font,actions[i],xx+cell/2,yy+6,text,Align::Center);c.noClip();}
+        for(unsigned i=0;i<6;++i){const float cell=kLeft/3.f,xx=cell*static_cast<float>(i%3),yy=kBottom-(i<3?66.f:34.f);c.roundRect(xx+2,yy,cell-4,30,4,i==2||i==4?Color{0.32f,0.19f,0.23f,1}:studioAction);c.clip(xx+3,yy,cell-6,30);c.text(*m_font,actions[i],xx+cell/2,yy+6,text,Align::Center);c.noClip();}
         }
         if(!graphRightHidden())
         {
-        c.text(*m_font,"NODE LIBRARY",kRight+12,kTop+10,accent);
-        c.roundRect(kRight+8,kTop+38,kWidth-kRight-16,30,4,m_focus==1?Color{0.24f,0.35f,0.48f,1}:Color{0.16f,0.21f,0.28f,1});
+        studioSection(c,kRight+2,kTop,kWidth-kRight-2,32);c.text(*m_font,"NODE LIBRARY",kRight+12,kTop+10,accent);
+        c.roundRect(kRight+8,kTop+38,kWidth-kRight-16,30,4,m_focus==1?Color{0.24f,0.35f,0.48f,1}:studioField);
         c.clip(kRight+12,kTop+38,kWidth-kRight-24,30);
         drawEntryText(c,m_query.c_str(),kRight+14,kTop+43,text,m_focus==1,"Search nodes...",Align::Left,kWidth-kRight-28);c.noClip();
         const bool back=m_query.empty()&&!m_paletteGroup.empty();
@@ -8868,42 +8920,46 @@ namespace nx
         for(size_t row=0;row<visible&&m_paletteFirst+row<m_paletteRows.size();++row)
         {
             const auto& item=m_paletteRows[m_paletteFirst+row];const float y=listTop+26*static_cast<float>(row);
-            c.rect(kRight+8,y,kWidth-kRight-(maxFirst?28:16),24,item.spec?Color{0.15f,0.20f,0.27f,1}:Color{0.22f,0.30f,0.39f,1});
-            c.clip(kRight+12,y,kWidth-kRight-(maxFirst?36:24),24);
-            c.text(*m_font,item.label.c_str(),kRight+14,y+2,item.spec?text:accent);c.noClip();
+            c.roundRect(kRight+8,y,kWidth-kRight-(maxFirst?28:16),24,4,item.spec?studioChrome:studioRaised);
+            const Color mark=item.spec?studioCategory(item.spec->id,item.spec):accent;
+            c.roundRect(kRight+14,y+5,12,12,3,studioShade(mark,0.65f));c.roundLine(kRight+14,y+5,12,12,3,1,mark);
+            c.clip(kRight+31,y,kWidth-kRight-(maxFirst?53:41),24);
+            c.text(*m_font,item.label.c_str(),kRight+32,y+2,item.spec?text:accent);c.noClip();
         }
-        if(maxFirst){const float thumb=std::max(18.f,listHeight*static_cast<float>(visible)/static_cast<float>(m_paletteRows.size()));c.roundRect(kWidth-18,listTop,10,listHeight,3,{0.12f,0.15f,0.19f,1});c.roundRect(kWidth-18,listTop+(listHeight-thumb)*static_cast<float>(std::min(m_paletteFirst,maxFirst))/static_cast<float>(maxFirst),10,thumb,3,{0.40f,0.53f,0.66f,1});}
+        if(maxFirst){const float thumb=std::max(18.f,listHeight*static_cast<float>(visible)/static_cast<float>(m_paletteRows.size()));c.roundRect(kWidth-18,listTop,10,listHeight,3,studioPanel);c.roundRect(kWidth-18,listTop+(listHeight-thumb)*static_cast<float>(std::min(m_paletteFirst,maxFirst))/static_cast<float>(maxFirst),10,thumb,3,{0.40f,0.53f,0.66f,1});}
         const auto summary=m_query.empty()?(m_paletteGroup.empty()?"Choose a category":m_paletteGroup):std::to_string(m_palette.size())+" search results";
         c.clip(kRight+12,kTop+346+kPaletteExtra,kWidth-kRight-24,26);
         c.text(*m_font,summary.c_str(),kRight+12,kTop+346+kPaletteExtra,muted);c.noClip();
-        c.rect(kRight,kTop+372+kPaletteExtra,kWidth-kRight,4,{0.42f,0.45f,0.48f,1});
-        c.text(*m_font,"DETAILS",kRight+12,kTop+378+kPaletteExtra,accent);
+        c.rect(kRight,kTop+372+kPaletteExtra,kWidth-kRight,4,studioBorder);
+        studioSection(c,kRight+2,kTop+377+kPaletteExtra,kWidth-kRight-2,25);c.text(*m_font,"DETAILS",kRight+12,kTop+378+kPaletteExtra,accent);
         if(!m_document.graphs.empty()&&m_selection<m_document.graphs[m_graph].nodes.size())
         {
             const auto& n=m_document.graphs[m_graph].nodes[m_selection];
             const auto* spec=blueprintSpec(n.kind);
+            studioButton(c,kRight+8,kTop+405+kPaletteExtra,kWidth-kRight-16,43,studioChrome,studioShade(studioCategory(n.kind,spec),0.65f));
             c.clip(kRight+8,kTop+404+kPaletteExtra,kWidth-kRight-16,44);
             c.paragraph(*m_font,spec?spec->title.c_str():n.kind.c_str(),kRight+12,kTop+408+kPaletteExtra,kWidth-kRight-24,text);c.noClip();
             if(n.kind.rfind("literal:",0)==0||n.kind.rfind("var:",0)==0||n.kind.rfind("global:",0)==0||n.kind.rfind("capture:",0)==0||blueprintNamedCall(n.kind)||blueprintBehaviourReference(n.kind)||n.kind.rfind("data:",0)==0||n.kind.rfind("typed:",0)==0)
             {
-                c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,(m_focus==2||m_focus==3)?Color{0.24f,0.35f,0.48f,1}:Color{0.16f,0.21f,0.28f,1});
+                c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,(m_focus==2||m_focus==3)?Color{0.24f,0.35f,0.48f,1}:studioField);
                 c.clip(kRight+12,kTop+456+kPaletteExtra,kWidth-kRight-24,30);
                 drawEntryText(c,((m_focus==2||m_focus==3)?m_edit:n.ref).c_str(),kRight+14,kTop+461+kPaletteExtra,text,m_focus==2||m_focus==3);c.noClip();
                 c.text(*m_font,"Click to edit, Enter = Apply",kRight+12,kTop+490+kPaletteExtra,muted);
             }
             if(blueprintPhysicsJoint(n.kind))
-            {c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Configure joint",(kWidth+kRight)*0.5f,kTop+461+kPaletteExtra,text,Align::Center);}
-            if(n.kind=="camera:sequence"){c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Open Sequencer",(kWidth+kRight)*0.5f,kTop+461+kPaletteExtra,text,Align::Center);}
+            {c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,studioAction);c.text(*m_font,"Configure joint",(kWidth+kRight)*0.5f,kTop+461+kPaletteExtra,text,Align::Center);}
+            if(n.kind=="camera:sequence"){c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,studioAction);c.text(*m_font,"Open Sequencer",(kWidth+kRight)*0.5f,kTop+461+kPaletteExtra,text,Align::Center);}
             else if(n.kind=="curve:cubic")
-            {c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Edit curve", (kWidth+kRight)*0.5f,kTop+461+kPaletteExtra,text,Align::Center);}
+            {c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,studioAction);c.text(*m_font,"Edit curve", (kWidth+kRight)*0.5f,kTop+461+kPaletteExtra,text,Align::Center);}
             if(m_selection<m_document.graphs[m_graph].nodes.size())
-            {c.roundRect(kRight+8,kTop+520+kPaletteExtra,kWidth-kRight-16,32,5,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Edit Node", (kWidth+kRight)*0.5f,kTop+526+kPaletteExtra,text,Align::Center);}
+            {c.roundRect(kRight+8,kTop+520+kPaletteExtra,kWidth-kRight-16,32,5,studioAction);c.text(*m_font,"Edit Node", (kWidth+kRight)*0.5f,kTop+526+kPaletteExtra,text,Align::Center);}
             c.roundRect(kRight+8,kBottom-40,kWidth-kRight-16,32,5,{0.38f,0.19f,0.23f,1});
             c.text(*m_font,"Delete selected", (kWidth+kRight)*0.5f,kBottom-34,text,Align::Center);
         }
         }
-        c.rect(0,kBottom,kWidth,kHeight-kBottom,{0.16f,0.16f,0.17f,1});
-        c.clip(12,kBottom+2,kWidth*0.55f,24);c.text(*m_font,shorten(m_status,110).c_str(),12,kBottom+6,text);c.noClip();
+        c.rect(0,kBottom,kWidth,kHeight-kBottom,studioChrome);c.rect(0,kBottom,kWidth,1,studioBorder);
+        c.circle(13,kBottom+14,4,m_document.dirty()?Color{1,0.72f,0.22f,1}:Color{0.24f,0.85f,0.48f,1});
+        c.clip(23,kBottom+2,kWidth*0.55f,24);c.text(*m_font,shorten(m_status,110).c_str(),23,kBottom+6,text);c.noClip();
         c.clip(kWidth*0.56f,kBottom+2,kWidth*0.43f,24);c.text(*m_font,((m_device.ready()?"Device connected / ":"Device / ")+m_document.target().label()).c_str(),kWidth-12,kBottom+6,m_document.target().highResolutionWarning()||m_document.target().ram==256?Color{1.f,0.72f,0.22f,1.f}:muted,Align::Right);c.noClip();
         if(!m_recoveryWarning.empty())
             c.text(*m_font,shorten(m_recoveryWarning,105).c_str(),12,kBottom+26,{1.f,0.72f,0.22f,1.f});
@@ -8923,7 +8979,7 @@ namespace nx
         if(m_contentFloating){drawGraphTabs(c);drawContentDrawer(c);}else{drawContentDrawer(c);drawGraphTabs(c);}
         if(m_layoutMenu)
         {
-            c.roundRect(300,35,250,630,5,{0.16f,0.16f,0.17f,1});
+            c.roundRect(300,35,250,630,5,studioChrome);
             const char* labels[]={"Arrange graph","Align selected left","Align selected top","Comment selection","Collapse to function","Rename function","Duplicate function","Open selected function","Back to caller",m_document.graphs[m_graph].inlineMacro?"Convert to function":"Convert to inline macro",m_document.graphs[m_graph].sharedLibrary?"Make library graph local":"Publish to project library","Export project library",m_uiScale==0?"UI scale: Auto":m_uiScale==1?"UI scale: 100%":m_uiScale==2?"UI scale: 125%":"UI scale: 150%","Reset editor layout",m_minimap?"Hide graph overview":"Show graph overview",m_graphHideLeft?"Show navigator":"Hide navigator",m_graphHideRight?"Show node library":"Hide node library","Export project ZIP",m_wireStyle==0?"Wire style: Curved":m_wireStyle==1?"Wire style: Orthogonal":"Wire style: Straight",m_confirmDelete?"Confirm node deletion: On":"Confirm node deletion: Off","Floating panels (Ctrl+Shift+P)"};
             const auto& activeGraph=m_document.graphs[m_graph];
             const bool hasSelection=m_selection<activeGraph.nodes.size()||!m_selectedNodes.empty();
@@ -8931,7 +8987,7 @@ namespace nx
             {
                 const bool enabled=i==0||i>=11||(i<=2&&m_selectedNodes.size()>=2)||((i==3||i==4)&&hasSelection)||((i==5||i==6)&&activeGraph.kind=="function")||
                     (i==7&&m_selection<activeGraph.nodes.size()&&(activeGraph.nodes[m_selection].kind=="call:function"||activeGraph.nodes[m_selection].kind=="call:library"))||(i==8&&!m_graphBack.empty())||((i==9||i==10)&&activeGraph.kind=="function");
-                const float yy=35+30*static_cast<float>(i);c.rect(304,yy+2,242,26,enabled?Color{0.19f,0.33f,0.50f,1}:Color{0.22f,0.22f,0.24f,1});c.text(*m_font,labels[i],312,yy+5,enabled?text:muted);
+                const float yy=35+30*static_cast<float>(i);c.rect(304,yy+2,242,26,enabled?studioAction:studioRaised);c.text(*m_font,labels[i],312,yy+5,enabled?text:muted);
             }
         }
         if(!m_pinHover.empty()&&!m_pinContext&&!m_pinMenu&&!modalOpen())
@@ -8941,41 +8997,41 @@ namespace nx
         }
         if(m_pinContext)
         {
-            const float x=m_pinContextX,y=m_pinContextY;c.roundRect(x,y,260,150,6,{0.16f,0.16f,0.17f,1});
+            const float x=m_pinContextX,y=m_pinContextY;c.roundRect(x,y,260,150,6,studioChrome);
             c.clip(x+6,y,248,28);c.text(*m_font,(m_pinContextName+" : "+m_pinContextType).c_str(),x+8,y+5,accent);c.noClip();
             const char* labels[]={"Break links","Reset input to default","Add compatible node","Promote to variable"};
-            for(unsigned n=0;n<4;++n){const float yy=y+30+30.f*static_cast<float>(n);c.rect(x+4,yy+2,252,26,{0.22f,0.22f,0.24f,1});c.text(*m_font,labels[n],x+10,yy+5,text);}
+            for(unsigned n=0;n<4;++n){const float yy=y+30+30.f*static_cast<float>(n);c.rect(x+4,yy+2,252,26,studioRaised);c.text(*m_font,labels[n],x+10,yy+5,text);}
         }
         if(m_nodeContext&&m_selection<m_rows.size())
         {
-            const float x=m_nodeContextX,y=m_nodeContextY;c.roundRect(x,y,270,320,6,{0.16f,0.16f,0.17f,1});c.clip(x+8,y,254,32);c.text(*m_font,m_rows[m_selection].title.c_str(),x+10,y+7,accent);c.noClip();
+            const float x=m_nodeContextX,y=m_nodeContextY;c.roundRect(x,y,270,320,6,studioChrome);c.clip(x+8,y,254,32);c.text(*m_font,m_rows[m_selection].title.c_str(),x+10,y+7,accent);c.noClip();
             const auto& nodeTitle=m_rows[m_selection].title;
             const std::string labels[]={"Edit "+nodeTitle,"Rename "+nodeTitle,"Delete "+nodeTitle,"Disconnect","Change Colour","Add comment","Collapse to graph","Expand collapsed graph","Breakpoint condition"};
-            for(unsigned i=0;i<9;++i){const float yy=y+32.f+32.f*static_cast<float>(i);c.rect(x+4,yy+2,262,28,i==2?Color{0.38f,0.19f,0.23f,1}:Color{0.22f,0.22f,0.24f,1});c.clip(x+10,yy+2,250,28);c.text(*m_font,labels[i].c_str(),x+12,yy+6,text);c.noClip();}
+            for(unsigned i=0;i<9;++i){const float yy=y+32.f+32.f*static_cast<float>(i);c.rect(x+4,yy+2,262,28,i==2?Color{0.38f,0.19f,0.23f,1}:studioRaised);c.clip(x+10,yy+2,250,28);c.text(*m_font,labels[i].c_str(),x+12,yy+6,text);c.noClip();}
         }
         if(m_pinMenu)
         {
             const float x=m_pinMenuX,y=m_pinMenuY;
-            c.roundRect(x,y,300,320,6,{0.16f,0.16f,0.17f,1});
+            c.roundRect(x,y,300,320,6,studioChrome);
             c.clip(x+6,y,288,28);c.text(*m_font,(m_pinType.empty()?"ADD NODE":"COMPATIBLE / "+m_pinType).c_str(),x+8,y+5,accent);c.noClip();
             c.rect(x+6,y+28,288,30,{0.24f,0.35f,0.48f,1});c.clip(x+8,y+28,284,30);drawEntryText(c,m_pinQuery.c_str(),x+10,y+33,text,true,"Search nodes...");c.noClip();
             for(size_t i=0;i<8&&m_paletteFirst+i<m_contextResults.size();++i)
-            {const float ry=y+64+30*static_cast<float>(i);c.rect(x+6,ry,288,28,{0.22f,0.22f,0.24f,1});c.clip(x+8,ry,284,28);c.text(*m_font,m_contextResults[m_paletteFirst+i].title.c_str(),x+10,ry+5,text);c.noClip();}
+            {const float ry=y+64+30*static_cast<float>(i);c.rect(x+6,ry,288,28,studioRaised);c.clip(x+8,ry,284,28);c.text(*m_font,m_contextResults[m_paletteFirst+i].title.c_str(),x+10,ry+5,text);c.noClip();}
             if(m_contextResults.empty())c.text(*m_font,"No compatible results.",x+10,y+75,muted);
             c.clip(x+6,y+304,288,16);c.text(*m_font,(std::to_string(m_contextResults.size())+" results | Enter to add").c_str(),x+8,y+304,muted);c.noClip();
         }
         if(m_quickDrag)
         {
             const float x=std::clamp(m_quickX+12,0.f,kWidth-210),y=std::clamp(m_quickY+12,0.f,kHeight-32);
-            c.roundRect(x,y,210,32,4,{0.19f,0.33f,0.50f,1});c.clip(x+6,y,198,32);c.text(*m_font,m_quickVariable.field.name.c_str(),x+8,y+7,text);c.noClip();
+            c.roundRect(x,y,210,32,4,studioAction);c.clip(x+6,y,198,32);c.text(*m_font,m_quickVariable.field.name.c_str(),x+8,y+7,text);c.noClip();
         }
         if(m_quickMenu)
         {
             const float x=m_quickMenuX,y=m_quickMenuY;
-            c.roundRect(x,y,210,90,5,{0.16f,0.16f,0.17f,1});
+            c.roundRect(x,y,210,90,5,studioChrome);
             c.clip(x+6,y,198,28);c.text(*m_font,m_quickVariable.field.name.c_str(),x+8,y+5,accent);c.noClip();
-            c.rect(x+4,y+28,202,29,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Get variable",x+10,y+34,text);
-            c.rect(x+4,y+58,202,29,{0.19f,0.33f,0.50f,1});c.text(*m_font,blueprintArrayElement(m_quickVariable.field.type).empty()?"Set variable":"Use array operations",x+10,y+64,blueprintArrayElement(m_quickVariable.field.type).empty()?text:muted);
+            c.rect(x+4,y+28,202,29,studioAction);c.text(*m_font,"Get variable",x+10,y+34,text);
+            c.rect(x+4,y+58,202,29,studioAction);c.text(*m_font,blueprintArrayElement(m_quickVariable.field.type).empty()?"Set variable":"Use array operations",x+10,y+64,blueprintArrayElement(m_quickVariable.field.type).empty()?text:muted);
         }
         if(modalOpen())
         {
@@ -8985,20 +9041,20 @@ namespace nx
             else if(m_assetBrowser&&m_assetLibrary)drawVisualLibrary(c);
             else if(m_assetBrowser)
             {
-                c.roundRect(260,100,760,525,9,{0.16f,0.16f,0.17f,1});
-                c.roundRect(280,116,100,34,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Audio",330,123,text,Align::Center);
-                c.roundRect(384,116,140,34,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Content",454,123,text,Align::Center);
-                c.roundRect(534,116,160,34,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"Scene editor",614,123,text,Align::Center);
+                c.roundRect(260,100,760,525,9,studioChrome);
+                c.roundRect(280,116,100,34,4,studioAction);c.text(*m_font,"Audio",330,123,text,Align::Center);
+                c.roundRect(384,116,140,34,4,studioAction);c.text(*m_font,"Content",454,123,text,Align::Center);
+                c.roundRect(534,116,160,34,4,studioAction);c.text(*m_font,"Scene editor",614,123,text,Align::Center);
                 c.roundRect(704,116,146,34,4,{0.22f,0.31f,0.43f,1});c.text(*m_font,"Refresh",777,123,text,Align::Center);
                 c.roundRect(860,116,140,34,4,{0.22f,0.31f,0.43f,1});c.text(*m_font,"Close",930,123,text,Align::Center);
                 const auto scope=m_sharedMedia?"own/"+m_document.assetRoot+"/_global":"own/"+m_document.assetRoot+"/"+assetScreen()+"/asset";
                 c.clip(280,155,520,30);c.text(*m_font,scope.c_str(),280,160,muted);c.noClip();
-                c.roundRect(810,155,190,30,4,{0.19f,0.33f,0.50f,1});
+                c.roundRect(810,155,190,30,4,studioAction);
                 c.text(*m_font,m_sharedMedia?"Shared / shared:":"Screen / asset:",905,160,text,Align::Center);
                 for(size_t i=0;i<10&&m_assetFirst+i<m_assetFiles.size();++i)
                 {
                     const float y=190+36*static_cast<float>(i);
-                    c.rect(280,y,720,33,{0.22f,0.22f,0.24f,1});
+                    c.rect(280,y,720,33,studioRaised);
                     c.clip(286,y,708,33);c.text(*m_font,(std::string(m_sharedMedia?"shared:":"asset:")+m_assetFiles[m_assetFirst+i]).c_str(),290,y+8,text);c.noClip();
                 }
                 if(m_assetFiles.empty())c.text(*m_font,"Drop a file here to import it.",640,330,muted,Align::Center);
@@ -9007,11 +9063,12 @@ namespace nx
             }
             else if(m_browsing)
             {
-                c.rect(0,0,1280,720,{0.07f,0.08f,0.10f,1});
+                c.rect(0,0,1280,720,studioCanvas);
                 c.rect(0,0,1280,94,{0.10f,0.12f,0.15f,1});
                 c.rect(28,24,5,43,accent);
-                c.text(*m_font,"Blueprint Studio",45,22,text);
-                c.text(*m_font,"Projects",45,51,muted);
+                c.text(*m_font,"Nexgen Redux Blueprint Studio",45,22,text);
+                c.text(*m_font,"Project library",45,51,muted);
+                studioButton(c,360,23,66,26,Color{0.28f,0.18f,0.47f,1},Color{0.57f,0.39f,0.86f,1});c.text(*m_font,"BETA",393,28,text,Align::Center);
                 const auto projectButton=[&](float x,float y,float width,const char* label,bool selected=false)
                 {c.roundRect(x,y,width,34,4,selected?Color{0.19f,0.36f,0.56f,1}:Color{0.19f,0.23f,0.30f,1});c.text(*m_font,label,x+width/2,y+7,text,Align::Center);};
                 const char* pages[]={"My projects","New project","Import & recover","Redux references"};
@@ -9043,12 +9100,13 @@ namespace nx
                     {
                         const float x=280+320.f*(i%3),y=166+114.f*(i/3);
                         const bool selected=m_projectCreate==i+1;
-                        c.roundRect(x,y,300,102,6,selected?Color{0.18f,0.29f,0.41f,1}:Color{0.12f,0.15f,0.19f,1});
-                        c.roundLine(x,y,300,102,6,selected?2.f:1.f,selected?accent:Color{0.22f,0.25f,0.29f,1});
+                        studioButton(c,x,y,300,102,selected?studioSelected:studioPanel,selected?accent:studioBorder);
+                        c.gradient(x+7,y+7,286,45,studioShade(studioAction,selected?1.f:0.75f),selected?studioSelected:studioPanel);
+                        if(selected)c.roundLine(x,y,300,102,6,2,accent);
                         c.push();c.translate(x+14,y+15);c.scale(1.6f,1.6f);editorWidgetIcon(c,icons[i],0,0,accent);c.pop();
                         c.text(*m_font,names[i],x+46,y+15,text);c.text(*m_font,descriptions[i],x+14,y+65,muted);
                     }
-                    c.roundRect(610,502,355,35,5,m_projectCreate==10?Color{0.18f,0.29f,0.41f,1}:Color{0.12f,0.15f,0.19f,1});
+                    c.roundRect(610,502,355,35,5,m_projectCreate==10?Color{0.18f,0.29f,0.41f,1}:studioPanel);
                     c.roundLine(610,502,355,35,5,1,m_projectCreate==10?accent:Color{0.22f,0.25f,0.29f,1});
                     c.text(*m_font,"Digger | Dig, collect, escape",624,510,text);
                     if(m_projectCreate)
@@ -9070,7 +9128,7 @@ namespace nx
                     for(size_t i=0;i<12&&m_referenceFirst+i<rows.size();++i)
                     {
                         const auto row=rows[m_referenceFirst+i];const auto& entry=m_references[row];const float y=166+36*static_cast<float>(i);
-                        c.roundRect(280,y,955,33,4,{0.12f,0.15f,0.19f,1});
+                        c.roundRect(280,y,955,33,4,studioPanel);
                         c.roundLine(294,y+13,13,11,2,1,muted);c.roundLine(297,y+7,7,8,3,1,muted);
                         c.clip(320,y,445,33);c.text(*m_font,entry.title.c_str(),320,y+8,text);c.noClip();
                         c.clip(770,y,210,33);c.text(*m_font,entry.category.c_str(),770,y+8,muted);c.noClip();
@@ -9085,7 +9143,7 @@ namespace nx
                     {
                         const float y=166+36*static_cast<float>(i);
                         const auto& file=files[m_fileFirst+i];
-                        c.roundRect(280,y,955,33,4,(!m_filePath.empty()&&"own/"+file==m_filePath)?Color{0.20f,0.34f,0.47f,1}:Color{0.12f,0.15f,0.19f,1});
+                        c.roundRect(280,y,955,33,4,(!m_filePath.empty()&&"own/"+file==m_filePath)?Color{0.20f,0.34f,0.47f,1}:studioPanel);
                         const bool managed=managedProjectFile(file);
                         const std::string label=managed?projectDisplayName(file):(deletedProjectArchiveName(file)?"Deleted project / ":blueprintPackageName(file)?"Package / ":recoveryArchiveName(file)?"Recovery / ":standaloneSourceName(file)?"Source / ":projectFolderName(file)?"Folder / ":"")+file;
                         c.roundRect(291,y+10,17,13,2,muted);c.rect(292,y+7,8,4,muted);
@@ -9147,7 +9205,7 @@ namespace nx
             else if(m_focus==18)drawJointEditor(c);
             else if(m_focus==17)
             {
-                c.roundRect(210,100,860,520,9,{0.16f,0.16f,0.17f,1});
+                c.roundRect(210,100,860,520,9,studioChrome);
                 c.text(*m_font,"CUBIC BEZIER / CONTROL POINTS",235,119,accent);
                 c.text(*m_font,"Drag endpoints or handles. The path uses Redux's native Curve.",235,141,muted);
                 c.rect(240,165,800,370,{0.10f,0.12f,0.15f,1});
@@ -9171,18 +9229,18 @@ namespace nx
             }
             else if(m_focus==10)
             {
-                c.roundRect(150,100,980,525,9,{0.16f,0.16f,0.17f,1});
+                c.roundRect(150,100,980,525,9,studioChrome);
                 const auto owner=m_document.graphs[m_graph].owner;
                 const auto rows=variableRows();
                 auto variableButton=[&](float x,float y,float w,const char* label,bool enabled=true)
-                {c.roundRect(x,y,w,34,4,enabled?Color{0.19f,0.33f,0.50f,1}:Color{0.16f,0.20f,0.26f,1});c.text(*m_font,label,x+w*0.5f,y+7,enabled?text:muted,Align::Center);};
+                {c.roundRect(x,y,w,34,4,enabled?studioAction:Color{0.16f,0.20f,0.26f,1});c.text(*m_font,label,x+w*0.5f,y+7,enabled?text:muted,Align::Center);};
                 c.text(*m_font,("VARIABLES / "+owner).c_str(),170,122,accent);
                 variableButton(974,116,136,"Close");variableButton(170,156,200,"+ Instance field");variableButton(380,156,240,"+ Module variable",!m_document.moduleForOwner(owner).empty());
                 for(size_t i=0;i<10&&m_variableFirst+i<rows.size();++i)
                 {
                     const auto& r=rows[m_variableFirst+i];const float y=190+36*static_cast<float>(i);
                     const bool selected=r.global==m_variableGlobal&&r.field.name==m_variableOld;
-                    c.rect(170,y,450,33,selected?Color{0.19f,0.33f,0.50f,1}:Color{0.22f,0.22f,0.24f,1});
+                    c.rect(170,y,450,33,selected?studioAction:studioRaised);
                     const auto label=std::string(r.global?"Global / ":"Field / ")+r.field.name+" : "+r.field.type+(r.inherited?" (inherited)":r.explicitField?"":" (inferred)")+(r.field.exposed?" [spawn]":"");
                     c.clip(178,y,434,33);c.text(*m_font,label.c_str(),180,y+7,text);c.noClip();
                 }
@@ -9190,7 +9248,7 @@ namespace nx
                 c.text(*m_font,(std::to_string(rows.size())+" variables | wheel to scroll").c_str(),170,556,muted);
                 c.text(*m_font,m_variableGlobal?"MODULE VARIABLE":"INSTANCE FIELD",650,192,accent);
                 const auto field=[&](float y,const std::string& value,bool focused)
-                {c.roundRect(650,y,450,36,4,focused?Color{0.24f,0.35f,0.48f,1}:Color{0.22f,0.22f,0.24f,1});c.clip(658,y,434,36);drawEntryText(c,value.c_str(),660,y+8,text,focused);c.noClip();};
+                {c.roundRect(650,y,450,36,4,focused?Color{0.24f,0.35f,0.48f,1}:studioRaised);c.clip(658,y,434,36);drawEntryText(c,value.c_str(),660,y+8,text,focused);c.noClip();};
                 field(222,m_variableName.empty()?"Name":m_variableName,m_variableInput==1);
                 field(266,"Type: "+m_variableType+"  v",m_variableTypes);
                 variableButton(650,322,450,m_variableInitialized?"Initial value: enabled":"Initial value: default",blueprintFieldDefaultType(m_variableType));
@@ -9217,7 +9275,7 @@ namespace nx
             }
             else if(m_focus==15)
             {
-                c.roundRect(160,68,980,584,8,{0.16f,0.16f,0.17f,1});
+                c.roundRect(160,68,980,584,8,studioChrome);
                 const auto& selected=m_document.graphs[m_graph].nodes[m_selection];
                 c.push();c.clip(180,82,470,34);c.text(*m_font,("EDIT NODE / "+title(selected)).c_str(),180,88,accent);c.pop();
                 c.text(*m_font,"Colour",680,90,muted);c.roundRect(760,82,344,32,4,rgbColour(m_inspectorColour,{0.20f,0.34f,0.48f,1}));c.text(*m_font,m_inspectorColour?blueprintRGBHex(m_inspectorColour).c_str():"Default / Choose colour",932,88,text,Align::Center);
@@ -9240,19 +9298,19 @@ namespace nx
             }
             else if(m_focus>=12&&m_focus<=14)
             {
-                c.roundRect(260,230,760,220,8,{0.16f,0.16f,0.17f,1});c.text(*m_font,m_focus==12?(m_extractCollapsed?"COLLAPSE TO GRAPH":"COLLAPSE TO FUNCTION"):m_focus==13?"RENAME FUNCTION":"DUPLICATE FUNCTION",280,250,accent);
+                c.roundRect(260,230,760,220,8,studioChrome);c.text(*m_font,m_focus==12?(m_extractCollapsed?"COLLAPSE TO GRAPH":"COLLAPSE TO FUNCTION"):m_focus==13?"RENAME FUNCTION":"DUPLICATE FUNCTION",280,250,accent);
                 c.rect(280,290,720,36,{0.24f,0.35f,0.48f,1});c.clip(286,290,708,36);drawEntryText(c,m_edit.c_str(),290,297,text,true);c.noClip();
                 c.paragraph(*m_font,m_status.c_str(),280,340,720,muted);c.text(*m_font,"Enter = Apply | Escape = Cancel",280,409,muted);c.roundRect(720,400,120,36,4,{0.19f,0.4f,0.3f,1});c.text(*m_font,"Apply",780,407,text,Align::Center);c.roundRect(850,400,130,36,4,{0.22f,0.31f,0.43f,1});c.text(*m_font,"Cancel",915,407,text,Align::Center);
             }
             else if(m_focus==11)
             {
-                c.roundRect(260,230,760,220,8,{0.16f,0.16f,0.17f,1});c.text(*m_font,"COMMENT TITLE",280,250,accent);c.roundRect(820,244,180,36,4,rgbColour(m_commentColour,{0.25f,0.37f,0.42f,1}));c.text(*m_font,"Change Colour",910,252,text,Align::Center);
+                c.roundRect(260,230,760,220,8,studioChrome);c.text(*m_font,"COMMENT TITLE",280,250,accent);c.roundRect(820,244,180,36,4,rgbColour(m_commentColour,{0.25f,0.37f,0.42f,1}));c.text(*m_font,"Change Colour",910,252,text,Align::Center);
                 c.rect(280,290,720,36,{0.24f,0.35f,0.48f,1});c.clip(286,290,708,36);drawEntryText(c,m_edit.c_str(),290,297,text,true);c.noClip();
                 c.paragraph(*m_font,m_status.c_str(),280,340,720,muted);c.text(*m_font,"Enter = Apply | Escape = Cancel",280,409,muted);c.roundRect(720,400,120,36,4,{0.19f,0.4f,0.3f,1});c.text(*m_font,"Apply",780,407,text,Align::Center);c.roundRect(850,400,130,36,4,{0.22f,0.31f,0.43f,1});c.text(*m_font,"Cancel",915,407,text,Align::Center);
             }
             else if(m_focus==9)
             {
-                c.roundRect(200,226,880,240,9,{0.16f,0.16f,0.17f,1});
+                c.roundRect(200,226,880,240,9,studioChrome);
                 c.text(*m_font,"FUNCTION SIGNATURE",220,245,accent);
                 c.roundRect(220,285,840,36,4,{0.24f,0.35f,0.48f,1});
                 c.clip(224,285,832,36);drawEntryText(c,m_edit.c_str(),230,293,text,true);c.noClip();
@@ -9262,7 +9320,7 @@ namespace nx
             }
             else if(m_focus==6)
             {
-                c.roundRect(340,226,600,224,9,{0.16f,0.16f,0.17f,1});
+                c.roundRect(340,226,600,224,9,studioChrome);
                 c.text(*m_font,("INPUT: "+m_editPin+" ("+m_editType+")").c_str(),360,245,accent);
                 if(m_inputComponents.empty())
                 {
@@ -9288,7 +9346,7 @@ namespace nx
                 c.text(*m_font,"Enter = Apply | Escape = Cancel",360,431,muted);
                 if(!m_inputChoices.empty())
                 {
-                    c.roundRect(340,450,600,178,8,{0.16f,0.16f,0.17f,1});c.text(*m_font,blueprintEnumChoices(m_editType).empty()?"Known named entities (scroll to choose)":"Enum values (scroll to choose)",360,451,accent);
+                    c.roundRect(340,450,600,178,8,studioChrome);c.text(*m_font,blueprintEnumChoices(m_editType).empty()?"Known named entities (scroll to choose)":"Enum values (scroll to choose)",360,451,accent);
                     for(size_t i=m_inputChoiceFirst;i<std::min(m_inputChoiceFirst+5,m_inputChoices.size());++i)
                     {
                         const float yy=472+28*static_cast<float>(i-m_inputChoiceFirst);c.rect(360,yy,560,26,m_edit==m_inputChoices[i]?Color{0.24f,0.35f,0.48f,1}:Color{0.17f,0.23f,0.31f,1});
@@ -9298,7 +9356,7 @@ namespace nx
             }
             else
             {
-                c.roundRect(340,240,600,205,9,{0.16f,0.16f,0.17f,1});
+                c.roundRect(340,240,600,205,9,studioChrome);
                 c.text(*m_font,"SAVE BLUEPRINT AS",360,260,accent);
                 c.roundRect(360,300,560,36,4,{0.24f,0.35f,0.48f,1});
                 c.clip(364,300,552,36);drawEntryText(c,m_edit.c_str(),370,308,text,true,"Type a new name...");c.noClip();
@@ -9313,7 +9371,7 @@ namespace nx
         {
             c.rect(0,0,kWidth,kHeight,{0,0,0,0.62f});c.push();c.translate(modalX(),modalY());
             c.roundRect(300,220,680,250,8,{0.16f,0.18f,0.22f,1});c.text(*m_font,"BLUEPRINT STUDIO",325,243,accent);
-            c.paragraph(*m_font,m_notice.c_str(),325,285,630,text);c.roundRect(780,405,170,38,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"OK",865,414,text,Align::Center);c.pop();
+            c.paragraph(*m_font,m_notice.c_str(),325,285,630,text);c.roundRect(780,405,170,38,4,studioAction);c.text(*m_font,"OK",865,414,text,Align::Center);c.pop();
         }
     }
 }

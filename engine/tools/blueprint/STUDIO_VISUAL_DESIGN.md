@@ -1,0 +1,25 @@
+# Blueprint Studio — Beta 8.5 visual design
+
+The README concept illustrations are the visual direction, not the implementation specification for runtime capabilities. The editor remains a native desktop application using Nexgen Redux Canvas and its existing platform tooling. No browser, external UI framework, or project-format change.
+
+## Visual language
+- Canvas #0B1018, chrome #131B28, panels #18202D, elevated controls #222E3E, borders #3B4F6B. Blue focus and selection, subdued secondary text; green play, amber warning and red destructive actions.
+- Graph categories: amber lifecycle/events, blue actions, rose control flow, green data/pure nodes, violet timeline/curve. Typed pin and wire colours remain independent of node categories; execution is white and trace activity remains amber or teal. Explicit node colours override category defaults.
+- Graph header gradients, soft shadows and rounded borders, filled connected execution pins, major/minor grid, restrained wire halos. No changes to hit testing, compact pin row geometry, serialization or graph execution. Bound extra wire drawing at low zoom and on dense graphs.
+- Preserve existing blinking caret and add focus underline where the field has a known available width. Maintain keyboard and controller behaviour.
+
+## Workspace direction and acceptance
+| Workspace | First native styling pass | Further acceptance / work |
+|---|---|---|
+| Project library | Layered cards, branded beta header, existing template icons | More visual template previews, user review |
+| Shell | Navy gradient toolbar, styled mode and graph tabs, save state dot | Reorganize chrome/navigation without breaking shortcuts |
+| Graph | Category headers, wires, grid, library markers, selected node card and overview | Real screenshot comparison, large graph performance, zoom and selection review |
+| Scene / actor | Coordinated surfaces and section headers | Full viewport/inspector UX, mesh selection and cross-platform panel docking |
+| UMG | Coordinated hierarchy and designer controls | Full palette/details redesign, nesting and animation usability |
+| Sequencer | Real camera interpolation bands, key markers and playhead | Track/property editing, docking and more intuitive controls |
+| Audio | Coordinated native synthesis controls and waveform frame | Richer synthesis graphs and multi-note workflows |
+| Debugger / tool windows | Win32 matching navy backgrounds and native button treatment | Linux/macOS independent windows and richer inspector UX |
+
+## Release gates
+
+Use the existing native verification suite, including document/sanitizer tests, real Linux GUI interaction, Windows and macOS compilation. Capture actual screenshots and compare them with the illustrated direction before claiming visual parity. Check native graph interaction, project browsing, drag/drop, tab switches, UMG preview, sequencer timing, typed fields, save/restore layouts and detached tools. The numbered beta workflow remains the sole publisher and requires all platform packages. Physical Xbox acceptance remains a separate check; editor chrome does not change console runtime visuals.

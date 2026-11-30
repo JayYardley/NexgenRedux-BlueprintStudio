@@ -133,3 +133,8 @@ Native widget pages support duration, loop and linear keyframe tracks for transl
 
 ### Native 3D actor placement viewport
 The content library placement plan can switch to a native Space renderer, with an isolated render-only World of constant linked actors and component hierarchies. Orbit and zoom the editor camera, adjust the placement plane height, drag from the library or projected instance handles, and snap XYZ placements via native camera rays. Game scripts, audio, and actor cameras are not run in the preview. Procedural or wired placements are not enumerated; collision-surface snapping and transform gizmos remain future enhancements.
+
+
+## Beta 8.5 visual target
+
+See [Studio visual design](STUDIO_VISUAL_DESIGN.md). The README illustrations are prospective concepts, not screenshots. Preserve real node semantics, target constraints and existing editor interaction tests while improving the native presentation.
