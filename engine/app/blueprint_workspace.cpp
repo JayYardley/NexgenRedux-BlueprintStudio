@@ -984,7 +984,7 @@ namespace nx
         for(const auto* node:compatibleCatalogue())
             if(m_pinMenu||lower(node->category+" "+node->title+" "+node->id).find(query)!=std::string::npos)m_palette.push_back(node);
         if(!m_pinMenu){rebuildPaletteRows();return;}
-        const auto namedVariables=variableRows();
+        const auto namedVariables=m_document.widgetGraphAssets()[m_graph].empty()?variableRows():std::vector<VariableRow>{};
         const auto behaviours=m_document.behaviours();
         auto consider=[&](const BlueprintNodeSpec& spec,const std::string& reference,const std::string& label)
         {
@@ -5614,6 +5614,13 @@ namespace nx
     std::vector<BlueprintWorkspace::VariableRow> BlueprintWorkspace::variableRows() const
     {
         std::vector<VariableRow> rows;
+        if(m_graph>=m_document.graphs.size())return rows;
+        const auto* asset=m_document.visualAsset(m_document.widgetGraphAssets()[m_graph]);
+        if(asset)
+        {
+            for(const auto& field:asset->widgetFields)rows.push_back({field,false,true});
+            return rows;
+        }
         const auto& owner=m_document.graphs[m_graph].owner;
         for(const auto& g:m_document.graphs)if(g.owner==owner&&g.dataRole!="struct")for(const auto& f:g.fields)rows.push_back({f,false,true});
         for(auto at=m_document.parentBehaviour(owner);!at.empty();at=m_document.parentBehaviour(at))
@@ -5633,6 +5640,7 @@ namespace nx
     }
     std::vector<std::string> BlueprintWorkspace::variableTypeChoices() const
     {
+        if(m_graph<m_document.graphs.size()&&!m_document.widgetGraphAssets()[m_graph].empty())return {"int","float","bool","string"};
         std::vector<std::string> types;for(const auto* type:variableTypes)types.emplace_back(type);
         const auto& owner=m_document.graphs[m_graph].owner;
         for(const auto& g:m_document.graphs)if(m_document.dataType(g.name)==&g)
@@ -7416,9 +7424,10 @@ namespace nx
                 const auto rows=variableRows();for(size_t i=0;i<rows.size();++i)if(command.key==std::to_string(i))
                 {
                     const auto& variable=rows[i];bool ok=false;
+                    const auto widget=m_document.widgetGraphAssets()[m_graph];
                     if(command.action==StudioPanelAction::Apply)
-                        ok=m_document.editVariableDeclaration(m_document.graphs[m_graph].owner,std::string(variable.global?"global ":"field ")+variable.field.name+":"+variable.field.type+"="+command.value,m_status);
-                    else ok=m_document.addVariableNode(m_graph,variable.field.name,variable.global,false,px,py,m_status);
+                        ok=widget.empty()?m_document.editVariableDeclaration(m_document.graphs[m_graph].owner,std::string(variable.global?"global ":"field ")+variable.field.name+":"+variable.field.type+"="+command.value,m_status):m_document.editWidgetVariable(widget,variable.field.name+":"+variable.field.type+"="+command.value,m_status);
+                    else ok=widget.empty()?m_document.addVariableNode(m_graph,variable.field.name,variable.global,false,px,py,m_status):m_document.addWidgetVariableNode(m_graph,variable.field.name,false,px,py,m_status);
                     if(ok){clearWire();rebuildPins();filterCatalogue();}
                     break;
                 }
@@ -7978,7 +7987,8 @@ namespace nx
                 if(set&&!blueprintArrayElement(m_quickVariable.field.type).empty()){m_status="Use array operations to modify elements.";m_quickMenu=false;m_left=left;return;}
                 if(get||set)
                 {
-                    if(m_document.addVariableNode(m_graph,m_quickVariable.field.name,m_quickVariable.global,set,(m_quickX-kLeft-m_x)/m_zoom,(m_quickY-kTop-m_y)/m_zoom,m_status))
+                    const auto px=(m_quickX-kLeft-m_x)/m_zoom,py=(m_quickY-kTop-m_y)/m_zoom;
+                    if(m_document.widgetGraphAssets()[m_graph].empty()?m_document.addVariableNode(m_graph,m_quickVariable.field.name,m_quickVariable.global,set,px,py,m_status):m_document.addWidgetVariableNode(m_graph,m_quickVariable.field.name,set,px,py,m_status))
                     {m_diagnostic={};clearWire();rebuildPins();m_selection=m_document.graphs[m_graph].nodes.size()-1;m_selectedNodes.clear();m_status=std::string(set?"Set ":"Get ")+m_quickVariable.field.name+" added.";}
                 }
                 m_quickMenu=false;
@@ -8216,7 +8226,8 @@ namespace nx
         if(m_focus==10)
         {
             const auto rows=variableRows();const auto owner=m_document.graphs[m_graph].owner;
-            const bool canGlobal=!m_document.moduleForOwner(owner).empty();
+            const auto widget=m_document.widgetGraphAssets()[m_graph];
+            const bool canGlobal=widget.empty()&&!m_document.moduleForOwner(owner).empty();
             const auto selectedField=std::find_if(rows.begin(),rows.end(),[&](const VariableRow& row){return !row.global&&row.field.name==m_variableOld;});
             auto apply=[&]()
             {
@@ -8224,7 +8235,7 @@ namespace nx
                 if(m_variableOld.empty()&&std::any_of(rows.begin(),rows.end(),[&](const VariableRow& r){return r.global==m_variableGlobal&&r.field.name==m_variableName;}))
                 {m_status="Name already exists. Select that variable to edit it.";return;}
                 const std::string command=std::string(m_variableGlobal?"global ":"field ")+(m_variableOld.empty()||m_variableOld==m_variableName?"":m_variableOld+">")+m_variableName+":"+m_variableType+(m_variableInitialized?"="+m_variableValue:"");
-                if(m_document.editVariableDeclaration(owner,command,m_status))
+                if(widget.empty()?m_document.editVariableDeclaration(owner,command,m_status):m_document.editWidgetVariable(widget,command.substr(6),m_status))
                 {m_variableOld=m_variableName;clearWire();rebuildPins();filterCatalogue();m_diagnostic={};m_status="Variable saved. Undo is available after closing.";}
             };
             if(in(x,y,170,190,620,550))
@@ -8281,7 +8292,7 @@ namespace nx
                 else if(in(x,y,650,464,860,500))apply();
                 else if(in(x,y,870,464,1100,500)&&!m_variableOld.empty())
                 {
-                    if(m_document.editVariableDeclaration(owner,std::string(m_variableGlobal?"global -":"field -")+m_variableOld,m_status))
+                    if(widget.empty()?m_document.editVariableDeclaration(owner,std::string(m_variableGlobal?"global -":"field -")+m_variableOld,m_status):m_document.editWidgetVariable(widget,"-"+m_variableOld,m_status))
                     {resetVariableEditor(m_variableGlobal);clearWire();rebuildPins();filterCatalogue();m_diagnostic={};m_status="Declaration removed.";}
                 }
             }
@@ -9331,7 +9342,7 @@ namespace nx
             c.noClip();
         }
         c.rect(0,kVariableTop-29,kLeft,4,studioBorder);
-        c.text(*m_font,"VARIABLES",10,kVariableTop-20,accent);
+        c.text(*m_font,widgetPage?"WIDGET VARIABLES":"VARIABLES",10,kVariableTop-20,accent);
         c.roundRect(kLeft-77,kVariableTop-24,73,22,3,{0.24f,0.24f,0.26f,1});
         c.text(*m_font,m_graphTree?"Groups":"List",kLeft-40,kVariableTop-23,text,Align::Center);
         const auto quickRows=variableRows();
@@ -9681,8 +9692,10 @@ namespace nx
                 const auto rows=variableRows();
                 auto variableButton=[&](float x,float y,float w,const char* label,bool enabled=true)
                 {c.roundRect(x,y,w,34,4,enabled?studioAction:Color{0.16f,0.20f,0.26f,1});c.text(*m_font,label,x+w*0.5f,y+7,enabled?text:muted,Align::Center);};
-                c.text(*m_font,("VARIABLES / "+owner).c_str(),170,122,accent);
-                variableButton(974,116,136,"Close");variableButton(170,156,200,"+ Instance field");variableButton(380,156,240,"+ Module variable",!m_document.moduleForOwner(owner).empty());
+                const auto* widget=m_document.visualAsset(m_document.widgetGraphAssets()[m_graph]);
+                c.text(*m_font,(widget?"WIDGET VARIABLES / "+widget->title:"VARIABLES / "+owner).c_str(),170,122,accent);
+                variableButton(974,116,136,"Close");variableButton(170,156,200,widget?"+ Widget variable":"+ Instance field");
+                if(!widget)variableButton(380,156,240,"+ Module variable",!m_document.moduleForOwner(owner).empty());
                 for(size_t i=0;i<10&&m_variableFirst+i<rows.size();++i)
                 {
                     const auto& r=rows[m_variableFirst+i];const float y=190+36*static_cast<float>(i);
@@ -9693,7 +9706,7 @@ namespace nx
                 }
                 if(rows.empty())c.text(*m_font,"No declared variables yet.",180,208,muted);
                 c.text(*m_font,(std::to_string(rows.size())+" variables | wheel to scroll").c_str(),170,556,muted);
-                c.text(*m_font,m_variableGlobal?"MODULE VARIABLE":"INSTANCE FIELD",650,192,accent);
+                c.text(*m_font,widget?"WIDGET INSTANCE VARIABLE":m_variableGlobal?"MODULE VARIABLE":"INSTANCE FIELD",650,192,accent);
                 const auto field=[&](float y,const std::string& value,bool focused)
                 {c.roundRect(650,y,450,36,4,focused?Color{0.24f,0.35f,0.48f,1}:studioRaised);c.clip(658,y,434,36);drawEntryText(c,value.c_str(),660,y+8,text,focused);c.noClip();};
                 field(222,m_variableName.empty()?"Name":m_variableName,m_variableInput==1);

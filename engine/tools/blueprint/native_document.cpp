@@ -744,6 +744,21 @@ namespace nx
     namespace
     {
         // Bounded authoring metadata, not a second game runtime or scene schema.
+        bool widgetFieldType(const std::string& type)
+        {return type=="int"||type=="float"||type=="bool"||type=="string";}
+        bool validWidgetField(const BlueprintDocument::Field& f)
+        {return identifier(f.name)&&widgetFieldType(f.type)&&(!f.initialized||(f.value.size()<=256&&blueprintFieldDefaultValid(f.type,f.value)));}
+        bool writeWidgetDefaults(JsonValue& item,const BlueprintDocument::VisualAsset& asset)
+        {
+            if(asset.widgetFields.empty())return true;
+            auto* fields=item.put("widgetLocals");if(!fields)return false;fields->setArray();
+            for(const auto& f:asset.widgetFields)
+            {
+                auto* value=fields->add();if(!value||!text(*value,"name",f.name)||!text(*value,"type",f.type)||
+                    !text(*value,"value",f.initialized?f.value:f.type=="bool"?"false":f.type=="string"?"":"0"))return false;
+            }
+            return true;
+        }
         bool validVisualAssets(const std::vector<BlueprintDocument::VisualAsset>& assets,std::string& error)
         {
             if(assets.size()>128){error="Too many reusable visual assets.";return false;}
@@ -764,6 +779,14 @@ namespace nx
                 if(!tree.parse(a.source.data(),a.source.size())||
                     (a.kind=="widget"?!tree.root().isArray():!tree.root().isObject()))
                 {error="Invalid reusable visual asset JSON: "+a.id;return false;}
+                if(!a.widgetFields.empty())
+                {
+                    if(a.kind!="widget"||a.widgetFields.size()>32||tree.root().count()!=1)
+                    {error="Widget variables require one top-level widget and at most 32 fields.";return false;}
+                    std::unordered_set<std::string> names;
+                    for(const auto& f:a.widgetFields)if(!validWidgetField(f)||!names.insert(f.name).second)
+                    {error="Invalid or duplicate widget variable: "+f.name;return false;}
+                }
                 if(a.kind=="sequence"){std::vector<BlueprintCameraKey> keys;if(!tree.root()["keys"].isString()||!blueprintCameraKeys(tree.root()["keys"].text(),keys,error)||!a.dependencies.empty()){error="Invalid camera sequence asset: "+a.id;return false;}}
             }
             for(const auto& a:assets)
@@ -1081,6 +1104,8 @@ namespace nx
                         if(!self(self,target,qualified+"/",depth+1,nested))return false;
                         node.remove("component");
                         auto* boundary=node.put("instanceRoot");if(!boundary)return false;boundary->setFlag(true);
+                        const auto* component=visualAsset(target);
+                        if(!component||!writeWidgetDefaults(node,*component))return false;
                         auto* content=node.put("column");
                         if(!content||!content->setCopy(nested)){error="Expanded widget nesting limit exceeded.";return false;}
                         return true;
@@ -1090,12 +1115,15 @@ namespace nx
                     for(u32 i=0;i<node.count();++i)if(!visit(visit,*node.at(i)))return false;
                 return true;
             };
-            return walk(walk,root);
+            if(!walk(walk,root))return false;
+            if(depth==0&&!page->widgetFields.empty()&&(root.count()!=1||!writeWidgetDefaults(*root.at(0),*page)))
+            {error="Widget variables require a single instance root.";return false;}
+            return true;
         };
         const auto* page=visualAsset(id);
         if(!page||page->kind!="widget"){error="Select a widget page.";return false;}
         const bool nested=std::any_of(page->dependencies.begin(),page->dependencies.end(),[&](const std::string& dep){const auto* a=visualAsset(dep);return a&&a->kind=="widget";});
-        if(!nested){source=page->source;error.clear();return true;}
+        if(!nested&&page->widgetFields.empty()){source=page->source;error.clear();return true;}
         JsonValue root;if(!expand(expand,id,"",0,root))return false;
         source=root.write(true);if(source.size()>64*1024){error="Expanded widget page exceeds 64 KiB.";return false;}
         error.clear();return true;
@@ -2750,6 +2778,17 @@ namespace nx
                     if(!d.isString()){error="Invalid visual asset dependency.";return false;}
                     entry.dependencies.emplace_back(d.text());
                 }
+                const auto fields=a["widgetFields"];
+                if(fields.exists())
+                {
+                    if(!fields.isArray()||fields.count()>32){error="Invalid widget variable list.";return false;}
+                    for(auto item=fields.first();item.exists();item=item.next())
+                    {
+                        if(!item["name"].isString()||!item["type"].isString()||(item["value"].exists()&&!item["value"].isString()))
+                        {error="Invalid widget variable declaration.";return false;}
+                        entry.widgetFields.push_back({item["name"].text(),item["type"].text(),item["value"].text(),item["value"].exists()});
+                    }
+                }
                 candidate.m_visualAssets.push_back(std::move(entry));
             }
             if(!validVisualAssets(candidate.m_visualAssets,error))return false;
@@ -3060,6 +3099,15 @@ namespace nx
                 auto* item=list->add();
                 if(!item||!text(*item,"id",a.id)||!text(*item,"kind",a.kind)||
                     !text(*item,"title",a.title)||!text(*item,"source",a.source))return fail();
+                if(!a.widgetFields.empty())
+                {
+                    auto* fields=item->put("widgetFields");if(!fields)return fail();fields->setArray();
+                    for(const auto& f:a.widgetFields)
+                    {
+                        auto* field=fields->add();if(!field||!text(*field,"name",f.name)||!text(*field,"type",f.type)||
+                            (f.initialized&&!text(*field,"value",f.value)))return fail();
+                    }
+                }
                 auto* deps=item->put("dependencies");if(!deps)return fail();deps->setArray();
                 for(const auto& dependency:a.dependencies)
                 {
@@ -3461,6 +3509,67 @@ namespace nx
             if(!match){error="No compatible pin on this node.";return false;}
             if(!(output?staged.connectCompatible(graph,existing,pin,added,match->name,error):staged.connectCompatible(graph,added,match->name,existing,pin,error)))return false;
         }
+        record(graph);graphs[graph]=std::move(staged.graphs[graph]);m_nextId=staged.m_nextId;error.clear();return true;
+    }
+    bool BlueprintDocument::editWidgetVariable(const std::string& id,const std::string& command,std::string& error)
+    {
+        auto assets=m_visualAssets;
+        for(auto& asset:assets)if(asset.id==id&&asset.kind=="widget")
+        {
+            const bool remove=!command.empty()&&command.front()=='-';
+            const auto colon=command.find(':');const auto arrow=command.find('>');
+            if(!remove&&colon==std::string::npos){error="Use name:type or name:type=value.";return false;}
+            const auto old=remove?command.substr(1):command.substr(0,arrow<colon?arrow:colon);
+            Field next;
+            if(!remove)
+            {
+                next.name=arrow<colon?command.substr(arrow+1,colon-arrow-1):old;
+                const auto equals=command.find('=',colon+1);
+                next.type=command.substr(colon+1,equals==std::string::npos?equals:equals-colon-1);
+                next.initialized=equals!=std::string::npos;if(next.initialized)next.value=command.substr(equals+1);
+                if(!validWidgetField(next)){error="Use a valid name and int, float, bool or string default.";return false;}
+            }
+            auto& fields=asset.widgetFields;
+            auto at=std::find_if(fields.begin(),fields.end(),[&](const Field& field){return field.name==old;});
+            if(remove&&at==fields.end()){error="Unknown widget variable.";return false;}
+            if(!remove&&std::any_of(fields.begin(),fields.end(),[&](const Field& field){return field.name==next.name&&field.name!=old;}))
+            {error="Widget variable name already exists.";return false;}
+            const auto owners=widgetGraphAssets();
+            if(at!=fields.end()&&(remove||old!=next.name||at->type!=next.type))
+                for(size_t i=0;i<graphs.size();++i)if(owners[i]==id)for(const auto& n:graphs[i].nodes)
+                    if(n.kind.rfind("api:Widget:getLocal",0)==0||n.kind.rfind("api:Widget:setLocal",0)==0)
+                        for(const auto& v:n.values)if(v.pin=="name"&&v.value==old)
+                        {error="Remove references to this widget variable before changing its name or type.";return false;}
+            if(remove)fields.erase(at);else if(at==fields.end())fields.push_back(next);else *at=next;
+            return replaceVisualAssets(assets,error);
+        }
+        error="Select a widget asset.";return false;
+    }
+    bool BlueprintDocument::addWidgetVariableNode(size_t graph,const std::string& name,bool setter,float x,float y,std::string& error)
+    {
+        if(graph>=graphs.size()){error="Select a widget graph.";return false;}
+        const auto* asset=visualAsset(widgetGraphAssets()[graph]);
+        if(!asset){error="Select a widget graph.";return false;}
+        const auto at=std::find_if(asset->widgetFields.begin(),asset->widgetFields.end(),[&](const Field& f){return f.name==name;});
+        if(at==asset->widgetFields.end()){error="Unknown widget variable.";return false;}
+        const auto field=*at;
+        const std::string suffix=field.type=="int"?"Int":field.type=="float"?"Float":field.type=="bool"?"Bool":"Text";
+        const auto kind=std::string("api:Widget:")+(setter?"setLocal":"getLocal")+suffix+":Widget@,string,"+field.type;
+        BlueprintDocument staged;staged.graphs=graphs;staged.m_visualAssets=m_visualAssets;staged.m_nextId=m_nextId;
+        const auto& g=staged.graphs[graph];
+        const auto widget=std::find_if(g.parameters.begin(),g.parameters.end(),[](const BlueprintPin& p){return p.name=="widget"&&p.type=="Widget@";});
+        size_t root=static_cast<size_t>(-1);
+        if(widget!=g.parameters.end())
+        {
+            root=g.nodes.size();
+            if(!staged.addNode(graph,"api:Widget:get_widgetInstance:Widget@",x-270,y+85,error)||
+                !staged.connect(graph,0,"arg_widget",root,"target",error))return false;
+        }
+        const auto node=g.nodes.size();
+        if(!staged.addNode(graph,kind,x,y,error)||!staged.setInputValue(graph,node,"name",field.name,error))return false;
+        if(!setter&&!staged.setInputValue(graph,node,"fallback",field.initialized?field.value:field.type=="bool"?"false":field.type=="string"?"":"0",error))return false;
+        if(root!=static_cast<size_t>(-1)&&!staged.connect(graph,root,"result",node,"target",error))return false;
+        staged.graphs[graph].nodes[node].displayName=std::string(setter?"Set ":"Get ")+field.name;
         record(graph);graphs[graph]=std::move(staged.graphs[graph]);m_nextId=staged.m_nextId;error.clear();return true;
     }
     bool BlueprintDocument::addVariableNode(size_t graph,const std::string& variableName,bool global,bool setter,float x,float y,std::string& error)

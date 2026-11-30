@@ -101,6 +101,7 @@ namespace nx
         {
             std::string id,kind,title,source;
             std::vector<std::string> dependencies;
+            std::vector<Field> widgetFields{};
         };
         const std::vector<VisualAsset>& visualAssets()const{return m_visualAssets;}
         const VisualAsset* visualAsset(const std::string& id)const;
@@ -173,6 +174,8 @@ namespace nx
         bool connectCompatible(size_t graph,size_t from,const std::string& output,size_t to,const std::string& input,std::string& error);
         bool canCallFunction(size_t graph,const std::string& target) const;
         bool addConnectedNode(size_t graph,size_t from,const std::string& output,const std::string& kind,float x,float y,std::string& error);
+        bool editWidgetVariable(const std::string& asset,const std::string& command,std::string& error);
+        bool addWidgetVariableNode(size_t graph,const std::string& name,bool setter,float x,float y,std::string& error);
         bool addVariableNode(size_t graph,const std::string& variableName,bool global,bool setter,float x,float y,std::string& error);
         bool deleteNode(size_t graph,size_t node,std::string& error);
         bool deleteNodes(size_t graph,const std::vector<size_t>& nodes,std::string& error);

@@ -1729,6 +1729,23 @@ NX_TEST(nativeWidgetFunctionAccessAndScopedElement)
     NX_EXPECT(copy.setWidgetFunctionPrivate(helper,false,error));
     NX_EXPECT(copy.canCallFunction(0,"WidgetHelper"));
 }
+NX_TEST(nativeWidgetVariableManagerRoundTrip)
+{
+    BlueprintDocument doc;doc.create();std::string page,error,bytes,source;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error)&&doc.appendVisualWidget(page,"column","",error));
+    NX_EXPECT(doc.editWidgetVariable(page,"Health:int=150",error));
+    NX_EXPECT(doc.editWidgetVariable(page,"Title:string=Potato",error));
+    NX_EXPECT(!doc.editWidgetVariable(page,"Bad:Entity@",error));
+    NX_EXPECT(doc.connectVisualWidget("Screen",page,error));
+    size_t g=0;NX_EXPECT(doc.openVisualWidgetEvent("Screen",page,"item-1","construct",g,error));
+    NX_EXPECT(doc.addWidgetVariableNode(g,"Health",false,400,100,error));
+    NX_EXPECT(doc.graphs[g].nodes.size()==3&&doc.graphs[g].links.size()==2);
+    NX_EXPECT(!doc.editWidgetVariable(page,"-Health",error));
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(copy.visualAsset(page)->widgetFields.size()==2);
+    NX_EXPECT(copy.visualWidgetPage(page,source,error)&&source.find("widgetLocals")!=std::string::npos);
+}
 NX_TEST(nativeWidgetLifecycleCallbacksRoundTrip)
 {
     BlueprintDocument doc;doc.create();std::string page,error,source,bytes;

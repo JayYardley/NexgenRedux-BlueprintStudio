@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include <cmath>
+#include <cstdlib>
 #include <string.h>
 
 // Pages, themes and words from files. A name that means nothing is an error with its line.
@@ -382,7 +383,34 @@ namespace nx
                     w->setEvent(e.event, bound);
                 }
             }
-            if (strcmp(key, "id") == 0) w->id = p.text();
+            if(strcmp(key,"widgetLocals")==0)
+            {
+                if(!p.isArray()||p.count()>32){fail(file,p.line(),"invalid widget local declarations",key);return nullptr;}
+                if(!designOnly)for(auto field=p.first();field.exists();field=field.next())
+                {
+                    const std::string name=field["name"].text(),type=field["type"].text(),value=field["value"].text();
+                    const auto kind=type=="int"?Widget::LocalType::Int:type=="float"?Widget::LocalType::Float:type=="bool"?Widget::LocalType::Bool:Widget::LocalType::Text;
+                    if(!field["name"].isString()||!field["type"].isString()||!field["value"].isString()||
+                        (type!="int"&&type!="float"&&type!="bool"&&type!="string")||value.size()>256||w->localState(name,kind))
+                    {fail(file,field.line(),"invalid widget local declaration",name.c_str());return nullptr;}
+                    auto* slot=w->writableLocalState(name,kind);
+                    if(!slot){fail(file,field.line(),"invalid widget local name or type",name.c_str());return nullptr;}
+                    if(type=="string")slot->text=value;
+                    else if(type=="bool")
+                    {
+                        if(value!="true"&&value!="false"){fail(file,field.line(),"invalid Boolean default",name.c_str());return nullptr;}
+                        slot->number=value=="true"?1:0;
+                    }
+                    else
+                    {
+                        char* end=nullptr;const double n=std::strtod(value.c_str(),&end);
+                        if(value.empty()||!end||*end||!std::isfinite(n)||(type=="int"&&(std::floor(n)!=n||n<-2147483648.0||n>2147483647.0))||(type=="float"&&std::abs(n)>3.402823466e38))
+                        {fail(file,field.line(),"invalid numeric default",name.c_str());return nullptr;}
+                        slot->number=n;
+                    }
+                }
+            }
+            else if (strcmp(key, "id") == 0) w->id = p.text();
             else if (strcmp(key, "text") == 0) w->setText(p.text());
             else if (strcmp(key, "hint") == 0) w->hint = p.text();
             else if (strcmp(key, "icon") == 0)

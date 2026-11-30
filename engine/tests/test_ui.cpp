@@ -250,7 +250,7 @@ NX_TEST(uiWidgetInstanceLocalsAndLifecycle)
         "void gone(Widget@ x) { Save::set(x.id, \"removed\"); } "
         "void hit(Widget@ x) { Widget@ p = x.widgetInstance; if (p !is null) { int n = p.getLocalInt(\"count\", 0); p.setLocalInt(\"count\", n + 1); } }"));
     auto& ui=*w.services.ui;
-    const char* page=R"UI([{"column":[{"button":"A","id":"aButton","click":"hit"}],"id":"a","construct":"born","destruct":"gone"},{"column":[{"button":"B","id":"bButton","click":"hit"}],"id":"b","construct":"born","destruct":"gone"}])UI";
+    const char* page=R"UI([{"column":[{"button":"A","id":"aButton","click":"hit"}],"id":"a","widgetLocals":[{"name":"initial","type":"int","value":"150"}],"construct":"born","destruct":"gone"},{"column":[{"button":"B","id":"bButton","click":"hit"}],"id":"b","construct":"born","destruct":"gone"}])UI";
     NX_EXPECT(ui.loadPage(page,strlen(page),ui.root(),w.screens.object()));
     w.step(2);
     auto* a=named(w,"a");auto* b=named(w,"b");
@@ -261,6 +261,8 @@ NX_TEST(uiWidgetInstanceLocalsAndLifecycle)
     const auto* av=a->localState("count",Widget::LocalType::Int);
     const auto* bv=b->localState("count",Widget::LocalType::Int);
     NX_EXPECT(av&&bv&&av->number==2&&bv->number==1);
+    const auto* initial=a->localState("initial",Widget::LocalType::Int);
+    NX_EXPECT(initial&&initial->number==150&&!b->localState("initial",Widget::LocalType::Int));
     NX_EXPECT(!a->writableLocalState("count",Widget::LocalType::Text));
     a->remove();w.step(2);
     NX_EXPECT(is(w,"a","removed")&&is(w,"b","created")&&named(w,"a")==nullptr&&named(w,"b")==b);
