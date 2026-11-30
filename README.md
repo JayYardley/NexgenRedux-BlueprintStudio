@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Target-Original_Xbox_aware-399B54?style=for-the-badge" alt="Original Xbox aware">
 </p>
 
-<p align="center"><a href="#what-you-can-build">Vision</a> · <a href="#the-authoring-workspaces">Workspaces</a> · <a href="#beta-roadmap">Roadmap</a> · <a href="#getting-started">Getting started</a> · <a href="#built-on-nexgen-redux">Redux</a></p>
+<p align="center"><a href="#what-you-can-build">Vision</a> · <a href="#the-authoring-workspaces">Workspaces</a> · <a href="#beta-roadmap">Roadmap</a> · <a href="#getting-started">Getting started</a> · <a href="#built-on-nexgen-redux">Nexgen Redux</a></p>
 
 > [!IMPORTANT]
 > **Blueprint Studio is in active beta.** This is a working, evolving native editor, not a finished game development suite. Its interface, workflow, project formats and feature coverage may change substantially. Keep backups of projects, and check the release notes before upgrading.
@@ -64,7 +64,7 @@ Sequencer usability, multi-track editing, camera cuts and richer animation workf
 
 ### Audio and asset authoring
 
-Create and edit sounds with native waveform synthesis, envelopes, pitch and effects; preview them through the Redux mixer; export game-ready assets; and construct editable runtime audio graphs. The long-term direction includes richer sound-effect recipes, musical cues, modulation, streaming audio graphs, visual synthesis routing and integrated font, sprite, material and asset workflows.
+Create and edit sounds with native waveform synthesis, envelopes, pitch and effects; preview them through the Nexgen Redux mixer; export game-ready assets; and construct editable runtime audio graphs. The long-term direction includes richer sound-effect recipes, musical cues, modulation, streaming audio graphs, visual synthesis routing and integrated font, sprite, material and asset workflows.
 
 ### Projects, templates and references
 
@@ -90,7 +90,7 @@ flowchart LR
     G -->|Iterate| A
 ```
 
-Blueprint Studio is a desktop editor; exported games run using the Redux runtime. The native toolchain avoids a browser-based authoring dependency. The workflow is intended to make project iteration, inspection, validation, asset management and deployment increasingly seamless throughout beta.
+Blueprint Studio is a desktop editor; exported games run using the Nexgen Redux runtime. The native toolchain avoids a browser-based authoring dependency. The workflow is intended to make project iteration, inspection, validation, asset management and deployment increasingly seamless throughout beta.
 
 ## Designed with real hardware in mind
 
@@ -98,7 +98,7 @@ The original Xbox is a central design consideration: a 733 MHz CPU, 64 MB of uni
 
 The target-aware direction includes 640×480, 720×480 and 1280×720 UI design profiles, higher-resolution warnings, practical asset and runtime budgets, hardware validation, remote Xbox deployment and native tracing. These checks are guidance, not a guarantee of real hardware performance.
 
-The desktop editor is built for Windows, Linux and macOS. The underlying Redux runtime also supports original Xbox and other documented platform targets. The console does **not** run the desktop authoring editor.
+The desktop editor is built for Windows, Linux and macOS. The underlying Nexgen Redux runtime also supports original Xbox and other documented platform targets. The console does **not** run the desktop authoring editor.
 
 ## Beta roadmap
 
@@ -113,7 +113,7 @@ The roadmap is a direction of travel, not a release schedule or claim of complet
 | Sound | Native synthesis, effects, previews and sample/stream graphs | Game SFX recipes, multi-note synthesis, audio routing and visual sound graphs |
 | Workspace | Project browser, tabs, panel layout and partial docking | Consistent resizable, detachable, movable panels across supported desktops |
 | Deployment | Build, preview, export, validation and Xbox deployment tools | More reliable discovery, tracing, diagnostics, hardware budgeting and deployment UX |
-| Templates | Native starter projects and permanent reference library | More complete editable Redux demos, including the Digger template, and larger reusable examples |
+| Templates | Native starter projects and permanent reference library | More complete editable Nexgen Redux demos, including the Digger template, and larger reusable examples |
 
 > [!NOTE]
 > The latest published beta is the reference point for what has actually shipped. Development branches may contain experimental work that has not passed all verification gates. See the [feature register](engine/tools/blueprint/FEATURE_REGISTER.md) for the detailed history, partial implementations, limitations and outstanding work.
@@ -121,7 +121,7 @@ The roadmap is a direction of travel, not a release schedule or claim of complet
 ## Getting started
 
 1. Open the [Blueprint Studio beta releases](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases) and choose the package for your desktop platform.
-2. Extract the complete package and run the separate `nexgen-blueprint-studio` executable, or launch it from the Redux desktop menu.
+2. Extract the complete package and run the separate `nexgen-blueprint-studio` executable, or launch it from the Nexgen Redux desktop menu.
 3. Create a project from a template or open an existing Blueprint project. Explore the graph, scene and UI tools.
 4. Compile and preview your project before exporting. Use the native Cook and deployment workflows when targeting a console.
 5. Verify checksums and keep project backups. Test on the hardware you intend to support.
@@ -142,7 +142,7 @@ Beta feedback is especially valuable when it describes a task that is difficult 
 
 ## Built on Nexgen Redux
 
-Blueprint Studio is a supplement to the native [Nexgen Redux engine](https://github.com/Team-Resurgent/NexgenRedux), not a replacement for it. Redux supplies the rendering, scripting, UI, audio, platform and asset systems. Credit belongs to Team Resurgent and the upstream contributors for the engine and its original demos.
+Blueprint Studio is a supplement to the native [Nexgen Redux engine](https://github.com/Team-Resurgent/NexgenRedux), not a replacement for it. Nexgen Redux supplies the rendering, scripting, UI, audio, platform and asset systems. Credit belongs to Team Resurgent and the upstream contributors for the engine and its original demos.
 
 Read the [preserved upstream README](README-UPSTREAM.md) and [original engine documentation](https://team-resurgent.github.io/NexgenRedux-Docs/) for engine-specific information.
 

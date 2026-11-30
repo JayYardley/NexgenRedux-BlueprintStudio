@@ -158,3 +158,8 @@ Promote the published, fully verified Beta 8.2.2 source (c79ac206dfa6bb12578db7f
 ### Studio repository branding and upstream README ownership
 
 The fork root README now describes the Studio beta, intended workflows and prospective roadmap; AI-generated workspace and banner illustrations are explicitly concept art. The canonical root copy is stored under docs/blueprint-studio/README.md and all artwork is versioned locally. README-UPSTREAM.md preserves the exact original README of the integrated upstream commit. The sync script restores the Studio-owned README and archives upstream documentation using the upstream merge base, and upstream integration CI invokes it before generating native catalogues. An independent README protection workflow checks main/development pushes and PRs affecting branding; numbered beta builds verify the same rule before native verification or packaging. Manual conflict resolution is still required before a conflicted upstream merge can run CI. The policy is documented in docs/blueprint-studio/README_POLICY.md; preserve it in future promotions. No runtime/editor changes or release are required for this branding update.
+
+
+### Public product naming
+
+Preserve the owner's README branding edits and consistently use the full product name Nexgen Redux in the public Studio README. Keep root and canonical copies identical, with a naming check in README verification. The original upstream README remains byte-for-byte untouched; technical identifiers and historical feature records remain intact. No runtime changes or release are required.
