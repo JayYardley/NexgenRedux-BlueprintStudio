@@ -348,7 +348,7 @@ namespace nx
         {
             const char* key = p.key();
             const struct { const char* name; float* number; } numbers[] = {
-                { "width", &w->width }, { "height", &w->height }, { "minWidth", &w->minWidth }, { "maxWidth", &w->maxWidth }, { "minHeight", &w->minHeight }, { "maxHeight", &w->maxHeight }, { "grow", &w->grow }, { "gap", &w->gap },
+                { "translateX", &w->translateX }, { "translateY", &w->translateY }, { "width", &w->width }, { "height", &w->height }, { "minWidth", &w->minWidth }, { "maxWidth", &w->maxWidth }, { "minHeight", &w->minHeight }, { "maxHeight", &w->maxHeight }, { "grow", &w->grow }, { "gap", &w->gap },
                 { "columnWidth", &w->columnWidth }, { "value", &w->value }, { "low", &w->low }, { "high", &w->high }, { "step", &w->step }, { "rowHeight", &w->rowHeight },
             };
             const struct { const char* name; bool* flag; } flags[] = { { "studioLayout", &w->studioLayout }, { "visible", &w->visible }, { "enabled", &w->enabled }, { "checked", &w->checked }, { "wrap", &w->wrap }, { "secret", &w->secret }, { "numeric", &w->numeric }, { "instanceRoot", &w->instanceRoot } };

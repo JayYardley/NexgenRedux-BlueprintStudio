@@ -540,12 +540,12 @@ namespace nx
 
     void Ui::corner(const Widget& w, float& x, float& y) const
     {
-        x = w.x+w.animationValues[0];
-        y = w.y+w.animationValues[1];
+        x = w.x+w.translateX+w.animationValues[0];
+        y = w.y+w.translateY+w.animationValues[1];
         for (const Widget* p = w.parent; p; p = p->parent)
         {
-            x = p->x+p->animationValues[0]+x*p->childScale;
-            y = p->y+p->animationValues[1]+(y-p->scroll)*p->childScale;
+            x = p->x+p->translateX+p->animationValues[0]+x*p->childScale;
+            y = p->y+p->translateY+p->animationValues[1]+(y-p->scroll)*p->childScale;
         }
     }
 
@@ -658,7 +658,7 @@ namespace nx
     // Scrolls whatever it is in until it can be seen.
     void Ui::reveal(Widget& w)
     {
-        float y = w.y+w.animationValues[1],tall=w.h;
+        float y = w.y+w.translateY+w.animationValues[1],tall=w.h;
         for (Widget* p = w.parent; p; p = p->parent)
         {
             if (p->kind == WidgetKind::Scroll || p->kind == WidgetKind::List)
@@ -676,7 +676,7 @@ namespace nx
                 p->scrollTo = smaller(larger(p->scrollTo, 0), furthest);
                 y -= p->scrollTo;
             }
-            y=p->y+p->animationValues[1]+y*p->childScale;tall*=p->childScale;
+            y=p->y+p->translateY+p->animationValues[1]+y*p->childScale;tall*=p->childScale;
         }
     }
 
@@ -1233,7 +1233,7 @@ namespace nx
         {
             return nullptr;
         }
-        const float x = px+w.x+w.animationValues[0], y=py+w.y+w.animationValues[1];
+        const float x = px+w.x+w.translateX+w.animationValues[0], y=py+w.y+w.translateY+w.animationValues[1];
         const bool within = mx >= x && my >= y && mx < x + w.w && my < y + w.h;
         if (!within && (w.kind == WidgetKind::Scroll || w.kind == WidgetKind::List || w.scaleMode!=UiScaleMode::None || &w == &top()))
         {

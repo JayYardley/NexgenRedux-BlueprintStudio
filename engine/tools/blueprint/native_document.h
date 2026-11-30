@@ -124,7 +124,8 @@ namespace nx
         bool setVisualWidgetProperty(const std::string& id,const std::string& widget,const std::string& property,const std::string& value,std::string& error);
         bool setWidgetKey(const std::string& id,const std::string& widget,const std::string& track,const std::string& value,float time,std::string& error);
         bool positionVisualWidget(const std::string& id,const std::string& widget,const std::string& anchor,float x,float y,std::string& error);
-        bool reparentVisualWidget(const std::string& id,const std::string& widget,const std::string& parent,std::string& error);
+        bool reparentVisualWidget(const std::string& id,const std::string& widget,const std::string& parent,std::string& error,int drop=0,bool flexible=false);
+        bool translateVisualWidget(const std::string& id,const std::string& widget,float x,float y,std::string& error);
         bool duplicateVisualWidget(const std::string& id,const std::string& widget,std::string& created,std::string& error);
         bool moveVisualWidget(const std::string& id,const std::string& widget,int direction,std::string& error);
         // Native callbacks are ordinary typed screen function graphs.

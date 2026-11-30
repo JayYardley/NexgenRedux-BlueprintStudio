@@ -213,7 +213,7 @@ namespace nx
         {
             return;
         }
-        float x = px + w.x+w.animationValues[0], y = py + w.y+w.animationValues[1];
+        float x = px + w.x+w.translateX+w.animationValues[0], y = py + w.y+w.translateY+w.animationValues[1];
         const UiLook& look = w.look;
         const UiStyle& style = *w.style;
         const float scale=look.scale*w.animationValues[2];
@@ -348,7 +348,7 @@ namespace nx
         Widget* last = nullptr;
         for (Widget* child : w.children)
         {
-            const float cy = child->y - w.scroll;
+            const float cy = child->y+child->translateY+child->animationValues[1] - w.scroll;
             if (clips && (cy > w.h || cy + child->h < 0))
             {
                 continue;

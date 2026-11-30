@@ -3785,6 +3785,25 @@ NX_TEST(nativeRuntimeStackSlotAnchorMutation)
     if(item&&item->parent)NX_EXPECT(fabsf(item->x-(item->parent->w-item->parent->pad(2)-item->w-10))<0.01f);
 }
 
+NX_TEST(nativeStudioRenderPositionMovesWithoutReflow)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const std::string page=R"UI([{"column":[{"button":"Move","id":"first","height":40,"translateX":120,"translateY":80},{"label":"Next","id":"next","height":20}],"id":"col","padding":0,"gap":5}])UI";
+    NX_EXPECT(doc.replaceVisualAssets({{"widget-1","widget","Render position",page,{}}},error));
+    if(!doc.connectVisualWidget("Screen","widget-1",error)||!compileBlueprint(doc,source,error)){NX_EXPECT(false);return;}
+    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Position test\"}";
+    r.platform.files["showcase/main/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.step(3);if(!r.services.ui){NX_EXPECT(false);return;}
+    auto& ui=*r.services.ui;
+    auto* first=ui.find("first");auto* next=ui.find("next");NX_EXPECT(first&&next);if(!first||!next)return;
+    float x=0,y=0;ui.place(*first,x,y);const float initialX=x,initialY=y,nextY=next->y;
+    NX_EXPECT(first->translateX==120&&first->translateY==80);
+    first->translateX+=25;first->translateY-=10;first->changed();r.step(2);
+    ui.place(*first,x,y);NX_EXPECT(fabsf(x-initialX-25)<0.01f&&fabsf(y-initialY+10)<0.01f&&fabsf(next->y-nextY)<0.01f);
+}
+
 NX_TEST(nativeStudioVisibilityKeepsSlotUntilDisabled)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;

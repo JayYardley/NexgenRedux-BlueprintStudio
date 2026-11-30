@@ -423,12 +423,10 @@ with menu_log.open("wb") as out:
         wait_for(lambda: "(column)" in menu_log.read_text(errors="replace"), "add vertical box", process)
         # Exercise explicit hierarchy selection too; an insertion must not
         # depend on the designer preview retaining keyboard or mouse focus.
-        click(172, 415, window)
+        click(172, 475, window)
         wait_for(lambda: "widget hierarchy selected item-4" in menu_log.read_text(errors="replace"), "select new column", process)
-        # Deliberately hit the region overlapping the underlying graph's
-        # component-row resize handle (y=199). It must reach UMG, not resize
-        # the hidden graph navigator.
-        click(240, 215, window)  # Text palette button
+        # The palette is a vertical list and must remain interactive in UMG.
+        click(100, 310, window)  # Text palette row
         wait_for(lambda: "palette request label, parent item-4" in menu_log.read_text(errors="replace"), "request nested text", process)
         wait_for(lambda: "added widget item-5 (label)" in menu_log.read_text(errors="replace"), "add nested text", process)
         click(1110, 231, window)

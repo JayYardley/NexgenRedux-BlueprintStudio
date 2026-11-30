@@ -95,6 +95,7 @@ namespace nx
 
         // Where it is: from its parent's corner, before that is scrolled.
         float x = 0, y = 0, w = 0, h = 0;
+        float translateX=0,translateY=0; // render position; independent of parent layout
         float naturalW = 0, naturalH = 0;
         float scroll = 0, scrollTo = 0, contentH = 0;
 

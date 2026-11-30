@@ -2973,3 +2973,17 @@ NX_TEST(nativeSequencerCurveEditsUseExistingKeyValidation)
     const auto range=studioSequenceRange(keys,7);NX_EXPECT(range.low<60&&range.high>75);
     NX_EXPECT(blueprintCameraSample(keys,3).fov==75);
 }
+
+NX_TEST(studioFlexibleWidgetDropAndRenderPosition)
+{
+    BlueprintDocument doc;doc.create();std::string id,error;
+    NX_EXPECT(doc.createVisualAsset("widget",id,error)&&doc.appendVisualWidget(id,"stack","",error)&&doc.appendVisualWidget(id,"button","A",error,"item-1")&&doc.appendVisualWidget(id,"label","B",error,"item-1"));
+    NX_EXPECT(doc.positionVisualWidget(id,"item-2","top-left",10,20,error));
+    NX_EXPECT(doc.translateVisualWidget(id,"item-2",-32,48,error));
+    NX_EXPECT(doc.reparentVisualWidget(id,"item-2","",error,0,true));
+    NX_EXPECT(doc.reparentVisualWidget(id,"item-3","item-2",error,-1,true));
+    const auto* page=doc.visualAsset(id);NX_EXPECT(page!=nullptr);if(!page)return;
+    JsonTree tree;NX_EXPECT(tree.parse(page->source.data(),page->source.size()));
+    const auto root=tree.root();NX_EXPECT(root[1u]["id"].text()==std::string("item-3")&&root[2u]["id"].text()==std::string("item-2"));
+    NX_EXPECT(!root[2u]["anchor"].exists()&&root[2u]["translateX"].number()==-32&&root[2u]["translateY"].number()==48);
+}

@@ -1158,7 +1158,7 @@ namespace nx
                 const auto other=offset&&offset->at(1u-axis)?std::to_string(offset->at(1u-axis)->number()):std::string("0");
                 return setVisualWidgetProperty(id,widget,"offset",axis==0?value+","+other:other+","+value,error);
             }
-            const std::string allowed="|text|style|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
+            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
             if(property.empty()||property.find('|')!=std::string::npos||allowed.find("|"+property+"|")==std::string::npos)
             {error="Unsupported widget property.";return false;}
             if(property=="scaleMode")
@@ -1271,11 +1271,11 @@ namespace nx
                 auto* field=item.put("padding");if(!field)return false;field->setArray();
                 for(double n:values){auto* part=field->add();if(!part)return false;part->setNumber(n);}
             }
-            else if(property=="width"||property=="height"||property=="minWidth"||property=="maxWidth"||property=="minHeight"||property=="maxHeight"||property=="gap"||property=="grow"||property=="padding"||property=="value"||property=="low"||property=="high"||property=="step"||property=="columns"||property=="count"||property=="columnWidth"||property=="rowHeight")
+            else if(property=="translateX"||property=="translateY"||property=="width"||property=="height"||property=="minWidth"||property=="maxWidth"||property=="minHeight"||property=="maxHeight"||property=="gap"||property=="grow"||property=="padding"||property=="value"||property=="low"||property=="high"||property=="step"||property=="columns"||property=="count"||property=="columnWidth"||property=="rowHeight")
             {
                 if(!literal("literal:float",value)){error="Enter a finite number.";return false;}
                 const double n=std::strtod(value.c_str(),nullptr);
-                if((property!="value"&&property!="low"&&property!="high"&&n<0)||std::abs(n)>100000||
+                if((property!="value"&&property!="low"&&property!="high"&&property!="translateX"&&property!="translateY"&&n<0)||std::abs(n)>100000||
                     (property=="columns"&&(std::floor(n)!=n||n>256))||(property=="count"&&(std::floor(n)!=n||n>4096)))
                 {error="Widget property outside supported range.";return false;}
                 if(!number(item,property.c_str(),n))return false;
@@ -1387,6 +1387,22 @@ namespace nx
         if(before&&after&&before->source==after->source){error.clear();return true;}
         return replaceVisualAssets(staged.m_visualAssets,error);
     }
+    bool BlueprintDocument::translateVisualWidget(const std::string& id,const std::string& widget,float x,float y,std::string& error)
+    {
+        if(!std::isfinite(x)||!std::isfinite(y)||std::abs(x)>100000||std::abs(y)>100000)
+        {error="Invalid render position.";return false;}
+        auto assets=m_visualAssets;
+        for(auto& page:assets)if(page.id==id&&page.kind=="widget")
+        {
+            JsonValue root;if(!root.parse(page.source.data(),page.source.size(),error))return false;
+            WidgetMatch match;findVisualWidget(root,widget,match);
+            if(match.matches!=1){error="Select a unique widget.";return false;}
+            if(!number(*match.item,"translateX",x)||!number(*match.item,"translateY",y))return false;
+            const auto changed=root.write(true);if(changed==page.source){error.clear();return true;}
+            page.source=changed;return replaceVisualAssets(assets,error);
+        }
+        error="Widget page not found.";return false;
+    }
     bool BlueprintDocument::wrapVisualWidget(const std::string& id,const std::string& widget,const std::string& container,std::string& error)
     {
         if(container!="column"&&container!="row"&&container!="grid"&&container!="stack"&&container!="scroll"){error="Choose column, row, grid, stack or scroll.";return false;}
@@ -1430,7 +1446,7 @@ namespace nx
         }
         error="Widget page not found.";return false;
     }
-    bool BlueprintDocument::reparentVisualWidget(const std::string& id,const std::string& widget,const std::string& parent,std::string& error)
+    bool BlueprintDocument::reparentVisualWidget(const std::string& id,const std::string& widget,const std::string& parent,std::string& error,int drop,bool flexible)
     {
         if(widget.empty()||widget==parent){error="Cannot move a widget into itself.";return false;}
         auto assets=m_visualAssets;
@@ -1439,21 +1455,44 @@ namespace nx
             JsonValue root;if(!root.parse(page.source.data(),page.source.size(),error)||root.type()!=JsonValue::Type::Array)return false;
             WidgetMatch from;findVisualWidget(root,widget,from);
             if(from.matches!=1||!from.siblings){error="Select a unique widget inside a container.";return false;}
-            JsonValue* dest=&root;bool stack=false,grid=false,sizeBox=false;
+            JsonValue* dest=&root;bool stack=false,grid=false,sizeBox=false;u32 insertAt=0;
             if(!parent.empty())
             {
                 WidgetMatch to,descendant;findVisualWidget(root,parent,to);findVisualWidget(*from.item,parent,descendant);
-                if(descendant.matches||to.matches!=1||!(dest=widgetChildren(*to.item)))
-                {error="Drop onto a container outside the selected widget's subtree.";return false;}
-                stack=to.item->find("stack")!=nullptr;grid=to.item->find("grid")!=nullptr;sizeBox=to.item->find("sizeBox")!=nullptr||to.item->find("scaleBox")!=nullptr;
+                if(descendant.matches||to.matches!=1){error="Cannot move a widget into its own subtree.";return false;}
+                if(flexible&&(drop!=0||!widgetChildren(*to.item)))
+                {
+                    dest=to.siblings;if(!dest){error="Invalid destination.";return false;}
+                    insertAt=to.index+(drop>0||drop==0?1u:0u);
+                    const auto parentOf=[&](auto&& self,JsonValue& node)->JsonValue*
+                    {
+                        if(widgetChildren(node)==dest)return &node;
+                        for(u32 i=0;i<node.count();++i)if(auto* found=self(self,*node.at(i)))return found;
+                        return nullptr;
+                    };
+                    if(auto* holder=parentOf(parentOf,root)){stack=holder->find("stack")!=nullptr;grid=holder->find("grid")!=nullptr;sizeBox=holder->find("sizeBox")!=nullptr||holder->find("scaleBox")!=nullptr;}
+                }
+                else
+                {
+                    dest=widgetChildren(*to.item);if(!dest){error="Drop onto a container outside the selected widget's subtree.";return false;}
+                    stack=to.item->find("stack")!=nullptr;grid=to.item->find("grid")!=nullptr;sizeBox=to.item->find("sizeBox")!=nullptr||to.item->find("scaleBox")!=nullptr;
+                    insertAt=dest->count();
+                }
             }
-            if(dest==from.siblings){error.clear();return true;}
-            if(!stack&&from.item->find("anchor")){error="Clear the widget anchor before moving outside a Stack.";return false;}
-            if(!grid&&from.item->find("gridSlot")){error="Clear the grid slot before moving outside a Grid.";return false;}
-            if(dest->count()>=64||(sizeBox&&dest->count())){error=sizeBox?"A Size Box or Scale Box supports only one child.":"Destination container is full.";return false;}
-            auto* copy=dest->add();
-            if(!copy||!copy->setCopy(*from.item)){error="Widget hierarchy nesting limit reached.";return false;}
+            if(parent.empty())insertAt=dest->count();
+            const bool same=dest==from.siblings;
+            if(same&&!flexible){error.clear();return true;}
+            if(!flexible&&!stack&&from.item->find("anchor")){error="Clear the widget anchor before moving outside a Stack.";return false;}
+            if(!flexible&&!grid&&from.item->find("gridSlot")){error="Clear the grid slot before moving outside a Grid.";return false;}
+            if(!same&&(dest->count()>=64||(sizeBox&&dest->count()))){error=sizeBox?"A Size Box or Scale Box supports only one child.":"Destination container is full.";return false;}
+            JsonValue moving;if(!moving.setCopy(*from.item))return false;
+            if(!same&&flexible){if(!stack){moving.remove("anchor");moving.remove("offset");}if(!grid)moving.remove("gridSlot");}
+            if(same&&from.index<insertAt)--insertAt;
             from.siblings->removeAt(from.index);
+            insertAt=std::min(insertAt,dest->count());
+            if(!dest->add()){error="Widget hierarchy nesting limit reached.";return false;}
+            for(u32 i=dest->count()-1;i>insertAt;--i)if(!dest->at(i)->setCopy(*dest->at(i-1)))return false;
+            if(!dest->at(insertAt)->setCopy(moving)){error="Widget hierarchy nesting limit reached.";return false;}
             page.source=root.write(true);return replaceVisualAssets(assets,error);
         }
         error="Widget page not found.";return false;
