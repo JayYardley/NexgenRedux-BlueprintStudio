@@ -232,6 +232,19 @@ jobs:
           Universal drag-anywhere docking and detachable rendered viewports remain incomplete. Appearance changes apply to matching shared styles, not isolated widget instances. Full inspector migration and physical Xbox testing remain outstanding. See the feature register and UMG usability roadmap for exact scope.
           EOF
           fi
+          if [[ "$suffix" == 8.6.1 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.6.1 — UMG panel resizing and detachment hotfix
+          - Retains the complete Beta 8.6 UMG authoring, group resizing, smart guides and Appearance inspector changes.
+          - Palette and Hierarchy can independently float and dock using labelled controls; the corresponding docked list is hidden in the wide layout.
+          - Corrects stretched designer text, glyphs, entry carets and timeline labels when panel widths change.
+          - Corrects search focus consuming the first click on another designer control.
+          - Adds native X11 direct Float/Dock regression coverage.
+
+          Full arbitrary docking, cross-window widget dragging, full-fidelity floating panels and detachable rendered viewports remain outstanding. Interactive Windows acceptance and physical Xbox testing are not certified by CI.
+          EOF
+          fi
           printf '\nBuilt from commit %s.\n' "$GITHUB_SHA" >> notes.md
           printf '\nVerification: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> notes.md
           gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Blueprint Studio Beta $suffix" --notes-file notes.md --prerelease --latest=false

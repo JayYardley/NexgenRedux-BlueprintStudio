@@ -28,7 +28,8 @@ Status legend: **initial** = code exists, exact revision verification and intera
 - [ ] Searchable collapsible palette categories, favorites/recent widgets, folders/colors, reusable thumbnails; drag target feedback for palette insertion and auto-placement.
 - [ ] Single searchable inspector with collapsible Transform, Slot/Layout, Appearance, Behavior, Events categories instead of Details/Advanced, selected ID/name, reset controls, visual alignment buttons and relevant properties only.
 - [x] Initial persisted independent palette/hierarchy divider.
-- [ ] Full docking, remove mirrored panels, detachable rendered viewports.
+- [x] Initial Palette/Hierarchy independent native floating tools with docked list hidden in wide layout and labelled Float/Dock controls; panel text and icons retain aspect when resized.
+- [ ] Full docking, remaining mirrored panels, cross-window widget drag and detachable rendered viewports.
 
 ## Phase 3 — appearance
 - [x] Initial Appearance tab editing selected widget's shared native style, linked theme creation, RGBA/HEX picker, normal/hover/checked/focused/pressed/disabled state properties, font/image selection.

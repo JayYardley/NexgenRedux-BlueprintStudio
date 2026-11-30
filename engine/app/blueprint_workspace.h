@@ -299,7 +299,7 @@ namespace nx
         float m_widgetGuideAtX=0,m_widgetGuideAtY=0;
         void snapWidgetMove(float toleranceX,float toleranceY);
         WidgetBounds widgetResizedBounds() const;
-        void drawInspectorField(Canvas& c,float x,float y,float w,float h,const std::string& value,bool active,const char* prefix=nullptr,bool hover=false);
+        void drawInspectorField(Canvas& c,float x,float y,float w,float h,const std::string& value,bool active,const char* prefix=nullptr,bool hover=false,float horizontalScale=1);
         bool m_widgetGrid=false,m_widgetSnap=false,m_widgetSafeZones=false;
         int m_widgetResizeX=0,m_widgetResizeY=0;
         double m_widgetScrollAt=0;
@@ -325,7 +325,7 @@ namespace nx
         void drawWidgetDesigner(Canvas& canvas);
         struct WidgetLayout
         {
-            bool wide=false;
+            bool wide=false,paletteDetached=false,hierarchyDetached=false;
             float leftDx=0,leftDy=0,rightDx=0,rightDy=0,propsDy=0,headerDx=0,headerDy=0;
             float previewX=0,previewY=0,previewWidth=0,previewHeight=208,previewScale=208.f/720.f,previewScaleX=208.f/720.f;
             float timelineX=0,timelineY=0,timelineWidth=0,timelineScale=1;
