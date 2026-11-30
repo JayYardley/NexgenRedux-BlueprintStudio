@@ -203,6 +203,12 @@ namespace nx
                     result="bp_value_"+std::to_string(node);return true;
                 }
                 // Only catalogue-backed names reach this branch; preserve the engine symbol.
+                if(n.kind=="ui:element"&&pin=="result")
+                {
+                    std::string instance,id;
+                    if(!value(node,"instance",instance,depth)||!value(node,"id",id,depth))return false;
+                    result="bp_widget_element("+instance+", "+id+")";return true;
+                }
                 if(n.kind.rfind("constant:color:",0)==0&&pin=="result")
                 {result=n.kind.substr(sizeof("constant:color:")-1);return true;}
                 if(n.kind.rfind("literal:",0)==0&&pin=="value")
@@ -1016,6 +1022,29 @@ namespace nx
         std::string checked;
         if(!document.serialize(checked,error))return false;
         std::string result;
+        // Widget instance lookup is bounded by the native hierarchy budget.
+        // Qualified component IDs are relative to the explicit instance root.
+        bool widgetLookup=false;
+        for(const auto& g:document.graphs)for(const auto& n:g.nodes)if(n.kind=="ui:element")widgetLookup=true;
+        if(widgetLookup)result+=R"BP_WIDGET(Widget@ bp_widget_element_walk(Widget@ root, const string &in target, uint depth)
+{
+    if (root is null || depth > 32) return null;
+    if (root.id == target) return root;
+    for (uint i = 0; i < root.children; ++i)
+    {
+        Widget@ found = bp_widget_element_walk(root.child(i), target, depth + 1);
+        if (found !is null) return found;
+    }
+    return null;
+}
+Widget@ bp_widget_element(Widget@ instance, const string &in id)
+{
+    if (instance is null || id == "") return null;
+    Widget@ found = bp_widget_element_walk(instance, instance.id + "/" + id, 0);
+    if (found !is null) return found;
+    return bp_widget_element_walk(instance, id, 0);
+}
+)BP_WIDGET";
         std::vector<BlueprintPin> vars;
         const auto owners=document.screens();
         if(std::find(owners.begin(),owners.end(),owner)==owners.end()){error="Unknown screen "+owner;return false;}

@@ -210,6 +210,8 @@ with log.open("wb") as out:
         wait_for(lambda:any(a["kind"]=="widget" and len(json.loads(a["source"]))>0 for a in json.loads(path.read_text()).get("visualAssets",[])),"dragged widget saved")
         capture("09-integrated-ui")
         click(290,53)
+        key("ctrl+s")
+        wait_for(lambda:any(g.get("widgetAsset") and g["name"].startswith("WidgetGraph_") for g in json.loads(path.read_text())["graphs"]),"save newly created widget graph")
         project=json.loads(path.read_text())
         # Modeless X11 panels must open, resize and close without closing Studio.
         studio_window=window
@@ -255,7 +257,9 @@ with log.open("wb") as out:
         assert json.loads(path.read_text())==project
         # Delete is a confirmed, recoverable action and must not erase media.
         click(850,18)
+        time.sleep(0.5)
         click(1205,180)
+        capture("10-delete-confirmation")
         click(590,415)
         assert path.is_file()
         click(1205,180)

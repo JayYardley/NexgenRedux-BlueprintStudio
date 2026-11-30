@@ -8539,6 +8539,13 @@ namespace nx
             {openActorViewport(m_actorTabId);m_left=left;return;}
             if(click&&in(x,y,300,5,404,33)){m_layoutMenu=true;clearWire();m_left=left;return;}
             if(click&&in(x,y,1134,39,1266,69)){returnToRedux(s);m_left=left;return;}
+            if(click&&in(x,y,505,5,560,33)&&m_graph<m_document.graphs.size()&&
+                !m_document.widgetGraphAssets()[m_graph].empty())
+            {
+                const bool enable=!m_document.graphs[m_graph].widgetPrivate;
+                if(m_document.setWidgetFunctionPrivate(m_graph,enable,m_status)){rebuildPins();filterCatalogue();m_status=enable?"Widget-private function.":"Public widget function.";}
+                m_left=left;return;
+            }
             if(click&&in(x,y,410,5,560,33)&&m_graph<m_document.graphs.size()&&m_document.graphs[m_graph].kind=="function")
             {m_edit=m_document.functionSignature(m_graph);m_focus=9;input.setTyping(true);m_status="Signature: struct(x:int), constructor Enemy void(hp:int), method Enemy.hit void(damage:int), or void(value:int).";m_left=left;return;}
             if(click&&in(x,y,410,5,560,33)&&m_graph<m_document.graphs.size()&&m_document.graphs[m_graph].owner.rfind("behaviour:",0)!=0)
@@ -9011,7 +9018,12 @@ namespace nx
         c.roundRect(1180,5,88,28,4,(m_device.ready()?m_device.tracing():m_traceEnabled)?Color{0.23f,0.48f,0.29f,1}:studioAction);
         c.text(*m_font,m_device.ready()?(m_device.tracing()?"Xbox trace +":"Xbox trace -"):(m_traceEnabled?"Local trace +":"Local trace -"),1224,9,text,Align::Center);
         if(!m_document.graphs.empty()&&m_document.graphs[m_graph].kind=="function")
-        {c.roundRect(410,5,150,28,3,studioRaised);c.text(*m_font,"Signature",485,9,text,Align::Center);}
+        {
+            const auto& graph=m_document.graphs[m_graph];
+            const bool widget=!m_document.widgetGraphAssets()[m_graph].empty();
+            c.roundRect(410,5,widget?92.f:150.f,28,3,studioRaised);c.text(*m_font,"Signature",widget?456.f:485.f,9,text,Align::Center);
+            if(widget){c.roundRect(505,5,55,28,3,graph.widgetPrivate?studioSelected:studioRaised);c.text(*m_font,graph.widgetPrivate?"Private":"Public",532,9,text,Align::Center);}
+        }
         else if(m_graph<m_document.graphs.size()&&m_document.graphs[m_graph].owner.rfind("behaviour:",0)!=0)
         {c.roundRect(410,5,150,28,3,studioRaised);c.text(*m_font,"Level events",485,9,text,Align::Center);}
         c.roundRect(566,5,168,28,3,studioRaised);

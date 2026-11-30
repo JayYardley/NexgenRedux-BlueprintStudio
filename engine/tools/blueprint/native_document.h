@@ -81,6 +81,7 @@ namespace nx
             std::string moduleOwner{}; // optional screen scope on Behaviour start graph
             std::string parentBehaviour{}; // shared parent class, on start only
             std::string widgetAsset{}; // stable authoring owner; runtime module remains owner
+            bool widgetPrivate=false; // optional, legacy functions remain public
         };
         const BlueprintTarget& target()const{return m_target;}
         const std::vector<std::string>& debugWatches()const{return m_debugWatches;}
@@ -202,6 +203,7 @@ namespace nx
         const Graph* objectMethodGraph(const std::string& graphName) const;
         std::vector<const Graph*> dispatcherListeners(const std::string& owner,const std::string& signal) const;
         bool setSharedLibrary(size_t graph,bool enabled,std::string& error);
+        bool setWidgetFunctionPrivate(size_t graph,bool enabled,std::string& error);
         bool exportLibrary(std::string& result,std::string& error) const;
         bool importLibrary(const char* bytes,size_t count,const std::string& owner,std::string& error);
         bool classAssignable(const std::string& from,const std::string& to) const;

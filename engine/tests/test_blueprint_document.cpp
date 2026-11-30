@@ -1700,6 +1700,34 @@ NX_TEST(nativeWidgetGraphOwnershipAndLegacyHelpers)
     NX_EXPECT(copy.graphs[callback].owner=="Screen");
     NX_EXPECT(!copy.removeVisualAsset(other,error));
 }
+NX_TEST(nativeWidgetFunctionAccessAndScopedElement)
+{
+    BlueprintDocument doc;doc.create();std::string page,error,bytes,source;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error));
+    NX_EXPECT(doc.addFunction("WidgetHelper",error,"Screen",page));
+    const auto helper=doc.graphs.size()-1;
+    NX_EXPECT(doc.setWidgetFunctionPrivate(helper,true,error));
+    NX_EXPECT(!doc.canCallFunction(0,"WidgetHelper"));
+    NX_EXPECT(!doc.addNode(0,"call:function",100,100,error,"WidgetHelper"));
+    NX_EXPECT(doc.addFunction("WidgetCaller",error,"Screen",page));
+    const auto caller=doc.graphs.size()-1;
+    NX_EXPECT(doc.canCallFunction(caller,"WidgetHelper"));
+    NX_EXPECT(doc.addNode(caller,"call:function",100,100,error,"WidgetHelper"));
+    NX_EXPECT(doc.setFunctionSignature(caller,{{"root","Widget@"}},"Widget@",error));
+    NX_EXPECT(doc.addNode(caller,"ui:element",320,200,error));
+    NX_EXPECT(doc.setInputValue(caller,2,"id","Health",error));
+    NX_EXPECT(doc.connect(caller,0,"arg_root",2,"instance",error));
+    NX_EXPECT(doc.addNode(caller,"return:function",640,60,error));
+    NX_EXPECT(doc.connect(caller,0,"then",3,"in",error));
+    NX_EXPECT(doc.connect(caller,2,"result",3,"value",error));
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(copy.graphs[helper].widgetPrivate);
+    NX_EXPECT(compileBlueprint(copy,source,error));
+    NX_EXPECT(source.find("bp_widget_element(bp_arg_root, \"Health\")")!=std::string::npos);
+    NX_EXPECT(copy.setWidgetFunctionPrivate(helper,false,error));
+    NX_EXPECT(copy.canCallFunction(0,"WidgetHelper"));
+}
 NX_TEST(nativeWidgetDeleteSubtreeIsUndoable)
 {
     BlueprintDocument doc;doc.create();std::string page,error,component,bytes;

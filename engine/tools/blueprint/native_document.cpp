@@ -83,6 +83,7 @@ namespace nx
             {"actor:valid","Is valid entity","Space / Blueprint Classes","entity:Entity@","result:bool","Space::validEntity","","","pure","bool","","in:entity"},
             {"render:space","Render 3D scene","Space / Rendering","in:exec","then:exec"},
             {"ui:load-asset","Load linked widget page","Ui / Designer","in:exec|id:string","then:exec"},
+            {"ui:element","Get designer element in instance","Ui / Designer","instance:Widget@|id:string","result:Widget@","","","","pure","Widget@"},
             {"actor:spawn-asset","Spawn linked actor","Space / Blueprint Classes","in:exec|id:string|place:Vec3|instanceName:string|rotationOverride:string|sizeOverride:string","then:exec|result:Entity@","","","","","Entity@","","","place:Vec3(0, 0, 0)|instanceName:\"\"|rotationOverride:\"\"|sizeOverride:\"\""},
             {"math:orbit-position","Orbit position (turns)","Math / Camera","center:Vec3|radius:float|height:float|turns:float","result:Vec3","","","","pure","Vec3","","","center:Vec3(0, 0, 0)|radius:float(6)|height:float(2)|turns:float(0)"},
             {"spawn:box","Spawn 3D box","Space / Primitives","in:exec|name:string|place:Vec3|size:Vec3|color:Color","then:exec|result:Entity@","","","","","Entity@","","","name:\"Box\"|place:Vec3(0, 0.5, 0)|size:Vec3(1, 1, 1)|color:Color(0.92, 0.35, 0.12, 1)"},
@@ -2798,6 +2799,9 @@ namespace nx
                 if(!asset||asset->kind!="widget"||g.kind!="function"){error="Invalid widget graph owner.";return false;}
                 g.widgetAsset=widgetAsset.text();
             }
+            const auto widgetPrivate=value["widgetPrivate"];
+            if(widgetPrivate.exists()&&(widgetPrivate.type()!=JsonTree::Type::Bool||g.widgetAsset.empty())){error="Invalid widget function access.";return false;}
+            g.widgetPrivate=widgetPrivate.flag();
             const auto collapsed=value["collapsed"];
             if(collapsed.exists()&&(collapsed.type()!=JsonTree::Type::Bool||g.kind!="function"||g.inlineMacro||g.sharedLibrary)){error="Invalid collapsed graph.";return false;}
             g.collapsed=collapsed.flag();
@@ -3093,6 +3097,7 @@ namespace nx
             if(!g.parentBehaviour.empty()&&!text(*v,"parentBehaviour",g.parentBehaviour))return fail();
             if(!g.moduleOwner.empty()&&!text(*v,"moduleOwner",g.moduleOwner))return fail();
             if(!g.widgetAsset.empty()&&!text(*v,"widgetAsset",g.widgetAsset))return fail();
+            if(g.widgetPrivate){auto* access=v->put("widgetPrivate");if(!access)return fail();access->setFlag(true);}
             if(!g.globals.empty())
             {
                 auto* fields=v->put("globals");if(!fields)return fail();fields->setArray();
@@ -3337,6 +3342,7 @@ namespace nx
         const auto& caller=graphs[graph];
         const auto* first=function(caller.owner,target);
         if(!first)return false;
+        if(first->widgetPrivate&&widgetGraphAssets()[graph]!=first->widgetAsset)return false;
         std::vector<const Graph*> work{first},seen;
         while(!work.empty())
         {
@@ -3987,6 +3993,10 @@ namespace nx
                 if(!portable){error="Shared library "+g.name+" contains a non-portable node: "+n.kind;return false;}
             }
         }
+        const bool scopedAccess=std::any_of(graphs.begin(),graphs.end(),[](const Graph& g){return g.widgetPrivate;});
+        const auto widgetOwners=scopedAccess?widgetGraphAssets():std::vector<std::string>{};
+        if(scopedAccess)for(const auto& g:graphs)if(g.widgetPrivate&&(g.widgetAsset.empty()||g.sharedLibrary||g.kind!="function"||!g.dataRole.empty()||!g.objectType.empty()))
+        {error="Private widget functions must be ordinary local widget graphs.";return false;}
         std::vector<std::vector<size_t>> calls(graphs.size());
         std::vector<unsigned> collapsedUses(graphs.size(),0);
         for(size_t i=0;i<graphs.size();++i)for(const auto& node:graphs[i].nodes)
@@ -3997,10 +4007,15 @@ namespace nx
                 if(method)calls[i].push_back(static_cast<size_t>(method-graphs.data()));
                 continue;
             }
-            if(!blueprintInvokesFunction(node.kind)&&node.kind!="call:parent")continue;
+            if(!blueprintInvokesFunction(node.kind)&&node.kind!="call:parent")
+            {
+                if(scopedAccess&&blueprintNamedCall(node.kind)){const auto* target=function(graphs[i].owner,node.ref);if(target&&target->widgetPrivate&&widgetOwners[i]!=target->widgetAsset){error="Private widget delegate is not accessible.";return false;}}
+                continue;
+            }
             const auto* target=node.kind=="call:library"?libraryFunction(node.ref):node.kind=="call:parent"?function(parentBehaviour(graphs[i].owner),graphs[i].name):function(graphs[i].owner,node.ref);
             if(!target){error="Missing function: "+node.ref;return false;}
             const auto targetIndex=static_cast<size_t>(target-graphs.data());
+            if(target->widgetPrivate&&widgetOwners[i]!=target->widgetAsset){error="Private widget function is not accessible outside its widget: "+target->name;return false;}
             if(target->collapsed&&(node.kind!="call:function"||graphs[i].owner!=target->owner||++collapsedUses[targetIndex]>1)){error="Collapsed graphs belong to one private call site.";return false;}
             calls[i].push_back(targetIndex);
             if(node.kind=="dispatch:broadcast")for(const auto* handler:dispatcherListeners(graphs[i].owner,node.ref))calls[i].push_back(static_cast<size_t>(handler-graphs.data()));
@@ -4136,11 +4151,24 @@ namespace nx
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);error.clear();return true;
     }
+    bool BlueprintDocument::setWidgetFunctionPrivate(size_t graph,bool enabled,std::string& error)
+    {
+        if(graph>=graphs.size()){error="Select a widget function.";return false;}
+        auto& g=graphs[graph];const auto asset=widgetGraphAssets()[graph];
+        if(asset.empty()||g.kind!="function"||g.sharedLibrary||!g.dataRole.empty()||!g.objectType.empty())
+        {error="Select an ordinary widget function.";return false;}
+        if(g.widgetPrivate==enabled){error.clear();return true;}
+        const auto oldAsset=g.widgetAsset;const bool old=g.widgetPrivate;
+        g.widgetAsset=asset;g.widgetPrivate=enabled;
+        const bool valid=functions(error);g.widgetAsset=oldAsset;g.widgetPrivate=old;
+        if(!valid)return false;
+        record(graph);g.widgetAsset=asset;g.widgetPrivate=enabled;error.clear();return true;
+    }
     bool BlueprintDocument::setSharedLibrary(size_t graph,bool enabled,std::string& error)
     {
         if(graph>=graphs.size()||graphs[graph].kind!="function"||behaviourOwner(graphs[graph].owner)){error="Select a screen function or macro.";return false;}
         auto& g=graphs[graph];if(g.sharedLibrary==enabled){error.clear();return true;}
-        if(g.collapsed){error="Collapsed graphs are private; expand them before publishing.";return false;}
+        if(g.collapsed||g.widgetPrivate){error="Private graphs must be made public before publishing.";return false;}
         if(enabled&&visualWidgetUsesFunction(g.owner,g.name)){error="Unbind the widget callback first.";return false;}
         const bool old=g.sharedLibrary;g.sharedLibrary=enabled;std::string checked;
         const bool ok=serialize(checked,error);g.sharedLibrary=old;if(!ok)return false;
@@ -4252,6 +4280,7 @@ namespace nx
             if(node.kind=="call:parent"&&graph.kind!="function")return false;
             const auto* target=node.kind=="call:library"?libraryFunction(node.ref):node.kind=="call:parent"?function(parentBehaviour(graph.owner),graph.name):function(graph.owner,node.ref);
             if(!target||(node.kind=="call:parent"&&target->inlineMacro))return false;
+            if(target->widgetPrivate&&!graph.widgetAsset.empty()&&graph.widgetAsset!=target->widgetAsset)return false;
             if((node.kind=="async:start")!=(target->dataRole=="coroutine"))return false;
             if(node.kind=="call:expression"&&(target->inlineMacro||target->sharedLibrary||target->collapsed||target->returnType=="void"||!target->dataRole.empty()))return false;
             if(node.kind!="call:function"&&node.kind!="call:expression"&&node.kind!="call:library"&&node.kind!="call:parent"&&(target->sharedLibrary||target->inlineMacro||target->returnType!="void"))return false;
