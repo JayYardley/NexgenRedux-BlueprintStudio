@@ -1,226 +1,151 @@
-<h1 align="center">Nexgen Redux</h1>
-
-<p align="center"><b>A cross-platform 2D and 3D engine for games and dashboards, scripted in AngelScript: original Xbox, Windows, Linux and macOS</b></p>
-
+<!-- BLUEPRINT_STUDIO_README: canonical copy in docs/blueprint-studio/README.md -->
 <p align="center">
-  <a href="https://github.com/Team-Resurgent/NexgenRedux/actions/workflows/engine.yml"><img src="https://github.com/Team-Resurgent/NexgenRedux/actions/workflows/engine.yml/badge.svg" alt="Engine"></a>
-  <a href="https://team-resurgent.github.io/NexgenRedux-Docs/"><img src="https://img.shields.io/badge/docs-online-brightgreen.svg" alt="Documentation"></a>
-  <a href="https://discord.gg/VcdSfajQGK"><img src="https://img.shields.io/badge/chat-on%20discord-7289da.svg?logo=discord" alt="Discord"></a>
+  <img src="docs/blueprint-studio/art/hero.webp" alt="Nexgen Redux Blueprint Studio Beta — concept illustration" width="100%">
 </p>
 
-<p align="center">
-  <a href="https://ko-fi.com/J3J7L5UMN"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="ko-fi"></a>
-  <a href="https://www.patreon.com/teamresurgent"><img src="https://img.shields.io/badge/Patreon-F96854?style=for-the-badge&logo=patreon&logoColor=white" alt="Patreon"></a>
-</p>
+<h1 align="center">Nexgen Redux Blueprint Studio</h1>
+<p align="center"><b>Build the game. Shape the world. Bring it to life.</b></p>
+<p align="center">A native visual scripting and game-authoring studio built on Nexgen Redux.</p>
 
 <p align="center">
-  <a href="https://github.com/Team-Resurgent/NexgenRedux/releases/latest"><img src="https://img.shields.io/badge/download-latest-brightgreen.svg?style=for-the-badge&logo=github" alt="Download"></a>
+  <a href="https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases"><img src="https://img.shields.io/badge/Download-Beta_builds-1E8EEA?style=for-the-badge" alt="Download beta builds"></a>
+  <img src="https://img.shields.io/badge/Status-Active_beta-FFB347?style=for-the-badge" alt="Active beta">
+  <img src="https://img.shields.io/badge/Editor-Native-8359CF?style=for-the-badge" alt="Native editor">
+  <img src="https://img.shields.io/badge/Target-Original_Xbox_aware-399B54?style=for-the-badge" alt="Original Xbox aware">
 </p>
+
+<p align="center"><a href="#what-you-can-build">Vision</a> · <a href="#the-authoring-workspaces">Workspaces</a> · <a href="#beta-roadmap">Roadmap</a> · <a href="#getting-started">Getting started</a> · <a href="#built-on-nexgen-redux">Redux</a></p>
+
+> [!IMPORTANT]
+> **Blueprint Studio is in active beta.** This is a working, evolving native editor, not a finished game development suite. Its interface, workflow, project formats and feature coverage may change substantially. Keep backups of projects, and check the release notes before upgrading.
+>
+> All generated illustrations on this page are **prospective design concepts**, not screenshots of the current beta or promises of finished functionality. The actual editor and runtime may look and behave differently.
+
+## What you can build
+
+The ambition is a complete visual authoring environment for games, interactive applications, dashboards and cinematic experiences. Start with a project, assemble its world, create reusable behaviours, design its interface, orchestrate its events, and compile the result into a native Redux project.
+
+| Build a game | Design an experience | Create a reusable system |
+| :--- | :--- | :--- |
+| First-person exploration, third-person adventures, 2D platformers, puzzle games and physics-driven prototypes | Animated HUDs, menus, interactive dashboards, camera sequences and scripted presentations | Actor classes, component assemblies, gameplay libraries, UI themes, sound effects and reusable templates |
+
+The beta is built around real Redux functionality rather than a separate simulated engine. Visual graphs compile to AngelScript, using the same native runtime and asset formats. A project can combine visual authoring with the underlying engine tools where necessary.
+
+## The authoring workspaces
 
 <p align="center">
-  <img src="docs/screenshots/main.png" alt="The showcase's main menu" width="80%">
+  <a href="docs/blueprint-studio/art/vision.webp"><img src="docs/blueprint-studio/art/workspaces.webp" alt="Generated concept panels showing gameplay graphs, a scene viewport, widget layout, sequencing, sound design and starter templates" width="100%"></a>
 </p>
+<p align="center"><i>Concept illustration of the intended workflow — the current beta is not visually identical. <a href="docs/blueprint-studio/art/vision.webp">View the full concept poster.</a></i></p>
 
-The same scripts run everywhere, 3D and all: every one of the 58 demos runs at 53 to 60 frames a second on a real 64 MB original Xbox. The engine is self-contained: it needs
-a compiler and the platform's SDK, downloads nothing, and uses no SDL or GLFW.
+### Visual scripting
 
-## Screenshots
+Author gameplay as connected events, actions, conditions and data. Build readable graphs with typed pins, variable controls, comments, functions, macros and reusable libraries. Create custom events and dispatchers, work with arrays, maps, sets and structures, and compose behaviour through class inheritance and reusable components.
 
-<p align="center">
-  <img src="docs/screenshots/explore.png" alt="Island" width="49%">
-  <img src="docs/screenshots/dashboard.png" alt="Dashboard" width="49%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/endless.png" alt="Endless land" width="32%">
-  <img src="docs/screenshots/melt.png" alt="Ray marching" width="32%">
-  <img src="docs/screenshots/tumble.png" alt="Tumble" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/cases.png" alt="Cover flow" width="32%">
-  <img src="docs/screenshots/skim.png" alt="Skimmer" width="32%">
-  <img src="docs/screenshots/shaders.png" alt="Shaders" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/widgets.png" alt="Widgets" width="32%">
-  <img src="docs/screenshots/form.png" alt="Form" width="32%">
-  <img src="docs/screenshots/inventory.png" alt="Inventory" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/editor.png" alt="Scene editor" width="32%">
-  <img src="docs/screenshots/lights.png" alt="Night lights" width="32%">
-  <img src="docs/screenshots/blades.png" alt="Blades" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/spire.png" alt="Spire" width="32%">
-  <img src="docs/screenshots/rebound.png" alt="Rebound" width="32%">
-  <img src="docs/screenshots/split.png" alt="Split screen" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/music.png" alt="Music" width="32%">
-  <img src="docs/screenshots/runes.png" alt="Rune shift" width="32%">
-  <img src="docs/screenshots/rally.png" alt="Comet rally" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/shooter.png" alt="Shooter" width="32%">
-  <img src="docs/screenshots/platformer.png" alt="Platformer" width="32%">
-  <img src="docs/screenshots/physics.png" alt="Physics" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/cracktro.png" alt="Cracktro" width="32%">
-  <img src="docs/screenshots/parallax.png" alt="Parallax" width="32%">
-  <img src="docs/screenshots/coroutines.png" alt="Coroutines" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/shapes.png" alt="Shapes" width="32%">
-  <img src="docs/screenshots/blend.png" alt="Blending" width="32%">
-  <img src="docs/screenshots/gauges.png" alt="Gauges" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/sounds.png" alt="Sounds" width="32%">
-  <img src="docs/screenshots/loading.png" alt="Background loading" width="32%">
-  <img src="docs/screenshots/settings.png" alt="Settings" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/xbox-explore.png" alt="Island on the original Xbox" width="32%">
-  <img src="docs/screenshots/xbox-cases.png" alt="Cover flow on the original Xbox" width="32%">
-  <img src="docs/screenshots/xbox-skim.png" alt="Skimmer on the original Xbox" width="32%">
-</p>
-<p align="center">
-  <img src="docs/screenshots/xbox360-solids.png" alt="Solids on the Xbox 360" width="32%">
-  <img src="docs/screenshots/xbox360-explore.png" alt="Island on the Xbox 360" width="32%">
-  <img src="docs/screenshots/xbox360-shaders.png" alt="Shaders on the Xbox 360" width="32%">
-</p>
-<p align="center"><sub>The last two rows are a real original Xbox, and the Xbox 360 in Xenia</sub></p>
+The prospective workflow extends to more complete script-to-graph conversion, richer debugging and execution control, more native node coverage, and visual behaviour trees for AI. The editor should make complex systems approachable without concealing what the generated code does.
 
-## Features
+### Scenes, actors and components
 
-- **Blueprints** — [Nexgen Blueprint Studio](engine/tools/blueprint/README.md), an offline visual scripting editor with typed node graphs, screen/behaviour events, reusable components, functions, interfaces, multi-track timelines, animation state machines, entity hierarchies and AngelScript export.
-- **Scripts** — AngelScript 2.39.0. Each screen is one folder with one script; a mistake in it shows its file and line, and
-  never takes the app down. Coroutines, tweens, threads with channels, live reload while you edit, and a debugger for VS Code that shows the entities as they run and changes them.
-- **2D drawing** — shapes, polygons, paths, Bezier curves, ellipses, meshes of pictures, masks, images, sprite sheets and
-  batches of thousands, nine-slice, tiling, scalable text and fonts drawn in pixels (BMFont and image fonts), justified,
-  clipping and blending, batched, on any shape of screen; pixels that scripts read and write, kept as PNGs, and screenshots.
-- **Scenes** — entities with behaviours, prefabs, tile maps, particles, collision and 2D physics (circles, boxes, polygons,
-  hills of chains, platforms solid from above, and hinges with motors, welds, ropes, springs, rails, sprung wheels, pulleys,
-  gears, friction from above, following and dragging), described in plain text files.
-- **3D** — glTF, FBX, OBJ, STL and PLY models, with animation (crossfades, blends by speed, layers, root motion, heads that look, limbs that reach, states and ragdolls), lights, shadows, fog, sky, water and mist; hills and endless land that streams as you go; worlds of blocks to dig and build in; rigid
-  bodies and characters that walk; culling and levels of detail; ray-marched shapes; particles; split screen.
-- **Shaders** — bloom, blur, decals, ambient occlusion, screen-space reflections, depth of field with bokeh and auto exposure where the GPU can, colour grading with looks and .cube tables (on the original Xbox too), and effects of your own over the picture (with depth and the sun, for god rays) or on things: one file for every GPU that has shaders.
-- **Interfaces** — widgets with layout, gamepad focus, themes, lists of any length, dialogs and a keyboard on the screen; from
-  scripts or from files, in any of several languages.
-- **Networking** — rooms to play in on the local network or over the internet, by way of a meeting place that any build runs with `--meeting`; entities shared in a room, kept alike in every player's game and followed smoothly; TCP, UDP, WebSockets, and HTTPS and WSS with certificates that are checked.
-- **Console calls** — on the original Xbox: temperatures, fan, light, tray, drives, launching titles, and back to the dashboard.
-- **Sound** — 32 voices with volume, pan, pitch and fades, or from a place in space with Doppler; playlists that crossfade; WAV and Ogg Vorbis; effects on each bus (filters, reverb, echo, distortion, chorus, flanger, compressor and equaliser); sound that scripts make, all at once or as it plays; spectrum and waveform for visualisers.
-- **Video** — MPEG-1 films with their sound, decoded as they play, shown as an image like any other.
-- **Assets** — loaded in the background, shared, kept warm and unloaded only when a budget needs the room.
-- **Input** — keyboard, mouse and four gamepads as actions that players can rebind.
-- **Window and system** — full-screen, size, title, vsync and the pointer on a computer, and a frame that follows Windows' dark
-  mode, coloured, squared or with Mica on Windows 11; the clipboard (on consoles too), the system's own message boxes, opening links, the language and region, processors and battery.
-- **Saving** — settings and scores, kept between runs; JSON, zip files read and made, zlib, gzip and deflate, numbers packed
-  into bytes as file formats want, MD5, SHA-1, SHA-256 and CRC-32, base64, and random numbers from a seed that are the same on
-  every machine.
-- **Cook tool** — turns images into compressed textures, sounds into ADPCM, Ogg or WAV (MP3 and FLAC too) and every kind of model into one, under the same names, and `cook font` makes SSFN fonts from TrueType, OpenType, WOFF,
-  SSFN and bitmap fonts (BDF, PSF, BMFont, Windows .fon): chosen characters, several merged, glyphs drawn by hand in its window's
-  editor, as outlines or a bitmap; a
-  command and a window, for Windows, Linux and macOS on x64 and arm64.
+Design a level in a 3D viewport and move seamlessly between the world, its actors and their graphs. Place cameras, meshes, lights, collision shapes and reusable actor classes; manipulate transforms with gizmos; organize objects in an outliner; and edit inherited components, instance properties and spawn parameters.
 
-## Platforms
+The intended beta evolution includes tighter native scene-file editing, improved placement and selection, construction previews, richer physics constraints, level tools, and more complete 2D authoring. Visual changes should become part of the project, not merely a separate preview.
 
-| Platform | State | Graphics | Sound |
-|---|---|---|---|
-| Windows 10 and 11 | Working | Direct3D 11 | miniaudio |
-| Original Xbox | Working on a console, and in xemu (64 and 128 MB) | Direct3D 8 | DirectSound |
-| Linux | Working (X11) | OpenGL 3.3 | miniaudio |
-| macOS 11 and later | Builds and passes its tests in CI (Intel and Apple silicon); not yet run on a Mac with a screen | OpenGL 3.3 | miniaudio |
-| Xbox 360 | Working in Xenia, built with RXDK-360's clang; not yet tried on a console | Direct3D 9 | XAudio2 |
-| UWP: Xbox One, Series and Windows | Working on Windows; not yet tried on a console | Direct3D 11 | miniaudio |
+### Widgets and game UI
 
-## Download
+Compose menus, inventory screens, health bars, interactive HUDs and reusable UI components. Use a widget hierarchy, responsive layouts, anchors, alignment, style themes, media, controller navigation and animated properties. Preview the design against target display sizes and connect widget events to gameplay graphs.
 
-The [latest release](https://github.com/Team-Resurgent/NexgenRedux/releases/latest) has a package for each platform, built from
-`main`, with all the demo scripts in it:
+During beta, expect improvements to drag-and-drop composition, font and glyph authoring, nested component workflows, visual state previews, interaction design and animation tools. The goal is one coherent UI workflow, using the native Redux UI system.
 
-| Package | What to do |
-|---|---|
-| `Nexgen-windows-x64`, `-windows-arm64` | Unzip and run `nexgen.exe` |
-| `Nexgen-linux-x64` | Unpack and run `./nexgen` |
-| `Nexgen-macos-arm64`, `-macos-x64` | Unzip and open the app. It isn't notarised: the first time, right-click it and choose Open |
-| `Nexgen-uwp-x64` | Xbox One, Xbox Series or Windows, in Developer Mode: install the `.cer` and then the package, or upload the package in the Xbox Device Portal |
-| `Nexgen-xbox-og` | Copy the folder to the console, or run the `.iso` in xemu or from an ODE |
-| `Nexgen-vscode.vsix` | Debugs scripts in VS Code: `code --install-extension Nexgen-vscode.vsix` |
+### Sequencing and cinematics
 
-To change a demo, edit its `main.as` in `media/showcase` (inside the app on macOS, under `Contents/Resources`). Started with
-`--dev`, the showcase reloads scripts and images as they are saved.
+Arrange time-based actions, camera changes, keyframed properties, gameplay events and reusable sequences. A cinematic can introduce a boss, move a camera, animate a scene element and return control to the player. Timeline assets should eventually work naturally with the scene, actor, widget and graph editors.
 
-To step through a script, install the VS Code extension in [engine/tools/vscode](engine/tools/vscode): breakpoints, stepping,
-the call stack and what each script holds, on a PC, or on a console from a computer. Started with `--debug`, the showcase
-listens for it on port 4711.
+Sequencer usability, multi-track editing, camera cuts and richer animation workflows remain areas of active beta development.
 
-## A screen
+### Audio and asset authoring
 
-```cpp
-class Hello : Screen
-{
-    Font@ font = Assets::font("engine:freesans.sfn", 48);
-    Sound@ pop = Assets::sound("shared:sound/pop.wav");
-    Tween size(0, 1, 0.6f, EaseOvershoot);
+Create and edit sounds with native waveform synthesis, envelopes, pitch and effects; preview them through the Redux mixer; export game-ready assets; and construct editable runtime audio graphs. The long-term direction includes richer sound-effect recipes, musical cues, modulation, streaming audio graphs, visual synthesis routing and integrated font, sprite, material and asset workflows.
 
-    void update(float dt)
-    {
-        if (Input::pressed("accept")) pop.play();
-    }
+### Projects, templates and references
 
-    void draw(Canvas@ c)
-    {
-        c.design(1280, 720);
-        c.circle(640, 360, 200 * size.value, Blue);
-        c.text(font, "Hello", 640, 330, White, AlignCenter);
-    }
-}
+Start from a blank project or an editable starter such as first person, third person, cinematic showcase, flight, rolling ball, health HUD, bouncing sphere or native tiles. The permanent Redux reference library contains original examples to study and convert into private editable copies where supported.
+
+The reference library is a key part of beta development: every difficult conversion helps identify missing nodes, data types, editor tools and runtime workflows. Not every Redux demo can yet be fully converted into an editable Blueprint project.
+
+## From idea to playable project
+
+```mermaid
+flowchart LR
+    A[Project library] --> B[Scene and actors]
+    A --> C[Gameplay graphs]
+    A --> D[UI and HUD]
+    A --> E[Sequences and audio]
+    B --> F[Compile and validate]
+    C --> F
+    D --> F
+    E --> F
+    F --> G[Preview and debug]
+    G --> H[Cook and package]
+    H --> I[Target runtime]
+    G -->|Iterate| A
 ```
 
-Put that in `media/showcase/hello/main.as`, beside a `screen.json` with a title, and it appears in the menu. Everything that
-scripts can call, a guide and every demo's script are in the
-[documentation](https://team-resurgent.github.io/NexgenRedux-Docs/).
+Blueprint Studio is a desktop editor; exported games run using the Redux runtime. The native toolchain avoids a browser-based authoring dependency. The workflow is intended to make project iteration, inspection, validation, asset management and deployment increasingly seamless throughout beta.
 
-## Building
+## Designed with real hardware in mind
 
-See [engine/README.md](engine/README.md). In short, from `engine/`:
+The original Xbox is a central design consideration: a 733 MHz CPU, 64 MB of unified memory, and a fixed-generation GPU. Blueprint Studio aims to make those limitations visible throughout authoring rather than discovering them after deployment.
 
-```powershell
-cmake --preset windows
-cmake --build --preset windows
-ctest --preset windows
-```
+The target-aware direction includes 640×480, 720×480 and 1280×720 UI design profiles, higher-resolution warnings, practical asset and runtime budgets, hardware validation, remote Xbox deployment and native tracing. These checks are guidance, not a guarantee of real hardware performance.
 
-```powershell
-cmake --preset xboxog-release
-cmake --build --preset xboxog-release
-```
+The desktop editor is built for Windows, Linux and macOS. The underlying Redux runtime also supports original Xbox and other documented platform targets. The console does **not** run the desktop authoring editor.
 
-The Xbox build needs [RXDK](https://github.com/Team-Resurgent/RXDK-VSCode).
+## Beta roadmap
 
-## What is where
+The roadmap is a direction of travel, not a release schedule or claim of complete feature parity.
 
-| Folder | What it is |
-|---|---|
-| `engine/` | The engine |
-| `docs/` | [The guide](docs/Guide.md) and [the script reference](docs/ScriptReference.md) |
-| `NexgenRedux-Docs` | The [documentation site](https://team-resurgent.github.io/NexgenRedux-Docs/) (submodule) |
-| `NexgenRedux-Media` | The demos: their scripts, pictures and sounds (submodule; needed to build) |
+| Area | Existing beta foundation | Prospective improvements |
+| :--- | :--- | :--- |
+| Gameplay | Typed graphs, events, functions, libraries, class inheritance | Broader native nodes, AI behaviour trees, deeper reverse import and graph debugging |
+| World authoring | Scene and actor tools, transforms, camera components | Complete scene integration, reusable construction tooling, physics authoring and richer viewport controls |
+| UI | Native layout, anchors, themes, widget events and animation foundation | More intuitive designer, font and glyph tools, reusable components and polished interactions |
+| Cinematics | Timeline assets and camera/sequence workflows | Richer editing, track management, animation and camera blending |
+| Sound | Native synthesis, effects, previews and sample/stream graphs | Game SFX recipes, multi-note synthesis, audio routing and visual sound graphs |
+| Workspace | Project browser, tabs, panel layout and partial docking | Consistent resizable, detachable, movable panels across supported desktops |
+| Deployment | Build, preview, export, validation and Xbox deployment tools | More reliable discovery, tracing, diagnostics, hardware budgeting and deployment UX |
+| Templates | Native starter projects and permanent reference library | More complete editable Redux demos, including the Digger template, and larger reusable examples |
 
-Clone with the submodules:
+> [!NOTE]
+> The latest published beta is the reference point for what has actually shipped. Development branches may contain experimental work that has not passed all verification gates. See the [feature register](engine/tools/blueprint/FEATURE_REGISTER.md) for the detailed history, partial implementations, limitations and outstanding work.
 
-```bash
-git clone --recurse-submodules https://github.com/Team-Resurgent/NexgenRedux.git
-```
+## Getting started
 
-## Credits
+1. Open the [Blueprint Studio beta releases](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases) and choose the package for your desktop platform.
+2. Extract the complete package and run the separate `nexgen-blueprint-studio` executable, or launch it from the Redux desktop menu.
+3. Create a project from a template or open an existing Blueprint project. Explore the graph, scene and UI tools.
+4. Compile and preview your project before exporting. Use the native Cook and deployment workflows when targeting a console.
+5. Verify checksums and keep project backups. Test on the hardware you intend to support.
 
-Nexgen Redux is by Team Resurgent: EqUiNoX, HoRnEyDvL and RetroMura.
+Windows desktop executables are not Authenticode signed; macOS packages are ad-hoc signed, not notarized. Read the release-specific instructions. Beta CI verification does not replace interactive or physical hardware testing.
 
-The engine includes unmodified copies of [AngelScript](https://www.angelcode.com/angelscript/),
-[SSFN](https://gitlab.com/bztsrc/scalable-font2), [cgltf](https://github.com/jkuhlmann/cgltf), [ufbx](https://github.com/ufbx/ufbx), [stb](https://github.com/nothings/stb),
-[miniaudio](https://miniaud.io), [dr_libs](https://github.com/mackron/dr_libs), [pl_mpeg](https://github.com/phoboslab/pl_mpeg),
-[Mbed TLS](https://github.com/Mbed-TLS/mbedtls), and [libogg](https://github.com/xiph/ogg), [libvorbis](https://github.com/xiph/vorbis) and [Brotli](https://github.com/google/brotli)'s decoder for the cook tool, under their own licences in
-`engine/third_party`.
+### Documentation and contribution
+
+- [Studio documentation](engine/tools/blueprint/README.md)
+- [Feature register and historical reconciliation](engine/tools/blueprint/FEATURE_REGISTER.md)
+- [Visual authoring roadmap](engine/tools/blueprint/VISUAL_AUTHORING_ROADMAP.md)
+- [Advanced widget authoring](engine/tools/blueprint/UMG_ADVANCED.md)
+- [Audio authoring](engine/tools/blueprint/AUDIO_EDITOR.md)
+- [Original Xbox target profiles](engine/tools/blueprint/TARGET_PROFILES.md)
+- [Report an issue or suggest a feature](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/issues)
+
+Beta feedback is especially valuable when it describes a task that is difficult or impossible to achieve visually, a confusing workflow, a missing node, a regression or a hardware-specific problem. Include the beta version, platform, steps to reproduce, and a small project where practical.
+
+## Built on Nexgen Redux
+
+Blueprint Studio is a supplement to the native [Nexgen Redux engine](https://github.com/Team-Resurgent/NexgenRedux), not a replacement for it. Redux supplies the rendering, scripting, UI, audio, platform and asset systems. Credit belongs to Team Resurgent and the upstream contributors for the engine and its original demos.
+
+Read the [preserved upstream README](README-UPSTREAM.md) and [original engine documentation](https://team-resurgent.github.io/NexgenRedux-Docs/) for engine-specific information.
+
+---
+
+<p align="center"><b>Visual. Native. Reusable. Evolving.</b><br>Blueprint Studio remains in active beta — the tools, features and authoring experience will continue to change.</p>
