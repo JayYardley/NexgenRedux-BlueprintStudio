@@ -2,9 +2,9 @@ name: Verify upstream integration and shared media
 on:
   workflow_dispatch:
   push:
-    branches: ["blueprint/integration-9ba9ca2"]
+    branches: ["blueprint/integration-*"]
   pull_request:
-    branches: ["blueprint/portable-projects"]
+    branches: ["main", "blueprint/portable-projects", "blueprint/*-development"]
     types: [opened, reopened, synchronize]
 permissions:
   contents: read
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   refresh:
-    if: github.repository_id == '1474112014' && (startsWith(github.head_ref, 'blueprint/integration-') || startsWith(github.ref, 'refs/heads/blueprint/integration-'))
+    if: github.repository_id == '1474112014' && (startsWith(github.head_ref, 'blueprint/integration-') || startsWith(github.ref, 'refs/heads/blueprint/integration-')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id)
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -24,11 +24,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - name: Regenerate reference-derived files and validate original fixtures
         id: generate
         shell: bash
         run: |
           set -euo pipefail
+          bash .github/scripts/sync-studio-readme.sh --sync
           old_count=$(node -p "require('./engine/tools/blueprint/catalog.js').nodes.length")
           python3 engine/tools/blueprint/generate_catalog.py
           python3 engine/tools/blueprint/generate_native_catalog.py
@@ -61,11 +63,12 @@ jobs:
           for (const call of ['wait','demand','Worker::sleep']) assert(!nodes.some(n => ['Thread','Channel'].includes(n.category) && n.call === call), call);
           JS
           git diff --check
+          git add README.md README-UPSTREAM.md
           git add engine/tools/blueprint/catalog.js engine/tools/blueprint/native_catalog.inc engine/tools/blueprint/native_enums.inc engine/tools/blueprint/examples engine/tests/blueprint_fixtures.h engine/tests/test_blueprint_document.cpp
           git diff --cached --stat
           git diff --quiet
           if ! git diff --cached --quiet; then
-            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Regenerate Blueprint catalogues and fixtures after upstream integration"
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Regenerate Blueprint catalogues, fixtures and protected README after upstream integration"
             branch="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
             [[ "$branch" == blueprint/integration-* ]]
             git push origin "HEAD:refs/heads/$branch"

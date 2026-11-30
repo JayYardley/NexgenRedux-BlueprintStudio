@@ -1,0 +1,31 @@
+name: Blueprint Studio README protection
+on:
+  push:
+    branches: ["main", "blueprint/*-development"]
+    paths:
+      - "README.md"
+      - "README-UPSTREAM.md"
+      - "docs/blueprint-studio/**"
+      - ".github/scripts/sync-studio-readme.sh"
+      - ".github/workflows/blueprint-readme.yml"
+  pull_request:
+    branches: ["main", "blueprint/*-development"]
+    paths:
+      - "README.md"
+      - "README-UPSTREAM.md"
+      - "docs/blueprint-studio/**"
+      - ".github/scripts/sync-studio-readme.sh"
+      - ".github/workflows/blueprint-readme.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Studio branding and the exact integrated upstream README
+        run: bash .github/scripts/sync-studio-readme.sh --check

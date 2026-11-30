@@ -24,6 +24,14 @@ jobs:
             echo "valid=false" >> "$GITHUB_OUTPUT"
             echo "Skipping publication pipeline: not a numbered beta branch."
           fi
+      - uses: actions/checkout@v5
+        if: steps.branch.outputs.valid == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Studio README ownership before building
+        if: steps.branch.outputs.valid == 'true'
+        run: bash .github/scripts/sync-studio-readme.sh --check
   native-verification:
     needs: validate-branch
     if: needs.validate-branch.outputs.valid == 'true'
