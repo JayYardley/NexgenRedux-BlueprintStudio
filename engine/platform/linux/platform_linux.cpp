@@ -343,11 +343,11 @@ namespace nx
             bool openStudioPanel(StudioPanel panel,const StudioPanelView& view) override
             {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)&&m_studioPanels[i].open(view);}
             StudioPanelCommand updateStudioPanel(StudioPanel panel,const StudioPanelView& view) override
-            {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)?m_studioPanels[i].update(view):StudioPanelCommand{};}
+            {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)?m_studioPanels[i].update(view,seconds()):StudioPanelCommand{};}
             void closeStudioPanel(StudioPanel panel) override {const auto i=static_cast<size_t>(panel);if(i<static_cast<size_t>(StudioPanel::Count))m_studioPanels[i].destroy();}
             void closeStudioPanels() override {for(auto& panel:m_studioPanels)panel.destroy();}
             bool openStudioDebugger(const StudioDebugView& view) override {return m_debugPanel.open(studioDebugPanel(view));}
-            StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override {return studioDebugPanelCommand(m_debugPanel.update(studioDebugPanel(view)),view);}
+            StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override {return studioDebugPanelCommand(m_debugPanel.update(studioDebugPanel(view),seconds()),view);}
             void closeStudioDebugger() override {m_debugPanel.destroy();}
             const InputState& input() const override { return m_input; }
             const char* name() const override { return "Linux"; }

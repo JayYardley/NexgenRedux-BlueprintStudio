@@ -4,7 +4,6 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <algorithm>
-#include <chrono>
 #include <utility>
 #undef None
 
@@ -39,7 +38,7 @@ namespace nx
             m_view=view;m_width=520;m_height=560;m_first=0;m_focus=0;rebuild();
             XMapRaised(m_display,m_window);XFlush(m_display);return true;
         }
-        StudioPanelCommand update(const StudioPanelView& view)
+        StudioPanelCommand update(const StudioPanelView& view,double now)
         {
             if(!m_display)return {};
             if(m_view.context!=view.context){m_key.clear();m_value.clear();m_first=0;m_focus=0;}
@@ -82,7 +81,8 @@ namespace nx
                 }
                 if(command.action!=StudioPanelAction::None)break;
             }
-            const bool caret=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()%1000<550;
+            // Use the platform's existing monotonic clock, keeping the engine header policy intact.
+            const bool caret=now-static_cast<double>(static_cast<u64>(now))<0.55;
             if(m_focus&&caret!=m_caret){m_caret=caret;paint=true;}
             if(paint)draw();
             return command;
