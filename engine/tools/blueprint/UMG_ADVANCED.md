@@ -27,3 +27,7 @@ Select a widget, open Events, then Controller navigation. Up/Down/Left/Right acc
 
 ## Scale Box
 The palette now offers `scaleBox` (one child, default 240×120). It lays its content out at the content's natural dimensions before applying a uniform transform. Set Scale Mode in Properties to `fit` (up or down) or `down-only`. The scaled content is aligned within the allocated box and clipped to its interior. Parent-scale transforms also apply to mouse hits, slider/choice interaction, scroll drag, focus navigation, popup anchoring, widget bounds and designer selection/position dragging. Nested Scale Boxes compose their scales. Runtime nodes `Widget.scaleBox(width,height,mode)` and `setScaleMode(mode)` use the same native implementation. Non-uniform stretch and cover/crop modes are intentionally not provided. Existing style animation rotation/scale hit-testing is independent of layout scaling.
+
+
+## Pixel fonts
+In a theme's Media properties choose font, then New pixel font. Choose a printable ASCII character and toggle its 8x8 pixels. Clear or reset the current glyph; the starter contains digits, letters (lowercase initially uses uppercase shapes) and common punctuation. Save font creates a new shared BMFont descriptor and PNG atlas, then Apply assigns the path to the selected style. Other screens can reuse it. The original assets are never overwritten. This first pass does not reopen existing fonts for editing or implement Unicode outline/kerning authoring; use the original Cook font tool for those.

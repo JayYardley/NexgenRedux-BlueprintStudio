@@ -58,6 +58,12 @@ namespace nx
     bool blueprintSaveEditedAudio(Platform& platform,const std::string& root,const std::string& screen,
         const BlueprintAudioClip& clip,const BlueprintClipEdit& edit,const BlueprintTone& output,
         std::string& relative,std::string& error);
+    // Editable pixel font: 95 printable ASCII glyphs, eight rows of eight bits each.
+    std::vector<u8> blueprintGlyphStarter();
+    bool blueprintSaveGlyphFont(Platform& platform,const std::string& root,const std::vector<u8>& rows,
+        std::string& relative,std::string& error);
+    inline constexpr const char* blueprintSfxNames[]={"Jump","Hurt","Thud","Dig","Step","Blip","Select","Pop"};
+    bool blueprintSfxPreset(unsigned index,BlueprintTone& tone);
     bool blueprintToneWave(const BlueprintTone& tone,std::string& wav,std::string& error);
     bool blueprintAudioGraph(const BlueprintTone& tone,bool stream,BlueprintDocument& document,std::string& error);
     bool blueprintProjectTemplate(const std::string& id,BlueprintDocument& document,std::string& error);

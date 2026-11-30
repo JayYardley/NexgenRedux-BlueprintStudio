@@ -2979,11 +2979,47 @@ namespace nx
     void BlueprintWorkspace::updateVisualLibrary(Services& s,float x,float y,bool left,bool click,unsigned pressed)
     {
         auto& input=*s.input;
+        if(m_visualInput==16)
+        {
+            if(!click)return;
+            if(in(x,y,680,302,856,566))
+            {
+                const unsigned index=static_cast<unsigned>((y-302)/22)*8+static_cast<unsigned>((x-680)/22);
+                if(index>0&&index<95)m_glyphIndex=index;
+                return;
+            }
+            if(in(x,y,440,330,648,538))
+            {
+                const auto row=static_cast<unsigned>((y-330)/26),col=static_cast<unsigned>((x-440)/26);
+                auto& bits=m_glyphRows[m_glyphIndex*8+row];
+                bits=static_cast<u8>(bits^(1u<<col));return;
+            }
+            if(in(x,y,440,545,540,573))
+            {for(unsigned i=0;i<8;++i)m_glyphRows[m_glyphIndex*8+i]=0;return;}
+            if(in(x,y,546,545,648,573))
+            {const auto original=blueprintGlyphStarter();for(unsigned i=0;i<8;++i)m_glyphRows[m_glyphIndex*8+i]=original[m_glyphIndex*8+i];return;}
+            if(in(x,y,650,580,750,612))
+            {
+                if(!ensureDraftAssets(s))return;
+                std::string relative;
+                if(!blueprintSaveGlyphFont(*s.platform,m_document.assetRoot,m_glyphRows,relative,m_status))return;
+                m_visualText="shared:"+relative;m_visualInput=7;input.setTyping(true);
+                m_status="Pixel font saved. Apply to the selected theme style.";return;
+            }
+            if(in(x,y,756,580,856,612))
+            {m_visualInput=7;input.setTyping(true);return;}
+            return;
+        }
         if(m_visualInput)
         {
             const bool colorPicker=m_visualInput==7&&themeColorProperty(m_visualProperty),mediaPicker=m_visualInput==7&&themeMediaProperty(m_visualProperty);
             if(colorPicker){unsigned colour=0;if(!m_rgbOpen){const auto old=themePickerColor(m_visualText);startRGB(themePickerHex(old).substr(0,6),true,old.a);}updateRGB(input,x,y,left,click,colour);if(!m_rgbOpen){if(m_rgbApplied){const auto value=colour?"#"+themePickerHex(rgbColour(colour,{1,1,1,1})).substr(0,6)+themePickerHex({0,0,0,m_rgbAlpha}).substr(6):std::string{};if(!m_document.setVisualThemeProperty(m_visualSelection,m_themeStyle,themeStates[m_themeState],m_visualProperty,value,m_status)){m_rgbOpen=true;return;}}m_visualInput=0;input.setTyping(false);}return;}
             const float dialogTop=colorPicker?250.f:mediaPicker?265.f:286.f,footer=colorPicker?445.f:mediaPicker?505.f:379.f;
+            if(mediaPicker&&m_visualProperty=="font"&&click&&in(x,y,650,270,840,298))
+            {
+                m_glyphRows=blueprintGlyphStarter();m_glyphIndex=33;m_visualInput=16;
+                input.setTyping(false);m_status="Select an ASCII glyph, then click its pixels.";return;
+            }
             const bool applyClick=click&&in(x,y,650,footer,745,footer+32);
             if(click&&(!in(x,y,420,dialogTop,860,footer+37)||in(x,y,750,footer,840,footer+32)))
             {m_visualInput=0;m_visualText.clear();input.setTyping(false);return;}
@@ -4315,7 +4351,31 @@ namespace nx
         const float statusY=wide?kBottom+5-modalY():actorClass?630.f:591.f;
         const float statusX=wide?12-modalX():280;
         c.clip(statusX,statusY,wide?kWidth-24:720,26);c.text(*m_font,m_status.c_str(),statusX,statusY+4,text);c.noClip();
-        if(m_visualInput==7&&themeColorProperty(m_visualProperty))
+        if(m_visualInput==16)
+        {
+            c.roundRect(410,257,462,365,6,{0.08f,0.12f,0.18f,1});
+            c.text(*m_font,"PIXEL FONT / ASCII",440,270,accent);
+            const auto glyph=std::string(1,static_cast<char>(m_glyphIndex+32));
+            c.text(*m_font,("Editing '"+glyph+"'  /  "+std::to_string(m_glyphIndex+32)).c_str(),440,301,text);
+            for(unsigned row=0;row<8;++row)for(unsigned col=0;col<8;++col)
+            {
+                const bool ink=(m_glyphRows[m_glyphIndex*8+row]&(1u<<col))!=0;
+                c.rect(440+26.f*col,330+26.f*row,24,24,ink?Color{1,1,1,1}:Color{0.20f,0.24f,0.30f,1});
+            }
+            for(unsigned i=0;i<95;++i)
+            {
+                const float xx=680+22.f*(i%8),yy=302+22.f*(i/8);
+                c.rect(xx,yy,20,20,i==m_glyphIndex?Color{0.26f,0.48f,0.65f,1}:Color{0.16f,0.20f,0.26f,1});
+                const auto label=std::string(1,static_cast<char>(i+32));
+                c.text(*m_font,label.c_str(),xx+10,yy+1,text,Align::Center);
+            }
+            const auto glyphButton=[&](float xx,float yy,float ww,const char* label)
+            {c.roundRect(xx,yy,ww,28,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,label,xx+ww*0.5f,yy+4,text,Align::Center);};
+            glyphButton(440,545,100,"Clear");glyphButton(546,545,102,"Reset glyph");
+            glyphButton(650,580,100,"Save font");glyphButton(756,580,100,"Back");
+            c.clip(440,580,204,30);c.text(*m_font,"8 x 8 | Shared asset",440,584,muted);c.noClip();
+        }
+        else if(m_visualInput==7&&themeColorProperty(m_visualProperty))
         {
             if(!m_rgbOpen){const auto old=themePickerColor(m_visualText);startRGB(themePickerHex(old).substr(0,6),true,old.a);}
             drawRGB(c);
@@ -4324,6 +4384,7 @@ namespace nx
         {
             c.roundRect(420,265,440,277,6,{0.08f,0.12f,0.18f,1});
             c.text(*m_font,m_visualProperty.c_str(),440,275,accent);
+            if(m_visualProperty=="font"){c.roundRect(650,270,190,28,4,{0.19f,0.33f,0.50f,1});c.text(*m_font,"New pixel font",745,274,text,Align::Center);}
             c.clip(440,305,400,30);drawEntryText(c,m_visualText.c_str(),440,305,text,true,"Default / enter asset:, shared: or engine: path");c.noClip();
             for(size_t i=0;i<5&&m_themeMediaFirst+i<m_themeMediaFiles.size();++i)
             {
@@ -4377,6 +4438,16 @@ namespace nx
         m_toneVoices=s.audio?s.audio->voicesInUse():0;
         if(!click)return;
         if(in(x,y,860,116,1000,150)){stopTone(s);m_audioEditor=false;m_status="Audio editor closed.";return;}
+        if(m_clipSource.empty()&&in(x,y,280,570,1000,598))
+        {
+            const auto index=static_cast<unsigned>((x-280)/90);
+            if(blueprintSfxPreset(index,m_tone))
+            {
+                stopTone(s);m_toneRight=false;m_toneEffects=false;refreshTone();
+                if(!m_toneWav.empty())m_status=std::string("SFX: ")+blueprintSfxNames[index]+" / edit, preview or save.";
+            }
+            return;
+        }
         if(in(x,y,550,116,650,150)){m_toneEffects=false;return;}
         if(in(x,y,650,116,750,150)){m_toneEffects=true;return;}
         if(in(x,y,750,116,850,150))
@@ -4603,7 +4674,13 @@ namespace nx
         button(830,497,170,28,m_tone.channels==1?"Mono / toggle":"Stereo / toggle",true);
         button(280,530,165,35,"Preview",true);button(455,530,145,35,"Stop",false);
         button(610,530,215,35,"Save WAV asset",true);button(835,530,165,35,"Reset",false);
-        c.clip(280,575,720,42);c.text(*m_font,m_status.c_str(),280,580,text);c.noClip();
+        if(m_clipSource.empty())
+        {
+            for(unsigned i=0;i<sizeof(blueprintSfxNames)/sizeof(blueprintSfxNames[0]);++i)
+                button(280+90.f*i,570,86,27,blueprintSfxNames[i],false);
+            c.clip(280,600,720,22);c.text(*m_font,m_status.c_str(),280,602,text);c.noClip();
+        }
+        else {c.clip(280,575,720,42);c.text(*m_font,m_status.c_str(),280,580,text);c.noClip();}
     }
     void BlueprintWorkspace::importAsset(Services& s,const std::string& file)
     {
@@ -7583,8 +7660,8 @@ namespace nx
                 if(!m_browsing){m_projectCreate=0;input.setTyping(false);}
                 m_left=left;return;
             }
-            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles"};
-            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles"};
+            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles","digger"};
+            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles","Digger"};
             if(click&&in(x,y,28,166,250,302))
             {
                 if(y<206)m_projectPage=0;else if(y>=214&&y<254)m_projectPage=1;else if(y>=262)m_projectPage=2;else {m_left=left;return;}
@@ -7637,6 +7714,8 @@ namespace nx
                 if(click&&in(x,y,280,544,965,590)){m_projectName.clear();input.setTyping(true);}
                 if(click&&in(x,y,980,544,1235,590)){createTemplate(s,templateIds[m_projectCreate-1],m_projectName);m_left=left;return;}
             }
+            if(m_projectPage==1&&click&&in(x,y,610,502,965,537))
+            {selectTemplate(10);m_left=left;return;}
             if(m_projectPage==1&&click&&in(x,y,280,166,1240,508))
             {
                 const unsigned column=static_cast<unsigned>((x-280)/320),row=static_cast<unsigned>((y-166)/114);
@@ -8969,6 +9048,9 @@ namespace nx
                         c.push();c.translate(x+14,y+15);c.scale(1.6f,1.6f);editorWidgetIcon(c,icons[i],0,0,accent);c.pop();
                         c.text(*m_font,names[i],x+46,y+15,text);c.text(*m_font,descriptions[i],x+14,y+65,muted);
                     }
+                    c.roundRect(610,502,355,35,5,m_projectCreate==10?Color{0.18f,0.29f,0.41f,1}:Color{0.12f,0.15f,0.19f,1});
+                    c.roundLine(610,502,355,35,5,1,m_projectCreate==10?accent:Color{0.22f,0.25f,0.29f,1});
+                    c.text(*m_font,"Digger | Dig, collect, escape",624,510,text);
                     if(m_projectCreate)
                     {
                         c.text(*m_font,"Project name",280,520,muted);

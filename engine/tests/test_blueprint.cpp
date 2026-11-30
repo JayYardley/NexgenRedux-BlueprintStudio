@@ -1101,6 +1101,49 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
         NX_EXPECT(blueprintExportPackage(r.platform,doc,"extra-template.bp.zip",error));BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"extra-template.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
     }
 }
+NX_TEST(nativeStudioPixelFontAndGameSoundPresets)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    std::string root,error,relative,again;
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,root,error));
+    auto rows=blueprintGlyphStarter();NX_EXPECT(rows.size()==95*8);if(rows.size()!=95*8)return;
+    NX_EXPECT(rows[33*8]!=0);rows[33*8]=255;
+    NX_EXPECT(blueprintSaveGlyphFont(r.platform,root,rows,relative,error));
+    NX_EXPECT(relative=="font/glyph-1.fnt");
+    const auto prefix="own/"+root+"/_global/font/";
+    FileData descriptor,atlas;
+    NX_EXPECT(r.platform.readFile((prefix+"glyph-1.fnt").c_str(),descriptor,MemTag::General));
+    NX_EXPECT(r.platform.readFile((prefix+"glyph-1.png").c_str(),atlas,MemTag::General));
+    u32 w=0,h=0;auto* rgba=decodeImage(atlas.data,atlas.size,w,h);
+    NX_EXPECT(rgba&&w==256&&h==64);
+    if(rgba){if(w==256&&h==64)NX_EXPECT(rgba[((1+2*10)*w+1+10)*4+3]==255);freeImage(rgba);}
+    NX_EXPECT(blueprintSaveGlyphFont(r.platform,root,rows,again,error)&&again!=relative);
+    NX_EXPECT(!blueprintSaveGlyphFont(r.platform,root,std::vector<u8>(95*8,0),again,error));
+    for(unsigned i=0;i<sizeof(blueprintSfxNames)/sizeof(blueprintSfxNames[0]);++i)
+    {
+        BlueprintTone tone;std::string wav,copy;
+        NX_EXPECT(blueprintSfxPreset(i,tone));
+        NX_EXPECT(blueprintToneWave(tone,wav,error)&&wav.size()>44);
+        NX_EXPECT(blueprintToneWave(tone,copy,error)&&copy==wav);
+    }
+    BlueprintTone tone;NX_EXPECT(!blueprintSfxPreset(99,tone));
+}
+NX_TEST(nativeEditableDiggerTemplate)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string error,bytes,source;
+    if(!blueprintProjectTemplate("digger",doc,error)||!doc.serialize(bytes,error)||
+       !reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Digger template: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(reopened.graphs.size()>=6);
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,reopened.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,reopened.assetRoot,"digger",error));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Digger\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+    r.step(15);r.platform.state.keys[static_cast<size_t>(Key::Right)]=true;r.step(30);
+    r.platform.state.keys[static_cast<size_t>(Key::Right)]=false;r.step(15);
+    NX_EXPECT(!r.screens.failed());
+}
 NX_TEST(nativeAudioGraphTemplatesCompileAndRun)
 {
     BlueprintTone tone;tone.channels=2;tone.independentStereo=true;tone.rate=22050;

@@ -234,6 +234,80 @@ namespace nx
             error="No unused audio asset name.";return false;
         }
     }
+    std::vector<u8> blueprintGlyphStarter()
+    {
+        std::vector<u8> rows(95*8,0);
+        constexpr char chars[]="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!?.,:-+/_()=";
+        constexpr const char* shapes[]={"0e11191513110e","0406040404040e","0e11100804021f","0f10080e10100f","080c0a091f0808","1f010f1010110e","0e010f1111110e","1f100804020202","0e11110e11110e","0e1111111e100e","0e11111f111111","1e11111e11111e","0e11010101110e","1e11111111111e","1f01010f01011f","1f01010f010101","0e11011d11110e","1111111f111111","0e04040404040e","1c080808090906","11110907091111","0101010101011f","111b1515111111","11131519111111","0e11111111110e","1e11111e010101","0e11111115190e","1e11111e091111","0e11010e10110e","1f040404040404","1111111111110e","11111111110a04","11111115151b11","11110a040a1111","11110a04040404","1f10080402011f","04040404040004","0e111008040004","00000000000004","00000000000402","00040000040000","0000001f000000","0004041f040400","10100804020101","0000000000001f","08040202020408","02040808080402","00001f001f0000"};
+        const auto hex=[](char ch){return static_cast<unsigned>(ch<='9'?ch-'0':ch-'a'+10);};
+        for(size_t i=0;i<sizeof(chars)-1;++i)
+        {
+            const unsigned code=static_cast<unsigned char>(chars[i]);
+            for(size_t y=0;y<7;++y)
+            {
+                const auto v=static_cast<u8>((hex(shapes[i][y*2])*16+hex(shapes[i][y*2+1]))<<1);
+                rows[(code-32)*8+y]=v;
+                if(code>='A'&&code<='Z')rows[(code+32-32)*8+y]=v;
+            }
+        }
+        return rows;
+    }
+    bool blueprintSaveGlyphFont(Platform& p,const std::string& root,const std::vector<u8>& rows,
+        std::string& relative,std::string& error)
+    {
+        if(rows.size()!=95*8||!blueprintAssetRoot(root)||!p.fileTime(("own/"+root).c_str()))
+        {error="Invalid glyph draft or missing project asset root.";return false;}
+        if(std::none_of(rows.begin()+8,rows.end(),[](u8 row){return row!=0;}))
+        {error="Draw at least one printable glyph.";return false;}
+        if(!ensure(p,root+"/_global")||!ensure(p,root+"/_global/font"))
+        {error="Cannot create project font folder.";return false;}
+        constexpr u32 width=256,height=64;
+        std::vector<u8> rgba(width*height*4,0);
+        for(unsigned i=0;i<95;++i)for(unsigned y=0;y<8;++y)for(unsigned x=0;x<8;++x)
+        {
+            const auto at=((1+(i/16)*10+y)*width+1+(i%16)*10+x)*4;
+            rgba[at]=rgba[at+1]=rgba[at+2]=255;
+            rgba[at+3]=(rows[i*8+y]&(1u<<x))?255:0;
+        }
+        size_t pngSize=0;AudioOwner<u8,freeImage> png(encodePng(rgba.data(),width,height,pngSize));
+        if(!png||!pngSize){error="Cannot encode glyph atlas.";return false;}
+        const auto folder="own/"+root+"/_global/font/";
+        for(unsigned n=1;n<=4096;++n)
+        {
+            const auto stem="glyph-"+std::to_string(n),atlas=stem+".png",descriptor=stem+".fnt";
+            const auto imagePath=folder+atlas,fontPath=folder+descriptor;
+            if(p.fileTime(imagePath.c_str())||p.fileTime(fontPath.c_str()))continue;
+            std::string bytes="info face=\"Studio pixel font\" size=8\ncommon lineHeight=10 base=8 scaleW=256 scaleH=64 pages=1 packed=0\npage id=0 file=\""+atlas+"\"\nchars count=95\n";
+            for(unsigned i=0;i<95;++i)
+                bytes+="char id="+std::to_string(i+32)+" x="+std::to_string(1+(i%16)*10)+" y="+std::to_string(1+(i/16)*10)+
+                    " width="+(i==0?std::string("0"):std::string("8"))+" height="+(i==0?std::string("0"):std::string("8"))+
+                    " xoffset=0 yoffset=0 xadvance="+(i==0?std::string("4"):std::string("9"))+" page=0 chnl=15\n";
+            const auto verified=[&](const std::string& path,const void* data,size_t size)
+            {
+                if(!p.writeFile(path.c_str(),data,size))return false;
+                FileData check;return p.readFile(path.c_str(),check,MemTag::General)&&check.size==size&&std::memcmp(check.data,data,size)==0;
+            };
+            // Publish the descriptor last; a failed atlas is never advertised as a font.
+            if(!verified(imagePath,png.get(),pngSize)||!verified(fontPath,bytes.data(),bytes.size()))
+            {error="Cannot write and verify font assets.";return false;}
+            relative="font/"+descriptor;error.clear();return true;
+        }
+        error="No unused pixel font name.";return false;
+    }
+    bool blueprintSfxPreset(unsigned index,BlueprintTone& tone)
+    {
+        struct Preset {unsigned wave;float start,end,seconds,gain,lowPass;};
+        constexpr Preset presets[]={
+            {3,260,720,0.18f,0.60f,20000},{3,420,70,0.35f,0.65f,1800},
+            {4,110,40,0.18f,0.75f,400},{4,120,70,0.07f,0.50f,2200},
+            {1,180,120,0.05f,0.50f,20000},{0,880,880,0.05f,0.60f,20000},
+            {3,660,990,0.09f,0.50f,20000},{0,300,900,0.08f,0.65f,20000}};
+        if(index>=sizeof(presets)/sizeof(presets[0]))return false;
+        const auto& v=presets[index];BlueprintTone t;
+        t.rate=22050;t.wave=v.wave;t.frequency=v.start;t.endFrequency=v.end;t.seconds=v.seconds;t.amplitude=v.gain;
+        t.attack=0.025f;t.decay=0.33f;t.sustain=0.15f;t.release=0.33f;t.tail=0;t.effects.lowPass=v.lowPass;
+        tone=t;return true;
+    }
     // Input is interleaved stereo at the original mix rate, in signed PCM units.
     static bool renderAudio(const BlueprintTone& t,std::vector<float>& stereo,std::string& wav,std::string& error)
     {
@@ -395,6 +469,21 @@ namespace nx
     {
         BlueprintDocument candidate;candidate.create();
         if(id=="blank"){document=std::move(candidate);error.clear();return true;}
+        if(id=="digger")
+        {
+            static constexpr char script[]=
+#include "tools/blueprint/redux_digger.inc"
+            ;
+            if(!importBlueprintScreen(script,candidate,error))return false;
+            candidate.name="Digger (editable adaptation)";
+            for(size_t i=0;i<candidate.graphs.size();++i)
+            {
+                const auto& graph=candidate.graphs[i];std::vector<size_t> nodes;
+                for(size_t n=0;n<graph.nodes.size();++n)nodes.push_back(n);
+                if(!nodes.empty()&&!candidate.addComment(i,nodes,"DIGGER | "+graph.name,error))return false;
+            }
+            document=std::move(candidate);return true;
+        }
         if(id=="redux-tiles")
         {
             static constexpr char script[]=
@@ -892,7 +981,7 @@ namespace nx
     }
     bool blueprintStageTemplateMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
     {
-        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"){error.clear();return true;}
+        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"||id=="digger"){error.clear();return true;}
         if(id=="redux-tiles")
         {
             if(!blueprintAssetRoot(root)||!ensure(p,root+"/Screen")||!ensure(p,root+"/Screen/asset")||!ensure(p,root+"/Screen/asset/reference"))

@@ -211,6 +211,9 @@ namespace nx
         size_t m_themeState=0,m_themeMediaFirst=0;
         bool m_themeMedia=false;
         std::vector<std::string> m_themeMediaFiles;
+        std::vector<u8> m_glyphRows;
+        unsigned m_glyphIndex=33; // A, offset from printable ASCII space.
+
         int m_widgetPreviewState=-1;
         bool m_visualInspector=false,m_visualPhysics=false,m_visualPlacement=false;
         std::string m_placementAsset;
