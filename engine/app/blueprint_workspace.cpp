@@ -3217,10 +3217,10 @@ namespace nx
                 return;
             }
             if(themeId.empty()||styleName.empty())return;
-            const unsigned count=m_themeState?8u:18u;
+            const unsigned appearancePropertyCount=m_themeState?8u:18u;
             if(!in(x,y,630,475,1000,layout.propertyEnd))return;
             const auto index=(m_widgetPropertyFirst+static_cast<size_t>((y-475)/28))*2+static_cast<unsigned>(x>=815);
-            if(index>=count)return;
+            if(index>=appearancePropertyCount)return;
             const char* prop=index<16?themeProps[index]:index==16?"font":"image";
             m_visualProperty=prop;m_themeStyle=styleName;m_widgetThemeEditId=themeId;
             const auto* asset=m_document.visualAsset(themeId);JsonTree themeTree;

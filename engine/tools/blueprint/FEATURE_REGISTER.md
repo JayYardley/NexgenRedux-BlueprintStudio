@@ -240,3 +240,6 @@ Numbered beta-8.6 remains pinned at 621c1b5 (Quick 46414352744 and Development 4
 
 ### Beta 8.6 CI correction (development)
 Development 46520470835 failed MSVC C4457/C2220 at group-resize x/y locals. Renamed both and removed obsolete single-resize state, including the unused drag anchor that blocked macOS release 46519517550. Project-browser palette-to-root drag test updated for the searchable palette, retaining actual insertion and saved-column checks. Quick 46520470755 passed. Exact revision pending CI; no verification gates bypassed.
+
+### Windows development CI follow-up
+Run 46522998110 failed MSVC C4456/C2220 in Appearance inspector: local count shadowed hierarchy row count. Renamed to appearancePropertyCount; surrounding declarations checked. Quick 46522998392 passed. Numbered release branch unchanged; exact new revision pending CI.
