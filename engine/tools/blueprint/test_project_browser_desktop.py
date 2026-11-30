@@ -150,6 +150,7 @@ with log.open("wb") as out:
         xdo("windowfocus","--sync",window)
         capture("02-project-browser")
         click(140,234)  # New project
+        capture("03a-starter-thumbnails")
         click(740,215)  # First person template
         click(500,565)  # Project name
         xdo("type","--delay",50,"First Person Test")
@@ -232,6 +233,20 @@ with log.open("wb") as out:
         capture("09b-detached-graph-panel")
         click(460,465) # Dock / close
         wait_for(lambda:not find_tool("^My Blueprint$"),"close floating graph navigation")
+        window=manager
+        xdo("windowfocus","--sync",window)
+        click(60,55)
+        xdo("type","--delay",40,"Scene Instance Details")
+        click(60,86)
+        click(25,545)
+        wait_for(lambda:find_tool("^Scene Instance Details$"),"native floating scene details")
+        window=find_tool("^Scene Instance Details$")
+        xdo("windowsize",window,620,480)
+        time.sleep(0.5)
+        assert conn.create_resource_object("window",window).get_geometry().width==620
+        capture("09c-detached-scene-details")
+        click(500,465)
+        wait_for(lambda:not find_tool("^Scene Instance Details$"),"dock scene details")
         window=manager
         click(450,545)
         wait_for(lambda:not find_tool("^Window / Floating panels$"),"close panel manager")

@@ -28,3 +28,8 @@ Use the existing native verification suite, including document/sanitizer tests, 
 ## Second visual pass
 
 Actual run 46338639855 screenshots confirmed the native palette and showed dense inspector controls and a clipped title. The next revision uses measured title fitting, wide graph statistics, hover states, a category and pin-count inspector header, and adaptive two-column UMG property cards on tall workspaces with matching native input geometry. Compact layouts retain the three-column grid. Verify the new inspector by editing a property in the native X11 regression; compare fresh screenshots before release. The visual target remains prospective.
+
+
+## Third visual pass
+
+Second pass native verification succeeded. Expand modeless tool coverage using existing platform backends and stable appended panel IDs, with group actions for scene, actor and widget tools. New panels operate on native validated document properties, and X11/Cocoa use matching dark chrome. The wide graph toolbar exposes the floating panel manager. Reusable sequence drafts can explicitly Apply & float key editor, releasing the main editor; the graphical Sequencer itself scales to available display size (maximum 150%) and has key navigation and clickable track labels. Starter cards use lightweight native illustrated thumbnails for the actual template categories; these are not gameplay screenshots. Existing card click positions are retained. Universal freeform viewport/window docking, panel bounds persistence, genuinely detached graphical timeline, and full concept-art visual parity remain outstanding. Verify the new X11 panel and starter thumbnails via native project-browser regression, followed by Windows/macOS builds and screenshot review.

@@ -505,6 +505,7 @@ namespace nx
         bool beginSequenceEditor(Input& input);
         void updateSequenceEditor(Services& s,float x,float y,bool left,bool click);
         void drawSequenceEditor(Canvas& c);
+        float sequenceEditorScale() const;
         bool finishSequenceField();
         unsigned m_jointPlane=0;
         std::string m_jointPin;

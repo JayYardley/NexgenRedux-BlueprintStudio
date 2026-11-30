@@ -54,11 +54,13 @@ static NSString* studioString(const std::string& s)
         backing:NSBackingStoreBuffered defer:NO];
     if(!panel)return NO;
     [panel setReleasedWhenClosed:NO];[panel setDelegate:self];[panel setMinSize:NSMakeSize(360,300)];[panel setTitle:studioString(newView.title)];
+    if(@available(macOS 10.14,*))[panel setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
+    [panel setBackgroundColor:[NSColor colorWithSRGBRed:0.075 green:0.105 blue:0.155 alpha:1.0]];
     NSView* content=[panel contentView];
     help=[[NSTextField alloc] initWithFrame:NSZeroRect];[help setEditable:NO];[help setBezeled:NO];[help setDrawsBackground:NO];[help setSelectable:YES];
     search=[[NSTextField alloc] initWithFrame:NSZeroRect];[[search cell] setPlaceholderString:@"Search this panel..."];[search setDelegate:self];
     scroll=[[NSScrollView alloc] initWithFrame:NSZeroRect];[scroll setHasVerticalScroller:YES];[scroll setHasHorizontalScroller:YES];
-    table=[[NSTableView alloc] initWithFrame:NSZeroRect];[table setDataSource:self];[table setDelegate:self];[table setTarget:self];[table setDoubleAction:@selector(submit:)];
+    table=[[NSTableView alloc] initWithFrame:NSZeroRect];[table setDataSource:self];[table setDelegate:self];[table setTarget:self];[table setDoubleAction:@selector(submit:)];[table setUsesAlternatingRowBackgroundColors:YES];
     NSTableColumn* column=[[NSTableColumn alloc] initWithIdentifier:@"item"];[column setTitle:@"Item"];[column setWidth:460];[column setEditable:NO];[table addTableColumn:column];[column release];[scroll setDocumentView:table];
     value=[[NSTextField alloc] initWithFrame:NSZeroRect];[[value cell] setPlaceholderString:@"Select an item to edit"];
     activate=[[NSButton alloc] initWithFrame:NSZeroRect];[activate setBezelStyle:NSBezelStyleRounded];[activate setTarget:self];[activate setAction:@selector(submit:)];

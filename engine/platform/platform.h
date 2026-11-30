@@ -196,7 +196,7 @@ namespace nx
         std::string context{},screen{};
     };
     // Native floating tools use stable document keys, not pointers or a second project.
-    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, Count };
+    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, SceneDetails, ActorComponents, ActorDetails, WidgetAnimation, Count };
     struct StudioPanelRow
     {
         std::string key,label,value;

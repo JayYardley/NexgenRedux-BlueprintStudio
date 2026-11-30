@@ -4,6 +4,7 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <algorithm>
+#include <chrono>
 #include <utility>
 #undef None
 
@@ -29,6 +30,12 @@ namespace nx
             XStoreName(m_display,m_window,view.title.c_str());
             XSizeHints hints={};hints.flags=PMinSize;hints.min_width=360;hints.min_height=280;XSetWMNormalHints(m_display,m_window,&hints);
             XSelectInput(m_display,m_window,ExposureMask|StructureNotifyMask|ButtonPressMask|KeyPressMask);
+            const auto colour=[&](const char* hex,unsigned long fallback)
+            {XColor exact={},actual={};return XAllocNamedColor(m_display,DefaultColormap(m_display,screen),hex,&actual,&exact)?actual.pixel:fallback;};
+            m_bg=colour("#131B28",BlackPixel(m_display,screen));m_fg=colour("#E5EDF9",WhitePixel(m_display,screen));
+            m_field=colour("#192434",m_bg);m_border=colour("#3B4F6B",m_fg);
+            m_active=colour("#265080",m_field);m_muted=colour("#A2B3CA",m_fg);
+            XSetWindowBackground(m_display,m_window,m_bg);
             m_view=view;m_width=520;m_height=560;m_first=0;m_focus=0;rebuild();
             XMapRaised(m_display,m_window);XFlush(m_display);return true;
         }
@@ -75,6 +82,8 @@ namespace nx
                 }
                 if(command.action!=StudioPanelAction::None)break;
             }
+            const bool caret=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()%1000<550;
+            if(m_focus&&caret!=m_caret){m_caret=caret;paint=true;}
             if(paint)draw();
             return command;
         }
@@ -101,30 +110,36 @@ namespace nx
         }
         void draw()
         {
-            const auto fg=BlackPixel(m_display,DefaultScreen(m_display)),bg=WhitePixel(m_display,DefaultScreen(m_display));
-            XSetForeground(m_display,m_gc,bg);XFillRectangle(m_display,m_window,m_gc,0,0,static_cast<unsigned>(m_width),static_cast<unsigned>(m_height));
-            auto label=[&](int x,int y,const std::string& value,bool inverse=false)
+            XSetForeground(m_display,m_gc,m_bg);XFillRectangle(m_display,m_window,m_gc,0,0,static_cast<unsigned>(m_width),static_cast<unsigned>(m_height));
+            auto label=[&](int x,int y,const std::string& value,bool secondary=false)
             {
-                XSetForeground(m_display,m_gc,inverse?bg:fg);
+                XSetForeground(m_display,m_gc,secondary?m_muted:m_fg);
                 const auto limit=static_cast<size_t>(std::max(0,(m_width-x-4)/6));
                 const auto text=value.substr(0,limit);XDrawString(m_display,m_window,m_gc,x,y,text.c_str(),static_cast<int>(text.size()));
             };
             auto field=[&](int y,const std::string& value,bool active)
-            {XSetForeground(m_display,m_gc,fg);XDrawRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-13),24);label(12,y+17,value+(active?" |":""));};
+            {
+                XSetForeground(m_display,m_gc,m_field);XFillRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-12),25);
+                XSetForeground(m_display,m_gc,active?m_active:m_border);XDrawRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-13),24);
+                label(12,y+17,value+(active&&m_caret?" |":""));
+            };
             label(8,17,m_view.title);label(8,35,m_view.enabled?m_view.help:"Panel unavailable in the current editor context");
             field(42,m_search.empty()?"Search this panel...":m_search,m_focus==1);
             for(size_t i=0;i<capacity()&&m_first+i<m_rows.size();++i)
             {
                 const auto& row=m_view.rows[m_rows[m_first+i]];const int y=76+22*static_cast<int>(i);
                 const bool selected=row.key==m_key;
-                if(selected){XSetForeground(m_display,m_gc,fg);XFillRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-12),21);}
-                label(12,y+15,row.label+(row.value.empty()?"":" = "+row.value),selected);
+                XSetForeground(m_display,m_gc,selected?m_active:i%2?m_field:m_bg);XFillRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-12),21);
+                label(12,y+15,row.label+(row.value.empty()?"":" = "+row.value));
             }
             field(m_height-67,m_key.empty()?"Select an item":m_value,m_focus==2);
-            label(12,m_height-12,m_view.action.empty()?"Open":m_view.action);label(m_width/3+10,m_height-12,"Apply value");label(2*m_width/3+8,m_height-12,"Dock / close");
+            for(int i=0;i<3;++i){const int bx=i*m_width/3+4;XSetForeground(m_display,m_gc,m_field);XFillRectangle(m_display,m_window,m_gc,bx,m_height-34,static_cast<unsigned>(m_width/3-8),28);XSetForeground(m_display,m_gc,m_border);XDrawRectangle(m_display,m_window,m_gc,bx,m_height-34,static_cast<unsigned>(m_width/3-8),28);}
+            label(12,m_height-15,m_view.action.empty()?"Open":m_view.action);label(m_width/3+10,m_height-15,"Apply value");label(2*m_width/3+8,m_height-15,"Dock / close");
             XFlush(m_display);
         }
         Display* m_display=nullptr;Window m_window=0;GC m_gc=nullptr;Atom m_close=0;
+        unsigned long m_bg=0,m_fg=0,m_field=0,m_border=0,m_active=0,m_muted=0;
+        bool m_caret=true;
         int m_width=520,m_height=560,m_focus=0;
         size_t m_first=0;
         StudioPanelView m_view;std::vector<size_t> m_rows;
