@@ -115,6 +115,7 @@ namespace nx
         bool wrapVisualWidget(const std::string& id,const std::string& widget,const std::string& container,std::string& error);
         bool replaceVisualWidgetContainer(const std::string& id,const std::string& widget,const std::string& container,std::string& error);
         bool visualWidgetPage(const std::string& id,std::string& source,std::string& error)const;
+        bool deleteVisualWidget(const std::string& id,const std::string& widget,std::string& error);
         bool removeVisualWidgetComponent(const std::string& id,const std::string& widget,std::string& error);
         bool setVisualWidgetProperty(const std::string& id,const std::string& widget,const std::string& property,const std::string& value,std::string& error);
         bool setWidgetKey(const std::string& id,const std::string& widget,const std::string& track,const std::string& value,float time,std::string& error);

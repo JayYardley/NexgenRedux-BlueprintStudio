@@ -190,3 +190,7 @@ Sequencer scales up on tall/wide displays with matching inverse input transform,
 ### Beta 8.5 third-pass dependency audit repair
 
 Native run 46345217741 stopped at CheckSelfContained.cmake: the new X11 caret introduced chrono, which is not permitted in platform headers by the engine policy. Use the existing Platform::seconds() clock for both Linux modeless tools and the debugger; no new header or whitelist exception. Retain the blinking caret, dark styling and all third-pass features. Audit remains unchanged; native verification is required on the corrected revision before release.
+
+### Beta 8.6 UMG interaction pass (development)
+
+Based on published Beta 8.5. General undoable subtree deletion (root protected, reusable definitions preserved), hierarchy disclosure and runtime visibility eye controls, cursor-following drag cards and hierarchy hover highlighting, contextual Details filtering with parent-specific anchors/grid slots, fixed-aspect panel controls. Existing Canvas (Stack) coordinate editing and native resolution guides retained. Extra panel space is not fully reflowed. Drop-to-coordinate insertion, editor-only visibility/locking, arbitrary layout conversion, palette search, advanced animation easing/material authoring and full designer/graph redesign remain open. Exact native verification and visual acceptance required before release.

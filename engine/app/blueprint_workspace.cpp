@@ -2299,7 +2299,7 @@ namespace nx
             {auto found=designItem(child,id);if(found.exists())return found;}
             return {};
         }
-        struct DesignRow {std::string id,kind,label;unsigned depth;};
+        struct DesignRow {std::string id,kind,label;unsigned depth;bool hasChildren=false;};
         constexpr const char* designPalette[]={"column","sizeBox","scaleBox","row","grid","stack","scroll","label","button","toggle","slider","progress","field","space","component","paragraph","image","line"};
         constexpr const char* paletteCategories[]={"All","Layout","Controls","Visual","Reusable"};
         std::vector<size_t> widgetPaletteIndices(unsigned category)
@@ -2340,12 +2340,59 @@ namespace nx
             if(!kind)return;
             const auto main=value[kind];
             rows.push_back({value["id"].text(),kind,value["text"].text(main.text()),depth});
+            const size_t index=rows.size()-1;
             if(main.isArray())
             {
                 if(std::string(kind)=="tabs")
                     for(auto tab=main.first();tab.exists();tab=tab.next())designRows(tab["page"],rows,depth+1);
                 else if(std::string(kind)!="choice")designRows(main,rows,depth+1);
             }
+            rows[index].hasChildren=rows.size()>index+1;
+        }
+        void filterCollapsedWidgets(std::vector<DesignRow>& rows,const std::vector<std::string>& collapsed,const std::string& page)
+        {
+            std::vector<DesignRow> visible;int hiddenDepth=-1;
+            for(const auto& row:rows)
+            {
+                if(hiddenDepth>=0&&static_cast<int>(row.depth)>hiddenDepth)continue;
+                hiddenDepth=-1;visible.push_back(row);
+                if(row.hasChildren&&std::find(collapsed.begin(),collapsed.end(),page+"/"+row.id)!=collapsed.end())hiddenDepth=static_cast<int>(row.depth);
+            }
+            rows.swap(visible);
+        }
+        std::vector<const char*> widgetDetailsFor(JsonTree::Value root,const std::string& id,bool advanced)
+        {
+            std::vector<const char*> out;
+            const auto item=designItem(root,id);
+            if(id.empty()||!item.exists())return out;
+            std::vector<DesignRow> rows;designRows(root,rows,0);
+            bool stack=false,grid=false;
+            for(size_t i=0;i<rows.size();++i)if(rows[i].id==id&&rows[i].depth)
+            {
+                for(size_t j=i;j>0;--j)if(rows[j-1].depth<rows[i].depth){stack=rows[j-1].kind=="stack";grid=rows[j-1].kind=="grid";break;}
+                break;
+            }
+            const bool container=item["column"].exists()||item["row"].exists()||item["stack"].exists()||item["grid"].exists()||item["scroll"].exists()||item["sizeBox"].exists()||item["scaleBox"].exists();
+            const bool hasText=item["label"].exists()||item["paragraph"].exists()||item["button"].exists()||item["toggle"].exists()||item["field"].exists();
+            const bool range=item["slider"].exists()||item["progress"].exists();
+            const auto applicable=[&](const char* key)
+            {
+                const std::string p=key;
+                if(p=="text")return hasText;
+                if(p=="gap"||p=="align"||p=="justify")return container;
+                if(p=="scaleMode")return item["scaleBox"].exists();
+                if(p=="value"||p=="low"||p=="high"||p=="step")return range;
+                if(p=="columns"||p=="columnWidth")return item["grid"].exists();
+                if(p=="rowHeight")return item["grid"].exists()||item["list"].exists();
+                if(p=="count")return item["list"].exists();
+                if(p=="checked")return item["toggle"].exists();
+                if(p=="wrap")return item["paragraph"].exists()||item["label"].exists();
+                if(p=="gridSlot")return grid;
+                return true;
+            };
+            if(advanced){for(const auto* p:advancedDesignProps)if(applicable(p))out.push_back(p);}
+            else{for(const auto* p:designProps)if(applicable(p))out.push_back(p);if(stack){out.push_back("anchor");out.push_back("offset");}}
+            return out;
         }
     }
     void BlueprintWorkspace::releaseWidgetPreview()
@@ -2386,18 +2433,28 @@ namespace nx
         if(kWidth<1280||kHeight<720)return layout;
         layout.wide=true;
         const float ox=modalX(),oy=modalY();
-        layout.leftScale=m_widgetLeftWidth/330.f;layout.rightScale=m_widgetRightWidth/370.f;
+        const float leftWidth=std::max(330.f,m_widgetLeftWidth),rightWidth=std::max(370.f,m_widgetRightWidth);
+        layout.leftScale=layout.rightScale=1;
         layout.leftDx=12-ox-280;layout.leftDy=96-oy-156;
-        layout.rightDx=kWidth-12-m_widgetRightWidth-ox-630;layout.rightDy=96-oy-156;
+        layout.rightDx=kWidth-12-rightWidth-ox-630;layout.rightDy=96-oy-156;
         layout.propsDy=layout.rightDy-218;
         layout.headerDx=kWidth-12-ox-1000;layout.headerDy=12-oy-116;
-        const float l=24+m_widgetLeftWidth-ox,r=kWidth-24-m_widgetRightWidth-ox,t=112-oy;
+        const float l=24+leftWidth-ox,r=kWidth-24-rightWidth-ox,t=112-oy;
         layout.centerLeft=l;layout.centerRight=r;
-        layout.timelineScale=m_widgetTimelineHeight/194.f;
+        layout.timelineScale=1;
         layout.timelineX=l;layout.timelineY=kBottom-48-m_widgetTimelineHeight-oy;layout.timelineWidth=r-l;
         const float bottom=m_widgetTimeline?layout.timelineY-8:kBottom-48-oy;
         apply(fitUiDesign(l+10,t+10,r-l-20,std::max(20.f,bottom-t-20),uiDesignSize(target.resolution)));
         return layout;
+    }
+    void BlueprintWorkspace::deleteSelectedWidget()
+    {
+        if(m_widgetSelection.empty()){m_status="Select a widget to delete (Page Root is protected).";return;}
+        if(m_document.deleteVisualWidget(m_visualSelection,m_widgetSelection,m_status))
+        {
+            m_widgetSelection.clear();m_widgetDragging=m_widgetPreviewDrag=m_widgetTimelinePlay=false;
+            m_widgetTimelineTime=0;m_status="Widget deleted. Ctrl+Z restores the entire subtree.";
+        }
     }
     void BlueprintWorkspace::updateWidgetDesigner(Services& s,float x,float y,bool left,bool click)
     {
@@ -2418,9 +2475,9 @@ namespace nx
             {
                 if(left)
                 {
-                    if(m_widgetSplitter==1)m_widgetLeftWidth=std::clamp(x+modalX()-18.f,280.f,440.f);
-                    else if(m_widgetSplitter==2)m_widgetRightWidth=std::clamp(kWidth-(x+modalX())-18.f,310.f,450.f);
-                    else m_widgetTimelineHeight=std::clamp(kBottom-52.f-(y+modalY()),170.f,300.f);
+                    if(m_widgetSplitter==1)m_widgetLeftWidth=std::clamp(x+modalX()-18.f,330.f,440.f);
+                    else if(m_widgetSplitter==2)m_widgetRightWidth=std::clamp(kWidth-(x+modalX())-18.f,370.f,450.f);
+                    else m_widgetTimelineHeight=std::clamp(kBottom-52.f-(y+modalY()),194.f,300.f);
                 }
                 else {m_widgetSplitter=0;saveLayout(s);}
                 return;
@@ -2461,7 +2518,9 @@ namespace nx
             else {x=-10000;y=-10000;}
         }
         std::vector<DesignRow> rows;designRows(tree.root(),rows,0);
+        filterCollapsedWidgets(rows,m_widgetCollapsed,m_visualSelection);
         const size_t count=rows.size()+1;
+        if(m_widgetFirst>=count)m_widgetFirst=0;
         const auto paletteIndices=widgetPaletteIndices(m_widgetPaletteCategory);
         const size_t paletteCount=paletteIndices.size();
         if(click&&in(x,y,442,322,610,341)&&m_widgetPaletteDrag.empty()&&!m_widgetDragging)
@@ -2666,12 +2725,31 @@ namespace nx
             const auto row=m_widgetFirst+static_cast<size_t>((y-342)/30);
             if(row>=count)return;
             m_widgetSelection=row?rows[row-1].id:"";
+            if(row)
+            {
+                const auto& entry=rows[row-1];
+                if(x<304&&entry.hasChildren)
+                {
+                    const auto key=m_visualSelection+"/"+entry.id;
+                    const auto it=std::find(m_widgetCollapsed.begin(),m_widgetCollapsed.end(),key);
+                    if(it==m_widgetCollapsed.end())m_widgetCollapsed.push_back(key);else m_widgetCollapsed.erase(it);
+                    return;
+                }
+                if(x>=580){deleteSelectedWidget();return;}
+                if(x>=550)
+                {
+                    const auto visible=designItem(tree.root(),entry.id)["visible"];
+                    if(m_document.setVisualWidgetProperty(m_visualSelection,entry.id,"visible",!visible.exists()||visible.flag()?"false":"true",m_status))
+                        m_status="Runtime visibility changed. Ctrl+Z to undo.";
+                    return;
+                }
+            }
             NX_INFO("Blueprint Studio: widget hierarchy selected %s",m_widgetSelection.empty()?"<root>":m_widgetSelection.c_str());
             if(!m_widgetSelection.empty()){m_widgetDragging=true;m_widgetDragId=m_widgetSelection;m_widgetDragX=x;m_widgetDragY=y;}
             m_widgetTimelinePlay=false;m_widgetTimelineTime=0;
             return;
         }
-        if(in(x,y,450,584,610,617))
+        if(in(x,y,500,584,610,617))
         {
             if(!m_designUi||!m_designPreviewError.empty()){m_status="Widget preview unavailable.";return;}
             const auto countWidgets=[&](auto&& self,const Widget& widget)->size_t
@@ -2683,7 +2761,8 @@ namespace nx
             m_status=std::to_string(widgets)+" expanded preview widgets / "+std::to_string(uiBytes/1024)+" KiB tracked UI heap (editor total) / "+std::to_string(m_document.target().surfaceBytes()/1024)+" KiB estimated target surfaces. Runtime memory and draws: Device Manager.";
             return;
         }
-        if(!m_widgetSelection.empty()&&in(x,y,280,584,440,617))
+        if(!m_widgetSelection.empty()&&in(x,y,390,584,496,617)){deleteSelectedWidget();return;}
+        if(!m_widgetSelection.empty()&&in(x,y,280,584,386,617))
         {
             std::string created;
             if(m_document.duplicateVisualWidget(m_visualSelection,m_widgetSelection,created,m_status))
@@ -2754,7 +2833,10 @@ namespace nx
             }
             if(in(x,y,820,548,1000,581))
             {
-                m_visualProperty="offset";m_visualText="";m_visualInput=4;s.input->setTyping(true);
+                m_visualProperty="offset";m_visualText="";
+                const auto offset=designItem(tree.root(),m_widgetSelection)["offset"];
+                if(offset.isArray())m_visualText=std::to_string(offset[0u].exact())+","+std::to_string(offset[1u].exact());
+                m_visualInput=4;s.input->setTyping(true);
                 m_status="Enter X,Y offset; stretch axes use symmetric insets.";return;
             }
             return;
@@ -2790,15 +2872,14 @@ namespace nx
             }
             return;
         }
+        const auto properties=widgetDetailsFor(tree.root(),m_widgetSelection,m_widgetAdvanced);
         const unsigned propertyColumns=studioPropertyColumns(layout.wide,kHeight);
         const float propertyWidth=370.f/static_cast<float>(propertyColumns);
         if(!m_widgetSelection.empty()&&in(x,y,630,439,1000,propertyColumns==2?727.f:619.f))
         {
             const size_t column=static_cast<size_t>((x-630)/propertyWidth),row=static_cast<size_t>((y-439)/36);
-            const size_t prop=row*propertyColumns+column;if(prop>=(m_widgetAdvanced?sizeof(advancedDesignProps)/sizeof(advancedDesignProps[0]):sizeof(designProps)/sizeof(designProps[0])))return;
-            if(!m_widgetAdvanced&&prop==0&&std::any_of(rows.begin(),rows.end(),[&](const DesignRow& row){return row.id==m_widgetSelection&&row.kind=="component";}))
-            {if(m_document.removeVisualWidgetComponent(m_visualSelection,m_widgetSelection,m_status)){m_widgetSelection.clear();m_status="Unlinked component; original definition preserved.";}return;}
-            m_visualProperty=m_widgetAdvanced?advancedDesignProps[prop]:designProps[prop];
+            const size_t prop=row*propertyColumns+column;if(prop>=properties.size())return;
+            m_visualProperty=properties[prop];
             JsonTree::Value selected;
             const auto find=[&](auto&& self,JsonTree::Value node)->void
             {
@@ -2809,7 +2890,7 @@ namespace nx
             const auto field=selected[m_visualProperty.c_str()];
             m_visualText=field.isString()?field.text():field.isNumber()?std::to_string(field.exact()):
                 field.type()==JsonTree::Type::Bool?(field.flag()?"true":"false"):"";
-            if((m_visualProperty=="padding"||m_visualProperty=="gridSlot")&&field.isArray())
+            if((m_visualProperty=="padding"||m_visualProperty=="gridSlot"||m_visualProperty=="offset")&&field.isArray())
                 for(auto part=field.first();part.exists();part=part.next())
                 {if(!m_visualText.empty())m_visualText+=",";m_visualText+=std::to_string(part.exact());}
             if(m_visualProperty=="text"&&!field.exists())
@@ -2824,8 +2905,8 @@ namespace nx
         const auto layout=widgetLayout();
         if(layout.wide)
         {
-            c.rect(280+layout.leftDx-6,156+layout.leftDy-6,m_widgetLeftWidth+12,kBottom-112,studioPanel);
-            c.rect(630+layout.rightDx-6,156+layout.rightDy-6,m_widgetRightWidth+12,kBottom-112,studioPanel);
+            c.rect(280+layout.leftDx-6,156+layout.leftDy-6,std::max(330.f,m_widgetLeftWidth)+12,kBottom-112,studioPanel);
+            c.rect(630+layout.rightDx-6,156+layout.rightDy-6,std::max(370.f,m_widgetRightWidth)+12,kBottom-112,studioPanel);
             c.rect(layout.centerLeft-8,112-modalY(),4,kBottom-160,studioBorder);
             c.rect(layout.centerRight+4,112-modalY(),4,kBottom-160,studioBorder);
         }
@@ -2835,6 +2916,7 @@ namespace nx
         const auto* page=m_document.visualAsset(m_visualSelection);
         JsonTree tree;std::vector<DesignRow> rows;
         if(page&&tree.parse(page->source.data(),page->source.size()))designRows(tree.root(),rows,0);
+        filterCollapsedWidgets(rows,m_widgetCollapsed,m_visualSelection);
         const auto paletteIndices=widgetPaletteIndices(m_widgetPaletteCategory);
         for(size_t i=0;i<15&&m_widgetPaletteFirst+i<paletteIndices.size();++i)
         {
@@ -2853,13 +2935,31 @@ namespace nx
             const auto label=!at?"Page Root":rows[at-1].kind+" / "+(rows[at-1].label.empty()?id:rows[at-1].label);
             c.roundRect(280,y,330,27,4,id==m_widgetSelection?studioSelected:studioChrome);if(id==m_widgetSelection)c.rect(280,y+3,3,21,accent);
             const float indent=at?std::min(100.f,12.f*rows[at-1].depth):0.f;
-            editorWidgetIcon(c,at?rows[at-1].kind:"stack",287+indent,y+6,accent);
-            c.clip(307+indent,y,298-indent,27);c.text(*m_font,label.c_str(),307+indent,y+4,text);c.noClip();
+            if(at&&rows[at-1].hasChildren)
+            {
+                const auto key=m_visualSelection+"/"+id;
+                const bool closed=std::find(m_widgetCollapsed.begin(),m_widgetCollapsed.end(),key)!=m_widgetCollapsed.end();
+                if(closed){c.line(289,y+8,295,y+13,1.5f,muted);c.line(295,y+13,289,y+18,1.5f,muted);}
+                else{c.line(287,y+10,292,y+16,1.5f,muted);c.line(292,y+16,297,y+10,1.5f,muted);}
+            }
+            editorWidgetIcon(c,at?rows[at-1].kind:"stack",307+indent,y+6,accent);
+            c.clip(326+indent,y,220-indent,27);c.text(*m_font,label.c_str(),326+indent,y+4,text);c.noClip();
+            if(at)
+            {
+                const auto flag=designItem(tree.root(),id)["visible"];
+                const bool shown=!flag.exists()||flag.flag();
+                const Color eye=shown?text:muted;
+                c.line(554,y+13,562,y+8,1,eye);c.line(562,y+8,574,y+13,1,eye);
+                c.line(554,y+13,562,y+18,1,eye);c.line(562,y+18,574,y+13,1,eye);
+                if(shown)c.circle(563,y+13,3,eye);else c.line(555,y+5,573,y+21,1.5f,eye);
+                const Color red{0.90f,0.40f,0.40f,1};
+                c.line(587,y+8,599,y+8,1.5f,red);c.roundLine(589,y+10,8,11,1,1,red);
+            }
         }
         if(m_widgetAnchors){button(280,548,106,"Fill X");button(390,548,106,"Fill Y");button(500,548,110,"Fill both");}
         else {button(280,548,160,"Move up");button(450,548,160,"Move down");}
-        if(!m_widgetSelection.empty())button(280,584,160,"Duplicate");
-        button(450,584,160,"UI report");
+        if(!m_widgetSelection.empty()){button(280,584,106,"Duplicate");button(390,584,106,"Delete");}
+        button(500,584,110,"UI report");
         c.rect(280,524,220,21,studioAction);c.text(*m_font,m_widgetAnchors?"Back to properties":"Anchors / offset",390,525,text,Align::Center);
         c.rect(502,524,108,21,studioAction);c.text(*m_font,"Timeline",556,525,text,Align::Center);
         c.pop();
@@ -3005,7 +3105,7 @@ namespace nx
         }
         else
         {
-            const char* names[]={"Properties","Advanced","Events"};
+            const char* names[]={"Details","Advanced","Events"};
             for(unsigned i=0;i<3;++i)
             {
                 const bool selected=i==0?!m_widgetAdvanced&&!m_widgetEvents:i==1?m_widgetAdvanced&&!m_widgetEvents:m_widgetEvents;
@@ -3062,12 +3162,17 @@ namespace nx
         else
         {
             const auto selected=designItem(tree.root(),m_widgetSelection);
-            for(size_t i=0;i<(m_widgetAdvanced?sizeof(advancedDesignProps)/sizeof(advancedDesignProps[0]):sizeof(designProps)/sizeof(designProps[0]));++i)
+            const auto properties=widgetDetailsFor(tree.root(),m_widgetSelection,m_widgetAdvanced);
+            if(properties.empty())c.text(*m_font,"Select a widget to edit its details.",638,452,muted);
+            for(size_t i=0;i<properties.size();++i)
             {
-                const char* prop=m_widgetAdvanced?advancedDesignProps[i]:designProps[i];
-                const bool unlink=!m_widgetAdvanced&&i==0&&std::any_of(rows.begin(),rows.end(),[&](const DesignRow& row){return row.id==m_widgetSelection&&row.kind=="component";});
+                const char* prop=properties[i];
                 const auto field=selected[prop];
-                const std::string value=field.isString()?field.text():field.isNumber()?shorten(std::to_string(field.exact()),12):field.type()==JsonTree::Type::Bool?(field.flag()?"True":"False"):field.isArray()?"Custom":"Default";
+                std::string value=field.isString()?field.text():field.isNumber()?shorten(std::to_string(field.exact()),12):field.type()==JsonTree::Type::Bool?(field.flag()?"True":"False"):field.isArray()?"Custom":"Default";
+                if(std::string(prop)=="visible"&&!field.exists())value="True";
+                if(std::string(prop)=="text"&&!field.exists())
+                    for(const char* key:{"label","paragraph","button","toggle","field"})if(selected[key].isString()){value=selected[key].text();break;}
+                if(std::string(prop)=="offset"&&field.isArray())value=shorten(std::to_string(field[0u].exact()),7)+", "+shorten(std::to_string(field[1u].exact()),7);
                 const unsigned propertyCols=studioPropertyColumns(layout.wide,kHeight);
                 const float cell=370.f/static_cast<float>(propertyCols);
                 const float xx=630+cell*static_cast<float>(i%propertyCols),yy=439+36*static_cast<float>(i/propertyCols);
@@ -3075,11 +3180,33 @@ namespace nx
                 const bool hover=!m_visualInput&&in(hoverX,hoverY,630+layout.rightDx+(xx-630)*layout.rightScale,yy+layout.propsDy,
                     630+layout.rightDx+(xx-630+cell-4)*layout.rightScale,yy+layout.propsDy+33);
                 studioButton(c,xx,yy,cell-4,33,hover?studioSelected:studioField,hover?accent:studioBorder);
-                c.clip(xx+5,yy,cell-14,33);c.text(*m_font,unlink?"Unlink":studioPropertyLabel(prop),xx+6,yy+1,muted);
-                c.text(*m_font,unlink?"Component":value.c_str(),xx+6,yy+16,value=="Default"?muted:text);c.noClip();
+                c.clip(xx+5,yy,cell-14,33);c.text(*m_font,studioPropertyLabel(prop),xx+6,yy+1,muted);
+                c.text(*m_font,value.c_str(),xx+6,yy+16,value=="Default"?muted:text);c.noClip();
             }
         }
-        c.pop();resolutionMenu();
+        c.pop();
+        if(!m_widgetPaletteDrag.empty()||m_widgetDragging)
+        {
+            const float mx=m_studioPointerX-modalX(),my=m_studioPointerY-modalY();
+            std::string kind=m_widgetPaletteDrag,label=m_widgetPaletteDrag;
+            if(m_widgetDragging)
+            {
+                label=m_widgetDragId;kind="stack";
+                for(const auto& row:rows)if(row.id==m_widgetDragId){kind=row.kind;label=row.label.empty()?row.id:row.label;break;}
+            }
+            else for(size_t i=0;i<sizeof(designPalette)/sizeof(designPalette[0]);++i)if(kind==designPalette[i]){label=paletteLabels[i];break;}
+            const float lx=layout.leftDx+280,ly=layout.leftDy+342;
+            if(in(mx,my,lx,ly,lx+330,ly+180))
+            {
+                const float rowY=ly+30.f*static_cast<int>((my-ly)/30.f);
+                c.rect(lx,rowY,330,27,{0.18f,0.65f,0.90f,0.18f});c.roundLine(lx,rowY,330,27,3,1.5f,accent);
+            }
+            c.roundRect(mx+12,my+12,174,30,4,{0.12f,0.30f,0.44f,0.87f});
+            c.roundLine(mx+12,my+12,174,30,4,1,accent);
+            editorWidgetIcon(c,kind,mx+19,my+20,accent);
+            c.clip(mx+37,my+12,145,30);c.text(*m_font,label.c_str(),mx+38,my+17,text);c.noClip();
+        }
+        resolutionMenu();
     }
     void BlueprintWorkspace::updateVisualLibrary(Services& s,float x,float y,bool left,bool click,unsigned pressed)
     {
@@ -3192,6 +3319,7 @@ namespace nx
         if(pressed&4u){if(m_document.redo()){selectGraph(std::min(m_graph,m_document.graphs.size()-1));m_status="Library edit redone.";}return;}
         if(m_widgetDesigner)
         {
+            if((pressed&64u)&&!m_widgetDragging&&m_widgetPaletteDrag.empty()){deleteSelectedWidget();return;}
             const auto layout=widgetLayout();
             const float hx=x-layout.headerDx,hy=y-layout.headerDy;
             if(m_widgetDragging||!m_widgetPaletteDrag.empty()||!(click&&(in(hx,hy,860,116,1000,150)||in(hx,hy,704,116,850,150))))

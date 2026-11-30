@@ -1011,6 +1011,32 @@ namespace nx
         }
         error="Widget page not found.";return false;
     }
+    bool BlueprintDocument::deleteVisualWidget(const std::string& id,const std::string& widget,std::string& error)
+    {
+        if(widget.empty()){error="Page Root cannot be deleted.";return false;}
+        auto assets=m_visualAssets;
+        for(auto& page:assets)if(page.id==id&&page.kind=="widget")
+        {
+            JsonValue root;if(!root.parse(page.source.data(),page.source.size(),error))return false;
+            WidgetMatch match;findVisualWidget(root,widget,match);
+            if(match.matches!=1||!match.siblings){error="Select a unique authored widget.";return false;}
+            const auto collect=[&](auto&& self,const JsonValue& node,std::vector<std::string>& refs)->void
+            {
+                if(const auto* component=node.find("component");component&&!component->text().empty())refs.push_back(component->text());
+                if(node.type()==JsonValue::Type::Array||node.type()==JsonValue::Type::Object)
+                    for(u32 i=0;i<node.count();++i)self(self,*node.at(i),refs);
+            };
+            std::vector<std::string> removed,remaining;
+            collect(collect,*match.item,removed);
+            match.siblings->removeAt(match.index);
+            collect(collect,root,remaining);
+            for(const auto& target:removed)
+                if(std::find(remaining.begin(),remaining.end(),target)==remaining.end())
+                    page.dependencies.erase(std::remove(page.dependencies.begin(),page.dependencies.end(),target),page.dependencies.end());
+            page.source=root.write(true);return replaceVisualAssets(assets,error);
+        }
+        error="Widget page not found.";return false;
+    }
     bool BlueprintDocument::visualWidgetPage(const std::string& id,std::string& source,std::string& error)const
     {
         unsigned nodes=0;std::unordered_set<std::string> names;

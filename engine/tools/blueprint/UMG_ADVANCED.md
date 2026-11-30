@@ -31,3 +31,7 @@ The palette now offers `scaleBox` (one child, default 240×120). It lays its con
 
 ## Pixel fonts
 In a theme's Media properties choose font, then New pixel font. Choose a printable ASCII character and toggle its 8x8 pixels. Clear or reset the current glyph; the starter contains digits, letters (lowercase initially uses uppercase shapes) and common punctuation. Save font creates a new shared BMFont descriptor and PNG atlas, then Apply assigns the path to the selected style. Other screens can reuse it. The original assets are never overwritten. This first pass does not reopen existing fonts for editing or implement Unicode outline/kerning authoring; use the original Cook font tool for those.
+
+## Hierarchy and Details (8.6 development)
+
+Container disclosure arrows collapse/expand descendants (editor-only). The eye changes authored runtime visibility; trash, Delete button or Delete key removes a widget subtree; Ctrl+Z restores it. Reusable definitions survive instance deletion. Dragging displays a translucent widget card and highlights the hierarchy row; native validation determines whether the target accepts children. Details filters properties; Canvas/Stack children expose Anchor and Offset, Grid children expose Grid Slot in Advanced. Page Root is protected. Use Canvas for free positioning and layout boxes for automatic flow. Resizing panels keeps controls at their normal aspect; responsive reflow remains pending. No extra runtime polling.

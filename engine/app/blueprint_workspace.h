@@ -284,6 +284,8 @@ namespace nx
         size_t m_widgetDragRevision=0;
         float m_widgetDragX=0,m_widgetDragY=0;
         std::string m_widgetDragId;
+        std::vector<std::string> m_widgetCollapsed;
+        void deleteSelectedWidget();
         std::string m_widgetSelection,m_designPreviewAsset,m_designPreviewError;
         size_t m_widgetFirst=0,m_designRevision=static_cast<size_t>(-1);
         Ui* m_designUi=nullptr;

@@ -1680,6 +1680,29 @@ NX_TEST(nativeWidgetHierarchyReparentIsTransactional)
     NX_EXPECT(copy.visualAsset(id)->source==doc.visualAsset(id)->source);
 }
 
+NX_TEST(nativeWidgetDeleteSubtreeIsUndoable)
+{
+    BlueprintDocument doc;doc.create();std::string page,error,component,bytes;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error));
+    NX_EXPECT(doc.createVisualAsset("widget",component,error));
+    NX_EXPECT(doc.appendVisualWidget(page,"stack","",error));
+    NX_EXPECT(doc.appendVisualWidget(page,"button","Play",error,"item-1"));
+    NX_EXPECT(doc.appendVisualWidget(page,"component",component,error,"item-1"));
+    NX_EXPECT(doc.appendVisualWidget(page,"component",component,error));
+    const auto original=doc.visualAsset(page)->source;
+    const auto revision=doc.revision();
+    NX_EXPECT(!doc.deleteVisualWidget(page,"",error)&&doc.revision()==revision);
+    NX_EXPECT(!doc.deleteVisualWidget(page,"missing",error)&&doc.revision()==revision);
+    NX_EXPECT(doc.deleteVisualWidget(page,"item-1",error));
+    NX_EXPECT(doc.visualAsset(page)->source.find("Play")==std::string::npos);
+    NX_EXPECT(doc.visualAsset(page)->dependencies.size()==1);
+    NX_EXPECT(doc.deleteVisualWidget(page,"item-4",error));
+    NX_EXPECT(doc.visualAsset(page)->dependencies.empty()&&doc.visualAsset(component)!=nullptr);
+    NX_EXPECT(doc.undo()&&doc.undo()&&doc.visualAsset(page)->source==original);
+    NX_EXPECT(doc.redo()&&doc.redo()&&doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(copy.visualAsset(page)->dependencies.empty());
+}
 NX_TEST(nativeWidgetStackAnchorsPersistAndProtectReparent)
 {
     BlueprintDocument doc;doc.create();std::string id,error,bytes,source;

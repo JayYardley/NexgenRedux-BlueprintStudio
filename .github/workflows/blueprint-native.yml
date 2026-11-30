@@ -1,7 +1,7 @@
 name: Native Blueprint
 on:
   push:
-    branches: ["blueprint/visual-authoring", "blueprint/upstream-*", "blueprint/audio-authoring", "blueprint/node-input-collision-qol", "blueprint/beta-7-development", "blueprint/standalone-studio", "blueprint/beta-8.2-development", "blueprint/beta-8.3-development", "blueprint/beta-8.5-development"]
+    branches: ["blueprint/visual-authoring", "blueprint/upstream-*", "blueprint/audio-authoring", "blueprint/node-input-collision-qol", "blueprint/beta-7-development", "blueprint/standalone-studio", "blueprint/beta-8.2-development", "blueprint/beta-8.3-development", "blueprint/beta-8.5-development", "blueprint/beta-8.6-development"]
   pull_request:
     branches: ["blueprint/verification-base", "blueprint/beta-7-development"]
   workflow_dispatch:

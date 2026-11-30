@@ -232,8 +232,8 @@ with log.open("wb") as output:
         wait_for(widget_has_column,"wide widget hierarchy authoring")
         shot("widget-designer-1920.png")
         # At 1080p the inspector expands to two columns; edit the width
-        # through the second card and verify the native document, not only pixels.
-        click(1810,180)
+        # through the first contextual card and verify the native document, not only pixels.
+        click(1640,180)
         xdo("type","240")
         key("Return")
         key("ctrl+s")
