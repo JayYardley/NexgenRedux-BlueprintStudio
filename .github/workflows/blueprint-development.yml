@@ -1,0 +1,65 @@
+name: Blueprint Studio Development
+on:
+  push:
+    branches: ["blueprint/beta-*-development"]
+    paths:
+      - "engine/**"
+      - "!engine/**/*.md"
+      - "NexgenRedux-Media"
+      - "VERSION"
+      - ".github/workflows/blueprint-development.yml"
+      - "Build Studio.bat"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: blueprint-development-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    name: Development / Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Configure cached native Windows build
+        run: |
+          cmake -S engine -B build-dev -G "Ninja Multi-Config" -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build Studio and focused regression executables
+        run: cmake --build build-dev --config Release --target blueprint_studio nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests --parallel 4
+      - name: Focused Windows runtime and document regression
+        run: ctest --test-dir build-dev -C Release --output-on-failure --timeout 180 -R '^(blueprint_runtime|blueprint_native_document|blueprint_platform_files)$'
+      - name: Smoke test Studio startup
+        run: |
+          $studio = Join-Path $PWD "build-dev/showcase/Release/nexgen-blueprint-studio.exe"
+          $p = Start-Process -FilePath $studio -ArgumentList @('--blueprint-studio','--null','--frames','60','--saves',"`"$env:RUNNER_TEMP/bp-dev-saves`"") -PassThru -Wait
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+      - name: Stage Windows development overlay
+        run: |
+          $out = Join-Path $PWD 'dev-overlay'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          Copy-Item build-dev/showcase/Release/nexgen.exe,build-dev/showcase/Release/nexgen-blueprint-studio.exe $out
+          $media = git rev-parse HEAD:NexgenRedux-Media
+          @("DEVELOPMENT ONLY - not a release", "Commit: $env:GITHUB_SHA", "Media submodule: $media", "Copy both executables beside a matching Nexgen Redux media folder. Back up existing binaries first.") | Set-Content "$out/BUILDINFO.txt"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Studio-development-windows-x64
+          path: dev-overlay/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Cache statistics
+        if: always()
+        run: sccache --show-stats

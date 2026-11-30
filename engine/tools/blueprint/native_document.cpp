@@ -3637,12 +3637,12 @@ namespace nx
         }
         error="Select a widget asset.";return false;
     }
-    bool BlueprintDocument::addWidgetVariableNode(size_t graph,const std::string& name,bool setter,float x,float y,std::string& error)
+    bool BlueprintDocument::addWidgetVariableNode(size_t graph,const std::string& variableName,bool setter,float x,float y,std::string& error)
     {
         if(graph>=graphs.size()){error="Select a widget graph.";return false;}
         const auto* asset=visualAsset(widgetGraphAssets()[graph]);
         if(!asset){error="Select a widget graph.";return false;}
-        const auto at=std::find_if(asset->widgetFields.begin(),asset->widgetFields.end(),[&](const Field& f){return f.name==name;});
+        const auto at=std::find_if(asset->widgetFields.begin(),asset->widgetFields.end(),[&](const Field& f){return f.name==variableName;});
         if(at==asset->widgetFields.end()){error="Unknown widget variable.";return false;}
         const auto field=*at;
         const std::string suffix=field.type=="int"?"Int":field.type=="float"?"Float":field.type=="bool"?"Bool":"Text";

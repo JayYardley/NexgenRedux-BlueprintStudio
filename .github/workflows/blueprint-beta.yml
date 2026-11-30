@@ -1,4 +1,4 @@
-name: Blueprint Studio beta
+name: Blueprint Studio Release
 on:
   push:
     branches: ["blueprint/beta-[0-9]+", "blueprint/beta-[0-9]+.[0-9]+", "blueprint/beta-[0-9]+.[0-9]+.[0-9]+"]

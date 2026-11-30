@@ -218,3 +218,7 @@ The widget variable manager exposes Script: Screen (legacy) / Independent. Enabl
 ### Beta 8.6 Windows verification repair
 
 Run 46393005478 passed document verification; Windows native build failed under MSVC C4456/C2220 because a widget-local type variable shadowed the enclosing WidgetKind in engine/ui/load.cpp. Renamed the local to localType throughout that block; no change to semantics or warning policy. Other jobs were cancelled, not confirmed successful for this revision. New verification required.
+
+### Beta 8.6 three-stage CI and local iteration
+
+Run 46393746333 document, macOS and sanitizer passed; Windows failed C4458/C2220 on addWidgetVariableNode's parameter named name; renamed to variableName. Quick workflow now runs strict cached per-source document compilation and generated checks on development pushes. Windows-only Development runs concurrently on source changes with cached MSVC/Ninja, focused runtime/platform tests and a development executable overlay; superseded development runs cancel by branch. Full Native Blueprint no longer triggers on beta development pushes, but retains release/manual/integration coverage, with parallel jobs and Linux compiler caches. Numbered Release still gates publication on exact-commit full verification and all platform packages; no release triggered. Local Build Studio.bat keeps a persistent build directory, modern CMake copies changed media only. Cold cache timing and new Windows Ninja path require verification. Workflow guide records scope and limitations.

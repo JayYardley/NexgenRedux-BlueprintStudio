@@ -1,9 +1,9 @@
 name: Native Blueprint
 on:
   push:
-    branches: ["blueprint/visual-authoring", "blueprint/upstream-*", "blueprint/audio-authoring", "blueprint/node-input-collision-qol", "blueprint/beta-7-development", "blueprint/standalone-studio", "blueprint/beta-8.2-development", "blueprint/beta-8.3-development", "blueprint/beta-8.5-development", "blueprint/beta-8.6-development"]
+    branches: ["blueprint/visual-authoring", "blueprint/upstream-*", "blueprint/audio-authoring", "blueprint/node-input-collision-qol", "blueprint/standalone-studio"]
   pull_request:
-    branches: ["blueprint/verification-base", "blueprint/beta-7-development"]
+    branches: ["blueprint/verification-base"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -28,6 +28,9 @@ jobs:
         with:
           ref: ${{ inputs.source_ref || github.sha }}
           persist-credentials: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Enable compiler cache
+        run: echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
       - name: Check engine self-contained dependency policy
         run: cmake -DROOT="$GITHUB_WORKSPACE/engine" -P engine/cmake/CheckSelfContained.cmake
       - name: Check generated catalogue
@@ -42,11 +45,7 @@ jobs:
         run: python3 -c 'from pathlib import Path; a=Path("engine/tools/blueprint/examples/camera-orbit.bp.json").read_text(); b=Path("engine/tests/blueprint_orbit_fixture.h").read_text(); assert "R\"BP_ORBIT("+a+")BP_ORBIT\"" in b; t=Path("engine/tools/blueprint/examples/camera-orbit-timeline.bp.json").read_text(); assert "R\"BP_TIME("+t+")BP_TIME\"" in b; u=Path("engine/tools/blueprint/examples/camera-orbit-timed.bp.json").read_text(); assert "R\"BP_TIMED("+u+")BP_TIMED\"" in b'
       - name: Compile native document tests with sanitizers
         run: |
-          g++ -std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -g -O1 \
-            -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie \
-            -Iengine engine/tests/main.cpp engine/tests/test_blueprint_document.cpp \
-            engine/tools/blueprint/native_document.cpp engine/tools/blueprint/native_compile.cpp engine/tools/blueprint/native_import.cpp engine/base/json_tree.cpp engine/base/json_value.cpp \
-            engine/base/memory.cpp engine/base/log.cpp -o /tmp/nx-blueprint-document-tests
+          bash .github/scripts/build-blueprint-document.sh sanitizer /tmp/nx-blueprint-document-tests
       - name: Test Xbox deployment path validation
         run: python3 engine/tools/blueprint/test_deploy_xbox.py
       - name: Run regression tests
@@ -58,17 +57,19 @@ jobs:
   runtime-sanitizer:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: document
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref || github.sha }}
           submodules: true
           persist-credentials: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Enable compiler cache
+        run: echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libgl-dev
       - name: Configure symbolized AddressSanitizer build
-        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_C_FLAGS=-fsanitize=address -fno-omit-frame-pointer" "-DCMAKE_CXX_FLAGS=-fsanitize=address -fno-omit-frame-pointer"
+        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache "-DCMAKE_C_FLAGS=-fsanitize=address -fno-omit-frame-pointer" "-DCMAKE_CXX_FLAGS=-fsanitize=address -fno-omit-frame-pointer"
       - name: Build runtime regression executable
         run: cmake --build build --target nx_blueprint_tests --parallel 4
       - name: Run Blueprint runtime with leak detection
@@ -87,17 +88,19 @@ jobs:
   workspace:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
-    needs: document
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref || github.sha }}
           submodules: true
           persist-credentials: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Enable compiler cache
+        run: echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
       - name: Install native desktop build dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libgl-dev xvfb libgl1-mesa-dri xauth xdotool python3-xlib ffmpeg
       - name: Configure
-        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
       - name: Build native editor and regression executables
         run: cmake --build build --target showcase blueprint_studio nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests nx_blueprint_debug_fixture --parallel 4
       - name: Verify pinned shared Hub and Channels media and native demo startup
@@ -219,7 +222,6 @@ jobs:
 
   portable-desktop:
     name: Native Studio (${{ matrix.name }})
-    needs: document
     strategy:
       fail-fast: false
       matrix:
