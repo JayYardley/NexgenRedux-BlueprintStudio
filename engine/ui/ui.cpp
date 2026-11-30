@@ -26,6 +26,7 @@ namespace nx
 
     Widget::~Widget()
     {
+        if(scriptInstance){scriptInstance->Release();scriptInstance=nullptr;}
         for (Widget* child : children)
         {
             child->parent = nullptr;
@@ -353,6 +354,7 @@ namespace nx
             w->children.clear();
             w->style = nullptr;
             w->locals.clear();w->lifecycleReady=false;
+            if(w->scriptInstance){w->scriptInstance->Release();w->scriptInstance=nullptr;}
             w->ui = nullptr;
         }
         for (u32 i = 0; i < m_layerCount; i++)

@@ -8269,6 +8269,11 @@ namespace nx
                 else if(m_variableTypes){m_variableTypes=false;}
                 else if(in(x,y,974,116,1110,150)){m_focus=0;input.setTyping(false);m_status="Variables closed.";}
                 else if(in(x,y,170,156,370,186)){resetVariableEditor(false);m_status="New instance variable.";}
+                else if(in(x,y,380,156,620,186)&&!widget.empty())
+                {
+                    const auto* asset=m_document.visualAsset(widget);const bool enable=asset&&!asset->independentScript;
+                    if(asset&&m_document.setWidgetIndependent(widget,enable,m_status)){rebuildPins();filterCatalogue();m_status=enable?"Independent widget script enabled.":"Legacy screen callback mode enabled.";}
+                }
                 else if(in(x,y,380,156,620,186)&&canGlobal){resetVariableEditor(true);m_status="New module variable.";}
                 else if(in(x,y,170,190,620,550))
                 {
@@ -9695,7 +9700,8 @@ namespace nx
                 const auto* widget=m_document.visualAsset(m_document.widgetGraphAssets()[m_graph]);
                 c.text(*m_font,(widget?"WIDGET VARIABLES / "+widget->title:"VARIABLES / "+owner).c_str(),170,122,accent);
                 variableButton(974,116,136,"Close");variableButton(170,156,200,widget?"+ Widget variable":"+ Instance field");
-                if(!widget)variableButton(380,156,240,"+ Module variable",!m_document.moduleForOwner(owner).empty());
+                if(widget)variableButton(380,156,240,widget->independentScript?"Script: Independent":"Script: Screen (legacy)");
+                else variableButton(380,156,240,"+ Module variable",!m_document.moduleForOwner(owner).empty());
                 for(size_t i=0;i<10&&m_variableFirst+i<rows.size();++i)
                 {
                     const auto& r=rows[m_variableFirst+i];const float y=190+36*static_cast<float>(i);

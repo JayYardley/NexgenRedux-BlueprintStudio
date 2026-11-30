@@ -1729,6 +1729,25 @@ NX_TEST(nativeWidgetFunctionAccessAndScopedElement)
     NX_EXPECT(copy.setWidgetFunctionPrivate(helper,false,error));
     NX_EXPECT(copy.canCallFunction(0,"WidgetHelper"));
 }
+NX_TEST(nativeIndependentWidgetScriptCompiles)
+{
+    BlueprintDocument doc;doc.create();std::string page,error,bytes,source;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error)&&doc.appendVisualWidget(page,"column","",error));
+    NX_EXPECT(doc.appendVisualWidget(page,"button","Play",error,"item-1"));
+    NX_EXPECT(doc.connectVisualWidget("Screen",page,error));
+    size_t graph=0;NX_EXPECT(doc.openVisualWidgetEvent("Screen",page,"item-2","click",graph,error));
+    NX_EXPECT(doc.addNode(graph,"flow:do-once",300,60,error));
+    NX_EXPECT(doc.connect(graph,0,"then",1,"in",error));
+    NX_EXPECT(doc.setWidgetIndependent(page,true,error));
+    NX_EXPECT(!doc.canCallFunction(0,doc.graphs[graph].name));
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(compileBlueprint(copy,source,error));
+    const auto cls=copy.widgetScriptClass(page);
+    NX_EXPECT(!cls.empty()&&source.find("class "+cls)!=std::string::npos);
+    NX_EXPECT(source.find("bp_flow_state_"+std::to_string(graph)+"_1")!=std::string::npos);
+    NX_EXPECT(copy.visualWidgetPage(page,bytes,error)&&bytes.find("scriptClass")!=std::string::npos);
+}
 NX_TEST(nativeWidgetVariableManagerRoundTrip)
 {
     BlueprintDocument doc;doc.create();std::string page,error,bytes,source;

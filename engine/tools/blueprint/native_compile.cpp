@@ -1214,6 +1214,35 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
             if(!e.flow(index,"then",1,0))return false;
             result+="}\n";
         }
+        if(!document.validateIndependentWidgets(error))return false;
+        const auto widgetOwners=document.widgetGraphAssets();
+        const auto isWidgetScript=[&](size_t i){return !document.widgetScriptClass(widgetOwners[i]).empty();};
+        for(const auto& asset:document.visualAssets())if(asset.independentScript)
+        {
+            result+="class "+document.widgetScriptClass(asset.id)+"\n{\n";
+            for(size_t gi=0;gi<document.graphs.size();++gi)
+            {
+                const auto& g=document.graphs[gi];if(g.owner!=owner||widgetOwners[gi]!=asset.id)continue;
+                for(size_t ni=0;ni<g.nodes.size();++ni)
+                {
+                    const auto& kind=g.nodes[ni].kind;
+                    if(kind=="flow:do-once"||kind=="flow:do-n"||kind=="flow:flip-flop"||kind=="flow:multi-gate"||kind=="flow:controlled-gate")
+                        result+="    int bp_flow_state_"+std::to_string(gi)+"_"+std::to_string(ni)+" = 0;\n";
+                }
+                const auto entry=std::find_if(g.nodes.begin(),g.nodes.end(),[](const BlueprintDocument::Node& node){return node.kind=="entry";});
+                if(entry==g.nodes.end()){error="Missing widget graph entry.";return false;}
+                const auto index=static_cast<size_t>(entry-g.nodes.begin());
+                std::string signature;
+                for(const auto& p:g.parameters){if(!signature.empty())signature+=", ";signature+=p.type+" bp_arg_"+p.name;}
+                const auto start=result.size();result+="    "+g.returnType+" bp_fn_"+g.name+"("+signature+")\n    {\n";
+                spans.push_back({start,result.size(),{gi,index}});
+                Emitter e{document,g,result,error,std::vector<bool>(g.nodes.size(),false),std::vector<bool>(g.nodes.size(),false),gi,location,spans};
+                if(g.returnType!="void"&&!e.returns(index,"then",0))return e.fail(index,"Not every widget execution path returns a value.");
+                if(!e.flow(index,"then",2,0))return false;
+                result+="    }\n";
+            }
+            result+="}\n";
+        }
         std::vector<std::string> classes;
         for(const auto& name:document.behaviours())
         {
@@ -1290,7 +1319,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         // Each Timeline belongs to one screen/Behaviour instance and one Update node.
         for(size_t gi=0;gi<document.graphs.size();++gi)
         {
-            const auto& g=document.graphs[gi];if(g.owner!=classOwner)continue;
+            const auto& g=document.graphs[gi];if(g.owner!=classOwner||isWidgetScript(gi))continue;
             for(size_t ni=0;ni<g.nodes.size();++ni)
             {
                 const auto& kind=g.nodes[ni].kind;
@@ -1315,7 +1344,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         for(size_t graphIndex=0;graphIndex<document.graphs.size();++graphIndex)
         {
             const auto& graph=document.graphs[graphIndex];
-            if(graph.owner!=classOwner||graph.sharedLibrary||!graph.objectType.empty()||graph.dataRole=="enum"||graph.dataRole=="struct")continue;
+            if(graph.owner!=classOwner||graph.sharedLibrary||!graph.objectType.empty()||graph.dataRole=="enum"||graph.dataRole=="struct"||isWidgetScript(graphIndex))continue;
             const bool inheritedEmpty=!parent.empty()&&graph.kind=="event"&&graph.nodes.size()==1;
             const bool timerWrapper=inheritedEmpty&&graph.name=="update"&&!deferred.empty();
             if(inheritedEmpty&&!timerWrapper)continue;

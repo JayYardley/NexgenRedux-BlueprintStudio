@@ -748,8 +748,19 @@ namespace nx
         {return type=="int"||type=="float"||type=="bool"||type=="string";}
         bool validWidgetField(const BlueprintDocument::Field& f)
         {return identifier(f.name)&&widgetFieldType(f.type)&&(!f.initialized||(f.value.size()<=256&&blueprintFieldDefaultValid(f.type,f.value)));}
+        std::string widgetClassName(const std::string& id)
+        {
+            constexpr char hex[]="0123456789abcdef";std::string name="BP_Widget_";
+            for(unsigned char ch:id){name+=hex[ch>>4];name+=hex[ch&15];}
+            return name;
+        }
         bool writeWidgetDefaults(JsonValue& item,const BlueprintDocument::VisualAsset& asset)
         {
+            if(asset.independentScript)
+            {
+                auto* root=item.put("instanceRoot");if(!root)return false;root->setFlag(true);
+                if(!text(item,"scriptClass",widgetClassName(asset.id)))return false;
+            }
             if(asset.widgetFields.empty())return true;
             auto* fields=item.put("widgetLocals");if(!fields)return false;fields->setArray();
             for(const auto& f:asset.widgetFields)
@@ -779,6 +790,8 @@ namespace nx
                 if(!tree.parse(a.source.data(),a.source.size())||
                     (a.kind=="widget"?!tree.root().isArray():!tree.root().isObject()))
                 {error="Invalid reusable visual asset JSON: "+a.id;return false;}
+                if(a.independentScript&&(a.kind!="widget"||tree.root().count()!=1))
+                {error="Independent widget scripts require one top-level widget.";return false;}
                 if(!a.widgetFields.empty())
                 {
                     if(a.kind!="widget"||a.widgetFields.size()>32||tree.root().count()!=1)
@@ -1116,14 +1129,14 @@ namespace nx
                 return true;
             };
             if(!walk(walk,root))return false;
-            if(depth==0&&!page->widgetFields.empty()&&(root.count()!=1||!writeWidgetDefaults(*root.at(0),*page)))
+            if(depth==0&&(!page->widgetFields.empty()||page->independentScript)&&(root.count()!=1||!writeWidgetDefaults(*root.at(0),*page)))
             {error="Widget variables require a single instance root.";return false;}
             return true;
         };
         const auto* page=visualAsset(id);
         if(!page||page->kind!="widget"){error="Select a widget page.";return false;}
         const bool nested=std::any_of(page->dependencies.begin(),page->dependencies.end(),[&](const std::string& dep){const auto* a=visualAsset(dep);return a&&a->kind=="widget";});
-        if(!nested&&page->widgetFields.empty()){source=page->source;error.clear();return true;}
+        if(!nested&&page->widgetFields.empty()&&!page->independentScript){source=page->source;error.clear();return true;}
         JsonValue root;if(!expand(expand,id,"",0,root))return false;
         source=root.write(true);if(source.size()>64*1024){error="Expanded widget page exceeds 64 KiB.";return false;}
         error.clear();return true;
@@ -1761,6 +1774,78 @@ namespace nx
         for(size_t i=0;i<count;++i)if(result[i].empty()&&graphs[i].kind=="function"&&!graphs[i].sharedLibrary&&graphs[i].dataRole.empty()&&graphs[i].objectType.empty()&&sources[i].size()==1)
             result[i]=sources[i][0];
         return result;
+    }
+    std::string BlueprintDocument::widgetScriptClass(const std::string& id) const
+    {
+        const auto* asset=visualAsset(id);
+        return asset&&asset->kind=="widget"&&asset->independentScript?widgetClassName(id):std::string{};
+    }
+    bool BlueprintDocument::validateIndependentWidgets(std::string& error) const
+    {
+        if(std::none_of(m_visualAssets.begin(),m_visualAssets.end(),[](const VisualAsset& a){return a.independentScript;}))return true;
+        const auto owners=widgetGraphAssets();
+        const auto independent=[&](size_t i){return !widgetScriptClass(owners[i]).empty();};
+        // The current ABI cannot pass an implicit widget instance across the screen boundary.
+        // Reject such calls rather than silently emit screen-owned state or a duplicate method.
+        for(size_t i=0;i<graphs.size();++i)
+        {
+            const auto& g=graphs[i];const bool own=independent(i);
+            if(own&&(g.kind!="function"||g.sharedLibrary||g.inlineMacro||g.collapsed||!g.dataRole.empty()||!g.objectType.empty()))
+            {error="Independent widgets require ordinary function graphs: "+g.name;return false;}
+            for(const auto& n:g.nodes)
+            {
+                const auto& k=n.kind;
+                if(blueprintNamedCall(k))
+                {
+                    const auto* target=k=="call:library"?libraryFunction(n.ref):function(g.owner,n.ref);
+                    if(target)
+                    {
+                        const size_t j=static_cast<size_t>(target-graphs.data());
+                        if((independent(j)&&(!own||owners[j]!=owners[i]))||(own&&k!="call:library"&&owners[j]!=owners[i]))
+                        {error="Widget script calls need the same instance or a shared library: "+g.name+" -> "+n.ref;return false;}
+                    }
+                }
+                if(!own)continue;
+                const auto* spec=blueprintSpec(k);
+                const bool supported=k=="entry"||k=="return:function"||k=="branch"||k=="sequence"||k=="repeat"||
+                    k=="call:function"||k=="call:expression"||k=="call:library"||k=="ui:element"||
+                    k.rfind("api:",0)==0||k.rfind("literal:",0)==0||k.rfind("null:",0)==0||
+                    k.rfind("capture:",0)==0||k.rfind("local:set:",0)==0||k.rfind("select:",0)==0||
+                    k.rfind("make:",0)==0||k.rfind("constant:",0)==0||k.rfind("array:",0)==0||
+                    k.rfind("flow:",0)==0||k.rfind("data:",0)==0||(spec&&!spec->operation.empty());
+                if(!supported||k=="data:object-self"||k=="data:write-struct")
+                {error="Move screen-owned state or unsupported node out of independent widget graph "+g.name+": "+k;return false;}
+            }
+        }
+        // A callback on a legacy page cannot be moved exclusively to a different receiver.
+        for(const auto& page:m_visualAssets)if(page.kind=="widget")
+        {
+            JsonTree tree;if(!tree.parse(page.source.data(),page.source.size()))continue;
+            std::vector<WidgetHandler> handlers;widgetHandlers(tree.root(),handlers);
+            for(const auto& handler:handlers)for(size_t i=0;i<graphs.size();++i)
+                if("bp_fn_"+graphs[i].name==handler.method&&graphs[i].kind=="function"&&
+                    (owners[i]==page.id||visualWidgetUsesFunction(graphs[i].owner,graphs[i].name)))
+                {
+                    if(independent(i)&&owners[i]!=page.id)
+                    {error="Callback shared with another widget cannot be isolated: "+handler.method;return false;}
+                    if(page.independentScript&&owners[i]!=page.id)
+                    {error="Assign callback exclusively to its widget before enabling an independent script: "+handler.method;return false;}
+                }
+        }
+        return true;
+    }
+    bool BlueprintDocument::setWidgetIndependent(const std::string& id,bool enabled,std::string& error)
+    {
+        auto assets=m_visualAssets;
+        for(auto& asset:assets)if(asset.id==id&&asset.kind=="widget")
+        {
+            if(asset.independentScript==enabled){error.clear();return true;}
+            asset.independentScript=enabled;
+            BlueprintDocument staged;staged.graphs=graphs;staged.m_visualAssets=assets;
+            if(!validVisualAssets(assets,error)||!staged.validateIndependentWidgets(error))return false;
+            return replaceVisualAssets(assets,error);
+        }
+        error="Select a widget asset.";return false;
     }
     bool BlueprintDocument::visualWidgetUsesFunction(const std::string& owner,const std::string& functionName)const
     {
@@ -2778,6 +2863,9 @@ namespace nx
                     if(!d.isString()){error="Invalid visual asset dependency.";return false;}
                     entry.dependencies.emplace_back(d.text());
                 }
+                const auto independent=a["independentScript"];
+                if(independent.exists()&&independent.type()!=JsonTree::Type::Bool){error="Invalid independent widget script flag.";return false;}
+                entry.independentScript=independent.flag();
                 const auto fields=a["widgetFields"];
                 if(fields.exists())
                 {
@@ -3099,6 +3187,7 @@ namespace nx
                 auto* item=list->add();
                 if(!item||!text(*item,"id",a.id)||!text(*item,"kind",a.kind)||
                     !text(*item,"title",a.title)||!text(*item,"source",a.source))return fail();
+                if(a.independentScript){auto* flag=item->put("independentScript");if(!flag)return fail();flag->setFlag(true);}
                 if(!a.widgetFields.empty())
                 {
                     auto* fields=item->put("widgetFields");if(!fields)return fail();fields->setArray();
@@ -3391,6 +3480,9 @@ namespace nx
         const auto& caller=graphs[graph];
         const auto* first=function(caller.owner,target);
         if(!first)return false;
+        const auto owners=widgetGraphAssets();
+        const auto callerClass=widgetScriptClass(owners[graph]),targetClass=widgetScriptClass(owners[static_cast<size_t>(first-graphs.data())]);
+        if(callerClass!=targetClass&&(!callerClass.empty()||!targetClass.empty()))return false;
         if(first->widgetPrivate&&widgetGraphAssets()[graph]!=first->widgetAsset)return false;
         std::vector<const Graph*> work{first},seen;
         while(!work.empty())
@@ -4023,6 +4115,7 @@ namespace nx
     }
     bool BlueprintDocument::functions(std::string& error) const
     {
+        if(!validateIndependentWidgets(error))return false;
         std::unordered_set<std::string> dataNames,objectMethods,methodGraphs;
         for(const auto& g:graphs)
         {

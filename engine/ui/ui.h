@@ -85,6 +85,7 @@ namespace nx
         const LocalState* localState(const std::string& name, LocalType type) const;
         LocalState* writableLocalState(const std::string& name, LocalType type);
         bool instanceRoot=false,lifecycleReady=false;
+        asIScriptObject* scriptInstance=nullptr; // held by the instance root
         Widget* widgetInstance();
         asIScriptFunction* events[static_cast<size_t>(UiEvent::Count)] = {};
         void (*native)(Ui& ui, Widget& w) = nullptr;   // instead, for the engine's own
@@ -285,7 +286,7 @@ namespace nx
         bool readFile(const char* name, FileData& out, char (&path)[192]);
         bool fail(const char* file, u32 line, const char* what, const char* name);
         // load.cpp
-        Widget* build(JsonTree::Value v, Widget& into, const char* file, asIScriptObject* screen,bool designOnly);
+        Widget* build(JsonTree::Value v, Widget& into, const char* file, asIScriptObject* screen,bool designOnly,asIScriptObject* receiver=nullptr);
         bool watch(const char* path);
 
         Canvas& m_canvas;

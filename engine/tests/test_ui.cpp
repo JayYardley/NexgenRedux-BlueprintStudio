@@ -242,6 +242,28 @@ NX_TEST(uiFilesAreChecked)
     NX_EXPECT(!w.screens.failed());
 }
 
+NX_TEST(uiIndependentScriptReceivers)
+{
+    Rig w;
+    w.platform.extraPath="showcase/shapes/main.as";
+    w.platform.extraText=R"AS(class BP_Widget_Test {
+        int count=0;
+        void hit(Widget@ x) { ++count; Save::set(x.id,count==1?"one":"two"); }
+    }
+    class S : Screen { void onEnter() {} void draw(Canvas@ c) { c.designHeight(720); Ui::draw(c); } })AS";
+    w.screens.init(w.services,"showcase","main");w.step(2);w.screens.push("shapes");w.step(4);
+    NX_EXPECT(!w.screens.failed());
+    auto& ui=*w.services.ui;
+    const char* page=R"UI([{"button":"A","id":"a","instanceRoot":true,"scriptClass":"BP_Widget_Test","click":"hit"},{"button":"B","id":"b","instanceRoot":true,"scriptClass":"BP_Widget_Test","click":"hit"}])UI";
+    NX_EXPECT(ui.loadPage(page,strlen(page),ui.root(),w.screens.object()));
+    auto* a=named(w,"a");auto* b=named(w,"b");
+    NX_EXPECT(a&&b&&a->scriptInstance&&b->scriptInstance&&a->scriptInstance!=b->scriptInstance);
+    if(!a||!b)return;
+    ui.queue(*a,UiEvent::Click);ui.queue(*b,UiEvent::Click);w.step(2);
+    NX_EXPECT(is(w,"a","one")&&is(w,"b","one"));
+    ui.queue(*a,UiEvent::Click);w.step(2);
+    NX_EXPECT(is(w,"a","two")&&is(w,"b","one"));
+}
 NX_TEST(uiWidgetInstanceLocalsAndLifecycle)
 {
     Rig w;

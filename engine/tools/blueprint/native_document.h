@@ -102,6 +102,7 @@ namespace nx
             std::string id,kind,title,source;
             std::vector<std::string> dependencies;
             std::vector<Field> widgetFields{};
+            bool independentScript=false;
         };
         const std::vector<VisualAsset>& visualAssets()const{return m_visualAssets;}
         const VisualAsset* visualAsset(const std::string& id)const;
@@ -132,6 +133,9 @@ namespace nx
         bool visualWidgetForOwner(const std::string& id,const std::string& owner,std::string& json,std::string& error)const;
         // Resolve explicit owners and migrate legacy callbacks/helpers without rewriting runtime symbols.
         std::vector<std::string> widgetGraphAssets() const;
+        std::string widgetScriptClass(const std::string& asset) const;
+        bool setWidgetIndependent(const std::string& asset,bool enabled,std::string& error);
+        bool validateIndependentWidgets(std::string& error) const;
         bool visualWidgetUsesFunction(const std::string& owner,const std::string& functionName)const;
         bool setVisualTheme(const std::string& page,const std::string& theme,std::string& error);
         bool visualWidgetTheme(const std::string& page,std::string& source,std::string& error)const;
