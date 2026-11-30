@@ -23,13 +23,13 @@
 
 ## What you can build
 
-The ambition is a complete visual authoring environment for games, interactive applications, dashboards and cinematic experiences. Start with a project, assemble its world, create reusable behaviours, design its interface, orchestrate its events, and compile the result into a native Redux project.
+The ambition is a complete visual authoring environment for games, interactive applications, dashboards and cinematic experiences. Start with a project, assemble its world, create reusable behaviours, design its interface, orchestrate its events, and compile the result into a native Nexgen Redux project.
 
 | Build a game | Design an experience | Create a reusable system |
 | :--- | :--- | :--- |
 | First-person exploration, third-person adventures, 2D platformers, puzzle games and physics-driven prototypes | Animated HUDs, menus, interactive dashboards, camera sequences and scripted presentations | Actor classes, component assemblies, gameplay libraries, UI themes, sound effects and reusable templates |
 
-The beta is built around real Redux functionality rather than a separate simulated engine. Visual graphs compile to AngelScript, using the same native runtime and asset formats. A project can combine visual authoring with the underlying engine tools where necessary.
+The beta is built around real Nexgen Redux functionality rather than a separate simulated engine. Visual graphs compile to AngelScript, using the same native runtime and asset formats. A project can combine visual authoring with the underlying engine tools where necessary.
 
 ## The authoring workspaces
 
@@ -54,7 +54,7 @@ The intended beta evolution includes tighter native scene-file editing, improved
 
 Compose menus, inventory screens, health bars, interactive HUDs and reusable UI components. Use a widget hierarchy, responsive layouts, anchors, alignment, style themes, media, controller navigation and animated properties. Preview the design against target display sizes and connect widget events to gameplay graphs.
 
-During beta, expect improvements to drag-and-drop composition, font and glyph authoring, nested component workflows, visual state previews, interaction design and animation tools. The goal is one coherent UI workflow, using the native Redux UI system.
+During beta, expect improvements to drag-and-drop composition, font and glyph authoring, nested component workflows, visual state previews, interaction design and animation tools. The goal is one coherent UI workflow, using the native Nexgen Redux UI system.
 
 ### Sequencing and cinematics
 
@@ -68,9 +68,9 @@ Create and edit sounds with native waveform synthesis, envelopes, pitch and effe
 
 ### Projects, templates and references
 
-Start from a blank project or an editable starter such as first person, third person, cinematic showcase, flight, rolling ball, health HUD, bouncing sphere or native tiles. The permanent Redux reference library contains original examples to study and convert into private editable copies where supported.
+Start from a blank project or an editable starter such as first person, third person, cinematic showcase, flight, rolling ball, health HUD, bouncing sphere or native tiles. The permanent Nexgen Redux reference library contains original examples to study and convert into private editable copies where supported.
 
-The reference library is a key part of beta development: every difficult conversion helps identify missing nodes, data types, editor tools and runtime workflows. Not every Redux demo can yet be fully converted into an editable Blueprint project.
+The reference library is a key part of beta development: every difficult conversion helps identify missing nodes, data types, editor tools and runtime workflows. Not every Nexgen Redux demo can yet be fully converted into an editable Blueprint project.
 
 ## From idea to playable project
 
