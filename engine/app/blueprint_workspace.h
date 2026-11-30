@@ -277,7 +277,15 @@ namespace nx
         std::string m_widgetChoiceProperty;
         bool m_widgetInlineReplace=false;
         std::string m_widgetPaletteQuery,m_widgetHierarchyQuery,m_widgetPropertyQuery;
-        std::vector<std::string> m_widgetLocks;
+        std::vector<std::string> m_widgetLocks,m_widgetMulti;
+        float m_widgetZoom=1,m_widgetPanX=0,m_widgetPanY=0,m_widgetPanLastX=0,m_widgetPanLastY=0;
+        bool m_widgetPanning=false,m_widgetFocusKey=false,m_widgetMarquee=false;
+        float m_widgetMarqueeX=0,m_widgetMarqueeY=0,m_widgetMarqueeEndX=0,m_widgetMarqueeEndY=0;
+        bool widgetSelected(const std::string& id) const;
+        bool widgetGroupActive() const;
+        void selectWidget(const std::string& id,bool toggle=false,bool keepGroup=false);
+        bool moveWidgetSelection(float dx,float dy);
+        bool alignWidgetSelection(unsigned mode);
         bool m_widgetGrid=false,m_widgetSnap=false,m_widgetSafeZones=false;
         int m_widgetResizeX=0,m_widgetResizeY=0;
         float m_widgetResizeWidth=0,m_widgetResizeHeight=0;
@@ -309,6 +317,7 @@ namespace nx
             float leftDx=0,leftDy=0,rightDx=0,rightDy=0,propsDy=0,headerDx=0,headerDy=0;
             float previewX=0,previewY=0,previewWidth=0,previewHeight=208,previewScale=208.f/720.f,previewScaleX=208.f/720.f;
             float timelineX=0,timelineY=0,timelineWidth=0,timelineScale=1;
+            float viewportX=630,viewportY=207,viewportWidth=370,viewportHeight=208;
             float leftScale=1,rightScale=1,centerLeft=0,centerRight=0;
             float paletteStart=192,paletteEnd=322,hierarchyStart=342,hierarchyEnd=522,propertyEnd=619;
             unsigned paletteRows=5,hierarchyRows=6;

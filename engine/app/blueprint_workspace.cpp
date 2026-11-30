@@ -600,7 +600,7 @@ namespace nx
         if(found==m_document.graphs.end())return;
         selectGraph(static_cast<size_t>(found-m_document.graphs.begin()));
         m_assetBrowser=m_assetLibrary=true;m_visualInput=0;m_visualSelection=tab.asset;
-        m_widgetChoiceProperty.clear();m_widgetPaletteQuery.clear();m_widgetHierarchyQuery.clear();m_widgetPropertyQuery.clear();m_widgetPropertyFirst=0;m_widgetDesigner=tab.widget;m_visualPlacement=!tab.widget;m_visualWorkspace=tab.workspace;m_widgetPaletteFirst=0;m_widgetPaletteCategory=0;m_widgetPaletteDrag.clear();
+        m_widgetMulti.clear();m_widgetZoom=1;m_widgetPanX=m_widgetPanY=0;m_widgetPanning=m_widgetMarquee=false;m_widgetChoiceProperty.clear();m_widgetPaletteQuery.clear();m_widgetHierarchyQuery.clear();m_widgetPropertyQuery.clear();m_widgetPropertyFirst=0;m_widgetDesigner=tab.widget;m_visualPlacement=!tab.widget;m_visualWorkspace=tab.workspace;m_widgetPaletteFirst=0;m_widgetPaletteCategory=0;m_widgetPaletteDrag.clear();
         m_widgetPalette=m_widgetEvents=m_widgetNavigation=m_widgetUnbind=m_widgetAnchors=m_widgetTimeline=m_widgetTimelinePlay=false;
         m_widgetTimelineTime=0;m_widgetSelection=tab.selection;m_widgetFirst=tab.widget?tab.first:0;
         m_widgetFourThree=tab.fourThree;
@@ -2465,6 +2465,90 @@ namespace nx
             return out;
         }
     }
+    bool BlueprintWorkspace::widgetGroupActive() const
+    {
+        return !m_widgetSelection.empty()&&m_widgetMulti.size()>1&&std::find(m_widgetMulti.begin(),m_widgetMulti.end(),m_widgetSelection)!=m_widgetMulti.end();
+    }
+    bool BlueprintWorkspace::widgetSelected(const std::string& id) const
+    {
+        return id==m_widgetSelection||(widgetGroupActive()&&std::find(m_widgetMulti.begin(),m_widgetMulti.end(),id)!=m_widgetMulti.end());
+    }
+    void BlueprintWorkspace::selectWidget(const std::string& id,bool toggle,bool keepGroup)
+    {
+        if(toggle&&!id.empty())
+        {
+            if(!widgetGroupActive()){m_widgetMulti.clear();if(!m_widgetSelection.empty())m_widgetMulti.push_back(m_widgetSelection);}
+            const auto it=std::find(m_widgetMulti.begin(),m_widgetMulti.end(),id);
+            if(it==m_widgetMulti.end()){m_widgetMulti.push_back(id);m_widgetSelection=id;}
+            else{m_widgetMulti.erase(it);m_widgetSelection=m_widgetMulti.empty()?"":m_widgetMulti.back();}
+        }
+        else if(keepGroup&&widgetGroupActive()&&widgetSelected(id))m_widgetSelection=id;
+        else {m_widgetMulti.clear();m_widgetSelection=id;}
+        m_widgetPropertyFirst=0;
+    }
+    bool BlueprintWorkspace::moveWidgetSelection(float dx,float dy)
+    {
+        if(!m_designUi||m_widgetSelection.empty())return false;
+        const auto ids=widgetGroupActive()?m_widgetMulti:std::vector<std::string>{m_widgetSelection};
+        std::vector<BlueprintDocument::WidgetPosition> positions;
+        for(const auto& id:ids)
+        {
+            auto* item=m_designUi->find(id.c_str());if(!item||widgetLocked(id))continue;
+            bool parentSelected=false;
+            for(auto* parent=item->parent;parent;parent=parent->parent)
+                if(!parent->id.empty()&&!widgetLocked(parent->id)&&std::find(ids.begin(),ids.end(),parent->id)!=ids.end()){parentSelected=true;break;}
+            if(parentSelected)continue;
+            const float scale=std::max(item->visualScale(),0.000001f);
+            positions.push_back({id,item->translateX+dx/scale,item->translateY+dy/scale});
+        }
+        if(positions.empty())return false;
+        return m_document.translateVisualWidgets(m_visualSelection,positions,m_status);
+    }
+    bool BlueprintWorkspace::alignWidgetSelection(unsigned mode)
+    {
+        if(!m_designUi||!widgetGroupActive()||mode>7)return false;
+        struct Bounds {Widget* item;float x,y,w,h,scale;};
+        std::vector<Bounds> bounds;
+        for(const auto& id:m_widgetMulti)
+        {
+            auto* item=m_designUi->find(id.c_str());if(!item||widgetLocked(id)||!item->paints())continue;
+            bool ancestorSelected=false;
+            for(auto* parent=item->parent;parent;parent=parent->parent)
+                if(!parent->id.empty()&&!widgetLocked(parent->id)&&widgetSelected(parent->id)){ancestorSelected=true;break;}
+            const float factor=item->visualScale();if(ancestorSelected||factor<=0)continue;
+            float sx=0,sy=0;m_designUi->place(*item,sx,sy);bounds.push_back({item,sx,sy,item->w*factor,item->h*factor,factor});
+        }
+        if(bounds.size()<(mode>=6?3u:2u)){m_status=mode>=6?"Select at least three unlocked widgets to distribute.":"Select at least two unlocked widgets to align.";return false;}
+        float left=bounds.front().x,top=bounds.front().y,right=left+bounds.front().w,bottom=top+bounds.front().h;
+        for(const auto& box:bounds){left=std::min(left,box.x);top=std::min(top,box.y);right=std::max(right,box.x+box.w);bottom=std::max(bottom,box.y+box.h);}
+        float cursor=0,gap=0;
+        if(mode>=6)
+        {
+            const bool horizontal=mode==6;
+            std::stable_sort(bounds.begin(),bounds.end(),[horizontal](const Bounds& a,const Bounds& b){return horizontal?a.x<b.x:a.y<b.y;});
+            float total=0;for(const auto& box:bounds)total+=horizontal?box.w:box.h;
+            cursor=horizontal?left:top;gap=((horizontal?right-left:bottom-top)-total)/static_cast<float>(bounds.size()-1);
+        }
+        std::vector<BlueprintDocument::WidgetPosition> positions;
+        for(const auto& box:bounds)
+        {
+            float dx=0,dy=0;
+            switch(mode)
+            {
+                case 0:dx=left-box.x;break;
+                case 1:dx=(left+right-box.w)*0.5f-box.x;break;
+                case 2:dx=right-box.w-box.x;break;
+                case 3:dy=top-box.y;break;
+                case 4:dy=(top+bottom-box.h)*0.5f-box.y;break;
+                case 5:dy=bottom-box.h-box.y;break;
+                case 6:dx=cursor-box.x;cursor+=box.w+gap;break;
+                case 7:dy=cursor-box.y;cursor+=box.h+gap;break;
+            }
+            positions.push_back({box.item->id,box.item->translateX+dx/box.scale,box.item->translateY+dy/box.scale});
+        }
+        if(!m_document.translateVisualWidgets(m_visualSelection,positions,m_status))return false;
+        m_status=mode>=6?"Selection distributed. Ctrl+Z restores positions.":"Selection aligned. Ctrl+Z restores positions.";return true;
+    }
     bool BlueprintWorkspace::widgetLocked(const std::string& id) const
     {
         return std::find(m_widgetLocks.begin(),m_widgetLocks.end(),m_visualSelection+"/"+id)!=m_widgetLocks.end();
@@ -2524,7 +2608,15 @@ namespace nx
         layout.timelineScale=timelineHeight/194.f;
         layout.timelineX=l;layout.timelineY=kBottom-48-timelineHeight-oy;layout.timelineWidth=r-l;
         const float bottom=m_widgetTimeline?layout.timelineY-8:kBottom-48-oy;
+        layout.viewportX=l;layout.viewportY=t;layout.viewportWidth=r-l;layout.viewportHeight=std::max(20.f,bottom-t);
         apply(fitUiDesign(l+10,t+10,r-l-20,std::max(20.f,bottom-t-20),uiDesignSize(target.resolution)));
+        if(m_widgetDesigner)
+        {
+            layout.previewX+=(1-m_widgetZoom)*layout.previewWidth*0.5f+m_widgetPanX;
+            layout.previewY+=(1-m_widgetZoom)*layout.previewHeight*0.5f+m_widgetPanY;
+            layout.previewWidth*=m_widgetZoom;layout.previewHeight*=m_widgetZoom;
+            layout.previewScale*=m_widgetZoom;layout.previewScaleX*=m_widgetZoom;
+        }
         return layout;
     }
     void BlueprintWorkspace::deleteSelectedWidget()
@@ -2532,7 +2624,7 @@ namespace nx
         if(m_widgetSelection.empty()){m_status="Select a widget to delete (Page Root is protected).";return;}
         if(m_document.deleteVisualWidget(m_visualSelection,m_widgetSelection,m_status))
         {
-            m_widgetSelection.clear();m_widgetDragging=m_widgetPreviewDrag=m_widgetTimelinePlay=false;
+            m_widgetMulti.clear();m_widgetSelection.clear();m_widgetDragging=m_widgetPreviewDrag=m_widgetTimelinePlay=false;
             m_widgetTimelineTime=0;m_status="Widget deleted. Ctrl+Z restores the entire subtree.";
         }
     }
@@ -2543,9 +2635,32 @@ namespace nx
         JsonTree tree;if(!tree.parse(page->source.data(),page->source.size()))return;
         const auto layout=widgetLayout();
         const float pointerX=x,pointerY=y;
+        const bool overViewport=in(pointerX,pointerY,layout.viewportX,layout.viewportY,layout.viewportX+layout.viewportWidth,layout.viewportY+layout.viewportHeight);
+        if(layout.wide&&!m_targetResolutionMenu&&!m_widgetPreviewDrag&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&!m_widgetMarquee)
+        {
+            const bool middle=s.input->raw().mouseButtons[2];
+            if(m_widgetPanning|| (middle&&overViewport))
+            {
+                if(middle)
+                {
+                    if(m_widgetPanning){m_widgetPanX+=pointerX-m_widgetPanLastX;m_widgetPanY+=pointerY-m_widgetPanLastY;}
+                    m_widgetPanLastX=pointerX;m_widgetPanLastY=pointerY;m_widgetPanning=true;
+                }
+                else m_widgetPanning=false;
+                return;
+            }
+            if(overViewport&&s.input->wheel()!=0)
+            {
+                const float next=std::clamp(m_widgetZoom*std::pow(1.2f,s.input->wheel()>0?1.f:-1.f),0.25f,5.f);
+                const float ratio=next/m_widgetZoom;
+                m_widgetPanX+=(1-ratio)*(pointerX-layout.previewX-layout.previewWidth*0.5f);
+                m_widgetPanY+=(1-ratio)*(pointerY-layout.previewY-layout.previewHeight*0.5f);
+                m_widgetZoom=next;return;
+            }
+        }
         if(layout.wide&&!m_targetResolutionMenu)
         {
-            if(click&&!m_widgetPreviewDrag&&!m_widgetDragging)
+            if(click&&!m_widgetPreviewDrag&&!m_widgetDragging&&!m_widgetMarquee)
             {
                 if(y>=112-modalY()&&y<kBottom-48-modalY()&&std::abs(x-(layout.centerLeft-6))<=5)m_widgetSplitter=1;
                 else if(y>=112-modalY()&&y<kBottom-48-modalY()&&std::abs(x-(layout.centerRight+6))<=5)m_widgetSplitter=2;
@@ -2651,6 +2766,14 @@ namespace nx
                 else openFloatingPanel(s,index);
             }
             else if(x>=420){m_widgetPaletteCategory=(m_widgetPaletteCategory+1)%5;m_widgetPaletteFirst=0;}
+            else
+            {
+                const auto prefix=m_visualSelection+"/";std::vector<DesignRow> allRows;designRows(tree.root(),allRows,0);
+                const bool anyCollapsed=std::any_of(m_widgetCollapsed.begin(),m_widgetCollapsed.end(),[&](const std::string& key){return key.rfind(prefix,0)==0;});
+                m_widgetCollapsed.erase(std::remove_if(m_widgetCollapsed.begin(),m_widgetCollapsed.end(),[&](const std::string& key){return key.rfind(prefix,0)==0;}),m_widgetCollapsed.end());
+                if(!anyCollapsed)for(const auto& entry:allRows)if(entry.hasChildren)m_widgetCollapsed.push_back(prefix+entry.id);
+                m_widgetFirst=0;
+            }
             return;
         }
         if(in(x,y,280,layout.paletteStart,610,layout.paletteEnd)&&!m_widgetDragging&&m_widgetPaletteDrag.empty())
@@ -2678,7 +2801,7 @@ namespace nx
             NX_INFO("Blueprint Studio: palette request %s, parent %s",kind.c_str(),parent.empty()?"<root>":parent.c_str());
             if(m_document.appendVisualWidget(m_visualSelection,kind,"",m_status,parent,&addedId))
             {
-                m_widgetSelection=addedId;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;
+                m_widgetMulti.clear();m_widgetSelection=addedId;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;
                 m_status="Added widget. Select a container or Page Root to add more.";
                 NX_INFO("Blueprint Studio: added widget %s (%s)",addedId.c_str(),kind.c_str());
             }
@@ -2767,12 +2890,13 @@ namespace nx
         const float previewX=layout.previewX,previewY=layout.previewY;
         if(layout.wide&&click&&!m_widgetPreviewDrag&&!m_widgetDragging&&m_widgetPaletteDrag.empty())
         {
-            const float barX=layout.centerRight-180,barY=92-modalY();
+            const float barX=layout.centerRight-236,barY=92-modalY();
             if(in(pointerX,pointerY,barX,barY,layout.centerRight,barY+20))
             {
                 if(pointerX<barX+60)m_widgetGrid=!m_widgetGrid;
                 else if(pointerX<barX+120)m_widgetSnap=!m_widgetSnap;
-                else m_widgetSafeZones=!m_widgetSafeZones;
+                else if(pointerX<barX+180)m_widgetSafeZones=!m_widgetSafeZones;
+                else{m_widgetZoom=1;m_widgetPanX=m_widgetPanY=0;}
                 return;
             }
         }
@@ -2794,8 +2918,7 @@ namespace nx
                     const float nextX=m_widgetBaseX+(m_widgetResizeX<0?m_widgetResizeWidth-nextW:0.f),nextY=m_widgetBaseY+(m_widgetResizeY<0?m_widgetResizeHeight-nextH:0.f);
                     if(m_document.resizeVisualWidget(m_visualSelection,m_widgetSelection,nextX,nextY,nextW,nextH,m_status))m_status="Widget size updated. Ctrl+Z restores the entire resize.";
                 }
-                else if(m_document.translateVisualWidget(m_visualSelection,m_widgetSelection,
-                    std::round(m_widgetBaseX+m_widgetPreviewDx/m_widgetDragScale),std::round(m_widgetBaseY+m_widgetPreviewDy/m_widgetDragScale),m_status))
+                else if(moveWidgetSelection(std::round(m_widgetPreviewDx),std::round(m_widgetPreviewDy)))
                     m_status="Widget position updated. Ctrl+Z undoes the entire drag.";
             }
             else m_status="Widget drag cancelled or unchanged.";
@@ -2818,6 +2941,31 @@ namespace nx
             }
             m_widgetDragId.clear();return;
         }
+        if(m_widgetMarquee)
+        {
+            m_widgetMarqueeEndX=std::clamp(pointerX,layout.viewportX,layout.viewportX+layout.viewportWidth);
+            m_widgetMarqueeEndY=std::clamp(pointerY,layout.viewportY,layout.viewportY+layout.viewportHeight);
+            if(left)return;
+            m_widgetMarquee=false;
+            const float x1=(std::min(m_widgetMarqueeX,m_widgetMarqueeEndX)-previewX)/layout.previewScaleX,x2=(std::max(m_widgetMarqueeX,m_widgetMarqueeEndX)-previewX)/layout.previewScaleX;
+            const float y1=(std::min(m_widgetMarqueeY,m_widgetMarqueeEndY)-previewY)/previewScale,y2=(std::max(m_widgetMarqueeY,m_widgetMarqueeEndY)-previewY)/previewScale;
+            if(m_designUi&&x2-x1>2&&y2-y1>2)
+            {
+                std::vector<DesignRow> allRows;designRows(tree.root(),allRows,0);
+                m_widgetMulti.clear();
+                for(const auto& row:allRows)if(!row.id.empty())
+                {
+                    auto* item=m_designUi->find(row.id.c_str());if(!item||!item->paints())continue;
+                    bool visible=true;for(auto* parent=item->parent;parent;parent=parent->parent)if(!parent->paints()){visible=false;break;}
+                    if(!visible)continue;
+                    float sx=0,sy=0;m_designUi->place(*item,sx,sy);const float factor=item->visualScale();
+                    if(factor>0&&sx>=x1&&sy>=y1&&sx+item->w*factor<=x2&&sy+item->h*factor<=y2)m_widgetMulti.push_back(row.id);
+                }
+                m_widgetSelection=m_widgetMulti.empty()?"":m_widgetMulti.back();m_widgetPropertyFirst=0;
+                m_status=std::to_string(m_widgetMulti.size())+" widgets selected.";
+            }
+            return;
+        }
         if(!click)
         {
             if(layout.wide&&!m_widgetEvents&&!m_widgetAnchors&&m_widgetChoiceProperty.empty()&&in(x,y,630,439,1000,layout.propertyEnd))
@@ -2831,11 +2979,16 @@ namespace nx
             }
             return;
         }
-        if(m_designUi&&m_designPreviewError.empty()&&
+        if(m_designUi&&m_designPreviewError.empty()&&overViewport&&
             in(pointerX,pointerY,previewX,previewY,previewX+previewWidth,previewY+previewHeight))
         {
             const float localX=(pointerX-previewX)/layout.previewScaleX,localY=(pointerY-previewY)/previewScale;
-            if(!m_widgetSelection.empty()&&!widgetLocked(m_widgetSelection)&&!m_widgetTimeline)
+            const bool control=s.input->raw().keys[static_cast<size_t>(Key::Control)],alt=s.input->raw().keys[static_cast<size_t>(Key::Alt)];
+            if(alt)
+            {
+                m_widgetMarquee=true;m_widgetMarqueeX=m_widgetMarqueeEndX=pointerX;m_widgetMarqueeY=m_widgetMarqueeEndY=pointerY;return;
+            }
+            if(!control&&!widgetGroupActive()&&!m_widgetSelection.empty()&&!widgetLocked(m_widgetSelection)&&!m_widgetTimeline)
             {
                 if(auto* selected=m_designUi->find(m_widgetSelection.c_str()))
                 {
@@ -2873,7 +3026,8 @@ namespace nx
             {
                 const auto slash=item->id.find('/');
                 if(slash!=std::string::npos)if(auto* outer=m_designUi->find(item->id.substr(0,slash).c_str()))item=outer;
-                m_widgetSelection=item->id;m_widgetPropertyFirst=0;
+                selectWidget(item->id,control,true);
+                if(control){m_status=widgetGroupActive()?std::to_string(m_widgetMulti.size())+" widgets selected.":"Widget selection updated.";return;}
                 if(m_widgetTimeline){m_widgetTimelinePlay=false;m_widgetTimelineTime=0;return;}
                 if(widgetLocked(item->id)){m_status="Widget is locked. Unlock it in the hierarchy to move it.";return;}
                 m_widgetResizeX=m_widgetResizeY=0;
@@ -2882,7 +3036,7 @@ namespace nx
                 m_widgetDragRevision=m_document.revision();m_widgetDragScale=std::max(item->visualScale(),0.000001f);m_widgetPreviewDrag=true;
                 m_status="Drag or use arrow keys to move. Render position preserves the parent layout.";
             }
-            else m_widgetSelection.clear();
+            else {selectWidget("");m_widgetMarquee=true;m_widgetMarqueeX=m_widgetMarqueeEndX=pointerX;m_widgetMarqueeY=m_widgetMarqueeEndY=pointerY;}
             return;
         }
         if(in(x,y,510,156,610,189)){m_widgetPreviewState=m_widgetPreviewState>=5?-1:m_widgetPreviewState+1;return;}
@@ -2907,7 +3061,9 @@ namespace nx
         {
             const auto row=m_widgetFirst+static_cast<size_t>((y-layout.hierarchyStart)/30);
             if(row>=count)return;
-            m_widgetSelection=row?rows[row-1].id:"";m_widgetPropertyFirst=0;
+            const std::string selectedId=row?rows[row-1].id:"";
+            if(x<550&&s.input->raw().keys[static_cast<size_t>(Key::Control)]){selectWidget(selectedId,true);return;}
+            selectWidget(selectedId);
             if(row)
             {
                 const auto& entry=rows[row-1];
@@ -2939,6 +3095,11 @@ namespace nx
             m_widgetTimelinePlay=false;m_widgetTimelineTime=0;
             return;
         }
+        if(widgetGroupActive()&&in(x,y,280,layout.hierarchyEnd,610,layout.hierarchyEnd+60))
+        {
+            const unsigned column=std::min(3u,static_cast<unsigned>((x-280)/82.5f)),row=y<layout.hierarchyEnd+30?0u:1u;
+            const unsigned modes[]={0,1,2,6,3,4,5,7};alignWidgetSelection(modes[row*4+column]);return;
+        }
         const float moveY=layout.hierarchyEnd+26;
         if(!m_widgetSelection.empty()&&in(x,y,280,moveY,440,moveY+33))
         {if(m_document.moveVisualWidget(m_visualSelection,m_widgetSelection,-1,m_status))m_status="Moved widget up.";return;}
@@ -2948,7 +3109,7 @@ namespace nx
         {
             std::string created;
             if(m_document.duplicateVisualWidget(m_visualSelection,m_widgetSelection,created,m_status))
-            {m_widgetSelection=created;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;m_status="Duplicated widget subtree.";}
+            {m_widgetMulti.clear();m_widgetSelection=created;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;m_status="Duplicated widget subtree.";}
             return;
         }
         if(in(x,y,630,420,1000,438)){if((m_widgetTimeline&&!layout.wide)||m_widgetAnchors){m_widgetTimeline=m_widgetTimelinePlay=m_widgetAnchors=false;return;}m_widgetPropertyFirst=0;m_widgetEvents=x>=877;m_widgetAdvanced=x>=753&&x<877;m_widgetUnbind=m_widgetNavigation=false;return;}
@@ -3125,7 +3286,7 @@ namespace nx
             c.clip(xx+23,yy,302,23);c.text(*m_font,paletteLabels[at],xx+23,yy+2,text);c.noClip();
         }
         studioSection(c,280,layout.paletteEnd,330,19);
-        c.text(*m_font,"HIERARCHY",284,layout.paletteEnd+2,accent);
+        c.text(*m_font,"HIERARCHY v",284,layout.paletteEnd+2,accent);
         studioButton(c,420,layout.paletteEnd,98,19,studioRaised);c.text(*m_font,paletteCategories[m_widgetPaletteCategory],469,layout.paletteEnd+2,text,Align::Center);
         studioButton(c,520,layout.paletteEnd,44,19,studioRaised);c.text(*m_font,"P ^",542,layout.paletteEnd+2,text,Align::Center);
         studioButton(c,565,layout.paletteEnd,45,19,studioRaised);c.text(*m_font,"H ^",587,layout.paletteEnd+2,text,Align::Center);
@@ -3135,7 +3296,7 @@ namespace nx
             const size_t at=i+m_widgetFirst;const float y=layout.hierarchyStart+30*static_cast<float>(i);
             const auto id=!at?"":rows[at-1].id;
             const auto label=!at?"Page Root":rows[at-1].kind+" / "+(rows[at-1].label.empty()?id:rows[at-1].label);
-            c.roundRect(280,y,330,27,4,id==m_widgetSelection?studioSelected:studioChrome);if(id==m_widgetSelection)c.rect(280,y+3,3,21,accent);
+            c.roundRect(280,y,330,27,4,widgetSelected(id)?studioSelected:studioChrome);if(widgetSelected(id))c.rect(280,y+3,3,21,accent);
             const float indent=at?std::min(100.f,12.f*rows[at-1].depth):0.f;
             if(at&&rows[at-1].hasChildren)
             {
@@ -3170,7 +3331,12 @@ namespace nx
                 else c.roundLine(281,rowY,328,27,3,2,accent);
             }
         }
-        if(!m_widgetSelection.empty())
+        if(widgetGroupActive())
+        {
+            const char* labels[]={"Left","Center X","Right","Space X","Top","Center Y","Bottom","Space Y"};
+            for(unsigned i=0;i<8;++i){const float xx=280+82.5f*(i%4),yy=layout.hierarchyEnd+30.f*(i/4);studioButton(c,xx,yy,80,28,studioRaised);c.text(*m_font,labels[i],xx+40,yy+5,text,Align::Center);}
+        }
+        else if(!m_widgetSelection.empty())
         {
             studioButton(c,280,layout.hierarchyEnd,330,25,studioRaised);c.text(*m_font,"Duplicate",445,layout.hierarchyEnd+3,text,Align::Center);
             button(280,layout.hierarchyEnd+26,160,"Move up");button(450,layout.hierarchyEnd+26,160,"Move down");
@@ -3204,9 +3370,15 @@ namespace nx
         if(layout.wide)
         {
             c.rect(layout.centerLeft,112-modalY(),layout.centerRight-layout.centerLeft,m_widgetTimeline?layout.timelineY+modalY()-120:kBottom-160,{0.065f,0.065f,0.07f,1});
-            c.clip(layout.centerLeft+6,92-modalY(),std::max(0.f,layout.centerRight-layout.centerLeft-190),20);c.text(*m_font,(std::string("DESIGN PREVIEW / ")+target.resolutionName()).c_str(),layout.centerLeft+12,92-modalY(),muted);c.noClip();
-            const char* tools[]={"Grid","Snap","Safe"};const bool states[]={m_widgetGrid,m_widgetSnap,m_widgetSafeZones};
-            for(unsigned i=0;i<3;++i){const float tx=layout.centerRight-180+60.f*i;studioButton(c,tx,92-modalY(),58,19,states[i]?studioSelected:studioRaised);c.text(*m_font,tools[i],tx+29,93-modalY(),text,Align::Center);}
+            c.clip(layout.centerLeft+6,92-modalY(),std::max(0.f,layout.centerRight-layout.centerLeft-246),20);c.text(*m_font,(std::string("DESIGN PREVIEW / ")+target.resolutionName()).c_str(),layout.centerLeft+12,92-modalY(),muted);c.noClip();
+            const std::string fitLabel=m_widgetZoom==1&&m_widgetPanX==0&&m_widgetPanY==0?"Fit":std::to_string(static_cast<int>(m_widgetZoom*100))+"%";
+            const char* tools[]={"Grid","Snap","Safe",fitLabel.c_str()};const bool states[]={m_widgetGrid,m_widgetSnap,m_widgetSafeZones,false};
+            for(unsigned i=0;i<4;++i){const float tx=layout.centerRight-236+60.f*i;studioButton(c,tx,92-modalY(),i==3?54.f:58.f,19,states[i]?studioSelected:studioRaised);c.text(*m_font,tools[i],tx+27,93-modalY(),text,Align::Center);}
+        }
+        c.push();
+        if(layout.wide)
+        {
+            c.clip(layout.viewportX,layout.viewportY,layout.viewportWidth,layout.viewportHeight);
             c.rect(px-1,py-1,screenWidth+2,layout.previewHeight+2,{0.34f,0.36f,0.39f,1});
         }
         c.rect(layout.wide?px:630,layout.wide?py:202,layout.wide?screenWidth:370,layout.wide?layout.previewHeight:219,{0.055f,0.075f,0.105f,1});
@@ -3221,7 +3393,7 @@ namespace nx
                 float sx=0,sy=0;m_designUi->place(*selected,sx,sy);
                 const float selectedWidth=selected->w*selected->visualScale(),selectedHeight=selected->h*selected->visualScale();
                 c.roundLine(sx,sy,selectedWidth,selectedHeight,0,2,widgetLocked(m_widgetSelection)?muted:accent);
-                if(!widgetLocked(m_widgetSelection)&&!m_widgetTimeline)
+                if(!widgetGroupActive()&&!widgetLocked(m_widgetSelection)&&!m_widgetTimeline)
                 {
                     const float hw=4.f/layout.previewScaleX,hh=4.f/scale;
                     for(int iy=-1;iy<=1;++iy)for(int ix=-1;ix<=1;++ix)if(ix||iy)
@@ -3253,6 +3425,13 @@ namespace nx
                     c.roundLine(gx,gy,gw,gh,0,2,accent);
                 }
             }
+            if(widgetGroupActive())for(const auto& id:m_widgetMulti)if(id!=m_widgetSelection)
+            {
+                auto* item=m_designUi->find(id.c_str());if(!item)continue;
+                float sx=0,sy=0;m_designUi->place(*item,sx,sy);const float factor=item->visualScale();
+                c.roundLine(sx,sy,item->w*factor,item->h*factor,0,2,widgetLocked(id)?muted:accent);
+                if(m_widgetPreviewDrag&&!widgetLocked(id))c.roundLine(sx+m_widgetPreviewDx,sy+m_widgetPreviewDy,item->w*factor,item->h*factor,0,2,accent);
+            }
             c.pop();
         }
         else
@@ -3273,6 +3452,12 @@ namespace nx
             }
             c.pop();
         }
+        if(m_widgetMarquee)
+        {
+            const float sx=std::min(m_widgetMarqueeX,m_widgetMarqueeEndX),sy=std::min(m_widgetMarqueeY,m_widgetMarqueeEndY),sw=std::abs(m_widgetMarqueeEndX-m_widgetMarqueeX),sh=std::abs(m_widgetMarqueeEndY-m_widgetMarqueeY);
+            c.rect(sx,sy,sw,sh,{0.25f,0.55f,0.9f,0.14f});c.roundLine(sx,sy,sw,sh,0,1,accent);
+        }
+        c.pop();
         if(layout.wide&&m_widgetTimeline)
         {
             const auto animation=designItem(tree.root(),m_widgetSelection)["animation"];
@@ -3616,13 +3801,24 @@ namespace nx
             return;
         }
         if(m_placementDragging){updateVisualPlacement(s,x,y,left,click);return;}
-        if(m_widgetPreviewDrag){updateWidgetDesigner(s,x,y,left,click);return;}
+        if(m_widgetPreviewDrag||m_widgetMarquee||m_widgetPanning){updateWidgetDesigner(s,x,y,left,click);return;}
         if(pressed&1u){saveCurrent(s);return;}
         if(pressed&2u){if(m_document.undo()){selectGraph(std::min(m_graph,m_document.graphs.size()-1));m_status="Library edit undone.";}return;}
         if(pressed&4u){if(m_document.redo()){selectGraph(std::min(m_graph,m_document.graphs.size()-1));m_status="Library edit redone.";}return;}
         if(m_widgetDesigner)
         {
             if(pressed&16u){m_visualInput=19;input.setTyping(true);return;}
+            const bool focusKey=input.raw().keys[static_cast<size_t>(Key::F)]&&!input.raw().keys[static_cast<size_t>(Key::Control)];
+            if(focusKey&&!m_widgetFocusKey&&m_designUi&&!m_widgetSelection.empty())
+            {
+                if(auto* item=m_designUi->find(m_widgetSelection.c_str()))
+                {
+                    const auto view=widgetLayout();float sx=0,sy=0;m_designUi->place(*item,sx,sy);const float factor=item->visualScale();
+                    if(view.wide){m_widgetPanX+=view.viewportX+view.viewportWidth*0.5f-view.previewX-(sx+item->w*factor*0.5f)*view.previewScaleX;m_widgetPanY+=view.viewportY+view.viewportHeight*0.5f-view.previewY-(sy+item->h*factor*0.5f)*view.previewScale;}
+                    m_widgetFocusKey=focusKey;return;
+                }
+            }
+            m_widgetFocusKey=focusKey;
             if((pressed&64u)&&!m_widgetDragging&&m_widgetPaletteDrag.empty()){deleteSelectedWidget();return;}
             if(!m_widgetSelection.empty()&&!widgetLocked(m_widgetSelection)&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&m_widgetChoiceProperty.empty())
             {
@@ -3630,8 +3826,8 @@ namespace nx
                 const float dy=(input.repeated(Action::Down)?1.f:0.f)-(input.repeated(Action::Up)?1.f:0.f);
                 if(dx||dy)
                 {
-                    if(m_designUi)if(auto* selected=m_designUi->find(m_widgetSelection.c_str()))
-                        if(m_document.translateVisualWidget(m_visualSelection,m_widgetSelection,selected->translateX+dx,selected->translateY+dy,m_status))m_status="Widget nudged.";
+                    const float step=input.raw().keys[static_cast<size_t>(Key::Shift)]?8.f:1.f;
+                    if(moveWidgetSelection(dx*step,dy*step))m_status="Widget selection nudged.";
                     return;
                 }
             }
@@ -7815,8 +8011,8 @@ namespace nx
                 }
                 if(changed)m_document.setCameraSequenceKeys(m_floatingSequence,keys,m_status);
             }
-            else if(kind==StudioPanel::WidgetHierarchy){m_widgetSelection=command.key=="@root"?"":command.key;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;}
-            else if(kind==StudioPanel::WidgetPalette){std::string addedId;if(m_document.appendVisualWidget(m_visualSelection,command.key,"",m_status,m_widgetSelection,&addedId)){m_widgetSelection=addedId;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;}}
+            else if(kind==StudioPanel::WidgetHierarchy){selectWidget(command.key=="@root"?"":command.key);m_widgetTimelinePlay=false;m_widgetTimelineTime=0;}
+            else if(kind==StudioPanel::WidgetPalette){std::string addedId;if(m_document.appendVisualWidget(m_visualSelection,command.key,"",m_status,m_widgetSelection,&addedId)){m_widgetMulti.clear();m_widgetSelection=addedId;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;}}
             else if(kind==StudioPanel::WidgetDetails&&command.action==StudioPanelAction::Apply)
                 m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,command.key,command.value,m_status);
         }
@@ -7848,7 +8044,7 @@ namespace nx
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
-            if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
+            if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}

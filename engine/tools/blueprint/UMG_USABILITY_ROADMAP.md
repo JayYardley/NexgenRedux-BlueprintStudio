@@ -16,10 +16,14 @@ Status legend: **initial** = code exists, exact revision verification and intera
 - [x] Initial editor-only movement/resize lock, independent of runtime visibility and enabled state. Persist lock metadata and inherited locking later.
 - [x] Initial 8-pixel drag snapping (Shift or toggle), 16-pixel grid overlay and 5%/10% TV safe-zone overlays.
 - [x] Initial hierarchy insertion line/highlight and drag edge autoscroll.
-- [ ] Configurable snapping, smart alignment guides, edge/center alignment and distribution, rulers, cursor-centered zoom, middle mouse pan, focus selected and fullscreen preview.
-- [ ] Multi-select (Ctrl+Click and marquee), group movement and resizing, multi-edit, group/ungroup.
+- [x] Initial cursor-centered viewport zoom, middle mouse pan, Fit reset and F focus selected; zoom is relative to fitted view.
+- [x] Initial group left/center/right/top/center/bottom alignment and horizontal/vertical equal-gap distribution.
+- [ ] Configurable snapping, smart guides, rulers and fullscreen preview.
+- [x] Initial Ctrl+Click multi-selection in preview/hierarchy, Alt+drag or blank-area marquee, transactional group drag and arrow-key movement; Shift nudges eight pixels.
+- [ ] Group resizing, multi-edit and group/ungroup.
 - [ ] Context menus, F2 rename, clipboard copy/paste including across assets; stable unique IDs and callback/reference remapping.
-- [ ] Hierarchy expand/collapse all, searchable collapsible palette categories, favorites/recent widgets, folders/colors, reusable thumbnails; drag target feedback for palette insertion and auto-placement.
+- [x] Initial hierarchy expand/collapse all by clicking heading.
+- [ ] Searchable collapsible palette categories, favorites/recent widgets, folders/colors, reusable thumbnails; drag target feedback for palette insertion and auto-placement.
 - [ ] Single searchable inspector with collapsible Transform, Slot/Layout, Appearance, Behavior, Events categories instead of Details/Advanced, selected ID/name, reset controls, visual alignment buttons and relevant properties only.
 - [ ] Palette and hierarchy independent vertical resizing and full docking.
 

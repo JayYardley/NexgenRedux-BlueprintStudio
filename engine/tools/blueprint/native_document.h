@@ -125,6 +125,8 @@ namespace nx
         bool setWidgetKey(const std::string& id,const std::string& widget,const std::string& track,const std::string& value,float time,std::string& error);
         bool positionVisualWidget(const std::string& id,const std::string& widget,const std::string& anchor,float x,float y,std::string& error);
         bool reparentVisualWidget(const std::string& id,const std::string& widget,const std::string& parent,std::string& error,int drop=0,bool flexible=false);
+        struct WidgetPosition {std::string id;float x=0,y=0;};
+        bool translateVisualWidgets(const std::string& id,const std::vector<WidgetPosition>& positions,std::string& error);
         bool translateVisualWidget(const std::string& id,const std::string& widget,float x,float y,std::string& error);
         bool resizeVisualWidget(const std::string& id,const std::string& widget,float x,float y,float width,float height,std::string& error);
         bool duplicateVisualWidget(const std::string& id,const std::string& widget,std::string& created,std::string& error);
