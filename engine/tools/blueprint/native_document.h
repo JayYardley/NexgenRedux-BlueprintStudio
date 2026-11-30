@@ -80,6 +80,7 @@ namespace nx
             std::vector<Comment> comments{};
             std::string moduleOwner{}; // optional screen scope on Behaviour start graph
             std::string parentBehaviour{}; // shared parent class, on start only
+            std::string widgetAsset{}; // stable authoring owner; runtime module remains owner
         };
         const BlueprintTarget& target()const{return m_target;}
         const std::vector<std::string>& debugWatches()const{return m_debugWatches;}
@@ -127,6 +128,8 @@ namespace nx
         bool openVisualWidgetEvent(const std::string& owner,const std::string& id,const std::string& widget,const std::string& event,size_t& graph,std::string& error);
         bool clearVisualWidgetEvent(const std::string& id,const std::string& widget,const std::string& event,std::string& error);
         bool visualWidgetForOwner(const std::string& id,const std::string& owner,std::string& json,std::string& error)const;
+        // Resolve explicit owners and migrate legacy callbacks/helpers without rewriting runtime symbols.
+        std::vector<std::string> widgetGraphAssets() const;
         bool visualWidgetUsesFunction(const std::string& owner,const std::string& functionName)const;
         bool setVisualTheme(const std::string& page,const std::string& theme,std::string& error);
         bool visualWidgetTheme(const std::string& page,std::string& source,std::string& error)const;
@@ -191,7 +194,7 @@ namespace nx
         struct InputActionBinding { std::string name,key; unsigned button=14; };
         std::vector<InputActionBinding> inputActions() const;
         bool setInputAction(const std::string& action,const std::string& key,unsigned button,std::string& error);
-        bool addFunction(const std::string& name,std::string& error,const std::string& owner="Screen");
+        bool addFunction(const std::string& name,std::string& error,const std::string& owner="Screen",const std::string& widgetAsset="");
         const Graph* function(const std::string& owner,const std::string& name) const;
         const Graph* libraryFunction(const std::string& name) const;
         const Graph* dataType(const std::string& name) const;

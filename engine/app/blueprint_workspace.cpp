@@ -477,14 +477,30 @@ namespace nx
             if(g.name=="Construction")return 1;
             return 2;
         };
+        const auto widgetOwners=m_document.widgetGraphAssets();
+        const auto widgetGroup=std::string("widgets");
+        if(std::any_of(m_document.visualAssets().begin(),m_document.visualAssets().end(),[](const BlueprintDocument::VisualAsset& a){return a.kind=="widget";}))
+        {
+            result.push_back({widgetGroup,"Widgets",static_cast<size_t>(-1),0});
+            if(!collapsed(widgetGroup))for(const auto& asset:m_document.visualAssets())if(asset.kind=="widget")
+            {
+                const auto key="widget:"+asset.id;
+                result.push_back({key,asset.title,static_cast<size_t>(-1),1});
+                if(collapsed(key))continue;
+                for(size_t i=0;i<graphs.size();++i)if(widgetOwners[i]==asset.id)
+                    result.push_back({"",graphs[i].name+" / "+graphs[i].owner,i,2});
+            }
+        }
         const char* labels[]={"Events","Construction","Functions","Macros","Shared library","Types"};
         for(unsigned c=0;c<6;++c)
         {
-            if(std::none_of(graphs.begin(),graphs.end(),[&](const BlueprintDocument::Graph& g){return category(g)==c;}))continue;
+            bool any=false;
+            for(size_t i=0;i<graphs.size();++i)if(widgetOwners[i].empty()&&category(graphs[i])==c){any=true;break;}
+            if(!any)continue;
             const auto group="category:"+std::to_string(c);
             result.push_back({group,labels[c],static_cast<size_t>(-1),0});
             if(collapsed(group))continue;
-            for(size_t i=0;i<graphs.size();++i)if(category(graphs[i])==c)
+            for(size_t i=0;i<graphs.size();++i)if(widgetOwners[i].empty()&&category(graphs[i])==c)
             {
                 const auto& g=graphs[i];
                 const auto owner=g.owner.rfind("behaviour:",0)==0?g.owner.substr(10):g.owner;
@@ -619,6 +635,7 @@ namespace nx
         if(screen.empty())return;
         std::string id;
         if(!createNew&&m_widgetDesigner&&m_document.visualAsset(m_visualSelection))id=m_visualSelection;
+        if(!createNew&&id.empty()&&m_graph<m_document.graphs.size())id=m_document.widgetGraphAssets()[m_graph];
         if(!createNew&&id.empty())for(const auto& graph:m_document.graphs)if(graph.owner==screen)for(const auto& n:graph.nodes)if(n.kind=="ui:load-asset")for(const auto& v:n.values)if(v.pin=="id"&&m_document.visualAsset(v.value))id=v.value;
         if(!createNew&&id.empty())for(const auto& asset:m_document.visualAssets())if(asset.kind=="widget"){id=asset.id;break;}
         if(m_actorEditor)leaveActorViewport(false);
@@ -648,7 +665,29 @@ namespace nx
     bool BlueprintWorkspace::updateWorkspaceModes(Services& s,float x,float y,bool click)
     {
         if(!click||!in(x,y,252,39,498,69)||m_focus||m_visualInput||m_actorEditor||m_browsing||m_layoutMenu||m_pinMenu||m_pinContext||m_nodeContext||m_placementDragging||m_widgetDragging||!m_widgetPaletteDrag.empty()||m_widgetPreviewDrag||(m_assetBrowser&&!visualTabOpen()))return false;
-        if(x<334){if(visualTabOpen())leaveVisualTab();}
+        if(x<334)
+        {
+            if(m_widgetDesigner&&visualTabOpen())
+            {
+                const auto page=m_visualSelection,screen=assetScreen();
+                const auto owners=m_document.widgetGraphAssets();
+                size_t target=m_document.graphs.size();
+                for(size_t i=0;i<owners.size();++i)if(owners[i]==page&&m_document.graphs[i].owner==screen)
+                {target=i;if(m_document.graphs[i].name.rfind("WidgetGraph_",0)==0)break;}
+                if(target==m_document.graphs.size())
+                {
+                    std::string name="WidgetGraph_"+page;
+                    for(char& ch:name)if(ch=='-')ch='_';
+                    const auto base=name;
+                    for(unsigned n=2;m_document.function(screen,name);++n)name=base+"_"+std::to_string(n);
+                    if(!m_document.addFunction(name,m_status,screen,page))return true;
+                    target=m_document.graphs.size()-1;
+                }
+                leaveVisualTab();selectGraph(target);
+                m_status="Widget graph | Functions grouped by widget; callbacks run through the linked screen.";
+            }
+            else if(visualTabOpen())leaveVisualTab();
+        }
         else if(x<416)openSceneWorkspace(s);
         else openWidgetWorkspace(s);
         return true;
@@ -4415,9 +4454,14 @@ namespace nx
         else c.roundRect(260,100,760,actorClass?565.f:525.f,9,studioChrome);
         const auto button=[&](float x,float y,float w,const char* label)
         {c.roundRect(x,y,w,33,4,studioAction);c.text(*m_font,label,x+w*0.5f,y+7,text,Align::Center);};
-        if(wide)c.text(*m_font,(m_visualPlacement?"SCENE PLACEMENT / "+assetScreen():"WIDGET DESIGNER / "+(current?current->title:std::string())).c_str(),12-modalX(),18-modalY(),text);
+        if(wide)
+        {
+            const auto title=m_visualPlacement?"SCENE PLACEMENT / "+assetScreen():"WIDGET DESIGNER / "+(current?current->title:std::string());
+            c.clip(12-modalX(),5-modalY(),std::max(0.f,kWidth-350.f),30);
+            c.text(*m_font,title.c_str(),12-modalX(),12-modalY(),text);c.noClip();
+        }
         else c.text(*m_font,"CONTENT / PROJECT LIBRARY",280,122,accent);
-        if(m_widgetDesigner||m_visualPlacement){const auto info=m_document.target().label();c.clip(wide?12-modalX():280,wide?36-modalY():142,wide?kWidth-30:720,16);c.text(*m_font,info.c_str(),wide?12-modalX():280,wide?36-modalY():142,muted);c.noClip();}
+        if(!wide&&(m_widgetDesigner||m_visualPlacement)){const auto info=m_document.target().label();c.clip(280,142,720,16);c.text(*m_font,info.c_str(),280,142,muted);c.noClip();}
         if(!m_widgetDesigner&&!m_visualPlacement)button(566,116,129,"New theme");
         c.push();if(wide)c.translate(layout.headerDx,layout.headerDy);
         button(704,116,146,"Media");button(860,116,140,"Close");c.pop();
@@ -8468,7 +8512,8 @@ namespace nx
                     }
                     if(focus==4)
                     {
-                        if(!m_document.addFunction(m_edit,m_status,m_document.graphs[m_graph].owner))break;
+                        const auto widget=m_document.widgetGraphAssets()[m_graph];
+                        if(!m_document.addFunction(m_edit,m_status,m_document.graphs[m_graph].owner,widget))break;
                         selectGraph(m_document.graphs.size()-1);
                     }
                     m_focus=0;input.setTyping(false);if(focus!=5){m_status="Ready.";if(focus!=1)m_diagnostic={};}break;
@@ -8974,7 +9019,9 @@ namespace nx
         c.roundRect(740,5,122,28,3,studioAction);c.text(*m_font,"Projects",801,9,text,Align::Center);
         c.roundRect(868,5,98,28,3,studioAction);c.text(*m_font,"Xbox debug",917,9,text,Align::Center);
         c.roundRect(972,5,110,28,3,studioRaised);c.text(*m_font,"Assets",1027,9,text,Align::Center);
-        const std::string titleText=(m_document.name.empty()?"No document open":m_document.name)+(m_document.dirty()?" *":"");
+        const auto widgetOwner=m_graph<m_document.graphs.size()?m_document.widgetGraphAssets()[m_graph]:std::string{};
+        const auto* widgetPage=widgetOwner.empty()?nullptr:m_document.visualAsset(widgetOwner);
+        const std::string titleText=(widgetPage?"Widget / "+widgetPage->title:(m_document.name.empty()?"No document open":m_document.name))+(m_document.dirty()?" *":"");
         if(!m_actorTabId.empty()&&m_document.visualAsset(m_actorTabId))
         {c.rect(12,39,233,30,{0.25f,0.25f,0.27f,1});c.text(*m_font,"Actor viewport",128,44,text,Align::Center);c.clip(252,38,244,34);c.text(*m_font,shorten(titleText,32).c_str(),258,43,accent);c.noClip();}
         else {c.clip(12,38,232,34);c.text(*m_font,shorten(titleText,29).c_str(),18,43,accent);c.noClip();}
@@ -9245,7 +9292,7 @@ namespace nx
         for(size_t i=0;i<m_componentRows&&componentFirst+i<components.size();++i){const auto& item=components[componentFirst+i];const float yy=kTop+30.f+29.f*static_cast<float>(i);const float indent=10.f+12.f*static_cast<float>(std::min(item.depth,5u));c.rect(5,yy,kLeft-10,26,{0.20f,0.23f,0.27f,1});c.roundLine(indent,yy+7,10,10,2,1,accent);c.clip(indent+16,yy,kLeft-indent-21,26);c.text(*m_font,item.label.c_str(),indent+16,yy+5,text);c.noClip();}
         if(components.empty())c.text(*m_font,"No associated actor components",10,kTop+42,muted);
         c.rect(0,kNavTop-33,kLeft,4,studioBorder);
-        studioSection(c,0,kNavTop-30,kLeft,28);c.text(*m_font,"MY BLUEPRINT",10,kNavTop-24,accent);c.roundRect(kLeft-82,kNavTop-28,78,24,4,studioAction);c.text(*m_font,"Scenes",kLeft-43,kNavTop-24,text,Align::Center);
+        studioSection(c,0,kNavTop-30,kLeft,28);c.text(*m_font,widgetPage?"MY WIDGET":"MY BLUEPRINT",10,kNavTop-24,accent);c.roundRect(kLeft-82,kNavTop-28,78,24,4,studioAction);c.text(*m_font,"Scenes",kLeft-43,kNavTop-24,text,Align::Center);
         const auto navigation=navigationRows();
         const size_t navFirst=m_graphTree?std::min(m_navigationFirst,navigation.size()>kRows?navigation.size()-kRows:0):m_first;
         for(size_t row=0;row<kRows&&navFirst+row<navigation.size();++row)

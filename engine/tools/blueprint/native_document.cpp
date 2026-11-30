@@ -882,6 +882,7 @@ namespace nx
     }
     bool BlueprintDocument::removeVisualAsset(const std::string& id,std::string& error)
     {
+        for(const auto& graph:graphs)if(graph.widgetAsset==id){error="Remove the widget's authored graphs before deleting this asset.";return false;}
         for(const auto& g:graphs)for(const auto& node:g.nodes)if(node.kind=="ui:load-asset"||node.kind=="actor:spawn-asset"||node.kind=="camera:sequence")
             for(const auto& v:node.values)if((v.pin=="id"||v.pin=="asset")&&v.value==id)
             {error="Remove linked nodes before deleting this asset.";return false;}
@@ -1665,6 +1666,72 @@ namespace nx
         }
         error.clear();return true;
     }
+    std::vector<std::string> BlueprintDocument::widgetGraphAssets() const
+    {
+        // Direct ownership is based on stable page IDs, not names or function prefixes.
+        // Propagate a page to helpers only when all reachable callers agree.
+        const size_t count=graphs.size();
+        std::vector<std::string> result(count);
+        std::vector<std::vector<std::string>> sources(count);
+        const auto add=[](std::vector<std::string>& list,const std::string& id)
+        {
+            if(std::find(list.begin(),list.end(),id)!=list.end())return false;
+            list.push_back(id);return true;
+        };
+        for(size_t i=0;i<count;++i)
+        {
+            const auto& g=graphs[i];
+            if(!g.widgetAsset.empty())
+            {
+                const auto* asset=visualAsset(g.widgetAsset);
+                if(asset&&asset->kind=="widget"){result[i]=g.widgetAsset;add(sources[i],g.widgetAsset);}
+            }
+            if(g.kind!="function"||g.sharedLibrary||!g.dataRole.empty()||!g.objectType.empty())add(sources[i],"");
+        }
+        for(const auto& page:m_visualAssets)if(page.kind=="widget")
+        {
+            JsonTree tree;if(!tree.parse(page.source.data(),page.source.size()))continue;
+            std::vector<WidgetHandler> handlers;widgetHandlers(tree.root(),handlers);
+            for(size_t i=0;i<count;++i)
+            {
+                const auto& g=graphs[i];if(g.kind!="function"||g.sharedLibrary||!g.widgetAsset.empty())continue;
+                if(std::none_of(handlers.begin(),handlers.end(),[&](const WidgetHandler& item){return item.method=="bp_fn_"+g.name;}))continue;
+                // A reusable nested page can be reached via a linked containing page.
+                const auto reaches=[&](auto&& self,const std::string& id,unsigned depth)->bool
+                {
+                    if(id==page.id)return true;
+                    if(depth>=8)return false;
+                    const auto* asset=visualAsset(id);if(!asset||asset->kind!="widget")return false;
+                    for(const auto& dep:asset->dependencies)if(self(self,dep,depth+1))return true;
+                    return false;
+                };
+                bool linked=false;
+                for(const auto& root:m_visualAssets)if(root.kind=="widget"&&
+                    std::any_of(graphs.begin(),graphs.end(),[&](const Graph& candidate){return candidate.owner==g.owner&&linksWidgetPage(candidate,root.id);})&&reaches(reaches,root.id,0))
+                {linked=true;break;}
+                if(linked)add(sources[i],page.id);
+            }
+        }
+        for(size_t i=0;i<count;++i)if(result[i].empty()&&sources[i].size()==1&&!sources[i][0].empty())result[i]=sources[i][0];
+        // Build local call edges once. A screen event or shared library is a non-widget root.
+        std::vector<std::pair<size_t,size_t>> edges;
+        std::vector<bool> incoming(count,false);
+        for(size_t i=0;i<count;++i)for(const auto& node:graphs[i].nodes)
+            if(blueprintNamedCall(node.kind)&&node.kind!="call:library")
+                for(size_t j=0;j<count;++j)if(graphs[j].owner==graphs[i].owner&&graphs[j].name==node.ref)
+                {edges.emplace_back(i,j);incoming[j]=true;break;}
+        for(size_t i=0;i<count;++i)if(sources[i].empty()&&!incoming[i])add(sources[i],"");
+        bool changed=true;
+        while(changed)
+        {
+            changed=false;
+            for(const auto& edge:edges)for(const auto& id:sources[edge.first])
+                if(edge.first!=edge.second)changed=add(sources[edge.second],id)||changed;
+        }
+        for(size_t i=0;i<count;++i)if(result[i].empty()&&graphs[i].kind=="function"&&!graphs[i].sharedLibrary&&graphs[i].dataRole.empty()&&graphs[i].objectType.empty()&&sources[i].size()==1)
+            result[i]=sources[i][0];
+        return result;
+    }
     bool BlueprintDocument::visualWidgetUsesFunction(const std::string& owner,const std::string& functionName)const
     {
         for(const auto& page:m_visualAssets)if(page.kind=="widget"&&
@@ -1718,6 +1785,8 @@ namespace nx
         if(!target){error="Cannot locate widget handler.";return false;}
         graph=static_cast<size_t>(target-staged.graphs.data());
         if(existing&&staged.graphs.size()==graphs.size()){error.clear();return true;}
+        if(!existing)for(auto& g:staged.graphs)if(g.name==functionName&&g.kind=="function"&&
+            std::none_of(graphs.begin(),graphs.end(),[&](const Graph& old){return old.owner==g.owner&&old.name==g.name;}))g.widgetAsset=id;
         for(auto& a:staged.m_visualAssets)if(a.id==id)a.source=source;
         std::string checked;
         if(!validVisualAssets(staged.m_visualAssets,error)||!staged.serialize(checked,error))return false;
@@ -2722,6 +2791,13 @@ namespace nx
             const auto shared=value["sharedLibrary"];
             if(shared.exists()&&(shared.type()!=JsonTree::Type::Bool||g.kind!="function"||behaviourOwner(owner))){error="Invalid shared library graph.";return false;}
             g.sharedLibrary=shared.flag();
+            const auto widgetAsset=value["widgetAsset"];
+            if(widgetAsset.exists())
+            {
+                const auto* asset=widgetAsset.isString()?candidate.visualAsset(widgetAsset.text()):nullptr;
+                if(!asset||asset->kind!="widget"||g.kind!="function"){error="Invalid widget graph owner.";return false;}
+                g.widgetAsset=widgetAsset.text();
+            }
             const auto collapsed=value["collapsed"];
             if(collapsed.exists()&&(collapsed.type()!=JsonTree::Type::Bool||g.kind!="function"||g.inlineMacro||g.sharedLibrary)){error="Invalid collapsed graph.";return false;}
             g.collapsed=collapsed.flag();
@@ -3016,6 +3092,7 @@ namespace nx
             }
             if(!g.parentBehaviour.empty()&&!text(*v,"parentBehaviour",g.parentBehaviour))return fail();
             if(!g.moduleOwner.empty()&&!text(*v,"moduleOwner",g.moduleOwner))return fail();
+            if(!g.widgetAsset.empty()&&!text(*v,"widgetAsset",g.widgetAsset))return fail();
             if(!g.globals.empty())
             {
                 auto* fields=v->put("globals");if(!fields)return fail();fields->setArray();
@@ -4322,14 +4399,15 @@ namespace nx
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs=std::move(staged.graphs);m_nextId=staged.m_nextId;error.clear();return true;
     }
-    bool BlueprintDocument::addFunction(const std::string& functionName,std::string& error,const std::string& owner)
+    bool BlueprintDocument::addFunction(const std::string& functionName,std::string& error,const std::string& owner,const std::string& widgetAsset)
     {
+        if(!widgetAsset.empty()){const auto* asset=visualAsset(widgetAsset);if(!asset||asset->kind!="widget"||behaviourOwner(owner)){error="Select a widget asset and screen module.";return false;}}
         if(!identifier(functionName)||graphs.size()>=kMaxGraphs||
             std::none_of(graphs.begin(),graphs.end(),[&](const Graph& g){return g.owner==owner;})||
             std::any_of(graphs.begin(),graphs.end(),[&](const Graph& g){return g.owner==owner&&g.name==functionName;})||
             ownerEvent(owner,functionName))
         {error="Choose a unique function name (letters, digits and underscores).";return false;}
-        Graph g;g.owner=owner;g.name=functionName;g.kind="function";
+        Graph g;g.owner=owner;g.name=functionName;g.kind="function";g.widgetAsset=widgetAsset;
         if(const auto* inherited=function(parentBehaviour(owner),functionName))
         {
             if(inherited->inlineMacro){error="Inline macros cannot be overridden.";return false;}

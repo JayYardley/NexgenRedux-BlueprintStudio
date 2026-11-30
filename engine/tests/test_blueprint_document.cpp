@@ -1680,6 +1680,26 @@ NX_TEST(nativeWidgetHierarchyReparentIsTransactional)
     NX_EXPECT(copy.visualAsset(id)->source==doc.visualAsset(id)->source);
 }
 
+NX_TEST(nativeWidgetGraphOwnershipAndLegacyHelpers)
+{
+    BlueprintDocument doc;doc.create();std::string page,other,error,bytes;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error));
+    NX_EXPECT(doc.createVisualAsset("widget",other,error));
+    NX_EXPECT(doc.appendVisualWidget(page,"button","Play",error));
+    NX_EXPECT(doc.connectVisualWidget("Screen",page,error));
+    size_t callback=0;
+    NX_EXPECT(doc.openVisualWidgetEvent("Screen",page,"item-1","click",callback,error));
+    NX_EXPECT(doc.widgetGraphAssets()[callback]==page);
+    NX_EXPECT(doc.addFunction("PotatoHelper",error,"Screen",other));
+    const auto helper=doc.graphs.size()-1;
+    NX_EXPECT(doc.widgetGraphAssets()[helper]==other);
+    NX_EXPECT(!doc.addFunction("BadOwner",error,"Screen","missing"));
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(copy.widgetGraphAssets()[callback]==page&&copy.widgetGraphAssets()[helper]==other);
+    NX_EXPECT(copy.graphs[callback].owner=="Screen");
+    NX_EXPECT(!copy.removeVisualAsset(other,error));
+}
 NX_TEST(nativeWidgetDeleteSubtreeIsUndoable)
 {
     BlueprintDocument doc;doc.create();std::string page,error,component,bytes;
