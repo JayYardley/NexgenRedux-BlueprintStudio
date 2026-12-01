@@ -196,6 +196,39 @@ with log.open("wb") as out:
         drag(100,135,660,375)
         click(803,53)
         wait_for(lambda:placed_count()==9,"primitive placement saved from scene")
+        # The new primitive is selected. Switch back to perspective and frame it.
+        # The default 1280x720 viewport is [228,112]..[972,520];
+        # a framed cube has its pivot at (600,316), Y arrow at (600,260).
+        click(270,90)
+        click(385,90)
+        time.sleep(0.5)
+        capture("08a-scene-move-gizmo")
+        before_transform=json.loads(path.read_text())
+        def placement_values():
+            nodes=[n for g in json.loads(path.read_text())["graphs"] for n in g["nodes"] if n["kind"]=="actor:spawn-asset"]
+            return nodes[-1]["values"]
+        original_place=placement_values()["place"]
+        live_count=log.read_text(errors="replace").count("scene transform live preview mode 0")
+        xdo("mousemove","--window",window,600,260)
+        xdo("mousedown",1)
+        try:
+            time.sleep(0.2)
+            xdo("mousemove","--window",window,600,215)
+            wait_for(lambda:log.read_text(errors="replace").count("scene transform live preview mode 0")>live_count,"real native scene actor transform while LMB is held")
+            capture("08a-scene-transform-held")
+            assert json.loads(path.read_text())==before_transform,"Drag wrote the saved document before release"
+        finally:
+            xdo("mouseup",1)
+        time.sleep(0.5)
+        click(803,53)
+        wait_for(lambda:placement_values()["place"]!=original_place,"save transformed scene actor")
+        # The actual visual rotation/scale geometry is captured for review.
+        click(385,90)
+        click(490,90)
+        capture("08a-scene-rotation-rings")
+        click(490,90)
+        capture("08a-scene-scale-handles")
+        click(490,90)
         # The scene divider changes the persistent editor layout, not the project document.
         layout_file=own/"blueprint-editor-layout.json"
         drag(224,320,260,320)

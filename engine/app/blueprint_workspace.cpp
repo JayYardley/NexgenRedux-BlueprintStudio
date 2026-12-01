@@ -1830,8 +1830,8 @@ namespace nx
         else
         {
             float wx=0,wz=0;if(!placementPoint(x,y,selected->y,wx,wz))return;
-            values[0]+=sceneSnapValue(wx+m_placementGrabWorldX-values[0],step);
-            values[2]+=sceneSnapValue(wz+m_placementGrabWorldZ-values[2],step);
+            values[0]=sceneSnapValue(wx+m_placementGrabWorldX,step);
+            values[2]=sceneSnapValue(wz+m_placementGrabWorldZ,step);
         }
         m_sceneSnapTarget.clear();
         if(mode==0&&m_sceneActorSnap)
@@ -1856,6 +1856,7 @@ namespace nx
         for(unsigned i=0;i<3;++i)values[i]=std::clamp(values[i],mode==2?0.01f:-100000.f,100000.f);
         if(!std::isfinite(values[0])||!std::isfinite(values[1])||!std::isfinite(values[2]))return;
         if(!m_sceneDragPreview&&std::hypot(x-m_placementStartX,y-m_placementStartY)<3.f)return;
+        if(m_sceneDragPreview&&values[0]==m_sceneDragValues[0]&&values[1]==m_sceneDragValues[1]&&values[2]==m_sceneDragValues[2])return;
         if(m_placementWorld&&m_placementReady)
         {
             const auto root=std::find_if(m_placementRoots.begin(),m_placementRoots.end(),[&](const auto& item){return item.second==selected->id;});
@@ -1868,7 +1869,7 @@ namespace nx
                     else if(mode==1)spatial->turn=Quat::fromAngles(Vec3(values[0],values[1],values[2]));
                     else spatial->size=Vec3(values[0],values[1],values[2]);
                     m_placementWorld->eachEntity([&](u32 entity,const World::Entity&){space.transform(entity&0xffffu);});
-                    if(!m_sceneDragPreview)NX_INFO("Blueprint Studio: scene transform live preview");
+                    if(!m_sceneDragPreview)NX_INFO("Blueprint Studio: scene transform live preview mode %u",mode);
                 }
             }
         }

@@ -229,7 +229,7 @@ namespace nx
         bool gizmoAxis(float wx,float wy,float wz,unsigned axis,float& x,float& y,float& dx,float& dy)const;
         bool sceneRingBasis(float wx,float wy,float wz,unsigned axis,float& ox,float& oy,float& ax,float& ay,float& bx,float& by)const;
         bool sceneRingAngle(float x,float y,float& angle)const;
-        unsigned m_sceneSnap[3]={1,2,0}; // move 0.1, rotate 15 degrees, scale off
+        unsigned m_sceneSnap[3]={2,2,0}; // move 1, rotate 15 degrees, scale off
         bool m_sceneActorSnap=false,m_sceneDragPreview=false,m_sceneRotateTracking=false;
         float m_sceneDragValues[3]={},m_sceneRingCenterX=0,m_sceneRingCenterY=0,m_sceneRingAX=0,m_sceneRingAY=0,m_sceneRingBX=0,m_sceneRingBY=0,m_sceneRotateLast=0,m_sceneRotateTotal=0;
         std::string m_sceneSnapTarget;
