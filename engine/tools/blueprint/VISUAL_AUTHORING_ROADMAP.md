@@ -203,3 +203,7 @@ Release is explicitly blocked until all 15 requested changes are implemented and
 
 
 CI correction: Quick 46651154070 rejected the Windows header in app/main.cpp under CheckSelfContained.cmake. Moved WinMain, console attachment and Windows headers into platform/win32/studio_entry.cpp (only Studio's Windows target compiles it); no audit exception. Also removed duplicate Save in Actor Viewport. Verification pending; release remains blocked.
+
+
+### Beta 8.7 usability follow-up
+Polished Scene-local controls using the shared border/hover style; added distinct Link/New icons and actual GUI Play → Escape return assertions for both visual tabs. Save as preserves its originating visual tab after a successful copy, while retaining the existing named-project external-change safeguard. No release. Exact workflow verification remains mandatory.

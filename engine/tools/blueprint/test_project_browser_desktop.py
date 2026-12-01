@@ -388,6 +388,11 @@ with log.open("wb") as out:
         capture("08b-resized-scene")
         drag(260,320,224,320)
         wait_for(lambda:abs(json.loads(layout_file.read_text()).get("sceneLeft",0)-224)<5,"scene divider restored")
+        click(553,53)
+        wait_for(lambda:log.read_text(errors="replace").count("preview started: Screen")>=2,"play from Scene")
+        key("Escape")
+        wait_for(lambda:logged("restored preview origin Scene"),"return to originating Scene tab")
+        capture("08c-scene-return-from-play")
         click(455,53)
         time.sleep(0.5)
         # The searchable single-column palette starts at client y=156.
@@ -401,6 +406,11 @@ with log.open("wb") as out:
             return any(a["kind"]=="widget" and any(isinstance(item,dict) and "column" in item for item in json.loads(a["source"])) for a in assets)
         wait_for(dragged_widget_saved,"dragged widget saved")
         capture("09-integrated-ui")
+        click(553,53)
+        wait_for(lambda:log.read_text(errors="replace").count("preview started: Screen")>=3,"play from UMG")
+        key("Escape")
+        wait_for(lambda:logged("restored preview origin UMG"),"return to originating UMG tab")
+        capture("09a-umg-return-from-play")
         # Direct palette/hierarchy Float buttons, rather than only the global
         # floating-tool manager. Dock via the actual native window control.
         main_window=window

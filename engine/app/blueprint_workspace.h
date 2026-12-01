@@ -703,6 +703,10 @@ namespace nx
         bool m_playing=false;
         bool m_previewVisualReturn=false;
         VisualTab m_previewReturnTab;
+        bool m_saveVisualReturn=false;
+        VisualTab m_saveReturnTab;
+        void beginSaveDialog(Services& s,bool copy);
+        void restoreSaveOrigin();
         bool m_checkpointPresent=false;
         bool m_protectDamagedRecovery=false;
         std::string m_recoveryWarning;

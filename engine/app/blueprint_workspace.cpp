@@ -420,8 +420,8 @@ namespace nx
         if(group==0)
         {
             if(row==0){leave();browseFiles(s);}
-            else if(row==1){if(m_filePath.empty())leave();saveCurrent(s,true);}
-            else if(row==2){leave();m_edit.clear();m_focus=5;s.input->setTyping(true);m_status="Type a new project name to save a copy.";}
+            else if(row==1){if(m_filePath.empty())beginSaveDialog(s,false);else saveCurrent(s,true);}
+            else if(row==2)beginSaveDialog(s,true);
             else if(row==3)compileAndExport(s);
             else returnToRedux(s);
         }
@@ -802,6 +802,8 @@ namespace nx
         studioButton(c,x,39,width,30,hover?studioShade(fill,1.28f):fill,hover?accent:play?Color{0.19f,0.65f,0.39f,1}:studioBorder);
         const float a=x+12,b=54;
         if(play){c.line(a-3,b-6,a+6,b,2,ink);c.line(a+6,b,a-3,b+6,2,ink);c.line(a-3,b+6,a-3,b-6,2,ink);}
+        else if(x==130){c.line(a-5,b,a+5,b,2,ink);c.line(a,b-5,a,b+5,2,ink);}
+        else if(x==8){c.roundLine(a-6,b-5,9,7,2,1,ink);c.roundLine(a-1,b-1,9,7,2,1,ink);}
         else {c.line(a,b+4,a,b-6,2,ink);c.line(a,b-6,a-4,b-2,2,ink);c.line(a,b-6,a+4,b-2,2,ink);c.line(a-5,b+6,a+5,b+6,2,ink);}
         c.clip(x+22,39,width-25,30);c.text(*m_font,label,x+width*0.5f+9,44,enabled?text:muted,Align::Center);c.noClip();
     }
@@ -3169,7 +3171,7 @@ namespace nx
     void BlueprintWorkspace::drawSceneWorkspace(Canvas& c)
     {
         const float ox=modalX(),oy=modalY(),right=kWidth-m_sceneRightWidth,detailsTop=kBottom-m_sceneDetailsHeight,top=detailsTop,contentTop=kBottom-30-m_sceneContentHeight;
-        const auto button=[&](float x,float y,float width,const std::string& label){c.roundRect(x,y,width,30,3,{0.22f,0.25f,0.29f,1});c.clip(x+4,y,width-8,30);c.text(*m_font,label.c_str(),x+8,y+6,text);c.noClip();};
+        const auto button=[&](float x,float y,float width,const std::string& label){const bool hover=!m_visualInput&&!m_sceneViewMenu&&in(m_studioPointerX,m_studioPointerY,x,y,x+width,y+30);studioButton(c,x,y,width,30,hover?studioShade(studioRaised,1.28f):studioRaised,hover?accent:studioBorder);c.clip(x+4,y,width-8,30);c.text(*m_font,label.c_str(),x+width*0.5f,y+6,text,Align::Center);c.noClip();};
         c.push();c.translate(-ox,-oy);
         c.rect(0,0,kWidth,kHeight,studioCanvas);c.rect(0,0,kWidth,76,studioChrome);
         c.text(*m_font,("SCENE / "+assetScreen()).c_str(),520,9,accent);
@@ -6813,13 +6815,27 @@ namespace nx
         m_document.markSaved();checkpoint(s,true);
         m_status="Saved "+file;return true;
     }
+    void BlueprintWorkspace::beginSaveDialog(Services& s,bool copy)
+    {
+        m_saveVisualReturn=false;
+        if(visualTabOpen())
+        {
+            rememberVisualTab();const auto found=std::find_if(m_visualTabs.begin(),m_visualTabs.end(),[&](const VisualTab& tab){return tab.widget==m_activeVisualTab.first&&tab.id==m_activeVisualTab.second;});
+            if(found!=m_visualTabs.end()){m_saveReturnTab=*found;m_saveVisualReturn=true;}
+            leaveVisualTab();
+        }
+        if(m_actorEditor)leaveActorViewport(false);
+        m_edit=copy||m_document.name=="Untitled"?"":m_document.name;m_focus=5;s.input->setTyping(true);m_status=copy?"Type a new project name to save a copy.":"Type a new Blueprint name and press Enter.";
+    }
+    void BlueprintWorkspace::restoreSaveOrigin()
+    {
+        if(m_saveVisualReturn){m_saveVisualReturn=false;openVisualTab(m_saveReturnTab);}
+    }
     bool BlueprintWorkspace::saveCurrent(Services& s,bool force)
     {
         if(m_filePath.empty())
         {
-            m_edit=m_document.name=="Untitled"?"":m_document.name;
-            m_focus=5;s.input->setTyping(true);
-            m_status="Type a new Blueprint name and press Enter.";return false;
+            beginSaveDialog(s,false);return false;
         }
         FileData current;
         if(!s.platform->readFile(m_filePath.c_str(),current,MemTag::General)||
@@ -10371,7 +10387,7 @@ namespace nx
                         if(!m_document.addFunction(m_edit,m_status,m_document.graphs[m_graph].owner,widget))break;
                         selectGraph(m_document.graphs.size()-1);
                     }
-                    m_focus=0;input.setTyping(false);if(focus!=5){m_status="Ready.";if(focus!=1)m_diagnostic={};}break;
+                    m_focus=0;input.setTyping(false);if(focus==5){const auto saved=m_status;restoreSaveOrigin();m_status=saved;}else{m_status="Ready.";if(focus!=1)m_diagnostic={};}break;
                 }
             }
             if(changed&&focus==1)filterCatalogue();
