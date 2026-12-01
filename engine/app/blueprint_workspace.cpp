@@ -370,7 +370,7 @@ namespace nx
     }
     bool BlueprintWorkspace::studioMenuAvailable() const
     {
-        return !m_playing&&!m_browsing&&!m_focus&&!m_visualInput&&!m_tileActive&&m_notice.empty()&&
+        return !m_playing&&!m_browsing&&!m_focus&&!m_visualInput&&!m_sceneDeleteConfirm&&!m_tileActive&&m_notice.empty()&&
             !m_drag&&!m_marquee&&!m_pinMenu&&!m_pinContext&&!m_quickMenu&&!m_nodeContext&&!m_placementDragging&&
             !m_widgetDragging&&!m_widgetPreviewDrag&&m_widgetPaletteDrag.empty()&&m_actorDragAxis<0&&
             (!m_assetBrowser||m_actorEditor||(visualTabOpen()&&m_visualWorkspace));
@@ -571,7 +571,7 @@ namespace nx
     void BlueprintWorkspace::resetGraphTabs()
     {
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
-        m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
+        m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
     }
     size_t BlueprintWorkspace::graphTabIndex(const GraphTab& tab) const
     {
@@ -756,7 +756,7 @@ namespace nx
         m_widgetPalette=m_widgetEvents=m_widgetNavigation=m_widgetUnbind=m_widgetAnchors=m_widgetTimeline=m_widgetTimelinePlay=false;
         m_widgetTimelineTime=0;m_widgetSelection=tab.selection;m_widgetFirst=tab.widget?tab.first:0;
         m_widgetFourThree=tab.fourThree;
-        m_placementSelectedOwner=tab.screen;m_placementSelectedId=tab.instance;m_sceneMulti.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
+        m_placementSelectedOwner=tab.screen;m_placementSelectedId=tab.instance;m_sceneMulti.clear();m_sceneSolo.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
         m_placementFirst=tab.widget?0:tab.first;m_placement3D=tab.threeD;m_placementOutliner=tab.outliner;
         m_sceneView=tab.threeD?0u:std::max(1u,tab.sceneView);m_sceneOrthoScale=tab.orthoScale;m_sceneOrthoX=tab.orthoX;m_sceneOrthoY=tab.orthoY;m_sceneViewMenu=false;
         m_placementYaw=tab.yaw;m_placementDistance=tab.distance;m_placementHeight=tab.height;m_gizmoMode=tab.mode;
@@ -1817,6 +1817,29 @@ namespace nx
             return result;
         }
     }
+    void BlueprintWorkspace::loadSceneOrganization(Services& s)
+    {
+        const auto root=m_document.assetRoot;
+        if(root==m_sceneOrganizationRoot||!blueprintAssetRoot(root))return;
+        m_sceneOrganizationRoot=root;m_sceneFolders.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();
+        FileData file;JsonTree tree;
+        if(!s.platform->readFile(("own/"+root+"/studio-scene-organization.json").c_str(),file,MemTag::General)||file.size>256*1024||!tree.parse(reinterpret_cast<const char*>(file.data),file.size))return;
+        const auto data=tree.root();if(data["version"].number()!=1)return;
+        const auto readList=[&](const char* field,std::vector<std::string>& list){for(auto v=data[field].first();v.exists()&&list.size()<4096;v=v.next())if(v.isString()&&std::strlen(v.text())<=256)list.emplace_back(v.text());};
+        readList("hidden",m_sceneHidden);readList("locked",m_sceneLocked);readList("collapsed",m_sceneCollapsed);
+        for(auto v=data["folders"].first();v.exists()&&m_sceneFolders.size()<4096;v=v.next())if(v["id"].isString()&&v["path"].isString()&&std::strlen(v["id"].text())<=256&&std::strlen(v["path"].text())<=96)m_sceneFolders.emplace_back(v["id"].text(),v["path"].text());
+    }
+    void BlueprintWorkspace::saveSceneOrganization(Services& s)
+    {
+        if(!blueprintAssetRoot(m_document.assetRoot))return;
+        JsonValue root;root.put("version")->setNumber(1);
+        const auto writeList=[&](const char* field,const std::vector<std::string>& list){auto* array=root.put(field);array->setArray();for(const auto& key:list)array->add()->setText(key);};
+        writeList("hidden",m_sceneHidden);writeList("locked",m_sceneLocked);writeList("collapsed",m_sceneCollapsed);
+        auto* folders=root.put("folders");folders->setArray();for(const auto& item:m_sceneFolders){auto* v=folders->add();v->put("id")->setText(item.first);v->put("path")->setText(item.second);}
+        const auto previous=m_status;
+        if(!writeVerified(s,"own/"+m_document.assetRoot+"/studio-scene-organization.json",root.write(true)))NX_ERROR("Blueprint Studio: could not save scene organization");
+        else m_status=previous;
+    }
     bool BlueprintWorkspace::sceneHidden(const std::string& id) const
     {
         if(!m_visualWorkspace||!m_visualPlacement)return false;
@@ -1921,6 +1944,7 @@ namespace nx
         if(!classPreview&&(!m_assetBrowser||!m_assetLibrary||!m_visualPlacement||(!m_placement3D&&!m_visualWorkspace)))
         {if(m_placementWorld)releasePlacementPreview();return;}
         const auto owner=classPreview&&!m_actorTabScreen.empty()?m_actorTabScreen:assetScreen();const auto previewId=classPreview?m_visualSelection:std::string();
+        if(!classPreview&&m_visualWorkspace)loadSceneOrganization(s);
         if(m_placementWorld&&m_placementRevision==m_document.revision()&&m_placementScreen==owner&&m_actorPreviewId==previewId)return;
         releasePlacementPreview();
         if(!s.assets||!s.host||!s.solids||owner.empty())return;
@@ -2148,6 +2172,7 @@ namespace nx
         const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& item){return item.graph==m_placementGraph&&item.node==m_placementNode;});
         if(selected==markers.end()||sceneLocked(selected->id)||sceneHidden(selected->id))return;
         const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
+        if(sceneInstanceWired(m_document,*selected,mode))return;
         float values[3]={m_gizmoInitial[0],m_gizmoInitial[1],m_gizmoInitial[2]};
         const float step=coarse||(!m_visualWorkspace&&!m_placement3D&&m_gizmoAxis<0)?sceneSnapSteps[mode][m_sceneSnap[mode]]:0.f;
         const float dt=static_cast<float>(std::clamp(now-m_sceneDragAt,0.008,0.1));
@@ -2728,6 +2753,7 @@ namespace nx
     {
         const auto layout=sceneLayout();const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
         const float viewWidth=(layout.right+ox-(m_sceneLeftWidth+4))/7.f;
+        if(m_sceneDeleteConfirm){if(click){if(in(gx,gy,kWidth*0.5f+10,kHeight*0.5f+30,kWidth*0.5f+150,kHeight*0.5f+64))editSceneSelection(false);m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;}return;}
         if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+154,220)){setSceneView(std::min(3u,static_cast<unsigned>((gy-108)/28)));return;}}
         const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
         if(spaceHeld&&!m_sceneSpaceHeld&&!m_placementDragging&&!m_placementSelectedId.empty()&&!s.input->typing()){frameScenePlacement();NX_INFO("Blueprint Studio: scene Space frame");}
@@ -2753,17 +2779,13 @@ namespace nx
             else {m_sceneSplitter=0;saveLayout(s);}
             return;
         }
+        loadSceneOrganization(s);
         const auto owner=assetScreen();const auto markers=actorMarkers(m_document,owner);
         const auto rows=sceneOutlinerRows(markers,owner,m_sceneFolders,m_sceneCollapsed,m_outlinerQuery);
         const auto palette=scenePalette(m_document,m_scenePaletteCategory,m_scenePaletteQuery);
         const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
         const auto& assets=m_document.visualAssets();
         const auto beginDrag=[&](const std::string& id,const std::string& primitive){cancelVisualPlacement();m_placementAsset=id;m_placementPrimitive=primitive;m_placementDragging=true;m_placementDragRevision=m_document.revision();m_status="Drag into the viewport and release to place.";};
-        if(m_sceneDeleteConfirm)
-        {
-            if(click){if(in(gx,gy,kWidth*0.5f+10,kHeight*0.5f+30,kWidth*0.5f+150,kHeight*0.5f+64))editSceneSelection(false);m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;}
-            return;
-        }
         const auto& raw=s.input->raw();
         if(in(gx,gy,right,144,kWidth,detailsTop-38))
         {
@@ -2777,9 +2799,9 @@ namespace nx
                 if(index<rows.size())
                 {
                     const auto& row=rows[index];const auto key=owner+"/"+row.id;
-                    if(row.group)sceneToggle(m_sceneCollapsed,row.id);
-                    else if(gx>=kWidth-28){sceneToggle(m_sceneLocked,key);m_status=sceneLocked(row.id)?"Actor locked in editor.":"Actor unlocked.";}
-                    else if(gx>=kWidth-54){sceneToggle(m_sceneHidden,key);m_placementRevision=static_cast<size_t>(-1);m_status=sceneHidden(row.id)?"Actor hidden in editor.":"Actor shown in editor.";}
+                    if(row.group){sceneToggle(m_sceneCollapsed,row.id);saveSceneOrganization(s);}
+                    else if(gx>=kWidth-28){sceneToggle(m_sceneLocked,key);m_status=sceneLocked(row.id)?"Actor locked in editor.":"Actor unlocked.";saveSceneOrganization(s);}
+                    else if(gx>=kWidth-54){sceneToggle(m_sceneHidden,key);m_placementRevision=static_cast<size_t>(-1);m_status=sceneHidden(row.id)?"Actor hidden in editor.":"Actor shown in editor.";saveSceneOrganization(s);}
                     else selectSceneActor(row.id,row.asset,raw.keys[static_cast<size_t>(Key::Control)]||raw.keys[static_cast<size_t>(Key::Shift)]);
                 }
             }
@@ -4621,7 +4643,7 @@ namespace nx
                     const auto path=m_visualText;
                     if(!path.empty()&&(path.front()=='/'||path.back()=='/'||path.find("//")!=std::string::npos||std::count(path.begin(),path.end(),'/')>7)){m_status="Use a folder path such as Environment/Props, or blank for root.";return;}
                     for(const auto& id:sceneSelection()){const auto key=assetScreen()+"/"+id;std::erase_if(m_sceneFolders,[&](const auto& item){return item.first==key;});if(!path.empty())m_sceneFolders.emplace_back(key,path);}
-                    m_placementFirst=0;
+                    m_placementFirst=0;saveSceneOrganization(s);
                 }
                 m_visualInput=0;input.setTyping(false);
             }

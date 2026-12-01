@@ -293,6 +293,31 @@ with log.open("wb") as out:
         wait_for(lambda:abs(float(placement_values()["place"].split(",")[0])-2.5)<0.0001,"inline X location edit")
         new_xyz=[float(v) for v in placement_values()["place"].split(",")]
         assert new_xyz[1:]==old_xyz[1:],"Axis edit changed unrelated coordinates"
+        # View selector: use the arrow at the right of Perspective.
+        click(322,90); click(270,178)
+        wait_for(lambda:logged("scene viewport Front"),"front orthographic viewport")
+        capture("08a-scene-front")
+        click(322,90); click(270,206)
+        wait_for(lambda:logged("scene viewport Right"),"right orthographic viewport")
+        capture("08a-scene-right")
+        click(322,90); click(270,122)
+        wait_for(lambda:logged("scene viewport Perspective"),"restore perspective viewport")
+        click(1240,410)
+        capture("08a-scene-class-details")
+        click(1240,410)
+        click(100,268); click(100,268)
+        capture("08a-scene-light-palette")
+        # Cycle category back to All.
+        click(100,268); click(100,268); click(100,268)
+        # Folder assignment is editor-only and must not alter project bytes.
+        saved_scene=json.loads(path.read_text())
+        click(1020,372)
+        xdo("type","--delay",40,"Environment/Props")
+        key("Return")
+        organization=own/saved_scene["assetRoot"]/"studio-scene-organization.json"
+        wait_for(lambda:organization.is_file() and any(v["path"]=="Environment/Props" for v in json.loads(organization.read_text()).get("folders",[])),"persist nested Outliner folder")
+        assert json.loads(path.read_text())==saved_scene,"Editor folder changed runtime graph data"
+        capture("08a-scene-outliner-folder")
         # The scene divider changes the persistent editor layout, not the project document.
         layout_file=own/"blueprint-editor-layout.json"
         drag(224,320,260,320)

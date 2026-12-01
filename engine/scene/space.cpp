@@ -1729,7 +1729,7 @@ namespace nx
             boundsOf(a, placed, middle, radius);
             const Vec3 d = middle - m_from;
             const float far = sqrtf(d.dot(d));
-            const float size = radius / (fmaxf(far - radius, 0.1f) * tall);  // of half the picture
+            const float size = radius / (m_editorOrthoHalfHeight>0?m_editorOrthoHalfHeight:fmaxf(far - radius, 0.1f) * tall);  // of half the picture
             const bool seen = frustum.sees(middle, radius) && size > 0.004f;
             // With some give, so that it doesn't change its mind every frame.
             static const float enough[2] = { 0.16f, 0.05f };
@@ -1744,7 +1744,7 @@ namespace nx
             }
             a.detail = static_cast<u8>(detail);
             m_stats.hidden += !seen;
-            if (seen && a.impostor && m_impostorFar > 0 && far > m_impostorFar && card(a, placed, view))
+            if (seen && m_editorOrthoHalfHeight<=0 && a.impostor && m_impostorFar > 0 && far > m_impostorFar && card(a, placed, view))
             {
                 m_stats.drawn++;
                 continue;
