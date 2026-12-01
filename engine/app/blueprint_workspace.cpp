@@ -469,7 +469,7 @@ namespace nx
             else if(row==5&&graphOnly()){if(m_document.toggleWatch(m_graph,m_selection)){m_traceEnabled=true;m_status="Toggled node watch.";}else m_status="Select an execution node to watch.";}
             else if(row==6){if(m_device.ready())toggleRemoteTrace();else{m_traceEnabled=!m_traceEnabled;m_status=m_traceEnabled?"Trace enabled.":"Trace disabled.";}}
         }
-        else if(row==0)m_notice="Scene: WASD flies in view direction; Shift accelerates; wheel while flying changes speed; wheel at rest zooms. Right drag rotates; middle drag pans; Space frames. Drag gizmos for fine transforms; Shift snaps. Ctrl+S saves, Ctrl+Z/Y undoes/redoes, Ctrl+Shift+P opens floating panels.";
+        else if(row==0)m_notice="Scene: WASD flies in view direction; Shift accelerates; wheel while flying changes speed; wheel at rest zooms. Right drag looks/orbits; middle drag pans; Space focuses actor; E cycles gizmos. Drag gizmo handles to transform; Shift snaps. Ctrl+S saves, Ctrl+Z/Y undoes/redoes, Ctrl+Shift+P opens floating panels.";
         else m_notice="Nexgen Redux Blueprint Studio — Beta. Native graph, scene and widget authoring. Keep project backups and test exported projects on the target hardware.";
         if(group==4&&m_actorEditor)leaveActorViewport(false); // shared help dialog uses the main workspace overlay
         return true;
@@ -2544,7 +2544,7 @@ namespace nx
                 m_sceneOrbit=orbit;m_scenePan=pan;m_scenePointerX=x;m_scenePointerY=y;m_placementReady=false;return;
             }
             const float wheel=s.input->wheel();
-            if(inside&&wheel!=0&&!navigating){const float factor=std::pow(0.88f,std::clamp(wheel,-8.f,8.f));if(m_visualWorkspace&&m_sceneFreeLook){const Vec3 backward(std::sin(m_placementYaw)*std::cos(m_scenePitch),std::sin(m_scenePitch),std::cos(m_placementYaw)*std::cos(m_scenePitch));const Vec3 focus(m_sceneFocusX,m_sceneFocusY,m_sceneFocusZ),eye=focus+backward*m_placementDistance;Vec3 target=focus;for(const auto& marker:actorMarkers(m_document,assetScreen()))if(marker.id==m_placementSelectedId){target=Vec3(marker.x,marker.y,marker.z);break;}const auto delta=(target-eye)*(1.f-factor);m_sceneFocusX+=delta.x;m_sceneFocusY+=delta.y;m_sceneFocusZ+=delta.z;}else m_placementDistance=std::clamp(m_placementDistance*factor,2.f,10000.f);m_placementReady=false;NX_INFO("Blueprint Studio: scene wheel zoom");return;}
+            if(inside&&wheel!=0&&!navigating){const float factor=std::pow(0.88f,std::clamp(wheel,-8.f,8.f));if(m_visualWorkspace&&m_sceneFreeLook){const Vec3 backward(std::sin(m_placementYaw)*std::cos(m_scenePitch),std::sin(m_scenePitch),std::cos(m_placementYaw)*std::cos(m_scenePitch));const Vec3 focus(m_sceneFocusX,m_sceneFocusY,m_sceneFocusZ),eye=focus+backward*m_placementDistance;Vec3 direction=-backward*std::max(2.f,m_sceneFlightSpeed*0.75f);for(const auto& marker:actorMarkers(m_document,assetScreen()))if(marker.id==m_placementSelectedId){direction=Vec3(marker.x,marker.y,marker.z)-eye;break;}const auto delta=direction*(1.f-factor);m_sceneFocusX+=delta.x;m_sceneFocusY+=delta.y;m_sceneFocusZ+=delta.z;}else m_placementDistance=std::clamp(m_placementDistance*factor,2.f,10000.f);m_placementReady=false;NX_INFO("Blueprint Studio: scene wheel zoom");return;}
         }
         if(m_visualWorkspace&&!m_placement3D&&(inside||m_scenePan))
         {
@@ -2714,7 +2714,7 @@ namespace nx
             {
                 if(m_visualWorkspace){if(!extendScene&&sceneHas(previousSelection,it->id)){m_sceneMulti=previousSelection;m_placementSelectedId=it->id;m_visualSelection=it->asset;}else selectSceneActor(it->id,it->asset,extendScene);if(extendScene||sceneLocked(it->id))return;}
                 m_placementSelectedId=it->id;m_visualSelection=it->asset;m_placementSelectedOwner=owner;
-                m_status="Actor selected. Use a gizmo handle to transform.";return;
+                m_status="Actor selected. Use a gizmo handle to transform.";NX_INFO("Blueprint Studio: scene actor selected without transform");return;
 
             }
         }

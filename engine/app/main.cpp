@@ -23,6 +23,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32) && defined(NX_STUDIO_EXECUTABLE)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 // The showcase: a main screen that opens the others.
 //
@@ -927,6 +933,9 @@ int main()
 {
     const int argc = 0;  // a title has no command line
     char** argv = nullptr;
+#elif defined(_WIN32) && defined(NX_STUDIO_EXECUTABLE)
+static int studioMain(int argc,char** argv)
+{
 #else
 int main(int argc, char** argv)
 {
@@ -1016,3 +1025,31 @@ int main(int argc, char** argv)
     NX_INFO("%s", ok ? "EXIT OK" : "EXIT FAILED");
     return ok ? 0 : 1;
 }
+
+
+#if defined(_WIN32) && defined(NX_STUDIO_EXECUTABLE)
+// The GUI subsystem avoids creating even a transient console/taskbar button.
+// Explicit --cmd attaches to the caller or creates a diagnostic console; keep
+// inherited pipe/file redirection intact (including the Redux launcher log).
+int WINAPI WinMain(HINSTANCE,HINSTANCE,LPSTR,int)
+{
+    bool console=false;
+    for(int i=1;i<__argc;++i)if(strcmp(__argv[i],"--cmd")==0){console=true;break;}
+    if(console)
+    {
+        if(!GetConsoleWindow()&&!AttachConsole(ATTACH_PARENT_PROCESS))AllocConsole();
+        const auto reopen=[](FILE* stream,DWORD handle)
+        {
+            const DWORD type=GetFileType(GetStdHandle(handle));
+            if(type==FILE_TYPE_PIPE||type==FILE_TYPE_DISK)return;
+#if defined(_MSC_VER)
+            FILE* opened=nullptr;freopen_s(&opened,"CONOUT$","w",stream);
+#else
+            (void)freopen("CONOUT$","w",stream);
+#endif
+        };
+        reopen(stdout,STD_OUTPUT_HANDLE);reopen(stderr,STD_ERROR_HANDLE);
+    }
+    return studioMain(__argc,__argv);
+}
+#endif

@@ -220,6 +220,10 @@ with log.open("wb") as out:
             nodes=[n for g in json.loads(path.read_text())["graphs"] for n in g["nodes"] if n["kind"]=="actor:spawn-asset"]
             return nodes[-1]["values"]
         original_place=placement_values()["place"]
+        drag(600,316,680,360)
+        key("ctrl+s")
+        assert placement_values()["place"]==original_place,"Actor-body drag unexpectedly moved actor"
+        click(385,90)
         live_count=log.read_text(errors="replace").count("scene transform live preview mode 0")
         xdo("mousemove","--window",window,600,260)
         xdo("mousedown",1)
@@ -236,11 +240,14 @@ with log.open("wb") as out:
         wait_for(lambda:placement_values()["place"]!=original_place,"save transformed scene actor")
         # The actual visual rotation/scale geometry is captured for review.
         click(385,90)
-        click(490,90)
+        key("e")
+        wait_for(lambda:logged("scene gizmo mode 1"),"E switches to Rotate")
         capture("08a-scene-rotation-rings")
-        click(490,90)
+        key("e")
+        wait_for(lambda:logged("scene gizmo mode 2"),"E switches to Scale")
         capture("08a-scene-scale-handles")
-        click(490,90)
+        key("e")
+        wait_for(lambda:logged("scene gizmo mode 0"),"E returns to Move")
         # WASD changes the camera; Space frames the selected actor again.
         xdo("mousemove","--window",window,650,340)
         before_camera=capture("08a-camera-before-wasd")
@@ -264,11 +271,36 @@ with log.open("wb") as out:
             xdo("keyup","w")
         prefs=own/"blueprint-editor-layout.json"
         wait_for(lambda:prefs.is_file() and json.loads(prefs.read_text()).get("sceneFlightSpeed",0)>12,"persist flight speed")
-        click(243,18); click(243,48)
-        wait_for(lambda:json.loads(prefs.read_text()).get("sceneSky") is False,"disable editor sky via Settings")
-        capture("08a-scene-sky-disabled")
-        click(243,18); click(243,48)
-        wait_for(lambda:json.loads(prefs.read_text()).get("sceneSky") is True,"restore editor sky via Settings")
+        click(112,18); click(112,188)
+        def settings_window():
+            try:
+                return int(xdo("search","--onlyvisible","--name","^Editor Settings$").splitlines()[0])
+            except (subprocess.CalledProcessError,IndexError,ValueError):
+                return None
+        wait_for(settings_window,"native modeless Editor Settings")
+        settings=settings_window()
+        def settings_click(x,y):
+            xdo("mousemove","--window",settings,x,y)
+            xdo("click",1)
+            time.sleep(0.3)
+        xdo("windowfocus","--sync",settings)
+        settings_click(60,174)  # Sky row, zero-based index 4.
+        settings_click(60,540)
+        wait_for(lambda:json.loads(prefs.read_text()).get("sceneSky") is False,"disable editor sky via floating Settings")
+        settings_click(60,174); settings_click(60,540)
+        wait_for(lambda:json.loads(prefs.read_text()).get("sceneSky") is True,"restore sky without reopening Settings")
+        settings_click(60,108)  # FOV row.
+        settings_click(100,505)
+        xdo("key","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace")
+        xdo("type","65")
+        settings_click(240,540)
+        wait_for(lambda:json.loads(prefs.read_text()).get("sceneCameraFov")==65,"apply exact FOV in open Settings")
+        settings_click(60,108); settings_click(100,505)
+        xdo("key","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace")
+        xdo("type","55"); settings_click(240,540)
+        wait_for(lambda:json.loads(prefs.read_text()).get("sceneCameraFov")==55,"restore FOV")
+        settings_click(440,540)
+        xdo("windowfocus","--sync",window)
         capture("08a-scene-sky-enabled")
         frame_count=log.read_text(errors="replace").count("scene Space frame")
         key("space")

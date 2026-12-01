@@ -333,11 +333,11 @@ with menu_log.open("wb") as out:
         enter_text("inline")
         wait_for(lambda: "inline input applied: value" in menu_log.read_text(errors="replace"),
                  "inline scalar edit", process)
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: json.loads(authored.read_text())["graphs"][0]["nodes"][1]["values"]["value"].replace("inline", "", 1) == "first" and "inline" in json.loads(authored.read_text())["graphs"][0]["nodes"][1]["values"]["value"],
                  "inline typing preserves existing characters", process)
         key("ctrl+z")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: json.loads(authored.read_text())["graphs"][0]["nodes"][1]["values"]["value"] == "first",
                  "inline edit undone", process)
 
@@ -345,15 +345,15 @@ with menu_log.open("wb") as out:
         click(650, 330, window)
         key("Delete")
         key("Escape")
-        click(800, 53, window)
+        key("ctrl+s")
         assert len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 2
         key("Delete")
         key("Return")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 1,
                  "keyboard node deletion", process)
         key("ctrl+z")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 2,
                  "keyboard deletion undone", process)
 
@@ -361,11 +361,11 @@ with menu_log.open("wb") as out:
         click(630, 375, window, button=3)
         click(700, 375 + 30 + 3 * 30 + 12, window)
         enter_text("promotedKey")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 3,
                  "native pin promotion", process)
         key("ctrl+z")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 2,
                  "pin promotion undone", process)
 
@@ -377,7 +377,7 @@ with menu_log.open("wb") as out:
         for _ in range(5):
             key("BackSpace")
         enter_text("second")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: "File changed outside Studio" in menu_log.read_text(errors="replace"),
                  "save conflict rejected", process)
         assert authored.read_bytes() == external
@@ -406,7 +406,7 @@ with menu_log.open("wb") as out:
         assert "Preview error:" not in menu_log.read_text(errors="replace")
         # Author reusable assets through the native Content Browser and persist
         # a native UI page without touching the previously generated graph.
-        click(311, 18, window); click(311, 48, window)
+        click(243, 18, window); click(243, 48, window)
         click(454, 133, window)
         click(528, 172, window)
         click(810, 249, window)
@@ -477,7 +477,7 @@ with menu_log.open("wb") as out:
         drag_plan(440, 250, 857, 428)
         drag_plan(857, 428, 885, 442)
         click(930, 133, window)
-        click(800, 53, window)
+        key("ctrl+s")
         def saved_library():
             try:
                 return json.loads(copy.read_text(encoding="utf-8")).get("visualAssets", [])

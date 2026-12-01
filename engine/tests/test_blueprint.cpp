@@ -653,7 +653,7 @@ NX_TEST(nativeBlueprintWorkspaceAuthorsSavesAndRunsThroughMouseAndKeyboard)
     // Import an ordinary native asset through the real workspace and export it with the project.
     NX_EXPECT(!doc.assetRoot.empty());
     r.platform.files["own/test_scene.json"]="{\"objects\":[]}";
-    click(311,18);click(311,48);r.platform.dropped="test_scene.json";frame();
+    click(243,18);click(243,48);r.platform.dropped="test_scene.json";frame();
     const auto assetPath="own/"+doc.assetRoot+"/Screen/asset/test_scene.json";
     NX_EXPECT(r.platform.files.count(assetPath)&&r.platform.files[assetPath]=="{\"objects\":[]}");
     // The real UI launches the installed editor session and requires confirmation before returning.
@@ -698,7 +698,7 @@ NX_TEST(nativeBlueprintWorkspaceAuthorsSavesAndRunsThroughMouseAndKeyboard)
     click(630,397);
     for(int i=0;i<5;++i){state.type(8);frame();}
     type("second");
-    click(800,53);
+    click(64,18);click(64,76);
     NX_EXPECT(r.platform.files[path]==external);
     studio.close(r.services);
     const auto recovered=r.platform.files.find("own/blueprint-recovery.bp.json");
@@ -1554,7 +1554,7 @@ NX_TEST(nativeWorkspaceWatchPausesAtBoundaryAndStepsWithoutRunningWhilePaused)
         state.mouseX=x;state.mouseY=y;state.mouseButtons[0]=true;frame();state.mouseButtons[0]=false;frame();
     };
     frame();r.platform.dropped="trace.bp.json";frame();
-    click(311,18);click(311,217);click(553,53);
+    click(243,18);click(243,217);click(553,53);
     for(int i=0;i<10&&studio.previewing()&&!studio.tracePaused();++i)frame();
     NX_EXPECT(studio.previewing()&&studio.tracePaused());
     if(studio.tracePaused())
@@ -2475,10 +2475,10 @@ NX_TEST(nativeWorkspaceRightClickSearchPlacesNodeAndUndoRemovesIt)
     studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];NX_EXPECT(doc.load(bytes.data(),bytes.size(),error));
     if(doc.graphs[0].nodes.size()==2){NX_EXPECT(std::fmod(doc.graphs[0].nodes[0].x,16.f)==0&&std::fmod(doc.graphs[0].nodes[0].y,16.f)==0);}
     click(900,53);drag(260,90,950,330);
-    click(155,18);click(155,48);click(410,140);type("\r");studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
+    click(112,18);click(112,104);click(410,140);type("\r");studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
     NX_EXPECT(doc.load(bytes.data(),bytes.size(),error)&&doc.graphs[0].comments.size()==1);
     if(doc.graphs[0].comments.size()==1)NX_EXPECT(doc.graphs[0].comments[0].members.size()==2);
-    click(155,18);click(155,48);click(410,50);studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
+    click(112,18);click(112,104);click(410,50);studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
     NX_EXPECT(doc.load(bytes.data(),bytes.size(),error)&&doc.graphs[0].links.size()==1&&doc.graphs[0].links[0].route.empty());
     click(900,53);studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
     NX_EXPECT(doc.load(bytes.data(),bytes.size(),error)&&doc.graphs[0].links.size()==1&&doc.graphs[0].links[0].route.size()==1);
