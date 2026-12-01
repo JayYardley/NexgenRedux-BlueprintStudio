@@ -39,7 +39,22 @@ jobs:
           cmake -S engine -B build-dev -G "Ninja Multi-Config" -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build Studio and focused regression executables
-        run: cmake --build build-dev --config Release --target blueprint_studio nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests --parallel 4
+        run: |
+          # A remote cache outage must not prevent a real MSVC build.
+          # Preserve compiler failures; retry without the launcher only for cache errors.
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $targets = @('--build','build-dev','--config','Release','--target','blueprint_studio','nx_blueprint_tests','nx_blueprint_document_tests','nx_blueprint_platform_tests','--parallel','4')
+          cmake @targets 2>&1 | Tee-Object -FilePath build-dev-first.log
+          $result = $LASTEXITCODE
+          if ($result -ne 0) {
+            if (-not (Select-String -Path build-dev-first.log -Pattern 'sccache: error:|cache storage failed|ServerBusy' -Quiet)) { exit $result }
+            Write-Warning 'Compiler cache unavailable; retrying the same targets directly with MSVC.'
+            cmake -S engine -B build-dev -G "Ninja Multi-Config" "-DCMAKE_C_COMPILER_LAUNCHER:STRING=" "-DCMAKE_CXX_COMPILER_LAUNCHER:STRING="
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cmake @targets
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Focused Windows runtime and document regression
         run: ctest --test-dir build-dev -C Release --output-on-failure --timeout 180 -R '^(blueprint_runtime|blueprint_native_document|blueprint_platform_files)$'
       - name: Smoke test Studio startup
@@ -62,4 +77,7 @@ jobs:
           retention-days: 7
       - name: Cache statistics
         if: always()
-        run: sccache --show-stats
+        run: |
+          sccache --show-stats
+          if ($LASTEXITCODE -ne 0) { Write-Warning "Compiler cache statistics unavailable." }
+          exit 0

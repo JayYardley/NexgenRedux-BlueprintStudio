@@ -152,6 +152,7 @@ jobs:
       - name: Exercise real X11 input, crash recovery, save, play, export and large graph
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_native_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-desktop-operational"
       - name: Exercise compact 1080p actor class editor and resize
+        if: ${{ !cancelled() }}
         run: xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_compact_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-compact-desktop"
       - name: Create and play first-person template from the native Redux library
         if: ${{ !cancelled() }}

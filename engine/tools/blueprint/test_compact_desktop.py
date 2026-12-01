@@ -136,12 +136,13 @@ with log.open("wb") as output:
         enter("1.25")
         click(1862,218)
         enter("-0.5")
-        click(540,54)
+        key("ctrl+s")
         def place():
             assets=json.loads(project.read_text())["visualAssets"]
             actor=next(a for a in assets if a["kind"]=="actor")
             return json.loads(actor["source"])["entities"][1]["place"]
         wait_for(lambda: place()==[2.5,1.25,-0.5],"saved XYZ values")
+        assert place()==[2.5,1.25,-0.5], place()
         shot("actor-1920.png")
         # Collapse and expand the Transform category without altering the asset.
         click(1760,181)
@@ -156,12 +157,12 @@ with log.open("wb") as output:
         time.sleep(0.4)
         original=actor_root().get("place",[0,0,0])
         drag(929,525,929,475)
-        click(540,54)
+        key("ctrl+s")
         wait_for(lambda:actor_root().get("place",[0,0,0])!=original,"native transform drag")
         moved=actor_root()["place"]
         assert moved[0]==original[0] and moved[1]>original[1] and moved[2]==original[2]
         key("ctrl+z")
-        click(540,54)
+        key("ctrl+s")
         wait_for(lambda:actor_root().get("place",[0,0,0])==original,"one-step gizmo undo")
         # Divider is a real hit target; resize the right panel and then restore it.
         drag(1610,700,1540,700)
@@ -174,7 +175,7 @@ with log.open("wb") as output:
         time.sleep(0.5)
         click(1026,218)
         enter("4.25")
-        click(540,54)
+        key("ctrl+s")
         wait_for(lambda:place()==[4.25,1.25,-0.5],"resized actor edit")
         # Jump from the class viewport to Construction and back, without closing the project.
         click(978,54)
