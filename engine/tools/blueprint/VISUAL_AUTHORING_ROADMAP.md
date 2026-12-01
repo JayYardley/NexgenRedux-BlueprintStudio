@@ -141,3 +141,5 @@ See [Studio visual design](STUDIO_VISUAL_DESIGN.md). The README illustrations ar
 
 ### Scene transform development
 Use mode-specific arrows/rings/scale handles, live isolated native preview and one undoable document commit, independently selectable move/rotation/scale increments and actor-pivot alignment with on-screen feedback. Mesh surface/edge/vertex snapping and editable arbitrary native scene context remain open. Verify drag, cancellation, undo and persistence before claiming completion.
+
+Scene navigation follow-up: fine accelerated axis dragging with temporary Shift increments, camera-relative WASD, reversed horizontal orbit, Space frame and live XYZ instance inspector with reset and class/graph access. Verify on native Windows and X11; component-level inspector parity and arbitrary native entity editing remain outstanding.

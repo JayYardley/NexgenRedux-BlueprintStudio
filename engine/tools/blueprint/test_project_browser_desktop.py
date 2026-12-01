@@ -229,6 +229,26 @@ with log.open("wb") as out:
         click(490,90)
         capture("08a-scene-scale-handles")
         click(490,90)
+        # WASD changes the camera; Space frames the selected actor again.
+        xdo("mousemove","--window",window,650,340)
+        before_camera=capture("08a-camera-before-wasd")
+        nav_count=log.read_text(errors="replace").count("scene keyboard navigation")
+        key("w",0.45)
+        wait_for(lambda:log.read_text(errors="replace").count("scene keyboard navigation")>nav_count,"WASD scene navigation")
+        assert capture("08a-camera-after-wasd")!=before_camera
+        frame_count=log.read_text(errors="replace").count("scene Space frame")
+        key("space")
+        wait_for(lambda:log.read_text(errors="replace").count("scene Space frame")>frame_count,"Space frames selected scene actor")
+        capture("08a-scene-details")
+        # Default details panel starts at y=394. Edit only the X location field.
+        old_xyz=[float(v) for v in placement_values()["place"].split(",")]
+        click(1025,501)
+        xdo("type","--delay",45,"2.5")
+        key("Return")
+        click(803,53)
+        wait_for(lambda:abs(float(placement_values()["place"].split(",")[0])-2.5)<0.0001,"inline X location edit")
+        new_xyz=[float(v) for v in placement_values()["place"].split(",")]
+        assert new_xyz[1:]==old_xyz[1:],"Axis edit changed unrelated coordinates"
         # The scene divider changes the persistent editor layout, not the project document.
         layout_file=own/"blueprint-editor-layout.json"
         drag(224,320,260,320)

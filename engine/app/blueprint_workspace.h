@@ -235,7 +235,10 @@ namespace nx
         std::string m_sceneSnapTarget;
         double m_sceneDragAt=0,m_sceneCameraAt=0;
         float m_sceneDragLastX=0,m_sceneDragLastY=0,m_sceneDragAccum=0;
-        bool m_sceneSpaceHeld=false,m_sceneCameraMoving=false;
+        bool m_sceneSpaceHeld=false,m_sceneCameraMoving=false,m_sceneInlineReplace=false;
+        int m_sceneEditRow=-1,m_sceneEditAxis=-1;
+        std::string m_sceneEditId,m_sceneEditOwner;
+        std::vector<std::string> m_sceneEditValues;
         void beginSceneTransform(double now);
         void previewSceneTransform(float x,float y,double now,bool coarse);
         World* m_placementWorld=nullptr;
