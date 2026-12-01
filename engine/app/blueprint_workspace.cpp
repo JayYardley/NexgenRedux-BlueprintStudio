@@ -724,6 +724,7 @@ namespace nx
         found->fourThree=m_widgetFourThree;found->threeD=m_placement3D;found->outliner=m_placementOutliner;found->workspace=m_visualWorkspace;
         found->yaw=m_placementYaw;found->distance=m_placementDistance;found->height=m_placementHeight;found->mode=m_gizmoMode;
         found->focusX=m_sceneFocusX;found->focusY=m_sceneFocusY;found->focusZ=m_sceneFocusZ;found->pitch=m_scenePitch;
+        found->sceneView=m_sceneView;found->orthoScale=m_sceneOrthoScale;found->orthoX=m_sceneOrthoX;found->orthoY=m_sceneOrthoY;
         if(m_activeVisualTab!=key)
         {
             m_activeVisualTab=key;
@@ -756,6 +757,7 @@ namespace nx
         m_widgetFourThree=tab.fourThree;
         m_placementSelectedOwner=tab.screen;m_placementSelectedId=tab.instance;
         m_placementFirst=tab.widget?0:tab.first;m_placement3D=tab.threeD;m_placementOutliner=tab.outliner;
+        m_sceneView=tab.threeD?0u:std::max(1u,tab.sceneView);m_sceneOrthoScale=tab.orthoScale;m_sceneOrthoX=tab.orthoX;m_sceneOrthoY=tab.orthoY;m_sceneViewMenu=false;
         m_placementYaw=tab.yaw;m_placementDistance=tab.distance;m_placementHeight=tab.height;m_gizmoMode=tab.mode;
         m_sceneFocusX=tab.focusX;m_sceneFocusY=tab.focusY;m_sceneFocusZ=tab.focusZ;m_scenePitch=tab.pitch;m_sceneOrbit=m_scenePan=false;
         rememberVisualTab();
@@ -771,7 +773,7 @@ namespace nx
         if(m_actorEditor)leaveActorViewport(false);
         if(visualTabOpen())leaveVisualTab();
         const auto found=std::find_if(m_visualTabs.begin(),m_visualTabs.end(),[&](const VisualTab& tab){return !tab.widget&&tab.screen==screen;});
-        if(found!=m_visualTabs.end()){auto tab=*found;tab.workspace=true;tab.threeD=true;openVisualTab(tab);return;}
+        if(found!=m_visualTabs.end()){auto tab=*found;tab.workspace=true;openVisualTab(tab);return;}
         for(size_t i=0;i<m_document.graphs.size();++i)if(m_document.graphs[i].owner==screen&&m_document.graphs[i].name=="onEnter"){selectGraph(i);break;}
         if(!ensureDraftAssets(s))return;
         VisualTab tab;tab.id=tab.screen=screen;tab.graph=m_activeTab;tab.workspace=tab.threeD=tab.outliner=true;openVisualTab(tab);frameScenePlacement();
@@ -1795,7 +1797,7 @@ namespace nx
     void BlueprintWorkspace::refreshPlacementPreview(Services& s)
     {
         const bool classPreview=m_actorEditor&&m_assetBrowser&&m_assetLibrary;
-        if(!classPreview&&(!m_assetBrowser||!m_assetLibrary||!m_visualPlacement||!m_placement3D))
+        if(!classPreview&&(!m_assetBrowser||!m_assetLibrary||!m_visualPlacement||(!m_placement3D&&!m_visualWorkspace)))
         {if(m_placementWorld)releasePlacementPreview();return;}
         const auto owner=classPreview&&!m_actorTabScreen.empty()?m_actorTabScreen:assetScreen();const auto previewId=classPreview?m_visualSelection:std::string();
         if(m_placementWorld&&m_placementRevision==m_document.revision()&&m_placementScreen==owner&&m_actorPreviewId==previewId)return;
@@ -1926,6 +1928,7 @@ namespace nx
         m_sceneFocusZ=found?(loZ+hiZ)*0.5f:0;
         m_sceneFocusY=found?(loY+hiY)*0.5f:0;
         m_placementDistance=found?std::clamp(std::max({hiX-loX,hiY-loY,hiZ-loZ})*2.2f,4.f,10000.f):25;
+        if(m_visualWorkspace&&!m_placement3D){m_sceneOrthoX=m_sceneView==3?-m_sceneFocusZ:m_sceneFocusX;m_sceneOrthoY=m_sceneView>=2?-m_sceneFocusY:m_sceneFocusZ;const auto layout=sceneLayout();m_sceneOrthoScale=std::clamp(std::min(layout.right-layout.left,layout.bottom-layout.top)/std::max(4.f,m_placementDistance),0.1f,200.f);}
         m_placementReady=false;
         m_status=found?"Framed scene actors.":"Reset empty scene view.";
         NX_INFO("Blueprint Studio: %s",m_status.c_str());
@@ -1941,6 +1944,26 @@ namespace nx
             const float t=den>0.0001f?std::clamp(((x-ax)*dx+(y-ay)*dy)/den,0.f,1.f):0.f;
             return std::hypot(x-ax-t*dx,y-ay-t*dy);
         }
+    }
+    void BlueprintWorkspace::setSceneView(unsigned mode)
+    {
+        m_sceneView=std::min(mode,3u);m_placement3D=m_sceneView==0;m_sceneViewMenu=false;m_sceneOrbit=m_scenePan=false;m_placementReady=false;
+        const char* names[]={"Perspective","Top","Front","Right"};m_status=std::string("Viewport: ")+names[m_sceneView];
+        NX_INFO("Blueprint Studio: scene viewport %s",names[m_sceneView]);
+    }
+    bool BlueprintWorkspace::sceneWorldPoint(float x,float y,float depth,float* values) const
+    {
+        if(m_visualWorkspace&&!m_placement3D)
+        {
+            const auto layout=sceneLayout();
+            const float u=(x-(layout.left+layout.right)*0.5f)/m_sceneOrthoScale+m_sceneOrthoX;
+            const float v=(y-(layout.top+layout.bottom)*0.5f)/m_sceneOrthoScale+m_sceneOrthoY;
+            if(m_sceneView==2){values[0]=u;values[1]=-v;values[2]=depth;}
+            else if(m_sceneView==3){values[0]=depth;values[1]=-v;values[2]=-u;}
+            else {values[0]=u;values[1]=depth;values[2]=v;}
+            return std::isfinite(u)&&std::isfinite(v)&&std::abs(u)<=100000.f&&std::abs(v)<=100000.f;
+        }
+        values[1]=depth;return placementPoint(x,y,depth,values[0],values[2]);
     }
     bool BlueprintWorkspace::placementPoint(float x,float y,float height,float& wx,float& wz) const
     {
@@ -1960,7 +1983,7 @@ namespace nx
     {
         const auto layout=sceneLayout();
         const float planCenterX=(layout.left+layout.right)*0.5f,planCenterY=(layout.top+layout.bottom)*0.5f;
-        if(!m_placement3D){x=planCenterX+wx*planScale;y=planCenterY+wz*planScale;return true;}
+        if(!m_placement3D){const float scale=m_visualWorkspace?m_sceneOrthoScale:planScale;const float u=m_visualWorkspace&&m_sceneView==3?-wz:wx,v=m_visualWorkspace&&m_sceneView>=2?-wy:wz;x=planCenterX+(u-(m_visualWorkspace?m_sceneOrthoX:0.f))*scale;y=planCenterY+(v-(m_visualWorkspace?m_sceneOrthoY:0.f))*scale;return true;}
         if(!m_placementReady||!m_placementWorld)return false;
         Vec2 p;if(!m_placementWorld->space().toScreen({wx,wy,wz},p))return false;
         x=p.x-modalX();y=p.y-modalY();return std::isfinite(x)&&std::isfinite(y);
@@ -2028,9 +2051,10 @@ namespace nx
         }
         else
         {
-            float wx=0,wz=0;if(!placementPoint(x,y,selected->y,wx,wz))return;
-            values[0]=sceneSnapValue(wx+m_placementGrabWorldX,step);
-            values[2]=sceneSnapValue(wz+m_placementGrabWorldZ,step);
+            const unsigned depthAxis=m_visualWorkspace&&!m_placement3D?(m_sceneView==2?2u:m_sceneView==3?0u:1u):1u;
+            if(!sceneWorldPoint(x,y,m_gizmoInitial[depthAxis],values))return;
+            const float offsets[]={m_placementGrabWorldX,m_sceneGrabY,m_placementGrabWorldZ};
+            for(unsigned axis=0;axis<3;++axis)if(axis!=depthAxis)values[axis]=sceneSnapValue(values[axis]+offsets[axis],step);
         }
         m_sceneSnapTarget.clear();
         if(mode==0&&m_sceneActorSnap)
@@ -2043,7 +2067,7 @@ namespace nx
                 const float target[]={other.x,other.y,other.z};
                 for(unsigned axis=0;axis<3;++axis)
                 {
-                    if(m_gizmoAxis>=0?axis!=static_cast<unsigned>(m_gizmoAxis):axis==1)continue;
+                    if(m_gizmoAxis>=0?axis!=static_cast<unsigned>(m_gizmoAxis):axis==(m_visualWorkspace&&!m_placement3D?(m_sceneView==2?2u:m_sceneView==3?0u:1u):1u))continue;
                     float ox=0,oy=0,dx=0,dy=0;
                     if(!gizmoAxis(values[0],values[1],values[2],axis,ox,oy,dx,dy))continue;
                     const float gap=std::abs(target[axis]-values[axis])*std::hypot(dx,dy);
@@ -2104,11 +2128,13 @@ namespace nx
                 }
                 else
                 {
-                    const float height=m_placement3D?m_placementHeight:0;float wx=0,wz=0;
-                    if(placementPoint(x,y,height,wx,wz))
+                    const float height=m_placement3D||m_visualWorkspace?m_placementHeight:0;float point[3]={};
+                    if(sceneWorldPoint(x,y,height,point))
                     {
                         const float step=sceneSnapSteps[0][m_sceneSnap[0]];
-                        const auto place=std::to_string(sceneSnapValue(wx,step))+","+std::to_string(height)+","+std::to_string(sceneSnapValue(wz,step));
+                        const unsigned depthAxis=m_visualWorkspace&&!m_placement3D?(m_sceneView==2?2u:m_sceneView==3?0u:1u):1u;
+                        for(unsigned i=0;i<3;++i)if(i!=depthAxis)point[i]=sceneSnapValue(point[i],step);
+                        const auto place=std::to_string(point[0])+","+std::to_string(point[1])+","+std::to_string(point[2]);
                         if(m_placementPrimitive.empty())ok=m_document.placeVisualActor(assetScreen(),m_placementAsset,place,m_status);
                         else ok=m_document.createPlacedPrimitive(assetScreen(),m_placementPrimitive,place,m_visualSelection,m_status);
                         if(ok&&m_visualWorkspace){const auto markers=actorMarkers(m_document,assetScreen());if(!markers.empty()){m_placementSelectedId=markers.back().id;m_placementSelectedOwner=assetScreen();m_visualSelection=markers.back().asset;}}
@@ -2123,7 +2149,7 @@ namespace nx
         const float pointerX=x,pointerY=y;
         const bool inside=in(x,y,planLeft,planTop,planRight,planBottom);
         const auto& raw=s.input->raw();
-        const bool orbit=m_placement3D&&raw.mouseButtons[1],pan=m_placement3D&&raw.mouseButtons[2];
+        const bool orbit=m_placement3D&&raw.mouseButtons[1],pan=(m_placement3D||m_visualWorkspace)&&(raw.mouseButtons[2]||(!m_placement3D&&raw.mouseButtons[1]));
         if(!orbit&&m_sceneOrbit){m_sceneOrbit=false;NX_INFO("Blueprint Studio: scene orbit completed");}
         if(!pan&&m_scenePan){m_scenePan=false;NX_INFO("Blueprint Studio: scene pan completed");}
         if(m_placement3D&&(m_sceneOrbit||m_scenePan||inside))
@@ -2171,6 +2197,12 @@ namespace nx
             }
             const float wheel=s.input->wheel();
             if(inside&&wheel!=0&&!navigating){m_placementDistance=std::clamp(m_placementDistance*std::pow(0.88f,std::clamp(wheel,-8.f,8.f)),2.f,10000.f);m_placementReady=false;NX_INFO("Blueprint Studio: scene wheel zoom");return;}
+        }
+        if(m_visualWorkspace&&!m_placement3D&&(inside||m_scenePan))
+        {
+            const bool panning=raw.mouseButtons[2]||raw.mouseButtons[1];
+            if(panning){if(m_scenePan){m_sceneOrthoX-=(x-m_scenePointerX)/m_sceneOrthoScale;m_sceneOrthoY-=(y-m_scenePointerY)/m_sceneOrthoScale;}m_scenePointerX=x;m_scenePointerY=y;m_scenePan=true;return;}
+            const float wheel=s.input->wheel();if(wheel!=0){m_sceneOrthoScale=std::clamp(m_sceneOrthoScale*std::pow(1.2f,std::clamp(wheel,-8.f,8.f)),0.1f,200.f);return;}
         }
         if(!inside&&!m_sceneOrbit&&!m_scenePan)m_sceneCameraMoving=false;
         if(m_visualWorkspace){x=-10000;y=-10000;}
@@ -2256,7 +2288,7 @@ namespace nx
         }
         x=pointerX;y=pointerY;
         if(!in(x,y,planLeft,planTop,planRight,planBottom))return;
-        if(m_placement3D&&!m_placementSelectedId.empty())for(const auto& marker:listed)if(marker.id==m_placementSelectedId)
+        if((m_placement3D||m_visualWorkspace)&&!m_placementSelectedId.empty())for(const auto& marker:listed)if(marker.id==m_placementSelectedId)
         {
             int hit=-1;float best=9.f,hitDx=0,hitDy=0;
             for(unsigned axis=0;axis<3;++axis)
@@ -2329,12 +2361,13 @@ namespace nx
             {
                 m_placementGraph=it->graph;m_placementNode=it->node;m_placementAsset=it->asset;
                 m_placementSelectedId=it->id;m_visualSelection=it->asset;m_placementStartX=x;m_placementStartY=y;m_placementDragRevision=m_document.revision();
-                m_placementGrabWorldX=m_placementGrabWorldZ=0;
+                m_placementGrabWorldX=m_sceneGrabY=m_placementGrabWorldZ=0;
                 m_gizmoInitial[0]=it->x;m_gizmoInitial[1]=it->y;m_gizmoInitial[2]=it->z;
                 {
-                    float wx=0,wz=0;
-                    if(placementPoint(x,y,it->y,wx,wz))
-                    {m_placementGrabWorldX=it->x-wx;m_placementGrabWorldZ=it->z-wz;}
+                    const unsigned depthAxis=m_visualWorkspace&&!m_placement3D?(m_sceneView==2?2u:m_sceneView==3?0u:1u):1u;
+                    float point[3]={};
+                    if(sceneWorldPoint(x,y,m_gizmoInitial[depthAxis],point))
+                    {m_placementGrabWorldX=it->x-point[0];m_sceneGrabY=it->y-point[1];m_placementGrabWorldZ=it->z-point[2];}
                 }
                 m_placementDragging=true;beginSceneTransform(s.platform->seconds());m_status="Move instance live; Shift snaps, Escape cancels.";return;
             }
@@ -2352,26 +2385,36 @@ namespace nx
         c.text(*m_font,m_placement3D?"Plan view":"3D viewport",912,215,text,Align::Center);
         c.pop();}
         c.rect(planLeft,planTop,planRight-planLeft,planBottom-planTop,{0.07f,0.10f,0.15f,1});
-        if(m_placement3D&&m_placementWorld)
+        if((m_placement3D||m_visualWorkspace)&&m_placementWorld)
         {
             auto& space=m_placementWorld->space();
             const float d=m_placementDistance;
             const Vec3 focus(m_sceneFocusX,m_sceneFocusY,m_sceneFocusZ);
             const float horizontal=d*std::cos(m_scenePitch);
             space.setCamera(focus+Vec3(std::sin(m_placementYaw)*horizontal,d*std::sin(m_scenePitch),std::cos(m_placementYaw)*horizontal),focus,m_sceneCameraFov);
-            space.m_editorSky=m_sceneSky;
-            space.setFar(std::max(400.f,d*4.f));
-            space.m_editorGrid=m_sceneGrid;space.m_editorGridHeight=m_placementHeight;
+            space.m_editorOrthoHalfHeight=0;
+            if(!m_placement3D)
+            {
+                const float reach=200000.f;const Vec3 centre=m_sceneView==2?Vec3(m_sceneOrthoX,-m_sceneOrthoY,0):m_sceneView==3?Vec3(0,-m_sceneOrthoY,-m_sceneOrthoX):Vec3(m_sceneOrthoX,0,m_sceneOrthoY);
+                const Vec3 normal=m_sceneView==2?Vec3(0,0,1):m_sceneView==3?Vec3(1,0,0):Vec3(0,1,0);
+                space.setCamera(centre+normal*reach,centre,55);space.setEditorOrthographic((planBottom-planTop)/(2.f*m_sceneOrthoScale),m_sceneView==1?Vec3(0,0,-1):Vec3(0,1,0));
+                space.setFar(reach*2.f);
+            }
+            else space.setFar(std::max(400.f,d*4.f));
+            space.m_editorSky=m_sceneSky&&m_placement3D;
+            space.m_editorGrid=m_sceneGrid&&m_placement3D;space.m_editorGridHeight=m_placementHeight;
             space.m_editorGridX=std::round(m_sceneFocusX);space.m_editorGridZ=std::round(m_sceneFocusZ);
             space.draw(c,planLeft+modalX(),planTop+modalY(),planRight-planLeft,planBottom-planTop);
             m_placementReady=true;
         }
         c.clip(planLeft,planTop,planRight-planLeft,planBottom-planTop);
-        if(!m_placement3D&&m_sceneGrid)for(int i=-static_cast<int>(std::ceil(std::max(planRight-planLeft,planBottom-planTop)/(2*planScale)));i<=static_cast<int>(std::ceil(std::max(planRight-planLeft,planBottom-planTop)/(2*planScale)));++i)
+        if(!m_placement3D&&m_sceneGrid)
         {
-            const float offset=static_cast<float>(i)*planScale;
-            c.rect(planCenterX+offset,planTop,i?1.f:2.f,planBottom-planTop,i?studioField:Color{0.37f,0.49f,0.60f,1});
-            c.rect(planLeft,planCenterY+offset,planRight-planLeft,i?1.f:2.f,i?studioField:Color{0.37f,0.49f,0.60f,1});
+            const float grid=std::max(10.f,m_visualWorkspace?m_sceneOrthoScale:planScale);
+            const float baseX=planCenterX-(m_visualWorkspace?std::fmod(m_sceneOrthoX* m_sceneOrthoScale,grid):0.f),baseY=planCenterY-(m_visualWorkspace?std::fmod(m_sceneOrthoY*m_sceneOrthoScale,grid):0.f);
+            const int lines=static_cast<int>(std::ceil(std::max(planRight-planLeft,planBottom-planTop)/(2*grid)))+2;
+            const Color gridInk{0.45f,0.52f,0.60f,0.16f};
+            for(int i=-lines;i<=lines;++i){c.rect(baseX+static_cast<float>(i)*grid,planTop,1,planBottom-planTop,gridInk);c.rect(planLeft,baseY+static_cast<float>(i)*grid,planRight-planLeft,1,gridInk);}
         }
         const auto authoredMarkers=actorMarkers(m_document,assetScreen());
         const auto& target=m_document.target();
@@ -2387,7 +2430,7 @@ namespace nx
             if(selected&&m_placement3D)c.circle(x,y,4,{0.94f,0.94f,0.94f,1});
             else c.roundRect(x-8,y-8,16,16,3,selected?Color{0.95f,0.72f,0.24f,1}:Color{0.26f,0.56f,0.85f,1});
             c.text(*m_font,marker.label.c_str(),x+11,y-8,text);
-            if(selected&&m_placement3D)
+            if(selected&&(m_placement3D||m_visualWorkspace))
             {
                 const Color colors[]={{0.95f,0.2f,0.2f,1},{0.2f,0.9f,0.35f,1},{0.25f,0.5f,1,1}};
                 for(unsigned axis=0;axis<3;++axis)
@@ -2425,10 +2468,15 @@ namespace nx
         }
         if(m_placementDragging&&m_placementGraph==static_cast<size_t>(-1)&&in(m_placementX,m_placementY,planLeft,planTop,planRight,planBottom))
         {
-            const float height=m_placement3D?m_placementHeight:0;
-            float wx=0,wz=0,x=0,y=0;
-            if(placementPoint(m_placementX,m_placementY,height,wx,wz)&&placementProject(sceneSnapValue(wx,sceneSnapSteps[0][m_sceneSnap[0]]),height,sceneSnapValue(wz,sceneSnapSteps[0][m_sceneSnap[0]]),x,y))
-                c.roundRect(x-9,y-9,18,18,3,{0.35f,0.80f,0.56f,1});
+            const float height=m_placement3D||m_visualWorkspace?m_placementHeight:0;
+            float point[3]={},x=0,y=0;
+            const unsigned depthAxis=m_visualWorkspace&&!m_placement3D?(m_sceneView==2?2u:m_sceneView==3?0u:1u):1u;
+            if(sceneWorldPoint(m_placementX,m_placementY,height,point))
+            {
+                for(unsigned i=0;i<3;++i)if(i!=depthAxis)point[i]=sceneSnapValue(point[i],sceneSnapSteps[0][m_sceneSnap[0]]);
+                if(placementProject(point[0],point[1],point[2],x,y))
+                    c.roundRect(x-9,y-9,18,18,3,{0.35f,0.80f,0.56f,1});
+            }
         }
         c.noClip();
         if(m_visualWorkspace)return;
@@ -2552,6 +2600,8 @@ namespace nx
     void BlueprintWorkspace::updateSceneWorkspace(Services& s,float x,float y,bool left,bool click)
     {
         const auto layout=sceneLayout();const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
+        const float viewWidth=(layout.right+ox-(m_sceneLeftWidth+4))/7.f;
+        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+154,220)){setSceneView(std::min(3u,static_cast<unsigned>((gy-108)/28)));return;}}
         const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
         if(spaceHeld&&!m_sceneSpaceHeld&&!m_placementDragging&&!m_placementSelectedId.empty()&&!s.input->typing()){frameScenePlacement();NX_INFO("Blueprint Studio: scene Space frame");}
         m_sceneSpaceHeld=spaceHeld;
@@ -2611,7 +2661,7 @@ namespace nx
             {
                 const float width=(layout.right+ox-(m_sceneLeftWidth+4))/7.f;
                 const auto index=static_cast<unsigned>((gx-(m_sceneLeftWidth+4))/width);
-                if(index==0)m_placement3D=!m_placement3D;else if(index==1)frameScenePlacement();else if(index==2)m_gizmoMode=(m_gizmoMode+1)%3;else if(index==3)m_placementHeight-=1;else if(index==4)m_placementHeight+=1;
+                if(index==0){if(gx>=m_sceneLeftWidth+4+viewWidth-24)m_sceneViewMenu=!m_sceneViewMenu;else setSceneView(m_placement3D?1u:0u);}else if(index==1)frameScenePlacement();else if(index==2)m_gizmoMode=(m_gizmoMode+1)%3;else if(index==3)m_placementHeight-=1;else if(index==4)m_placementHeight+=1;
                 else if(index==5)m_sceneSnap[m_gizmoMode]=(m_sceneSnap[m_gizmoMode]+1)%4;
                 else if(index==6)m_sceneActorSnap=!m_sceneActorSnap;
                 m_placementReady=false;return;
@@ -2705,9 +2755,11 @@ namespace nx
             button(right+6,top+194,m_sceneRightWidth-12,"Edit class / components");
             button(right+6,top+224,m_sceneRightWidth-12,"Open spawn graph");
         }
-        const char* tools[]={m_placement3D?"Perspective":"Plan","Frame",m_gizmoMode==0?"Move":m_gizmoMode==1?"Rotate":"Scale","Plane Y -","Plane Y +",sceneSnapLabels[m_gizmoMode][m_sceneSnap[m_gizmoMode]],m_sceneActorSnap?"Actor snap on":"Actor snap off"};
+        const char* viewNames[]={"Perspective","Top","Front","Right"};
+        const char* tools[]={viewNames[m_placement3D?0u:std::max(1u,m_sceneView)],"Frame",m_gizmoMode==0?"Move":m_gizmoMode==1?"Rotate":"Scale","Plane Y -","Plane Y +",sceneSnapLabels[m_gizmoMode][m_sceneSnap[m_gizmoMode]],m_sceneActorSnap?"Actor snap on":"Actor snap off"};
         const float toolWidth=(sceneLayout().right+ox-(m_sceneLeftWidth+4))/7.f;
         for(unsigned n=0;n<7;++n)button((m_sceneLeftWidth+4)+toolWidth*n,76,toolWidth-4,tools[n]);
+        c.text(*m_font,"v",m_sceneLeftWidth+toolWidth-10,82,accent);
         c.rect((m_sceneLeftWidth+4),contentTop,right-(m_sceneLeftWidth+4),m_sceneContentHeight,{0.16f,0.17f,0.19f,1});c.text(*m_font,"CONTENT BROWSER / drag reusable actors",(m_sceneLeftWidth+12),contentTop+3,accent);
         const auto& assets=m_document.visualAssets();const size_t countAssets=static_cast<size_t>(std::max(0.f,(right-(m_sceneLeftWidth+8))/126));
         for(size_t n=0;n<countAssets&&m_sceneContentFirst+n<assets.size();++n){const auto& a=assets[m_sceneContentFirst+n];const float xx=(m_sceneLeftWidth+8)+126.f*static_cast<float>(n);c.roundRect(xx,contentTop+32,120,74,4,{0.22f,0.25f,0.29f,1});c.text(*m_font,a.kind.c_str(),xx+8,contentTop+38,muted);c.clip(xx+4,contentTop+65,112,30);c.text(*m_font,a.title.c_str(),xx+8,contentTop+67,text);c.noClip();}
@@ -2718,6 +2770,7 @@ namespace nx
         c.rect(m_sceneLeftWidth+4,contentTop-8,right-m_sceneLeftWidth-12,4,divider);
         c.rect(right,detailsTop-6,m_sceneRightWidth,4,divider);
         c.pop();drawVisualPlacement(c);
+        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);c.rect(m_sceneLeftWidth+4,108,150,112,studioChrome);for(unsigned i=0;i<4;++i){c.rect(m_sceneLeftWidth+6,109+28.f*i,146,26,m_sceneView==i?studioSelected:studioRaised);c.text(*m_font,viewNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
         if(m_visualInput&&m_visualInput!=21)
         {
             c.roundRect(420,286,440,130,6,{0.08f,0.12f,0.18f,1});

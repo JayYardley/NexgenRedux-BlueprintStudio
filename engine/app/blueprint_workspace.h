@@ -105,7 +105,8 @@ namespace nx
             size_t first=0;
             bool fourThree=false,threeD=false,outliner=false,workspace=false;
             float yaw=0.65f,distance=25,height=0,focusX=0,focusY=0,focusZ=0,pitch=0.576375f;
-            unsigned mode=0;
+            unsigned mode=0,sceneView=0;
+            float orthoScale=14,orthoX=0,orthoY=0;
         };
         std::vector<VisualTab> m_visualTabs;
         std::pair<bool,std::string> m_activeVisualTab;
@@ -254,6 +255,11 @@ namespace nx
         float m_placementYaw=0.65f,m_placementDistance=25,m_placementHeight=0;
         float m_sceneFocusX=0,m_sceneFocusY=0,m_sceneFocusZ=0,m_scenePitch=0.576375f;
         bool m_sceneOrbit=false,m_scenePan=false;
+        unsigned m_sceneView=0; // perspective, top, front, right
+        bool m_sceneViewMenu=false;
+        float m_sceneOrthoScale=14.f,m_sceneOrthoX=0,m_sceneOrthoY=0,m_sceneGrabY=0;
+        void setSceneView(unsigned mode);
+        bool sceneWorldPoint(float x,float y,float depth,float* values) const;
         float m_scenePointerX=0,m_scenePointerY=0;
         void frameScenePlacement();
         unsigned m_placementOmitted=0,m_sceneNativeShown=0,m_sceneNativeOmitted=0;

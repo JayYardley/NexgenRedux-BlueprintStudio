@@ -1637,7 +1637,7 @@ namespace nx
         const float aspect = static_cast<float>(view.area.width) / static_cast<float>(view.area.height);
         const float angle = m_angle * kDegrees;
         view.view = Mat4::lookAt(m_from, m_to, m_cameraUp);
-        view.projection = Mat4::perspective(angle, aspect, 0.1f, m_far);
+        view.projection = m_editorOrthoHalfHeight>0?Mat4::ortho(-m_editorOrthoHalfHeight*aspect,m_editorOrthoHalfHeight*aspect,-m_editorOrthoHalfHeight,m_editorOrthoHalfHeight,-0.1f,-m_far):Mat4::perspective(angle, aspect, 0.1f, m_far);
         view.eye = m_from;
         const float tall = tanf(angle * 0.5f);
         view.right = Vec3(view.view.m[0], view.view.m[4], view.view.m[8]) * (tall * aspect);
@@ -1815,7 +1815,7 @@ namespace nx
 
         m_lastView = view;
         device.beginView(view);
-        if ((m_hasSky || (m_editorSky && (!m_skyPicture || !m_skyPicture->ready || m_skyPicture->failed))) && !device.drawSky())
+        if (m_editorOrthoHalfHeight<=0 && (m_hasSky || (m_editorSky && (!m_skyPicture || !m_skyPicture->ready || m_skyPicture->failed))) && !device.drawSky())
         {
             // A dome around the camera, coloured by how high each part of it is.
             const gpu::Color colors[3] = { m_skyTop, m_skyHorizon, m_sunColor };
@@ -1849,7 +1849,7 @@ namespace nx
             d.depthWrite = d.lit = d.fogged = false;
             device.drawMesh(d);
         }
-        if (m_skyPicture && m_skyPicture->ready && !m_skyPicture->failed)
+        if (m_editorOrthoHalfHeight<=0 && m_skyPicture && m_skyPicture->ready && !m_skyPicture->failed)
         {
             gpu::MeshDraw d;
             d.mesh = m_solids->get(Solid::Sphere, 0);

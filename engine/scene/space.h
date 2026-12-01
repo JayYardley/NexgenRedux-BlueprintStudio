@@ -960,6 +960,8 @@ namespace nx
         gpu::Mesh m_navMesh;
         u32 m_navVersion = 0, m_navMeshVersion = 0;
     public:
+        float m_editorOrthoHalfHeight=0; // editor-only orthographic projection, zero is perspective
+        void setEditorOrthographic(float halfHeight,const Vec3& up){m_editorOrthoHalfHeight=halfHeight;m_cameraUp=up;}
         bool m_editorSky = false; // fallback dome, set only by editor previews
         bool m_editorGrid = false; // native depth-tested reference grid, editor previews only
         float m_editorGridHeight = 0,m_editorGridX=0,m_editorGridZ=0;
