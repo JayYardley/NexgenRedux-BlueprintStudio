@@ -11,3 +11,6 @@ Push a numbered release branch such as `blueprint/beta-8.6` only when ready to p
 
 ## Local Windows incremental build
 Install Visual Studio/Build Tools with Desktop development with C++ and CMake; install Git and clone the repository, including submodules. Open PowerShell or CMD in the repository root, run `"Build Studio.bat"` (PowerShell: `& '.\Build Studio.bat'`). Use `--run` to launch the successful build, or `--configure` to force CMake reconfiguration. The persistent `build-studio-local` directory retains objects, so unchanged sources are not rebuilt. The initial compile is still a full build. Shut down Studio before rebuilding to avoid locked EXEs. This does not deploy a release or change your project files.
+
+### Apple Silicon runner availability
+The desktop and Cook ARM64 packaging jobs use explicit supported macOS 15 and macOS 26 ARM64 runner images, respectively; both verify the native architecture. This avoids relying exclusively on the `macos-latest` queue, which repeatedly cancelled packages before assignment in Beta 8.7. The native verification job still uses `macos-latest`. All platform artifacts remain mandatory. For runner-only failures, prefer re-running failed jobs on the same commit to preserve successful jobs; if provisioning repeatedly fails, review runner availability before changing source or rebuilding.
