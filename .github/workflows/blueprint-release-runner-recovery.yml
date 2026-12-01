@@ -1,0 +1,119 @@
+name: Blueprint release runner recovery
+# GitHub requires workflow_run and scheduled workflows on the default branch.
+# Never build, publish, change tags, or retry a real test failure here.
+on:
+  workflow_run:
+    workflows: ["Blueprint Studio Release"]
+    types: [completed]
+  workflow_dispatch:
+  # Fallback if a token-initiated re-run does not emit a workflow_run trigger.
+  schedule:
+    - cron: '17 * * * *'
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: blueprint-release-runner-recovery
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.repository_id == '1474112014' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Retry only unassigned Apple Silicon jobs from the current release
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime as dt
+          import json
+          import os
+          import re
+          import subprocess
+          from urllib.parse import quote, urlencode
+
+          repo = os.environ["GH_REPO"]
+          base = "repos/" + repo
+          pattern = re.compile(r"blueprint/beta-[0-9]+(?:\.[0-9]+){0,2}")
+          allowed_jobs = {
+              "platform-packages / macos-arm64",
+              "platform-packages / cook-macos-arm64",
+              "native-verification / Native Studio (macos-arm64)",
+          }
+          allowed_labels = {"macos-latest", "macos-15", "macos-26"}
+          max_attempts = 5
+
+          def api(path):
+              return json.loads(subprocess.check_output(["gh", "api", path], text=True))
+
+          def recent(branch=None):
+              params = {"per_page": 30}
+              if branch:
+                  params["branch"] = branch
+              return api(base + "/actions/workflows/blueprint-beta.yml/runs?" + urlencode(params))["workflow_runs"]
+
+          event = json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8"))
+          trigger = event.get("workflow_run")
+          if trigger:
+              run = api(base + "/actions/runs/" + str(int(trigger["id"])))
+          else:
+              run = next((v for v in recent() if pattern.fullmatch(v.get("head_branch") or "")), None)
+          if not run:
+              print("No numbered release to recover.")
+              raise SystemExit(0)
+
+          branch = run.get("head_branch") or ""
+          if (not pattern.fullmatch(branch) or run.get("name") != "Blueprint Studio Release"
+                  or (run.get("head_repository") or {}).get("id") != 1474112014):
+              print("Not a trusted numbered release in this repository.")
+              raise SystemExit(0)
+          age = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+          if age > dt.timedelta(hours=24) or run["run_attempt"] >= max_attempts:
+              print("Recovery limit reached (24 hours or five attempts).")
+              raise SystemExit(0)
+          if run["status"] != "completed" or run["conclusion"] not in ("failure", "cancelled"):
+              print("Release is active or already complete; nothing to retry.")
+              raise SystemExit(0)
+          latest = recent(branch)
+          if not latest or latest[0]["id"] != run["id"]:
+              print("A newer release run supersedes this one.")
+              raise SystemExit(0)
+          ref = api(base + "/git/ref/heads/" + quote(branch, safe="/"))
+          if ref["object"]["sha"] != run["head_sha"]:
+              print("Release branch has advanced; never retry an obsolete commit.")
+              raise SystemExit(0)
+
+          result = api(base + "/actions/runs/" + str(run["id"]) + "/jobs?filter=latest&per_page=100")
+          jobs = result["jobs"]
+          if not jobs or result["total_count"] != len(jobs):
+              print("Incomplete job evidence; refusing automatic retry.")
+              raise SystemExit(0)
+          blocked = [j for j in jobs if j.get("conclusion") not in ("success", "skipped")]
+          if not blocked or any(
+              j.get("conclusion") != "cancelled"
+              or j.get("name") not in allowed_jobs
+              or j.get("runner_name")
+              or j.get("runner_id")
+              or j.get("steps")
+              or not set(j.get("labels") or []).intersection(allowed_labels)
+              for j in blocked
+          ):
+              print("Real test/build failure or non-Apple-Silicon cancellation; requires investigation.")
+              raise SystemExit(0)
+          if any(j.get("name") == "publish" and j.get("conclusion") == "success" for j in jobs):
+              print("Already published.")
+              raise SystemExit(0)
+          # Recheck after reading job evidence to avoid racing a manual retry.
+          current = api(base + "/actions/runs/" + str(run["id"]))
+          if current["status"] != "completed" or current["run_attempt"] != run["run_attempt"]:
+              print("Another retry has already started.")
+              raise SystemExit(0)
+          print("Retrying only failed/cancelled jobs and their dependent jobs:",
+                run["id"], run["head_sha"], "next attempt", run["run_attempt"] + 1,
+                [j["name"] for j in blocked], flush=True)
+          subprocess.run(["gh", "api", "--method", "POST",
+                          base + "/actions/runs/" + str(run["id"]) + "/rerun-failed-jobs"], check=True)
+          PY
