@@ -1368,7 +1368,7 @@ namespace nx
         return (m_lastView.forward + m_lastView.right * x + m_lastView.up * y).normalized();
     }
 
-    bool Space::pickSurface(u32 id,const Vec3& from,const Vec3& direction,float& distance)
+    bool Space::pickSurface(u32 id,const Vec3& from,const Vec3& direction,float& distance,SurfaceTriangle* triangle)
     {
         auto* a=getAppearance(id);
         const auto* spatial=getSpatial(id);
@@ -1395,7 +1395,7 @@ namespace nx
                 const Vec3 q=delta.cross(edge1);
                 const float v=direction.dot(q)*inv;if(v<0||u+v>1)continue;
                 const float t=edge2.dot(q)*inv;
-                if(t>0&&t<distance){distance=t;hit=true;}
+                if(t>0&&t<distance){distance=t;hit=true;if(triangle)*triangle={p,p+edge1,p+edge2};}
             }
             return hit;
         };
@@ -1428,6 +1428,37 @@ namespace nx
         static const u32 rounds[3]={28,14,8};
         MeshData mesh;buildSolid(mesh,a->solid,rounds[std::min(2u,static_cast<u32>(a->detail))]);
         return intersect(mesh,mesh.vertices.begin(),mesh.vertices.count(),0,mesh.indices.count(),a->twoSided);
+    }
+
+    bool Space::editorMeshBounds(u32 id,Vec3& low,Vec3& high)
+    {
+        auto* a=getAppearance(id);const auto* spatial=getSpatial(id);
+        if(!a||!spatial||a->sprite||a->glowBall||a->color.a<=0)return false;
+        bool found=false;
+        const auto include=[&](const gpu::MeshVertex* vertices,u32 count)
+        {
+            if(!vertices)return;
+            for(u32 i=0;i<count;++i)
+            {
+                const auto& v=vertices[i];const auto p=spatial->world.transformPoint({v.x,v.y,v.z});
+                if(!found){low=high=p;found=true;}
+                else {low={std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z)};high={std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z)};}
+            }
+        };
+        if(a->model)
+        {
+            const auto* model=a->model->model;if(!model)return false;
+            if(model->weights.count())
+            {
+                const auto count=model->weights.count();auto* moved=static_cast<gpu::MeshVertex*>(memAlloc(count*sizeof(gpu::MeshVertex),MemTag::Frame));
+                if(!moved)return false;
+                Mat4 bones[kModelBones];poseOf(*a,bones);model->bend(bones,moved);include(moved,count);memFree(moved);
+            }
+            else include(model->mesh.vertices.begin(),model->mesh.vertices.count());
+        }
+        else if(a->custom)include(a->custom->data.vertices.begin(),a->custom->data.vertices.count());
+        else if(a->solid!=Solid::None&&a->solid<Solid::Count){MeshData mesh;buildSolid(mesh,a->solid,14);include(mesh.vertices.begin(),mesh.vertices.count());}
+        return found;
     }
 
     void Space::boundsOf(const Appearance& a, const Mat4& world, Vec3& middle, float& radius) const

@@ -554,7 +554,9 @@ namespace nx
         Vec3 rayThrough(const Vec2& screen) const;
         // Editor selection: nearest actual rendered triangle, independent of physics.
         // Returns false for non-mesh appearances. Distance is in world units.
-        bool pickSurface(u32 id,const Vec3& from,const Vec3& direction,float& distance);
+        struct SurfaceTriangle {Vec3 a,b,c;};
+        bool pickSurface(u32 id,const Vec3& from,const Vec3& direction,float& distance,SurfaceTriangle* triangle=nullptr);
+        bool editorMeshBounds(u32 id,Vec3& low,Vec3& high);
         Vec3 cameraPlace() const { return m_from; }
         // Select one unambiguous camera under this specific live actor, not by global name.
         bool activateActorCamera(u32 actor,const char* componentName);

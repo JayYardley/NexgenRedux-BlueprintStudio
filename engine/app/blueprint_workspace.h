@@ -136,6 +136,7 @@ namespace nx
         std::vector<std::pair<std::string,std::string>> m_sceneLayers;
         std::vector<std::string> m_sceneHiddenLayers,m_sceneLockedLayers;
         bool m_sceneSharedPivot=true;
+        unsigned m_sceneSnapGeometry=0; // surface, vertex, edge, bounds contact
         Vec3 sceneGroupPivot() const;
         bool sceneGroupTransform(unsigned mode) const;
         Quat sceneGroupRotation(const float* values) const;

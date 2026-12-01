@@ -2239,17 +2239,48 @@ namespace nx
         auto& world=*m_placementWorld;auto& space=world.space();
         Vec3 eye=space.cameraPlace(),ray=space.rayThrough({x+modalX(),y+modalY()});
         if(!m_placement3D){float point[3]={};if(!sceneWorldPoint(x,y,200000.f,point))return false;eye=Vec3(point[0],point[1],point[2]);ray=m_sceneView==2?Vec3(0,0,-1):m_sceneView==3?Vec3(-1,0,0):Vec3(0,-1,0);}
-        const auto selection=sceneSelection();float distance=m_placement3D?100000.f:400001.f;bool hit=false;
+        const auto selection=sceneSelection();float distance=m_placement3D?100000.f:400001.f;bool hit=false;Space::SurfaceTriangle triangle;
         world.eachEntity([&](u32 id,const World::Entity& e)
         {
             if(!e.shown||e.dying)return;
             u32 root=id;for(unsigned depth=0;depth<64;++depth){const auto parent=world.parentOf(root);if(!parent)break;root=parent;}
             const auto entry=std::find_if(m_placementRoots.begin(),m_placementRoots.end(),[&](const auto& item){return item.first==root;});
             if(entry!=m_placementRoots.end()&&sceneHas(selection,entry->second))return;
-            if(space.pickSurface(id,eye,ray,distance))hit=true;
+            if(space.pickSurface(id,eye,ray,distance,&triangle))hit=true;
         });
         if(!hit)return false;
-        const auto point=eye+ray*distance;values[0]=point.x;values[1]=point.y;values[2]=point.z;return true;
+        Vec3 point=eye+ray*distance;
+        if(m_sceneSnapGeometry==1||m_sceneSnapGeometry==2)
+        {
+            const Vec3 vertices[]={triangle.a,triangle.b,triangle.c};float best=18.f;
+            for(unsigned i=0;i<3;++i)
+            {
+                Vec3 candidate=vertices[i];float sx=0,sy=0;
+                if(m_sceneSnapGeometry==2)
+                {
+                    const auto edge=vertices[(i+1)%3]-candidate;const float den=edge.dot(edge);if(den>0.000001f)candidate=candidate+edge*std::clamp((point-candidate).dot(edge)/den,0.f,1.f);
+                }
+                if(placementProject(candidate.x,candidate.y,candidate.z,sx,sy)){const float gap=std::hypot(sx-x,sy-y);if(gap<best){best=gap;values[0]=candidate.x;values[1]=candidate.y;values[2]=candidate.z;}}
+            }
+            if(best<18.f)return true;
+        }
+        else if(m_sceneSnapGeometry==3&&m_placementGraph!=static_cast<size_t>(-1))
+        {
+            auto normal=(triangle.b-triangle.a).cross(triangle.c-triangle.a).normalized();if(normal.dot(ray)>0)normal=-normal;
+            const Vec3 pivot(m_sceneDragValues[0],m_sceneDragValues[1],m_sceneDragValues[2]);float support=0;bool bounded=false;
+            world.eachEntity([&](u32 id,const World::Entity& e)
+            {
+                if(!e.shown||e.dying)return;
+                u32 root=id;for(unsigned depth=0;depth<64;++depth){const auto parent=world.parentOf(root);if(!parent)break;root=parent;}
+                const auto entry=std::find_if(m_placementRoots.begin(),m_placementRoots.end(),[&](const auto& item){return item.first==root;});
+                if(entry==m_placementRoots.end()||!sceneHas(selection,entry->second))return;
+                Vec3 low,high;if(!space.editorMeshBounds(id,low,high))return;
+                const Vec3 corner(normal.x>=0?low.x:high.x,normal.y>=0?low.y:high.y,normal.z>=0?low.z:high.z);
+                const float extent=(corner-pivot).dot(normal);if(!bounded||extent<support){support=extent;bounded=true;}
+            });
+            if(bounded)point=point-normal*support;
+        }
+        values[0]=point.x;values[1]=point.y;values[2]=point.z;return true;
     }
     bool BlueprintWorkspace::placementPoint(float x,float y,float height,float& wx,float& wz) const
     {
@@ -2927,7 +2958,7 @@ namespace nx
         const auto layout=sceneLayout(true);const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
         const float viewWidth=(layout.right+ox-(m_sceneLeftWidth+4))/7.f;
         if(m_sceneDeleteConfirm){if(click){if(in(gx,gy,kWidth*0.5f+10,kHeight*0.5f+30,kWidth*0.5f+150,kHeight*0.5f+64))editSceneSelection(false);m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;}return;}
-        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,360)){const auto choice=std::min(8u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7)m_sceneSurfaceSnap=!m_sceneSurfaceSnap;else if(choice==8)m_sceneSharedPivot=!m_sceneSharedPivot;else{m_sceneFourViews=false;setSceneView(choice);}return;}}
+        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,360)){const auto choice=std::min(8u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7){if(!m_sceneSurfaceSnap){m_sceneSurfaceSnap=true;m_sceneSnapGeometry=0;}else if(m_sceneSnapGeometry<3)++m_sceneSnapGeometry;else m_sceneSurfaceSnap=false;}else if(choice==8)m_sceneSharedPivot=!m_sceneSharedPivot;else{m_sceneFourViews=false;setSceneView(choice);}return;}}
         const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
         if(spaceHeld&&!m_sceneSpaceHeld&&!m_placementDragging&&!m_placementSelectedId.empty()&&!s.input->typing()){frameScenePlacement();NX_INFO("Blueprint Studio: scene Space frame");}
         m_sceneSpaceHeld=spaceHeld;
@@ -3253,12 +3284,12 @@ namespace nx
         if(m_sceneFourViews)
         {
             const unsigned active=m_sceneView;storeSceneCamera();
-            for(unsigned n=0;n<4;++n)if(n!=active){restoreSceneCamera(n);drawVisualPlacement(c);const auto pane=sceneLayout();c.rect(pane.left,pane.top,100,20,studioChrome);c.text(*m_font,viewNames[n],pane.left+5,pane.top+1,muted);}
+            for(unsigned n=0;n<4;++n)if(n!=active){restoreSceneCamera(active);restoreSceneCamera(n);drawVisualPlacement(c);const auto pane=sceneLayout();c.rect(pane.left,pane.top,100,20,studioChrome);c.text(*m_font,viewNames[n],pane.left+5,pane.top+1,muted);}
             restoreSceneCamera(active);drawVisualPlacement(c);const auto pane=sceneLayout();c.rect(pane.left,pane.top,100,20,studioSelected);c.text(*m_font,viewNames[active],pane.left+5,pane.top+1,text);
         }
         else drawVisualPlacement(c);
         if(m_sceneDeleteConfirm){c.push();c.translate(-ox,-oy);c.rect(0,0,kWidth,kHeight,{0,0,0,0.55f});c.roundRect(kWidth*0.5f-200,kHeight*0.5f-80,400,155,6,studioChrome);c.text(*m_font,"Delete selected actors?",kWidth*0.5f,kHeight*0.5f-56,text,Align::Center);c.text(*m_font,"Execution links are preserved. Ctrl+Z restores.",kWidth*0.5f,kHeight*0.5f-22,muted,Align::Center);button(kWidth*0.5f-150,kHeight*0.5f+30,140,"Cancel");button(kWidth*0.5f+10,kHeight*0.5f+30,140,"Delete");c.pop();}
-        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const char* menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?"Surface snap on":"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual"};c.rect(m_sceneLeftWidth+4,108,200,252,studioChrome);for(unsigned i=0;i<9;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:m_sceneSharedPivot;c.rect(m_sceneLeftWidth+6,109+28.f*i,196,26,enabled?studioSelected:studioRaised);c.text(*m_font,menuNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
+        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const char* menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual"};c.rect(m_sceneLeftWidth+4,108,200,252,studioChrome);for(unsigned i=0;i<9;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:m_sceneSharedPivot;c.rect(m_sceneLeftWidth+6,109+28.f*i,196,26,enabled?studioSelected:studioRaised);c.text(*m_font,menuNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
         if(m_visualInput&&m_visualInput!=21)
         {
             c.roundRect(420,286,440,130,6,{0.08f,0.12f,0.18f,1});
