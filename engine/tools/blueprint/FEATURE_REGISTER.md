@@ -298,3 +298,7 @@ The viewport snap menu cycles Off / Surface / Vertex / Edge / Bounds. The native
 
 ### Beta 8.7 visual material controls
 Class tint uses the native HSV/brightness/alpha color picker; skin has a scrollable six-thumbnail chooser for imported screen-local textures with Default, manual path, Apply and Cancel. The native asset cache retains preview textures only while the chooser is open. Material authoring remains native component appearance properties, not a separate shader-graph/material asset system. Exact verification pending.
+
+
+### Beta 8.7 scene refinement verification coverage
+Added native geometry regression for a scaled and rotated box's world bounds and actual nearest ray-hit triangle, plus X11 layer header hide/lock persistence and restoration assertions that leave runtime graph bytes unchanged. The atomic multi-property undo/rollback test covers shared pivot commits. Quick passed on 86ff1e2, 97223da and 2bdd995; complete exact-revision Windows and Scene GUI verification remains pending. Independent camera state remains tab-session scoped; layer membership is one path per actor; bounds snap is conservative AABB contact for existing dragged actors, not new placement or exact mesh-to-mesh contact.

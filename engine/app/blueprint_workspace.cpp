@@ -3086,7 +3086,7 @@ namespace nx
                     if(m_visualProperty=="color")
                     {
                         const auto tint=entities[static_cast<u32>(m_sceneComponent)]["color"];const auto channel=[&](u32 k){return static_cast<unsigned>(std::round(std::clamp(tint[k].number(1),0.f,1.f)*255.f));};
-                        char hex[7];std::snprintf(hex,sizeof(hex),"%02X%02X%02X",channel(0),channel(1),channel(2));startRGB(hex,true,tint[3].number(1));m_visualInput=26;
+                        char hex[7];std::snprintf(hex,sizeof(hex),"%02X%02X%02X",channel(0),channel(1),channel(2));startRGB(hex,true,tint[3].number(1));m_visualInput=26;NX_INFO("Blueprint Studio: scene tint picker opened");
                     }
                     else if(m_visualProperty=="skin")
                     {
@@ -3097,7 +3097,7 @@ namespace nx
                             auto ext=file.substr(dot);for(auto& ch:ext)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
                             if(ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".dds"||ext==".tga"||ext==".bmp")m_sceneTextureFiles.push_back(file);
                         }
-                        m_visualInput=27;s.input->setTyping(false);refreshSceneTexturePicker(s);
+                        m_visualInput=27;s.input->setTyping(false);refreshSceneTexturePicker(s);NX_INFO("Blueprint Studio: scene texture picker opened");
                     }
                 }
             }

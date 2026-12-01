@@ -809,6 +809,25 @@ NX_TEST(onlyWhatIsSeenIsDrawn)
     NX_EXPECT(close(p.space.rayThrough({ 640, 360 }), (Vec3(0, 0, -10) - Vec3(0, 2, 3)).normalized()));
 }
 
+NX_TEST(editorSurfaceTriangleAndTransformedBounds)
+{
+    Place p;
+    const u32 id=p.world.spawn({});
+    auto* spatial=p.space.spatial(id);
+    spatial->place={2,3,4};spatial->size={2,4,6};
+    p.space.setSolid(id,Solid::Box);p.space.transform(id&0xffffu);
+    Vec3 low,high;
+    NX_EXPECT(p.space.editorMeshBounds(id,low,high));
+    NX_EXPECT(close(low,{1,1,1})&&close(high,{3,5,7}));
+    float distance=100;Space::SurfaceTriangle triangle;
+    NX_EXPECT(p.space.pickSurface(id,{2,3,10},{0,0,-1},distance,&triangle));
+    NX_EXPECT(fabsf(distance-3)<0.001f);
+    NX_EXPECT(fabsf(triangle.a.z-7)<0.001f&&fabsf(triangle.b.z-7)<0.001f&&fabsf(triangle.c.z-7)<0.001f);
+    spatial->turn=Quat::fromAngles({0,90,0});p.space.transform(id&0xffffu);
+    NX_EXPECT(p.space.editorMeshBounds(id,low,high));
+    NX_EXPECT(close(low,{-1,1,3})&&close(high,{5,5,5}));
+}
+
 NX_TEST(everythingInSpaceCanBeDrawn)
 {
     Place p;

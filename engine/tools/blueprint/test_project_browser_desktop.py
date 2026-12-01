@@ -333,6 +333,21 @@ with log.open("wb") as out:
         assert any(v["path"]=="Environment/Props" for v in json.loads(organization.read_text()).get("folders",[])),"Layer assignment removed folder"
         assert json.loads(path.read_text())==saved_scene,"Editor layer changed runtime graph data"
         capture("08a-scene-layers")
+        # Filter by the layer path so the first visible row is the layer header.
+        click(1100,123)
+        xdo("type","--delay",40,"Gameplay")
+        key("Return")
+        click(1238,157)
+        wait_for(lambda:any(v.endswith("/layer/Gameplay") for v in json.loads(organization.read_text()).get("hiddenLayers",[])),"hide entire layer")
+        click(1263,157)
+        wait_for(lambda:any(v.endswith("/layer/Gameplay") for v in json.loads(organization.read_text()).get("lockedLayers",[])),"lock entire layer")
+        assert json.loads(path.read_text())==saved_scene,"Layer flags modified project runtime graph"
+        capture("08a-scene-layer-flags")
+        click(1238,157); click(1263,157)
+        wait_for(lambda:not json.loads(organization.read_text()).get("hiddenLayers") and not json.loads(organization.read_text()).get("lockedLayers"),"restore layer visibility and lock")
+        click(1100,123)
+        for _ in "Gameplay": key("BackSpace")
+        key("Return")
         click(1235,90)
         # The scene divider changes the persistent editor layout, not the project document.
         layout_file=own/"blueprint-editor-layout.json"
