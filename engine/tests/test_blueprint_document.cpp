@@ -1948,6 +1948,11 @@ NX_TEST(nativeSceneMultiPropertyAtomicAndMaterial)
     NX_EXPECT(doc.editSceneActorProperties("Screen",{{a,"2,0,0"},{b,"6,0,0"}},"place",error));
     NX_EXPECT(doc.undo()&&doc.serialize(after,error)&&before==after);
     NX_EXPECT(doc.redo());
+    NX_EXPECT(doc.serialize(before,error));
+    NX_EXPECT(!doc.editSceneActorTransforms("Screen",{{a,"place","1,0,0"},{b,"sizeOverride","0,1,1"}},error));
+    NX_EXPECT(doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.editSceneActorTransforms("Screen",{{a,"place","1,0,0"},{a,"rotationOverride","0,90,0"},{b,"place","3,0,0"}},error));
+    NX_EXPECT(doc.undo()&&doc.serialize(after,error)&&before==after);
     NX_EXPECT(doc.setVisualActorProperty(id,0,"color","0.2,0.4,0.6,1",error));
     NX_EXPECT(doc.setVisualActorProperty(id,0,"shine","0.5",error));
     NX_EXPECT(!doc.setVisualActorProperty(id,0,"color","2,0,0,1",error));

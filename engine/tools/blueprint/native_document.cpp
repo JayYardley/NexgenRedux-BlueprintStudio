@@ -2857,6 +2857,20 @@ namespace nx
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);error.clear();return true;
     }
+    bool BlueprintDocument::editSceneActorTransforms(const std::string& owner,const std::vector<SceneActorEdit>& edits,std::string& error)
+    {
+        if(edits.empty()){error="Select actors to transform.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        std::unordered_set<std::string> seen;
+        for(const auto& edit:edits)
+        {
+            if(!seen.insert(edit.id+"/"+edit.property).second){error="Duplicate transform property.";return false;}
+            if(!staged.editVisualActorPlacement(owner,edit.id,edit.property,edit.value,error))return false;
+        }
+        if(staged.revision()==0){error.clear();return true;}
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);error.clear();return true;
+    }
     bool BlueprintDocument::createPlacedPrimitive(const std::string& owner,const std::string& shape,const std::string& place,std::string& id,std::string& error)
     {
         if(shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="plane"&&shape!="light"&&shape!="camera"&&shape!="trigger"){error="Unsupported placement actor.";return false;}

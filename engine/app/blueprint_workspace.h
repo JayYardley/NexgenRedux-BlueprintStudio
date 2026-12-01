@@ -97,6 +97,10 @@ namespace nx
         std::vector<GraphTab> m_graphTabs;
         struct ActorTab {std::string id,screen;std::pair<std::string,std::string> returnGraph;size_t component=0,first=0;float yaw=0.65f,pitch=0.576375f,distance=8,focus[3]={},detailsScroll=0;unsigned mode=0;};
         std::vector<ActorTab> m_actorTabs;
+        struct SceneCamera {float yaw=0.65f,pitch=0.576375f,distance=25,focusX=0,focusY=0,focusZ=0,orthoScale=14,orthoX=0,orthoY=0;bool initialized=false;};
+        SceneCamera m_sceneCameras[4];
+        void storeSceneCamera();
+        void restoreSceneCamera(unsigned mode);
         struct VisualTab
         {
             bool widget=false;
@@ -107,6 +111,7 @@ namespace nx
             float yaw=0.65f,distance=25,height=0,focusX=0,focusY=0,focusZ=0,pitch=0.576375f;
             unsigned mode=0,sceneView=0;
             float orthoScale=14,orthoX=0,orthoY=0;
+            SceneCamera cameras[4];bool fourViews=false;
         };
         std::vector<VisualTab> m_visualTabs;
         std::pair<bool,std::string> m_activeVisualTab;
@@ -127,8 +132,14 @@ namespace nx
         bool m_sceneClassDetails=false,m_sceneDeleteConfirm=false,m_sceneFourViews=false,m_sceneTransformCollapsed=false;
         unsigned m_sceneDetailsCollapsed=0;
         bool m_sceneLayerView=false,m_sceneLocalAxes=false,m_sceneContinuousSnap=false,m_sceneSurfaceSnap=false;
-        float m_sceneAngleDelta=0;
+        float m_sceneAngleDelta=0,m_scenePreviewAngle=0;
         std::vector<std::pair<std::string,std::string>> m_sceneLayers;
+        std::vector<std::string> m_sceneHiddenLayers,m_sceneLockedLayers;
+        bool m_sceneSharedPivot=true;
+        Vec3 sceneGroupPivot() const;
+        bool sceneGroupTransform(unsigned mode) const;
+        Quat sceneGroupRotation(const float* values) const;
+        Vec3 sceneGroupPosition(const Vec3& position,unsigned mode,const float* values) const;
         bool sceneSurfacePoint(float x,float y,float* values) const;
         std::string m_sceneFolderDrag;
         float m_sceneFolderDragY=0;

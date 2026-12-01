@@ -160,6 +160,8 @@ namespace nx
         bool visualActorInstance(const std::string& id,const std::string& owner,const std::vector<InputValue>& overrides,std::string& json,std::string& error)const;
         bool visualActorForOwner(const std::string& id,const std::string& owner,std::string& json,std::string& error)const;
         bool editVisualActorPlacement(const std::string& owner,const std::string& nodeId,const std::string& property,const std::string& value,std::string& error);
+        struct SceneActorEdit {std::string id,property,value;};
+        bool editSceneActorTransforms(const std::string& owner,const std::vector<SceneActorEdit>& edits,std::string& error);
         bool editSceneActorProperties(const std::string& owner,const std::vector<std::pair<std::string,std::string>>& edits,const std::string& property,std::string& error);
         bool createPlacedPrimitive(const std::string& owner,const std::string& shape,const std::string& place,std::string& id,std::string& error);
         bool placeVisualActor(const std::string& owner,const std::string& id,const std::string& place,std::string& error);
