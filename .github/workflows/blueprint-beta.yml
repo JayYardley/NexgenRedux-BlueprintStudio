@@ -245,6 +245,19 @@ jobs:
           Full arbitrary docking, cross-window widget dragging, full-fidelity floating panels and detachable rendered viewports remain outstanding. Interactive Windows acceptance and physical Xbox testing are not certified by CI.
           EOF
           fi
+          if [[ "$suffix" == 8.7 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.7 — scene authoring and editor usability
+          - Integrated scene editor with perspective/top/front/right and simultaneous four-view layout, independent session cameras, free-flight navigation and RMB-wheel speed control.
+          - Move/rotate/scale gizmos, group transforms, snapping, actor placement, material controls and native thumbnails.
+          - Searchable World Outliner with folders, layers, visibility/lock, multi-selection, deletion, drag ghost and persistent before/after insertion.
+          - Compact menus, live modeless editor settings, camera presets, save/recovery options, Windows GUI-only launch with optional --cmd, and preview return to the originating tab.
+          - Retains all earlier verified UMG, graph, template, audio and Xbox debugging work.
+
+          Adjustable-polygon simplified collision is deferred to upstream. Arbitrary native scene editing, full universal docking and physical Xbox validation remain incomplete. See the feature register for detailed scope.
+          EOF
+          fi
           printf '\nBuilt from commit %s.\n' "$GITHUB_SHA" >> notes.md
           printf '\nVerification: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> notes.md
           gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Blueprint Studio Beta $suffix" --notes-file notes.md --prerelease --latest=false

@@ -148,11 +148,12 @@ namespace nx
         Vec3 sceneGroupPosition(const Vec3& position,unsigned mode,const float* values) const;
         bool sceneSurfacePoint(float x,float y,float* values) const;
         std::string m_sceneFolderDrag;
-        float m_sceneFolderDragY=0;
+        float m_sceneFolderDragX=0,m_sceneFolderDragY=0;
         bool m_sceneFolderDragging=false;
         std::string m_scenePaletteQuery,m_sceneDetailsQuery,m_sceneClassEditAsset;
         std::vector<std::string> m_sceneMulti,m_sceneHidden,m_sceneLocked,m_sceneCollapsed,m_sceneSolo,m_scenePendingDelete;
         std::vector<std::pair<std::string,std::string>> m_sceneFolders;
+        std::vector<std::string> m_sceneFolderOrder,m_sceneLayerOrder;
         std::string m_sceneOrganizationRoot;
         void loadSceneOrganization(Services& s);
         void saveSceneOrganization(Services& s);

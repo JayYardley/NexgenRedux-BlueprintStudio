@@ -562,7 +562,7 @@ namespace nx
     void BlueprintWorkspace::resetGraphTabs()
     {
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
-        m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
+        m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
     }
     size_t BlueprintWorkspace::graphTabIndex(const GraphTab& tab) const
     {
@@ -1752,37 +1752,81 @@ namespace nx
         bool sceneHas(const std::vector<std::string>& values,const std::string& key){return std::find(values.begin(),values.end(),key)!=values.end();}
         void sceneToggle(std::vector<std::string>& values,const std::string& key){const auto i=std::find(values.begin(),values.end(),key);if(i==values.end())values.push_back(key);else values.erase(i);}
         struct SceneOutlinerRow {std::string id,label,asset,folder;unsigned depth=0;bool group=false;};
-        std::vector<SceneOutlinerRow> sceneOutlinerRows(const std::vector<ActorMarker>& markers,const std::string& owner,const std::vector<std::pair<std::string,std::string>>& assignments,const std::vector<std::string>& collapsed,const std::string& query,bool layerView=false)
+        std::string sceneOrderKey(const std::string& owner,const SceneOutlinerRow& row)
+        {return row.group?row.id:owner+"/"+row.id;}
+        std::string sceneParentPath(const std::string& path)
+        {const auto slash=path.rfind('/');return slash==std::string::npos?std::string{}:path.substr(0,slash);}
+        std::vector<SceneOutlinerRow> sceneOutlinerRows(const std::vector<ActorMarker>& markers,const std::string& owner,const std::vector<std::pair<std::string,std::string>>& assignments,const std::vector<std::string>& collapsed,const std::string& query,const std::vector<std::string>& order,bool layerView=false)
         {
             std::vector<SceneOutlinerRow> rows;
-            struct Item {const ActorMarker* marker;std::string path;};std::vector<Item> items;
+            std::unordered_map<std::string,std::vector<SceneOutlinerRow>> children;
+            std::unordered_map<std::string,size_t> ranks;
+            for(size_t i=0;i<order.size();++i)ranks.emplace(order[i],i);
             for(const auto& marker:markers)
             {
                 const auto found=std::find_if(assignments.begin(),assignments.end(),[&](const auto& item){return item.first==owner+"/"+marker.id;});
                 const std::string path=found==assignments.end()?"":found->second;
-                if(outlinerMatch(marker.label,marker.id,marker.asset+" "+path,query))items.push_back({&marker,path});
-            }
-            std::stable_sort(items.begin(),items.end(),[](const Item& a,const Item& b){return a.path<b.path;});
-            std::vector<std::string> emitted;
-            for(const auto& item:items)
-            {
-                std::string prefix;unsigned depth=0;bool hidden=false;
-                for(size_t start=0;start<item.path.size();)
+                if(!outlinerMatch(marker.label,marker.id,marker.asset+" "+path,query))continue;
+                std::string prefix;unsigned depth=0;
+                for(size_t at=0;at<path.size();)
                 {
-                    const auto end=item.path.find('/',start);
-                    const auto name=item.path.substr(start,end==std::string::npos?end:end-start);
-                    if(!prefix.empty())prefix+="/";
+                    const auto end=path.find('/',at);
+                    const auto name=path.substr(at,end==std::string::npos?end:end-at);
+                    const auto parent=prefix;if(!prefix.empty())prefix+="/";
                     prefix+=name;
                     const auto key=owner+(layerView?"/layer/":"/folder/")+prefix;
-                    if(!sceneHas(emitted,key)){emitted.push_back(key);rows.push_back({key,name,"",prefix,depth,true});}
+                    auto& siblings=children[parent];
+                    if(std::none_of(siblings.begin(),siblings.end(),[&](const SceneOutlinerRow& row){return row.id==key;}))
+                        siblings.push_back({key,name,"",prefix,depth,true});
                     ++depth;
-                    if(query.empty()&&sceneHas(collapsed,key)){hidden=true;break;}
                     if(end==std::string::npos)break;
-                    start=end+1;
+                    at=end+1;
                 }
-                if(!hidden)rows.push_back({item.marker->id,item.marker->label,item.marker->asset,item.path,depth,false});
+                children[path].push_back({marker.id,marker.label,marker.asset,path,depth,false});
             }
-            return rows;
+            const auto rank=[&](const SceneOutlinerRow& row){const auto found=ranks.find(sceneOrderKey(owner,row));return found==ranks.end()?order.size():found->second;};
+            const auto emit=[&](const auto& self,const std::string& path)->void
+            {
+                auto found=children.find(path);if(found==children.end())return;
+                auto& siblings=found->second;
+                std::stable_sort(siblings.begin(),siblings.end(),[&](const SceneOutlinerRow& a,const SceneOutlinerRow& b){
+                    const auto ar=rank(a),br=rank(b);if(ar!=br)return ar<br;
+                    if(a.group!=b.group)return !a.group;
+                    return a.group&&a.folder<b.folder;
+                });
+                for(const auto& row:siblings)
+                {
+                    rows.push_back(row);
+                    if(row.group&&(!query.empty()||!sceneHas(collapsed,row.id)))self(self,row.folder);
+                }
+            };
+            emit(emit,"");return rows;
+        }
+        struct SceneOutlinerDrop
+        {
+            std::string path,anchor,label;
+            float lineY=0;
+            unsigned depth=0;
+            bool valid=false,inside=false,after=false;
+        };
+        SceneOutlinerDrop sceneOutlinerDrop(const std::vector<SceneOutlinerRow>& rows,size_t first,float x,float y,float right,float width,float bottom,const std::vector<std::string>& selected)
+        {
+            SceneOutlinerDrop drop;
+            if(x<right||x>=width||y<144||y>=bottom)return drop;
+            const auto index=first+static_cast<size_t>((y-144)/28);
+            drop.valid=true;drop.lineY=std::min(bottom-2,144+28.f*static_cast<float>(index-first));
+            if(index>=rows.size()){drop.label="Move to Root";drop.after=true;return drop;}
+            const auto& row=rows[index];const float offset=y-drop.lineY;
+            if(!row.group&&sceneHas(selected,row.id)){drop.valid=false;drop.label="Already selected";return drop;}
+            if(row.group&&offset>=7&&offset<21)
+            {
+                drop.path=row.folder;drop.inside=true;drop.depth=row.depth+1;drop.label="Move into "+row.label;return drop;
+            }
+            drop.path=row.group?sceneParentPath(row.folder):row.folder;
+            drop.anchor=row.id;drop.after=offset>=14;drop.depth=row.depth;
+            if(drop.after)drop.lineY=std::min(bottom-2,drop.lineY+27);
+            drop.label=std::string(drop.after?"After ":"Before ")+row.label;
+            return drop;
         }
         struct ScenePaletteItem {std::string id,primitive,label,category;};
         const char* scenePaletteCategories[]={"All","Basic","Lights","Gameplay","Classes"};
@@ -1847,12 +1891,12 @@ namespace nx
     {
         const auto root=m_document.assetRoot;
         if(root==m_sceneOrganizationRoot||!blueprintAssetRoot(root))return;
-        m_sceneOrganizationRoot=root;m_sceneFolders.clear();m_sceneLayers.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();
+        m_sceneOrganizationRoot=root;m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();
         FileData file;JsonTree tree;
         if(!s.platform->readFile(("own/"+root+"/studio-scene-organization.json").c_str(),file,MemTag::General)||file.size>256*1024||!tree.parse(reinterpret_cast<const char*>(file.data),file.size))return;
         const auto data=tree.root();if(data["version"].number()!=1)return;
         const auto readList=[&](const char* field,std::vector<std::string>& list){for(auto v=data[field].first();v.exists()&&list.size()<4096;v=v.next())if(v.isString()&&std::strlen(v.text())<=256)list.emplace_back(v.text());};
-        readList("hidden",m_sceneHidden);readList("locked",m_sceneLocked);readList("collapsed",m_sceneCollapsed);readList("hiddenLayers",m_sceneHiddenLayers);readList("lockedLayers",m_sceneLockedLayers);
+        readList("hidden",m_sceneHidden);readList("locked",m_sceneLocked);readList("collapsed",m_sceneCollapsed);readList("hiddenLayers",m_sceneHiddenLayers);readList("lockedLayers",m_sceneLockedLayers);readList("folderOrder",m_sceneFolderOrder);readList("layerOrder",m_sceneLayerOrder);
         const auto readAssignments=[&](const char* field,auto& assignments){for(auto v=data[field].first();v.exists()&&assignments.size()<4096;v=v.next())if(v["id"].isString()&&v["path"].isString()&&std::strlen(v["id"].text())<=256&&std::strlen(v["path"].text())<=96)assignments.emplace_back(v["id"].text(),v["path"].text());};
         readAssignments("folders",m_sceneFolders);readAssignments("layers",m_sceneLayers);
     }
@@ -1861,7 +1905,7 @@ namespace nx
         if(!blueprintAssetRoot(m_document.assetRoot))return;
         JsonValue root;root.put("version")->setNumber(1);
         const auto writeList=[&](const char* field,const std::vector<std::string>& list){auto* array=root.put(field);array->setArray();for(const auto& key:list)array->add()->setText(key);};
-        writeList("hidden",m_sceneHidden);writeList("locked",m_sceneLocked);writeList("collapsed",m_sceneCollapsed);writeList("hiddenLayers",m_sceneHiddenLayers);writeList("lockedLayers",m_sceneLockedLayers);
+        writeList("hidden",m_sceneHidden);writeList("locked",m_sceneLocked);writeList("collapsed",m_sceneCollapsed);writeList("hiddenLayers",m_sceneHiddenLayers);writeList("lockedLayers",m_sceneLockedLayers);writeList("folderOrder",m_sceneFolderOrder);writeList("layerOrder",m_sceneLayerOrder);
         const auto writeAssignments=[&](const char* field,const auto& assignments){auto* array=root.put(field);array->setArray();for(const auto& item:assignments){auto* v=array->add();v->put("id")->setText(item.first);v->put("path")->setText(item.second);}};
         writeAssignments("folders",m_sceneFolders);writeAssignments("layers",m_sceneLayers);
         const auto previous=m_status;
@@ -3011,7 +3055,7 @@ namespace nx
         }
         loadSceneOrganization(s);
         const auto owner=assetScreen();const auto markers=actorMarkers(m_document,owner);
-        const auto rows=sceneOutlinerRows(markers,owner,m_sceneLayerView?m_sceneLayers:m_sceneFolders,m_sceneCollapsed,m_outlinerQuery,m_sceneLayerView);
+        const auto rows=sceneOutlinerRows(markers,owner,m_sceneLayerView?m_sceneLayers:m_sceneFolders,m_sceneCollapsed,m_outlinerQuery,m_sceneLayerView?m_sceneLayerOrder:m_sceneFolderOrder,m_sceneLayerView);
         const auto palette=scenePalette(m_document,m_scenePaletteCategory,m_scenePaletteQuery);
         const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
         const auto& assets=m_document.visualAssets();
@@ -3021,15 +3065,52 @@ namespace nx
         if(click&&in(gx,gy,kWidth-82,77,kWidth-6,106)){m_sceneLayerView=!m_sceneLayerView;m_placementFirst=0;NX_INFO("Blueprint Studio: Outliner %s",m_sceneLayerView?"Layers":"Folders");return;}
         if(!m_sceneFolderDrag.empty())
         {
-            if(left){if(std::abs(gy-m_sceneFolderDragY)>6)m_sceneFolderDragging=true;if(m_sceneFolderDragging)return;}
+            const auto capacity=static_cast<size_t>(std::max(1.f,(detailsTop-38-144)/28));
+            m_placementFirst=std::min(m_placementFirst,rows.size()>capacity?rows.size()-capacity:0);
+            if(left)
+            {
+                if(std::hypot(gx-m_sceneFolderDragX,gy-m_sceneFolderDragY)>6)m_sceneFolderDragging=true;
+                if(m_sceneFolderDragging)
+                {
+                    if(in(gx,gy,right,144,kWidth,detailsTop-38))
+                    {
+                        if(s.input->wheel()<0&&m_placementFirst+capacity<rows.size())++m_placementFirst;
+                        if(s.input->wheel()>0&&m_placementFirst)--m_placementFirst;
+                    }
+                    return;
+                }
+            }
             else
             {
-                if(m_sceneFolderDragging&&in(gx,gy,right,144,kWidth,detailsTop-38))
+                const auto ids=sceneSelection();
+                const auto drop=sceneOutlinerDrop(rows,m_placementFirst,gx,gy,right,kWidth,detailsTop-38,ids);
+                if(m_sceneFolderDragging&&drop.valid&&!ids.empty())
                 {
-                    const auto drop=m_placementFirst+static_cast<size_t>((gy-144)/28);
-                    const std::string path=drop<rows.size()?rows[drop].folder:"";
-                    for(const auto& id:sceneSelection()){const auto key=owner+"/"+id;std::erase_if(assignments,[&](const auto& item){return item.first==key;});if(!path.empty())assignments.emplace_back(key,path);}
-                    saveSceneOrganization(s);m_placementRevision=static_cast<size_t>(-1);m_status=path.empty()?"Moved selection to root.":"Moved selection to "+path;
+                    auto& order=m_sceneLayerView?m_sceneLayerOrder:m_sceneFolderOrder;
+                    const auto all=sceneOutlinerRows(markers,owner,assignments,{},"",order,m_sceneLayerView);
+                    std::vector<std::string> moving,remaining;
+                    for(const auto& row:all)
+                    {
+                        const auto key=sceneOrderKey(owner,row);
+                        if(!row.group&&sceneHas(ids,row.id))moving.push_back(key);else remaining.push_back(key);
+                    }
+                    for(const auto& id:ids){const auto key=owner+"/"+id;std::erase_if(assignments,[&](const auto& item){return item.first==key;});if(!drop.path.empty())assignments.emplace_back(key,drop.path);}
+                    auto insert=remaining.end();
+                    if(!drop.anchor.empty())
+                    {
+                        const auto target=std::find_if(all.begin(),all.end(),[&](const SceneOutlinerRow& row){return row.id==drop.anchor;});
+                        if(target!=all.end())
+                        {
+                            insert=std::find(remaining.begin(),remaining.end(),sceneOrderKey(owner,*target));
+                            if(drop.after&&insert!=remaining.end())++insert;
+                        }
+                    }
+                    remaining.insert(insert,moving.begin(),moving.end());
+                    const std::string ownerPrefix=owner+"/";
+                    std::erase_if(order,[&](const std::string& key){return key.starts_with(ownerPrefix);});
+                    order.insert(order.end(),remaining.begin(),remaining.end());
+                    saveSceneOrganization(s);m_placementRevision=static_cast<size_t>(-1);m_status=drop.label;
+                    NX_INFO("Blueprint Studio: Outliner drop %s",drop.label.c_str());
                 }
                 m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;
             }
@@ -3049,7 +3130,7 @@ namespace nx
                     if(row.group){if(m_sceneLayerView&&gx>=kWidth-28)sceneToggle(m_sceneLockedLayers,row.id);else if(m_sceneLayerView&&gx>=kWidth-54){sceneToggle(m_sceneHiddenLayers,row.id);m_placementRevision=static_cast<size_t>(-1);}else sceneToggle(m_sceneCollapsed,row.id);saveSceneOrganization(s);}
                     else if(gx>=kWidth-28){sceneToggle(m_sceneLocked,key);m_status=sceneLocked(row.id)?"Actor locked in editor.":"Actor unlocked.";saveSceneOrganization(s);}
                     else if(gx>=kWidth-54){sceneToggle(m_sceneHidden,key);m_placementRevision=static_cast<size_t>(-1);m_status=sceneHidden(row.id)?"Actor hidden in editor.":"Actor shown in editor.";saveSceneOrganization(s);}
-                    else {const bool extend=raw.keys[static_cast<size_t>(Key::Control)]||raw.keys[static_cast<size_t>(Key::Shift)];if(extend||!sceneHas(sceneSelection(),row.id))selectSceneActor(row.id,row.asset,extend);else{m_placementSelectedId=row.id;m_visualSelection=row.asset;}if(!extend){m_sceneFolderDrag=row.id;m_sceneFolderDragY=gy;m_sceneFolderDragging=false;}}
+                    else {const bool extend=raw.keys[static_cast<size_t>(Key::Control)]||raw.keys[static_cast<size_t>(Key::Shift)];if(extend||!sceneHas(sceneSelection(),row.id))selectSceneActor(row.id,row.asset,extend);else{m_placementSelectedId=row.id;m_visualSelection=row.asset;}if(!extend){m_sceneFolderDrag=row.id;m_sceneFolderDragX=gx;m_sceneFolderDragY=gy;m_sceneFolderDragging=false;}}
                 }
             }
             return;
@@ -3214,14 +3295,15 @@ namespace nx
         button(8,548,m_sceneLeftWidth-12,"Paint native tile map");
         c.rect(right,76,m_sceneRightWidth,kBottom-76,studioPanel);studioSection(c,right+1,76,m_sceneRightWidth-1,30);c.clip(right+8,76,m_sceneRightWidth-94,30);c.text(*m_font,m_sceneLayerView?"LAYERS":"WORLD OUTLINER",right+8,84,accent);c.noClip();button(kWidth-82,77,76,m_sceneLayerView?"Folders":"Layers");button(right+6,108,m_sceneRightWidth-12,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
         const auto allMarkers=actorMarkers(m_document,assetScreen());
-        const auto rows=sceneOutlinerRows(allMarkers,assetScreen(),m_sceneLayerView?m_sceneLayers:m_sceneFolders,m_sceneCollapsed,m_outlinerQuery,m_sceneLayerView);
+        const auto rows=sceneOutlinerRows(allMarkers,assetScreen(),m_sceneLayerView?m_sceneLayers:m_sceneFolders,m_sceneCollapsed,m_outlinerQuery,m_sceneLayerView?m_sceneLayerOrder:m_sceneFolderOrder,m_sceneLayerView);
         const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-38-144)/28)),rowFirst=std::min(m_placementFirst,rows.size()>count?rows.size()-count:0);
+        const auto drop=sceneOutlinerDrop(rows,rowFirst,m_studioPointerX,m_studioPointerY,right,kWidth,detailsTop-38,sceneSelection());
         for(size_t i=0;i<count&&rowFirst+i<rows.size();++i)
         {
             const auto& m=rows[rowFirst+i];const float yy=144+28.f*static_cast<float>(i),indent=std::min(60.f,12.f*static_cast<float>(m.depth));
             const bool selectedRow=!m.group&&(m.id==m_placementSelectedId||sceneHas(m_sceneMulti,m.id));
             c.rect(right+6,yy,m_sceneRightWidth-12,26,selectedRow?studioSelected:i%2?studioRaised:studioPanel);
-            if(m_sceneFolderDragging&&in(m_studioPointerX,m_studioPointerY,right,yy,kWidth,yy+28))c.roundLine(right+6,yy,m_sceneRightWidth-12,26,2,2,accent);
+            if(m_sceneFolderDragging&&drop.valid&&drop.inside&&m.group&&m.folder==drop.path)c.roundLine(right+6,yy,m_sceneRightWidth-12,26,2,2,accent);
             c.clip(right+10,yy,m_sceneRightWidth-70,26);
             if(m.group){c.text(*m_font,sceneHas(m_sceneCollapsed,m.id)?">":"v",right+12+indent,yy+4,accent);c.roundLine(right+26+indent,yy+8,15,12,2,1.5f,accent);c.rect(right+27+indent,yy+5,7,4,accent);}
             else sceneActorIcon(c,"",right+13+indent,yy+3,sceneHidden(m.id)?muted:accent);
@@ -3234,6 +3316,7 @@ namespace nx
                 const float lx=kWidth-17;c.roundLine(lx-5,cy,10,8,1,1.5f,locked?accent:muted);c.roundLine(lx-3,cy-6,6,8,3,1.5f,locked?accent:muted);
             }
         }
+        if(m_sceneFolderDragging&&drop.valid&&!drop.inside){const float startX=right+9+std::min(60.f,12.f*static_cast<float>(drop.depth));c.rect(startX,drop.lineY-1,kWidth-9-startX,2,accent);c.circle(startX,drop.lineY,3,accent);}
         if(rows.empty())c.text(*m_font,"No matching actors",right+12,150,muted);
         const char* actions[]={m_sceneLayerView?"Layer":"Folder",m_sceneSolo.empty()?"Isolate":"Show all","Copy","Delete"};
         const float actionWidth=(m_sceneRightWidth-12)/4.f;
@@ -3335,13 +3418,11 @@ namespace nx
         {
             c.push();c.translate(-ox,-oy);
             const auto dragged=std::find_if(allMarkers.begin(),allMarkers.end(),[&](const ActorMarker& marker){return marker.id==m_sceneFolderDrag;});
-            const auto ids=sceneSelection();const bool valid=in(m_studioPointerX,m_studioPointerY,right,144,kWidth,detailsTop-38);
-            const auto drop=valid?rowFirst+static_cast<size_t>((m_studioPointerY-144)/28):rows.size();
-            const auto destination=drop<rows.size()&&!rows[drop].folder.empty()?rows[drop].folder:std::string("Root");
+            const auto ids=sceneSelection();const bool valid=drop.valid;
             const auto label=ids.size()>1?std::to_string(ids.size())+" actors":dragged!=allMarkers.end()?dragged->label:std::string("Actor");
             const float ghostWidth=220.f,gx=std::clamp(m_studioPointerX-ghostWidth-12.f,0.f,std::max(0.f,kWidth-ghostWidth)),gy=std::clamp(m_studioPointerY+12.f,0.f,std::max(0.f,kHeight-48.f));
             c.roundRect(gx,gy,ghostWidth,48,4,studioChrome);c.roundLine(gx,gy,ghostWidth,48,4,1.5f,valid?accent:muted);
-            c.clip(gx+8,gy,ghostWidth-16,48);c.text(*m_font,label.c_str(),gx+8,gy+4,text);c.text(*m_font,valid?("Move to "+destination).c_str():"Outside Outliner",gx+8,gy+25,muted);c.noClip();c.pop();
+            c.clip(gx+8,gy,ghostWidth-16,48);c.text(*m_font,label.c_str(),gx+8,gy+4,text);c.text(*m_font,valid?drop.label.c_str():drop.label.empty()?"Outside Outliner":drop.label.c_str(),gx+8,gy+25,muted);c.noClip();c.pop();
         }
         if(m_sceneDeleteConfirm){c.push();c.translate(-ox,-oy);c.rect(0,0,kWidth,kHeight,{0,0,0,0.55f});c.roundRect(kWidth*0.5f-200,kHeight*0.5f-80,400,155,6,studioChrome);c.text(*m_font,"Delete selected actors?",kWidth*0.5f,kHeight*0.5f-56,text,Align::Center);c.text(*m_font,"Execution links are preserved. Ctrl+Z restores.",kWidth*0.5f,kHeight*0.5f-22,muted,Align::Center);button(kWidth*0.5f-150,kHeight*0.5f+30,140,"Cancel");button(kWidth*0.5f+10,kHeight*0.5f+30,140,"Delete");c.pop();}
         if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const char* menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual"};c.rect(m_sceneLeftWidth+4,108,200,252,studioChrome);for(unsigned i=0;i<9;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:m_sceneSharedPivot;c.rect(m_sceneLeftWidth+6,109+28.f*i,196,26,enabled?studioSelected:studioRaised);c.text(*m_font,menuNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
