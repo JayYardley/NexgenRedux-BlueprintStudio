@@ -9037,14 +9037,14 @@ namespace nx
         {view.rows.push_back({std::move(key),std::move(label),std::move(value),editable});};
         if(kind==StudioPanel::EditorSettings)
         {
-            view.context="editor-settings";view.enabled=!m_playing;view.action="Toggle / reset";view.help="Select a setting, enter an exact value and Apply. Changes take effect immediately; this window stays open.";
+            view.context="editor-settings";view.enabled=!m_playing;view.action="Toggle / preset";view.help="Select a setting. Drag its slider for live changes, or enter an exact value and Apply.";
             const auto flag=[](bool b){return b?"On":"Off";};
             add("freeLook","Camera: first-person look",flag(m_sceneFreeLook));add("fov","Camera field of view (30-100)",sceneNumber(m_sceneCameraFov),true);
-            add("speed","Camera speed (units/s)",sceneNumber(m_sceneFlightSpeed),true);add("cameraSlow","Camera preset: Precision (4 u/s, 50 deg)");add("cameraNormal","Camera preset: Standard (12 u/s, 55 deg)");add("cameraFast","Camera preset: Large scene (48 u/s, 75 deg)");add("plane","Placement plane Y",sceneNumber(m_sceneDefaultPlane),true);
+            add("speed","Camera speed (units/s)",sceneNumber(m_sceneFlightSpeed),true);add("plane","Placement plane Y",sceneNumber(m_sceneDefaultPlane),true);
             add("sky","Editor sky",flag(m_sceneSky));add("grid","World grid",flag(m_sceneGrid));add("yaw","Invert horizontal rotation",flag(m_sceneInvertYaw));add("pitch","Invert vertical rotation",flag(m_sceneInvertPitch));
             add("interval","Autosave interval (seconds; 0 disables)",sceneNumber(m_autosaveSeconds),true);add("projectAutosave","Autosave named project (otherwise recovery only)",flag(m_autosaveProject));
             add("density","UI density (0 auto, 1=100%, 2=125%, 3=150%)",std::to_string(m_uiScale),true);add("wires","Graph wires (0 curved, 1 orthogonal, 2 straight)",std::to_string(m_wireStyle),true);
-            add("confirm","Confirm node deletion",flag(m_confirmDelete));add("reset","Reset editor preferences");
+            add("confirm","Confirm deletion",flag(m_confirmDelete));add("cameraSlow","Camera preset: Precision (4 u/s, 50 deg)");add("cameraNormal","Camera preset: Standard (12 u/s, 55 deg)");add("cameraFast","Camera preset: Large scene (48 u/s, 75 deg)");add("reset","Reset editor preferences");
             return view;
         }
         if(kind==StudioPanel::Windows)
