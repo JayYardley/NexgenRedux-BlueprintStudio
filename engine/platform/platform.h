@@ -209,6 +209,39 @@ namespace nx
         std::vector<StudioPanelRow> rows;
         bool enabled=false;
     };
+    // The native settings panels share the same limits and slider mapping.
+    struct StudioPanelRange
+    {
+        double low=0,high=0;
+        bool curved=false;
+        bool enabled() const {return high>low;}
+        double value(double fraction) const
+        {
+            fraction=fraction<0?0:fraction>1?1:fraction;
+            if(curved)fraction=fraction*fraction*fraction;
+            const double result=low+(high-low)*fraction;
+            return curved?result:static_cast<double>(static_cast<int>(result+0.5));
+        }
+        double position(double current) const
+        {
+            double fraction=(current-low)/(high-low);
+            fraction=fraction<0?0:fraction>1?1:fraction;
+            if(!curved)return fraction;
+            double a=0,b=1;
+            for(unsigned i=0;i<20;++i){const double mid=(a+b)*0.5;if(mid*mid*mid<fraction)a=mid;else b=mid;}
+            return (a+b)*0.5;
+        }
+    };
+    inline StudioPanelRange studioPanelRange(const StudioPanelView& view,const StudioPanelRow* row)
+    {
+        if(view.context!="editor-settings"||!view.enabled||!row||!row->editable)return {};
+        if(row->key=="fov")return {30,100,false};
+        if(row->key=="speed")return {0.1,2000,true};
+        if(row->key=="interval")return {0,3600,true};
+        if(row->key=="density")return {0,3,false};
+        if(row->key=="wires")return {0,2,false};
+        return {};
+    }
     enum class StudioPanelAction : u8 { None, Close, Activate, Apply };
     struct StudioPanelCommand
     {

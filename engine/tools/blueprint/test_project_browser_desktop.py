@@ -271,6 +271,13 @@ with log.open("wb") as out:
             xdo("keyup","w")
         prefs=own/"blueprint-editor-layout.json"
         wait_for(lambda:prefs.is_file() and json.loads(prefs.read_text()).get("sceneFlightSpeed",0)>12,"persist flight speed")
+        speed_before=json.loads(prefs.read_text())["sceneFlightSpeed"]
+        xdo("mousedown",3)
+        try:
+            xdo("click",4)
+            wait_for(lambda:json.loads(prefs.read_text())["sceneFlightSpeed"]>speed_before,"RMB wheel changes speed without WASD")
+        finally:
+            xdo("mouseup",3)
         click(112,18); click(112,188)
         def settings_window():
             try:
@@ -295,8 +302,11 @@ with log.open("wb") as out:
         xdo("type","65")
         settings_click(240,540)
         wait_for(lambda:json.loads(prefs.read_text()).get("sceneCameraFov")==65,"apply exact FOV in open Settings")
+        settings_click(60,108)
+        settings_click(445,505)
+        wait_for(lambda:json.loads(prefs.read_text()).get("sceneCameraFov",0)>65,"live FOV slider applies without Apply")
         settings_click(60,108); settings_click(100,505)
-        xdo("key","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace")
+        xdo("key","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace")
         xdo("type","55"); settings_click(240,540)
         wait_for(lambda:json.loads(prefs.read_text()).get("sceneCameraFov")==55,"restore FOV")
         settings_click(440,540)
@@ -337,7 +347,15 @@ with log.open("wb") as out:
         click(322,90); click(270,234)
         wait_for(lambda:logged("scene four viewports enabled"),"four simultaneous native viewports")
         capture("08a-scene-four-viewports")
-        click(350,400)
+        front_count=log.read_text(errors="replace").count("scene viewport Front")
+        xdo("mousemove","--window",window,350,400); xdo("click",4)
+        wait_for(lambda:log.read_text(errors="replace").count("scene viewport Front")>front_count,"wheel activates Front without left click")
+        right_count=log.read_text(errors="replace").count("scene viewport Right")
+        xdo("mousemove","--window",window,800,400); xdo("mousedown",3)
+        try:
+            wait_for(lambda:log.read_text(errors="replace").count("scene viewport Right")>right_count,"RMB activates Right without left click")
+        finally:
+            xdo("mouseup",3)
         capture("08a-scene-four-viewports-active")
         click(322,90); click(270,122)
         click(1240,410)

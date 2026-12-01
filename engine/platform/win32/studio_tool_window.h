@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <utility>
+#include <cstdlib>
 
 namespace nx
 {
@@ -65,7 +66,7 @@ namespace nx
             m_window=m_help=m_search=m_list=m_value=m_activate=m_apply=m_dock=nullptr;
             if(m_background)DeleteObject(m_background);if(m_fieldBrush)DeleteObject(m_fieldBrush);
             m_background=m_fieldBrush=nullptr;
-            m_pending={};m_view={};m_visible.clear();m_selectedKey.clear();
+            m_pending={};m_view={};m_visible.clear();m_selectedKey.clear();m_sliderDragging=false;
         }
     private:
         static std::wstring wide(const std::string& value)
@@ -113,7 +114,7 @@ namespace nx
         void select()
         {
             const auto* row=selection();m_selectedKey=row?row->key:std::string{};
-            SetWindowTextW(m_value,row?wide(row->value).c_str():L"");refreshButtons();
+            SetWindowTextW(m_value,row?wide(row->value).c_str():L"");refreshButtons();layout();
         }
         void rebuild()
         {
@@ -143,10 +144,43 @@ namespace nx
             const int width=static_cast<int>(r.right),height=static_cast<int>(r.bottom),space=width-24,third=space/3;
             MoveWindow(m_help,12,10,space,43,TRUE);MoveWindow(m_search,12,55,space,26,TRUE);
             MoveWindow(m_list,12,89,space,std::max(20,height-180),TRUE);
-            MoveWindow(m_value,12,height-83,space,28,TRUE);
+            const bool slider=studioPanelRange(m_view,selection()).enabled();
+            MoveWindow(m_value,12,height-83,slider?space/2-8:space,28,TRUE);
+            RECT track={width/2,height-85,width-12,height-52};InvalidateRect(m_window,&track,TRUE);
             MoveWindow(m_activate,12,height-45,third-4,32,TRUE);
             MoveWindow(m_apply,12+third,height-45,third-4,32,TRUE);
             MoveWindow(m_dock,12+2*third,height-45,space-2*third,32,TRUE);
+        }
+        RECT sliderRect() const
+        {
+            RECT r={};GetClientRect(m_window,&r);
+            return {r.right/2+10,r.bottom-83,r.right-22,r.bottom-55};
+        }
+        void updateSlider(int x)
+        {
+            const auto* row=selection();const auto range=studioPanelRange(m_view,row);
+            if(!range.enabled())return;
+            const auto track=sliderRect();
+            const double fraction=static_cast<double>(x-track.left)/std::max(1L,track.right-track.left);
+            const auto value=std::to_string(range.value(fraction));
+            SetWindowTextW(m_value,wide(value).c_str());
+            m_pending={StudioPanelAction::Apply,m_view.context,row->key,value};
+            InvalidateRect(m_window,&track,TRUE);
+        }
+        void paintSlider(HDC dc)
+        {
+            const auto range=studioPanelRange(m_view,selection());
+            if(!range.enabled())return;
+            const auto r=sliderRect();const LONG mid=(r.top+r.bottom)/2;
+            RECT track={r.left,mid-2,r.right,mid+2};
+            HBRUSH brush=CreateSolidBrush(RGB(65,80,103));FillRect(dc,&track,brush);DeleteObject(brush);
+            const double value=std::strtod(read(m_value).c_str(),nullptr);
+            const LONG at=r.left+static_cast<LONG>(range.position(value)*(r.right-r.left));
+            RECT fill={r.left,mid-2,at,mid+2};
+            brush=CreateSolidBrush(RGB(69,149,231));FillRect(dc,&fill,brush);
+            HGDIOBJ oldBrush=SelectObject(dc,brush),oldPen=SelectObject(dc,GetStockObject(NULL_PEN));
+            Ellipse(dc,at-7,mid-7,at+7,mid+7);
+            SelectObject(dc,oldPen);SelectObject(dc,oldBrush);DeleteObject(brush);
         }
         void submit(StudioPanelAction action)
         {
@@ -190,6 +224,15 @@ namespace nx
                         return TRUE;
                     }
                 }
+                if(message==WM_PAINT){PAINTSTRUCT paint={};HDC dc=BeginPaint(window,&paint);self->paintSlider(dc);EndPaint(window,&paint);return 0;}
+                if(message==WM_LBUTTONDOWN&&studioPanelRange(self->m_view,self->selection()).enabled())
+                {
+                    const POINT point={static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};const auto track=self->sliderRect();
+                    if(PtInRect(&track,point)){self->m_sliderDragging=true;SetCapture(window);SetFocus(window);self->updateSlider(point.x);return 0;}
+                }
+                if(message==WM_MOUSEMOVE&&self->m_sliderDragging){self->updateSlider(static_cast<short>(LOWORD(lParam)));return 0;}
+                if(message==WM_LBUTTONUP&&self->m_sliderDragging){self->updateSlider(static_cast<short>(LOWORD(lParam)));self->m_sliderDragging=false;ReleaseCapture();return 0;}
+                if(message==WM_CAPTURECHANGED)self->m_sliderDragging=false;
                 if(message==WM_SIZE){self->layout();return 0;}
                 if(message==WM_GETMINMAXINFO)
                 {
@@ -214,5 +257,6 @@ namespace nx
         StudioPanelCommand m_pending;
         std::vector<size_t> m_visible;
         std::string m_selectedKey;
+        bool m_sliderDragging=false;
     };
 }

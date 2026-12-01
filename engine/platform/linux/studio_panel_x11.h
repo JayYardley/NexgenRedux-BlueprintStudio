@@ -5,6 +5,7 @@
 #include <X11/keysym.h>
 #include <algorithm>
 #include <utility>
+#include <cstdlib>
 #undef None
 
 namespace nx
@@ -28,7 +29,7 @@ namespace nx
             XSetWMProtocols(m_display,m_window,&m_close,1);
             XStoreName(m_display,m_window,view.title.c_str());
             XSizeHints hints={};hints.flags=PMinSize;hints.min_width=360;hints.min_height=280;XSetWMNormalHints(m_display,m_window,&hints);
-            XSelectInput(m_display,m_window,ExposureMask|StructureNotifyMask|ButtonPressMask|KeyPressMask);
+            XSelectInput(m_display,m_window,ExposureMask|StructureNotifyMask|ButtonPressMask|ButtonReleaseMask|PointerMotionMask|KeyPressMask);
             const auto colour=[&](const char* hex,unsigned long fallback)
             {XColor exact={},actual={};return XAllocNamedColor(m_display,DefaultColormap(m_display,screen),hex,&actual,&exact)?actual.pixel:fallback;};
             m_bg=colour("#131B28",BlackPixel(m_display,screen));m_fg=colour("#E5EDF9",WhitePixel(m_display,screen));
@@ -63,10 +64,18 @@ namespace nx
                     if(y>=42&&y<68){m_focus=1;continue;}
                     if(y>=76&&y<m_height-75)
                     {const auto i=m_first+static_cast<size_t>((y-76)/22);if(i<m_rows.size()){const auto& row=m_view.rows[m_rows[i]];m_key=row.key;m_value=row.value;m_focus=0;}continue;}
-                    if(y>=m_height-67&&y<m_height-41){m_focus=2;continue;}
+                    if(y>=m_height-67&&y<m_height-41)
+                    {
+                        if(x>=m_width/2&&range().enabled()){m_sliderDragging=true;m_focus=0;command=slide(x);}
+                        else m_focus=2;
+                        if(command.action!=StudioPanelAction::None)break;
+                        continue;
+                    }
                     if(y>=m_height-35){if(x>=2*m_width/3){destroy();return {StudioPanelAction::Close,{},{},{}};}
                         command=submit(x<m_width/3?StudioPanelAction::Activate:StudioPanelAction::Apply);}
                 }
+                if(event.type==MotionNotify&&m_sliderDragging)command=slide(event.xmotion.x);
+                if(event.type==ButtonRelease&&event.xbutton.button==1&&m_sliderDragging){m_sliderDragging=false;command=slide(event.xbutton.x);}
                 if(event.type==KeyPress)
                 {
                     char bytes[64]={};KeySym key=0;const int n=XLookupString(&event.xkey,bytes,sizeof(bytes),&key,nullptr);
@@ -90,7 +99,7 @@ namespace nx
         void destroy()
         {
             if(m_display){if(m_gc)XFreeGC(m_display,m_gc);if(m_window)XDestroyWindow(m_display,m_window);XCloseDisplay(m_display);}
-            m_display=nullptr;m_window=0;m_gc=nullptr;m_view={};m_rows.clear();m_key.clear();m_search.clear();m_value.clear();m_first=0;
+            m_display=nullptr;m_window=0;m_gc=nullptr;m_view={};m_rows.clear();m_key.clear();m_search.clear();m_value.clear();m_first=0;m_sliderDragging=false;
         }
     private:
         static std::string lower(std::string s){for(char& c:s)if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');return s;}
@@ -99,9 +108,21 @@ namespace nx
         void rebuild()
         {
             m_rows.clear();const auto query=lower(m_search);bool selected=false;
-            for(size_t i=0;i<m_view.rows.size();++i){const auto& row=m_view.rows[i];if(lower(row.label+" "+row.value).find(query)==std::string::npos)continue;m_rows.push_back(i);if(row.key==m_key)selected=true;}
+            for(size_t i=0;i<m_view.rows.size();++i){const auto& row=m_view.rows[i];if(lower(row.label+" "+row.value).find(query)==std::string::npos)continue;m_rows.push_back(i);if(row.key==m_key){selected=true;if(m_focus!=2)m_value=row.value;}}
             if(!selected){m_key.clear();m_value.clear();}
             clampFirst();
+        }
+        StudioPanelRange range()const
+        {
+            for(const auto& row:m_view.rows)if(row.key==m_key)return studioPanelRange(m_view,&row);
+            return {};
+        }
+        StudioPanelCommand slide(int x)
+        {
+            const auto limits=range();if(!limits.enabled())return {};
+            const int left=m_width/2+10,right=m_width-22;
+            m_value=std::to_string(limits.value(static_cast<double>(x-left)/std::max(1,right-left)));
+            return submit(StudioPanelAction::Apply);
         }
         StudioPanelCommand submit(StudioPanelAction action)const
         {
@@ -132,14 +153,27 @@ namespace nx
                 XSetForeground(m_display,m_gc,selected?m_active:i%2?m_field:m_bg);XFillRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-12),21);
                 label(12,y+15,row.label+(row.value.empty()?"":" = "+row.value));
             }
-            field(m_height-67,m_key.empty()?"Select an item":m_value,m_focus==2);
+            const auto limits=range();
+            if(!limits.enabled())field(m_height-67,m_key.empty()?"Select an item":m_value,m_focus==2);
+            else
+            {
+                const int y=m_height-67,left=m_width/2+10,right=m_width-22,mid=y+13;
+                XSetForeground(m_display,m_gc,m_field);XFillRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width/2-14),25);
+                XSetForeground(m_display,m_gc,m_focus==2?m_active:m_border);XDrawRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width/2-15),24);
+                const auto shown=m_value.substr(0,static_cast<size_t>(std::max(0,(m_width/2-24)/6)));
+                label(12,y+17,shown+(m_focus==2&&m_caret?" |":""));
+                const int at=left+static_cast<int>(limits.position(std::strtod(m_value.c_str(),nullptr))*(right-left));
+                XSetForeground(m_display,m_gc,m_border);XFillRectangle(m_display,m_window,m_gc,left,mid-2,static_cast<unsigned>(right-left),4);
+                XSetForeground(m_display,m_gc,m_active);XFillRectangle(m_display,m_window,m_gc,left,mid-2,static_cast<unsigned>(std::max(0,at-left)),4);
+                XSetForeground(m_display,m_gc,m_fg);XFillArc(m_display,m_window,m_gc,at-6,mid-6,12,12,0,360*64);
+            }
             for(int i=0;i<3;++i){const int bx=i*m_width/3+4;XSetForeground(m_display,m_gc,m_field);XFillRectangle(m_display,m_window,m_gc,bx,m_height-34,static_cast<unsigned>(m_width/3-8),28);XSetForeground(m_display,m_gc,m_border);XDrawRectangle(m_display,m_window,m_gc,bx,m_height-34,static_cast<unsigned>(m_width/3-8),28);}
             label(12,m_height-15,m_view.action.empty()?"Open":m_view.action);label(m_width/3+10,m_height-15,"Apply value");label(2*m_width/3+8,m_height-15,"Dock / close");
             XFlush(m_display);
         }
         Display* m_display=nullptr;Window m_window=0;GC m_gc=nullptr;Atom m_close=0;
         unsigned long m_bg=0,m_fg=0,m_field=0,m_border=0,m_active=0,m_muted=0;
-        bool m_caret=true;
+        bool m_caret=true,m_sliderDragging=false;
         int m_width=520,m_height=560,m_focus=0;
         size_t m_first=0;
         StudioPanelView m_view;std::vector<size_t> m_rows;
