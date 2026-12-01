@@ -317,3 +317,6 @@ CI correction: Quick 46651154070 rejected the Windows header in app/main.cpp und
 
 ### Beta 8.7 usability follow-up
 Polished Scene-local controls using the shared border/hover style; added distinct Link/New icons and actual GUI Play → Escape return assertions for both visual tabs. Save as preserves its originating visual tab after a successful copy, while retaining the existing named-project external-change safeguard. No release. Exact workflow verification remains mandatory.
+
+
+Compatibility follow-up: actor-body selection never moves an actor, but surface/vertex/edge/bounds snapping remains usable during a translation-gizmo drag. The snap target is projected onto the chosen world/local axis, so it cannot move along an unintended axis. Save As cancellation by Escape or Cancel also restores the originating Scene/UMG tab. No release; final native/GUI verification still required.

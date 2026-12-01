@@ -2399,7 +2399,20 @@ namespace nx
             }
         }
         m_sceneSnapTarget.clear();
-        if(mode==0&&m_sceneActorSnap&&!(m_sceneLocalAxes&&m_gizmoAxis>=0)&&!(m_sceneSurfaceSnap&&m_gizmoAxis<0))
+        bool geometricSnap=false;
+        if(mode==0&&m_gizmoAxis>=0&&m_visualWorkspace&&m_sceneSurfaceSnap)
+        {
+            float hit[3]={};
+            if(sceneSurfacePoint(x,y,hit))
+            {
+                Vec3 direction=sceneAxisVector(static_cast<unsigned>(m_gizmoAxis));
+                if(m_sceneLocalAxes)direction=sceneActorTurn(m_document,*selected,assetScreen()).rotate(direction);
+                const Vec3 origin(m_gizmoInitial[0],m_gizmoInitial[1],m_gizmoInitial[2]);
+                const auto point=origin+direction*(Vec3(hit[0],hit[1],hit[2])-origin).dot(direction);
+                values[0]=point.x;values[1]=point.y;values[2]=point.z;geometricSnap=true;
+            }
+        }
+        if(mode==0&&m_sceneActorSnap&&!geometricSnap&&!(m_sceneLocalAxes&&m_gizmoAxis>=0)&&!(m_sceneSurfaceSnap&&m_gizmoAxis<0))
         {
             // Align selected pivot coordinates to nearby authored actor pivots.
             // Screen-space tolerance keeps this stable while zooming.
@@ -9434,7 +9447,7 @@ namespace nx
             if(m_focus==28){m_deployField=-1;input.setTyping(false);m_focus=27;return;}
             if(m_focus==27){if(m_deviceWatchEditing){m_deviceWatchEditing=false;input.setTyping(false);return;}m_deviceAddressEditing=false;input.setTyping(false);m_focus=24;return;}
             if(m_focus==22&&m_sceneNaming){m_sceneNaming=false;input.setTyping(false);return;}
-            if(m_focus){if(m_focus==25){m_deleteSelection.clear();m_skipDeleteConfirmation=false;}m_focus=0;input.setTyping(false);m_status="Input cancelled.";return;}
+            if(m_focus){const bool save=m_focus==5;if(m_focus==25){m_deleteSelection.clear();m_skipDeleteConfirmation=false;}m_focus=0;input.setTyping(false);if(save)restoreSaveOrigin();m_status="Input cancelled.";return;}
             if(m_marquee){m_marquee=false;m_selectedNodes=m_marqueeBase;m_selection=m_selectedNodes.empty()?static_cast<size_t>(-1):m_selectedNodes.back();m_left=input.raw().mouseButtons[0];return;}
             if(m_minimapDragging){m_minimapDragging=false;return;}
             if(m_pinContext){m_pinContext=false;return;}
@@ -10318,7 +10331,7 @@ namespace nx
             const bool form=focus==5||focus==9||(focus>=11&&focus<=14);
             const float footerY=focus==9?420.f:focus==5?400.f:400.f;
             const bool applyClick=inputApply||(form&&click&&in(x,y,720,footerY,840,footerY+36));
-            if(form&&click&&in(x,y,850,footerY,focus==5?920.f:980.f,footerY+36)){m_focus=0;input.setTyping(false);m_left=left;return;}
+            if(form&&click&&in(x,y,850,footerY,focus==5?920.f:980.f,footerY+36)){m_focus=0;input.setTyping(false);if(focus==5)restoreSaveOrigin();m_left=left;return;}
             auto& value=focus==1?m_query:m_edit;
             bool changed=false;
             for(u32 i=0;i<input.typedCount()+(applyClick?1u:0u);++i)
