@@ -367,7 +367,11 @@ NX_TEST(roomsMeetOnTheInternet)
     found.far = true;
     guest.setOnlyRelay(true);
     NX_EXPECT(guest.joinFound("far", found, "Guest"));
-    NX_EXPECT(until([&]() { return guest.state() == RoomState::In && host.players() == 2; }));
+    // Welcome and the reliable player roster are separate packets. A guest can
+    // be In before it has received player 0; relayed(0) and send(...,0) require
+    // that player to be present. Wait for the roster, not just the welcome.
+    NX_EXPECT(until([&]() { return guest.state() == RoomState::In && host.players() == 2 && guest.players() == 2; }));
+    NX_EXPECT(guest.present(0));
     NX_EXPECT(guest.relayed(0) && host.relayed(1) && place.pairs() == 1);
     Message m;
     m.writeText("over the sea");

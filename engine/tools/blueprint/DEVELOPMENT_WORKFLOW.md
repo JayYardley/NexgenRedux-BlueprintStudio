@@ -14,3 +14,6 @@ Install Visual Studio/Build Tools with Desktop development with C++ and CMake; i
 
 ### Apple Silicon runner availability
 The desktop and Cook ARM64 packaging jobs use explicit supported macOS 15 and macOS 26 ARM64 runner images, respectively; both verify the native architecture. This avoids relying exclusively on the `macos-latest` queue, which repeatedly cancelled packages before assignment in Beta 8.7. The native verification job still uses `macos-latest`. All platform artifacts remain mandatory. For runner-only failures, prefer re-running failed jobs on the same commit to preserve successful jobs; if provisioning repeatedly fails, review runner availability before changing source or rebuilding.
+
+### Consolidated Apple Silicon release job
+Numbered beta releases acquire one native Apple Silicon runner (`macos-latest`) for full desktop build/tests/package, native process contention and crash-release verification, then Cook build/tests/package using the same checkout/build. Both ARM64 artifacts and native lease evidence retain their established names. The standalone native verification workflow still tests Apple Silicon separately. This replaces the unsuccessful separate pinned-image approach, without reducing release coverage or bypassing publication requirements.

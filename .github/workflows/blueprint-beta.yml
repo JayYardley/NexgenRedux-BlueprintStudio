@@ -36,6 +36,8 @@ jobs:
     needs: validate-branch
     if: needs.validate-branch.outputs.valid == 'true'
     uses: ./.github/workflows/blueprint-native.yml
+    with:
+      apple_silicon_in_packages: true
     permissions:
       contents: read
 

@@ -12,6 +12,11 @@ on:
         type: string
         required: false
         default: ''
+      apple_silicon_in_packages:
+        description: Apple Silicon native tests run inside the engine packaging job
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -226,9 +231,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: windows-x64, os: windows-latest, binary: build/showcase/Release/nexgen-blueprint-studio.exe }
-          - { name: macos-arm64, os: macos-latest, binary: build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio }
+        include: ${{ fromJSON(inputs.apple_silicon_in_packages && '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"}]' || '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"},{"name":"macos-arm64","os":"macos-latest","binary":"build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
