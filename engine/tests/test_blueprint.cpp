@@ -4340,3 +4340,21 @@ NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
     NX_EXPECT(tiles.serialize(after,error)&&before==after);
 }
 #endif
+
+NX_TEST(blueprintSceneActorSetEditsPreserveExecutionAndUndo)
+{
+    BlueprintDocument doc;doc.create();std::string error,actor,source;
+    if(!doc.createPlacedPrimitive("Screen","box","1,2,3",actor,error)||!doc.placeVisualActor("Screen",actor,"4,5,6",error)){NX_EXPECT(false);return;}
+    const std::vector<std::string> ids={doc.graphs[0].nodes[1].id,doc.graphs[0].nodes[2].id};
+    std::vector<std::string> copies;
+    NX_EXPECT(doc.editVisualActorPlacement("Screen",ids[0],"sizeOverride","2,3,4",error));
+    NX_EXPECT(doc.editSceneActorSet("Screen",ids,true,copies,error)&&copies.size()==2&&doc.graphs[0].nodes.size()==5);
+    NX_EXPECT(compileBlueprint(doc,source,error));
+    NX_EXPECT(doc.undo()&&doc.graphs[0].nodes.size()==3);
+    NX_EXPECT(doc.redo()&&doc.graphs[0].nodes.size()==5);
+    NX_EXPECT(doc.editSceneActorSet("Screen",ids,false,copies,error)&&doc.graphs[0].nodes.size()==3&&doc.graphs[0].links.size()==2);
+    NX_EXPECT(compileBlueprint(doc,source,error));
+    NX_EXPECT(doc.undo()&&doc.graphs[0].nodes.size()==5);
+    for(const char* kind:{"light","camera","trigger"})NX_EXPECT(doc.createPlacedPrimitive("Screen",kind,"0,1,0",actor,error));
+    NX_EXPECT(compileBlueprint(doc,source,error));
+}

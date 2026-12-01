@@ -2818,12 +2818,19 @@ namespace nx
     }
     bool BlueprintDocument::createPlacedPrimitive(const std::string& owner,const std::string& shape,const std::string& place,std::string& id,std::string& error)
     {
-        if(shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="plane"){error="Unsupported placement primitive.";return false;}
+        if(shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="plane"&&shape!="light"&&shape!="camera"&&shape!="trigger"){error="Unsupported placement actor.";return false;}
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
         staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
-        std::string next;const auto label=shape=="box"?"Cube":shape=="sphere"?"Sphere":shape=="capsule"?"Capsule":"Plane";
-        if(!staged.createVisualAsset("actor",next,error)||!staged.renameVisualAsset(next,label,error)||!staged.setVisualActorShape(next,shape,error)||
-           !staged.setVisualActorProperty(next,0,"name",label,error))return false;
+        std::string next;const auto label=shape=="box"?"Cube":shape=="sphere"?"Sphere":shape=="capsule"?"Capsule":shape=="plane"?"Plane":shape=="light"?"Point Light":shape=="camera"?"Camera":"Box Trigger";
+        if(!staged.createVisualAsset("actor",next,error)||!staged.renameVisualAsset(next,label,error))return false;
+        if(shape=="light"||shape=="camera"||shape=="trigger")
+        {
+            auto assets=staged.m_visualAssets;
+            for(auto& asset:assets)if(asset.id==next)
+                asset.source=shape=="light"?R"({"entities":[{"name":"PointLight","light":[1,0.92,0.8,1],"range":8}]})":shape=="camera"?R"({"entities":[{"name":"Camera","camera":60}]})":R"({"entities":[{"name":"Trigger","cube":[2,2,2],"group":2,"hits":1,"wall":false}]})";
+            if(!staged.replaceVisualAssets(assets,error))return false;
+        }
+        else if(!staged.setVisualActorShape(next,shape,error)||!staged.setVisualActorProperty(next,0,"name",label,error))return false;
         if(shape=="box"&&!staged.setVisualActorProperty(next,0,"simpleCollision","1,1,1;0,0,0",error))return false;
         if(!staged.placeVisualActor(owner,next,place,error))return false;
         std::string checked;if(!staged.serialize(checked,error))return false;
@@ -2879,6 +2886,61 @@ namespace nx
         }
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);m_nextId=staged.m_nextId;error.clear();return true;
+    }
+    bool BlueprintDocument::editSceneActorSet(const std::string& owner,const std::vector<std::string>& ids,bool duplicate,std::vector<std::string>& created,std::string& error)
+    {
+        created.clear();
+        if(ids.empty()){error="Select actors in the World Outliner.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        std::vector<std::string> copies;
+        for(const auto& id:ids)
+        {
+            const auto found=std::find_if(staged.graphs.begin(),staged.graphs.end(),[&](const Graph& g){return g.owner==owner&&g.name=="onEnter";});
+            if(found==staged.graphs.end()){error="Missing On Enter graph.";return false;}
+            const size_t gi=static_cast<size_t>(found-staged.graphs.begin());
+            auto& graph=staged.graphs[gi];
+            const auto node=std::find_if(graph.nodes.begin(),graph.nodes.end(),[&](const Node& n){return n.id==id&&n.kind=="actor:spawn-asset";});
+            if(node==graph.nodes.end()){error="Selected actor no longer exists.";return false;}
+            const size_t ni=static_cast<size_t>(node-graph.nodes.begin());
+            size_t before=static_cast<size_t>(-1),after=before;
+            for(const auto& link:graph.links)
+            {
+                if(link.to==ni)
+                {
+                    if(link.input!="in"||before!=static_cast<size_t>(-1)){error="Actor has wired inputs. Edit its spawn graph directly.";return false;}
+                    before=link.from;
+                }
+                if(link.from==ni)
+                {
+                    if(link.output!="then"||after!=static_cast<size_t>(-1)){error="Actor output is in use. Edit its spawn graph directly.";return false;}
+                    after=link.to;
+                }
+            }
+            if(before==static_cast<size_t>(-1)){error="Actor is not in an execution chain.";return false;}
+            if(duplicate)
+            {
+                const auto values=node->values;std::string asset,place="0,0,0";
+                for(const auto& value:values){if(value.pin=="id")asset=value.value;else if(value.pin=="place")place=value.value;}
+                std::vector<std::string> xyz;if(!blueprintInputComponents("Vec3",place,xyz)){error="Invalid actor position.";return false;}
+                const auto offset=std::to_string(std::strtof(xyz[0].c_str(),nullptr)+1.f)+","+xyz[1]+","+xyz[2];
+                if(!staged.placeVisualActor(owner,asset,offset,error))return false;
+                auto& g=staged.graphs[gi];const size_t last=g.nodes.size()-1;
+                for(const auto& value:values)if(value.pin!="id"&&value.pin!="place"&&value.pin!="instanceName")
+                    if(!staged.setInputValue(gi,last,value.pin,value.value,error))return false;
+                copies.push_back(g.nodes[last].id);
+            }
+            else
+            {
+                // Preserve the exact surrounding execution pins, including
+                // a branch output or custom successor input.
+                std::string output,input;
+                for(const auto& link:graph.links){if(link.to==ni)output=link.output;if(link.from==ni)input=link.input;}
+                if(!staged.deleteNode(gi,ni,error))return false;
+                if(after!=static_cast<size_t>(-1)&&!staged.connect(gi,before-(before>ni?1u:0u),output,after-(after>ni?1u:0u),input,error))return false;
+            }
+        }
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);m_nextId=staged.m_nextId;created=std::move(copies);error.clear();return true;
     }
     void BlueprintDocument::create()
     {
