@@ -5731,7 +5731,7 @@ namespace nx
         if(in(x,y,1066,39,1208,69)){m_uiScale=(m_uiScale+1)%4;return;}
         if(in(x,y,316,39,466,69))
         {if(m_document.placeVisualActor(m_actorTabScreen.empty()?assetScreen():m_actorTabScreen,m_visualSelection,"0,0,0",m_status)){rebuildPins();filterCatalogue();m_status="Linked actor added to screen.";}return;}
-        if(in(x,y,474,39,610,69)){saveCurrent(s);return;}
+
         if(in(x,y,kLeft+12,kTop+8,kLeft+102,kTop+36)){m_placementYaw-=0.35f;return;}
         if(in(x,y,kLeft+108,kTop+8,kLeft+198,kTop+36)){m_placementYaw+=0.35f;return;}
         if(in(x,y,kLeft+204,kTop+8,kLeft+294,kTop+36)){m_placementYaw=0.65f;m_actorPitch=0.576375f;m_placementDistance=8;m_actorFocus[0]=m_actorFocus[1]=m_actorFocus[2]=0;return;}
@@ -5807,7 +5807,7 @@ namespace nx
         {
             c.clip(12,24,kWidth-270,15);c.text(*m_font,m_actorConstructionStatus.c_str(),12,24,muted);c.noClip();
         }
-        button(12,39,138,"Content");button(158,39,150,"Event graph");button(316,39,150,"Add to screen");button(474,39,136,"Save");
+        button(12,39,138,"Content");button(158,39,150,"Event graph");button(316,39,150,"Add to screen");
         const float right=kWidth-m_actorRightPanel;
         const float fieldWidth=(m_actorRightPanel-16.f)/3.f;
         // Compact independent transform tools, with selected state and glyphs.

@@ -200,3 +200,6 @@ Release is explicitly blocked until all 15 requested changes are implemented and
 
 ### Beta 8.7 release hold — console and verification adjustments
 (3) Dedicated Windows Studio uses GUI subsystem (no automatic console or taskbar entry); --cmd attaches or allocates a diagnostic console and preserves redirected output. Redux itself is unchanged. Desktop tests now target compact menu positions and Ctrl+S, and the scene GUI regression exercises actor-body drag safety, E cycles, and real native modeless Settings with exact live FOV and sky changes. Prior Quick 46650771891 passed; latest full native and X11 checks required. No release.
+
+
+CI correction: Quick 46651154070 rejected the Windows header in app/main.cpp under CheckSelfContained.cmake. Moved WinMain, console attachment and Windows headers into platform/win32/studio_entry.cpp (only Studio's Windows target compiles it); no audit exception. Also removed duplicate Save in Actor Viewport. Verification pending; release remains blocked.
