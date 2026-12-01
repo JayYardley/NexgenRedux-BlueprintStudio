@@ -1815,7 +1815,7 @@ namespace nx
 
         m_lastView = view;
         device.beginView(view);
-        if (m_hasSky && !device.drawSky())
+        if ((m_hasSky || (m_editorSky && !m_skyPicture)) && !device.drawSky())
         {
             // A dome around the camera, coloured by how high each part of it is.
             const gpu::Color colors[3] = { m_skyTop, m_skyHorizon, m_sunColor };

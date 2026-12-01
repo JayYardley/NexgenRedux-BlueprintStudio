@@ -960,6 +960,7 @@ namespace nx
         gpu::Mesh m_navMesh;
         u32 m_navVersion = 0, m_navMeshVersion = 0;
     public:
+        bool m_editorSky = false; // fallback dome, set only by editor previews
         bool m_editorGrid = false; // native depth-tested reference grid, editor previews only
         float m_editorGridHeight = 0,m_editorGridX=0,m_editorGridZ=0;
         bool m_showShapes = false;      // colliders drawn as lines: grey walls, green bodies, blue walkers, orange ragdolls, yellow areas

@@ -236,6 +236,8 @@ namespace nx
         double m_sceneDragAt=0,m_sceneCameraAt=0;
         float m_sceneDragLastX=0,m_sceneDragLastY=0,m_sceneDragAccum=0;
         bool m_sceneSpaceHeld=false,m_sceneCameraMoving=false,m_sceneInlineReplace=false;
+        float m_sceneFlightSpeed=12.f,m_sceneCameraFov=55.f;
+        bool m_sceneSky=true,m_sceneGrid=true,m_sceneInvertYaw=true,m_sceneInvertPitch=false;
         int m_sceneEditRow=-1,m_sceneEditAxis=-1;
         std::string m_sceneEditId,m_sceneEditOwner;
         std::vector<std::string> m_sceneEditValues;

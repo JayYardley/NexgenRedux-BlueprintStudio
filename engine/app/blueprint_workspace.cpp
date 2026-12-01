@@ -298,6 +298,9 @@ namespace nx
         return "{\"version\":1,\"left\":"+std::to_string(m_leftPanel)+",\"graphRight\":"+std::to_string(m_graphRightPanel)+
             ",\"actorRight\":"+std::to_string(m_actorRightPanel)+",\"scale\":"+std::to_string(m_uiScale)+
             ",\"componentRows\":"+std::to_string(m_componentRowBias)+",\"navRows\":"+std::to_string(m_navRowBias)+",\"paletteRows\":"+std::to_string(m_paletteRowBias)+
+            ",\"sceneFlightSpeed\":"+std::to_string(m_sceneFlightSpeed)+",\"sceneCameraFov\":"+std::to_string(m_sceneCameraFov)+
+            ",\"sceneSky\":"+(m_sceneSky?"true":"false")+",\"sceneGrid\":"+(m_sceneGrid?"true":"false")+
+            ",\"sceneInvertYaw\":"+(m_sceneInvertYaw?"true":"false")+",\"sceneInvertPitch\":"+(m_sceneInvertPitch?"true":"false")+
             ",\"sceneLeft\":"+std::to_string(m_sceneLeftWidth)+",\"sceneRight\":"+std::to_string(m_sceneRightWidth)+",\"sceneContent\":"+std::to_string(m_sceneContentHeight)+",\"sceneDetails\":"+std::to_string(m_sceneDetailsHeight)+
             ",\"widgetLeft\":"+std::to_string(m_widgetLeftWidth)+",\"widgetRight\":"+std::to_string(m_widgetRightWidth)+",\"widgetTimeline\":"+std::to_string(m_widgetTimelineHeight)+",\"widgetPaletteFraction\":"+std::to_string(m_widgetPaletteFraction)+
             ",\"collapsed\":"+std::to_string(m_actorCollapsed)+",\"content\":"+(m_contentDrawer?"true":"false")+
@@ -317,6 +320,7 @@ namespace nx
         m_componentRowBias=m_navRowBias=m_paletteRowBias=0;
         m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetPaletteFraction=0.38f;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=280;m_sceneSplitter=0;
         m_wireStyle=0;m_confirmDelete=true;m_skipDeleteConfirmation=false;m_deleteSelection.clear();
+        m_sceneFlightSpeed=12.f;m_sceneCameraFov=55.f;m_sceneSky=m_sceneGrid=m_sceneInvertYaw=true;m_sceneInvertPitch=false;
         FileData file;JsonTree tree;
         if(s.platform->readFile("own/blueprint-editor-layout.json",file,MemTag::General)&&file.size&&file.size<=4096&&
             tree.parse(reinterpret_cast<const char*>(file.data),file.size))
@@ -333,6 +337,9 @@ namespace nx
                 m_widgetLeftWidth=bounded("widgetLeft",330,220,1100);m_widgetRightWidth=bounded("widgetRight",370,260,1100);m_widgetTimelineHeight=bounded("widgetTimeline",194,150,700);m_widgetPaletteFraction=bounded("widgetPaletteFraction",0.38f,0.10f,0.75f);
                 m_sceneLeftWidth=bounded("sceneLeft",224,180,320);m_sceneRightWidth=bounded("sceneRight",300,240,400);
                 m_sceneContentHeight=bounded("sceneContent",112,112,220);m_sceneDetailsHeight=bounded("sceneDetails",280,260,380);
+                m_sceneFlightSpeed=bounded("sceneFlightSpeed",12.f,0.1f,2000.f);m_sceneCameraFov=bounded("sceneCameraFov",55.f,30.f,100.f);
+                m_sceneSky=root["sceneSky"].type()!=JsonTree::Type::Bool||root["sceneSky"].flag();m_sceneGrid=root["sceneGrid"].type()!=JsonTree::Type::Bool||root["sceneGrid"].flag();
+                m_sceneInvertYaw=root["sceneInvertYaw"].type()!=JsonTree::Type::Bool||root["sceneInvertYaw"].flag();m_sceneInvertPitch=root["sceneInvertPitch"].flag();
                 m_componentRowBias=static_cast<int>(bounded("componentRows",0,-2,8));m_navRowBias=static_cast<int>(bounded("navRows",0,-2,12));m_paletteRowBias=static_cast<int>(bounded("paletteRows",0,-6,20));
                 m_actorRightPanel=bounded("actorRight",310,310,440);m_uiScale=static_cast<unsigned>(bounded("scale",0,0,3));
                 m_actorCollapsed=static_cast<unsigned>(bounded("collapsed",0,0,31));
@@ -1977,9 +1984,18 @@ namespace nx
             m_sceneCameraAt=now;
             if(navigating)
             {
-                const float units=std::clamp(m_placementDistance*0.65f,1.f,1000.f)*dt*(held(Key::Shift)?3.f:1.f)/std::max(1.f,std::hypot(forward,side));
-                m_sceneFocusX=std::clamp(m_sceneFocusX+units*(side*std::cos(m_placementYaw)-forward*std::sin(m_placementYaw)),-100000.f,100000.f);
-                m_sceneFocusZ=std::clamp(m_sceneFocusZ+units*(-side*std::sin(m_placementYaw)-forward*std::cos(m_placementYaw)),-100000.f,100000.f);
+                const float flightWheel=s.input->wheel();
+                if(flightWheel!=0)
+                {
+                    m_sceneFlightSpeed=std::clamp(m_sceneFlightSpeed*std::pow(1.25f,std::clamp(flightWheel,-8.f,8.f)),0.1f,2000.f);
+                    m_status="Camera speed: "+sceneNumber(m_sceneFlightSpeed)+" units/s";saveLayout(s);
+                    NX_INFO("Blueprint Studio: scene flight speed %.3f",static_cast<double>(m_sceneFlightSpeed));
+                }
+                const float units=m_sceneFlightSpeed*dt*(held(Key::Shift)?3.f:1.f)/std::max(1.f,std::hypot(forward,side));
+                const float horizontal=std::cos(m_scenePitch);
+                m_sceneFocusX=std::clamp(m_sceneFocusX+units*(side*std::cos(m_placementYaw)-forward*std::sin(m_placementYaw)*horizontal),-100000.f,100000.f);
+                m_sceneFocusY=std::clamp(m_sceneFocusY-units*forward*std::sin(m_scenePitch),-100000.f,100000.f);
+                m_sceneFocusZ=std::clamp(m_sceneFocusZ+units*(-side*std::sin(m_placementYaw)-forward*std::cos(m_placementYaw)*horizontal),-100000.f,100000.f);
                 m_placementReady=false;
                 if(!m_sceneCameraMoving)NX_INFO("Blueprint Studio: scene keyboard navigation");
             }
@@ -1989,7 +2005,7 @@ namespace nx
                 if(m_sceneOrbit||m_scenePan)
                 {
                     const float dx=x-m_scenePointerX,dy=y-m_scenePointerY;
-                    if(orbit){m_placementYaw-=dx*0.008f;m_scenePitch=std::clamp(m_scenePitch+dy*0.008f,0.10f,1.45f);}
+                    if(orbit){m_placementYaw+=(m_sceneInvertYaw?-1.f:1.f)*dx*0.008f;m_scenePitch=std::clamp(m_scenePitch+(m_sceneInvertPitch?-1.f:1.f)*dy*0.008f,-1.45f,1.45f);}
                     else
                     {
                         const float units=m_placementDistance/std::max(1.f,planBottom-planTop);
@@ -2000,7 +2016,7 @@ namespace nx
                 m_sceneOrbit=orbit;m_scenePan=pan;m_scenePointerX=x;m_scenePointerY=y;m_placementReady=false;return;
             }
             const float wheel=s.input->wheel();
-            if(inside&&wheel!=0){m_placementDistance=std::clamp(m_placementDistance*std::pow(0.88f,std::clamp(wheel,-8.f,8.f)),2.f,10000.f);m_placementReady=false;NX_INFO("Blueprint Studio: scene wheel zoom");return;}
+            if(inside&&wheel!=0&&!navigating){m_placementDistance=std::clamp(m_placementDistance*std::pow(0.88f,std::clamp(wheel,-8.f,8.f)),2.f,10000.f);m_placementReady=false;NX_INFO("Blueprint Studio: scene wheel zoom");return;}
         }
         if(!inside&&!m_sceneOrbit&&!m_scenePan)m_sceneCameraMoving=false;
         if(m_visualWorkspace){x=-10000;y=-10000;}
@@ -2188,15 +2204,16 @@ namespace nx
             const float d=m_placementDistance;
             const Vec3 focus(m_sceneFocusX,m_sceneFocusY,m_sceneFocusZ);
             const float horizontal=d*std::cos(m_scenePitch);
-            space.setCamera(focus+Vec3(std::sin(m_placementYaw)*horizontal,d*std::sin(m_scenePitch),std::cos(m_placementYaw)*horizontal),focus,55);
+            space.setCamera(focus+Vec3(std::sin(m_placementYaw)*horizontal,d*std::sin(m_scenePitch),std::cos(m_placementYaw)*horizontal),focus,m_sceneCameraFov);
+            space.m_editorSky=m_sceneSky;
             space.setFar(std::max(400.f,d*4.f));
-            space.m_editorGrid=true;space.m_editorGridHeight=m_placementHeight;
+            space.m_editorGrid=m_sceneGrid;space.m_editorGridHeight=m_placementHeight;
             space.m_editorGridX=std::round(m_sceneFocusX);space.m_editorGridZ=std::round(m_sceneFocusZ);
             space.draw(c,planLeft+modalX(),planTop+modalY(),planRight-planLeft,planBottom-planTop);
             m_placementReady=true;
         }
         c.clip(planLeft,planTop,planRight-planLeft,planBottom-planTop);
-        if(!m_placement3D)for(int i=-static_cast<int>(std::ceil(std::max(planRight-planLeft,planBottom-planTop)/(2*planScale)));i<=static_cast<int>(std::ceil(std::max(planRight-planLeft,planBottom-planTop)/(2*planScale)));++i)
+        if(!m_placement3D&&m_sceneGrid)for(int i=-static_cast<int>(std::ceil(std::max(planRight-planLeft,planBottom-planTop)/(2*planScale)));i<=static_cast<int>(std::ceil(std::max(planRight-planLeft,planBottom-planTop)/(2*planScale)));++i)
         {
             const float offset=static_cast<float>(i)*planScale;
             c.rect(planCenterX+offset,planTop,i?1.f:2.f,planBottom-planTop,i?studioField:Color{0.37f,0.49f,0.60f,1});
@@ -2205,7 +2222,8 @@ namespace nx
         const auto authoredMarkers=actorMarkers(m_document,assetScreen());
         const auto& target=m_document.target();
         const auto sceneBudget=std::to_string(authoredMarkers.size())+" authored placements | "+(target.xbox()?std::to_string(target.ram)+" MiB unified RAM":"Target selected")+" | actual runtime fit unknown";
-        c.rect(planLeft,planTop,planRight-planLeft,20,{0.11f,0.15f,0.20f,0.92f});c.text(*m_font,sceneBudget.c_str(),planLeft+6,planTop+1,muted);
+        c.rect(planLeft,planTop,planRight-planLeft,20,{0.11f,0.15f,0.20f,0.92f});c.clip(planLeft+6,planTop,planRight-planLeft-146,20);c.text(*m_font,sceneBudget.c_str(),planLeft+6,planTop+1,muted);c.noClip();
+        if(m_placement3D)c.text(*m_font,("Speed "+sceneNumber(m_sceneFlightSpeed)+" u/s").c_str(),planRight-8,planTop+1,accent,Align::Right);
         for(const auto& marker:authoredMarkers)
         {
             const bool moving=m_sceneDragPreview&&marker.graph==m_placementGraph&&marker.node==m_placementNode&&(m_gizmoAxis<0||m_gizmoMode==0);
