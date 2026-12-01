@@ -206,7 +206,7 @@ with log.open("wb") as out:
         capture("08-integrated-scene")
         click(270,90)
         drag(100,135,660,375)
-        click(803,53)
+        key("ctrl+s")
         wait_for(lambda:placed_count()==9,"primitive placement saved from scene")
         # The new primitive is selected. Switch back to perspective and frame it.
         # The default 1280x720 viewport is [228,112]..[972,520];
@@ -232,7 +232,7 @@ with log.open("wb") as out:
         finally:
             xdo("mouseup",1)
         time.sleep(0.5)
-        click(803,53)
+        key("ctrl+s")
         wait_for(lambda:placement_values()["place"]!=original_place,"save transformed scene actor")
         # The actual visual rotation/scale geometry is captured for review.
         click(385,90)
@@ -264,10 +264,10 @@ with log.open("wb") as out:
             xdo("keyup","w")
         prefs=own/"blueprint-editor-layout.json"
         wait_for(lambda:prefs.is_file() and json.loads(prefs.read_text()).get("sceneFlightSpeed",0)>12,"persist flight speed")
-        click(389,18); click(389,48)
+        click(243,18); click(243,48)
         wait_for(lambda:json.loads(prefs.read_text()).get("sceneSky") is False,"disable editor sky via Settings")
         capture("08a-scene-sky-disabled")
-        click(389,18); click(389,48)
+        click(243,18); click(243,48)
         wait_for(lambda:json.loads(prefs.read_text()).get("sceneSky") is True,"restore editor sky via Settings")
         capture("08a-scene-sky-enabled")
         frame_count=log.read_text(errors="replace").count("scene Space frame")
@@ -280,7 +280,7 @@ with log.open("wb") as out:
         click(1100,438)
         xdo("type","--delay",45,"Named Scene Actor")
         key("Return")
-        click(803,53)
+        key("ctrl+s")
         wait_for(lambda:placement_values().get("instanceName")=="Named Scene Actor","inline instance name saved")
         assert placement_values()["place"]==before_name_place,"Name edit changed instance placement"
         capture("08a-scene-details-name")
@@ -289,7 +289,7 @@ with log.open("wb") as out:
         click(1025,501)
         xdo("type","--delay",45,"2.5")
         key("Return")
-        click(803,53)
+        key("ctrl+s")
         wait_for(lambda:abs(float(placement_values()["place"].split(",")[0])-2.5)<0.0001,"inline X location edit")
         new_xyz=[float(v) for v in placement_values()["place"].split(",")]
         assert new_xyz[1:]==old_xyz[1:],"Axis edit changed unrelated coordinates"
@@ -363,7 +363,7 @@ with log.open("wb") as out:
         drag(67,169,170,405)
         wait_for(lambda:logged("palette request column, parent <root>"),"drag from palette to Page Root")
         wait_for(lambda:logged("added widget item-1 (column)"),"native widget insertion")
-        click(803,53)
+        key("ctrl+s")
         def dragged_widget_saved():
             assets=json.loads(path.read_text()).get("visualAssets",[])
             return any(a["kind"]=="widget" and any(isinstance(item,dict) and "column" in item for item in json.loads(a["source"])) for a in assets)

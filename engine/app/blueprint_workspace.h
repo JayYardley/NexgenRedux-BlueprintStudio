@@ -279,7 +279,11 @@ namespace nx
         std::string m_sceneSnapTarget;
         double m_sceneDragAt=0,m_sceneCameraAt=0;
         float m_sceneDragLastX=0,m_sceneDragLastY=0,m_sceneDragAccum=0;
-        bool m_sceneSpaceHeld=false,m_sceneCameraMoving=false,m_sceneInlineReplace=false;
+        bool m_sceneSpaceHeld=false,m_sceneModeHeld=false,m_sceneCameraMoving=false,m_sceneInlineReplace=false,m_sceneFreeLook=true;
+        float m_autosaveSeconds=2.f,m_sceneDefaultPlane=0.f;
+        bool m_autosaveProject=false;
+        double m_nextProjectAutosave=0;
+        void drawWorkspaceAction(Canvas& c,float x,float width,const char* label,bool play,bool enabled=true);
         float m_sceneFlightSpeed=12.f,m_sceneCameraFov=55.f;
         bool m_sceneSky=true,m_sceneGrid=true,m_sceneInvertYaw=true,m_sceneInvertPitch=false;
         int m_sceneEditRow=-1,m_sceneEditAxis=-1;
@@ -419,7 +423,7 @@ namespace nx
         void refreshTone();
         void updateTone(Services& s,float x,float y,bool click);
         void drawTone(Canvas& c);
-        bool saveCurrent(Services& services);
+        bool saveCurrent(Services& services,bool force=false);
         bool preserveBeforeSwitch(Services& services);
         bool ensureDraftAssets(Services& services);
         bool writeVerified(Services& services,const std::string& path,const std::string& bytes);
@@ -697,6 +701,8 @@ namespace nx
         std::string m_projectName,m_projectDelete,m_projectDeleteBaseline;
         bool m_previousTyping=false;
         bool m_playing=false;
+        bool m_previewVisualReturn=false;
+        VisualTab m_previewReturnTab;
         bool m_checkpointPresent=false;
         bool m_protectDamagedRecovery=false;
         std::string m_recoveryWarning;
