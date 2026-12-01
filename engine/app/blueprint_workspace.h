@@ -122,7 +122,17 @@ namespace nx
         void updateSceneWorkspace(Services& s,float x,float y,bool left,bool click);
         bool m_visualWorkspace=false;
         std::string m_placementPrimitive;
-        size_t m_sceneContentFirst=0;
+        size_t m_sceneContentFirst=0,m_scenePaletteFirst=0,m_sceneDetailsFirst=0,m_sceneComponent=0;
+        unsigned m_scenePaletteCategory=0,m_sceneDetailsCategory=0;
+        bool m_sceneClassDetails=false,m_sceneDeleteConfirm=false;
+        std::string m_scenePaletteQuery,m_sceneDetailsQuery,m_sceneClassEditAsset;
+        std::vector<std::string> m_sceneMulti,m_sceneHidden,m_sceneLocked,m_sceneCollapsed,m_sceneSolo,m_scenePendingDelete;
+        std::vector<std::pair<std::string,std::string>> m_sceneFolders;
+        bool sceneHidden(const std::string& id) const;
+        bool sceneLocked(const std::string& id) const;
+        void selectSceneActor(const std::string& id,const std::string& asset,bool extend);
+        std::vector<std::string> sceneSelection() const;
+        void editSceneSelection(bool duplicate);
         void playWorkspace(Services& s);
         void saveActorTab();
         void leaveActorViewport(bool library);

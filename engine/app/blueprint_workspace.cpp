@@ -571,6 +571,7 @@ namespace nx
     void BlueprintWorkspace::resetGraphTabs()
     {
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
+        m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
     }
     size_t BlueprintWorkspace::graphTabIndex(const GraphTab& tab) const
     {
@@ -755,7 +756,7 @@ namespace nx
         m_widgetPalette=m_widgetEvents=m_widgetNavigation=m_widgetUnbind=m_widgetAnchors=m_widgetTimeline=m_widgetTimelinePlay=false;
         m_widgetTimelineTime=0;m_widgetSelection=tab.selection;m_widgetFirst=tab.widget?tab.first:0;
         m_widgetFourThree=tab.fourThree;
-        m_placementSelectedOwner=tab.screen;m_placementSelectedId=tab.instance;
+        m_placementSelectedOwner=tab.screen;m_placementSelectedId=tab.instance;m_sceneMulti.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
         m_placementFirst=tab.widget?0:tab.first;m_placement3D=tab.threeD;m_placementOutliner=tab.outliner;
         m_sceneView=tab.threeD?0u:std::max(1u,tab.sceneView);m_sceneOrthoScale=tab.orthoScale;m_sceneOrthoX=tab.orthoX;m_sceneOrthoY=tab.orthoY;m_sceneViewMenu=false;
         m_placementYaw=tab.yaw;m_placementDistance=tab.distance;m_placementHeight=tab.height;m_gizmoMode=tab.mode;
@@ -1733,6 +1734,126 @@ namespace nx
         const auto lower=[](std::string value){for(char& ch:value)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));return value;};
         return lower(label+" "+id+" "+asset).find(lower(query))!=std::string::npos;
     }
+    namespace
+    {
+        bool sceneHas(const std::vector<std::string>& values,const std::string& key){return std::find(values.begin(),values.end(),key)!=values.end();}
+        void sceneToggle(std::vector<std::string>& values,const std::string& key){const auto i=std::find(values.begin(),values.end(),key);if(i==values.end())values.push_back(key);else values.erase(i);}
+        struct SceneOutlinerRow {std::string id,label,asset,folder;unsigned depth=0;bool group=false;};
+        std::vector<SceneOutlinerRow> sceneOutlinerRows(const std::vector<ActorMarker>& markers,const std::string& owner,const std::vector<std::pair<std::string,std::string>>& assignments,const std::vector<std::string>& collapsed,const std::string& query)
+        {
+            std::vector<SceneOutlinerRow> rows;
+            struct Item {const ActorMarker* marker;std::string path;};std::vector<Item> items;
+            for(const auto& marker:markers)
+            {
+                const auto found=std::find_if(assignments.begin(),assignments.end(),[&](const auto& item){return item.first==owner+"/"+marker.id;});
+                const std::string path=found==assignments.end()?"":found->second;
+                if(outlinerMatch(marker.label,marker.id,marker.asset+" "+path,query))items.push_back({&marker,path});
+            }
+            std::stable_sort(items.begin(),items.end(),[](const Item& a,const Item& b){return a.path<b.path;});
+            std::vector<std::string> emitted;
+            for(const auto& item:items)
+            {
+                std::string prefix;unsigned depth=0;bool hidden=false;
+                for(size_t start=0;start<item.path.size();)
+                {
+                    const auto end=item.path.find('/',start);
+                    const auto name=item.path.substr(start,end==std::string::npos?end:end-start);
+                    if(!prefix.empty())prefix+="/";prefix+=name;
+                    const auto key=owner+"/folder/"+prefix;
+                    if(!sceneHas(emitted,key)){emitted.push_back(key);rows.push_back({key,name,"",prefix,depth,true});}
+                    ++depth;
+                    if(query.empty()&&sceneHas(collapsed,key)){hidden=true;break;}
+                    if(end==std::string::npos)break;
+                    start=end+1;
+                }
+                if(!hidden)rows.push_back({item.marker->id,item.marker->label,item.marker->asset,item.path,depth,false});
+            }
+            return rows;
+        }
+        struct ScenePaletteItem {std::string id,primitive,label,category;};
+        const char* scenePaletteCategories[]={"All","Basic","Lights","Gameplay","Classes"};
+        std::vector<ScenePaletteItem> scenePalette(const BlueprintDocument& doc,unsigned category,const std::string& query)
+        {
+            std::vector<ScenePaletteItem> rows={{"","box","Cube","Basic"},{"","sphere","Sphere","Basic"},{"","capsule","Capsule","Basic"},{"","plane","Plane","Basic"},{"","light","Point Light","Lights"},{"","camera","Camera","Gameplay"},{"","trigger","Box Trigger","Gameplay"}};
+            for(const auto& asset:doc.visualAssets())if(asset.kind=="actor")rows.push_back({asset.id,"",asset.title,"Classes"});
+            std::erase_if(rows,[&](const ScenePaletteItem& item){return (category&&item.category!=scenePaletteCategories[category])||!outlinerMatch(item.label,item.id,item.primitive+" "+item.category,query);});
+            return rows;
+        }
+        void sceneActorIcon(Canvas& c,const std::string& kind,float x,float y,Color ink)
+        {
+            if(kind=="light"){c.circle(x+10,y+9,5,ink);for(unsigned n=0;n<8;++n){const float a=static_cast<float>(n)*0.785398f;c.line(x+10+7*std::cos(a),y+9+7*std::sin(a),x+10+10*std::cos(a),y+9+10*std::sin(a),1,ink);}}
+            else if(kind=="camera"){c.roundLine(x,y+3,13,13,2,1.5f,ink);c.line(x+13,y+7,x+20,y+3,1.5f,ink);c.line(x+20,y+3,x+20,y+16,1.5f,ink);c.line(x+20,y+16,x+13,y+12,1.5f,ink);}
+            else if(kind=="sphere")c.roundLine(x+1,y+1,18,18,9,1.5f,ink);
+            else if(kind=="capsule")c.roundLine(x+5,y,10,20,5,1.5f,ink);
+            else if(kind=="plane"){c.line(x,y+13,x+9,y+6,1.5f,ink);c.line(x+9,y+6,x+20,y+6,1.5f,ink);c.line(x+20,y+6,x+11,y+13,1.5f,ink);c.line(x+11,y+13,x,y+13,1.5f,ink);}
+            else {c.roundLine(x+2,y+5,16,14,2,1.5f,ink);c.line(x+2,y+5,x+10,y,1.5f,ink);c.line(x+10,y,x+18,y+5,1.5f,ink);c.line(x+10,y,x+10,y+14,1,ink);}
+        }
+        struct SceneClassProperty {const char* key;const char* label;unsigned category;};
+        constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2}};
+        std::string sceneClassValue(JsonTree::Value item,const std::string& key)
+        {
+            if(key=="collision")
+            {
+                for(const char* shape:{"cube","sphere","capsule"})
+                {
+                    const auto field=item[shape];if(!field.exists())continue;
+                    const std::string name=shape;
+                    std::string value=(name=="cube"?"box":name)+":";
+                    for(unsigned i=0;i<(name=="cube"?3u:name=="capsule"?2u:1u);++i){if(i)value+=",";value+=sceneNumber(field.isArray()?field[i].number(1):field.number(1));}
+                    return value;
+                }
+                return "none";
+            }
+            const auto field=item[key.c_str()];
+            return field.isNumber()?sceneNumber(field.number()):field.type()==JsonTree::Type::Bool?(field.flag()?"true":"false"):field.text();
+        }
+        std::vector<size_t> sceneClassRows(unsigned category,const std::string& query)
+        {
+            std::vector<size_t> result;
+            for(size_t i=0;i<sizeof(sceneClassProperties)/sizeof(sceneClassProperties[0]);++i)
+            {
+                const auto& prop=sceneClassProperties[i];if((category==0||prop.category==category)&&outlinerMatch(prop.label,prop.key,"",query))result.push_back(i);
+            }
+            return result;
+        }
+    }
+    bool BlueprintWorkspace::sceneHidden(const std::string& id) const
+    {
+        if(!m_visualWorkspace||!m_visualPlacement)return false;
+        const auto key=assetScreen()+"/"+id;
+        return sceneHas(m_sceneHidden,key)||(!m_sceneSolo.empty()&&!sceneHas(m_sceneSolo,key));
+    }
+    bool BlueprintWorkspace::sceneLocked(const std::string& id) const
+    {
+        return m_visualWorkspace&&m_visualPlacement&&sceneHas(m_sceneLocked,assetScreen()+"/"+id);
+    }
+    void BlueprintWorkspace::selectSceneActor(const std::string& id,const std::string& asset,bool extend)
+    {
+        if(extend){if(m_sceneMulti.empty()&&!m_placementSelectedId.empty())m_sceneMulti.push_back(m_placementSelectedId);sceneToggle(m_sceneMulti,id);}
+        else m_sceneMulti={id};
+        m_placementSelectedId=m_sceneMulti.empty()?"":sceneHas(m_sceneMulti,id)?id:m_sceneMulti.back();
+        m_placementSelectedOwner=assetScreen();m_visualSelection=asset;
+        if(m_placementSelectedId!=id)for(const auto& marker:actorMarkers(m_document,assetScreen()))if(marker.id==m_placementSelectedId)m_visualSelection=marker.asset;
+        m_sceneComponent=m_sceneDetailsFirst=0;
+    }
+    std::vector<std::string> BlueprintWorkspace::sceneSelection() const
+    {
+        auto ids=m_sceneMulti;if(ids.empty()&&!m_placementSelectedId.empty())ids.push_back(m_placementSelectedId);
+        const auto markers=actorMarkers(m_document,assetScreen());
+        std::erase_if(ids,[&](const std::string& id){return std::none_of(markers.begin(),markers.end(),[&](const ActorMarker& marker){return marker.id==id;});});
+        return ids;
+    }
+    void BlueprintWorkspace::editSceneSelection(bool duplicate)
+    {
+        const auto ids=duplicate?sceneSelection():m_scenePendingDelete;
+        if(std::any_of(ids.begin(),ids.end(),[&](const std::string& id){return sceneLocked(id);})){m_status="Unlock selected actors before editing.";return;}
+        std::vector<std::string> created;
+        if(!m_document.editSceneActorSet(assetScreen(),ids,duplicate,created,m_status))return;
+        m_sceneMulti=created;m_placementSelectedId=created.empty()?"":created.back();
+        if(!created.empty())for(const auto& marker:actorMarkers(m_document,assetScreen()))if(marker.id==created.back())m_visualSelection=marker.asset;
+        rebuildPins();filterCatalogue();m_placementReady=false;m_status=duplicate?"Duplicated selected actors; Ctrl+Z undoes.":"Deleted selected actors; Ctrl+Z restores.";
+        NX_INFO("Blueprint Studio: scene actor set %s",duplicate?"duplicated":"deleted");
+    }
     void BlueprintWorkspace::releasePlacementPreview()
     {
         m_placementRoots.clear();m_sceneNativeEntities.clear();m_sceneNativeShown=m_sceneNativeOmitted=0;m_sceneNativeError.clear();m_sceneOrbit=m_scenePan=m_sceneCameraMoving=false;
@@ -1852,6 +1973,7 @@ namespace nx
         }
         for(const auto& marker:actorMarkers(m_document,owner))
         {
+            if(sceneHidden(marker.id))continue;
             if(shown>=120){++failed;continue;}
             std::string json,error;
             if(!m_document.visualActorInstance(marker.asset,owner,m_document.graphs[marker.graph].nodes[marker.node].values,json,error)){++failed;continue;}
@@ -1902,7 +2024,7 @@ namespace nx
             loY=std::min(loY,y-r);hiY=std::max(hiY,y+r);
             loZ=std::min(loZ,z-r);hiZ=std::max(hiZ,z+r);
         };
-        for(const auto& marker:markers)if(m_placementSelectedId.empty()||marker.id==m_placementSelectedId)
+        for(const auto& marker:markers)if(!sceneHidden(marker.id)&&(m_placementSelectedId.empty()||marker.id==m_placementSelectedId||sceneHas(m_sceneMulti,marker.id)))
             include(marker.x,marker.y,marker.z,1);
         if(m_placementWorld)
         {
@@ -2024,7 +2146,7 @@ namespace nx
     {
         const auto markers=actorMarkers(m_document,assetScreen());
         const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& item){return item.graph==m_placementGraph&&item.node==m_placementNode;});
-        if(selected==markers.end())return;
+        if(selected==markers.end()||sceneLocked(selected->id)||sceneHidden(selected->id))return;
         const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
         float values[3]={m_gizmoInitial[0],m_gizmoInitial[1],m_gizmoInitial[2]};
         const float step=coarse||(!m_visualWorkspace&&!m_placement3D&&m_gizmoAxis<0)?sceneSnapSteps[mode][m_sceneSnap[mode]]:0.f;
@@ -2062,7 +2184,7 @@ namespace nx
             // Align selected pivot coordinates to nearby authored actor pivots.
             // Screen-space tolerance keeps this stable while zooming.
             float best=10.f;unsigned bestAxis=0;float bestValue=0;
-            for(const auto& other:markers)if(other.id!=selected->id)
+            for(const auto& other:markers)if(other.id!=selected->id&&!sceneHidden(other.id))
             {
                 const float target[]={other.x,other.y,other.z};
                 for(unsigned axis=0;axis<3;++axis)
@@ -2137,7 +2259,7 @@ namespace nx
                         const auto place=std::to_string(point[0])+","+std::to_string(point[1])+","+std::to_string(point[2]);
                         if(m_placementPrimitive.empty())ok=m_document.placeVisualActor(assetScreen(),m_placementAsset,place,m_status);
                         else ok=m_document.createPlacedPrimitive(assetScreen(),m_placementPrimitive,place,m_visualSelection,m_status);
-                        if(ok&&m_visualWorkspace){const auto markers=actorMarkers(m_document,assetScreen());if(!markers.empty()){m_placementSelectedId=markers.back().id;m_placementSelectedOwner=assetScreen();m_visualSelection=markers.back().asset;}}
+                        if(ok&&m_visualWorkspace){const auto markers=actorMarkers(m_document,assetScreen());if(!markers.empty()){selectSceneActor(markers.back().id,markers.back().asset,false);}}
                     }
                     else m_status="No forward intersection with placement plane.";
                 }
@@ -2288,7 +2410,7 @@ namespace nx
         }
         x=pointerX;y=pointerY;
         if(!in(x,y,planLeft,planTop,planRight,planBottom))return;
-        if((m_placement3D||m_visualWorkspace)&&!m_placementSelectedId.empty())for(const auto& marker:listed)if(marker.id==m_placementSelectedId)
+        if((m_placement3D||m_visualWorkspace)&&!m_placementSelectedId.empty())for(const auto& marker:listed)if(marker.id==m_placementSelectedId&&!sceneLocked(marker.id)&&!sceneHidden(marker.id))
         {
             int hit=-1;float best=9.f,hitDx=0,hitDy=0;
             for(unsigned axis=0;axis<3;++axis)
@@ -2333,14 +2455,16 @@ namespace nx
             }
             break;
         }
-        m_placementSelectedId.clear();
+        const bool extendScene=m_visualWorkspace&&(raw.keys[static_cast<size_t>(Key::Control)]||raw.keys[static_cast<size_t>(Key::Shift)]);
+        if(!extendScene){m_placementSelectedId.clear();m_sceneMulti.clear();}
         const auto& markers=listed;
         std::string surface;
-        if(m_placement3D&&m_placementWorld&&m_placementReady)
+        if((m_placement3D||m_visualWorkspace)&&m_placementWorld&&m_placementReady)
         {
             auto& world=*m_placementWorld;auto& space=world.space();
-            const auto eye=space.cameraPlace(),ray=space.rayThrough({x+modalX(),y+modalY()});
-            float distance=100000.f;
+            Vec3 eye=space.cameraPlace(),ray=space.rayThrough({x+modalX(),y+modalY()});
+            if(!m_placement3D){float point[3]={};if(!sceneWorldPoint(x,y,200000.f,point))return;eye=Vec3(point[0],point[1],point[2]);ray=m_sceneView==2?Vec3(0,0,-1):m_sceneView==3?Vec3(-1,0,0):Vec3(0,-1,0);}
+            float distance=m_placement3D?100000.f:400001.f;
             world.eachEntity([&](u32 id,const World::Entity& e)
             {
                 if(!e.shown||e.dying)return;
@@ -2355,10 +2479,12 @@ namespace nx
         }
         for(auto it=markers.rbegin();it!=markers.rend();++it)
         {
+            if(sceneHidden(it->id))continue;
             float mx=0,my=0;
             const bool markerHit=placementProject(it->x,it->y,it->z,mx,my)&&std::abs(x-mx)<=10&&std::abs(y-my)<=10;
             if(!surface.empty()?surface==it->id:markerHit)
             {
+                if(m_visualWorkspace){selectSceneActor(it->id,it->asset,extendScene);if(extendScene||sceneLocked(it->id))return;}
                 m_placementGraph=it->graph;m_placementNode=it->node;m_placementAsset=it->asset;
                 m_placementSelectedId=it->id;m_visualSelection=it->asset;m_placementStartX=x;m_placementStartY=y;m_placementDragRevision=m_document.revision();
                 m_placementGrabWorldX=m_sceneGrabY=m_placementGrabWorldZ=0;
@@ -2423,14 +2549,15 @@ namespace nx
         if(m_placement3D)c.text(*m_font,("Speed "+sceneNumber(m_sceneFlightSpeed)+" u/s").c_str(),planRight-8,planTop+1,accent,Align::Right);
         for(const auto& marker:authoredMarkers)
         {
+            if(sceneHidden(marker.id))continue;
             const bool moving=m_sceneDragPreview&&marker.graph==m_placementGraph&&marker.node==m_placementNode&&(m_gizmoAxis<0||m_gizmoMode==0);
             const float wx=moving?m_sceneDragValues[0]:marker.x,wy=moving?m_sceneDragValues[1]:marker.y,wz=moving?m_sceneDragValues[2]:marker.z;
             float x=0,y=0;if(!placementProject(wx,wy,wz,x,y)||!in(x,y,planLeft,planTop,planRight,planBottom))continue;
-            const bool selected=marker.id==m_placementSelectedId&&m_placementSelectedOwner==assetScreen();
+            const bool selected=(marker.id==m_placementSelectedId||sceneHas(m_sceneMulti,marker.id))&&m_placementSelectedOwner==assetScreen();
             if(selected&&m_placement3D)c.circle(x,y,4,{0.94f,0.94f,0.94f,1});
             else c.roundRect(x-8,y-8,16,16,3,selected?Color{0.95f,0.72f,0.24f,1}:Color{0.26f,0.56f,0.85f,1});
             c.text(*m_font,marker.label.c_str(),x+11,y-8,text);
-            if(selected&&(m_placement3D||m_visualWorkspace))
+            if(selected&&marker.id==m_placementSelectedId&&!sceneLocked(marker.id)&&(m_placement3D||m_visualWorkspace))
             {
                 const Color colors[]={{0.95f,0.2f,0.2f,1},{0.2f,0.9f,0.35f,1},{0.25f,0.5f,1,1}};
                 for(unsigned axis=0;axis<3;++axis)
@@ -2627,15 +2754,87 @@ namespace nx
             return;
         }
         const auto owner=assetScreen();const auto markers=actorMarkers(m_document,owner);
-        auto filtered=markers;std::erase_if(filtered,[&](const ActorMarker& m){return !outlinerMatch(m.label,m.id,m.asset,m_outlinerQuery);});
+        const auto rows=sceneOutlinerRows(markers,owner,m_sceneFolders,m_sceneCollapsed,m_outlinerQuery);
+        const auto palette=scenePalette(m_document,m_scenePaletteCategory,m_scenePaletteQuery);
+        const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
         const auto& assets=m_document.visualAssets();
         const auto beginDrag=[&](const std::string& id,const std::string& primitive){cancelVisualPlacement();m_placementAsset=id;m_placementPrimitive=primitive;m_placementDragging=true;m_placementDragRevision=m_document.revision();m_status="Drag into the viewport and release to place.";};
-        if(in(gx,gy,right,144,kWidth,detailsTop-8))
+        if(m_sceneDeleteConfirm)
         {
-            const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-8-144)/28));
-            if(s.input->wheel()<0&&m_placementFirst+count<filtered.size())++m_placementFirst;
+            if(click){if(in(gx,gy,kWidth*0.5f+10,kHeight*0.5f+30,kWidth*0.5f+150,kHeight*0.5f+64))editSceneSelection(false);m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;}
+            return;
+        }
+        const auto& raw=s.input->raw();
+        if(in(gx,gy,right,144,kWidth,detailsTop-38))
+        {
+            const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-38-144)/28));
+            m_placementFirst=std::min(m_placementFirst,rows.size()>count?rows.size()-count:0);
+            if(s.input->wheel()<0&&m_placementFirst+count<rows.size())++m_placementFirst;
             if(s.input->wheel()>0&&m_placementFirst)--m_placementFirst;
-            if(click){const auto index=m_placementFirst+static_cast<size_t>((gy-144)/28);if(index<filtered.size()){m_placementSelectedId=filtered[index].id;m_placementSelectedOwner=owner;m_visualSelection=filtered[index].asset;}}
+            if(click)
+            {
+                const auto index=m_placementFirst+static_cast<size_t>((gy-144)/28);
+                if(index<rows.size())
+                {
+                    const auto& row=rows[index];const auto key=owner+"/"+row.id;
+                    if(row.group)sceneToggle(m_sceneCollapsed,row.id);
+                    else if(gx>=kWidth-28){sceneToggle(m_sceneLocked,key);m_status=sceneLocked(row.id)?"Actor locked in editor.":"Actor unlocked.";}
+                    else if(gx>=kWidth-54){sceneToggle(m_sceneHidden,key);m_placementRevision=static_cast<size_t>(-1);m_status=sceneHidden(row.id)?"Actor hidden in editor.":"Actor shown in editor.";}
+                    else selectSceneActor(row.id,row.asset,raw.keys[static_cast<size_t>(Key::Control)]||raw.keys[static_cast<size_t>(Key::Shift)]);
+                }
+            }
+            return;
+        }
+        if(click&&in(gx,gy,right+6,detailsTop-36,kWidth-6,detailsTop-8))
+        {
+            const unsigned action=std::min(3u,static_cast<unsigned>((gx-right-6)/((m_sceneRightWidth-12)/4.f)));
+            const auto ids=sceneSelection();
+            if(action==0&&!ids.empty())
+            {
+                m_visualInput=25;m_visualProperty="ACTOR FOLDER (use / for nesting)";m_visualText.clear();m_sceneInlineReplace=false;s.input->setTyping(true);
+                const auto found=std::find_if(m_sceneFolders.begin(),m_sceneFolders.end(),[&](const auto& item){return item.first==owner+"/"+ids.front();});if(found!=m_sceneFolders.end())m_visualText=found->second;
+                m_sceneInlineReplace=true;
+            }
+            else if(action==1){if(!m_sceneSolo.empty())m_sceneSolo.clear();else for(const auto& id:ids)m_sceneSolo.push_back(owner+"/"+id);m_placementRevision=static_cast<size_t>(-1);}
+            else if(action==2)editSceneSelection(true);
+            else if(action==3&&!ids.empty()){m_scenePendingDelete=ids;m_sceneDeleteConfirm=true;}
+            return;
+        }
+        if(in(gx,gy,8,120,m_sceneLeftWidth-4,256))
+        {
+            const size_t count=4;m_scenePaletteFirst=std::min(m_scenePaletteFirst,palette.size()>count?palette.size()-count:0);
+            if(s.input->wheel()<0&&m_scenePaletteFirst+count<palette.size())++m_scenePaletteFirst;
+            if(s.input->wheel()>0&&m_scenePaletteFirst)--m_scenePaletteFirst;
+            if(click){const auto n=m_scenePaletteFirst+static_cast<size_t>((gy-120)/34);if(n<palette.size())beginDrag(palette[n].id,palette[n].primitive);}
+            return;
+        }
+        if(click&&in(gx,gy,8,98,m_sceneLeftWidth-4,119)){m_visualInput=23;m_visualText=m_scenePaletteQuery;m_visualProperty="SEARCH PLACE ACTORS";m_sceneInlineReplace=false;s.input->setTyping(true);return;}
+        if(click&&in(gx,gy,8,258,m_sceneLeftWidth-4,278)){m_scenePaletteCategory=(m_scenePaletteCategory+1)%5;m_scenePaletteFirst=0;return;}
+        if(click&&selected!=markers.end()&&in(gx,gy,kWidth-76,detailsTop+2,kWidth-6,detailsTop+29)){m_sceneClassDetails=!m_sceneClassDetails;m_sceneComponent=m_sceneDetailsFirst=0;return;}
+        if(m_sceneClassDetails&&selected!=markers.end()&&in(gx,gy,right+6,detailsTop+32,kWidth-6,kBottom-8))
+        {
+            std::string json,error;JsonTree tree;
+            if(!m_document.visualActorSource(selected->asset,json,error)||!tree.parse(json.data(),json.size()))return;
+            const auto entities=tree.root()["entities"];if(!entities.count())return;
+            m_sceneComponent=std::min(m_sceneComponent,static_cast<size_t>(entities.count()-1));
+            if(click&&gy<detailsTop+62){m_sceneComponent=(m_sceneComponent+1)%entities.count();m_sceneDetailsFirst=0;return;}
+            if(click&&gy<detailsTop+92){m_visualInput=24;m_visualText=m_sceneDetailsQuery;m_visualProperty="SEARCH CLASS PROPERTIES";m_sceneInlineReplace=false;s.input->setTyping(true);return;}
+            if(click&&gy<detailsTop+118){m_sceneDetailsCategory=(m_sceneDetailsCategory+1)%3;m_sceneDetailsFirst=0;return;}
+            const auto props=sceneClassRows(m_sceneDetailsCategory,m_sceneDetailsQuery);
+            const auto count=static_cast<size_t>(std::max(1.f,(kBottom-8-detailsTop-122)/28));
+            m_sceneDetailsFirst=std::min(m_sceneDetailsFirst,props.size()>count?props.size()-count:0);
+            if(s.input->wheel()<0&&m_sceneDetailsFirst+count<props.size())++m_sceneDetailsFirst;
+            if(s.input->wheel()>0&&m_sceneDetailsFirst)--m_sceneDetailsFirst;
+            if(click&&gy>=detailsTop+122)
+            {
+                const auto index=m_sceneDetailsFirst+static_cast<size_t>((gy-detailsTop-122)/28);
+                if(index<props.size()&&!sceneLocked(selected->id))
+                {
+                    const auto& property=sceneClassProperties[props[index]];
+                    m_sceneClassEditAsset=selected->asset;m_visualProperty=property.key;m_visualText=sceneClassValue(entities[static_cast<u32>(m_sceneComponent)],property.key);
+                    m_visualInput=22;m_sceneInlineReplace=true;s.input->setTyping(true);m_status="Class property: changes all instances of this class.";
+                }
+            }
             return;
         }
         if(in(gx,gy,(m_sceneLeftWidth+4),contentTop,right,kBottom-30))
@@ -2651,9 +2850,8 @@ namespace nx
         }
         if(click)
         {
-            if(in(gx,gy,8,120,m_sceneLeftWidth-4,256)){const char* shapes[]={"box","sphere","capsule","plane"};const auto n=static_cast<size_t>((gy-120)/34);if(n<4)beginDrag("",shapes[n]);return;}
-            if(in(gx,gy,8,270,m_sceneLeftWidth-4,302)){std::string id;if(m_document.createVisualAsset("actor",id,m_status)){rememberVisualTab();leaveVisualTab();openActorViewport(id);}return;}
-            if(in(gx,gy,8,308,m_sceneLeftWidth-4,340)){openWidgetWorkspace(s,true);return;}
+            if(in(gx,gy,8,280,m_sceneLeftWidth-4,312)){std::string id;if(m_document.createVisualAsset("actor",id,m_status)){rememberVisualTab();leaveVisualTab();openActorViewport(id);}return;}
+            if(in(gx,gy,8,314,m_sceneLeftWidth-4,344)){openWidgetWorkspace(s,true);return;}
             if(in(gx,gy,8,346,m_sceneLeftWidth-4,378)){std::string id;if(m_document.createLaunchpadActor(id,m_status)){m_sceneContentFirst=m_document.visualAssets().size()-1;m_status="Launch Pad added to Content. Drag into a player template; edit its Trigger event graph.";}return;}
             if(in(gx,gy,8,456,m_sceneLeftWidth-4,488)){launchSceneEditor(s);return;}
             if(in(gx,gy,8,548,m_sceneLeftWidth-4,580)){openTileEditor(s);return;}
@@ -2667,10 +2865,10 @@ namespace nx
                 m_placementReady=false;return;
             }
             if(in(gx,gy,right+6,108,kWidth-6,140)){m_visualText=m_outlinerQuery;m_visualProperty="FILTER WORLD OUTLINER";m_visualInput=11;s.input->setTyping(true);return;}
-            const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
             const float top=detailsTop;
             if(selected!=markers.end()&&in(gx,gy,right+6,top+32,kWidth-6,top+252))
             {
+                if(sceneLocked(selected->id)){m_status="Unlock actor before editing.";return;}
                 const auto beginEdit=[&](unsigned row,int axis)
                 {
                     if(sceneInstanceWired(m_document,*selected,row)){m_status="This value is wired. Edit its source graph.";return;}
@@ -2711,23 +2909,66 @@ namespace nx
         c.push();c.translate(-ox,-oy);
         c.rect(0,0,kWidth,kHeight,studioCanvas);c.rect(0,0,kWidth,76,studioChrome);
         c.text(*m_font,("SCENE / "+assetScreen()).c_str(),520,9,accent);
-        c.rect(0,76,m_sceneLeftWidth,kBottom-76,studioPanel);c.text(*m_font,"PLACE ACTORS",12,88,accent);
-        const char* labels[]={"Cube (solid)","Sphere","Capsule","Plane"};
-        for(unsigned n=0;n<4;++n)button(8,120+34.f*n,m_sceneLeftWidth-12,labels[n]);
-        button(8,270,m_sceneLeftWidth-12,"New actor class");button(8,308,m_sceneLeftWidth-12,"New UI widget");button(8,346,m_sceneLeftWidth-12,"+ Launch pad example");
+        c.rect(0,76,m_sceneLeftWidth,kBottom-76,studioPanel);studioSection(c,1,76,m_sceneLeftWidth-1,21);c.text(*m_font,"PLACE ACTORS",12,78,accent);
+        drawInspectorField(c,8,98,m_sceneLeftWidth-16,21,m_scenePaletteQuery.empty()?"Search actors...":m_scenePaletteQuery,false);
+        const auto palette=scenePalette(m_document,m_scenePaletteCategory,m_scenePaletteQuery);
+        const auto first=std::min(m_scenePaletteFirst,palette.size()>4?palette.size()-4:0);
+        for(size_t n=0;n<4&&first+n<palette.size();++n)
+        {
+            const auto& item=palette[first+n];const float yy=120+34.f*static_cast<float>(n);
+            studioButton(c,8,yy,m_sceneLeftWidth-12,30,studioRaised,studioBorder);sceneActorIcon(c,item.primitive,15,yy+5,accent);
+            c.clip(41,yy,m_sceneLeftWidth-49,30);c.text(*m_font,item.label.c_str(),44,yy+6,text);c.noClip();
+        }
+        if(palette.empty())c.text(*m_font,"No matching actors",12,136,muted);
+        c.rect(8,258,m_sceneLeftWidth-12,20,studioAction);c.text(*m_font,(std::string(scenePaletteCategories[m_scenePaletteCategory])+"  v / "+std::to_string(palette.size())).c_str(),12,258,text);
+        button(8,280,m_sceneLeftWidth-12,"New actor class");button(8,314,m_sceneLeftWidth-12,"New UI widget");button(8,346,m_sceneLeftWidth-12,"+ Launch pad example");
         c.paragraph(*m_font,"Drag actors into the viewport. Select an instance to edit its class or graph.",12,388,m_sceneLeftWidth-24,muted);
         button(8,456,m_sceneLeftWidth-12,"Edit native scene file");
         c.paragraph(*m_font,"Save in Redux's scene editor, then Escape to return.",12,494,m_sceneLeftWidth-24,muted);
         button(8,548,m_sceneLeftWidth-12,"Paint native tile map");
         c.rect(right,76,m_sceneRightWidth,kBottom-76,studioPanel);studioSection(c,right+1,76,m_sceneRightWidth-1,30);c.text(*m_font,"WORLD OUTLINER",right+8,84,accent);button(right+6,108,m_sceneRightWidth-12,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
-        const auto allMarkers=actorMarkers(m_document,assetScreen());auto markers=allMarkers;std::erase_if(markers,[&](const ActorMarker& m){return !outlinerMatch(m.label,m.id,m.asset,m_outlinerQuery);});
-        const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-8-144)/28));
-        for(size_t i=0;i<count&&m_placementFirst+i<markers.size();++i){const auto& m=markers[m_placementFirst+i];const float yy=144+28.f*static_cast<float>(i);c.rect(right+6,yy,m_sceneRightWidth-12,26,m.id==m_placementSelectedId?Color{0.30f,0.43f,0.57f,1}:Color{0.22f,0.23f,0.25f,1});c.clip(right+10,yy,m_sceneRightWidth-20,26);c.text(*m_font,m.label.c_str(),right+12,yy+4,text);c.noClip();}
-        if(markers.empty())c.text(*m_font,"No placed actors",right+12,150,muted);
+        const auto allMarkers=actorMarkers(m_document,assetScreen());
+        const auto rows=sceneOutlinerRows(allMarkers,assetScreen(),m_sceneFolders,m_sceneCollapsed,m_outlinerQuery);
+        const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-38-144)/28)),rowFirst=std::min(m_placementFirst,rows.size()>count?rows.size()-count:0);
+        for(size_t i=0;i<count&&rowFirst+i<rows.size();++i)
+        {
+            const auto& m=rows[rowFirst+i];const float yy=144+28.f*static_cast<float>(i),indent=std::min(60.f,12.f*static_cast<float>(m.depth));
+            const bool selectedRow=!m.group&&(m.id==m_placementSelectedId||sceneHas(m_sceneMulti,m.id));
+            c.rect(right+6,yy,m_sceneRightWidth-12,26,selectedRow?studioSelected:i%2?studioRaised:studioPanel);
+            c.clip(right+10,yy,m_sceneRightWidth-70,26);
+            if(m.group){c.text(*m_font,sceneHas(m_sceneCollapsed,m.id)?">":"v",right+12+indent,yy+4,accent);c.roundLine(right+26+indent,yy+8,15,12,2,1.5f,accent);c.rect(right+27+indent,yy+5,7,4,accent);}
+            else sceneActorIcon(c,"",right+13+indent,yy+3,sceneHidden(m.id)?muted:accent);
+            c.text(*m_font,m.label.c_str(),right+(m.group?45.f:39.f)+indent,yy+4,!m.group&&sceneHidden(m.id)?muted:text);c.noClip();
+            if(!m.group)
+            {
+                const float xx=kWidth-42,cy=yy+13;const Color eye=sceneHidden(m.id)?muted:accent;
+                c.roundLine(xx-7,cy-4,14,8,4,1.4f,eye);c.circle(xx,cy,2,eye);if(sceneHidden(m.id))c.line(xx-8,cy+7,xx+8,cy-7,1.5f,muted);
+                const float lx=kWidth-17;c.roundLine(lx-5,cy,10,8,1,1.5f,sceneLocked(m.id)?accent:muted);c.roundLine(lx-3,cy-6,6,8,3,1.5f,sceneLocked(m.id)?accent:muted);
+            }
+        }
+        if(rows.empty())c.text(*m_font,"No matching actors",right+12,150,muted);
+        const char* actions[]={"Folder",m_sceneSolo.empty()?"Isolate":"Show all","Copy","Delete"};
+        const float actionWidth=(m_sceneRightWidth-12)/4.f;
+        for(unsigned n=0;n<4;++n)button(right+6+actionWidth*n,detailsTop-36,actionWidth-2,actions[n]);
         c.rect(right,top,m_sceneRightWidth,m_sceneDetailsHeight,studioPanel);studioSection(c,right+1,top,m_sceneRightWidth-1,30);
         const auto selected=std::find_if(allMarkers.begin(),allMarkers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
-        c.clip(right+8,top,m_sceneRightWidth-16,30);c.text(*m_font,selected==allMarkers.end()?"DETAILS / INSTANCE":("DETAILS / "+selected->label).c_str(),right+8,top+7,accent);c.noClip();
+        c.clip(right+8,top,m_sceneRightWidth-88,30);c.text(*m_font,selected==allMarkers.end()?"DETAILS / INSTANCE":(sceneSelection().size()>1?std::to_string(sceneSelection().size())+" selected / Primary":"DETAILS / "+selected->label).c_str(),right+8,top+7,accent);c.noClip();
+        if(selected!=allMarkers.end())button(kWidth-76,top+1,70,m_sceneClassDetails?"Instance":"Class");
         if(selected==allMarkers.end())c.paragraph(*m_font,"Select an actor in the viewport or World Outliner to edit its instance.",right+12,top+42,m_sceneRightWidth-24,muted);
+        else if(m_sceneClassDetails)
+        {
+            std::string json,error;JsonTree tree;
+            if(m_document.visualActorSource(selected->asset,json,error)&&tree.parse(json.data(),json.size())&&tree.root()["entities"].count())
+            {
+                const auto entities=tree.root()["entities"];const auto component=std::min(m_sceneComponent,static_cast<size_t>(entities.count()-1));const auto item=entities[static_cast<u32>(component)];
+                button(right+6,top+32,m_sceneRightWidth-12,"Component: "+std::string(item["name"].text("Root"))+"  v");
+                drawInspectorField(c,right+6,top+64,m_sceneRightWidth-12,26,m_sceneDetailsQuery.empty()?"Search properties...":m_sceneDetailsQuery,false);
+                const char* categories[]={"All class properties","Rendering / camera","Physics / collision"};
+                button(right+6,top+92,m_sceneRightWidth-12,std::string(categories[m_sceneDetailsCategory])+"  v");
+                const auto props=sceneClassRows(m_sceneDetailsCategory,m_sceneDetailsQuery);const auto countProps=static_cast<size_t>(std::max(1.f,(kBottom-8-top-122)/28));const auto firstProp=std::min(m_sceneDetailsFirst,props.size()>countProps?props.size()-countProps:0);
+                for(size_t i=0;i<countProps&&firstProp+i<props.size();++i){const auto& p=sceneClassProperties[props[firstProp+i]];const float yy=top+122+28.f*static_cast<float>(i);const auto value=sceneClassValue(item,p.key);const float labelW=std::min(124.f,m_sceneRightWidth*0.43f);c.clip(right+8,yy,labelW-6,26);c.text(*m_font,p.label,right+8,yy+4,muted);c.noClip();drawInspectorField(c,right+labelW,yy,m_sceneRightWidth-labelW-6,26,value.empty()?"Default":value,false);}
+            }
+        }
         else
         {
             const auto owner=assetScreen();const auto* definition=m_document.visualAsset(selected->asset);
@@ -2770,6 +3011,7 @@ namespace nx
         c.rect(m_sceneLeftWidth+4,contentTop-8,right-m_sceneLeftWidth-12,4,divider);
         c.rect(right,detailsTop-6,m_sceneRightWidth,4,divider);
         c.pop();drawVisualPlacement(c);
+        if(m_sceneDeleteConfirm){c.push();c.translate(-ox,-oy);c.rect(0,0,kWidth,kHeight,{0,0,0,0.55f});c.roundRect(kWidth*0.5f-200,kHeight*0.5f-80,400,155,6,studioChrome);c.text(*m_font,"Delete selected actors?",kWidth*0.5f,kHeight*0.5f-56,text,Align::Center);c.text(*m_font,"Execution links are preserved. Ctrl+Z restores.",kWidth*0.5f,kHeight*0.5f-22,muted,Align::Center);button(kWidth*0.5f-150,kHeight*0.5f+30,140,"Cancel");button(kWidth*0.5f+10,kHeight*0.5f+30,140,"Delete");c.pop();}
         if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);c.rect(m_sceneLeftWidth+4,108,150,112,studioChrome);for(unsigned i=0;i<4;++i){c.rect(m_sceneLeftWidth+6,109+28.f*i,146,26,m_sceneView==i?studioSelected:studioRaised);c.text(*m_font,viewNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
         if(m_visualInput&&m_visualInput!=21)
         {
@@ -4364,6 +4606,27 @@ namespace nx
     void BlueprintWorkspace::updateVisualLibrary(Services& s,float x,float y,bool left,bool click,unsigned pressed)
     {
         auto& input=*s.input;
+        if(m_visualInput>=22&&m_visualInput<=25)
+        {
+            bool apply=click&&in(x,y,650,379,745,411);
+            if(click&&in(x,y,750,379,840,411)){m_visualInput=0;input.setTyping(false);return;}
+            for(u32 i=0;i<input.typedCount();++i){const auto ch=input.typed(i);if(ch==13){apply=true;break;}if(ch==8){if(m_sceneInlineReplace)m_visualText.clear();else if(!m_visualText.empty())m_visualText.pop_back();m_sceneInlineReplace=false;}else if(ch>=32){if(m_sceneInlineReplace)m_visualText.clear();m_sceneInlineReplace=false;appendCharacter(m_visualText,ch,96);}}
+            if(apply)
+            {
+                if(m_visualInput==22){if(!m_document.setVisualActorProperty(m_sceneClassEditAsset,m_sceneComponent,m_visualProperty,m_visualText,m_status))return;m_status="Class property updated for every instance.";}
+                else if(m_visualInput==23){m_scenePaletteQuery=m_visualText;m_scenePaletteFirst=0;}
+                else if(m_visualInput==24){m_sceneDetailsQuery=m_visualText;m_sceneDetailsFirst=0;}
+                else
+                {
+                    const auto path=m_visualText;
+                    if(!path.empty()&&(path.front()=='/'||path.back()=='/'||path.find("//")!=std::string::npos||std::count(path.begin(),path.end(),'/')>7)){m_status="Use a folder path such as Environment/Props, or blank for root.";return;}
+                    for(const auto& id:sceneSelection()){const auto key=assetScreen()+"/"+id;std::erase_if(m_sceneFolders,[&](const auto& item){return item.first==key;});if(!path.empty())m_sceneFolders.emplace_back(key,path);}
+                    m_placementFirst=0;
+                }
+                m_visualInput=0;input.setTyping(false);
+            }
+            return;
+        }
         if(m_visualInput==21)
         {
             bool apply=click;
@@ -8756,7 +9019,7 @@ namespace nx
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
-            if(m_assetBrowser){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
+            if(m_assetBrowser){if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
@@ -8812,7 +9075,7 @@ namespace nx
         if(kWidth>1500&&click&&!modalOpen()&&!m_actorEditor&&!m_tileActive&&in(x,y,1400,39,1500,69)){openFloatingPanel(s,0);m_left=left;return;}
         if(updateStudioMenu(s,x,y,click)){m_left=left;return;}
         if(updateWorkspaceModes(s,x,y,click)){m_left=left;return;}
-        if(m_visualWorkspace&&visualTabOpen()&&!m_visualInput&&!m_placementDragging&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&!m_widgetPreviewDrag&&click&&in(x,y,504,39,858,69))
+        if(m_visualWorkspace&&visualTabOpen()&&!m_sceneDeleteConfirm&&!m_visualInput&&!m_placementDragging&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&!m_widgetPreviewDrag&&click&&in(x,y,504,39,858,69))
         {if(x<604)playWorkspace(s);else if(x<742)compileAndExport(s);else saveCurrent(s);m_left=left;return;}
         if(m_visualWorkspace&&m_widgetDesigner&&!m_visualInput&&m_widgetPaletteDrag.empty()&&click&&in(x,y,8,39,246,69))
         {if(x<126){if(m_document.connectVisualWidget(assetScreen(),m_visualSelection,m_status)){rebuildPins();m_status="UI linked to screen; Play to test.";}}else openWidgetWorkspace(s,true);m_left=left;return;}
