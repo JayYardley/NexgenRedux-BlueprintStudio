@@ -2660,7 +2660,8 @@ namespace nx
                         if(!literal("literal:float",channel)||channels>=4){error="Use R,G,B,A values from 0 to 1.";return false;}
                         const double n=std::strtod(channel.c_str(),nullptr);if(n<0||n>1){error="Color channels must be 0 to 1.";return false;}
                         auto* componentValue=field->add();if(!componentValue)return false;componentValue->setNumber(n);++channels;
-                        if(comma==std::string::npos)break;start=comma+1;
+                        if(comma==std::string::npos)break;
+                        start=comma+1;
                     }
                     if(channels!=4){error="Use four R,G,B,A channels.";return false;}
                 }
@@ -2785,9 +2786,9 @@ namespace nx
                     if(!text(*item,"behaviour","BP_Behaviour_"+value))return false;
                 }
             }
-            else if(property=="model")
+            else if(property=="model"||property=="skin")
             {
-                if(value.empty()){item->remove("model");item->remove("animate");}
+                if(value.empty()){item->remove(property.c_str());if(property=="model")item->remove("animate");}
                 else
                 {
                     size_t at=value.rfind("asset:",0)==0?6:(value.rfind("global:",0)==0||value.rfind("shared:",0)==0||value.rfind("engine:",0)==0)?7:0;
@@ -2800,8 +2801,8 @@ namespace nx
                         if(slash==std::string::npos)break;
                         at=slash+1;if(at==value.size()){error="Invalid model asset path.";return false;}
                     }
-                    if(!text(*item,"model",value))return false;
-                    item->remove("shape");
+                    if(!text(*item,property.c_str(),value))return false;
+                    if(property=="model")item->remove("shape");
                 }
             }
             else {error="Unsupported actor property.";return false;}

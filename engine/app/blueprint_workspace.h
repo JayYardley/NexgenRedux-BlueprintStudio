@@ -126,6 +126,10 @@ namespace nx
         unsigned m_scenePaletteCategory=0,m_sceneDetailsCategory=0;
         bool m_sceneClassDetails=false,m_sceneDeleteConfirm=false,m_sceneFourViews=false,m_sceneTransformCollapsed=false;
         unsigned m_sceneDetailsCollapsed=0;
+        bool m_sceneLayerView=false,m_sceneLocalAxes=false,m_sceneContinuousSnap=false,m_sceneSurfaceSnap=false;
+        float m_sceneAngleDelta=0;
+        std::vector<std::pair<std::string,std::string>> m_sceneLayers;
+        bool sceneSurfacePoint(float x,float y,float* values) const;
         std::string m_sceneFolderDrag;
         float m_sceneFolderDragY=0;
         bool m_sceneFolderDragging=false;
