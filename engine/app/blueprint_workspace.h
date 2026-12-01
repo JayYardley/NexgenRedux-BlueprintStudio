@@ -229,12 +229,15 @@ namespace nx
         bool gizmoAxis(float wx,float wy,float wz,unsigned axis,float& x,float& y,float& dx,float& dy)const;
         bool sceneRingBasis(float wx,float wy,float wz,unsigned axis,float& ox,float& oy,float& ax,float& ay,float& bx,float& by)const;
         bool sceneRingAngle(float x,float y,float& angle)const;
-        unsigned m_sceneSnap[3]={2,2,0}; // move 1, rotate 15 degrees, scale off
+        unsigned m_sceneSnap[3]={2,2,2}; // Shift increments: 1 unit, 15 degrees, 0.25 scale
         bool m_sceneActorSnap=false,m_sceneDragPreview=false,m_sceneRotateTracking=false;
-        float m_sceneDragValues[3]={},m_sceneRingCenterX=0,m_sceneRingCenterY=0,m_sceneRingAX=0,m_sceneRingAY=0,m_sceneRingBX=0,m_sceneRingBY=0,m_sceneRotateLast=0,m_sceneRotateTotal=0;
+        float m_sceneDragValues[3]={},m_sceneRingCenterX=0,m_sceneRingCenterY=0,m_sceneRingAX=0,m_sceneRingAY=0,m_sceneRingBX=0,m_sceneRingBY=0,m_sceneRotateLast=0;
         std::string m_sceneSnapTarget;
-        void beginSceneTransform();
-        void previewSceneTransform(float x,float y);
+        double m_sceneDragAt=0,m_sceneCameraAt=0;
+        float m_sceneDragLastX=0,m_sceneDragLastY=0,m_sceneDragAccum=0;
+        bool m_sceneSpaceHeld=false,m_sceneCameraMoving=false;
+        void beginSceneTransform(double now);
+        void previewSceneTransform(float x,float y,double now,bool coarse);
         World* m_placementWorld=nullptr;
         size_t m_placementRevision=static_cast<size_t>(-1);
         std::string m_placementScreen;

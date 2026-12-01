@@ -1741,7 +1741,7 @@ namespace nx
     namespace
     {
         constexpr float sceneSnapSteps[3][4]={{0.f,0.1f,1.f,5.f},{0.f,5.f,15.f,45.f},{0.f,0.1f,0.25f,0.5f}};
-        constexpr const char* sceneSnapLabels[3][4]={{"Grid off","Grid 0.1","Grid 1","Grid 5"},{"Angle off","Angle 5","Angle 15","Angle 45"},{"Scale off","Scale .1","Scale .25","Scale .5"}};
+        constexpr const char* sceneSnapLabels[3][4]={{"Shift off","Shift .1","Shift 1","Shift 5"},{"Shift off","Shift 5 deg","Shift 15 deg","Shift 45 deg"},{"Shift off","Shift .1","Shift .25","Shift .5"}};
         float sceneSnapValue(float value,float step){return step>0?std::round(value/step)*step:value;}
         float sceneSegmentDistance(float x,float y,float ax,float ay,float bx,float by)
         {
@@ -1798,34 +1798,41 @@ namespace nx
         if(a*a+b*b<0.01f)return false;
         angle=std::atan2(b,a);return true;
     }
-    void BlueprintWorkspace::beginSceneTransform()
+    void BlueprintWorkspace::beginSceneTransform(double now)
     {
+        m_sceneDragAt=now;m_sceneDragLastX=m_placementStartX;m_sceneDragLastY=m_placementStartY;m_sceneDragAccum=0;
         for(unsigned i=0;i<3;++i)m_sceneDragValues[i]=m_gizmoInitial[i];
-        m_sceneDragPreview=false;m_sceneSnapTarget.clear();m_sceneRotateTotal=0;
+        m_sceneDragPreview=false;m_sceneSnapTarget.clear();
         m_sceneRotateTracking=m_gizmoAxis>=0&&m_gizmoMode==1&&sceneRingAngle(m_placementStartX,m_placementStartY,m_sceneRotateLast);
     }
-    void BlueprintWorkspace::previewSceneTransform(float x,float y)
+    void BlueprintWorkspace::previewSceneTransform(float x,float y,double now,bool coarse)
     {
         const auto markers=actorMarkers(m_document,assetScreen());
         const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& item){return item.graph==m_placementGraph&&item.node==m_placementNode;});
         if(selected==markers.end())return;
         const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
         float values[3]={m_gizmoInitial[0],m_gizmoInitial[1],m_gizmoInitial[2]};
-        const float step=sceneSnapSteps[mode][m_sceneSnap[mode]];
+        const float step=coarse||(!m_visualWorkspace&&!m_placement3D&&m_gizmoAxis<0)?sceneSnapSteps[mode][m_sceneSnap[mode]]:0.f;
+        const float dt=static_cast<float>(std::clamp(now-m_sceneDragAt,0.008,0.1));
+        const float motionX=x-m_sceneDragLastX,motionY=y-m_sceneDragLastY;
+        const float speed=std::hypot(motionX,motionY)/dt;
+        // Bounded velocity-dependent gain; stationary pointer adds nothing.
+        const float gain=0.45f+1.55f*std::clamp((speed-75.f)/850.f,0.f,1.f);
+        m_sceneDragAt=now;m_sceneDragLastX=x;m_sceneDragLastY=y;
         if(m_gizmoAxis>=0)
         {
             const auto axis=static_cast<unsigned>(m_gizmoAxis);
             const float denom=m_gizmoDx*m_gizmoDx+m_gizmoDy*m_gizmoDy;
             if(denom<0.0001f)return;
-            float delta=((x-m_placementStartX)*m_gizmoDx+(y-m_placementStartY)*m_gizmoDy)/denom;
+            float delta=(motionX*m_gizmoDx+motionY*m_gizmoDy)/denom;
             if(mode==1&&m_sceneRotateTracking)
             {
-                float angle=0;
-                if(sceneRingAngle(x,y,angle)){m_sceneRotateTotal+=std::remainder(angle-m_sceneRotateLast,6.28318530718f);m_sceneRotateLast=angle;}
-                delta=m_sceneRotateTotal*57.2957795131f;
+                float angle=0;delta=0;
+                if(sceneRingAngle(x,y,angle)){delta=std::remainder(angle-m_sceneRotateLast,6.28318530718f)*57.2957795131f;m_sceneRotateLast=angle;}
             }
             if(mode==2)delta*=0.25f;
-            values[axis]+=sceneSnapValue(delta,step);
+            m_sceneDragAccum+=delta*gain;
+            values[axis]+=sceneSnapValue(m_sceneDragAccum,step);
         }
         else
         {
@@ -1855,7 +1862,7 @@ namespace nx
         }
         for(unsigned i=0;i<3;++i)values[i]=std::clamp(values[i],mode==2?0.01f:-100000.f,100000.f);
         if(!std::isfinite(values[0])||!std::isfinite(values[1])||!std::isfinite(values[2]))return;
-        if(!m_sceneDragPreview&&std::hypot(x-m_placementStartX,y-m_placementStartY)<3.f)return;
+        if(!m_sceneDragPreview&&std::hypot(x-m_placementStartX,y-m_placementStartY)<1.f)return;
         if(m_sceneDragPreview&&values[0]==m_sceneDragValues[0]&&values[1]==m_sceneDragValues[1]&&values[2]==m_sceneDragValues[2])return;
         if(m_placementWorld&&m_placementReady)
         {
@@ -1885,7 +1892,7 @@ namespace nx
         {
             if(m_document.revision()!=m_placementDragRevision){cancelVisualPlacement();m_status="Placement cancelled: document changed.";return;}
             const bool insideDrag=in(x,y,planLeft,planTop,planRight,planBottom);
-            if(m_placementGraph!=static_cast<size_t>(-1)&&insideDrag)previewSceneTransform(x,y);
+            if(m_placementGraph!=static_cast<size_t>(-1)&&insideDrag)previewSceneTransform(x,y,s.platform->seconds(),s.input->raw().keys[static_cast<size_t>(Key::Shift)]);
             if(left)return;
             if(m_placementGraph!=static_cast<size_t>(-1)&&!m_sceneDragPreview){cancelVisualPlacement();return;}
             if(insideDrag)
@@ -1929,12 +1936,28 @@ namespace nx
         if(!pan&&m_scenePan){m_scenePan=false;NX_INFO("Blueprint Studio: scene pan completed");}
         if(m_placement3D&&(m_sceneOrbit||m_scenePan||inside))
         {
+            const auto held=[&](Key key){return raw.keys[static_cast<size_t>(key)];};
+            const float forward=static_cast<float>(held(Key::W))-static_cast<float>(held(Key::S));
+            const float side=static_cast<float>(held(Key::D))-static_cast<float>(held(Key::A));
+            const double now=s.platform->seconds();
+            const bool navigating=!s.input->typing()&&!held(Key::Control)&&!held(Key::Alt)&&(forward!=0||side!=0);
+            const float dt=m_sceneCameraMoving?static_cast<float>(std::clamp(now-m_sceneCameraAt,0.0,0.05)):0.f;
+            m_sceneCameraAt=now;
+            if(navigating)
+            {
+                const float units=std::clamp(m_placementDistance*0.65f,1.f,1000.f)*dt*(held(Key::Shift)?3.f:1.f)/std::max(1.f,std::hypot(forward,side));
+                m_sceneFocusX=std::clamp(m_sceneFocusX+units*(side*std::cos(m_placementYaw)-forward*std::sin(m_placementYaw)),-100000.f,100000.f);
+                m_sceneFocusZ=std::clamp(m_sceneFocusZ+units*(-side*std::sin(m_placementYaw)-forward*std::cos(m_placementYaw)),-100000.f,100000.f);
+                m_placementReady=false;
+                if(!m_sceneCameraMoving)NX_INFO("Blueprint Studio: scene keyboard navigation");
+            }
+            m_sceneCameraMoving=navigating;
             if(orbit||pan)
             {
                 if(m_sceneOrbit||m_scenePan)
                 {
                     const float dx=x-m_scenePointerX,dy=y-m_scenePointerY;
-                    if(orbit){m_placementYaw+=dx*0.008f;m_scenePitch=std::clamp(m_scenePitch+dy*0.008f,0.10f,1.45f);}
+                    if(orbit){m_placementYaw-=dx*0.008f;m_scenePitch=std::clamp(m_scenePitch+dy*0.008f,0.10f,1.45f);}
                     else
                     {
                         const float units=m_placementDistance/std::max(1.f,planBottom-planTop);
@@ -1947,6 +1970,7 @@ namespace nx
             const float wheel=s.input->wheel();
             if(inside&&wheel!=0){m_placementDistance=std::clamp(m_placementDistance*std::pow(0.88f,std::clamp(wheel,-8.f,8.f)),2.f,10000.f);m_placementReady=false;NX_INFO("Blueprint Studio: scene wheel zoom");return;}
         }
+        if(!inside&&!m_sceneOrbit&&!m_scenePan)m_sceneCameraMoving=false;
         if(m_visualWorkspace){x=-10000;y=-10000;}
         else if(layout.wide)
         {
@@ -2071,7 +2095,7 @@ namespace nx
                 m_gizmoAxis=hit;m_gizmoDx=hitDx;m_gizmoDy=hitDy;
                 m_placementGraph=marker.graph;m_placementNode=marker.node;m_placementAsset=marker.asset;
                 m_placementStartX=x;m_placementStartY=y;m_placementDragRevision=m_document.revision();m_placementDragging=true;
-                beginSceneTransform();m_status="Drag to transform live; release to save, Escape to cancel.";return;
+                beginSceneTransform(s.platform->seconds());m_status="Drag to transform live; Shift snaps, Escape cancels.";return;
             }
             break;
         }
@@ -2110,7 +2134,7 @@ namespace nx
                     if(placementPoint(x,y,it->y,wx,wz))
                     {m_placementGrabWorldX=it->x-wx;m_placementGrabWorldZ=it->z-wz;}
                 }
-                m_placementDragging=true;beginSceneTransform();m_status="Move instance live; release to save position.";return;
+                m_placementDragging=true;beginSceneTransform(s.platform->seconds());m_status="Move instance live; Shift snaps, Escape cancels.";return;
             }
         }
     }
@@ -2324,6 +2348,9 @@ namespace nx
     void BlueprintWorkspace::updateSceneWorkspace(Services& s,float x,float y,bool left,bool click)
     {
         const auto layout=sceneLayout();const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
+        const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
+        if(spaceHeld&&!m_sceneSpaceHeld&&!m_placementDragging&&!m_placementSelectedId.empty()&&!s.input->typing()){frameScenePlacement();NX_INFO("Blueprint Studio: scene Space frame");}
+        m_sceneSpaceHeld=spaceHeld;
         if(m_placementDragging){updateVisualPlacement(s,x,y,left,click);return;}
         if(click&&!m_sceneOrbit&&!m_scenePan)
         {
@@ -2402,6 +2429,7 @@ namespace nx
             }
         }
         if(in(x,y,layout.left,layout.top,layout.right,layout.bottom)||m_sceneOrbit||m_scenePan)updateVisualPlacement(s,x,y,left,click);
+        else m_sceneCameraMoving=false;
     }
     void BlueprintWorkspace::drawSceneWorkspace(Canvas& c)
     {
