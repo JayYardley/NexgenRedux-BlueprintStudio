@@ -1824,7 +1824,12 @@ namespace nx
             }
             drop.path=row.group?sceneParentPath(row.folder):row.folder;
             drop.anchor=row.id;drop.after=offset>=14;drop.depth=row.depth;
-            if(drop.after)drop.lineY=std::min(bottom-2,drop.lineY+27);
+            if(drop.after)
+            {
+                size_t next=index+1;
+                if(row.group)while(next<rows.size()&&rows[next].depth>row.depth)++next;
+                drop.lineY=std::min(bottom-2,144+28.f*static_cast<float>(next-first)-1.f);
+            }
             drop.label=std::string(drop.after?"After ":"Before ")+row.label;
             return drop;
         }
