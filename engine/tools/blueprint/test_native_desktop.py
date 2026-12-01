@@ -146,7 +146,7 @@ def run_session(index):
                 assert contender.returncode != 0
                 assert "save directory is busy or unavailable" in contender.stdout
                 assert recovery.read_bytes() == before_recovery
-                click(850, 18)
+                click(77, 18); click(77, 48)
                 click(755, 133)
                 xdo("type", "--delay", 100, "Desktop Smoke")
                 key("Return")
@@ -157,13 +157,13 @@ def run_session(index):
                 assert saved["assetRoot"] != asset_root
                 assert (own / saved["assetRoot"] / "Screen" / "asset" / "data.bin").read_bytes() == payload
             elif index == 2:
-                click(794, 18)
+                click(77, 18); click(77, 48)
                 click(500, 180)
                 wait_for(lambda: "Opened " + project.name in log.read_text(errors="replace"),
                          "open saved project", process)
             else:
                 assert "Recovered unsaved Blueprint" in log.read_text(errors="replace")
-                click(850, 18)
+                click(77, 18); click(77, 48)
                 click(755, 133)
                 xdo("type", "--delay", 100, "Desktop Recovered")
                 key("Return")
@@ -310,7 +310,7 @@ with menu_log.open("wb") as out:
         enter_text("native_authoring")
         click(630, 397, window)
         enter_text("first")
-        click(850, 18, window)
+        click(77, 18, window); click(77, 48, window)
         click(755, 133, window)
         enter_text("Authored Desktop")
         authored_own = menu_root / "own"
@@ -382,7 +382,7 @@ with menu_log.open("wb") as out:
                  "save conflict rejected", process)
         assert authored.read_bytes() == external
         key("Escape")  # Dismiss the save-conflict notice before opening Projects.
-        click(850, 18, window)
+        click(77, 18, window); click(77, 48, window)
         click(755, 133, window)
         enter_text("Authored Copy")
         copy = authored_own / "blueprint-project-Authored Copy.bp.json"
@@ -406,7 +406,7 @@ with menu_log.open("wb") as out:
         assert "Preview error:" not in menu_log.read_text(errors="replace")
         # Author reusable assets through the native Content Browser and persist
         # a native UI page without touching the previously generated graph.
-        click(1027, 18, window)
+        click(311, 18, window); click(311, 48, window)
         click(454, 133, window)
         click(528, 172, window)
         click(810, 249, window)

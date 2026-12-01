@@ -86,6 +86,11 @@ namespace nx
         void openActorGraph(bool construction);
         void loadLayout(Services& s);
         void saveLayout(Services& s);
+        int m_studioMenu=-1;
+        bool studioMenuAvailable() const;
+        std::vector<std::string> studioMenuItems(unsigned group) const;
+        bool updateStudioMenu(Services& s,float x,float y,bool click);
+        void drawStudioMenu(Canvas& c);
         std::string layoutBytes() const;
         std::string m_layoutBaseline;
         struct GraphTab {std::string owner,name;float x=0,y=0,zoom=1;bool viewed=false;};

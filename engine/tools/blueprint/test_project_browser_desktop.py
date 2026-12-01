@@ -117,7 +117,7 @@ with direct_log.open("wb") as out:
         assert not list(direct_own.glob("blueprint-project-*.bp.json")), "Reference was installed as a deletable user project"
         reference=list(direct_own.glob("bpa-*/Screen/asset/studio-reference/original.as"))
         assert reference and reference[0].stat().st_size>0
-        click(850,18)
+        click(77,18); click(77,48)
         click(140,338)
         capture("00d-reference-reopened")
         click(1120,133)
@@ -179,7 +179,7 @@ with log.open("wb") as out:
         source=sorted(own.glob("bp-*/Screen/main.as"))[-1]
         assert "bp_player_motion" in source.read_text()
         assert (source.parent.parent/"_global/model/robot.glb").stat().st_size>0
-        click(850,18)
+        click(77,18); click(77,48)
         capture("07-reopen-project-library")
         click(500,180)
         wait_for(lambda:logged("Opened "+path.name),"reopen saved project")
@@ -236,6 +236,23 @@ with log.open("wb") as out:
         key("w",0.45)
         wait_for(lambda:log.read_text(errors="replace").count("scene keyboard navigation")>nav_count,"WASD scene navigation")
         assert capture("08a-camera-after-wasd")!=before_camera
+        # While flying, wheel changes speed rather than dolly distance.
+        speed_count=log.read_text(errors="replace").count("scene flight speed ")
+        xdo("keydown","w")
+        try:
+            time.sleep(0.2)
+            xdo("click",4)
+            wait_for(lambda:log.read_text(errors="replace").count("scene flight speed ")>speed_count,"wheel accelerates scene flight")
+        finally:
+            xdo("keyup","w")
+        prefs=own/"blueprint-editor-layout.json"
+        wait_for(lambda:prefs.is_file() and json.loads(prefs.read_text()).get("sceneFlightSpeed",0)>12,"persist flight speed")
+        click(389,18); click(389,48)
+        wait_for(lambda:json.loads(prefs.read_text()).get("sceneSky") is False,"disable editor sky via Settings")
+        capture("08a-scene-sky-disabled")
+        click(389,18); click(389,48)
+        wait_for(lambda:json.loads(prefs.read_text()).get("sceneSky") is True,"restore editor sky via Settings")
+        capture("08a-scene-sky-enabled")
         frame_count=log.read_text(errors="replace").count("scene Space frame")
         key("space")
         wait_for(lambda:log.read_text(errors="replace").count("scene Space frame")>frame_count,"Space frames selected scene actor")
@@ -334,7 +351,7 @@ with log.open("wb") as out:
         xdo("windowfocus","--sync",window)
         assert json.loads(path.read_text())==project
         # Delete is a confirmed, recoverable action and must not erase media.
-        click(850,18)
+        click(77,18); click(77,48)
         time.sleep(0.5)
         click(1205,180)
         capture("10-delete-confirmation")
