@@ -302,6 +302,12 @@ with log.open("wb") as out:
         capture("08a-scene-right")
         click(322,90); click(270,122)
         wait_for(lambda:logged("scene viewport Perspective"),"restore perspective viewport")
+        click(322,90); click(270,234)
+        wait_for(lambda:logged("scene four viewports enabled"),"four simultaneous native viewports")
+        capture("08a-scene-four-viewports")
+        click(350,400)
+        capture("08a-scene-four-viewports-active")
+        click(322,90); click(270,122)
         click(1240,410)
         capture("08a-scene-class-details")
         click(1240,410)
@@ -318,6 +324,16 @@ with log.open("wb") as out:
         wait_for(lambda:organization.is_file() and any(v["path"]=="Environment/Props" for v in json.loads(organization.read_text()).get("folders",[])),"persist nested Outliner folder")
         assert json.loads(path.read_text())==saved_scene,"Editor folder changed runtime graph data"
         capture("08a-scene-outliner-folder")
+        click(1235,90)
+        wait_for(lambda:logged("Outliner Layers"),"switch independent layer organization")
+        click(1020,372)
+        xdo("type","--delay",40,"Gameplay")
+        key("Return")
+        wait_for(lambda:any(v["path"]=="Gameplay" for v in json.loads(organization.read_text()).get("layers",[])),"persist actor layer")
+        assert any(v["path"]=="Environment/Props" for v in json.loads(organization.read_text()).get("folders",[])),"Layer assignment removed folder"
+        assert json.loads(path.read_text())==saved_scene,"Editor layer changed runtime graph data"
+        capture("08a-scene-layers")
+        click(1235,90)
         # The scene divider changes the persistent editor layout, not the project document.
         layout_file=own/"blueprint-editor-layout.json"
         drag(224,320,260,320)

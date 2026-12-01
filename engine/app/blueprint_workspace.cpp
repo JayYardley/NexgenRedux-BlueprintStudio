@@ -2858,7 +2858,7 @@ namespace nx
         const auto layout=sceneLayout(true);const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
         const float viewWidth=(layout.right+ox-(m_sceneLeftWidth+4))/7.f;
         if(m_sceneDeleteConfirm){if(click){if(in(gx,gy,kWidth*0.5f+10,kHeight*0.5f+30,kWidth*0.5f+150,kHeight*0.5f+64))editSceneSelection(false);m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;}return;}
-        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,332)){const auto choice=std::min(7u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7)m_sceneSurfaceSnap=!m_sceneSurfaceSnap;else{m_sceneFourViews=false;setSceneView(choice);}return;}}
+        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,332)){const auto choice=std::min(7u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7)m_sceneSurfaceSnap=!m_sceneSurfaceSnap;else{m_sceneFourViews=false;setSceneView(choice);}return;}}
         const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
         if(spaceHeld&&!m_sceneSpaceHeld&&!m_placementDragging&&!m_placementSelectedId.empty()&&!s.input->typing()){frameScenePlacement();NX_INFO("Blueprint Studio: scene Space frame");}
         m_sceneSpaceHeld=spaceHeld;
@@ -2897,7 +2897,7 @@ namespace nx
         const auto beginDrag=[&](const std::string& id,const std::string& primitive){cancelVisualPlacement();m_placementAsset=id;m_placementPrimitive=primitive;m_placementDragging=true;m_placementDragRevision=m_document.revision();m_status="Drag into the viewport and release to place.";};
         const auto& raw=s.input->raw();
         auto& assignments=m_sceneLayerView?m_sceneLayers:m_sceneFolders;
-        if(click&&in(gx,gy,kWidth-82,77,kWidth-6,106)){m_sceneLayerView=!m_sceneLayerView;m_placementFirst=0;return;}
+        if(click&&in(gx,gy,kWidth-82,77,kWidth-6,106)){m_sceneLayerView=!m_sceneLayerView;m_placementFirst=0;NX_INFO("Blueprint Studio: Outliner %s",m_sceneLayerView?"Layers":"Folders");return;}
         if(!m_sceneFolderDrag.empty())
         {
             if(left){if(std::abs(gy-m_sceneFolderDragY)>6)m_sceneFolderDragging=true;if(m_sceneFolderDragging)return;}
@@ -3155,7 +3155,24 @@ namespace nx
         c.text(*m_font,"v",m_sceneLeftWidth+toolWidth-10,82,accent);
         c.rect((m_sceneLeftWidth+4),contentTop,right-(m_sceneLeftWidth+4),m_sceneContentHeight,{0.16f,0.17f,0.19f,1});c.text(*m_font,"CONTENT BROWSER / drag reusable actors",(m_sceneLeftWidth+12),contentTop+3,accent);
         const auto& assets=m_document.visualAssets();const size_t countAssets=static_cast<size_t>(std::max(0.f,(right-(m_sceneLeftWidth+8))/126));
-        for(size_t n=0;n<countAssets&&m_sceneContentFirst+n<assets.size();++n){const auto& a=assets[m_sceneContentFirst+n];const float xx=(m_sceneLeftWidth+8)+126.f*static_cast<float>(n);c.roundRect(xx,contentTop+32,120,74,4,{0.22f,0.25f,0.29f,1});c.text(*m_font,a.kind.c_str(),xx+8,contentTop+38,muted);c.clip(xx+4,contentTop+65,112,30);c.text(*m_font,a.title.c_str(),xx+8,contentTop+67,text);c.noClip();}
+        for(size_t n=0;n<countAssets&&m_sceneContentFirst+n<assets.size();++n)
+        {
+            const auto& asset=assets[m_sceneContentFirst+n];const float xx=(m_sceneLeftWidth+8)+126.f*static_cast<float>(n);
+            const float thumbTop=contentTop+36,thumbHeight=std::max(42.f,m_sceneContentHeight-70);
+            c.roundRect(xx,contentTop+32,120,thumbHeight+31,4,studioRaised);c.rect(xx+4,thumbTop,112,thumbHeight,studioCanvas);
+            const auto preview=std::find_if(m_contentPreviews.begin(),m_contentPreviews.end(),[&](const ContentPreview& p){return p.id==asset.id&&(p.world||p.ui);});
+            if(preview!=m_contentPreviews.end()&&preview->world)preview->world->space().draw(c,xx+4,thumbTop,112,thumbHeight);
+            else if(preview!=m_contentPreviews.end()&&preview->ui)
+            {
+                const auto& target=m_document.target();
+                const float designWidth=static_cast<float>(target.width()),designHeight=static_cast<float>(target.height()),aspect=target.pixelAspect();
+                const float scale=std::min(112.f/(designWidth*aspect),thumbHeight/designHeight);
+                const float imageWidth=designWidth*aspect*scale,imageHeight=designHeight*scale,px=xx+60-imageWidth*0.5f,py=thumbTop+(thumbHeight-imageHeight)*0.5f;
+                c.push();c.clip(px,py,imageWidth,imageHeight);c.translate(px,py);c.scale(scale*aspect,scale);preview->ui->drawDesign(c,0,0,designWidth,designHeight);c.pop();
+            }
+            else {sceneActorIcon(c,"",xx+50,thumbTop+thumbHeight*0.5f-10,muted);}
+            c.clip(xx+4,thumbTop+thumbHeight,112,24);c.text(*m_font,asset.title.c_str(),xx+7,thumbTop+thumbHeight+3,text);c.noClip();
+        }
         c.clip(8,kBottom+4,kWidth-16,24);c.text(*m_font,m_status.c_str(),12,kBottom+5,muted);c.noClip();
         const Color divider={0.36f,0.39f,0.43f,1};
         c.rect(m_sceneLeftWidth,112,4,kBottom-142,divider);
@@ -5786,7 +5803,8 @@ namespace nx
     }
     void BlueprintWorkspace::refreshContentPreviews(Services& s)
     {
-        if(!m_contentDrawer||m_actorEditor||modalOpen()||!s.assets||!s.host||!s.solids)
+        const bool sceneContent=m_visualWorkspace&&m_visualPlacement&&m_assetBrowser&&m_assetLibrary&&!m_actorEditor;
+        if((!sceneContent&&(!m_contentDrawer||m_actorEditor||modalOpen()))||!s.assets||!s.host||!s.solids)
         {if(!m_contentPreviews.empty())releaseContentPreviews();return;}
         auto screen=assetScreen();
         if(screen.empty())screen=m_document.moduleForOwner(m_document.graphs[m_graph].owner);
@@ -5795,10 +5813,11 @@ namespace nx
             const auto screens=m_document.screens();if(!screens.empty())screen=screens.front();
         }
         const auto bounds=contentBounds();const auto& assets=m_document.visualAssets();
-        const size_t capacity=contentColumns(bounds)*contentRows(bounds);
+        const size_t capacity=sceneContent?static_cast<size_t>(std::max(0.f,(kWidth-m_sceneRightWidth-m_sceneLeftWidth-8)/126)):contentColumns(bounds)*contentRows(bounds);
+        const size_t first=sceneContent?m_sceneContentFirst:m_contentFirst;
         std::vector<std::string> visible;
-        for(size_t i=0;i<capacity&&m_contentFirst+i<assets.size()&&visible.size()<4;++i)
-            if(assets[m_contentFirst+i].kind=="actor"||assets[m_contentFirst+i].kind=="widget")visible.push_back(assets[m_contentFirst+i].id);
+        for(size_t i=0;i<capacity&&first+i<assets.size()&&visible.size()<(sceneContent?6u:4u);++i)
+            if(assets[first+i].kind=="actor"||assets[first+i].kind=="widget")visible.push_back(assets[first+i].id);
         if(m_contentPreviewRevision==m_document.revision()&&m_contentPreviewScreen==screen&&visible.size()==m_contentPreviews.size()&&
             std::equal(visible.begin(),visible.end(),m_contentPreviews.begin(),[](const std::string& id,const ContentPreview& p){return id==p.id;}))return;
         releaseContentPreviews();m_contentPreviewRevision=m_document.revision();m_contentPreviewScreen=screen;
