@@ -273,6 +273,7 @@ namespace nx
 
     void BlueprintWorkspace::close(Services& s)
     {
+        releaseSceneTexturePicker(s);
         if (!active()) return;
         stopPreview(s);
         m_restoreFloatPanels|=m_floatPanels&~1u;
@@ -3082,6 +3083,22 @@ namespace nx
                     const auto& property=sceneClassProperties[props[index]];
                     m_sceneClassEditAsset=selected->asset;m_visualProperty=property.key;m_visualText=sceneClassValue(entities[static_cast<u32>(m_sceneComponent)],property.key);
                     m_visualInput=22;m_sceneInlineReplace=true;s.input->setTyping(true);m_status="Class property: changes all instances of this class.";
+                    if(m_visualProperty=="color")
+                    {
+                        const auto tint=entities[static_cast<u32>(m_sceneComponent)]["color"];const auto channel=[&](u32 k){return static_cast<unsigned>(std::round(std::clamp(tint[k].number(1),0.f,1.f)*255.f));};
+                        char hex[7];std::snprintf(hex,sizeof(hex),"%02X%02X%02X",channel(0),channel(1),channel(2));startRGB(hex,true,tint[3].number(1));m_visualInput=26;
+                    }
+                    else if(m_visualProperty=="skin")
+                    {
+                        m_sceneTextureFiles.clear();m_sceneTextureFirst=0;std::vector<std::string> available;std::string why;
+                        if(blueprintListAssets(*s.platform,m_document.assetRoot,owner,available,why))for(const auto& file:available)
+                        {
+                            const auto dot=file.rfind('.');if(dot==std::string::npos)continue;
+                            auto ext=file.substr(dot);for(auto& ch:ext)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                            if(ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".dds"||ext==".tga"||ext==".bmp")m_sceneTextureFiles.push_back(file);
+                        }
+                        m_visualInput=27;s.input->setTyping(false);refreshSceneTexturePicker(s);
+                    }
                 }
             }
             return;
@@ -3218,7 +3235,7 @@ namespace nx
                 const char* categories[]={"All class properties","Rendering / camera","Physics / collision"};
                 button(right+6,top+92,m_sceneRightWidth-12,std::string(categories[m_sceneDetailsCategory])+"  v");
                 const auto props=sceneClassRows(m_sceneDetailsCategory,m_sceneDetailsQuery,m_sceneDetailsCollapsed);const auto countProps=static_cast<size_t>(std::max(1.f,(kBottom-8-top-122)/28));const auto firstProp=std::min(m_sceneDetailsFirst,props.size()>countProps?props.size()-countProps:0);
-                for(size_t i=0;i<countProps&&firstProp+i<props.size();++i){const auto entry=props[firstProp+i];const float yy=top+122+28.f*static_cast<float>(i);if(entry>=scenePropertyCount){const auto group=static_cast<unsigned>(entry-scenePropertyCount);button(right+6,yy,m_sceneRightWidth-12,std::string((m_sceneDetailsCollapsed&(1u<<group))?"> ":"v ")+scenePropertyGroups[group]);continue;}const auto& p=sceneClassProperties[entry];const auto value=sceneClassValue(item,p.key);const float labelW=std::min(124.f,m_sceneRightWidth*0.43f);c.clip(right+8,yy,labelW-6,26);c.text(*m_font,p.label,right+8,yy+4,muted);c.noClip();drawInspectorField(c,right+labelW,yy,m_sceneRightWidth-labelW-6,26,value.empty()?"Default":value,false);}
+                for(size_t i=0;i<countProps&&firstProp+i<props.size();++i){const auto entry=props[firstProp+i];const float yy=top+122+28.f*static_cast<float>(i);if(entry>=scenePropertyCount){const auto group=static_cast<unsigned>(entry-scenePropertyCount);button(right+6,yy,m_sceneRightWidth-12,std::string((m_sceneDetailsCollapsed&(1u<<group))?"> ":"v ")+scenePropertyGroups[group]);continue;}const auto& p=sceneClassProperties[entry];const auto value=sceneClassValue(item,p.key);const float labelW=std::min(124.f,m_sceneRightWidth*0.43f);c.clip(right+8,yy,labelW-6,26);c.text(*m_font,p.label,right+8,yy+4,muted);c.noClip();drawInspectorField(c,right+labelW,yy,m_sceneRightWidth-labelW-6,26,value.empty()?"Default":value,false);if(std::string(p.key)=="skin")c.text(*m_font,"v",kWidth-25,yy+4,accent);}
             }
         }
         else
@@ -3290,6 +3307,24 @@ namespace nx
         else drawVisualPlacement(c);
         if(m_sceneDeleteConfirm){c.push();c.translate(-ox,-oy);c.rect(0,0,kWidth,kHeight,{0,0,0,0.55f});c.roundRect(kWidth*0.5f-200,kHeight*0.5f-80,400,155,6,studioChrome);c.text(*m_font,"Delete selected actors?",kWidth*0.5f,kHeight*0.5f-56,text,Align::Center);c.text(*m_font,"Execution links are preserved. Ctrl+Z restores.",kWidth*0.5f,kHeight*0.5f-22,muted,Align::Center);button(kWidth*0.5f-150,kHeight*0.5f+30,140,"Cancel");button(kWidth*0.5f+10,kHeight*0.5f+30,140,"Delete");c.pop();}
         if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const char* menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual"};c.rect(m_sceneLeftWidth+4,108,200,252,studioChrome);for(unsigned i=0;i<9;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:m_sceneSharedPivot;c.rect(m_sceneLeftWidth+6,109+28.f*i,196,26,enabled?studioSelected:studioRaised);c.text(*m_font,menuNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
+        if(m_visualInput==26){drawRGB(c);return;}
+        if(m_visualInput==27)
+        {
+            c.roundRect(370,125,540,460,6,studioChrome);c.text(*m_font,"TEXTURE / SKIN PICKER",390,140,accent);
+            for(size_t i=0;i<6&&m_sceneTextureFirst+i<m_sceneTextureFiles.size();++i)
+            {
+                const float tx=390+170.f*static_cast<float>(i%3),ty=176+155.f*static_cast<float>(i/3);
+                const auto& file=m_sceneTextureFiles[m_sceneTextureFirst+i];c.rect(tx,ty,160,145,m_visualText=="asset:"+file?studioSelected:studioRaised);
+                if(i<m_sceneTexturePreviews.size()&&m_sceneTexturePreviews[i]&&m_sceneTexturePreviews[i]->ready){const auto* image=m_sceneTexturePreviews[i];const float scale=std::min(150.f/std::max(1.f,static_cast<float>(image->width)),105.f/std::max(1.f,static_cast<float>(image->height)));const float iw=static_cast<float>(image->width)*scale,ih=static_cast<float>(image->height)*scale;c.image(*image,tx+80-iw*0.5f,ty+58-ih*0.5f,iw,ih,{1,1,1,1});}
+                c.clip(tx+4,ty+113,152,30);c.text(*m_font,file.c_str(),tx+6,ty+116,text);c.noClip();
+            }
+            if(m_sceneTextureFiles.empty())c.text(*m_font,"No imported textures in this screen.",390,200,muted);
+            c.roundRect(390,504,110,32,4,studioRaised);c.text(*m_font,"Default",445,510,text,Align::Center);
+            c.roundRect(510,504,110,32,4,studioRaised);c.text(*m_font,"Path...",565,510,text,Align::Center);
+            c.roundRect(650,504,110,32,4,studioAction);c.text(*m_font,"Apply",705,510,text,Align::Center);
+            c.roundRect(770,504,110,32,4,studioRaised);c.text(*m_font,"Cancel",825,510,text,Align::Center);
+            c.clip(390,548,490,25);c.text(*m_font,m_visualText.empty()?"Default skin":m_visualText.c_str(),390,550,muted);c.noClip();return;
+        }
         if(m_visualInput&&m_visualInput!=21)
         {
             c.roundRect(420,286,440,130,6,{0.08f,0.12f,0.18f,1});
@@ -4880,9 +4915,51 @@ namespace nx
         }
         resolutionMenu();
     }
+    void BlueprintWorkspace::releaseSceneTexturePicker(Services& s)
+    {
+        if(s.assets)for(auto* image:m_sceneTexturePreviews)if(image)s.assets->release(image);
+        m_sceneTexturePreviews.clear();
+    }
+    void BlueprintWorkspace::refreshSceneTexturePicker(Services& s)
+    {
+        releaseSceneTexturePicker(s);if(!s.assets)return;
+        for(size_t i=0;i<6&&m_sceneTextureFirst+i<m_sceneTextureFiles.size();++i)
+        {
+            const auto path="own/"+m_document.assetRoot+"/"+assetScreen()+"/asset/"+m_sceneTextureFiles[m_sceneTextureFirst+i];
+            m_sceneTexturePreviews.push_back(s.assets->texture(path.c_str()));
+        }
+    }
     void BlueprintWorkspace::updateVisualLibrary(Services& s,float x,float y,bool left,bool click,unsigned pressed)
     {
         auto& input=*s.input;
+        if(m_visualInput==26)
+        {
+            unsigned colour=0;updateRGB(input,x,y,left,click,colour);
+            if(!m_rgbOpen)
+            {
+                if(m_rgbApplied){const auto tint=rgbColour(colour,{1,1,1,1});const auto value=colour?sceneNumber(tint.r)+","+sceneNumber(tint.g)+","+sceneNumber(tint.b)+","+sceneNumber(m_rgbAlpha):std::string();if(!m_document.setVisualActorProperty(m_sceneClassEditAsset,m_sceneComponent,"color",value,m_status)){m_rgbOpen=true;return;}}
+                m_visualInput=0;input.setTyping(false);
+            }
+            return;
+        }
+        if(m_visualInput==27)
+        {
+            const auto before=m_sceneTextureFirst;
+            if(input.wheel()<0&&m_sceneTextureFirst+6<m_sceneTextureFiles.size())m_sceneTextureFirst=std::min(m_sceneTextureFirst+3,m_sceneTextureFiles.size()-1);
+            if(input.wheel()>0)m_sceneTextureFirst=m_sceneTextureFirst>3?m_sceneTextureFirst-3:0;
+            if(before!=m_sceneTextureFirst)refreshSceneTexturePicker(s);
+            if(!click)return;
+            if(in(x,y,390,176,890,476))
+            {
+                const auto col=static_cast<size_t>((x-390)/170),row=static_cast<size_t>((y-176)/155),at=m_sceneTextureFirst+row*3+col;
+                if(col<3&&row<2&&at<m_sceneTextureFiles.size())m_visualText="asset:"+m_sceneTextureFiles[at];
+            }
+            else if(in(x,y,390,504,500,536))m_visualText.clear();
+            else if(in(x,y,510,504,620,536)){releaseSceneTexturePicker(s);m_visualInput=22;m_sceneInlineReplace=true;input.setTyping(true);}
+            else if(in(x,y,650,504,760,536)){if(m_document.setVisualActorProperty(m_sceneClassEditAsset,m_sceneComponent,"skin",m_visualText,m_status)){releaseSceneTexturePicker(s);m_visualInput=0;}}
+            else if(in(x,y,770,504,880,536)){releaseSceneTexturePicker(s);m_visualInput=0;}
+            return;
+        }
         if(m_visualInput>=22&&m_visualInput<=25)
         {
             bool apply=click&&in(x,y,650,379,745,411);
@@ -9268,6 +9345,7 @@ namespace nx
     }
     void BlueprintWorkspace::update(Services& s)
     {
+        if(m_visualInput!=27&&!m_sceneTexturePreviews.empty())releaseSceneTexturePicker(s);
         auto& input = *s.input;
         m_caretVisible=std::fmod(s.platform->seconds(),1.0)<0.55||input.typedCount()>0;
         m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty()){m_deviceAddress=discovered;m_deployFields[3]=discovered;}updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);

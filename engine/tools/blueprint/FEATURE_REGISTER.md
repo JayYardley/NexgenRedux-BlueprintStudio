@@ -294,3 +294,7 @@ Previous 0e1d7a0 passed Quick 46643467312, Windows Development 46643468397 and S
 
 ### Beta 8.7 geometric snapping
 The viewport snap menu cycles Off / Surface / Vertex / Edge / Bounds. The native raycast exposes the nearest hit triangle, including posed model geometry; vertex/edge snapping chooses the nearest eligible hit-triangle feature within 18 screen pixels and otherwise falls back to surface. Bounds mode offsets an existing dragged selection using its rendered world-space AABB support against the hit plane; new asset drops remain pivot-based, and triangle edges may include triangulation diagonals. No physics/runtime collision behavior is changed. Exact verification pending.
+
+
+### Beta 8.7 visual material controls
+Class tint uses the native HSV/brightness/alpha color picker; skin has a scrollable six-thumbnail chooser for imported screen-local textures with Default, manual path, Apply and Cancel. The native asset cache retains preview textures only while the chooser is open. Material authoring remains native component appearance properties, not a separate shader-graph/material asset system. Exact verification pending.
