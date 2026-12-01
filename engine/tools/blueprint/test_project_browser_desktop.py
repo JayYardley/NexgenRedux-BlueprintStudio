@@ -101,11 +101,23 @@ with direct_log.open("wb") as out:
             except (subprocess.CalledProcessError, IndexError, ValueError):
                 return False
         wait_for(lambda:direct_window() and "project library opened" in direct_log.read_text(errors="replace"),"bare Studio project library")
+        # The project-library log precedes the first presented GPU frame. Do not
+        # send clicks while the window is still showing its blank startup surface.
+        def library_presented():
+            win=conn.create_resource_object("window",window)
+            geo=win.get_geometry()
+            if geo.width<280 or geo.height<340:
+                return False
+            a=win.get_image(100,180,1,1,X.ZPixmap,0xffffffff)
+            b=win.get_image(270,180,1,1,X.ZPixmap,0xffffffff)
+            return a is not None and b is not None and a.data!=b.data
+        wait_for(library_presented,"first rendered project library frame")
         capture("00-direct-launch")
         # Separate host/save root so the editable reference draft cannot affect
         # the existing first-person project/recovery interaction regression.
         xdo("windowfocus","--sync",window)
         click(140,338)
+        wait_for(lambda:"reference folder expanded" in direct_log.read_text(errors="replace"),"expand permanent reference folder")
         capture("00b-redux-reference-folder")
         click(126,418)
         xdo("type","--delay",35,"tiles")

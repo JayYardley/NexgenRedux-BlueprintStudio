@@ -1574,7 +1574,7 @@ namespace nx
         if(!blueprintReferenceDocument(*s.platform,entry.id,candidate,original,expanded,adapted,m_status))
         {m_referenceStates[index]="Needs importer work";m_status=entry.title+": "+m_status;NX_INFO("Redux reference %s: %s",entry.id.c_str(),m_status.c_str());return false;}
         if(!s.screens->validateBlueprintSource(expanded,m_status))
-        {m_referenceStates[index]="Original compile failed";m_status=entry.title+": "+m_status;return false;}
+        {m_referenceStates[index]="Original compile failed";m_status=entry.title+": "+m_status;NX_INFO("Redux reference %s: %s",entry.id.c_str(),m_status.c_str());return false;}
         std::vector<BlueprintScreenOutput> outputs;
         if(!compileBlueprintProject(candidate,outputs,m_status))return false;
         for(const auto& output:outputs)if(!s.screens->validateBlueprintSource(output.source,m_status))
@@ -9245,6 +9245,7 @@ namespace nx
                 m_referenceExpanded=!m_referenceExpanded;m_projectPage=m_referenceExpanded?3u:0u;
                 m_projectCreate=0;m_projectName.clear();m_referenceFirst=0;m_referenceSearch=false;input.setTyping(false);
                 m_status=m_referenceExpanded?"Permanent Redux references. Open a private editable copy; originals cannot be deleted.":"Choose a project.";
+                NX_INFO("Blueprint Studio: reference folder %s",m_referenceExpanded?"expanded":"collapsed");
                 m_left=left;return;
             }
             if(m_projectPage==3)

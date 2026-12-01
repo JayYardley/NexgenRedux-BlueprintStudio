@@ -642,7 +642,7 @@ NX_TEST(nativeBlueprintWorkspaceAuthorsSavesAndRunsThroughMouseAndKeyboard)
     // Double-click the node header and stage an edit; Cancel preserves original values.
     click(650,330);click(650,330);click(500,215);
     state.type('x');frame();click(1055,620);
-    click(840,18);click(755,133);type("Workspace Test");
+    click(77,18);click(77,48);click(755,133);type("Workspace Test");
     const std::string path="own/blueprint-project-Workspace Test.bp.json";
     auto found=r.platform.files.find(path);
     NX_EXPECT(found!=r.platform.files.end());
@@ -653,7 +653,7 @@ NX_TEST(nativeBlueprintWorkspaceAuthorsSavesAndRunsThroughMouseAndKeyboard)
     // Import an ordinary native asset through the real workspace and export it with the project.
     NX_EXPECT(!doc.assetRoot.empty());
     r.platform.files["own/test_scene.json"]="{\"objects\":[]}";
-    click(1027,18);r.platform.dropped="test_scene.json";frame();
+    click(311,18);click(311,48);r.platform.dropped="test_scene.json";frame();
     const auto assetPath="own/"+doc.assetRoot+"/Screen/asset/test_scene.json";
     NX_EXPECT(r.platform.files.count(assetPath)&&r.platform.files[assetPath]=="{\"objects\":[]}");
     // The real UI launches the installed editor session and requires confirmation before returning.
@@ -1554,7 +1554,7 @@ NX_TEST(nativeWorkspaceWatchPausesAtBoundaryAndStepsWithoutRunningWhilePaused)
         state.mouseX=x;state.mouseY=y;state.mouseButtons[0]=true;frame();state.mouseButtons[0]=false;frame();
     };
     frame();r.platform.dropped="trace.bp.json";frame();
-    click(1224,18);click(553,53);
+    click(311,18);click(311,217);click(553,53);
     for(int i=0;i<10&&studio.previewing()&&!studio.tracePaused();++i)frame();
     NX_EXPECT(studio.previewing()&&studio.tracePaused());
     if(studio.tracePaused())
@@ -2079,7 +2079,7 @@ NX_TEST(nativeWorkspacePreservesExternallyReplacedRecoveryAcrossEditAndSave)
     NX_EXPECT(current.load(bytes.data(),bytes.size(),error)&&current.graphs[0].nodes.size()==3);
     external.name="Another Draft";NX_EXPECT(external.serialize(other,error));
     r.platform.files[path]=other;
-    click(840,18);click(755,133);type("Conflict Save");
+    click(77,18);click(77,48);click(755,133);type("Conflict Save");
     NX_EXPECT(r.platform.files.count("own/blueprint-project-Conflict Save.bp.json"));
     NX_EXPECT(r.platform.files[path]==other);
     studio.close(r.services);
@@ -2156,7 +2156,7 @@ NX_TEST(nativeWorkspaceBrowserRecoversArchivesAndImportsSource)
         for(const char* p=value;*p;++p){state.type(static_cast<u32>(*p));frame();}
         state.type(13);frame();
     };
-    frame();click(794,18);click(140,282); // Import & recover
+    frame();click(77,18);click(77,48);click(140,282); // Import & recover
     // A malformed archive does not replace the current document or close the browser.
     click(500,216);NX_EXPECT(r.platform.files[corrupt]=="broken");
     click(500,180);
@@ -2166,11 +2166,11 @@ NX_TEST(nativeWorkspaceBrowserRecoversArchivesAndImportsSource)
     const auto restoredBytes=r.platform.files[recovery];
     NX_EXPECT(restored.load(restoredBytes.data(),restoredBytes.size(),error)&&compileBlueprint(restored,code,error));
     NX_EXPECT(code.find("Save::set(\"archive\", \"ok\")")!=std::string::npos);
-    click(840,18);click(755,133);type("Restored Archive");
+    click(77,18);click(77,48);click(755,133);type("Restored Archive");
     NX_EXPECT(r.platform.files.count("own/blueprint-project-Restored Archive.bp.json"));
     NX_EXPECT(r.platform.files[archive]==bytes&&r.platform.files[corrupt]=="broken");
     // Import & recover excludes managed projects: two archives, then standalone source.
-    click(794,18);click(140,282);click(500,252);
+    click(77,18);click(77,48);click(140,282);click(500,252);
     const auto importedBytes=r.platform.files[recovery];
     BlueprintDocument imported;
     NX_EXPECT(imported.load(importedBytes.data(),importedBytes.size(),error)&&compileBlueprint(imported,code,error));
@@ -2240,7 +2240,7 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
             state.mouseX=x;state.mouseY=y;state.mouseButtons[0]=true;frame();
             state.mouseButtons[0]=false;frame();
         };
-        frame();click(794,18);click(140,282);click(500,180); // Import & recover
+        frame();click(77,18);click(77,48);click(140,282);click(500,180); // Import & recover
         const std::string recovery="own/blueprint-recovery.bp.json";
         NX_EXPECT(r.platform.files.count(recovery)&&studio.recoveryProtected());
         BlueprintDocument project;std::string error;
@@ -2475,10 +2475,10 @@ NX_TEST(nativeWorkspaceRightClickSearchPlacesNodeAndUndoRemovesIt)
     studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];NX_EXPECT(doc.load(bytes.data(),bytes.size(),error));
     if(doc.graphs[0].nodes.size()==2){NX_EXPECT(std::fmod(doc.graphs[0].nodes[0].x,16.f)==0&&std::fmod(doc.graphs[0].nodes[0].y,16.f)==0);}
     click(900,53);drag(260,90,950,330);
-    click(352,18);click(410,140);type("\r");studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
+    click(155,18);click(155,48);click(410,140);type("\r");studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
     NX_EXPECT(doc.load(bytes.data(),bytes.size(),error)&&doc.graphs[0].comments.size()==1);
     if(doc.graphs[0].comments.size()==1)NX_EXPECT(doc.graphs[0].comments[0].members.size()==2);
-    click(352,18);click(410,50);studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
+    click(155,18);click(155,48);click(410,50);studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
     NX_EXPECT(doc.load(bytes.data(),bytes.size(),error)&&doc.graphs[0].links.size()==1&&doc.graphs[0].links[0].route.empty());
     click(900,53);studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
     NX_EXPECT(doc.load(bytes.data(),bytes.size(),error)&&doc.graphs[0].links.size()==1&&doc.graphs[0].links[0].route.size()==1);
