@@ -1763,7 +1763,8 @@ namespace nx
                 {
                     const auto end=item.path.find('/',start);
                     const auto name=item.path.substr(start,end==std::string::npos?end:end-start);
-                    if(!prefix.empty())prefix+="/";prefix+=name;
+                    if(!prefix.empty())prefix+="/";
+                    prefix+=name;
                     const auto key=owner+(layerView?"/layer/":"/folder/")+prefix;
                     if(!sceneHas(emitted,key)){emitted.push_back(key);rows.push_back({key,name,"",prefix,depth,true});}
                     ++depth;
@@ -3126,7 +3127,7 @@ namespace nx
             const bool nameActive=m_visualInput==21&&m_sceneEditRow==3;
             drawInspectorField(c,right+6,top+32,m_sceneRightWidth-12,26,nameActive?m_visualText:(name.empty()?selected->label:name),nameActive,"Name");
             c.clip(right+8,top+61,m_sceneRightWidth-16,19);c.text(*m_font,((m_sceneTransformCollapsed?"> Transform / ":"v Transform / ")+(definition?definition->title:selected->asset)).c_str(),right+8,top+62,muted);c.noClip();
-            const char* rows[]={"Location (units)","Rotation (degrees)","Scale (ratio)"};
+            const char* transformLabels[]={"Location (units)","Rotation (degrees)","Scale (ratio)"};
             const char* axes[]={"X","Y","Z"};const float cell=(m_sceneRightWidth-12)/3.f;
             for(unsigned row=0;!m_sceneTransformCollapsed&&row<3;++row)
             {
@@ -3136,7 +3137,7 @@ namespace nx
                 const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
                 if(m_sceneDragPreview&&row==mode&&selected->graph==m_placementGraph&&selected->node==m_placementNode)
                     for(unsigned axis=0;axis<3;++axis)values[axis]=sceneNumber(m_sceneDragValues[axis]);
-                c.text(*m_font,rows[row],right+8,yy,muted);
+                c.text(*m_font,transformLabels[row],right+8,yy,muted);
                 c.text(*m_font,wired?"Wired":"Reset",kWidth-9,yy,wired?muted:accent,Align::Right);
                 for(unsigned axis=0;axis<3;++axis)
                 {
