@@ -266,3 +266,6 @@ Previous 3c8bc47 passed Quick 46603126683, Windows Development 46603126590 and n
 
 ### Beta 8.7 menu migration verification correction
 8e18e7e Quick 46636360302 passed and both Windows and X11 compiled. Windows 46636360539 runtime tests failed after toolbar replacement because six native workspace test cases still clicked obsolete top-row positions (project browser, assets, trace, layout). Updated all identified C++ click paths to real menu commands without removing assertions. X11 46636360387 evidence shows the first screenshot was blank and the reference folder never expanded; added a first-presented-frame gate and explicit folder transition assertion before reference search, plus diagnostic logging for original compile failures. Verification reruns required; no release or test bypass.
+
+### Beta 8.7 inspector label spacing correction
+0d07bb1 passed Quick 46637404850, Windows Development 46637404859 and Scene GUI 46637404856. Shared inspector field prefixes now reserve measured font width plus padding and are clipped independently of values, including narrow/scaled fields. Native scene GUI regression edits and saves a spaced instance name, checks unchanged position and captures the Details panel. New revision verification pending. See the proposed scene editor expansion in VISUAL_AUTHORING_ROADMAP.md; those items are not yet implemented.

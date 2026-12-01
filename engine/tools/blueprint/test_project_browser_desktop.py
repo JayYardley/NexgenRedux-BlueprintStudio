@@ -274,6 +274,16 @@ with log.open("wb") as out:
         key("space")
         wait_for(lambda:log.read_text(errors="replace").count("scene Space frame")>frame_count,"Space frames selected scene actor")
         capture("08a-scene-details")
+        # Verify the full-width Name field, including spaces, is editable and
+        # does not modify the instance transform. Preserve a visual capture.
+        before_name_place=placement_values()["place"]
+        click(1100,438)
+        xdo("type","--delay",45,"Named Scene Actor")
+        key("Return")
+        click(803,53)
+        wait_for(lambda:placement_values().get("instanceName")=="Named Scene Actor","inline instance name saved")
+        assert placement_values()["place"]==before_name_place,"Name edit changed instance placement"
+        capture("08a-scene-details-name")
         # Default details panel starts at y=394. Edit only the X location field.
         old_xyz=[float(v) for v in placement_values()["place"].split(",")]
         click(1025,501)

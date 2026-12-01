@@ -145,3 +145,19 @@ Use mode-specific arrows/rings/scale handles, live isolated native preview and o
 Scene navigation follow-up: fine accelerated axis dragging with temporary Shift increments, camera-relative WASD, reversed horizontal orbit, Space frame and live XYZ instance inspector with reset and class/graph access. Verify on native Windows and X11; component-level inspector parity and arbitrary native entity editing remain outstanding.
 
 Free-flight and menu follow-up: view-directed vertical camera travel, movement-wheel speed, optional native procedural editor sky, shared menu bar and persistent editor preferences. Optional screen-local sky image replaces the procedural dome in the isolated preview. Runtime/dynamic sky authoring and importing scripted sky settings remain separate follow-ups.
+
+## Scene editor expansion priorities (proposed)
+Reference: [Level Editor interface documentation](https://dev.epicgames.com/documentation/unreal-engine/level-editor-in-unreal-engine). Adapt its organization to Nexgen Redux rather than importing its engine-specific systems. Preserve existing scene, widget and graph workflows and feature-register guarantees.
+
+| Priority | Area | Proposed Studio capability |
+| --- | --- | --- |
+| P1 | Outliner and layers | Nested actor folders, search/filter, hide/lock/isolate, layer membership, multi-select, group operations, duplicate/delete, and persistent editor organization. Distinguish grouping from real transform parenting. |
+| P1 | Details | Searchable collapsible property groups; component and material access; render, collision, physics, light and camera properties supported by the actual actor class; multi-selection mixed values; per-property reset; preserve wired graph values. |
+| P1 | Viewports | Perspective and true top/front/side orthographic views, optional four-view layout, maximize active view, view bookmarks, world/local axes, translation plane handles, uniform scaling, mesh surface/vertex snapping and grid controls. |
+| P1 | Content and placement | Categorized searchable actor palette, thumbnails, drag/drop assets, lights, cameras, player starts, triggers, prefabs and primitives; browse to source asset and reusable class. |
+| P2 | Docking and navigation | Named scene/asset tabs, detachable viewports, independent panels with close/reopen through Window, saved layout presets. Complete outstanding docking work instead of duplicating panels. |
+| P2 | View modes and diagnostics | Lit/unlit/wireframe/collision overlays, editor-only selection outlines, output log, searchable command palette, undo history and target-specific geometry/texture/entity budget warnings. |
+| P2 | Native scene editing | Edit authored native entities as well as linked instances; preserve unknown source properties and graph references, support undo and round-trip native saves. |
+| P3 | Specialized modes | Select, terrain/sculpt, foliage/instanced placement, geometry/brush, material/vertex paint and animation tools, only where engine support exists. Keep advanced modeling and destruction optional until the runtime has appropriate support. |
+
+Editor folders, visibility, locks, bookmarks and layout preferences must not change exported runtime behavior by accident. New asset types and component properties need real native engine support and target validation, especially original Xbox. Dynamic sky/weather remains a separate future system. Test persistence, undo, selection, resizing and native round-trip on representative Redux demos before claiming parity.

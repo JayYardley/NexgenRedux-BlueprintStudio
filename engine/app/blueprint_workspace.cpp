@@ -3816,10 +3816,22 @@ namespace nx
         if(prefix&&*prefix)
         {
             const Color axisInk=prefix[0]=='X'?Color{0.95f,0.42f,0.40f,1}:prefix[0]=='Y'?Color{0.45f,0.85f,0.55f,1}:prefix[0]=='Z'?Color{0.48f,0.70f,1,1}:mutedInk;
-            c.text(*m_font,prefix,x+5,y+3,axisInk);offset=prefix[1]?36.f:17.f;
+            // Measure the rendered prefix, rather than assuming every font
+            // fits a fixed label width. Keep label and value clips disjoint.
+            const float labelWidth=c.measure(*m_font,prefix).x;
+            offset=std::min(std::max(5.f,w-5.f),std::max(prefix[1]?36.f:17.f,labelWidth+11.f));
+            if(offset>8.f)
+            {
+                c.push();c.clip(x+5,y,offset-8,h);
+                c.text(*m_font,prefix,x+5,y+3,axisInk);c.pop();
+            }
         }
-        c.push();c.clip(x+offset,y,w-offset-3,h);
-        drawEntryText(c,value.c_str(),x+offset,y+3,ink,active,nullptr,Align::Left,w-offset-5);c.pop();c.pop();
+        if(w-offset>5.f)
+        {
+            c.push();c.clip(x+offset,y,w-offset-3,h);
+            drawEntryText(c,value.c_str(),x+offset,y+3,ink,active,nullptr,Align::Left,w-offset-5);c.pop();
+        }
+        c.pop();
     }
     void BlueprintWorkspace::drawWidgetDesigner(Canvas& c)
     {
