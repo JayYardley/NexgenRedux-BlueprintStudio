@@ -1789,7 +1789,7 @@ namespace nx
             else {c.roundLine(x+2,y+5,16,14,2,1.5f,ink);c.line(x+2,y+5,x+10,y,1.5f,ink);c.line(x+10,y,x+18,y+5,1.5f,ink);c.line(x+10,y,x+10,y+14,1,ink);}
         }
         struct SceneClassProperty {const char* key;const char* label;unsigned category;};
-        constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2}};
+        constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"color","Tint RGBA",1},{"shine","Shine",1},{"glowing","Glow",1},{"twoSided","Two sided",1},{"shadow","Cast shadow",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2}};
         std::string sceneClassValue(JsonTree::Value item,const std::string& key)
         {
             if(key=="collision")
@@ -1805,6 +1805,7 @@ namespace nx
                 return "none";
             }
             const auto field=item[key.c_str()];
+            if(key=="color"&&field.isArray()){std::string rgba;for(u32 k=0;k<4;++k){if(k)rgba+=",";rgba+=sceneNumber(field[k].number(1));}return rgba;}
             return field.isNumber()?sceneNumber(field.number()):field.type()==JsonTree::Type::Bool?(field.flag()?"true":"false"):field.text();
         }
         std::vector<size_t> sceneClassRows(unsigned category,const std::string& query)
@@ -2019,13 +2020,15 @@ namespace nx
         }
         m_placementOmitted=failed;
     }
-    BlueprintWorkspace::SceneLayout BlueprintWorkspace::sceneLayout() const
+    BlueprintWorkspace::SceneLayout BlueprintWorkspace::sceneLayout(bool full) const
     {
         SceneLayout layout;
         if(m_visualWorkspace&&m_visualPlacement)
         {
             const float ox=modalX(),oy=modalY();layout.wide=true;layout.left=m_sceneLeftWidth+4-ox;layout.right=kWidth-m_sceneRightWidth-8-ox;
-            layout.top=112-oy;layout.bottom=kBottom-m_sceneContentHeight-42-oy;layout.toolsDx=layout.left-630;layout.toolsDy=76-oy-208;layout.bottomDy=layout.bottom+4-551;return layout;
+            layout.top=112-oy;layout.bottom=kBottom-m_sceneContentHeight-42-oy;layout.toolsDx=layout.left-630;layout.toolsDy=76-oy-208;layout.bottomDy=layout.bottom+4-551;
+            if(m_sceneFourViews&&!full){const float midX=(layout.left+layout.right)*0.5f,midY=(layout.top+layout.bottom)*0.5f;if(m_sceneView%2==0)layout.right=midX-2;else layout.left=midX+2;if(m_sceneView<2)layout.bottom=midY-2;else layout.top=midY+2;}
+            return layout;
         }
         if(!m_visualWorkspace&&(kWidth<1500||kHeight<720))return layout;
         layout.wide=true;
@@ -2036,6 +2039,38 @@ namespace nx
         layout.toolsDx=layout.left-630;layout.toolsDy=96-oy-208;
         layout.bottomDy=layout.bottom+4-551;
         return layout;
+    }
+    bool BlueprintWorkspace::applySceneProperty(const std::string& owner,const std::string& primary,unsigned row,int axis,const std::string& value,bool relative)
+    {
+        const auto markers=actorMarkers(m_document,owner);
+        const auto ids=m_visualWorkspace&&row<3?sceneSelection():std::vector<std::string>{primary};
+        std::vector<std::pair<std::string,std::string>> edits;
+        for(const auto& id:ids)
+        {
+            if(sceneLocked(id)){m_status="Unlock all selected actors before editing.";return false;}
+            const auto item=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& marker){return marker.id==id;});
+            if(item==markers.end()||sceneInstanceWired(m_document,*item,row)){m_status="A selected property is unavailable or wired.";return false;}
+            std::string result=value;
+            if(axis>=0)
+            {
+                auto components=sceneInstanceValues(m_document,*item,owner,row);
+                components[static_cast<size_t>(axis)]=value;
+                result=components[0]+","+components[1]+","+components[2];
+            }
+            else if(relative)
+            {
+                auto components=sceneInstanceValues(m_document,*item,owner,row);
+                for(unsigned k=0;k<3;++k)
+                {
+                    const float initial=std::strtof(components[k].c_str(),nullptr);
+                    const float next=row==2?initial*m_sceneDragValues[k]/std::max(0.01f,m_gizmoInitial[k]):initial+m_sceneDragValues[k]-m_gizmoInitial[k];
+                    components[k]=sceneNumber(next);
+                }
+                result=components[0]+","+components[1]+","+components[2];
+            }
+            edits.emplace_back(id,result);
+        }
+        return m_document.editSceneActorProperties(owner,edits,sceneInstanceProperties[row],m_status);
     }
     void BlueprintWorkspace::frameScenePlacement()
     {
@@ -2173,6 +2208,8 @@ namespace nx
         if(selected==markers.end()||sceneLocked(selected->id)||sceneHidden(selected->id))return;
         const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
         if(sceneInstanceWired(m_document,*selected,mode))return;
+        const auto selection=m_visualWorkspace?sceneSelection():std::vector<std::string>{selected->id};
+        for(const auto& member:markers)if(sceneHas(selection,member.id)&&(sceneLocked(member.id)||sceneHidden(member.id)||sceneInstanceWired(m_document,member,mode)))return;
         float values[3]={m_gizmoInitial[0],m_gizmoInitial[1],m_gizmoInitial[2]};
         const float step=coarse||(!m_visualWorkspace&&!m_placement3D&&m_gizmoAxis<0)?sceneSnapSteps[mode][m_sceneSnap[mode]]:0.f;
         const float dt=static_cast<float>(std::clamp(now-m_sceneDragAt,0.008,0.1));
@@ -2209,7 +2246,7 @@ namespace nx
             // Align selected pivot coordinates to nearby authored actor pivots.
             // Screen-space tolerance keeps this stable while zooming.
             float best=10.f;unsigned bestAxis=0;float bestValue=0;
-            for(const auto& other:markers)if(other.id!=selected->id&&!sceneHidden(other.id))
+            for(const auto& other:markers)if(!sceneHas(selection,other.id)&&!sceneHidden(other.id))
             {
                 const float target[]={other.x,other.y,other.z};
                 for(unsigned axis=0;axis<3;++axis)
@@ -2229,19 +2266,26 @@ namespace nx
         if(m_sceneDragPreview&&values[0]==m_sceneDragValues[0]&&values[1]==m_sceneDragValues[1]&&values[2]==m_sceneDragValues[2])return;
         if(m_placementWorld&&m_placementReady)
         {
-            const auto root=std::find_if(m_placementRoots.begin(),m_placementRoots.end(),[&](const auto& item){return item.second==selected->id;});
-            if(root!=m_placementRoots.end())
+            auto& space=m_placementWorld->space();
+            for(const auto& member:markers)if(sceneHas(selection,member.id))
             {
-                auto& space=m_placementWorld->space();
+                const auto root=std::find_if(m_placementRoots.begin(),m_placementRoots.end(),[&](const auto& item){return item.second==member.id;});
+                if(root==m_placementRoots.end())continue;
                 if(auto* spatial=space.getSpatial(root->first))
                 {
                     if(mode==0)spatial->place=spatial->place+Vec3(values[0]-m_sceneDragValues[0],values[1]-m_sceneDragValues[1],values[2]-m_sceneDragValues[2]);
-                    else if(mode==1)spatial->turn=Quat::fromAngles(Vec3(values[0],values[1],values[2]));
-                    else spatial->size=Vec3(values[0],values[1],values[2]);
-                    m_placementWorld->eachEntity([&](u32 entity,const World::Entity&){space.transform(entity&0xffffu);});
-                    if(!m_sceneDragPreview)NX_INFO("Blueprint Studio: scene transform live preview mode %u",mode);
+                    else
+                    {
+                        const auto original=sceneInstanceValues(m_document,member,assetScreen(),mode);
+                        float next[3]={};
+                        for(unsigned k=0;k<3;++k){const float initial=std::strtof(original[k].c_str(),nullptr);next[k]=mode==2?initial*values[k]/std::max(0.01f,m_gizmoInitial[k]):initial+values[k]-m_gizmoInitial[k];}
+                        if(mode==1)spatial->turn=Quat::fromAngles(Vec3(next[0],next[1],next[2]));
+                        else spatial->size=Vec3(next[0],next[1],next[2]);
+                    }
                 }
             }
+            m_placementWorld->eachEntity([&](u32 entity,const World::Entity&){space.transform(entity&0xffffu);});
+            if(!m_sceneDragPreview)NX_INFO("Blueprint Studio: scene transform live preview mode %u",mode);
         }
         for(unsigned i=0;i<3;++i)m_sceneDragValues[i]=values[i];
         m_sceneDragPreview=true;
@@ -2267,9 +2311,8 @@ namespace nx
                     for(const auto& marker:markers)if(marker.graph==m_placementGraph&&marker.node==m_placementNode)
                     {
                         const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
-                        const char* property=mode==0?"place":mode==1?"rotationOverride":"sizeOverride";
                         bool changed=false;for(unsigned i=0;i<3;++i)changed|=std::abs(m_sceneDragValues[i]-m_gizmoInitial[i])>0.0001f;
-                        if(changed)ok=m_document.editVisualActorPlacement(assetScreen(),marker.id,property,std::to_string(m_sceneDragValues[0])+","+std::to_string(m_sceneDragValues[1])+","+std::to_string(m_sceneDragValues[2]),m_status);
+                        if(changed)ok=applySceneProperty(assetScreen(),marker.id,mode,-1,"",true);
                         break;
                     }
                 }
@@ -2481,7 +2524,8 @@ namespace nx
             break;
         }
         const bool extendScene=m_visualWorkspace&&(raw.keys[static_cast<size_t>(Key::Control)]||raw.keys[static_cast<size_t>(Key::Shift)]);
-        if(!extendScene){m_placementSelectedId.clear();m_sceneMulti.clear();}
+        const auto previousSelection=sceneSelection();
+        if(!extendScene&&!m_visualWorkspace){m_placementSelectedId.clear();m_sceneMulti.clear();}
         const auto& markers=listed;
         std::string surface;
         if((m_placement3D||m_visualWorkspace)&&m_placementWorld&&m_placementReady)
@@ -2509,7 +2553,7 @@ namespace nx
             const bool markerHit=placementProject(it->x,it->y,it->z,mx,my)&&std::abs(x-mx)<=10&&std::abs(y-my)<=10;
             if(!surface.empty()?surface==it->id:markerHit)
             {
-                if(m_visualWorkspace){selectSceneActor(it->id,it->asset,extendScene);if(extendScene||sceneLocked(it->id))return;}
+                if(m_visualWorkspace){if(!extendScene&&sceneHas(previousSelection,it->id)){m_sceneMulti=previousSelection;m_placementSelectedId=it->id;m_visualSelection=it->asset;}else selectSceneActor(it->id,it->asset,extendScene);if(extendScene||sceneLocked(it->id))return;}
                 m_placementGraph=it->graph;m_placementNode=it->node;m_placementAsset=it->asset;
                 m_placementSelectedId=it->id;m_visualSelection=it->asset;m_placementStartX=x;m_placementStartY=y;m_placementDragRevision=m_document.revision();
                 m_placementGrabWorldX=m_sceneGrabY=m_placementGrabWorldZ=0;
@@ -2523,6 +2567,7 @@ namespace nx
                 m_placementDragging=true;beginSceneTransform(s.platform->seconds());m_status="Move instance live; Shift snaps, Escape cancels.";return;
             }
         }
+        if(m_visualWorkspace&&!extendScene){m_placementSelectedId.clear();m_sceneMulti.clear();}
     }
     void BlueprintWorkspace::drawVisualPlacement(Canvas& c)
     {
@@ -2575,8 +2620,8 @@ namespace nx
         for(const auto& marker:authoredMarkers)
         {
             if(sceneHidden(marker.id))continue;
-            const bool moving=m_sceneDragPreview&&marker.graph==m_placementGraph&&marker.node==m_placementNode&&(m_gizmoAxis<0||m_gizmoMode==0);
-            const float wx=moving?m_sceneDragValues[0]:marker.x,wy=moving?m_sceneDragValues[1]:marker.y,wz=moving?m_sceneDragValues[2]:marker.z;
+            const bool moving=m_sceneDragPreview&&((m_visualWorkspace&&sceneHas(m_sceneMulti,marker.id))||(marker.graph==m_placementGraph&&marker.node==m_placementNode))&&(m_gizmoAxis<0||m_gizmoMode==0);
+            const float wx=marker.x+(moving?m_sceneDragValues[0]-m_gizmoInitial[0]:0.f),wy=marker.y+(moving?m_sceneDragValues[1]-m_gizmoInitial[1]:0.f),wz=marker.z+(moving?m_sceneDragValues[2]-m_gizmoInitial[2]:0.f);
             float x=0,y=0;if(!placementProject(wx,wy,wz,x,y)||!in(x,y,planLeft,planTop,planRight,planBottom))continue;
             const bool selected=(marker.id==m_placementSelectedId||sceneHas(m_sceneMulti,marker.id))&&m_placementSelectedOwner==assetScreen();
             if(selected&&m_placement3D)c.circle(x,y,4,{0.94f,0.94f,0.94f,1});
@@ -2751,14 +2796,19 @@ namespace nx
     }
     void BlueprintWorkspace::updateSceneWorkspace(Services& s,float x,float y,bool left,bool click)
     {
-        const auto layout=sceneLayout();const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
+        const auto layout=sceneLayout(true);const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
         const float viewWidth=(layout.right+ox-(m_sceneLeftWidth+4))/7.f;
         if(m_sceneDeleteConfirm){if(click){if(in(gx,gy,kWidth*0.5f+10,kHeight*0.5f+30,kWidth*0.5f+150,kHeight*0.5f+64))editSceneSelection(false);m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;}return;}
-        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+154,220)){setSceneView(std::min(3u,static_cast<unsigned>((gy-108)/28)));return;}}
+        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+154,248)){const auto choice=std::min(4u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;}else{m_sceneFourViews=false;setSceneView(choice);}return;}}
         const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
         if(spaceHeld&&!m_sceneSpaceHeld&&!m_placementDragging&&!m_placementSelectedId.empty()&&!s.input->typing()){frameScenePlacement();NX_INFO("Blueprint Studio: scene Space frame");}
         m_sceneSpaceHeld=spaceHeld;
         if(m_placementDragging){updateVisualPlacement(s,x,y,left,click);return;}
+        if(m_sceneFourViews&&click&&in(x,y,layout.left,layout.top,layout.right,layout.bottom))
+        {
+            const unsigned pane=(x>(layout.left+layout.right)*0.5f?1u:0u)+(y>(layout.top+layout.bottom)*0.5f?2u:0u);
+            if(pane!=m_sceneView){setSceneView(pane);return;}
+        }
         if(click&&!m_sceneOrbit&&!m_scenePan)
         {
             if(gy>=112&&gy<kBottom-30&&std::abs(gx-m_sceneLeftWidth)<=5)m_sceneSplitter=1;
@@ -2787,6 +2837,21 @@ namespace nx
         const auto& assets=m_document.visualAssets();
         const auto beginDrag=[&](const std::string& id,const std::string& primitive){cancelVisualPlacement();m_placementAsset=id;m_placementPrimitive=primitive;m_placementDragging=true;m_placementDragRevision=m_document.revision();m_status="Drag into the viewport and release to place.";};
         const auto& raw=s.input->raw();
+        if(!m_sceneFolderDrag.empty())
+        {
+            if(left){if(std::abs(gy-m_sceneFolderDragY)>6)m_sceneFolderDragging=true;if(m_sceneFolderDragging)return;}
+            else
+            {
+                if(m_sceneFolderDragging&&in(gx,gy,right,144,kWidth,detailsTop-38))
+                {
+                    const auto drop=m_placementFirst+static_cast<size_t>((gy-144)/28);
+                    const std::string path=drop<rows.size()?rows[drop].folder:"";
+                    for(const auto& id:sceneSelection()){const auto key=owner+"/"+id;std::erase_if(m_sceneFolders,[&](const auto& item){return item.first==key;});if(!path.empty())m_sceneFolders.emplace_back(key,path);}
+                    saveSceneOrganization(s);m_status=path.empty()?"Moved selection to root.":"Moved selection to "+path;
+                }
+                m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;
+            }
+        }
         if(in(gx,gy,right,144,kWidth,detailsTop-38))
         {
             const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-38-144)/28));
@@ -2802,7 +2867,7 @@ namespace nx
                     if(row.group){sceneToggle(m_sceneCollapsed,row.id);saveSceneOrganization(s);}
                     else if(gx>=kWidth-28){sceneToggle(m_sceneLocked,key);m_status=sceneLocked(row.id)?"Actor locked in editor.":"Actor unlocked.";saveSceneOrganization(s);}
                     else if(gx>=kWidth-54){sceneToggle(m_sceneHidden,key);m_placementRevision=static_cast<size_t>(-1);m_status=sceneHidden(row.id)?"Actor hidden in editor.":"Actor shown in editor.";saveSceneOrganization(s);}
-                    else selectSceneActor(row.id,row.asset,raw.keys[static_cast<size_t>(Key::Control)]||raw.keys[static_cast<size_t>(Key::Shift)]);
+                    else {const bool extend=raw.keys[static_cast<size_t>(Key::Control)]||raw.keys[static_cast<size_t>(Key::Shift)];if(extend||!sceneHas(sceneSelection(),row.id))selectSceneActor(row.id,row.asset,extend);else{m_placementSelectedId=row.id;m_visualSelection=row.asset;}if(!extend){m_sceneFolderDrag=row.id;m_sceneFolderDragY=gy;m_sceneFolderDragging=false;}}
                 }
             }
             return;
@@ -2901,13 +2966,14 @@ namespace nx
                     m_status="Type a value; Enter or click to apply, Escape cancels.";
                 };
                 if(in(gx,gy,right+6,top+32,kWidth-6,top+60)){beginEdit(3,-1);return;}
-                for(unsigned row=0;row<3;++row)
+                if(in(gx,gy,right+6,top+61,kWidth-6,top+81)){m_sceneTransformCollapsed=!m_sceneTransformCollapsed;return;}
+                for(unsigned row=0;!m_sceneTransformCollapsed&&row<3;++row)
                 {
                     const float yy=top+82+36.f*row;
                     if(in(gx,gy,kWidth-52,yy,kWidth-6,yy+16))
                     {
                         if(!sceneInstanceWired(m_document,*selected,row))
-                            m_document.editVisualActorPlacement(owner,selected->id,sceneInstanceProperties[row],row==0?"0,0,0":"",m_status);
+                            applySceneProperty(owner,selected->id,row,-1,row==0?"0,0,0":"");
                         return;
                     }
                     if(in(gx,gy,right+6,yy+16,kWidth-6,yy+36))
@@ -2957,6 +3023,7 @@ namespace nx
             const auto& m=rows[rowFirst+i];const float yy=144+28.f*static_cast<float>(i),indent=std::min(60.f,12.f*static_cast<float>(m.depth));
             const bool selectedRow=!m.group&&(m.id==m_placementSelectedId||sceneHas(m_sceneMulti,m.id));
             c.rect(right+6,yy,m_sceneRightWidth-12,26,selectedRow?studioSelected:i%2?studioRaised:studioPanel);
+            if(m_sceneFolderDragging&&m.group)c.roundLine(right+6,yy,m_sceneRightWidth-12,26,2,1,accent);
             c.clip(right+10,yy,m_sceneRightWidth-70,26);
             if(m.group){c.text(*m_font,sceneHas(m_sceneCollapsed,m.id)?">":"v",right+12+indent,yy+4,accent);c.roundLine(right+26+indent,yy+8,15,12,2,1.5f,accent);c.rect(right+27+indent,yy+5,7,4,accent);}
             else sceneActorIcon(c,"",right+13+indent,yy+3,sceneHidden(m.id)?muted:accent);
@@ -2974,7 +3041,7 @@ namespace nx
         for(unsigned n=0;n<4;++n)button(right+6+actionWidth*n,detailsTop-36,actionWidth-2,actions[n]);
         c.rect(right,top,m_sceneRightWidth,m_sceneDetailsHeight,studioPanel);studioSection(c,right+1,top,m_sceneRightWidth-1,30);
         const auto selected=std::find_if(allMarkers.begin(),allMarkers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
-        c.clip(right+8,top,m_sceneRightWidth-88,30);c.text(*m_font,selected==allMarkers.end()?"DETAILS / INSTANCE":(sceneSelection().size()>1?std::to_string(sceneSelection().size())+" selected / Primary":"DETAILS / "+selected->label).c_str(),right+8,top+7,accent);c.noClip();
+        c.clip(right+8,top,m_sceneRightWidth-88,30);c.text(*m_font,selected==allMarkers.end()?"DETAILS / INSTANCE":(sceneSelection().size()>1?std::to_string(sceneSelection().size())+" selected":"DETAILS / "+selected->label).c_str(),right+8,top+7,accent);c.noClip();
         if(selected!=allMarkers.end())button(kWidth-76,top+1,70,m_sceneClassDetails?"Instance":"Class");
         if(selected==allMarkers.end())c.paragraph(*m_font,"Select an actor in the viewport or World Outliner to edit its instance.",right+12,top+42,m_sceneRightWidth-24,muted);
         else if(m_sceneClassDetails)
@@ -2997,13 +3064,14 @@ namespace nx
             const auto name=sceneInstanceValues(m_document,*selected,owner,3)[0];
             const bool nameActive=m_visualInput==21&&m_sceneEditRow==3;
             drawInspectorField(c,right+6,top+32,m_sceneRightWidth-12,26,nameActive?m_visualText:(name.empty()?selected->label:name),nameActive,"Name");
-            c.clip(right+8,top+61,m_sceneRightWidth-16,19);c.text(*m_font,("Class: "+(definition?definition->title:selected->asset)).c_str(),right+8,top+62,muted);c.noClip();
+            c.clip(right+8,top+61,m_sceneRightWidth-16,19);c.text(*m_font,((m_sceneTransformCollapsed?"> Transform / ":"v Transform / ")+(definition?definition->title:selected->asset)).c_str(),right+8,top+62,muted);c.noClip();
             const char* rows[]={"Location (units)","Rotation (degrees)","Scale (ratio)"};
             const char* axes[]={"X","Y","Z"};const float cell=(m_sceneRightWidth-12)/3.f;
-            for(unsigned row=0;row<3;++row)
+            for(unsigned row=0;!m_sceneTransformCollapsed&&row<3;++row)
             {
                 const float yy=top+82+36.f*row;const bool wired=sceneInstanceWired(m_document,*selected,row);
                 auto values=sceneInstanceValues(m_document,*selected,owner,row);
+                for(const auto& member:allMarkers)if(member.id!=selected->id&&sceneHas(m_sceneMulti,member.id)){const auto other=sceneInstanceValues(m_document,member,owner,row);for(unsigned k=0;k<3;++k)if(values[k]!=other[k])values[k]="Mixed";}
                 const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
                 if(m_sceneDragPreview&&row==mode&&selected->graph==m_placementGraph&&selected->node==m_placementNode)
                     for(unsigned axis=0;axis<3;++axis)values[axis]=sceneNumber(m_sceneDragValues[axis]);
@@ -3019,8 +3087,8 @@ namespace nx
             button(right+6,top+224,m_sceneRightWidth-12,"Open spawn graph");
         }
         const char* viewNames[]={"Perspective","Top","Front","Right"};
-        const char* tools[]={viewNames[m_placement3D?0u:std::max(1u,m_sceneView)],"Frame",m_gizmoMode==0?"Move":m_gizmoMode==1?"Rotate":"Scale","Plane Y -","Plane Y +",sceneSnapLabels[m_gizmoMode][m_sceneSnap[m_gizmoMode]],m_sceneActorSnap?"Actor snap on":"Actor snap off"};
-        const float toolWidth=(sceneLayout().right+ox-(m_sceneLeftWidth+4))/7.f;
+        const char* tools[]={m_sceneFourViews?"Four views":viewNames[m_placement3D?0u:std::max(1u,m_sceneView)],"Frame",m_gizmoMode==0?"Move":m_gizmoMode==1?"Rotate":"Scale","Plane Y -","Plane Y +",sceneSnapLabels[m_gizmoMode][m_sceneSnap[m_gizmoMode]],m_sceneActorSnap?"Actor snap on":"Actor snap off"};
+        const float toolWidth=(sceneLayout(true).right+ox-(m_sceneLeftWidth+4))/7.f;
         for(unsigned n=0;n<7;++n)button((m_sceneLeftWidth+4)+toolWidth*n,76,toolWidth-4,tools[n]);
         c.text(*m_font,"v",m_sceneLeftWidth+toolWidth-10,82,accent);
         c.rect((m_sceneLeftWidth+4),contentTop,right-(m_sceneLeftWidth+4),m_sceneContentHeight,{0.16f,0.17f,0.19f,1});c.text(*m_font,"CONTENT BROWSER / drag reusable actors",(m_sceneLeftWidth+12),contentTop+3,accent);
@@ -3032,9 +3100,16 @@ namespace nx
         c.rect(right-6,112,4,kBottom-142,divider);
         c.rect(m_sceneLeftWidth+4,contentTop-8,right-m_sceneLeftWidth-12,4,divider);
         c.rect(right,detailsTop-6,m_sceneRightWidth,4,divider);
-        c.pop();drawVisualPlacement(c);
+        c.pop();
+        if(m_sceneFourViews)
+        {
+            const unsigned active=m_sceneView;
+            for(unsigned n=0;n<4;++n)if(n!=active){m_sceneView=n;m_placement3D=n==0;drawVisualPlacement(c);const auto pane=sceneLayout();c.rect(pane.left,pane.top,100,20,studioChrome);c.text(*m_font,viewNames[n],pane.left+5,pane.top+1,muted);}
+            m_sceneView=active;m_placement3D=active==0;drawVisualPlacement(c);const auto pane=sceneLayout();c.rect(pane.left,pane.top,100,20,studioSelected);c.text(*m_font,viewNames[active],pane.left+5,pane.top+1,text);
+        }
+        else drawVisualPlacement(c);
         if(m_sceneDeleteConfirm){c.push();c.translate(-ox,-oy);c.rect(0,0,kWidth,kHeight,{0,0,0,0.55f});c.roundRect(kWidth*0.5f-200,kHeight*0.5f-80,400,155,6,studioChrome);c.text(*m_font,"Delete selected actors?",kWidth*0.5f,kHeight*0.5f-56,text,Align::Center);c.text(*m_font,"Execution links are preserved. Ctrl+Z restores.",kWidth*0.5f,kHeight*0.5f-22,muted,Align::Center);button(kWidth*0.5f-150,kHeight*0.5f+30,140,"Cancel");button(kWidth*0.5f+10,kHeight*0.5f+30,140,"Delete");c.pop();}
-        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);c.rect(m_sceneLeftWidth+4,108,150,112,studioChrome);for(unsigned i=0;i<4;++i){c.rect(m_sceneLeftWidth+6,109+28.f*i,146,26,m_sceneView==i?studioSelected:studioRaised);c.text(*m_font,viewNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
+        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);c.rect(m_sceneLeftWidth+4,108,150,140,studioChrome);for(unsigned i=0;i<5;++i){c.rect(m_sceneLeftWidth+6,109+28.f*i,146,26,(i==4?m_sceneFourViews:!m_sceneFourViews&&m_sceneView==i)?studioSelected:studioRaised);c.text(*m_font,i==4?"Four viewports":viewNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
         if(m_visualInput&&m_visualInput!=21)
         {
             c.roundRect(420,286,440,130,6,{0.08f,0.12f,0.18f,1});
@@ -4661,12 +4736,7 @@ namespace nx
             }
             if(apply)
             {
-                auto values=m_sceneEditValues;std::string value=m_visualText;
-                if(m_sceneEditAxis>=0&&values.size()==3)
-                {
-                    values[static_cast<size_t>(m_sceneEditAxis)]=value;value=values[0]+","+values[1]+","+values[2];
-                }
-                if(!m_document.editVisualActorPlacement(m_sceneEditOwner,m_sceneEditId,m_visualProperty,value,m_status))return;
+                if(!applySceneProperty(m_sceneEditOwner,m_sceneEditId,static_cast<unsigned>(m_sceneEditRow),m_sceneEditAxis,m_visualText))return;
                 m_visualInput=0;input.setTyping(false);m_status="Instance property updated.";
                 if(click&&m_visualPlacement&&m_visualWorkspace)updateSceneWorkspace(s,x,y,left,click);
             }

@@ -1937,6 +1937,23 @@ NX_TEST(nativeActorOutlinerEditsStableInstanceAndPreservesClass)
     NX_EXPECT(copy.visualActorInstance(id,"Screen",copy.graphs[0].nodes[1].values,second,error)&&first==second);
 }
 
+NX_TEST(nativeSceneMultiPropertyAtomicAndMaterial)
+{
+    BlueprintDocument doc;doc.create();std::string id,error,before,after;
+    NX_EXPECT(doc.createVisualAsset("actor",id,error)&&doc.placeVisualActor("Screen",id,"0,0,0",error)&&doc.placeVisualActor("Screen",id,"4,0,0",error));
+    const auto a=doc.graphs[0].nodes[1].id,b=doc.graphs[0].nodes[2].id;
+    NX_EXPECT(doc.serialize(before,error));
+    NX_EXPECT(!doc.editSceneActorProperties("Screen",{{a,"2,0,0"},{b,"nan,0,0"}},"place",error));
+    NX_EXPECT(doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.editSceneActorProperties("Screen",{{a,"2,0,0"},{b,"6,0,0"}},"place",error));
+    NX_EXPECT(doc.undo()&&doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.redo());
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"color","0.2,0.4,0.6,1",error));
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"shine","0.5",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"color","2,0,0,1",error));
+    NX_EXPECT(doc.visualActorSource(id,after,error)&&after.find("shine")!=std::string::npos&&after.find("color")!=std::string::npos);
+}
+
 NX_TEST(nativeActorClassInheritancePropagatesAndResetsRootOverrides)
 {
     BlueprintDocument doc;doc.create();std::string parent,child,grand,error,source,bytes;

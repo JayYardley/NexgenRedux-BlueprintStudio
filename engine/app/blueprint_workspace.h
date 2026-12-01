@@ -124,7 +124,11 @@ namespace nx
         std::string m_placementPrimitive;
         size_t m_sceneContentFirst=0,m_scenePaletteFirst=0,m_sceneDetailsFirst=0,m_sceneComponent=0;
         unsigned m_scenePaletteCategory=0,m_sceneDetailsCategory=0;
-        bool m_sceneClassDetails=false,m_sceneDeleteConfirm=false;
+        bool m_sceneClassDetails=false,m_sceneDeleteConfirm=false,m_sceneFourViews=false,m_sceneTransformCollapsed=false;
+        unsigned m_sceneDetailsCollapsed=0;
+        std::string m_sceneFolderDrag;
+        float m_sceneFolderDragY=0;
+        bool m_sceneFolderDragging=false;
         std::string m_scenePaletteQuery,m_sceneDetailsQuery,m_sceneClassEditAsset;
         std::vector<std::string> m_sceneMulti,m_sceneHidden,m_sceneLocked,m_sceneCollapsed,m_sceneSolo,m_scenePendingDelete;
         std::vector<std::pair<std::string,std::string>> m_sceneFolders;
@@ -293,7 +297,8 @@ namespace nx
             float left=630,top=252,right=1000,bottom=548;
             float sideDx=0,sideDy=0,toolsDx=0,toolsDy=0,bottomDy=0;
         };
-        SceneLayout sceneLayout() const;
+        SceneLayout sceneLayout(bool full=false) const;
+        bool applySceneProperty(const std::string& owner,const std::string& primary,unsigned row,int axis,const std::string& value,bool relative=false);
         float m_sceneLeftWidth=224,m_sceneRightWidth=300,m_sceneContentHeight=112,m_sceneDetailsHeight=280;
         int m_sceneSplitter=0;
         bool m_tileActive=false;

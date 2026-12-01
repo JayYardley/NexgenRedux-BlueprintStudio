@@ -2647,6 +2647,32 @@ namespace nx
             {
                 if(!actorName(*item,value,error))return false;
             }
+            else if(property=="color")
+            {
+                if(value.empty())item->remove("color");
+                else
+                {
+                    auto* field=item->put("color");if(!field)return false;field->setArray();
+                    size_t start=0;unsigned channels=0;
+                    while(start<=value.size())
+                    {
+                        const auto comma=value.find(',',start);const auto channel=value.substr(start,comma==std::string::npos?comma:comma-start);
+                        if(!literal("literal:float",channel)||channels>=4){error="Use R,G,B,A values from 0 to 1.";return false;}
+                        const double n=std::strtod(channel.c_str(),nullptr);if(n<0||n>1){error="Color channels must be 0 to 1.";return false;}
+                        auto* componentValue=field->add();if(!componentValue)return false;componentValue->setNumber(n);++channels;
+                        if(comma==std::string::npos)break;start=comma+1;
+                    }
+                    if(channels!=4){error="Use four R,G,B,A channels.";return false;}
+                }
+            }
+            else if(property=="shine"||property=="glowing")
+            {
+                if(value.empty())item->remove(property.c_str());else{if(!literal("literal:float",value)){error="Enter a finite material value.";return false;}const double n=std::strtod(value.c_str(),nullptr);if(n<0||n>100){error="Material value must be 0 to 100.";return false;}if(!number(*item,property.c_str(),n))return false;}
+            }
+            else if(property=="twoSided"||property=="shadow")
+            {
+                if(value.empty())item->remove(property.c_str());else{if(value!="true"&&value!="false"){error="Use true or false.";return false;}auto* field=item->put(property.c_str());if(!field)return false;field->setFlag(value=="true");}
+            }
             else if(property=="camera")
             {
                 if(value.empty())item->remove("camera");
@@ -2815,6 +2841,20 @@ namespace nx
             }
         }
         error="The selected linked instance no longer exists.";return false;
+    }
+    bool BlueprintDocument::editSceneActorProperties(const std::string& owner,const std::vector<std::pair<std::string,std::string>>& edits,const std::string& property,std::string& error)
+    {
+        if(edits.empty()){error="Select actors to edit.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        std::unordered_set<std::string> seen;
+        for(const auto& edit:edits)
+        {
+            if(!seen.insert(edit.first).second){error="Duplicate actor in selection.";return false;}
+            if(!staged.editVisualActorPlacement(owner,edit.first,property,edit.second,error))return false;
+        }
+        if(staged.revision()==0){error.clear();return true;}
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);error.clear();return true;
     }
     bool BlueprintDocument::createPlacedPrimitive(const std::string& owner,const std::string& shape,const std::string& place,std::string& id,std::string& error)
     {
