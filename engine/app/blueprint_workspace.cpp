@@ -383,7 +383,8 @@ namespace nx
         if(group==1)return {graph?"Graph layout and commands":"Graph commands (Graph tab)","Undo    Ctrl+Z","Redo    Ctrl+Y","Function signature / level events","Toggle public / private"};
         if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight))};
         if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled))};
-        if(group==4)return {"Editor sky: "+std::string(on(m_sceneSky)),"Scene grid: "+std::string(on(m_sceneGrid)),"Camera speed: "+std::to_string(static_cast<int>(m_sceneFlightSpeed*10)/10.f)+" u/s","Camera FOV: "+std::to_string(static_cast<int>(m_sceneCameraFov))+" deg","Invert horizontal orbit: "+std::string(on(m_sceneInvertYaw)),"Invert vertical orbit: "+std::string(on(m_sceneInvertPitch)),m_uiScale==0?"UI density: Auto":m_uiScale==1?"UI density: 100%":m_uiScale==2?"UI density: 125%":"UI density: 150%",m_wireStyle==0?"Graph wires: Curved":m_wireStyle==1?"Graph wires: Orthogonal":"Graph wires: Straight","Confirm node deletion: "+std::string(on(m_confirmDelete)),"Reset scene camera preferences"};
+        char speedLabel[32];std::snprintf(speedLabel,sizeof(speedLabel),"%.2f",static_cast<double>(m_sceneFlightSpeed));
+        if(group==4)return {"Editor sky: "+std::string(on(m_sceneSky)),"Scene grid: "+std::string(on(m_sceneGrid)),"Camera speed: "+std::string(speedLabel)+" u/s","Camera FOV: "+std::to_string(static_cast<int>(m_sceneCameraFov))+" deg","Invert horizontal orbit: "+std::string(on(m_sceneInvertYaw)),"Invert vertical orbit: "+std::string(on(m_sceneInvertPitch)),m_uiScale==0?"UI density: Auto":m_uiScale==1?"UI density: 100%":m_uiScale==2?"UI density: 125%":"UI density: 150%",m_wireStyle==0?"Graph wires: Curved":m_wireStyle==1?"Graph wires: Orthogonal":"Graph wires: Straight","Confirm node deletion: "+std::string(on(m_confirmDelete)),"Reset scene camera preferences"};
         return {"Editor controls","About Blueprint Studio (Beta)"};
     }
     bool BlueprintWorkspace::updateStudioMenu(Services& s,float x,float y,bool click)
@@ -481,6 +482,7 @@ namespace nx
         }
         else if(row==0)m_notice="Scene: WASD flies in view direction; Shift accelerates; wheel while flying changes speed; wheel at rest zooms. Right drag rotates; middle drag pans; Space frames. Drag gizmos for fine transforms; Shift snaps. Ctrl+S saves, Ctrl+Z/Y undoes/redoes, Ctrl+Shift+P opens floating panels.";
         else m_notice="Nexgen Redux Blueprint Studio — Beta. Native graph, scene and widget authoring. Keep project backups and test exported projects on the target hardware.";
+        if(group==5&&m_actorEditor)leaveActorViewport(false); // shared help dialog uses the main workspace overlay
         return true;
     }
     void BlueprintWorkspace::drawStudioMenu(Canvas& c)
@@ -1823,6 +1825,16 @@ namespace nx
         }
         if(s.platform)
         {
+            // Optional screen-local, equirectangular preview sky imported through
+            // the existing native media browser. No scripts or runtime changes.
+            for(const char* filename:{"sky.png","sky.jpg","sky.jpeg","sky.dds","sky.tga"})
+            {
+                const auto picture=folder+"/asset/picture/"+filename;
+                if(!s.platform->fileTime(picture.c_str()))continue;
+                auto* sky=s.assets->texture(picture.c_str());
+                space.setSkyPicture(sky);s.assets->release(sky);
+                NX_INFO("Blueprint Studio: scene sky asset %s",filename);break;
+            }
             std::string nativeJson;
             if(blueprintScenePreview(*s.platform,m_document.assetRoot,owner,nativeJson,m_sceneNativeOmitted,m_sceneNativeError))
             {
@@ -2138,8 +2150,9 @@ namespace nx
                 m_sceneFocusY=std::clamp(m_sceneFocusY-units*forward*std::sin(m_scenePitch),-100000.f,100000.f);
                 m_sceneFocusZ=std::clamp(m_sceneFocusZ+units*(-side*std::sin(m_placementYaw)-forward*std::cos(m_placementYaw)*horizontal),-100000.f,100000.f);
                 m_placementReady=false;
-                if(!m_sceneCameraMoving)NX_INFO("Blueprint Studio: scene keyboard navigation");
+                if(!m_sceneCameraMoving)NX_INFO("Blueprint Studio: scene keyboard navigation Y %.6f",static_cast<double>(m_sceneFocusY));
             }
+            else if(m_sceneCameraMoving)NX_INFO("Blueprint Studio: scene keyboard stop Y %.6f",static_cast<double>(m_sceneFocusY));
             m_sceneCameraMoving=navigating;
             if(orbit||pan)
             {

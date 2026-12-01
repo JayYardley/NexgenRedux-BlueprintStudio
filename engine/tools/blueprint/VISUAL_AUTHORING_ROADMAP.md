@@ -144,4 +144,4 @@ Use mode-specific arrows/rings/scale handles, live isolated native preview and o
 
 Scene navigation follow-up: fine accelerated axis dragging with temporary Shift increments, camera-relative WASD, reversed horizontal orbit, Space frame and live XYZ instance inspector with reset and class/graph access. Verify on native Windows and X11; component-level inspector parity and arbitrary native entity editing remain outstanding.
 
-Free-flight and menu follow-up: view-directed vertical camera travel, movement-wheel speed, optional native procedural editor sky, shared menu bar and persistent editor preferences. Runtime sky authoring and project-sky import into the isolated preview are separate follow-ups.
+Free-flight and menu follow-up: view-directed vertical camera travel, movement-wheel speed, optional native procedural editor sky, shared menu bar and persistent editor preferences. Optional screen-local sky image replaces the procedural dome in the isolated preview. Runtime/dynamic sky authoring and importing scripted sky settings remain separate follow-ups.

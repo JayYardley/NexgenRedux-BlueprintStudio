@@ -236,6 +236,11 @@ with log.open("wb") as out:
         key("w",0.45)
         wait_for(lambda:log.read_text(errors="replace").count("scene keyboard navigation")>nav_count,"WASD scene navigation")
         assert capture("08a-camera-after-wasd")!=before_camera
+        wait_for(lambda:"scene keyboard stop Y " in log.read_text(errors="replace"),"flight stop")
+        flight_lines=log.read_text(errors="replace").splitlines()
+        start_y=float([line.split("scene keyboard navigation Y ")[-1] for line in flight_lines if "scene keyboard navigation Y " in line][-1])
+        stop_y=float([line.split("scene keyboard stop Y ")[-1] for line in flight_lines if "scene keyboard stop Y " in line][-1])
+        assert stop_y<start_y,"Forward flight did not follow downward camera pitch"
         # While flying, wheel changes speed rather than dolly distance.
         speed_count=log.read_text(errors="replace").count("scene flight speed ")
         xdo("keydown","w")
