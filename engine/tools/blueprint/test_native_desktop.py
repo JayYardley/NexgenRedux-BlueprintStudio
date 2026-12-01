@@ -458,7 +458,7 @@ with menu_log.open("wb") as out:
         enter_text("2")
         click(815, 249, window)
         click(815, 564, window)
-        # Drag the actor from the content list onto the plan, then move it.
+        # Drag the actor from the content list onto the plan. Body dragging must only select it; transforms require a gizmo.
         click(445, 564, window)
         def drag_plan(x1, y1, x2, y2):
             geo = display_guard.create_resource_object("window", window).get_geometry()
@@ -507,7 +507,7 @@ with menu_log.open("wb") as out:
         placements = [n for n in linked_graphs[0]["nodes"]
                       if n["kind"] == "actor:spawn-asset" and n["values"]["id"] == actor["id"]]
         assert len(placements) == 2
-        assert [float(v) for v in placements[-1]["values"]["place"].split(",")] == [5, 0, 3]
+        assert [float(v) for v in placements[-1]["values"]["place"].split(",")] == [3, 0, 2], "Actor-body drag moved the placed instance"
         assert any(n["kind"] == "api:Ui:Ui::draw:Canvas@" for n in linked_graphs[2]["nodes"])
         # The content drawer must create a real native UI thumbnail from this saved widget.
         click(1200, 688, window)

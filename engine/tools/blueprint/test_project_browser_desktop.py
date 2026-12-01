@@ -401,18 +401,24 @@ with log.open("wb") as out:
         click(1235,90)
         # Drag an actor below the next sibling, then move it back above that sibling.
         # Both operations must preserve runtime graph bytes and persist editor-only ordering.
-        root_ids=[n["id"] for g in saved_scene["graphs"] if g["name"]=="onEnter" for n in g["nodes"] if n["kind"]=="actor:spawn-asset"]
+        assigned={v["id"] for v in json.loads(organization.read_text()).get("folders",[]) if v["path"]}
+        root_ids=[n["id"] for g in saved_scene["graphs"] if g["name"]=="onEnter" for n in g["nodes"] if n["kind"]=="actor:spawn-asset" and g["owner"]+"/"+n["id"] not in assigned]
         assert len(root_ids)>=3
         before_order=json.loads(path.read_text())
-        xdo("mousemove","--window",window,1080,157); xdo("mousedown",1)
+        drop_count=log.read_text(errors="replace").count("Outliner drop ")
+        xdo("mousemove","--window",window,1080,157)
+        time.sleep(0.15)
+        xdo("mousedown",1)
         try:
+            time.sleep(0.3)
             xdo("mousemove","--window",window,1080,195)
-            time.sleep(0.35)
+            time.sleep(0.5)
             capture("08a-outliner-insertion-ghost")
         finally:
             xdo("mouseup",1)
         def order_ids():
             return [v.split("/")[-1] for v in json.loads(organization.read_text()).get("folderOrder",[])]
+        wait_for(lambda:log.read_text(errors="replace").count("Outliner drop ")>drop_count,"Outliner receives release after sibling")
         wait_for(lambda:order_ids()[:2]==[root_ids[1],root_ids[0]],"drop actor after sibling")
         assert json.loads(path.read_text())==before_order,"Outliner order changed runtime document"
         drag(1080,185,1080,147)
