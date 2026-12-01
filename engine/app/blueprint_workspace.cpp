@@ -2524,7 +2524,8 @@ namespace nx
             const bool navigating=!s.input->typing()&&!held(Key::Control)&&!held(Key::Alt)&&(forward!=0||side!=0);
             const float dt=m_sceneCameraMoving?static_cast<float>(std::clamp(now-m_sceneCameraAt,0.0,0.05)):0.f;
             m_sceneCameraAt=now;
-            if(navigating)
+            const bool adjustFlightSpeed=navigating||(m_visualWorkspace&&orbit&&!s.input->typing()&&!held(Key::Control)&&!held(Key::Alt));
+            if(adjustFlightSpeed)
             {
                 const float flightWheel=s.input->wheel();
                 if(flightWheel!=0)
@@ -2533,6 +2534,9 @@ namespace nx
                     m_status="Camera speed: "+sceneNumber(m_sceneFlightSpeed)+" units/s";saveLayout(s);
                     NX_INFO("Blueprint Studio: scene flight speed %.3f",static_cast<double>(m_sceneFlightSpeed));
                 }
+            }
+            if(navigating)
+            {
                 const float units=m_sceneFlightSpeed*dt*(held(Key::Shift)?3.f:1.f)/std::max(1.f,std::hypot(forward,side));
                 const float horizontal=std::cos(m_scenePitch);
                 m_sceneFocusX=std::clamp(m_sceneFocusX+units*(side*std::cos(m_placementYaw)-forward*std::sin(m_placementYaw)*horizontal),-100000.f,100000.f);
@@ -2781,8 +2785,11 @@ namespace nx
         const auto authoredMarkers=actorMarkers(m_document,assetScreen());
         const auto& target=m_document.target();
         const auto sceneBudget=std::to_string(authoredMarkers.size())+" authored placements | "+(target.xbox()?std::to_string(target.ram)+" MiB unified RAM":"Target selected")+" | actual runtime fit unknown";
-        c.rect(planLeft,planTop,planRight-planLeft,20,{0.11f,0.15f,0.20f,0.92f});c.clip(planLeft+6,planTop,planRight-planLeft-146,20);c.text(*m_font,sceneBudget.c_str(),planLeft+6,planTop+1,muted);c.noClip();
-        if(m_placement3D)c.text(*m_font,("Speed "+sceneNumber(m_sceneFlightSpeed)+" u/s").c_str(),planRight-8,planTop+1,accent,Align::Right);
+        if(!m_visualWorkspace)
+        {
+            c.rect(planLeft,planBottom-20,planRight-planLeft,20,{0.11f,0.15f,0.20f,0.92f});c.clip(planLeft+6,planBottom-20,std::max(1.f,planRight-planLeft-12),20);c.text(*m_font,sceneBudget.c_str(),planLeft+6,planBottom-19,muted);c.noClip();
+        }
+        if(m_placement3D){c.clip(planLeft+100,planTop,std::max(1.f,planRight-planLeft-100),20);c.text(*m_font,("Speed "+sceneNumber(m_sceneFlightSpeed)+" u/s").c_str(),planRight-8,planTop+1,accent,Align::Right);c.noClip();}
         for(const auto& marker:authoredMarkers)
         {
             if(sceneHidden(marker.id))continue;
@@ -2977,10 +2984,10 @@ namespace nx
         if(modeHeld&&!m_sceneModeHeld&&!m_placementDragging&&!s.input->typing()&&!sceneKeys[static_cast<size_t>(Key::Control)]&&!sceneKeys[static_cast<size_t>(Key::Alt)]){m_gizmoMode=(m_gizmoMode+1)%3;NX_INFO("Blueprint Studio: scene gizmo mode %u",m_gizmoMode);}
         m_sceneModeHeld=modeHeld;
         if(m_placementDragging){updateVisualPlacement(s,x,y,left,click);return;}
-        if(m_sceneFourViews&&click&&in(x,y,layout.left,layout.top,layout.right,layout.bottom))
+        if(m_sceneFourViews&&!m_sceneOrbit&&!m_scenePan&&!m_sceneSplitter&&m_sceneFolderDrag.empty()&&(click||s.input->raw().mouseButtons[1]||s.input->wheel()!=0)&&in(x,y,layout.left,layout.top,layout.right,layout.bottom))
         {
             const unsigned pane=(x>(layout.left+layout.right)*0.5f?1u:0u)+(y>(layout.top+layout.bottom)*0.5f?2u:0u);
-            if(pane!=m_sceneView){setSceneView(pane);return;}
+            if(pane!=m_sceneView){setSceneView(pane);if(click&&!s.input->raw().mouseButtons[1]&&s.input->wheel()==0)return;}
         }
         if(click&&!m_sceneOrbit&&!m_scenePan)
         {
@@ -3214,7 +3221,7 @@ namespace nx
             const auto& m=rows[rowFirst+i];const float yy=144+28.f*static_cast<float>(i),indent=std::min(60.f,12.f*static_cast<float>(m.depth));
             const bool selectedRow=!m.group&&(m.id==m_placementSelectedId||sceneHas(m_sceneMulti,m.id));
             c.rect(right+6,yy,m_sceneRightWidth-12,26,selectedRow?studioSelected:i%2?studioRaised:studioPanel);
-            if(m_sceneFolderDragging&&m.group)c.roundLine(right+6,yy,m_sceneRightWidth-12,26,2,1,accent);
+            if(m_sceneFolderDragging&&in(m_studioPointerX,m_studioPointerY,right,yy,kWidth,yy+28))c.roundLine(right+6,yy,m_sceneRightWidth-12,26,2,2,accent);
             c.clip(right+10,yy,m_sceneRightWidth-70,26);
             if(m.group){c.text(*m_font,sceneHas(m_sceneCollapsed,m.id)?">":"v",right+12+indent,yy+4,accent);c.roundLine(right+26+indent,yy+8,15,12,2,1.5f,accent);c.rect(right+27+indent,yy+5,7,4,accent);}
             else sceneActorIcon(c,"",right+13+indent,yy+3,sceneHidden(m.id)?muted:accent);
@@ -3318,6 +3325,24 @@ namespace nx
             restoreSceneCamera(active);drawVisualPlacement(c);const auto pane=sceneLayout();c.rect(pane.left,pane.top,100,20,studioSelected);c.text(*m_font,viewNames[active],pane.left+5,pane.top+1,text);
         }
         else drawVisualPlacement(c);
+        {
+            const auto viewport=sceneLayout(true);const auto& target=m_document.target();
+            const auto budget=std::to_string(allMarkers.size())+" authored placements | "+(target.xbox()?std::to_string(target.ram)+" MiB unified RAM":"Target selected")+" | actual runtime fit unknown";
+            c.rect(viewport.left,viewport.bottom-22,viewport.right-viewport.left,22,{0.11f,0.15f,0.20f,0.92f});
+            c.clip(viewport.left+6,viewport.bottom-22,std::max(1.f,viewport.right-viewport.left-12),22);c.text(*m_font,budget.c_str(),viewport.left+6,viewport.bottom-20,muted);c.noClip();
+        }
+        if(m_sceneFolderDragging)
+        {
+            c.push();c.translate(-ox,-oy);
+            const auto dragged=std::find_if(allMarkers.begin(),allMarkers.end(),[&](const ActorMarker& marker){return marker.id==m_sceneFolderDrag;});
+            const auto ids=sceneSelection();const bool valid=in(m_studioPointerX,m_studioPointerY,right,144,kWidth,detailsTop-38);
+            const auto drop=valid?rowFirst+static_cast<size_t>((m_studioPointerY-144)/28):rows.size();
+            const auto destination=drop<rows.size()&&!rows[drop].folder.empty()?rows[drop].folder:std::string("Root");
+            const auto label=ids.size()>1?std::to_string(ids.size())+" actors":dragged!=allMarkers.end()?dragged->label:std::string("Actor");
+            const float ghostWidth=220.f,gx=std::clamp(m_studioPointerX-ghostWidth-12.f,0.f,std::max(0.f,kWidth-ghostWidth)),gy=std::clamp(m_studioPointerY+12.f,0.f,std::max(0.f,kHeight-48.f));
+            c.roundRect(gx,gy,ghostWidth,48,4,studioChrome);c.roundLine(gx,gy,ghostWidth,48,4,1.5f,valid?accent:muted);
+            c.clip(gx+8,gy,ghostWidth-16,48);c.text(*m_font,label.c_str(),gx+8,gy+4,text);c.text(*m_font,valid?("Move to "+destination).c_str():"Outside Outliner",gx+8,gy+25,muted);c.noClip();c.pop();
+        }
         if(m_sceneDeleteConfirm){c.push();c.translate(-ox,-oy);c.rect(0,0,kWidth,kHeight,{0,0,0,0.55f});c.roundRect(kWidth*0.5f-200,kHeight*0.5f-80,400,155,6,studioChrome);c.text(*m_font,"Delete selected actors?",kWidth*0.5f,kHeight*0.5f-56,text,Align::Center);c.text(*m_font,"Execution links are preserved. Ctrl+Z restores.",kWidth*0.5f,kHeight*0.5f-22,muted,Align::Center);button(kWidth*0.5f-150,kHeight*0.5f+30,140,"Cancel");button(kWidth*0.5f+10,kHeight*0.5f+30,140,"Delete");c.pop();}
         if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const char* menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual"};c.rect(m_sceneLeftWidth+4,108,200,252,studioChrome);for(unsigned i=0;i<9;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:m_sceneSharedPivot;c.rect(m_sceneLeftWidth+6,109+28.f*i,196,26,enabled?studioSelected:studioRaised);c.text(*m_font,menuNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
         if(m_visualInput==26){drawRGB(c);return;}
@@ -5174,7 +5199,20 @@ namespace nx
             {updateWidgetDesigner(s,x,y,left,click);return;}
             x=hx;y=hy;
         }
-        if(m_visualPlacement&&m_visualWorkspace){updateSceneWorkspace(s,x,y,left,click);return;}
+        if(m_visualPlacement&&m_visualWorkspace)
+        {
+            if((pressed&64u)&&!input.typing()&&!m_sceneDeleteConfirm&&!m_sceneViewMenu&&!m_placementDragging&&!m_sceneSplitter&&m_sceneFolderDrag.empty()&&!m_sceneOrbit&&!m_scenePan)
+            {
+                m_scenePendingDelete=sceneSelection();
+                if(!m_scenePendingDelete.empty())
+                {
+                    if(m_confirmDelete)m_sceneDeleteConfirm=true;
+                    else {editSceneSelection(false);m_scenePendingDelete.clear();}
+                }
+                return;
+            }
+            updateSceneWorkspace(s,x,y,left,click);return;
+        }
         if(m_visualPlacement)
         {
             const auto scene=sceneLayout();const auto layout=widgetLayout();
@@ -9002,7 +9040,7 @@ namespace nx
             view.context="editor-settings";view.enabled=!m_playing;view.action="Toggle / reset";view.help="Select a setting, enter an exact value and Apply. Changes take effect immediately; this window stays open.";
             const auto flag=[](bool b){return b?"On":"Off";};
             add("freeLook","Camera: first-person look",flag(m_sceneFreeLook));add("fov","Camera field of view (30-100)",sceneNumber(m_sceneCameraFov),true);
-            add("speed","Camera speed (units/s)",sceneNumber(m_sceneFlightSpeed),true);add("plane","Placement plane Y",sceneNumber(m_sceneDefaultPlane),true);
+            add("speed","Camera speed (units/s)",sceneNumber(m_sceneFlightSpeed),true);add("cameraSlow","Camera preset: Precision (4 u/s, 50 deg)");add("cameraNormal","Camera preset: Standard (12 u/s, 55 deg)");add("cameraFast","Camera preset: Large scene (48 u/s, 75 deg)");add("plane","Placement plane Y",sceneNumber(m_sceneDefaultPlane),true);
             add("sky","Editor sky",flag(m_sceneSky));add("grid","World grid",flag(m_sceneGrid));add("yaw","Invert horizontal rotation",flag(m_sceneInvertYaw));add("pitch","Invert vertical rotation",flag(m_sceneInvertPitch));
             add("interval","Autosave interval (seconds; 0 disables)",sceneNumber(m_autosaveSeconds),true);add("projectAutosave","Autosave named project (otherwise recovery only)",flag(m_autosaveProject));
             add("density","UI density (0 auto, 1=100%, 2=125%, 3=150%)",std::to_string(m_uiScale),true);add("wires","Graph wires (0 curved, 1 orthogonal, 2 straight)",std::to_string(m_wireStyle),true);
@@ -9239,7 +9277,10 @@ namespace nx
                 }
                 else if(command.action==StudioPanelAction::Activate)
                 {
-                    if(key=="freeLook")m_sceneFreeLook=!m_sceneFreeLook;
+                    if(key=="cameraSlow"){m_sceneFlightSpeed=4;m_sceneCameraFov=50;}
+                    else if(key=="cameraNormal"){m_sceneFlightSpeed=12;m_sceneCameraFov=55;}
+                    else if(key=="cameraFast"){m_sceneFlightSpeed=48;m_sceneCameraFov=75;}
+                    else if(key=="freeLook")m_sceneFreeLook=!m_sceneFreeLook;
                     else if(key=="sky")m_sceneSky=!m_sceneSky;else if(key=="grid")m_sceneGrid=!m_sceneGrid;else if(key=="yaw")m_sceneInvertYaw=!m_sceneInvertYaw;else if(key=="pitch")m_sceneInvertPitch=!m_sceneInvertPitch;
                     else if(key=="projectAutosave")m_autosaveProject=!m_autosaveProject;else if(key=="confirm")m_confirmDelete=!m_confirmDelete;
                     else if(key=="reset"){m_sceneFlightSpeed=12;m_sceneCameraFov=55;m_sceneDefaultPlane=m_placementHeight=0;m_sceneFreeLook=m_sceneSky=m_sceneGrid=m_sceneInvertYaw=m_confirmDelete=true;m_sceneInvertPitch=m_autosaveProject=false;m_autosaveSeconds=2;m_uiScale=m_wireStyle=0;for(auto& tab:m_visualTabs)if(!tab.widget)tab.height=0;}
