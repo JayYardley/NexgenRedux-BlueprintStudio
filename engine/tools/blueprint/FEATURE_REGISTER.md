@@ -253,3 +253,6 @@ User screenshots show horizontal stretching of palette/hierarchy glyphs and cont
 
 ### Beta 8.6.1 release candidate
 Beta 8.6 b94a7ca passed full Release 46531317352 and was published. Development 75678fe passed Quick 46536467077 and Windows Development 46536467037. Beta 8.6.1 preserves the published release tree and integrates the panel aspect/detachment correction and its new X11 regression. Full exact-commit release verification and interactive Windows acceptance remain required. No universal docking or detached rendered viewport completion is claimed.
+
+### Scene transform overhaul (development)
+Scene viewport Move uses colored arrowheads; Rotate uses projected axis rings with ring hit testing and signed angular tracking (edge-on tangent fallback); Scale retains square handles. Existing linked instances preview their actual private World transform during drag, commit once on release, cancel/rebuild on Escape or invalid release, and retain root offsets. Grid steps off/0.1/1/5, rotation off/5/15/45 degrees, scale off/0.1/0.25/0.5, optional nearby actor-pivot axis alignment with guide. Snap settings are session-only; actor snapping aligns pivots rather than mesh bounds, and arbitrary saved native scene context remains read-only here. Windows compilation and live desktop verification required.

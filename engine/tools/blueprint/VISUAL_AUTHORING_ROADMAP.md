@@ -138,3 +138,6 @@ The content library placement plan can switch to a native Space renderer, with a
 ## Beta 8.5 visual target
 
 See [Studio visual design](STUDIO_VISUAL_DESIGN.md). The README illustrations are prospective concepts, not screenshots. Preserve real node semantics, target constraints and existing editor interaction tests while improving the native presentation.
+
+### Scene transform development
+Use mode-specific arrows/rings/scale handles, live isolated native preview and one undoable document commit, independently selectable move/rotation/scale increments and actor-pivot alignment with on-screen feedback. Mesh surface/edge/vertex snapping and editable arbitrary native scene context remain open. Verify drag, cancellation, undo and persistence before claiming completion.

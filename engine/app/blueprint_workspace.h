@@ -227,13 +227,21 @@ namespace nx
         unsigned m_gizmoMode=0; // translate, rotate, scale
         float m_gizmoDx=0,m_gizmoDy=0,m_gizmoInitial[3]={};
         bool gizmoAxis(float wx,float wy,float wz,unsigned axis,float& x,float& y,float& dx,float& dy)const;
+        bool sceneRingBasis(float wx,float wy,float wz,unsigned axis,float& ox,float& oy,float& ax,float& ay,float& bx,float& by)const;
+        bool sceneRingAngle(float x,float y,float& angle)const;
+        unsigned m_sceneSnap[3]={1,2,0}; // move 0.1, rotate 15 degrees, scale off
+        bool m_sceneActorSnap=false,m_sceneDragPreview=false,m_sceneRotateTracking=false;
+        float m_sceneDragValues[3]={},m_sceneRingCenterX=0,m_sceneRingCenterY=0,m_sceneRingAX=0,m_sceneRingAY=0,m_sceneRingBX=0,m_sceneRingBY=0,m_sceneRotateLast=0,m_sceneRotateTotal=0;
+        std::string m_sceneSnapTarget;
+        void beginSceneTransform();
+        void previewSceneTransform(float x,float y);
         World* m_placementWorld=nullptr;
         size_t m_placementRevision=static_cast<size_t>(-1);
         std::string m_placementScreen;
         float m_placementYaw=0.65f,m_placementDistance=25,m_placementHeight=0;
         float m_sceneFocusX=0,m_sceneFocusY=0,m_sceneFocusZ=0,m_scenePitch=0.576375f;
         bool m_sceneOrbit=false,m_scenePan=false;
-        float m_scenePointerX=0,m_scenePointerY=0,m_placementMoveHeight=0;
+        float m_scenePointerX=0,m_scenePointerY=0;
         void frameScenePlacement();
         unsigned m_placementOmitted=0,m_sceneNativeShown=0,m_sceneNativeOmitted=0;
         std::string m_sceneNativeError;
@@ -266,7 +274,7 @@ namespace nx
         void drawTileEditor(Canvas& c);
         std::vector<std::pair<unsigned,std::string>> m_placementRoots;
         float m_placementGrabWorldX=0,m_placementGrabWorldZ=0;
-        void cancelVisualPlacement(){m_placementGrabWorldX=m_placementGrabWorldZ=0;m_gizmoAxis=-1;m_placementDragging=false;m_placementAsset.clear();m_placementPrimitive.clear();m_placementGraph=m_placementNode=static_cast<size_t>(-1);}
+        void cancelVisualPlacement(){if(m_sceneDragPreview)m_placementRevision=static_cast<size_t>(-1);m_sceneDragPreview=m_sceneRotateTracking=false;m_sceneSnapTarget.clear();m_placementGrabWorldX=m_placementGrabWorldZ=0;m_gizmoAxis=-1;m_placementDragging=false;m_placementAsset.clear();m_placementPrimitive.clear();m_placementGraph=m_placementNode=static_cast<size_t>(-1);}
         size_t m_widgetPaletteFirst=0;
         unsigned m_widgetPaletteCategory=0;
         std::string m_widgetPaletteDrag,m_widgetPaletteParent;

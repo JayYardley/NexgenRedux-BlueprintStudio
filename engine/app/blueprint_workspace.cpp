@@ -1738,18 +1738,30 @@ namespace nx
         m_status=found?"Framed scene actors.":"Reset empty scene view.";
         NX_INFO("Blueprint Studio: %s",m_status.c_str());
     }
+    namespace
+    {
+        constexpr float sceneSnapSteps[3][4]={{0.f,0.1f,1.f,5.f},{0.f,5.f,15.f,45.f},{0.f,0.1f,0.25f,0.5f}};
+        constexpr const char* sceneSnapLabels[3][4]={{"Grid off","Grid 0.1","Grid 1","Grid 5"},{"Angle off","Angle 5","Angle 15","Angle 45"},{"Scale off","Scale .1","Scale .25","Scale .5"}};
+        float sceneSnapValue(float value,float step){return step>0?std::round(value/step)*step:value;}
+        float sceneSegmentDistance(float x,float y,float ax,float ay,float bx,float by)
+        {
+            const float dx=bx-ax,dy=by-ay,den=dx*dx+dy*dy;
+            const float t=den>0.0001f?std::clamp(((x-ax)*dx+(y-ay)*dy)/den,0.f,1.f):0.f;
+            return std::hypot(x-ax-t*dx,y-ay-t*dy);
+        }
+    }
     bool BlueprintWorkspace::placementPoint(float x,float y,float height,float& wx,float& wz) const
     {
         const auto layout=sceneLayout();
         const float planCenterX=(layout.left+layout.right)*0.5f,planCenterY=(layout.top+layout.bottom)*0.5f;
-        if(!m_placement3D){wx=std::round((x-planCenterX)/planScale);wz=std::round((y-planCenterY)/planScale);return true;}
+        if(!m_placement3D){wx=(x-planCenterX)/planScale;wz=(y-planCenterY)/planScale;return true;}
         if(!m_placementWorld||!m_placementReady)return false;
         const auto& space=m_placementWorld->space();
         const auto ray=space.rayThrough({x+modalX(),y+modalY()}),eye=space.cameraPlace();
         if(std::abs(ray.y)<0.00001f)return false;
         const float t=(height-eye.y)/ray.y;
         if(!(t>0&&t<10000))return false;
-        wx=std::round(eye.x+ray.x*t);wz=std::round(eye.z+ray.z*t);
+        wx=eye.x+ray.x*t;wz=eye.z+ray.z*t;
         return std::isfinite(wx)&&std::isfinite(wz)&&std::abs(wx)<=100000&&std::abs(wz)<=100000;
     }
     bool BlueprintWorkspace::placementProject(float wx,float wy,float wz,float& x,float& y) const
@@ -1768,6 +1780,101 @@ namespace nx
         dx=endX-x;dy=endY-y;
         return dx*dx+dy*dy>0.25f;
     }
+    bool BlueprintWorkspace::sceneRingBasis(float wx,float wy,float wz,unsigned axis,float& ox,float& oy,float& ax,float& ay,float& bx,float& by)const
+    {
+        float dummyX=0,dummyY=0;
+        if(!gizmoAxis(wx,wy,wz,(axis+1)%3,ox,oy,ax,ay)||!gizmoAxis(wx,wy,wz,(axis+2)%3,dummyX,dummyY,bx,by))return false;
+        const float extent=std::max(std::hypot(ax,ay),std::hypot(bx,by));
+        if(extent<0.5f)return false;
+        const float factor=56.f/extent;ax*=factor;ay*=factor;bx*=factor;by*=factor;
+        return true;
+    }
+    bool BlueprintWorkspace::sceneRingAngle(float x,float y,float& angle)const
+    {
+        const float det=m_sceneRingAX*m_sceneRingBY-m_sceneRingAY*m_sceneRingBX;
+        if(std::abs(det)<100.f)return false;
+        const float px=x-m_sceneRingCenterX,py=y-m_sceneRingCenterY;
+        const float a=(px*m_sceneRingBY-py*m_sceneRingBX)/det,b=(m_sceneRingAX*py-m_sceneRingAY*px)/det;
+        if(a*a+b*b<0.01f)return false;
+        angle=std::atan2(b,a);return true;
+    }
+    void BlueprintWorkspace::beginSceneTransform()
+    {
+        for(unsigned i=0;i<3;++i)m_sceneDragValues[i]=m_gizmoInitial[i];
+        m_sceneDragPreview=false;m_sceneSnapTarget.clear();m_sceneRotateTotal=0;
+        m_sceneRotateTracking=m_gizmoAxis>=0&&m_gizmoMode==1&&sceneRingAngle(m_placementStartX,m_placementStartY,m_sceneRotateLast);
+    }
+    void BlueprintWorkspace::previewSceneTransform(float x,float y)
+    {
+        const auto markers=actorMarkers(m_document,assetScreen());
+        const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& item){return item.graph==m_placementGraph&&item.node==m_placementNode;});
+        if(selected==markers.end())return;
+        const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
+        float values[3]={m_gizmoInitial[0],m_gizmoInitial[1],m_gizmoInitial[2]};
+        const float step=sceneSnapSteps[mode][m_sceneSnap[mode]];
+        if(m_gizmoAxis>=0)
+        {
+            const auto axis=static_cast<unsigned>(m_gizmoAxis);
+            const float denom=m_gizmoDx*m_gizmoDx+m_gizmoDy*m_gizmoDy;
+            if(denom<0.0001f)return;
+            float delta=((x-m_placementStartX)*m_gizmoDx+(y-m_placementStartY)*m_gizmoDy)/denom;
+            if(mode==1&&m_sceneRotateTracking)
+            {
+                float angle=0;
+                if(sceneRingAngle(x,y,angle)){m_sceneRotateTotal+=std::remainder(angle-m_sceneRotateLast,6.28318530718f);m_sceneRotateLast=angle;}
+                delta=m_sceneRotateTotal*57.2957795131f;
+            }
+            if(mode==2)delta*=0.25f;
+            values[axis]+=sceneSnapValue(delta,step);
+        }
+        else
+        {
+            float wx=0,wz=0;if(!placementPoint(x,y,selected->y,wx,wz))return;
+            values[0]+=sceneSnapValue(wx+m_placementGrabWorldX-values[0],step);
+            values[2]+=sceneSnapValue(wz+m_placementGrabWorldZ-values[2],step);
+        }
+        m_sceneSnapTarget.clear();
+        if(mode==0&&m_sceneActorSnap)
+        {
+            // Align selected pivot coordinates to nearby authored actor pivots.
+            // Screen-space tolerance keeps this stable while zooming.
+            float best=10.f;unsigned bestAxis=0;float bestValue=0;
+            for(const auto& other:markers)if(other.id!=selected->id)
+            {
+                const float target[]={other.x,other.y,other.z};
+                for(unsigned axis=0;axis<3;++axis)
+                {
+                    if(m_gizmoAxis>=0?axis!=static_cast<unsigned>(m_gizmoAxis):axis==1)continue;
+                    float ox=0,oy=0,dx=0,dy=0;
+                    if(!gizmoAxis(values[0],values[1],values[2],axis,ox,oy,dx,dy))continue;
+                    const float gap=std::abs(target[axis]-values[axis])*std::hypot(dx,dy);
+                    if(gap<best){best=gap;bestAxis=axis;bestValue=target[axis];m_sceneSnapTarget=other.id;}
+                }
+            }
+            if(!m_sceneSnapTarget.empty())values[bestAxis]=bestValue;
+        }
+        for(unsigned i=0;i<3;++i)values[i]=std::clamp(values[i],mode==2?0.01f:-100000.f,100000.f);
+        if(!std::isfinite(values[0])||!std::isfinite(values[1])||!std::isfinite(values[2]))return;
+        if(!m_sceneDragPreview&&std::hypot(x-m_placementStartX,y-m_placementStartY)<3.f)return;
+        if(m_placementWorld&&m_placementReady)
+        {
+            const auto root=std::find_if(m_placementRoots.begin(),m_placementRoots.end(),[&](const auto& item){return item.second==selected->id;});
+            if(root!=m_placementRoots.end())
+            {
+                auto& space=m_placementWorld->space();
+                if(auto* spatial=space.getSpatial(root->first))
+                {
+                    if(mode==0)spatial->place=spatial->place+Vec3(values[0]-m_sceneDragValues[0],values[1]-m_sceneDragValues[1],values[2]-m_sceneDragValues[2]);
+                    else if(mode==1)spatial->turn=Quat::fromAngles(Vec3(values[0],values[1],values[2]));
+                    else spatial->size=Vec3(values[0],values[1],values[2]);
+                    m_placementWorld->eachEntity([&](u32 entity,const World::Entity&){space.transform(entity&0xffffu);});
+                    if(!m_sceneDragPreview)NX_INFO("Blueprint Studio: scene transform live preview");
+                }
+            }
+        }
+        for(unsigned i=0;i<3;++i)m_sceneDragValues[i]=values[i];
+        m_sceneDragPreview=true;
+    }
     void BlueprintWorkspace::updateVisualPlacement(Services& s,float x,float y,bool left,bool click)
     {
         const auto layout=sceneLayout();
@@ -1775,10 +1882,12 @@ namespace nx
         m_placementX=x;m_placementY=y;
         if(m_placementDragging)
         {
-            if(left)return;
             if(m_document.revision()!=m_placementDragRevision){cancelVisualPlacement();m_status="Placement cancelled: document changed.";return;}
-            if(m_placementGraph!=static_cast<size_t>(-1)&&std::abs(x-m_placementStartX)<3&&std::abs(y-m_placementStartY)<3){cancelVisualPlacement();return;}
-            if(in(x,y,planLeft,planTop,planRight,planBottom))
+            const bool insideDrag=in(x,y,planLeft,planTop,planRight,planBottom);
+            if(m_placementGraph!=static_cast<size_t>(-1)&&insideDrag)previewSceneTransform(x,y);
+            if(left)return;
+            if(m_placementGraph!=static_cast<size_t>(-1)&&!m_sceneDragPreview){cancelVisualPlacement();return;}
+            if(insideDrag)
             {
                 bool ok=false;
                 if(m_placementGraph!=static_cast<size_t>(-1))
@@ -1786,24 +1895,10 @@ namespace nx
                     const auto markers=actorMarkers(m_document,assetScreen());
                     for(const auto& marker:markers)if(marker.graph==m_placementGraph&&marker.node==m_placementNode)
                     {
-                        if(m_gizmoAxis>=0)
-                        {
-                            const float delta=((x-m_placementStartX)*m_gizmoDx+(y-m_placementStartY)*m_gizmoDy)/(m_gizmoDx*m_gizmoDx+m_gizmoDy*m_gizmoDy);
-                            auto values=std::vector<float>{m_gizmoInitial[0],m_gizmoInitial[1],m_gizmoInitial[2]};
-                            auto& v=values[static_cast<size_t>(m_gizmoAxis)];
-                            if(m_gizmoMode==0)v+=std::round(delta*10.f)/10.f;
-                            else if(m_gizmoMode==1)v+=std::round(delta*15.f);
-                            else v=std::max(0.01f,v+delta*0.25f);
-                            const char* property=m_gizmoMode==0?"place":m_gizmoMode==1?"rotationOverride":"sizeOverride";
-                            ok=m_document.editVisualActorPlacement(assetScreen(),marker.id,property,std::to_string(values[0])+","+std::to_string(values[1])+","+std::to_string(values[2]),m_status);
-                        }
-                        else
-                        {
-                            const float height=marker.y;
-                            float wx=0,wz=0;
-                            if(placementPoint(x,y,height,wx,wz))ok=m_document.editVisualActorPlacement(assetScreen(),marker.id,"place",std::to_string(wx+m_placementGrabWorldX)+","+std::to_string(height)+","+std::to_string(wz+m_placementGrabWorldZ),m_status);
-                            else m_status="No forward intersection with placement plane.";
-                        }
+                        const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
+                        const char* property=mode==0?"place":mode==1?"rotationOverride":"sizeOverride";
+                        bool changed=false;for(unsigned i=0;i<3;++i)changed|=std::abs(m_sceneDragValues[i]-m_gizmoInitial[i])>0.0001f;
+                        if(changed)ok=m_document.editVisualActorPlacement(assetScreen(),marker.id,property,std::to_string(m_sceneDragValues[0])+","+std::to_string(m_sceneDragValues[1])+","+std::to_string(m_sceneDragValues[2]),m_status);
                         break;
                     }
                 }
@@ -1812,7 +1907,8 @@ namespace nx
                     const float height=m_placement3D?m_placementHeight:0;float wx=0,wz=0;
                     if(placementPoint(x,y,height,wx,wz))
                     {
-                        const auto place=std::to_string(wx)+","+std::to_string(height)+","+std::to_string(wz);
+                        const float step=sceneSnapSteps[0][m_sceneSnap[0]];
+                        const auto place=std::to_string(sceneSnapValue(wx,step))+","+std::to_string(height)+","+std::to_string(sceneSnapValue(wz,step));
                         if(m_placementPrimitive.empty())ok=m_document.placeVisualActor(assetScreen(),m_placementAsset,place,m_status);
                         else ok=m_document.createPlacedPrimitive(assetScreen(),m_placementPrimitive,place,m_visualSelection,m_status);
                         if(ok&&m_visualWorkspace){const auto markers=actorMarkers(m_document,assetScreen());if(!markers.empty()){m_placementSelectedId=markers.back().id;m_placementSelectedOwner=assetScreen();m_visualSelection=markers.back().asset;}}
@@ -1935,12 +2031,33 @@ namespace nx
         if(!in(x,y,planLeft,planTop,planRight,planBottom))return;
         if(m_placement3D&&!m_placementSelectedId.empty())for(const auto& marker:listed)if(marker.id==m_placementSelectedId)
         {
+            int hit=-1;float best=9.f,hitDx=0,hitDy=0;
             for(unsigned axis=0;axis<3;++axis)
             {
                 float ox=0,oy=0,dx=0,dy=0;
-                if(!gizmoAxis(marker.x,marker.y,marker.z,axis,ox,oy,dx,dy))continue;
-                const float len=std::sqrt(dx*dx+dy*dy),ex=ox+40*dx/len,ey=oy+40*dy/len;
-                if(std::abs(x-ex)>9||std::abs(y-ey)>9)continue;
+                if(m_gizmoMode==1)
+                {
+                    float ax=0,ay=0,bx=0,by=0;
+                    if(!sceneRingBasis(marker.x,marker.y,marker.z,axis,ox,oy,ax,ay,bx,by))continue;
+                    for(unsigned n=0;n<64;++n)
+                    {
+                        const float t=6.28318530718f*static_cast<float>(n)/64.f,u=6.28318530718f*static_cast<float>(n+1)/64.f;
+                        const float gap=sceneSegmentDistance(x,y,ox+ax*std::cos(t)+bx*std::sin(t),oy+ay*std::cos(t)+by*std::sin(t),ox+ax*std::cos(u)+bx*std::sin(u),oy+ay*std::cos(u)+by*std::sin(u));
+                        const float mid=(t+u)*0.5f;
+                        dx=(-ax*std::sin(mid)+bx*std::cos(mid))*0.01745329252f;dy=(-ay*std::sin(mid)+by*std::cos(mid))*0.01745329252f;
+                        if(gap<best&&dx*dx+dy*dy>0.0001f){best=gap;hit=static_cast<int>(axis);hitDx=dx;hitDy=dy;m_sceneRingCenterX=ox;m_sceneRingCenterY=oy;m_sceneRingAX=ax;m_sceneRingAY=ay;m_sceneRingBX=bx;m_sceneRingBY=by;}
+                    }
+                }
+                else
+                {
+                    if(!gizmoAxis(marker.x,marker.y,marker.z,axis,ox,oy,dx,dy))continue;
+                    const float len=std::hypot(dx,dy),ex=ox+56*dx/len,ey=oy+56*dy/len;
+                    const float gap=sceneSegmentDistance(x,y,ox+14*dx/len,oy+14*dy/len,ex,ey);
+                    if(gap<best){best=gap;hit=static_cast<int>(axis);hitDx=dx;hitDy=dy;}
+                }
+            }
+            if(hit>=0)
+            {
                 m_gizmoInitial[0]=marker.x;m_gizmoInitial[1]=marker.y;m_gizmoInitial[2]=marker.z;
                 if(m_gizmoMode)
                 {
@@ -1950,10 +2067,10 @@ namespace nx
                     const float fallback=m_gizmoMode==2?1.f:0.f;
                     for(u32 i=0;i<3;++i)m_gizmoInitial[i]=value.isArray()?value[i].number(fallback):value.isNumber()?(m_gizmoMode==1?(i==1?value.number():0.f):value.number()):fallback;
                 }
-                m_gizmoAxis=static_cast<int>(axis);m_gizmoDx=dx;m_gizmoDy=dy;
+                m_gizmoAxis=hit;m_gizmoDx=hitDx;m_gizmoDy=hitDy;
                 m_placementGraph=marker.graph;m_placementNode=marker.node;m_placementAsset=marker.asset;
                 m_placementStartX=x;m_placementStartY=y;m_placementDragRevision=m_document.revision();m_placementDragging=true;
-                m_status="Drag axis; release to apply one undoable transform.";return;
+                beginSceneTransform();m_status="Drag to transform live; release to save, Escape to cancel.";return;
             }
             break;
         }
@@ -1985,14 +2102,14 @@ namespace nx
             {
                 m_placementGraph=it->graph;m_placementNode=it->node;m_placementAsset=it->asset;
                 m_placementSelectedId=it->id;m_visualSelection=it->asset;m_placementStartX=x;m_placementStartY=y;m_placementDragRevision=m_document.revision();
-                m_placementGrabWorldX=m_placementGrabWorldZ=0;m_placementMoveHeight=it->y;
-                if(m_placement3D)
+                m_placementGrabWorldX=m_placementGrabWorldZ=0;
+                m_gizmoInitial[0]=it->x;m_gizmoInitial[1]=it->y;m_gizmoInitial[2]=it->z;
                 {
                     float wx=0,wz=0;
                     if(placementPoint(x,y,it->y,wx,wz))
                     {m_placementGrabWorldX=it->x-wx;m_placementGrabWorldZ=it->z-wz;}
                 }
-                m_placementDragging=true;m_status="Move instance; release to save position.";return;
+                m_placementDragging=true;beginSceneTransform();m_status="Move instance live; release to save position.";return;
             }
         }
     }
@@ -2034,28 +2151,54 @@ namespace nx
         c.rect(planLeft,planTop,planRight-planLeft,20,{0.11f,0.15f,0.20f,0.92f});c.text(*m_font,sceneBudget.c_str(),planLeft+6,planTop+1,muted);
         for(const auto& marker:authoredMarkers)
         {
-            if(m_placementDragging&&marker.graph==m_placementGraph&&marker.node==m_placementNode)continue;
-            float x=0,y=0;if(!placementProject(marker.x,marker.y,marker.z,x,y)||!in(x,y,planLeft,planTop,planRight,planBottom))continue;
+            const bool moving=m_sceneDragPreview&&marker.graph==m_placementGraph&&marker.node==m_placementNode&&(m_gizmoAxis<0||m_gizmoMode==0);
+            const float wx=moving?m_sceneDragValues[0]:marker.x,wy=moving?m_sceneDragValues[1]:marker.y,wz=moving?m_sceneDragValues[2]:marker.z;
+            float x=0,y=0;if(!placementProject(wx,wy,wz,x,y)||!in(x,y,planLeft,planTop,planRight,planBottom))continue;
             const bool selected=marker.id==m_placementSelectedId&&m_placementSelectedOwner==assetScreen();
-            c.roundRect(x-8,y-8,16,16,3,selected?Color{0.95f,0.72f,0.24f,1}:Color{0.26f,0.56f,0.85f,1});
+            if(selected&&m_placement3D)c.circle(x,y,4,{0.94f,0.94f,0.94f,1});
+            else c.roundRect(x-8,y-8,16,16,3,selected?Color{0.95f,0.72f,0.24f,1}:Color{0.26f,0.56f,0.85f,1});
             c.text(*m_font,marker.label.c_str(),x+11,y-8,text);
             if(selected&&m_placement3D)
             {
                 const Color colors[]={{0.95f,0.2f,0.2f,1},{0.2f,0.9f,0.35f,1},{0.25f,0.5f,1,1}};
                 for(unsigned axis=0;axis<3;++axis)
                 {
-                    float ox=0,oy=0,dx=0,dy=0;if(!gizmoAxis(marker.x,marker.y,marker.z,axis,ox,oy,dx,dy))continue;
-                    const float len=std::sqrt(dx*dx+dy*dy),ex=ox+40*dx/len,ey=oy+40*dy/len;
-                    c.line(ox,oy,ex,ey,2,colors[axis]);c.roundRect(ex-5,ey-5,10,10,2,colors[axis]);
+                    const Color ink=m_placementDragging&&m_gizmoAxis==static_cast<int>(axis)?Color{1,0.78f,0.18f,1}:colors[axis];
+                    float ox=0,oy=0,dx=0,dy=0;
+                    if(m_gizmoMode==1)
+                    {
+                        float ax=0,ay=0,bx=0,by=0;if(!sceneRingBasis(wx,wy,wz,axis,ox,oy,ax,ay,bx,by))continue;
+                        for(unsigned n=0;n<64;++n)
+                        {
+                            const float t=6.28318530718f*static_cast<float>(n)/64.f,u=6.28318530718f*static_cast<float>(n+1)/64.f;
+                            c.line(ox+ax*std::cos(t)+bx*std::sin(t),oy+ay*std::cos(t)+by*std::sin(t),ox+ax*std::cos(u)+bx*std::sin(u),oy+ay*std::cos(u)+by*std::sin(u),3,ink);
+                        }
+                        continue;
+                    }
+                    if(!gizmoAxis(wx,wy,wz,axis,ox,oy,dx,dy))continue;
+                    const float len=std::hypot(dx,dy),ux=dx/len,uy=dy/len,ex=ox+56*ux,ey=oy+56*uy;
+                    c.line(ox,oy,ex,ey,3,ink);
+                    if(m_gizmoMode==2)c.roundRect(ex-5,ey-5,10,10,2,ink);
+                    else c.triangle({ex,ey},{ex-13*ux+6*uy,ey-13*uy-6*ux},{ex-13*ux-6*uy,ey-13*uy+6*ux},ink,ink,ink);
                     c.text(*m_font,axis==0?"X":axis==1?"Y":"Z",ex+6,ey-6,text);
                 }
             }
         }
-        if(m_placementDragging&&in(m_placementX,m_placementY,planLeft,planTop,planRight,planBottom))
+        if(m_sceneDragPreview&&!m_sceneSnapTarget.empty())
         {
-            const float height=m_placementGraph!=static_cast<size_t>(-1)?m_placementMoveHeight:m_placement3D?m_placementHeight:0;
+            for(const auto& other:authoredMarkers)if(other.id==m_sceneSnapTarget)
+            {
+                float ax=0,ay=0,bx=0,by=0;
+                if(placementProject(m_sceneDragValues[0],m_sceneDragValues[1],m_sceneDragValues[2],ax,ay)&&placementProject(other.x,other.y,other.z,bx,by))
+                {const Color guide{1,0.72f,0.2f,1};c.line(ax,ay,bx,by,2,guide);c.circle(bx,by,5,guide);c.text(*m_font,"Actor alignment",ax+8,ay+10,guide);}
+                break;
+            }
+        }
+        if(m_placementDragging&&m_placementGraph==static_cast<size_t>(-1)&&in(m_placementX,m_placementY,planLeft,planTop,planRight,planBottom))
+        {
+            const float height=m_placement3D?m_placementHeight:0;
             float wx=0,wz=0,x=0,y=0;
-            if(placementPoint(m_placementX,m_placementY,height,wx,wz)&&placementProject(wx+m_placementGrabWorldX,height,wz+m_placementGrabWorldZ,x,y))
+            if(placementPoint(m_placementX,m_placementY,height,wx,wz)&&placementProject(sceneSnapValue(wx,sceneSnapSteps[0][m_sceneSnap[0]]),height,sceneSnapValue(wz,sceneSnapSteps[0][m_sceneSnap[0]]),x,y))
                 c.roundRect(x-9,y-9,18,18,3,{0.35f,0.80f,0.56f,1});
         }
         c.noClip();
@@ -2073,7 +2216,7 @@ namespace nx
         }
         else
         {
-            c.text(*m_font,"X/Z plan | 1 m snap | Drag actor from library",630,555,muted);
+            c.text(*m_font,"X/Z plan | Drag actor from library",630,555,muted);
             c.text(*m_font,"Only constant linked placements are shown.",630,575,muted);
         }
         c.pop();
@@ -2234,8 +2377,11 @@ namespace nx
             if(in(gx,gy,8,548,m_sceneLeftWidth-4,580)){openTileEditor(s);return;}
             if(in(gx,gy,(m_sceneLeftWidth+4),76,layout.right+ox,108))
             {
-                const auto index=static_cast<unsigned>((gx-(m_sceneLeftWidth+4))/95);
+                const float width=(layout.right+ox-(m_sceneLeftWidth+4))/7.f;
+                const auto index=static_cast<unsigned>((gx-(m_sceneLeftWidth+4))/width);
                 if(index==0)m_placement3D=!m_placement3D;else if(index==1)frameScenePlacement();else if(index==2)m_gizmoMode=(m_gizmoMode+1)%3;else if(index==3)m_placementHeight-=1;else if(index==4)m_placementHeight+=1;
+                else if(index==5)m_sceneSnap[m_gizmoMode]=(m_sceneSnap[m_gizmoMode]+1)%4;
+                else if(index==6)m_sceneActorSnap=!m_sceneActorSnap;
                 m_placementReady=false;return;
             }
             if(in(gx,gy,right+6,108,kWidth-6,140)){m_visualText=m_outlinerQuery;m_visualProperty="FILTER WORLD OUTLINER";m_visualInput=11;s.input->setTyping(true);return;}
@@ -2280,8 +2426,9 @@ namespace nx
         const char* props[]={"Position XYZ","Rotation XYZ","Scale XYZ","Instance name","Edit actor class / components","Open spawn graph"};
         for(unsigned n=0;n<6;++n)button(right+6,top+36+32.f*n,m_sceneRightWidth-12,props[n]);
         c.text(*m_font,m_placementSelectedId.empty()?"Select an actor":"Linked actor selected",right+8,top+236,muted);
-        const char* tools[]={m_placement3D?"Perspective":"Plan","Frame",m_gizmoMode==0?"Move":m_gizmoMode==1?"Rotate":"Scale","Plane Y -","Plane Y +"};
-        for(unsigned n=0;n<5;++n)button((m_sceneLeftWidth+4)+95.f*n,76,91,tools[n]);
+        const char* tools[]={m_placement3D?"Perspective":"Plan","Frame",m_gizmoMode==0?"Move":m_gizmoMode==1?"Rotate":"Scale","Plane Y -","Plane Y +",sceneSnapLabels[m_gizmoMode][m_sceneSnap[m_gizmoMode]],m_sceneActorSnap?"Actor snap on":"Actor snap off"};
+        const float toolWidth=(sceneLayout().right+ox-(m_sceneLeftWidth+4))/7.f;
+        for(unsigned n=0;n<7;++n)button((m_sceneLeftWidth+4)+toolWidth*n,76,toolWidth-4,tools[n]);
         c.rect((m_sceneLeftWidth+4),contentTop,right-(m_sceneLeftWidth+4),m_sceneContentHeight,{0.16f,0.17f,0.19f,1});c.text(*m_font,"CONTENT BROWSER / drag reusable actors",(m_sceneLeftWidth+12),contentTop+3,accent);
         const auto& assets=m_document.visualAssets();const size_t countAssets=static_cast<size_t>(std::max(0.f,(right-(m_sceneLeftWidth+8))/126));
         for(size_t n=0;n<countAssets&&m_sceneContentFirst+n<assets.size();++n){const auto& a=assets[m_sceneContentFirst+n];const float xx=(m_sceneLeftWidth+8)+126.f*static_cast<float>(n);c.roundRect(xx,contentTop+32,120,74,4,{0.22f,0.25f,0.29f,1});c.text(*m_font,a.kind.c_str(),xx+8,contentTop+38,muted);c.clip(xx+4,contentTop+65,112,30);c.text(*m_font,a.title.c_str(),xx+8,contentTop+67,text);c.noClip();}
