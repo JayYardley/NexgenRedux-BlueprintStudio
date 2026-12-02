@@ -770,6 +770,8 @@ NX_TEST(nativeBlueprintProjectPreviewNavigatesWithoutTouchingHostStack)
     NX_EXPECT(!r.screens.startProjectPreview(broken,"Screen",error));
     NX_EXPECT(!r.screens.previewing()&&r.screens.depth()==1&&r.services.save==&r.save);
     NX_EXPECT(r.screens.startProjectPreview(preview,"Screen",error));if(!r.screens.previewing())return;
+    // The preview owns decoded demo text, even after the caller releases all source metadata.
+    preview.clear();preview.shrink_to_fit();
     NX_EXPECT(r.screens.info(0)&&strcmp(r.screens.info(0)->id,"level")==0);
     const auto* meta=r.screens.info(1);
     NX_EXPECT(meta&&strcmp(meta->id,"Screen")==0&&strcmp(meta->title,"Start menu")==0&&

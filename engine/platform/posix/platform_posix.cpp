@@ -325,9 +325,9 @@ namespace nx
             char temporary[kMaxPath+32];
             snprintf(temporary,sizeof(temporary),"%s/.bp-drop-XXXXXX",folder);
             const int fd=mkstemp(temporary);
-            if(fd<0){NX_WARN("cannot stage dropped Blueprint file");return;}
+            if(fd<0){NX_WARN("cannot stage dropped Blueprint file");return {};}
             FILE* out=fdopen(fd,"wb");
-            if(!out){close(fd);unlink(temporary);return;}
+            if(!out){close(fd);unlink(temporary);return {};}
             const bool written=fwrite(data.data,1,data.size,out)==data.size;
             const bool closed=fclose(out)==0;
             if(written&&closed)
@@ -337,16 +337,16 @@ namespace nx
                     const auto candidate=blueprintDropName(name,attempt);
                     snprintf(full,sizeof(full),"%s/%s",folder,candidate.c_str());
                     if(link(temporary,full)==0)
-                    {m_dropped.push_back(candidate);unlink(temporary);return;}
+                    {if(dropped)m_dropped.push_back(candidate);unlink(temporary);return candidate;}
                     if(errno!=EEXIST)break;
                     FileData existing;
                     if(readWhole(full,existing,MemTag::General)&&existing.size==data.size&&
                         (!data.size||memcmp(existing.data,data.data,data.size)==0))
-                    {m_dropped.push_back(candidate);unlink(temporary);return;}
+                    {if(dropped)m_dropped.push_back(candidate);unlink(temporary);return candidate;}
                 }
             }
             unlink(temporary);
-            NX_WARN("cannot keep dropped Blueprint file without replacing existing data");return;
+            NX_WARN("cannot keep dropped Blueprint file without replacing existing data");return {};
         }
         snprintf(full, sizeof(full), "%s/%s", folder, name.c_str());
         snprintf(fresh, sizeof(fresh), "%s.new", full);

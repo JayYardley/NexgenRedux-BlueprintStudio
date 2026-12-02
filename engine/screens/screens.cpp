@@ -296,7 +296,12 @@ namespace nx
         // Match the installed screen menu field limits, without rewriting the original JSON.
         bool previewManifest(Screens::PreviewScreen& screen,std::string& error)
         {
-            if(screen.manifest.empty())return true; // Existing standalone/scene-editor callers.
+            if(screen.manifest.empty())
+            {
+                // Retain any metadata supplied by standalone callers, without borrowing their storage.
+                if(screen.info.demo)screen.demoText=screen.info.demo;
+                return true;
+            }
             JsonTree tree;
             const auto& source=screen.manifest;
             if(source.size()>64*1024||source.find('\0')!=std::string::npos||
@@ -315,7 +320,13 @@ namespace nx
             copy(info.title,sizeof(info.title),root["title"].text());
             copy(info.description,sizeof(info.description),root["description"].text());
             copy(info.category,sizeof(info.category),root["category"].text());
-            copy(info.demo,sizeof(info.demo),root["demo"].text());
+            // ScreenInfo now borrows its demo pointer. Own the decoded text in
+            // the preview entry and bind the pointer only after sorting/moving.
+            const auto demo=root["demo"];
+            const char* value=demo.isString()?demo.text():"";
+            size_t n=std::min(strlen(value),Screens::kMostDemo-1);
+            while(n&&(static_cast<unsigned char>(value[n])&0xc0)==0x80)--n;
+            screen.demoText.assign(value,n);
             const auto seconds=root["seconds"],order=root["order"];
             const double duration=seconds.isNumber()?seconds.exact():0.0;
             const double priority=order.isNumber()?order.exact():1000.0;
@@ -369,6 +380,7 @@ namespace nx
         m_previewRandom = m_services->random;
         m_previewDevelopment = m_services->development;
         m_previewScreens=std::move(prepared);m_previewNavigation=!sceneEditor;
+        for(auto& screen:m_previewScreens)screen.info.demo=screen.demoText.c_str();
         m_previewRoot=assetRoot.empty()?"__blueprint_preview":"own/"+assetRoot;
         m_services->save = m_previewSave;
         m_services->development = sceneEditor;
