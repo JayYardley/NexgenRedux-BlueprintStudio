@@ -609,6 +609,27 @@ NX_TEST(blueprintStudioIsAnOptionalHomeMenuAction)
     NX_EXPECT(launched == 2 && w.screens.quitRequested());
 }
 
+#ifdef NX_DESKTOP_BLUEPRINT
+NX_TEST(blueprintStudioIsFirstMachineSpecificShowcaseTile)
+{
+    Rig w;
+    NX_EXPECT(w.screens.init(w.services, "showcase", "main"));
+    w.step(5);
+    const u32 originalCount=w.screens.count();
+    static int launched=0;
+    launched=0;
+    w.screens.setBlueprintProjectLauncher([](){++launched;return true;});
+    NX_EXPECT(w.screens.count()==originalCount+1);
+    const auto* tile=w.screens.info(0);
+    NX_EXPECT(tile&&strcmp(tile->id,"blueprint-projects")==0&&strcmp(tile->category,"This machine")==0);
+    w.screens.push("blueprint-projects");
+    w.step(2);
+    NX_EXPECT(launched==1&&w.screens.depth()==1&&strcmp(w.screens.current(),"main")==0);
+    w.screens.setBlueprintProjectLauncher(nullptr);
+    NX_EXPECT(w.screens.count()==originalCount);
+}
+#endif
+
 NX_TEST(brokenScreensDontStopTheApp)
 {
     Rig w;

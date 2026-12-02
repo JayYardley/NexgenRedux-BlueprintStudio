@@ -198,7 +198,9 @@ namespace nx
 #ifdef NX_DESKTOP_BLUEPRINT
         if(m_blueprintProjectLauncher&&strcmp(m_folder,"showcase")==0)
         {
-            static const ScreenInfo projects={"blueprint-projects","Blueprint Studio","Create games from templates, browse and manage projects.","Development"};
+            // The pinned showcase groups tiles by category and deliberately puts
+            // "This machine" first. Studio is a desktop-only development tool.
+            static const ScreenInfo projects={"blueprint-projects","Blueprint Studio","Create games from templates, browse and manage projects.","This machine"};
             if(index==0)return &projects;
             --index;
         }
@@ -469,6 +471,7 @@ namespace nx
 #ifdef NX_DESKTOP_BLUEPRINT
         if(!previewing()&&change==Change::Push&&m_blueprintProjectLauncher&&strcmp(m_folder,"showcase")==0&&strcmp(m_changeId,"blueprint-projects")==0)
         {
+            NX_INFO("Blueprint Studio: showcase project launcher requested");
             if(!m_blueprintProjectLauncher())blueprintLaunchFailed();
             return;
         }

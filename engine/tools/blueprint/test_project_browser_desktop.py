@@ -148,9 +148,12 @@ with log.open("wb") as out:
         wait_for(lambda:logged("AngelScript"),"engine initialization")
         time.sleep(2)
         capture("01-redux-library")
-        # The synthetic development tile is the first visible library item.
-        click(170,176)
+        # The pinned showcase now groups by category, with a 44px heading
+        # above "This machine". The synthetic desktop tool remains first in
+        # that group. Click its body, not the heading or a different demo.
         browser_window=window
+        click(170,240)
+        wait_for(lambda:logged("showcase project launcher requested"),"first machine-specific Studio tile click")
         def find_studio():
             global window
             try:
