@@ -75,7 +75,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1934);
+    NX_EXPECT(blueprintCatalogue().size()==1943);
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
@@ -411,10 +411,10 @@ NX_TEST(nativeBuiltinOperatorsHaveConsistentTypedPinsAndCompile)
         bool authored=doc.addNode(0,spec.id,0,0,error)&&doc.addNode(0,setter,0,0,error)&&
             doc.connect(0,0,"then",2,"in",error)&&doc.connect(0,1,"result",2,"value",error);
         for(const auto& p:spec.inputs)
-            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"hello":p.type=="bool"?"true":"2",error);
+            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"hello":p.type=="bool"?"true":p.type=="Vec3"?"1,2,3":"2",error);
         NX_EXPECT(authored&&compileBlueprint(doc,source,error));
     }
-    NX_EXPECT(operators==106);
+    NX_EXPECT(operators==108);
 }
 
 NX_TEST(nativeProjectScreensOwnTheirStateAndFunctions)
@@ -1637,6 +1637,9 @@ NX_TEST(nativeActorPhysicsAndRootInstanceOverrides)
     NX_EXPECT(doc.placeVisualActor("Screen",id,"4,0,0",error));
     NX_EXPECT(doc.setInputValue(0,1,"instanceName","First",error));
     NX_EXPECT(doc.setInputValue(0,1,"sizeOverride","2,2,2",error));
+    const auto placed=doc.graphs[0].nodes[1].id;
+    NX_EXPECT(doc.editVisualActorPlacement("Screen",placed,"collisionOverride","sphere:0.5",error));
+    NX_EXPECT(!doc.editVisualActorPlacement("Screen",placed,"collisionOverride","capsule:2,1",error));
     NX_EXPECT(!doc.setInputValue(0,1,"sizeOverride","0,1,1",error));
     NX_EXPECT(doc.setVisualActorProperty(id,0,"size","3,3,3",error));
     std::string first,second;
@@ -1648,6 +1651,13 @@ NX_TEST(nativeActorPhysicsAndRootInstanceOverrides)
     BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
     NX_EXPECT(copy.clearInputValue(0,1,"sizeOverride"));
     NX_EXPECT(copy.clearInputValue(0,1,"instanceName"));
+    NX_EXPECT(copy.visualActorInstance(id,"Screen",copy.graphs[0].nodes[1].values,first,error));
+    JsonTree overridden,inherited;
+    NX_EXPECT(overridden.parse(first.data(),first.size())&&inherited.parse(second.data(),second.size()));
+    NX_EXPECT(overridden.root()["entities"][0u]["sphere"].number()==0.5f);
+    NX_EXPECT(!overridden.root()["entities"][0u]["capsule"].exists());
+    NX_EXPECT(inherited.root()["entities"][0u]["capsule"].isArray());
+    NX_EXPECT(copy.editVisualActorPlacement("Screen",placed,"collisionOverride","",error));
     NX_EXPECT(copy.visualActorInstance(id,"Screen",copy.graphs[0].nodes[1].values,first,error)&&first==second);
     NX_EXPECT(copy.setVisualActorProperty(id,0,"collision","none",error));
     NX_EXPECT(copy.setVisualActorProperty(id,0,"model","",error));
@@ -2803,6 +2813,40 @@ NX_TEST(nativeImportExactNumericContextAndColorDefaults)
     if(!imported)NX_ERROR("Contextual numeric import: %s",error.c_str());
     NX_EXPECT(imported&&source.find("Color(")!=std::string::npos);
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen {void draw(Canvas@ c){c.design(16777217,720);}}",doc,error));
+}
+
+NX_TEST(nativeNestedRandomSharesItsExecutionResult)
+{
+    BlueprintDocument doc;std::string error,source;
+    const char* script="class Demo : Screen { float x; void onEnter(){ x=random()+1.0f; } }";
+    if(!importBlueprintScreen(script,doc,error)){NX_ERROR("Random expression: %s",error.c_str());NX_EXPECT(false);return;}
+    auto& graph=doc.graphs.front();
+    const auto sample=std::find_if(graph.nodes.begin(),graph.nodes.end(),[](const auto& n){return n.kind=="api:Maths:random:";});
+    const auto sum=std::find_if(graph.nodes.begin(),graph.nodes.end(),[](const auto& n){return n.kind=="add:float";});
+    if(sample==graph.nodes.end()||sum==graph.nodes.end()){NX_EXPECT(false);return;}
+    const size_t drawn=static_cast<size_t>(sample-graph.nodes.begin()),added=static_cast<size_t>(sum-graph.nodes.begin());
+    sum->values.clear();
+    graph.links.push_back({drawn,added,"result","b"});
+    NX_EXPECT(compileBlueprint(doc,source,error));
+    const auto value="bp_value_"+std::to_string(drawn);
+    NX_EXPECT(source.find(value+" + "+value)!=std::string::npos);
+    NX_EXPECT(source.find("random()")!=std::string::npos&&source.find("random()")==source.rfind("random()"));
+    for(const char* body:{"x=true ? random() : 0.0f;","x=random()+random();","x=(false && random()>0.0f)?1.0f:0.0f;"})
+        NX_EXPECT(!importBlueprintScreen(std::string("class Bad : Screen { float x; void onEnter(){")+body+"} }",doc,error));
+}
+
+NX_TEST(nativeImportLiteralVectorFieldsAndMixedArithmetic)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const char* original=R"(class Demo : Screen {
+        Vec3 eye(0,14,-60); Vec2 xy=Vec2(3,4); Color tint=Color(0.5f,0,1);
+        float height(float t) {return -3+t*2;}
+    })";
+    NX_EXPECT(importBlueprintScreen(original,doc,error)&&doc.serialize(bytes,error));
+    NX_EXPECT(reopened.load(bytes.data(),bytes.size(),error)&&compileBlueprint(reopened,source,error));
+    NX_EXPECT(source.find("Vec3(float(0), float(14), float(-60))")!=std::string::npos);
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {Vec3 eye(1,2);}",doc,error));
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {float f(float x){return x+16777217;}}",doc,error));
 }
 
 NX_TEST(nativeImportNamedReduxColorsStayTypedAndRespectLocalScope)

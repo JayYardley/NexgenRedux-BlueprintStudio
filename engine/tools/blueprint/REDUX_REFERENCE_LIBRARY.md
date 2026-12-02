@@ -48,3 +48,24 @@ Upstream 1.0.2 media delta changes only showcase/main/main.as (version display);
 The new catalogue is generated from the pinned media tree: all 85 previous IDs and 237 assets remain, plus 15 new IDs and six assets (100 screens, 243 asset/shared paths). Original demos remain permanent educational references; open a private copy to edit. New demos: Bright (HDR and GPU particles), Cameras (orthographic/roll/debug drawing), Console and Disks (read-only Xbox system/storage), Copies (instanced geometry), Desktop (OS integration), Hulls (convex collision), Making (runtime-generated assets), Materials (physical shading), Microphone (audio capture), Ray Hills and Rays (capability-gated tracing), Spotlights, Surfaces (render targets) and Xbox 360 (platform features). The exact native import audit must report all 100 IDs; no conversion parity is assumed. Quat-based copies/debug-box APIs and new complex types require dedicated visual type support; no unsafe storage or microphone automation is added. Retain exact-source forest preview safety guard.
 
 Workflow #32 (bc2ea2c, media 6f4235ee): all 100 entries were audited, 1 direct compile, 1 adapted (Tiles), 98 blocked. This is complete diagnostic coverage, not conversion parity. New Hulls, Cameras, Materials and Rays report parser `Expected '('`; Copies reports unsupported primitive/array declaration; Ray Hills reports no supported type-safe `Space::height` action signature. Forest remains blocked on direct import while its reviewed procedural preview remains separate. Retain originals and address shared importer capabilities in subsequent work.
+
+### Windows direct imports of Tiles and Melt
+
+The library imports each pinned original into editable Blueprint graphs. Tiles now opens directly from its original script. The historical adapted Tiles starter remains available under New project. Melt also imports directly. Its input switches between three native distance-field scenes.
+
+The Windows audit uses a separate validation host under audit/main. The previous showcase/main host masked the real home script, so historical direct counts for main included a test fixture. The native playback regressions exercise both source and generated code, including painting at the brush boundary in Tiles and the field shapes, materials and camera across all three modes in Melt.
+
+From the repository root, build the runtime test target once and run the exact audit or playback test by name in PowerShell.
+
+```powershell
+cmake --build build-studio-local --config Release --target nx_blueprint_tests --parallel
+& '.\build-studio-local\Release\nx_blueprint_tests.exe' nativeReduxPermanentReferenceCatalogueAudit
+& '.\build-studio-local\Release\nx_blueprint_tests.exe' nativeReduxTilesTemplateUsesRealShowcaseFiles
+& '.\build-studio-local\Release\nx_blueprint_tests.exe' nativeReduxMeltReferenceModes
+```
+
+The local audit on media 6f4235ee found 2 direct imports (Tiles and Melt), 0 adapted imports and 98 blocked. Forest now gets through its vector defaults, target-specific count, initial random positions and terrain-height query. The first remaining diagnostic is line 24, where a random sample inside a model-selection expression chooses pine or oak. Preserve one native RNG draw at each original evaluation, including conditional branches.
+
+### Direct Forest import
+
+The Windows audit now records three direct graph imports (Forest, Melt and Tiles), zero adapted imports and 97 blocked entries. Forest supports its original procedural generator, numeric HUD and camera controls. Choose the Forest row for its editable project or Preview forest for temporary scene experiments. The focused Windows runtime test is named nativeReduxForestReferenceMatchesOriginal.

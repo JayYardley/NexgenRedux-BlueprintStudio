@@ -39,6 +39,9 @@ namespace nx
             {"curve:cubic","Create cubic Bezier curve","Curve / Visual","in:exec|p0:Vec2|p1:Vec2|p2:Vec2|p3:Vec2","then:exec|result:Curve@","bp_curve_cubic","","","","Curve@","","in:p0|in:p1|in:p2|in:p3","p0:Vec2(140,480)|p1:Vec2(400,40)|p2:Vec2(880,40)|p3:Vec2(1140,480)"},
             {"vec2:x","Get X (Vec2)","Math / Vector","target:Vec2","result:float","get_x","get","member","pure","float"},
             {"vec2:y","Get Y (Vec2)","Math / Vector","target:Vec2","result:float","get_y","get","member","pure","float"},
+            {"vec3:x","Get X (Vec3)","Math / Vector","target:Vec3","result:float","get_x","get","member","pure","float"},
+            {"vec3:y","Get Y (Vec3)","Math / Vector","target:Vec3","result:float","get_y","get","member","pure","float"},
+            {"vec3:z","Get Z (Vec3)","Math / Vector","target:Vec3","result:float","get_z","get","member","pure","float"},
             {"make:Vec3","Make Vec3","Values","x:float|y:float|z:float","result:Vec3"},
             {"make:Color","Make Color","Values","r:float|g:float|b:float|a:float","result:Color"},
             {"constant:color:White","White (Color)","Values / Colors","","result:Color","","","","pure","Color"},
@@ -58,6 +61,9 @@ namespace nx
             {"audio:gain","Apply sample gain block","Audio / Synthesis","in:exec|samples:Samples@|start:uint|frames:uint|gain:float","then:exec|result:uint","bp_audio_gain","","","","uint","","in:samples|in:start|in:frames|in:gain","start:uint(0)|frames:uint(4096)|gain:float(1)"},
             {"audio:reverse","Reverse sample region (max 4096 frames)","Audio / Synthesis","in:exec|samples:Samples@|start:uint|frames:uint","then:exec|result:uint","bp_audio_reverse","","","","uint","","in:samples|in:start|in:frames","start:uint(0)|frames:uint(4096)"},
             {"audio:normalize","Normalize sample region (max 4096 frames)","Audio / Synthesis","in:exec|samples:Samples@|start:uint|frames:uint|peak:float","then:exec|result:uint","bp_audio_normalize","","","","uint","","in:samples|in:start|in:frames|in:peak","start:uint(0)|frames:uint(4096)|peak:float(0.9)"},
+            {"string:format-int","Format integer","String","value:int64|options:string|width:uint","result:string","formatInt","","","pure","string","","in:value|in:options|in:width","options:\"\"|width:uint(0)"},
+            {"space:drawn-at","Drawn at detail level","Space / Rendering","level:uint","result:uint","Space::drawnAt","","","pure","uint","","in:level"},
+            {"space:terrain-height","Terrain height at X/Z","Space / Terrain","x:float|z:float","result:float","Space::height","","","pure","float","","in:x|in:z"},
             {"math:sin","Sine (radians)","Math","a:float","result:float","sin","","","pure","float","","in:a"},
             {"math:cos","Cosine (radians)","Math","a:float","result:float","cos","","","pure","float","","in:a"},
             {"time:delay","Delay","Time / Async","in:exec|cancel:exec|seconds:float","completed:exec","","","","","void","","","seconds:float(1)"},
@@ -84,7 +90,7 @@ namespace nx
             {"render:space","Render 3D scene","Space / Rendering","in:exec","then:exec"},
             {"ui:load-asset","Load linked widget page","Ui / Designer","in:exec|id:string","then:exec"},
             {"ui:element","Get designer element in instance","Ui / Designer","instance:Widget@|id:string","result:Widget@","","","","pure","Widget@"},
-            {"actor:spawn-asset","Spawn linked actor","Space / Blueprint Classes","in:exec|id:string|place:Vec3|instanceName:string|rotationOverride:string|sizeOverride:string","then:exec|result:Entity@","","","","","Entity@","","","place:Vec3(0, 0, 0)|instanceName:\"\"|rotationOverride:\"\"|sizeOverride:\"\""},
+            {"actor:spawn-asset","Spawn linked actor","Space / Blueprint Classes","in:exec|id:string|place:Vec3|instanceName:string|rotationOverride:string|sizeOverride:string|collisionOverride:string","then:exec|result:Entity@","","","","","Entity@","","","place:Vec3(0, 0, 0)|instanceName:\"\"|rotationOverride:\"\"|sizeOverride:\"\"|collisionOverride:\"\""},
             {"math:orbit-position","Orbit position (turns)","Math / Camera","center:Vec3|radius:float|height:float|turns:float","result:Vec3","","","","pure","Vec3","","","center:Vec3(0, 0, 0)|radius:float(6)|height:float(2)|turns:float(0)"},
             {"spawn:box","Spawn 3D box","Space / Primitives","in:exec|name:string|place:Vec3|size:Vec3|color:Color","then:exec|result:Entity@","","","","","Entity@","","","name:\"Box\"|place:Vec3(0, 0.5, 0)|size:Vec3(1, 1, 1)|color:Color(0.92, 0.35, 0.12, 1)"},
             {"spawn:plane","Spawn 3D floor plane","Space / Primitives","in:exec|name:string|place:Vec3|size:Vec3|color:Color","then:exec|result:Entity@","","","","","Entity@","","","name:\"Floor\"|place:Vec3(0, 0, 0)|size:Vec3(20, 1, 20)|color:Color(0.4, 0.46, 0.52, 1)"},
@@ -626,7 +632,10 @@ namespace nx
                 for(const std::string target:{"int","uint","int64","uint64","float","double"})
                     if(target!=type)operation("cast:"+type+":"+target,"Convert "+type+" to "+target,"Conversions",type,target,"cast",true);
             }
-            for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color"})
+            operation("add:Vec3","Add (Vec3)","Math / Vector","Vec3","Vec3","+");
+            operation("multiply:Vec3","Scale (Vec3)","Math / Vector","Vec3","Vec3","*");
+            result.back().inputs[1].type="float";
+            for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Model@"})
             {
                 BlueprintNodeSpec spec;
                 spec.id="select:"+type;spec.title="Select ("+type+")";spec.category="Logic";
@@ -2604,6 +2613,73 @@ namespace nx
             for(double n:values){auto* v=field->add();if(!v)return false;v->setNumber(n);}
             return true;
         }
+        bool actorCollision(JsonValue* item,const std::string& value,bool generateConvex,std::string& error)
+        {
+            // Exactly one native collider. The dimensions are in engine units.
+            std::string shape=value;
+            const auto colon=value.find(':');
+            if(colon!=std::string::npos)shape=value.substr(0,colon);
+            std::vector<std::string> xyz;
+            if(shape!="none"&&shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="convex")
+            {error="Use none, box:X,Y,Z, sphere:radius, capsule:radius,height or convex:corners,pieces.";return false;}
+            if(generateConvex&&shape!="convex"){error="Generate convex collision requires a convex hull.";return false;}
+            std::string raw=colon==std::string::npos?"":value.substr(colon+1);
+            if(shape=="convex")
+            {
+#if !__has_include("scene/hulls.h")
+                error="Convex collision requires the upstream native hull engine. This build cannot generate it.";return false;
+#else
+                if(colon==std::string::npos)raw="24,8";
+                const auto comma=raw.find(',');
+                if(comma==std::string::npos||!literal("literal:uint",raw.substr(0,comma))||!literal("literal:uint",raw.substr(comma+1)))
+                {error="Convex collision requires integer corners,pieces (4-64, 1-32).";return false;}
+                xyz={raw.substr(0,comma),raw.substr(comma+1)};
+                const auto corners=std::strtoul(xyz[0].c_str(),nullptr,10);
+                const auto pieces=std::strtoul(xyz[1].c_str(),nullptr,10);
+                if(corners<4||corners>64||pieces<1||pieces>32){error="Convex collision requires 4-64 corners and 1-32 pieces.";return false;}
+                // A generated box's local centre is not a hull offset: hulls use the original mesh coordinates.
+                if(!item->find("convex"))item->remove("colliderAt");
+                if(generateConvex){auto* solid=item->put("wall");if(!solid)return false;solid->setFlag(true);}
+#endif
+            }
+            else if(shape=="box")
+            {
+                if(!blueprintInputComponents("Vec3",raw,xyz)){error="Box requires X,Y,Z dimensions.";return false;}
+            }
+            else if(shape=="sphere")
+            {
+                if(!literal("literal:float",raw)){error="Sphere requires a radius.";return false;}
+                xyz={raw};
+            }
+            else if(shape=="capsule")
+            {
+                const auto comma=raw.find(',');
+                if(comma==std::string::npos||!literal("literal:float",raw.substr(0,comma))||!literal("literal:float",raw.substr(comma+1)))
+                {error="Capsule requires radius,height.";return false;}
+                xyz={raw.substr(0,comma),raw.substr(comma+1)};
+            }
+            else if(colon!=std::string::npos){error="Use none without dimensions.";return false;}
+            std::vector<double> dimensions;
+            for(const auto& axis:xyz)
+            {
+                const double n=std::strtod(axis.c_str(),nullptr);
+                if(n<=0||n>1000000){error="Collider dimensions must be positive.";return false;}
+                dimensions.push_back(n);
+            }
+            if(shape=="capsule"&&dimensions[1]<2*dimensions[0]){error="Capsule height must be at least twice its radius.";return false;}
+            for(const char* key:{"cube","sphere","capsule","exact","convex"})item->remove(key);
+            if(shape!="none")
+            {
+                auto* field=item->put(shape=="box"?"cube":shape);if(!field)return false;
+                if(shape=="sphere")field->setNumber(dimensions[0]);
+                else
+                {
+                    field->setArray();
+                    for(double n:dimensions){auto* v=field->add();if(!v)return false;v->setNumber(n);}
+                }
+            }
+            return true;
+        }
         bool actorName(JsonValue& item,const std::string& value,std::string& error)
         {
             if(value.empty()||value.size()>23||std::any_of(value.begin(),value.end(),[](unsigned char ch){return ch<32||ch==127;}))
@@ -2621,6 +2697,11 @@ namespace nx
         {
             if(v.value.empty())continue; // Empty means inherit, not reset to zero.
             if(v.pin=="instanceName"){if(!actorName(*item,v.value,error))return false;edited=true;}
+            else if(v.pin=="collisionOverride")
+            {
+                if(!actorCollision(item,v.value,false,error))return false;
+                edited=true;
+            }
             else if(v.pin=="rotationOverride"||v.pin=="sizeOverride")
             {
                 if(!actorTransform(*item,v.pin=="rotationOverride"?"angles":"size",v.value,error))return false;
@@ -2727,69 +2808,7 @@ namespace nx
             }
             else if(property=="collision"||property=="convexCollision")
             {
-                // Exactly one native collider. The dimensions are in engine units.
-                std::string shape=value;
-                const auto colon=value.find(':');
-                if(colon!=std::string::npos)shape=value.substr(0,colon);
-                std::vector<std::string> xyz;
-                if(shape!="none"&&shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="convex")
-                {error="Use none, box:X,Y,Z, sphere:radius, capsule:radius,height or convex:corners,pieces.";return false;}
-                if(property=="convexCollision"&&shape!="convex"){error="Generate convex collision requires a convex hull.";return false;}
-                std::string raw=colon==std::string::npos?"":value.substr(colon+1);
-                if(shape=="convex")
-                {
-#if !__has_include("scene/hulls.h")
-                    error="Convex collision requires the upstream native hull engine. This build cannot generate it.";return false;
-#else
-                    if(colon==std::string::npos)raw="24,8";
-                    const auto comma=raw.find(',');
-                    if(comma==std::string::npos||!literal("literal:uint",raw.substr(0,comma))||!literal("literal:uint",raw.substr(comma+1)))
-                    {error="Convex collision requires integer corners,pieces (4-64, 1-32).";return false;}
-                    xyz={raw.substr(0,comma),raw.substr(comma+1)};
-                    const auto corners=std::strtoul(xyz[0].c_str(),nullptr,10);
-                    const auto pieces=std::strtoul(xyz[1].c_str(),nullptr,10);
-                    if(corners<4||corners>64||pieces<1||pieces>32){error="Convex collision requires 4-64 corners and 1-32 pieces.";return false;}
-                    // A generated box's local centre is not a hull offset: hulls use the original mesh coordinates.
-                    if(!item->find("convex"))item->remove("colliderAt");
-                    if(property=="convexCollision"){auto* solid=item->put("wall");if(!solid)return false;solid->setFlag(true);}
-#endif
-                }
-                else if(shape=="box")
-                {
-                    if(!blueprintInputComponents("Vec3",raw,xyz)){error="Box requires X,Y,Z dimensions.";return false;}
-                }
-                else if(shape=="sphere")
-                {
-                    if(!literal("literal:float",raw)){error="Sphere requires a radius.";return false;}
-                    xyz={raw};
-                }
-                else if(shape=="capsule")
-                {
-                    const auto comma=raw.find(',');
-                    if(comma==std::string::npos||!literal("literal:float",raw.substr(0,comma))||!literal("literal:float",raw.substr(comma+1)))
-                    {error="Capsule requires radius,height.";return false;}
-                    xyz={raw.substr(0,comma),raw.substr(comma+1)};
-                }
-                else if(colon!=std::string::npos){error="Use none without dimensions.";return false;}
-                std::vector<double> dimensions;
-                for(const auto& axis:xyz)
-                {
-                    const double n=std::strtod(axis.c_str(),nullptr);
-                    if(n<=0||n>1000000){error="Collider dimensions must be positive.";return false;}
-                    dimensions.push_back(n);
-                }
-                if(shape=="capsule"&&dimensions[1]<2*dimensions[0]){error="Capsule height must be at least twice its radius.";return false;}
-                for(const char* key:{"cube","sphere","capsule","exact","convex"})item->remove(key);
-                if(shape!="none")
-                {
-                    auto* field=item->put(shape=="box"?"cube":shape);if(!field)return false;
-                    if(shape=="sphere")field->setNumber(dimensions[0]);
-                    else
-                    {
-                        field->setArray();
-                        for(double n:dimensions){auto* v=field->add();if(!v)return false;v->setNumber(n);}
-                    }
-                }
+                if(!actorCollision(item,value,property=="convexCollision",error))return false;
             }
             else if(property=="behaviour")
             {
@@ -2843,7 +2862,7 @@ namespace nx
     }
     bool BlueprintDocument::editVisualActorPlacement(const std::string& owner,const std::string& nodeId,const std::string& property,const std::string& value,std::string& error)
     {
-        if(nodeId.empty()||(property!="place"&&property!="instanceName"&&property!="rotationOverride"&&property!="sizeOverride"))
+        if(nodeId.empty()||(property!="place"&&property!="instanceName"&&property!="rotationOverride"&&property!="sizeOverride"&&property!="collisionOverride"))
         {error="Select an instance and a supported property.";return false;}
         for(size_t g=0;g<graphs.size();++g)
         {
@@ -4054,6 +4073,11 @@ namespace nx
                 const auto* before=findPin(spec.inputs,link.input);const auto* after=findPin(changed.inputs,link.input);
                 if(!before||!after||before->type!=after->type){error="Disconnect incompatible spawn pins before changing actor.";return false;}
             }
+        }
+        if(n.kind=="actor:spawn-asset"&&pin=="collisionOverride"&&!value.empty())
+        {
+            JsonValue checked;
+            if(!actorCollision(&checked,value,false,error))return false;
         }
         if(n.kind=="actor:spawn-asset"&&!value.empty()&&(pin=="instanceName"||pin=="rotationOverride"||pin=="sizeOverride"))
         {

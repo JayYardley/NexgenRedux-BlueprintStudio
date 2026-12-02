@@ -71,6 +71,7 @@ namespace nx
     std::vector<BlueprintReferenceEntry> blueprintReferenceCatalogue(Platform& platform);
     // Only successful original conversions or explicitly reviewed adaptations.
     // Failure leaves the supplied document unchanged.
+    bool blueprintReferenceSource(Platform& platform,const std::string& id,std::string& source,std::string& error);
     bool blueprintReferenceDocument(Platform& platform,const std::string& id,BlueprintDocument& document,std::string& original,std::string& expanded,bool& adapted,std::string& error);
     bool blueprintStageReferenceMedia(Platform& platform,const std::string& root,const std::string& id,std::string& error);
     bool blueprintStageTemplateMedia(Platform& platform,const std::string& root,const std::string& id,std::string& error);

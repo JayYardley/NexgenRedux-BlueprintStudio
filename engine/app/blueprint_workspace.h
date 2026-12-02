@@ -303,6 +303,7 @@ namespace nx
         bool m_sceneOrbit=false,m_scenePan=false;
         unsigned m_sceneView=0; // perspective, top, front, right
         bool m_sceneViewMenu=false;
+        bool m_sceneCollisionMenu=false;
         float m_sceneOrthoScale=14.f,m_sceneOrthoX=0,m_sceneOrthoY=0,m_sceneGrabY=0;
         void setSceneView(unsigned mode);
         bool sceneWorldPoint(float x,float y,float depth,float* values) const;

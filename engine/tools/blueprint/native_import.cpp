@@ -103,6 +103,36 @@ namespace nx
             bool inFreeFunction=false;
             std::unordered_map<std::string,std::string> globals{};
             std::string currentObject{};
+            Flow* sampleFlow=nullptr;
+            bool sampled=false;
+            // Only lift a single, unconditional RNG call across plain values and constructors.
+            // Multiple effectful arguments must retain AngelScript's argument evaluation order.
+            template<class Parse> bool sampledExpression(Flow& flow,Parse parse)
+            {
+                const auto start=at;
+                sampleFlow=&flow;sampled=false;
+                const bool ok=parse();
+                sampleFlow=nullptr;
+                if(!ok||!sampled)return ok;
+                bool conditional=false;
+                for(size_t i=start;i<at;++i)
+                {
+                    const auto& token=tokens[i];
+                    if(token.kind==Kind::Symbol)
+                    {
+                        if(token.text=="?"||token.text=="&&"||token.text=="||")conditional=true;
+                        if(token.text=="["||token.text=="/"||token.text=="%"||token.text=="."||token.text=="::")
+                            return fail("Cannot move a random draw across an indexed or potentially failing expression.");
+                    }
+                    if(token.kind==Kind::Name&&i+1<at&&tokens[i+1].text=="(")
+                    {
+                        if(token.text=="random"&&!conditional)continue;
+                        if(token.text=="Vec2"||token.text=="Vec3"||token.text=="Color")continue;
+                        return fail("Random draw requires an unconditional expression with no competing calls.");
+                    }
+                }
+                return true;
+            }
             const Token& peek()const{return tokens[at];}
             bool is(const char* s)const{return peek().kind!=Kind::String&&peek().kind!=Kind::End&&peek().text==s;}
             bool take(const char* s){if(!is(s))return false;++at;return true;}
@@ -277,7 +307,7 @@ namespace nx
                 const BlueprintNodeSpec* selected=nullptr;int best=0;bool ambiguous=false;
                 for(const auto& spec:blueprintCatalogue())
                 {
-                    if((spec.id.rfind("api:",0)!=0&&spec.id!="create:playlist"&&spec.id!="create:websocket"&&spec.id!="vec2:x"&&spec.id!="vec2:y"&&spec.id!="math:sin"&&spec.id!="math:cos")||spec.member!=(target!=nullptr)||spec.property!=property||spec.hasOut||spec.pure!=pure)continue;
+                    if((spec.id.rfind("api:",0)!=0&&spec.id!="create:playlist"&&spec.id!="create:websocket"&&spec.id!="space:terrain-height"&&spec.id!="space:drawn-at"&&spec.id!="string:format-int"&&!spec.id.starts_with("vec3:")&&spec.id!="vec2:x"&&spec.id!="vec2:y"&&spec.id!="math:sin"&&spec.id!="math:cos")||spec.member!=(target!=nullptr)||spec.property!=property||spec.hasOut||spec.pure!=pure)continue;
                     if((property.empty()?spec.call:propertyName(spec))!=id)continue;
                     // Never guess an overload or silently introduce a numeric/handle conversion.
                     if(!pure&&spec.result!="void"&&!blueprintSpec("capture:"+spec.result))continue;
@@ -422,7 +452,13 @@ namespace nx
                 }
                 if(take("."))
                 {
-                    Value target;if(!field(id,target,instanceOnly)||!name(id))return false;
+                    Value target;
+                    if(id.find("::")!=std::string::npos)
+                    {
+                        if(!api(id,{},nullptr,true,"get",target,nullptr))return false;
+                    }
+                    else if(!field(id,target,instanceOnly))return false;
+                    if(!name(id))return false;
                     std::vector<Value> args;
                     if(is("("))
                     {
@@ -478,6 +514,23 @@ namespace nx
                         for(size_t i=0;i<args.size();++i)if(!bind(n,spec->inputs[i].name,args[i]))return false;
                         v={id,"","result",n};return true;
                     }
+                    if(id=="random"&&sampleFlow)
+                    {
+                        if(sampled)return fail("Multiple random draws in one expression need explicit evaluation order.");
+                        sampled=true;
+                        return api(id,args,nullptr,false,"",v,sampleFlow);
+                    }
+                    // The Redux scalar min/max functions have a single float signature.
+                    // Materialize native integer promotion, including its float rounding.
+                    if((id=="min"||id=="max")&&args.size()==2)
+                    {
+                        for(auto& arg:args)if(arg.type=="int")
+                        {
+                            size_t cast;
+                            if(!add("cast:int:float",cast)||!bind(cast,"a",arg))return false;
+                            arg={"float","","result",cast};
+                        }
+                    }
                     return api(id,args,nullptr,true,"",v,nullptr);
                 }
                 if(id.find("::")!=std::string::npos)return api(id,{},nullptr,true,"get",v,nullptr);
@@ -503,6 +556,12 @@ namespace nx
                 Depth d(nesting);if(nesting>64)return fail("Expression nesting limit exceeded.");
                 const bool neg=take("-"),notOp=!neg&&take("!");
                 if(!neg&&!notOp)return primary(v);
+                if(neg&&peek().kind==Kind::Number)
+                {
+                    if(!numeric(v))return false;
+                    v.literal="-"+v.literal;
+                    return true;
+                }
                 Value a;if(!unary(a))return false;
                 const std::string kind=notOp?"not:bool":"negate:"+a.type;
                 const auto* spec=blueprintSpec(kind);
@@ -527,9 +586,19 @@ namespace nx
                 {
                     const auto op=peek().text;const int p=precedence(op);++at;
                     Value b;if(!expression(b,p+1))return false;
-                    if(v.type!=b.type)return fail("Mixed-type operators need explicit conversions.");
+                    std::string operandType=v.type;
+                    if(v.type!=b.type&&!(v.type=="Vec3"&&op=="*"&&conversionRank(b,"float")>=0))
+                    {
+                        // Match native promotion when the integer literal fits exactly.
+                        const Value& integer=v.type=="int"?v:b;
+                        const auto& other=v.type=="int"?b:v;
+                        if(integer.type!="int"||(other.type!="float"&&other.type!="uint")||
+                            integer.node!=static_cast<size_t>(-1)||conversionRank(integer,other.type)<0)
+                            return fail("Mixed-type operators need explicit conversions.");
+                        operandType=other.type;
+                    }
                     const std::unordered_map<std::string,std::string> kinds={{"+","add"},{"-","subtract"},{"*","multiply"},{"/","divide"},{"%","mod"},{"==","equal"},{"!=","not_equal"},{"<","less"},{"<=","less_equal"},{">","greater"},{">=","greater_equal"},{"&&","and"},{"||","or"}};
-                    const auto kind=kinds.at(op)+":"+v.type;const auto* spec=blueprintSpec(kind);
+                    const auto kind=kinds.at(op)+":"+operandType;const auto* spec=blueprintSpec(kind);
                     size_t n;if(!spec)return fail("Unsupported typed operator.");
                     if(!add(kind,n)||!bind(n,"a",v)||!bind(n,"b",b))return false;
                     v={spec->result,"","result",n};
@@ -607,7 +676,7 @@ namespace nx
                     size_t scan=at+1;std::string id=peek().text;
                     while(scan+1<tokens.size()&&tokens[scan].text=="::"&&tokens[scan+1].kind==Kind::Name)
                     {id+="::"+tokens[scan+1].text;scan+=2;}
-                    if(scan<tokens.size()&&tokens[scan].text=="("&&completeCall(scan)&&(id.find("::")!=std::string::npos||id=="Playlist"||id=="WebSocket"||supportedHandle(id+"@")))
+                    if(scan<tokens.size()&&tokens[scan].text=="("&&completeCall(scan)&&!doc.function(doc.graphs[graph].owner,id)&&!doc.dataType(id))
                     {
                         bool action=false,pure=false;
                         for(const auto& spec:blueprintCatalogue())if(!spec.member&&spec.call==id&&spec.property.empty())
@@ -646,7 +715,7 @@ namespace nx
                         return arguments(args)&&api(method,args,&target,false,"",result,&flow);
                     }
                 }
-                return expression(result);
+                return sampledExpression(flow,[&]{return expression(result);});
             }
             struct LocalScope
             {
@@ -810,10 +879,48 @@ namespace nx
                     size_t n;if(!arrayNode("set",element,n)||!bind(n,"target",array)||!bind(n,"index",index)||!bind(n,"value",v))return false;
                     chain(flow,n);return true;
                 }
+                const auto receiverName=id;
                 Value target;const Value* member=nullptr;
                 if(take(".")){if(!field(id,target,instanceOnly)||!name(id))return false;member=&target;}
                 const bool increment=!prefix.empty()||is("++")||is("--");
                 const bool compound=is("+=")||is("-=")||is("*=")||is("/=")||is("%=");
+                if(member&&target.type=="Vec3"&&(is("=")||is("+="))&&
+                   (id=="x"||id=="y"||id=="z")&&fields.count(receiverName)&&
+                   (instanceOnly||(!locals.count(receiverName)&&receiverName!=eventArg&&
+                    std::none_of(doc.graphs[graph].parameters.begin(),doc.graphs[graph].parameters.end(),
+                        [&](const BlueprintPin& p){return p.name==receiverName;})))&&currentObject.empty()&&!inFreeFunction)
+                {
+                    const bool addComponent=take("+=");
+                    if(!addComponent&&!expect("="))return false;
+                    const auto firstRhs=doc.graphs[graph].nodes.size();
+                    Value rhs;if(!expression(rhs)||!expect(";"))return false;
+                    for(size_t i=firstRhs;i<doc.graphs[graph].nodes.size();++i)
+                    {
+                        const auto& kind=doc.graphs[graph].nodes[i].kind;
+                        if(kind=="call:expression"||kind.starts_with("data:"))
+                            return fail("A vector component update cannot reorder an effectful right-hand side.");
+                    }
+                    size_t vector;if(!add("make:Vec3",vector))return false;
+                    for(const char* axis:{"x","y","z"})
+                    {
+                        Value part=rhs;
+                        if(id!=axis||addComponent)
+                        {
+                            size_t read;
+                            if(!add(std::string("vec3:")+axis,read)||!bind(read,"target",target))return false;
+                            part={"float","","result",read};
+                            if(id==axis)
+                            {
+                                size_t sum;if(!add("add:float",sum)||!bind(sum,"a",part)||!bind(sum,"b",rhs))return false;
+                                part={"float","","result",sum};
+                            }
+                        }
+                        if(!bind(vector,axis,part))return false;
+                    }
+                    size_t store;if(!add(variableNode("Vec3",false,true),store,receiverName)||
+                        !bind(store,"value",Value{"Vec3","","result",vector}))return false;
+                    chain(flow,store);return true;
+                }
                 if(is("=")||increment||compound)
                 {
                     const auto op=prefix.empty()?peek().text:prefix;
@@ -861,6 +968,33 @@ namespace nx
                         const auto global=globals.find(id);
                         if(found==fields.end()&&(instanceOnly||global==globals.end()))return fail("Assignment requires a declared field or module variable.");
                         const auto type=found==fields.end()?global->second:found->second;
+                        if(type=="uint"&&v.type=="int"&&v.node!=static_cast<size_t>(-1))
+                        {
+                            const auto& selection=doc.graphs[graph].nodes[v.node];
+                            if(selection.kind=="select:int")
+                            {
+                                // Preserve the native result type of the conditional. Only
+                                // promote it when both possible results are nonnegative literals.
+                                unsigned safeBranches=0;
+                                for(const auto& input:selection.values)
+                                    if((input.pin=="true"||input.pin=="false")&&
+                                        conversionRank(Value{"int",input.value,""},"uint")>=0)++safeBranches;
+                                if(safeBranches==2)
+                                {
+                                    size_t cast;
+                                    if(!add("cast:int:uint",cast)||!bind(cast,"a",v))return false;
+                                    v={"uint","","result",cast};
+                                }
+                            }
+                        }
+                        // A numeric field assignment in the original script truncates a float
+                        // result to int. Keep that conversion explicit in the editable graph.
+                        if(type=="int"&&v.type=="float"&&v.node!=static_cast<size_t>(-1))
+                        {
+                            size_t cast;
+                            if(!add("cast:float:int",cast)||!bind(cast,"a",v))return false;
+                            v={"int","","result",cast};
+                        }
                         if(handleAssignment!=supportedHandle(type))return fail("Handle reassignment requires explicit @; scalar assignment must not use @.");
                         if(!currentObject.empty()&&found!=fields.end())
                         {Value self;if(!objectSelf(self))return false;return objectWrite(self,id,v,handleAssignment,flow);}
@@ -887,7 +1021,7 @@ namespace nx
                     chain(flow,n);return true;
                 }
                 std::vector<Value> args;Value unused;
-                if(!arguments(args)||!expect(";"))return false;
+                if(!sampledExpression(flow,[&]{return arguments(args);})||!expect(";"))return false;
                 if(member&&!blueprintArrayElement(member->type).empty())return arrayMethod(id,*member,args,unused,&flow);
                 if(member&&!blueprintObjectTypeName(member->type).empty())return objectCall(*member,id,args,unused,&flow);
                 if(!member&&!currentObject.empty()&&doc.objectMethod(currentObject,id))
@@ -934,6 +1068,22 @@ namespace nx
                 }
                 return blueprintFieldDefaultValid(type,value)||fail("Invalid or oversized array default.");
             }
+            bool componentDefault(const std::string& type,std::string& value)
+            {
+                if(!expect("("))return false;
+                do
+                {
+                    const bool negative=take("-");
+                    Value component;
+                    if(peek().kind!=Kind::Number||!numeric(component))return fail("Expected a literal constructor component.");
+                    if(negative)component.literal="-"+component.literal;
+                    if(conversionRank(component,"float")<0)return fail("Constructor component requires an exact float value.");
+                    if(!value.empty())value+=",";
+                    value+=component.literal;
+                }while(take(","));
+                if(type=="Color"&&std::count(value.begin(),value.end(),',')==2)value+=",1";
+                return (expect(")")&&blueprintFieldDefaultValid(type,value))||fail("Invalid constructor components.");
+            }
             bool assetDefault(const std::string& type,std::string& value)
             {
                 const std::string factory=type=="Font@"?"font":type=="Texture@"?"texture":type=="Model@"?"model":"sound";
@@ -961,7 +1111,10 @@ namespace nx
                     auto& declaredFields=classFields[owner];
                     const bool behaviour=owner.rfind("behaviour:",0)==0;
                     std::string type,id;if(!declaredType(type)||!name(id))return false;
-                    if(is(";")||is("=")||is(",")||(!blueprintArrayElement(type).empty()&&is("(")))
+                    const bool componentType=type=="Vec2"||type=="Vec3"||type=="Color";
+                    // A numeric first argument distinguishes a constructor initializer from a method signature.
+                    if(is(";")||is("=")||is(",")||(is("(")&&(!blueprintArrayElement(type).empty()||
+                        (componentType&&(tokens[at+1].kind==Kind::Number||tokens[at+1].text=="-")))))
                     {
                         auto& declarations=standalone?globals:declaredFields;
                         do
@@ -972,6 +1125,12 @@ namespace nx
                         {
                             take("=");field.initialized=true;
                             if(!arrayDefault(type,field.value))return false;
+                        }
+                        else if(componentType&&(is("(")||(is("=")&&tokens[at+1].text==type)))
+                        {
+                            if(take("=")&&!expect(type.c_str()))return false;
+                            field.initialized=true;
+                            if(!componentDefault(type,field.value))return false;
                         }
                         else if(blueprintAssetDefaultType(type)&&take("="))
                         {

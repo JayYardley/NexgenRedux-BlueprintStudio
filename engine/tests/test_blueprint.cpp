@@ -735,7 +735,7 @@ NX_TEST(nativeBuiltinOperatorsCompileThroughAngelScript)
         bool authored=doc.addNode(0,spec.id,0,0,error)&&doc.addNode(0,"var:set:"+spec.result,0,0,error)&&
             doc.connect(0,0,"then",2,"in",error)&&doc.connect(0,1,"result",2,"value",error);
         for(const auto& p:spec.inputs)
-            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"test":p.type=="bool"?"true":"2",error);
+            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"test":p.type=="bool"?"true":p.type=="Vec3"?"1,2,3":"2",error);
         NX_EXPECT(authored&&compileBlueprint(doc,source,error));
         if(authored&&!source.empty())
         {
@@ -4145,7 +4145,11 @@ NX_TEST(nativeReduxTilesTemplateUsesRealShowcaseFiles)
     NX_EXPECT(std::string(reinterpret_cast<const char*>(scene.data),scene.size)==r.platform.files[prefix+"scene.json"]);
     // Use native runtime files, not a replacement renderer. Exercise both actual
     // original code and generated code against the same original map and texture.
-    for(const auto& script:std::vector<std::string>{originalSource,code})
+    BlueprintDocument direct,roundTrip;std::string directCode;
+    if(!importBlueprintScreen(originalSource,direct,error)||!direct.serialize(bytes,error)||
+        !roundTrip.load(bytes.data(),bytes.size(),error)||!compileBlueprint(roundTrip,directCode,error))
+    {NX_ERROR("Original Tiles import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& script:std::vector<std::string>{originalSource,code,directCode})
     {
         Rig playback;NX_EXPECT(playback.ok);if(!playback.ok)return;
         playback.platform.files["project/main/screen.json"]="{\"title\":\"Redux Tiles\"}";
@@ -4159,6 +4163,18 @@ NX_TEST(nativeReduxTilesTemplateUsesRealShowcaseFiles)
         playback.platform.state.keys[static_cast<size_t>(Key::Enter)]=true;
         playback.step(3);playback.platform.state.keys[static_cast<size_t>(Key::Enter)]=false;
         playback.step(3);NX_EXPECT(!playback.screens.failed());
+        auto* world=playback.screens.liveWorld();
+        if(!world){NX_EXPECT(false);return;}
+        NX_EXPECT(world->tileAt({388,344})==2); // (11,10), after one right press
+        for(unsigned i=0;i<24;++i)
+        {
+            playback.platform.state.keys[static_cast<size_t>(Key::Left)]=true;
+            playback.step();playback.platform.state.keys[static_cast<size_t>(Key::Left)]=false;
+            playback.step();
+        }
+        playback.platform.state.keys[static_cast<size_t>(Key::Enter)]=true;
+        playback.step();
+        NX_EXPECT(world->tileAt({36,344})==2); // clamped at the left edge
     }
 }
 #endif
@@ -4361,13 +4377,124 @@ NX_TEST(nativeReviewedForestConstructionRuntime)
     r.host.discard("forest-preview-test");r.services.world=nullptr;
 }
 
+NX_TEST(nativeReduxForestReferenceMatchesOriginal)
+{
+    Rig files;files.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string original,expanded,error,bytes,generated;bool adapted=false;
+    if(!blueprintReferenceDocument(files.platform,"forest",doc,original,expanded,adapted,error)||
+        !doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,generated,error))
+    {NX_ERROR("Forest import: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(!adapted);
+    NX_EXPECT(blueprintCreateAssetRoot(files.platform,doc.assetRoot,error)&&
+              blueprintStageReferenceMedia(files.platform,doc.assetRoot,"forest",error));
+    struct Tree {Vec3 place,size;Quat turn;std::string model;};
+    for(const unsigned count:{500u,2000u})
+    {
+        std::vector<Tree> baseline;std::vector<Vec3> cameras;u32 afterRandom=0;
+        for(const bool converted:{false,true})
+        {
+            Rig rig;
+            rig.platform.platformName=count==500?"Original Xbox":"Windows";
+            rig.services.random=2463534242u;
+            rig.platform.files["showcase/forest/screen.json"]="{\"title\":\"Forest\"}";
+            rig.platform.files["showcase/forest/main.as"]=converted?generated:original;
+            if(!rig.screens.init(rig.services,"showcase","forest")){NX_EXPECT(false);return;}
+            rig.step(2);
+            auto* world=rig.screens.liveWorld();
+            if(!world||rig.screens.failed()||world->count()!=count)
+            {NX_ERROR("Forest playback expected %u trees, got %u",count,world?world->count():0u);NX_EXPECT(false);return;}
+            auto& space=world->space();size_t i=0;bool matches=true;
+            world->eachEntity([&](u32 id,const World::Entity&)
+            {
+                const auto* loc=space.getSpatial(id);const auto* look=space.getAppearance(id);
+                if(!loc||!look||!look->model){matches=false;return;}
+                if(!converted)baseline.push_back({loc->place,loc->size,loc->turn,look->model->path});
+                else if(i>=baseline.size())matches=false;
+                else
+                {
+                    const auto& tree=baseline[i];
+                    matches=matches&&(tree.place-loc->place).length()<0.0001f&&(tree.size-loc->size).length()<0.0001f&&
+                        tree.turn.x==loc->turn.x&&tree.turn.y==loc->turn.y&&tree.turn.z==loc->turn.z&&tree.turn.w==loc->turn.w&&
+                        tree.model==look->model->path;
+                }
+                ++i;
+            });
+            NX_EXPECT(matches&&i==count&&space.hasLand());
+            if(converted)NX_EXPECT(rig.services.random==afterRandom);
+            else afterRandom=rig.services.random;
+            for(const auto key:{Key::Right,Key::Enter,Key::Up})
+            {
+                rig.platform.state.keys[static_cast<size_t>(key)]=true;rig.step(3);
+                rig.platform.state.keys[static_cast<size_t>(key)]=false;rig.step();
+                const size_t index=key==Key::Right?0u:key==Key::Enter?1u:2u;
+                if(converted)NX_EXPECT((cameras[index]-space.cameraPlace()).length()<0.0001f);
+                else cameras.push_back(space.cameraPlace());
+            }
+            NX_EXPECT(!rig.screens.failed());
+        }
+    }
+}
+
+NX_TEST(nativeReduxMeltReferenceModes)
+{
+    Rig files;files.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string original,expanded,error,bytes;bool adapted=false;
+    if(!blueprintReferenceDocument(files.platform,"melt",doc,original,expanded,adapted,error)||
+        !doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error))
+    {NX_ERROR("Melt import: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(!adapted);
+    std::string generated;
+    NX_EXPECT(compileBlueprint(reopened,generated,error));
+    NX_EXPECT(blueprintCreateAssetRoot(files.platform,doc.assetRoot,error)&&
+        blueprintStageReferenceMedia(files.platform,doc.assetRoot,"melt",error));
+    std::vector<gpu::Field> expectedFields;std::vector<Vec3> expectedCameras;
+    for(const auto& script:{original,generated})
+    {
+        Rig rig;
+        rig.platform.files["project/main/screen.json"]="{\"title\":\"Melt\"}";
+        rig.platform.files["project/main/main.as"]=script;
+        if(!rig.screens.init(rig.services,"project","main")){NX_EXPECT(false);return;}
+        size_t mode=0;
+        for(const unsigned expected:{10u,16u,4u,10u})
+        {
+            rig.step(2);
+            auto* world=rig.screens.liveWorld();
+            if(rig.screens.failed()||!world){NX_EXPECT(false);return;}
+            auto& space=world->space();
+            const auto& field=space.field();
+            NX_EXPECT(field.count==expected);
+            if(expectedFields.size()==mode)
+            {
+                expectedFields.push_back(field);expectedCameras.push_back(space.cameraPlace());
+            }
+            else
+            {
+                const auto& baseline=expectedFields[mode];
+                NX_EXPECT(baseline.count==field.count&&baseline.shine==field.shine&&
+                          baseline.reflection==field.reflection&&baseline.repeat==field.repeat);
+                for(unsigned i=0;i<baseline.count&&i<field.count;++i)
+                {
+                    const auto& x=baseline.shapes[i];const auto& y=field.shapes[i];
+                    NX_EXPECT(x.kind==y.kind&&x.operation==y.operation&&x.soft==y.soft&&x.turn==y.turn);
+                    NX_EXPECT((x.place-y.place).length()<0.0001f&&(x.size-y.size).length()<0.0001f);
+                    NX_EXPECT(x.color.r==y.color.r&&x.color.g==y.color.g&&x.color.b==y.color.b&&x.color.a==y.color.a);
+                }
+                NX_EXPECT((expectedCameras[mode]-space.cameraPlace()).length()<0.0001f);
+            }
+            ++mode;
+            rig.platform.state.keys[static_cast<size_t>(Key::Enter)]=true;rig.step();
+            rig.platform.state.keys[static_cast<size_t>(Key::Enter)]=false;rig.step();
+        }
+    }
+}
+
 NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
     r.platform.workspaceFiles=true;
-    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Audit host\"}";
-    r.platform.files["showcase/main/main.as"]="class AuditHost : Screen {}";
-    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.platform.files["audit/main/screen.json"]="{\"title\":\"Audit host\"}";
+    r.platform.files["audit/main/main.as"]="class AuditHost : Screen {}";
+    if(!r.screens.init(r.services,"audit","main")){NX_EXPECT(false);return;}
     r.step(3);r.screens.setDevelopmentPaused(true);
     const auto entries=blueprintReferenceCatalogue(r.platform);
     NX_EXPECT(entries.size()==100);
@@ -4375,9 +4502,12 @@ NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
     for(const auto& entry:entries)
     {
         BlueprintDocument candidate;std::string original,expanded,error;bool adapted=false;
+        std::string bundled;
+        NX_EXPECT(blueprintReferenceSource(r.platform,entry.id,bundled,error)&&!bundled.empty());
         if(!blueprintReferenceDocument(r.platform,entry.id,candidate,original,expanded,adapted,error))
         {++blocked;NX_INFO("REFERENCE AUDIT %s | blocked | %s",entry.id.c_str(),error.c_str());continue;}
         std::vector<BlueprintScreenOutput> generated;
+        NX_EXPECT(original==bundled);
         if(!compileBlueprintProject(candidate,generated,error)||!r.screens.validateBlueprintSource(expanded,error))
         {++blocked;NX_INFO("REFERENCE AUDIT %s | compile blocked | %s",entry.id.c_str(),error.c_str());continue;}
         bool valid=true;for(const auto& screen:generated)if(!r.screens.validateBlueprintSource(screen.source,error)){valid=false;break;}

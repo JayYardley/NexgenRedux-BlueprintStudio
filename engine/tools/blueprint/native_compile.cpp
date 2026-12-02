@@ -543,7 +543,7 @@ namespace nx
                 }
                 if(n.kind=="actor:spawn-asset")
                 {
-                    for(const char* overridePin:{"id","instanceName","rotationOverride","sizeOverride"})
+                    for(const char* overridePin:{"id","instanceName","rotationOverride","sizeOverride","collisionOverride"})
                         if(incoming(to,overridePin))return fail(to,"Linked actor IDs and instance overrides must be constant authoring values.");
                     const auto it=std::find_if(n.values.begin(),n.values.end(),[](const BlueprintDocument::InputValue& v){return v.pin=="id";});
                     std::string json,why,sourceJson,place;

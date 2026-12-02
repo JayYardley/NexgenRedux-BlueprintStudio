@@ -1,4 +1,5 @@
 #include "test.h"
+#include <cstring>
 
 namespace nx::test
 {
@@ -24,22 +25,25 @@ namespace nx::test
         }
     }
 
-    int runAll()
+    int runAll(const char* only)
     {
         int cases = 0;
         for (Case* c = g_first; c; c = c->next)
         {
+            if (only && std::strcmp(only, c->name) != 0) continue;
             const int before = g_failures;
             c->function();
             cases++;
             NX_INFO("%s %s", g_failures == before ? "pass" : "FAIL", c->name);
         }
         NX_INFO("%d tests, %d checks, %d failures", cases, g_checks, g_failures);
+        if (cases == 0) { NX_ERROR("No test matched %s", only ? only : "(all)"); return 1; }
         return g_failures;
     }
 }
 
-int main()
+int main(int argc, char** argv)
 {
-    return nx::test::runAll() == 0 ? 0 : 1;
+    if (argc > 2) { NX_ERROR("Expected at most one exact test name"); return 1; }
+    return nx::test::runAll(argc == 2 ? argv[1] : nullptr) == 0 ? 0 : 1;
 }

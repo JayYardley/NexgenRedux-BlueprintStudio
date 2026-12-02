@@ -922,15 +922,23 @@ namespace nx
         }
         return result;
     }
-    bool blueprintReferenceDocument(Platform& p,const std::string& id,BlueprintDocument& document,std::string& original,std::string& expanded,bool& adapted,std::string& error)
+    bool blueprintReferenceSource(Platform& p,const std::string& id,std::string& source,std::string& error)
     {
         if(!referenceId(id)){error="Unknown permanent Redux reference.";return false;}
+        FileData data;
+        if(!p.readFile(("showcase/"+id+"/main.as").c_str(),data,MemTag::General)||!data.size||data.size>512*1024)
+        {error="Bundled reference source is missing or oversized.";return false;}
+        source.assign(reinterpret_cast<const char*>(data.data),data.size);
+        error.clear();return true;
+    }
+    bool blueprintReferenceDocument(Platform& p,const std::string& id,BlueprintDocument& document,std::string& original,std::string& expanded,bool& adapted,std::string& error)
+    {
+        std::string source,resolved;
+        if(!blueprintReferenceSource(p,id,source,error))return false;
         const auto base="showcase/"+id+"/";
-        FileData data,manifest;
-        if(!p.readFile((base+"main.as").c_str(),data,MemTag::General)||!data.size||data.size>512*1024||
-            !p.readFile((base+"screen.json").c_str(),manifest,MemTag::General)||!manifest.size||manifest.size>64*1024)
-        {error="Bundled source or screen manifest is missing or oversized.";return false;}
-        std::string source(reinterpret_cast<const char*>(data.data),data.size),resolved;
+        FileData manifest;
+        if(!p.readFile((base+"screen.json").c_str(),manifest,MemTag::General)||!manifest.size||manifest.size>64*1024)
+        {error="Bundled screen manifest is missing or oversized.";return false;}
         if(!resolveBlueprintIncludes(source,id+"/main.as",[&](const std::string& name,std::string& bytes)
         {
             const auto path=name.rfind("asset:",0)==0?base+"asset/"+name.substr(6):name.rfind("engine:",0)==0?"engine/"+name.substr(7):"showcase/shared/"+name.substr(7);
@@ -938,16 +946,11 @@ namespace nx
             if(!p.readFile(path.c_str(),file,MemTag::General)||!file.size||file.size>512*1024)return false;
             bytes.assign(reinterpret_cast<const char*>(file.data),file.size);return true;
         },resolved,error))return false;
-        BlueprintDocument candidate;bool usedAdaptation=false;
-        if(!importBlueprintScreen(resolved,candidate,error))
-        {
-            if(id!="tiles")return false;
-            if(!blueprintProjectTemplate("redux-tiles",candidate,error))return false;
-            usedAdaptation=true;
-        }
+        BlueprintDocument candidate;
+        if(!importBlueprintScreen(resolved,candidate,error))return false;
         if(!candidate.importScreenManifest("Screen",std::string(reinterpret_cast<const char*>(manifest.data),manifest.size),error))return false;
         candidate.name="Redux "+id;
-        candidate.markRecovered();document=std::move(candidate);original=std::move(source);expanded=std::move(resolved);adapted=usedAdaptation;error.clear();return true;
+        candidate.markRecovered();document=std::move(candidate);original=std::move(source);expanded=std::move(resolved);adapted=false;error.clear();return true;
     }
     bool blueprintStageReferenceMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
     {

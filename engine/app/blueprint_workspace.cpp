@@ -754,7 +754,7 @@ namespace nx
         m_widgetFourThree=tab.fourThree;
         m_placementSelectedOwner=tab.screen;m_placementSelectedId=tab.instance;m_sceneMulti.clear();m_sceneSolo.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
         m_placementFirst=tab.widget?0:tab.first;m_placement3D=tab.threeD;m_placementOutliner=tab.outliner;
-        m_sceneView=tab.threeD?0u:std::max(1u,tab.sceneView);m_sceneOrthoScale=tab.orthoScale;m_sceneOrthoX=tab.orthoX;m_sceneOrthoY=tab.orthoY;m_sceneViewMenu=false;
+        m_sceneView=tab.threeD?0u:std::max(1u,tab.sceneView);m_sceneOrthoScale=tab.orthoScale;m_sceneOrthoX=tab.orthoX;m_sceneOrthoY=tab.orthoY;m_sceneViewMenu=false;m_sceneCollisionMenu=false;
         m_placementYaw=tab.yaw;m_placementDistance=tab.distance;m_placementHeight=tab.height;m_gizmoMode=tab.mode;
         m_sceneFocusX=tab.focusX;m_sceneFocusY=tab.focusY;m_sceneFocusZ=tab.focusZ;m_scenePitch=tab.pitch;m_sceneOrbit=m_scenePan=false;
         if(!tab.widget){for(unsigned i=0;i<4;++i)m_sceneCameras[i]=tab.cameras[i];m_sceneFourViews=tab.fourViews;storeSceneCamera();}
@@ -1786,7 +1786,7 @@ namespace nx
             else if(axis==2)selected->place.z+=delta;
             else if(axis==3)selected->turn=Quat::fromAngles(selected->turn.angles()+Vec3(0,delta*15.f,0));
             else selected->size=selected->size*(delta<0?0.9f:1.f/0.9f);
-            space.transform(m_forestSelected&0xffffu);m_forestStatus="Snapshot override applied. Bake to retain it; Regenerate resets overrides.";
+            space.transform(m_forestSelected&0xffffu);m_forestStatus="Preview adjusted. Regenerate to see the original placement.";
         }
         if(click&&in(x,y,viewportRight+8,450,kWidth-8,482))
         {
@@ -1804,7 +1804,7 @@ namespace nx
         const auto button=[&](float x,float y,float w,const char* label)
         {studioButton(c,x,y,w,32,studioRaised);c.clip(x+3,y,w-6,32);c.text(*m_font,label,x+w*0.5f,y+6,text,Align::Center);c.noClip();};
         button(12,12,112,"Close");button(136,12,154,m_forestReference?(m_forestXbox?"Xbox / 500":"Desktop / 2000"):"Bounded startup");
-        button(302,12,140,"Next seed");button(454,12,136,"Regenerate");button(602,12,166,"Bake snapshot");
+        button(302,12,140,"Next seed");button(454,12,136,"Regenerate");button(602,12,166,"Export snapshot");
         c.clip(12,48,kWidth-24,30);c.text(*m_font,(std::string(m_forestReference?"FOREST / reviewed original script":"SCENE / isolated startup graph")+" | seed "+std::to_string(m_forestSeed)+" | "+std::to_string(m_forestIds.size())+" generated actors | Right drag orbit, wheel zoom").c_str(),12,52,accent);c.noClip();
         const float viewportRight=kWidth-270;
         auto& space=m_forestWorld->space();const float horizontal=m_forestDistance*std::cos(m_forestPitch);
@@ -1834,7 +1834,7 @@ namespace nx
                 c.roundLine(point.x-9,point.y-9,18,18,3,2,accent);
         }
         else c.paragraph(*m_font,"Click an actor in the viewport, or select an instance using Previous / Next.",viewportRight+12,170,244,muted);
-        c.paragraph(*m_font,"Snapshot overrides only. Bake writes native entities; terrain and source generation stay unchanged.",viewportRight+12,490,244,muted);
+        c.paragraph(*m_font,"Preview only. Regenerate or close to discard adjustments. Edit the generator in code or nodes to change the project.",viewportRight+12,490,244,muted);
         c.clip(12,kBottom+4,kWidth-24,24);c.text(*m_font,m_forestStatus.c_str(),12,kBottom+5,muted);c.noClip();
     }
 
@@ -1868,7 +1868,7 @@ namespace nx
         if(m_references.empty())
         {
             m_references=blueprintReferenceCatalogue(*s.platform);
-            for(const auto& entry:m_references)m_referenceStates.push_back(entry.id=="tiles"?"Editable adaptation":"Try original import");
+            m_referenceStates.assign(m_references.size(),"Try original import");
         }
         s.platform->list("own",false,[](const char* name,void* user)
         {
@@ -2117,6 +2117,14 @@ namespace nx
 #else
         constexpr bool nativeConvexAvailable=false;
 #endif
+        struct CollisionChoice {const char* label;const char* value;};
+        constexpr CollisionChoice placedCollisionChoices[]={
+            {"Inherit class",""},{"None","none"},{"Box","box:1,1,1"},
+            {"Sphere","sphere:0.5"},{"Capsule","capsule:0.5,2"},
+            {"Auto convex / Low","convex:12,1"},{"Auto convex / Medium","convex:24,8"},
+            {"Auto convex / High","convex:48,16"}
+        };
+        constexpr unsigned placedCollisionCount=nativeConvexAvailable?8:5;
         struct SceneClassProperty {const char* key;const char* label;unsigned category;};
         constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"skin","Texture / skin",1},{"color","Tint RGBA",1},{"shine","Shine",1},{"glowing","Glow",1},{"twoSided","Two sided",1},{"shadow","Cast shadow",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2}};
         std::string sceneClassValue(JsonTree::Value item,const std::string& key)
@@ -3317,6 +3325,21 @@ namespace nx
         const auto layout=sceneLayout(true);const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
         const float viewWidth=(layout.right+ox-(m_sceneLeftWidth+4))/7.f;
         if(m_sceneDeleteConfirm){if(click){if(in(gx,gy,kWidth*0.5f+10,kHeight*0.5f+30,kWidth*0.5f+150,kHeight*0.5f+64))editSceneSelection(false);m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;}return;}
+        if(m_sceneCollisionMenu)
+        {
+            if(click)
+            {
+                m_sceneCollisionMenu=false;
+                const float menuBottom=detailsTop+194,menuTop=menuBottom-28*placedCollisionCount;
+                if(gx>=right+6&&gx<kWidth-6&&gy>=menuTop&&gy<menuBottom&&!sceneLocked(m_placementSelectedId))
+                {
+                    const auto& choice=placedCollisionChoices[static_cast<unsigned>((gy-menuTop)/28)];
+                    if(m_document.editVisualActorPlacement(assetScreen(),m_placementSelectedId,"collisionOverride",choice.value,m_status))
+                    {m_placementReady=false;m_status=std::string("Instance collision: ")+choice.label;}
+                }
+            }
+            return;
+        }
         if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,360)){const auto choice=std::min(8u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7){if(!m_sceneSurfaceSnap){m_sceneSurfaceSnap=true;m_sceneSnapGeometry=0;}else if(m_sceneSnapGeometry<3)++m_sceneSnapGeometry;else m_sceneSurfaceSnap=false;}else if(choice==8)m_sceneSharedPivot=!m_sceneSharedPivot;else{m_sceneFourViews=false;setSceneView(choice);}return;}}
         const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
         if(spaceHeld&&!m_sceneSpaceHeld&&!m_placementDragging&&!m_placementSelectedId.empty()&&!s.input->typing()){frameScenePlacement();NX_INFO("Blueprint Studio: scene Space frame");}
@@ -3592,6 +3615,8 @@ namespace nx
                         beginEdit(row,std::clamp(static_cast<int>((gx-right-6)/cell),0,2));return;
                     }
                 }
+                if(in(gx,gy,right+m_sceneRightWidth*0.5f,top+194,kWidth-6,top+222))
+                {m_sceneCollisionMenu=true;return;}
                 if(in(gx,gy,right+6,top+194,kWidth-6,top+222)){const auto id=selected->asset;rememberVisualTab();leaveVisualTab();openActorViewport(id);return;}
                 if(in(gx,gy,right+6,top+224,kWidth-6,top+252)){const auto graph=selected->graph,node=selected->node;leaveVisualTab();selectGraph(graph);m_selection=node;m_selectedNodes={node};m_status="Selected scene instance's spawn node.";return;}
                 return;
@@ -3697,7 +3722,16 @@ namespace nx
                     drawInspectorField(c,right+6+cell*axis,yy+16,cell-2,20,active?m_visualText:values[axis],active,axes[axis]);
                 }
             }
-            button(right+6,top+194,m_sceneRightWidth-12,"Edit class / components");
+            const auto& values=m_document.graphs[selected->graph].nodes[selected->node].values;
+            std::string collision="Inherit class";
+            for(const auto& v:values)if(v.pin=="collisionOverride")
+            {
+                collision=v.value;
+                for(const auto& choice:placedCollisionChoices)if(v.value==choice.value){collision=choice.label;break;}
+            }
+            const float half=m_sceneRightWidth*0.5f;
+            button(right+6,top+194,half-8,"Edit class");
+            button(right+half,top+194,half-6,"Collision: "+collision+" v");
             button(right+6,top+224,m_sceneRightWidth-12,"Open spawn graph");
         }
         if(m_sceneScriptView)
@@ -3778,6 +3812,19 @@ namespace nx
             c.clip(gx+8,gy,ghostWidth-16,48);c.text(*m_font,label.c_str(),gx+8,gy+4,text);c.text(*m_font,valid?drop.label.c_str():drop.label.empty()?"Outside Outliner":drop.label.c_str(),gx+8,gy+25,muted);c.noClip();c.pop();
         }
         if(m_sceneDeleteConfirm){c.push();c.translate(-ox,-oy);c.rect(0,0,kWidth,kHeight,{0,0,0,0.55f});c.roundRect(kWidth*0.5f-200,kHeight*0.5f-80,400,155,6,studioChrome);c.text(*m_font,"Delete selected actors?",kWidth*0.5f,kHeight*0.5f-56,text,Align::Center);c.text(*m_font,"Execution links are preserved. Ctrl+Z restores.",kWidth*0.5f,kHeight*0.5f-22,muted,Align::Center);button(kWidth*0.5f-150,kHeight*0.5f+30,140,"Cancel");button(kWidth*0.5f+10,kHeight*0.5f+30,140,"Delete");c.pop();}
+        if(m_sceneCollisionMenu)
+        {
+            c.push();c.translate(-ox,-oy);
+            const float menuTop=detailsTop+194-28*placedCollisionCount;
+            for(unsigned i=0;i<placedCollisionCount;++i)
+            {
+                const float yy=menuTop+28*i;
+                const bool hover=in(m_studioPointerX,m_studioPointerY,right+6,yy,kWidth-6,yy+28);
+                c.rect(right+6,yy,m_sceneRightWidth-12,28,hover?studioSelected:studioChrome);
+                c.text(*m_font,placedCollisionChoices[i].label,right+12,yy+4,text);
+            }
+            c.pop();
+        }
         if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const char* menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual"};c.rect(m_sceneLeftWidth+4,108,200,252,studioChrome);for(unsigned i=0;i<9;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:m_sceneSharedPivot;c.rect(m_sceneLeftWidth+6,109+28.f*i,196,26,enabled?studioSelected:studioRaised);c.text(*m_font,menuNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
         if(m_visualInput==26){drawRGB(c);return;}
         if(m_visualInput==27)
@@ -9925,7 +9972,7 @@ namespace nx
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
-            if(m_assetBrowser){if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
+            if(m_assetBrowser){if(m_sceneCollisionMenu){m_sceneCollisionMenu=false;return;}if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}

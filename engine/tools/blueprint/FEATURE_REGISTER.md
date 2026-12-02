@@ -382,3 +382,19 @@ Run 46851002307 at b917a9d passed Windows development and native verification, r
 
 ### Integration workflow #32 grouped showcase compatibility
 Run 46856424229 at bc2ea2c: catalogue, Windows development/native, macOS ARM64, runtime sanitizer/engine unit and document gates passed (6/7). Linux compiled and passed native runtime, real X11 recovery/menu authoring, compact scene return and remaining desktop checks except project browser at test_project_browser_desktop.py:161. The pinned main.as changed from a flat list to category grids with `This machine` first and a 44-pixel heading, so the old Development tile/coordinate no longer identifies Studio. Classify the synthetic desktop-only Studio entry as `This machine` at index zero; do not change the upstream home/demo media. Exercise exact synthetic metadata, routing and unchanged host count after removing launcher; real X11 click now targets the first card under the heading and must observe launcher dispatch before the independent Studio window and all existing first-person assertions. No skipped gates. Reference audit produced 100 rows (1 direct, 1 adapted, 98 blocked); import parity remains outstanding and is not implied by a green audit. Verification of this repair pending; stable main and numbered releases unchanged.
+
+### Placed actor collision and procedural previews
+
+Scene instance Details includes a collision dropdown for the placed actor's root component. Inherit class is the default for existing projects. Box, sphere, capsule, no collider, and low/medium/high auto convex are per-placement choices. Convex presets request at most 12 corners/1 piece, 24/8, or 48/16. Other class physics settings, including solid versus overlap behavior, still apply. Preview and compiled spawns resolve the same instance data. Document regression covers save/reopen, sibling isolation, invalid dimensions and restoring inheritance.
+
+Forest and supported procedural startup graphs remain generator-authored. Manipulation in the generated preview is temporary. The existing explicit snapshot export saves a separate file. Persistent edits to generated instances are outside the requested workflow.
+
+### Fully editable original references on Windows
+
+Tiles and Melt now import from their pinned original scripts and round-trip as native graph documents. Tiles has native paint and edge-clamp checks. Melt has native input and world-state comparisons for each rendering mode. These tests use the headless Windows runtime. The reference library document records the corrected audit host and local test commands. Other demos retain their existing entries and diagnostics. The forest snapshot preview remains available.
+
+### Forest opens as a native graph project
+
+Select Forest in Redux references to open six editable graphs from the original generator. The separate Preview forest action still opens the isolated snapshot preview. Each executed Random node samples once and shares its result across output wires. The importer supports a single unconditional nested draw in plain arithmetic, vector construction or a selection condition. It reports a diagnostic for nested draws whose order or conditional execution it cannot preserve.
+
+Windows headless playback compares every generated tree's model, position, rotation and scale with the original for the same seed, checks the RNG state after construction, and compares camera response to input. Both the 500-tree and 2,000-tree script branches are exercised locally. Physical console acceptance remains open.

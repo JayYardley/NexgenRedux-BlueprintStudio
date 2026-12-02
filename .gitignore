@@ -1,4 +1,5 @@
 build/
+/build-studio-local/
 .vs/
 .vscode/
 
