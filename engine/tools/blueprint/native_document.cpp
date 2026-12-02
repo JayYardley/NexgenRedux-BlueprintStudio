@@ -2385,8 +2385,8 @@ namespace nx
                 overrides=table->put(keyId);if(!overrides)return false;
             }
             std::vector<std::string> keys;
-            if(property=="collision")keys={"cube","sphere","capsule","exact"};
-            else if(property=="simpleCollision")keys={"cube","sphere","capsule","exact","colliderAt","wall"};
+            if(property=="collision")keys={"cube","sphere","capsule","exact","convex","colliderAt"};
+            else if(property=="simpleCollision"||property=="convexCollision")keys={"cube","sphere","capsule","exact","convex","colliderAt","wall"};
             else if(property=="model"||property=="shape")keys={"model","shape","animate"};
             else keys={property};
             for(const auto& key:keys)
@@ -2445,7 +2445,7 @@ namespace nx
                     p->setNumber(index);keys.push_back(id+":"+std::to_string(i+1));
                 }
             }
-            const std::string allowed="|name|place|angles|size|shape|model|animate|camera|mass|friction|bounce|gravity|drag|cube|sphere|capsule|exact|colliderAt|wall|group|hits|behaviour|";
+            const std::string allowed="|name|place|angles|size|shape|model|animate|camera|mass|friction|bounce|gravity|drag|cube|sphere|capsule|exact|convex|colliderAt|wall|group|hits|behaviour|";
             const auto apply=[&](JsonValue* entity,const JsonValue* fields)->bool
             {
                 if(!entity||!fields||fields->type()!=JsonValue::Type::Object){error="Invalid component overrides.";return false;}
@@ -2718,24 +2718,43 @@ namespace nx
                 const auto split=value.find(';');std::vector<std::string> dims,center;
                 if(split==std::string::npos||!blueprintInputComponents("Vec3",value.substr(0,split),dims)||!blueprintInputComponents("Vec3",value.substr(split+1),center)){error="Invalid local bounds.";return false;}
                 for(const auto& dim:dims){const double n=std::strtod(dim.c_str(),nullptr);if(n<=0||n>1000000){error="Invalid collider extent.";return false;}}
-                for(const char* key:{"cube","sphere","capsule","exact"})item->remove(key);
+                for(const char* key:{"cube","sphere","capsule","exact","convex"})item->remove(key);
                 auto* cube=item->put("cube");if(!cube)return false;cube->setArray();
                 for(const auto& dim:dims){auto* v=cube->add();if(!v)return false;v->setNumber(std::strtod(dim.c_str(),nullptr));}
                 auto* at=item->put("colliderAt");if(!at)return false;at->setArray();
                 for(const auto& dim:center){auto* v=at->add();if(!v)return false;v->setNumber(std::strtod(dim.c_str(),nullptr));}
                 auto* wall=item->put("wall");if(!wall)return false;wall->setFlag(true);
             }
-            else if(property=="collision")
+            else if(property=="collision"||property=="convexCollision")
             {
                 // Exactly one native collider. The dimensions are in engine units.
                 std::string shape=value;
                 const auto colon=value.find(':');
                 if(colon!=std::string::npos)shape=value.substr(0,colon);
                 std::vector<std::string> xyz;
-                if(shape!="none"&&shape!="box"&&shape!="sphere"&&shape!="capsule")
-                {error="Use none, box:X,Y,Z, sphere:radius or capsule:radius,height.";return false;}
+                if(shape!="none"&&shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="convex")
+                {error="Use none, box:X,Y,Z, sphere:radius, capsule:radius,height or convex:corners,pieces.";return false;}
+                if(property=="convexCollision"&&shape!="convex"){error="Generate convex collision requires a convex hull.";return false;}
                 std::string raw=colon==std::string::npos?"":value.substr(colon+1);
-                if(shape=="box")
+                if(shape=="convex")
+                {
+#if !__has_include("scene/hulls.h")
+                    error="Convex collision requires the upstream native hull engine. This build cannot generate it.";return false;
+#else
+                    if(colon==std::string::npos)raw="24,8";
+                    const auto comma=raw.find(',');
+                    if(comma==std::string::npos||!literal("literal:uint",raw.substr(0,comma))||!literal("literal:uint",raw.substr(comma+1)))
+                    {error="Convex collision requires integer corners,pieces (4-64, 1-32).";return false;}
+                    xyz={raw.substr(0,comma),raw.substr(comma+1)};
+                    const auto corners=std::strtoul(xyz[0].c_str(),nullptr,10);
+                    const auto pieces=std::strtoul(xyz[1].c_str(),nullptr,10);
+                    if(corners<4||corners>64||pieces<1||pieces>32){error="Convex collision requires 4-64 corners and 1-32 pieces.";return false;}
+                    // A generated box's local centre is not a hull offset: hulls use the original mesh coordinates.
+                    if(!item->find("convex"))item->remove("colliderAt");
+                    if(property=="convexCollision"){auto* solid=item->put("wall");if(!solid)return false;solid->setFlag(true);}
+#endif
+                }
+                else if(shape=="box")
                 {
                     if(!blueprintInputComponents("Vec3",raw,xyz)){error="Box requires X,Y,Z dimensions.";return false;}
                 }
@@ -2760,7 +2779,7 @@ namespace nx
                     dimensions.push_back(n);
                 }
                 if(shape=="capsule"&&dimensions[1]<2*dimensions[0]){error="Capsule height must be at least twice its radius.";return false;}
-                for(const char* key:{"cube","sphere","capsule","exact"})item->remove(key);
+                for(const char* key:{"cube","sphere","capsule","exact","convex"})item->remove(key);
                 if(shape!="none")
                 {
                     auto* field=item->put(shape=="box"?"cube":shape);if(!field)return false;

@@ -1586,6 +1586,41 @@ NX_TEST(nativeActorGeneratedSimpleCollision)
     NX_EXPECT(json.root()["entities"][0u]["cube"][1u].number()==2);
     NX_EXPECT(doc.visualActorSource(id,source,error)&&source==after);
 }
+NX_TEST(nativeActorConvexCollisionAuthoring)
+{
+    BlueprintDocument doc;doc.create();std::string error,id,child,before,after,source,bytes;
+    NX_EXPECT(doc.createVisualAsset("actor",id,error));
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"simpleCollision","2,3,4;0,1.5,0",error));
+    NX_EXPECT(doc.visualActorSource(id,before,error));
+#if __has_include("scene/hulls.h")
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"convexCollision","convex:16,4",error));
+    NX_EXPECT(doc.visualActorSource(id,after,error));
+    JsonTree json;NX_EXPECT(json.parse(after.data(),after.size()));
+    const auto entity=json.root()["entities"][0u];
+    NX_EXPECT(entity["wall"].flag()&&entity["convex"][0u].number()==16&&entity["convex"][1u].number()==4);
+    NX_EXPECT(!entity["cube"].exists()&&!entity["colliderAt"].exists());
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"collision","convex:3,4",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"collision","convex:65,4",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"collision","convex:16,33",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"collision","convex:16,0",error));
+    NX_EXPECT(doc.visualActorSource(id,source,error)&&source==after);
+    NX_EXPECT(doc.undo()&&doc.visualActorSource(id,source,error)&&source==before);
+    NX_EXPECT(doc.redo()&&doc.visualActorSource(id,source,error)&&source==after);
+    NX_EXPECT(doc.createVisualActorChild(id,child,error));
+    NX_EXPECT(doc.setVisualActorProperty(child,0,"collision","sphere:1",error));
+    NX_EXPECT(doc.visualActorSource(child,source,error)&&json.parse(source.data(),source.size()));
+    NX_EXPECT(json.root()["entities"][0u]["sphere"].exists()&&!json.root()["entities"][0u]["convex"].exists());
+    NX_EXPECT(doc.visualActorSource(id,source,error)&&source==after);
+    NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument copy;
+    NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.visualActorSource(id,source,error)&&source==after);
+#else
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"convexCollision","convex:16,4",error));
+    NX_EXPECT(error.find("upstream native hull engine")!=std::string::npos);
+    NX_EXPECT(doc.visualActorSource(id,source,error)&&source==before);
+    (void)child;(void)after;(void)bytes;
+#endif
+}
+
 NX_TEST(nativeActorPhysicsAndRootInstanceOverrides)
 {
     BlueprintDocument doc;doc.create();std::string error,id,source,bytes;

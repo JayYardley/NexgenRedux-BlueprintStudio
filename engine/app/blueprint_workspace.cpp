@@ -1084,6 +1084,8 @@ namespace nx
             if(is({"Math","Maths","Math / Vector","Math / Camera","Logic","String","Conversions","Vec2","Random","Curve","Curve / Visual","Path","Paths and noise","Color"}))return 2;
             if(is({"Level","Behaviours","Actors / Character","Space / Blueprint Classes","Space / Primitives","Entity","Scene","Space"}))
             {
+                if(id.find(":Entity:convex:")!=std::string::npos||id.find("::get_showShapes:")!=std::string::npos||id.find("::set_showShapes:")!=std::string::npos)return 4;
+                if(id.find("::get_rayTracing:")!=std::string::npos||id.find("::set_rayTracing:")!=std::string::npos||id.find("::get_rayReflections:")!=std::string::npos||id.find("::set_rayReflections:")!=std::string::npos||id.find("::get_raySamples:")!=std::string::npos||id.find("::set_raySamples:")!=std::string::npos||id.find("::get_raySunSize:")!=std::string::npos||id.find("::set_raySunSize:")!=std::string::npos||id.find("::get_rayLightSize:")!=std::string::npos||id.find("::set_rayLightSize:")!=std::string::npos||id.find("::get_rayOcclusion:")!=std::string::npos||id.find("::set_rayOcclusion:")!=std::string::npos||id.find("::get_canTrace:")!=std::string::npos||id.find("::get_traced:")!=std::string::npos||id.find(":Entity:material:")!=std::string::npos)return 5;
                 for(const char* term:{"::hinge","::join","::weld","::rope","::spring","::slider","::motor","::wheel","::drag","::unjoin","::gravity","::raycast","::sphereCast","::spherePick","::pick","::body","::collider","::force","::impulse","::velocity","::mass","::friction","::bounce"})
                     if(id.find(term)!=std::string::npos)return 4;
                 for(const char* term:{"::camera","::draw","::light","::sun","::fog","::shadow","::sky","::ambient","::fieldLook"})
@@ -2110,12 +2112,24 @@ namespace nx
             else if(kind=="plane"){c.line(x,y+13,x+9,y+6,1.5f,ink);c.line(x+9,y+6,x+20,y+6,1.5f,ink);c.line(x+20,y+6,x+11,y+13,1.5f,ink);c.line(x+11,y+13,x,y+13,1.5f,ink);}
             else {c.roundLine(x+2,y+5,16,14,2,1.5f,ink);c.line(x+2,y+5,x+10,y,1.5f,ink);c.line(x+10,y,x+18,y+5,1.5f,ink);c.line(x+10,y,x+10,y+14,1,ink);}
         }
+#if __has_include("scene/hulls.h")
+        constexpr bool nativeConvexAvailable=true;
+#else
+        constexpr bool nativeConvexAvailable=false;
+#endif
         struct SceneClassProperty {const char* key;const char* label;unsigned category;};
         constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"skin","Texture / skin",1},{"color","Tint RGBA",1},{"shine","Shine",1},{"glowing","Glow",1},{"twoSided","Two sided",1},{"shadow","Cast shadow",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2}};
         std::string sceneClassValue(JsonTree::Value item,const std::string& key)
         {
             if(key=="collision")
             {
+                const auto convex=item["convex"];
+                if(convex.isArray()||convex.flag())
+                {
+                    const auto corners=static_cast<unsigned>(std::clamp(convex[0u].number(24),4.f,64.f));
+                    const auto pieces=static_cast<unsigned>(std::clamp(convex[1u].number(8),1.f,32.f));
+                    return "convex:"+std::to_string(corners)+","+std::to_string(pieces);
+                }
                 for(const char* shape:{"cube","sphere","capsule"})
                 {
                     const auto field=item[shape];if(!field.exists())continue;
@@ -5784,15 +5798,7 @@ namespace nx
                 {
                     if(m_visualProperty=="collision")
                     {
-                        m_visualText="none";
-                        for(const char* key:{"cube","sphere","capsule"})
-                        {
-                            const auto cv=item[key];if(!cv.exists())continue;
-                            m_visualText=std::string(std::string(key)=="cube"?"box":key)+":";
-                            const u32 count=std::string(key)=="cube"?3:std::string(key)=="sphere"?1:2;
-                            for(u32 i=0;i<count;++i){if(i)m_visualText+=",";m_visualText+=std::to_string(cv.isArray()?cv[i].number(1):cv.number(1));}
-                            break;
-                        }
+                        m_visualText=sceneClassValue(item,"collision");
                     }
                     else m_visualText=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
                     if(m_visualProperty=="behaviour"&&m_visualText.rfind("BP_Behaviour_",0)==0)m_visualText.erase(0,13);
@@ -5883,22 +5889,14 @@ namespace nx
         if(m_visualProperty=="place"||m_visualProperty=="angles"||m_visualProperty=="size")m_visualText=actorVector(v,m_visualProperty);
         else if(m_visualProperty=="collision")
         {
-            m_visualText="none";
-            for(const char* key:{"cube","sphere","capsule"})
-            {
-                const auto shape=item[key];if(!shape.exists())continue;
-                m_visualText=std::string(std::string(key)=="cube"?"box":key)+":";
-                const u32 count=std::string(key)=="cube"?3:std::string(key)=="sphere"?1:2;
-                for(u32 i=0;i<count;++i){if(i)m_visualText+=",";m_visualText+=std::to_string(shape.isArray()?shape[i].number(1):shape.number(1));}
-                break;
-            }
+            m_visualText=sceneClassValue(item,"collision");
         }
         else
         {
             m_visualText=v.isNumber()?std::to_string(v.exact()):v.text();
             if(m_visualProperty=="behaviour"&&m_visualText.rfind("BP_Behaviour_",0)==0)m_visualText.erase(0,13);
         }
-        m_actorReplace=true;m_visualInput=3;s.input->setTyping(true);m_status="Edit property; Enter = Apply, Escape = Cancel.";return true;
+        m_actorReplace=true;m_visualInput=3;s.input->setTyping(true);m_status=m_visualProperty=="collision"&&nativeConvexAvailable?"Convex: use convex:corners,pieces (4-64, 1-32). Enter = Apply.":"Edit property; Enter = Apply, Escape = Cancel.";return true;
     }
     unsigned BlueprintWorkspace::actorPreviewEntity() const
     {
@@ -6231,10 +6229,18 @@ namespace nx
                     return;
                 }
                 const auto row=static_cast<size_t>(item.property);
-                if(row==7&&x>=kWidth-114&&y<item.y+17)
+                if(row==7&&x>=kWidth-(nativeConvexAvailable?164.f:114.f)&&y<item.y+17)
                 {
                     const auto id=actorPreviewEntity();const auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
                     if(!look){m_status="Select a visible mesh component first.";return;}
+                    if(nativeConvexAvailable&&x>=kWidth-106)
+                    {
+                        if(look->model&&!look->model->model){m_status="Model is still loading; generate collision once it is ready.";return;}
+                        if(!look->model&&!look->custom&&look->solid==Solid::None){m_status="Select a model, mesh or primitive for convex collision.";return;}
+                        if(m_document.setVisualActorProperty(m_visualSelection,m_visualComponent,"convexCollision","convex:24,8",m_status))
+                        {m_actorCollision=true;m_status="Generated native convex collision. Edit corners,pieces below; Undo restores prior collision.";}
+                        return;
+                    }
                     Vec3 low(-0.5f,-0.5f,-0.5f),high(0.5f,0.5f,0.5f);
                     if(look->model){if(!look->model->model){m_status="Model is still loading; generate collision once it is ready.";return;}low=look->model->model->low;high=look->model->model->high;}
                     else if(look->solid==Solid::None||look->custom){m_status="Simple collision requires a loaded model or native primitive.";return;}
@@ -6336,7 +6342,15 @@ namespace nx
                 const auto i=static_cast<size_t>(row.property);const auto v=item[actorProperties[i]];
                 c.rect(right+8,y,m_actorRightPanel-16,34,{0.20f,0.20f,0.21f,1});
                 c.text(*m_font,actorPropertyLabels[i],right+12,y+1,muted);
-                if(i==7){c.roundRect(kWidth-114,y,104,16,3,studioAction);c.text(*m_font,"Generate box",kWidth-62,y,text,Align::Center);}
+                if(i==7)
+                {
+                    if(nativeConvexAvailable)
+                    {
+                        c.roundRect(kWidth-164,y,54,16,3,studioAction);c.text(*m_font,"Box",kWidth-137,y,text,Align::Center);
+                        c.roundRect(kWidth-106,y,96,16,3,studioAction);c.text(*m_font,"Convex hull",kWidth-58,y,text,Align::Center);
+                    }
+                    else {c.roundRect(kWidth-114,y,104,16,3,studioAction);c.text(*m_font,"Generate box",kWidth-62,y,text,Align::Center);}
+                }
                 if(i>=1&&i<=3)
                 {
                     const float fallback=i==3?1.f:0.f;
@@ -6351,7 +6365,7 @@ namespace nx
                 {
                     std::string value=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
                     if(i==13)value=actorVector(v,"place");
-                    if(i==7)value=item["cube"].exists()?"Box":item["sphere"].exists()?"Sphere":item["capsule"].exists()?"Capsule":"None";
+                    if(i==7)value=sceneClassValue(item,"collision");
                     c.clip(right+12,y+16,m_actorRightPanel-24,18);c.text(*m_font,value.empty()?"Default":value.c_str(),right+12,y+16,text);c.noClip();
                 }
             }
