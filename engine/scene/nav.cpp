@@ -93,10 +93,14 @@ namespace nx
                 device.drawMesh(d);
             }
         }
-        if (!m_showShapes)
+        if (!m_showShapes && !m_editorColliderEntity)
         {
             return;
         }
+        // Start a fresh depth pass over the finished preview. A collider can
+        // lie entirely inside the selected mesh and still needs to be visible.
+        if (m_editorColliderEntity)
+            device.beginView(m_lastView);
         d.blend = gpu::Blend::None;
         for (const Collider3& c : m_colliders)
         {
@@ -104,11 +108,21 @@ namespace nx
             {
                 continue;
             }
+            if (m_editorColliderEntity)
+            {
+                u32 owner = idOf(c.owner);
+                while (m_editorColliderChildren && owner && owner != m_editorColliderEntity)
+                    owner = m_world.parentOf(owner);
+                if (owner != m_editorColliderEntity)
+                    continue;
+            }
             const World::Entity& e = m_world.m_entities[c.owner];
             const Body3* body = e.parts3[4] != kNone ? &m_bodies[e.parts3[4]] : nullptr;
             d.color = c.together ? gpu::Color(1, 0.6f, 0.2f, 1) : c.wall ? gpu::Color(0.75f, 0.75f, 0.75f, 1)
                     : body && body->walker ? gpu::Color(0.35f, 0.7f, 1, 1) : body && body->mass > 0 ? (body->still > 0.5f ? gpu::Color(0.2f, 0.55f, 0.3f, 1) : gpu::Color(0.35f, 1, 0.45f, 1))
                     : gpu::Color(1, 0.85f, 0.3f, 1);
+            if (m_editorColliderEntity)
+                d.color = gpu::Color(0.18f, 1, 0.25f, 1);
             Rigid r;
             makeRigid(c, r);
             const auto shape = [&](Solid solid, const Vec3& place, const Vec3& size)
@@ -161,7 +175,8 @@ namespace nx
             }
             else
             {
-                shape(Solid::Box, r.place, r.half * 2);
+                if (!m_editorColliderEntity || r.shape == Shape3::Box)
+                    shape(Solid::Box, r.place, r.half * 2);
             }
         }
     }

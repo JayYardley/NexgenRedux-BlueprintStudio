@@ -88,6 +88,35 @@ namespace nx
         }
         void studioButton(Canvas& c,float x,float y,float w,float h,Color fill,Color edge=studioBorder)
         {c.roundRect(x,y,w,h,5,fill);c.roundLine(x,y,w,h,5,1,edge);}
+        constexpr float comboRowHeight=24;
+        float comboMenuTop(float y,float height,unsigned rows,float bottom)
+        {
+            const float listHeight=comboRowHeight*rows;
+            return y+height+listHeight<=bottom?y+height:y-listHeight;
+        }
+        void studioCombo(Canvas& c,Asset& font,float x,float y,float width,const std::string& value,float height=comboRowHeight)
+        {
+            c.rect(x,y,width,height,studioField);
+            c.roundLine(x,y,width,height,2,1,studioBorder);
+            c.push();c.clip(x+4,y,std::max(0.f,width-24),height);
+            c.text(font,value.c_str(),x+6,y+std::max(0.f,(height-18)*0.5f),text);
+            c.pop();
+            const float arrow=x+width-12,mid=y+height*0.5f;
+            c.line(arrow-4,mid-2,arrow,mid+2,1.5f,text);
+            c.line(arrow,mid+2,arrow+4,mid-2,1.5f,text);
+        }
+        void studioComboOption(Canvas& c,Asset& font,float x,float y,float width,const std::string& label,bool selected,bool hover)
+        {
+            c.rect(x,y,width,comboRowHeight,hover?studioAction:selected?studioSelected:studioChrome);
+            c.push();c.clip(x+4,y,std::max(0.f,width-24),comboRowHeight);
+            c.text(font,label.c_str(),x+7,y+3,text);
+            c.pop();
+            if(selected)
+            {
+                c.line(x+width-17,y+12,x+width-13,y+16,1.5f,accent);
+                c.line(x+width-13,y+16,x+width-6,y+8,1.5f,accent);
+            }
+        }
         void studioSection(Canvas& c,float x,float y,float w,float h)
         {c.gradient(x,y,w,h,studioRaised,studioPanel);c.rect(x,y+h-1,w,1,studioBorder);}
         // Native, lightweight illustrated starter thumbnails; not gameplay screenshots.
@@ -305,7 +334,7 @@ namespace nx
             ",\"componentRows\":"+std::to_string(m_componentRowBias)+",\"navRows\":"+std::to_string(m_navRowBias)+",\"paletteRows\":"+std::to_string(m_paletteRowBias)+
             ",\"sceneFlightSpeed\":"+std::to_string(m_sceneFlightSpeed)+",\"sceneCameraFov\":"+std::to_string(m_sceneCameraFov)+
             ",\"autosaveSeconds\":"+std::to_string(m_autosaveSeconds)+",\"autosaveProject\":"+(m_autosaveProject?"true":"false")+",\"sceneDefaultPlane\":"+std::to_string(m_sceneDefaultPlane)+",\"sceneFreeLook\":"+(m_sceneFreeLook?"true":"false")+
-            ",\"sceneSky\":"+(m_sceneSky?"true":"false")+",\"sceneGrid\":"+(m_sceneGrid?"true":"false")+
+            ",\"sceneSky\":"+(m_sceneSky?"true":"false")+",\"sceneGrid\":"+(m_sceneGrid?"true":"false")+",\"sceneSelectedCollision\":"+(m_sceneSelectedCollision?"true":"false")+
             ",\"sceneInvertYaw\":"+(m_sceneInvertYaw?"true":"false")+",\"sceneInvertPitch\":"+(m_sceneInvertPitch?"true":"false")+
             ",\"sceneLeft\":"+std::to_string(m_sceneLeftWidth)+",\"sceneRight\":"+std::to_string(m_sceneRightWidth)+",\"sceneContent\":"+std::to_string(m_sceneContentHeight)+",\"sceneDetails\":"+std::to_string(m_sceneDetailsHeight)+
             ",\"widgetLeft\":"+std::to_string(m_widgetLeftWidth)+",\"widgetRight\":"+std::to_string(m_widgetRightWidth)+",\"widgetTimeline\":"+std::to_string(m_widgetTimelineHeight)+",\"widgetPaletteFraction\":"+std::to_string(m_widgetPaletteFraction)+
@@ -326,7 +355,7 @@ namespace nx
         m_componentRowBias=m_navRowBias=m_paletteRowBias=0;
         m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetPaletteFraction=0.38f;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=280;m_sceneSplitter=0;
         m_wireStyle=0;m_confirmDelete=true;m_skipDeleteConfirmation=false;m_deleteSelection.clear();
-        m_sceneFlightSpeed=12.f;m_sceneCameraFov=55.f;m_sceneSky=m_sceneGrid=m_sceneInvertYaw=true;m_sceneInvertPitch=false;m_sceneFreeLook=true;m_sceneDefaultPlane=0;m_autosaveSeconds=2.f;m_autosaveProject=false;
+        m_sceneFlightSpeed=12.f;m_sceneCameraFov=55.f;m_sceneSky=m_sceneGrid=m_sceneInvertYaw=m_sceneSelectedCollision=true;m_sceneInvertPitch=false;m_sceneFreeLook=true;m_sceneDefaultPlane=0;m_autosaveSeconds=2.f;m_autosaveProject=false;
         FileData file;JsonTree tree;
         if(s.platform->readFile("own/blueprint-editor-layout.json",file,MemTag::General)&&file.size&&file.size<=4096&&
             tree.parse(reinterpret_cast<const char*>(file.data),file.size))
@@ -346,6 +375,7 @@ namespace nx
                 m_sceneFlightSpeed=bounded("sceneFlightSpeed",12.f,0.1f,2000.f);m_sceneCameraFov=bounded("sceneCameraFov",55.f,30.f,100.f);
                 m_sceneDefaultPlane=bounded("sceneDefaultPlane",0,-100000,100000);m_autosaveSeconds=bounded("autosaveSeconds",2,0,3600);m_autosaveProject=root["autosaveProject"].flag();m_sceneFreeLook=root["sceneFreeLook"].type()!=JsonTree::Type::Bool||root["sceneFreeLook"].flag();
                 m_sceneSky=root["sceneSky"].type()!=JsonTree::Type::Bool||root["sceneSky"].flag();m_sceneGrid=root["sceneGrid"].type()!=JsonTree::Type::Bool||root["sceneGrid"].flag();
+                m_sceneSelectedCollision=root["sceneSelectedCollision"].type()!=JsonTree::Type::Bool||root["sceneSelectedCollision"].flag();
                 m_sceneInvertYaw=root["sceneInvertYaw"].type()!=JsonTree::Type::Bool||root["sceneInvertYaw"].flag();m_sceneInvertPitch=root["sceneInvertPitch"].flag();
                 m_componentRowBias=static_cast<int>(bounded("componentRows",0,-2,8));m_navRowBias=static_cast<int>(bounded("navRows",0,-2,12));m_paletteRowBias=static_cast<int>(bounded("paletteRows",0,-6,20));
                 m_actorRightPanel=bounded("actorRight",310,310,440);m_uiScale=static_cast<unsigned>(bounded("scale",0,0,3));
@@ -2138,6 +2168,7 @@ namespace nx
                     const auto pieces=static_cast<unsigned>(std::clamp(convex[1u].number(8),1.f,32.f));
                     return "convex:"+std::to_string(corners)+","+std::to_string(pieces);
                 }
+                if(item["exact"].flag())return "exact";
                 for(const char* shape:{"cube","sphere","capsule"})
                 {
                     const auto field=item[shape];if(!field.exists())continue;
@@ -3108,6 +3139,10 @@ namespace nx
             space.m_editorSky=m_sceneSky&&m_placement3D;
             space.m_editorGrid=m_sceneGrid&&m_placement3D;space.m_editorGridHeight=m_placementHeight;
             space.m_editorGridX=0;space.m_editorGridZ=0;
+            const auto selectedRoot=std::find_if(m_placementRoots.begin(),m_placementRoots.end(),
+                [&](const auto& entry){return entry.second==m_placementSelectedId;});
+            space.m_editorColliderEntity=!m_sceneSelectedCollision||selectedRoot==m_placementRoots.end()?0:selectedRoot->first;
+            space.m_editorColliderChildren=true;
             space.draw(c,planLeft+modalX(),planTop+modalY(),planRight-planLeft,planBottom-planTop);
             m_placementReady=true;
         }
@@ -3330,10 +3365,10 @@ namespace nx
             if(click)
             {
                 m_sceneCollisionMenu=false;
-                const float menuBottom=detailsTop+194,menuTop=menuBottom-28*placedCollisionCount;
-                if(gx>=right+6&&gx<kWidth-6&&gy>=menuTop&&gy<menuBottom&&!sceneLocked(m_placementSelectedId))
+                const float menuTop=comboMenuTop(detailsTop+194,comboRowHeight,placedCollisionCount,kBottom);
+                if(gx>=right+m_sceneRightWidth*0.36f&&gx<kWidth-6&&gy>=menuTop&&gy<menuTop+comboRowHeight*placedCollisionCount&&!sceneLocked(m_placementSelectedId))
                 {
-                    const auto& choice=placedCollisionChoices[static_cast<unsigned>((gy-menuTop)/28)];
+                    const auto& choice=placedCollisionChoices[static_cast<unsigned>((gy-menuTop)/comboRowHeight)];
                     if(m_document.editVisualActorPlacement(assetScreen(),m_placementSelectedId,"collisionOverride",choice.value,m_status))
                     {m_placementReady=false;m_status=std::string("Instance collision: ")+choice.label;}
                 }
@@ -3615,10 +3650,10 @@ namespace nx
                         beginEdit(row,std::clamp(static_cast<int>((gx-right-6)/cell),0,2));return;
                     }
                 }
-                if(in(gx,gy,right+m_sceneRightWidth*0.5f,top+194,kWidth-6,top+222))
+                if(in(gx,gy,right+m_sceneRightWidth*0.36f,top+194,kWidth-6,top+194+comboRowHeight))
                 {m_sceneCollisionMenu=true;return;}
-                if(in(gx,gy,right+6,top+194,kWidth-6,top+222)){const auto id=selected->asset;rememberVisualTab();leaveVisualTab();openActorViewport(id);return;}
-                if(in(gx,gy,right+6,top+224,kWidth-6,top+252)){const auto graph=selected->graph,node=selected->node;leaveVisualTab();selectGraph(graph);m_selection=node;m_selectedNodes={node};m_status="Selected scene instance's spawn node.";return;}
+                if(in(gx,gy,right+6,top+224,right+m_sceneRightWidth*0.5f-2,top+252)){const auto id=selected->asset;rememberVisualTab();leaveVisualTab();openActorViewport(id);return;}
+                if(in(gx,gy,right+m_sceneRightWidth*0.5f,top+224,kWidth-6,top+252)){const auto graph=selected->graph,node=selected->node;leaveVisualTab();selectGraph(graph);m_selection=node;m_selectedNodes={node};m_status="Selected scene instance's spawn node.";return;}
                 return;
             }
         }
@@ -3682,6 +3717,7 @@ namespace nx
         const auto selected=std::find_if(allMarkers.begin(),allMarkers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
         c.clip(right+8,top,m_sceneRightWidth-88,30);c.text(*m_font,selected==allMarkers.end()?"DETAILS / INSTANCE":(sceneSelection().size()>1?std::to_string(sceneSelection().size())+" selected":"DETAILS / "+selected->label).c_str(),right+8,top+7,accent);c.noClip();
         if(selected!=allMarkers.end())button(kWidth-76,top+1,70,m_sceneClassDetails?"Instance":"Class");
+        std::string collision="Inherit class";
         if(selected==allMarkers.end())c.paragraph(*m_font,"Select an actor in the viewport or World Outliner to edit its instance.",right+12,top+42,m_sceneRightWidth-24,muted);
         else if(m_sceneClassDetails)
         {
@@ -3723,16 +3759,17 @@ namespace nx
                 }
             }
             const auto& values=m_document.graphs[selected->graph].nodes[selected->node].values;
-            std::string collision="Inherit class";
             for(const auto& v:values)if(v.pin=="collisionOverride")
             {
                 collision=v.value;
                 for(const auto& choice:placedCollisionChoices)if(v.value==choice.value){collision=choice.label;break;}
             }
             const float half=m_sceneRightWidth*0.5f;
-            button(right+6,top+194,half-8,"Edit class");
-            button(right+half,top+194,half-6,"Collision: "+collision+" v");
-            button(right+6,top+224,m_sceneRightWidth-12,"Open spawn graph");
+            c.text(*m_font,"Collision",right+8,top+197,muted);
+            const float fieldX=right+m_sceneRightWidth*0.36f;
+            studioCombo(c,*m_font,fieldX,top+194,kWidth-6-fieldX,collision);
+            button(right+6,top+224,half-8,"Edit class");
+            button(right+half,top+224,half-6,"Open spawn graph");
         }
         if(m_sceneScriptView)
         {
@@ -3815,13 +3852,13 @@ namespace nx
         if(m_sceneCollisionMenu)
         {
             c.push();c.translate(-ox,-oy);
-            const float menuTop=detailsTop+194-28*placedCollisionCount;
+            const float menuTop=comboMenuTop(detailsTop+194,comboRowHeight,placedCollisionCount,kBottom);
+            const float fieldX=right+m_sceneRightWidth*0.36f;
             for(unsigned i=0;i<placedCollisionCount;++i)
             {
-                const float yy=menuTop+28*i;
-                const bool hover=in(m_studioPointerX,m_studioPointerY,right+6,yy,kWidth-6,yy+28);
-                c.rect(right+6,yy,m_sceneRightWidth-12,28,hover?studioSelected:studioChrome);
-                c.text(*m_font,placedCollisionChoices[i].label,right+12,yy+4,text);
+                const float yy=menuTop+comboRowHeight*i;
+                studioComboOption(c,*m_font,fieldX,yy,kWidth-6-fieldX,placedCollisionChoices[i].label,
+                    collision==placedCollisionChoices[i].label,in(m_studioPointerX,m_studioPointerY,fieldX,yy,kWidth-6,yy+comboRowHeight));
             }
             c.pop();
         }
@@ -4272,6 +4309,22 @@ namespace nx
         JsonTree tree;if(!tree.parse(page->source.data(),page->source.size()))return;
         const auto layout=widgetLayout();
         const float pointerX=x,pointerY=y;
+        if(!m_widgetChoiceProperty.empty())
+        {
+            if(click)
+            {
+                const auto options=widgetChoiceOptions(m_widgetChoiceProperty);
+                const float top=comboMenuTop(m_widgetChoiceY,m_widgetChoiceHeight,static_cast<unsigned>(options.size()),kBottom-modalY());
+                if(in(x,y,m_widgetChoiceX,top,m_widgetChoiceX+m_widgetChoiceWidth,top+comboRowHeight*static_cast<float>(options.size())))
+                {
+                    const auto index=static_cast<size_t>((y-top)/comboRowHeight);
+                    if(index<options.size()&&!widgetLocked(m_widgetSelection))
+                        m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,m_widgetChoiceProperty,options[index],m_status);
+                }
+                m_widgetChoiceProperty.clear();
+            }
+            return;
+        }
         const bool overViewport=in(pointerX,pointerY,layout.viewportX,layout.viewportY,layout.viewportX+layout.viewportWidth,layout.viewportY+layout.viewportHeight);
         if(layout.wide&&!m_targetResolutionMenu&&!m_widgetPreviewDrag&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&!m_widgetMarquee)
         {
@@ -4317,15 +4370,16 @@ namespace nx
                 return;
             }
         }
-        if(m_targetResolutionMenu&&click)
+        if(m_targetResolutionMenu)
         {
+            if(!click)return;
             m_targetResolutionMenu=false;
-            const float menuX=630+layout.rightDx,menuY=194+layout.rightDy;
+            const float menuX=630+layout.rightDx+190*layout.rightScale,menuY=156+comboRowHeight+layout.rightDy;
             const unsigned choices=BlueprintTarget::resolutionCount;
             const unsigned guideCount=m_document.target().resolution==3?3u:0u;
-            if(in(x,y,menuX,menuY,menuX+370*layout.rightScale,menuY+(choices+guideCount)*36))
+            if(in(x,y,menuX,menuY,menuX+180*layout.rightScale,menuY+(choices+guideCount)*comboRowHeight))
             {
-                const auto index=static_cast<unsigned>((y-menuY)/36);
+                const auto index=static_cast<unsigned>((y-menuY)/comboRowHeight);
                 if(index<choices)
                 {
                     auto target=m_document.target();target.resolution=index;
@@ -4376,16 +4430,6 @@ namespace nx
             if(!layout.paletteDetached&&in(x,y,280,192,610,215)){m_visualInput=18;s.input->setTyping(true);return;}
             if(!layout.hierarchyDetached&&in(x,y,280,layout.paletteEnd+20,610,layout.hierarchyStart)){m_visualInput=19;s.input->setTyping(true);return;}
             if(in(x,y,630,396,1000,420)){m_visualInput=20;s.input->setTyping(true);return;}
-        }
-        if(!m_widgetChoiceProperty.empty()&&click)
-        {
-            const auto options=widgetChoiceOptions(m_widgetChoiceProperty);
-            if(in(x,y,630,439,1000,std::min(layout.propertyEnd,439+26.f*static_cast<float>(options.size()))))
-            {
-                const auto index=static_cast<size_t>((y-439)/26);
-                if(index<options.size())m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,m_widgetChoiceProperty,options[index],m_status);
-            }
-            m_widgetChoiceProperty.clear();return;
         }
         std::vector<DesignRow> rows;designRows(tree.root(),rows,0);
         if(m_widgetHierarchyQuery.empty())filterCollapsedWidgets(rows,m_widgetCollapsed,m_visualSelection);
@@ -4689,7 +4733,7 @@ namespace nx
         if(in(x,y,510,156,610,189)){m_widgetPreviewState=m_widgetPreviewState>=5?-1:m_widgetPreviewState+1;return;}
         if(in(x,y,752,156,818,189)){const auto panel=StudioPanel::WidgetDetails;const auto bit=1u<<static_cast<unsigned>(panel);if(m_floatPanels&bit){s.platform->closeStudioPanel(panel);m_floatPanels&=~bit;saveLayout(s);}else openFloatingPanel(s,static_cast<unsigned>(panel));return;}
         if(in(x,y,630,156,752,189)){if(m_visualWorkspace){rememberVisualTab();m_visualWorkspace=false;}m_widgetDesigner=false;releaseWidgetPreview();return;}
-        if(in(x,y,820,156,1000,189)){m_targetResolutionMenu=true;return;}
+        if(in(x,y,820,156,1000,156+comboRowHeight)){m_targetResolutionMenu=true;return;}
         if(in(x,y,280,156,500,189))
         {
             if(m_widgetSelection.empty()){m_status="Select a widget first.";return;}
@@ -4919,7 +4963,16 @@ namespace nx
             };
             find(find,tree.root());if(!selected.exists())return;
             if(widgetBoolProperty(m_visualProperty)){m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,m_visualProperty,widgetBoolValue(selected,m_visualProperty)?"false":"true",m_status);return;}
-            if(!widgetChoiceOptions(m_visualProperty).empty()&&(layout.wide||m_visualProperty!="anchor")){m_widgetChoiceProperty=m_visualProperty;return;}
+            if(!widgetChoiceOptions(m_visualProperty).empty()&&(layout.wide||m_visualProperty!="anchor"))
+            {
+                m_widgetChoiceProperty=m_visualProperty;
+                const float fieldX=630+propertyWidth*static_cast<float>(column)+(layout.wide?150.f:2.f);
+                m_widgetChoiceX=630+layout.rightDx+(fieldX-630)*layout.rightScale;
+                m_widgetChoiceY=439+propertyStep*static_cast<float>(row)+(layout.wide?1.f:15.f)+layout.propsDy;
+                m_widgetChoiceWidth=(layout.wide?216.f:propertyWidth-4)*layout.rightScale;
+                m_widgetChoiceHeight=layout.wide?comboRowHeight:18.f;
+                return;
+            }
             if(m_visualProperty=="offset"&&layout.wide){const unsigned axis=x<890?0u:1u;m_visualProperty=axis==0?"offsetX":"offsetY";m_visualText=std::to_string(selected["offset"][axis].exact());m_visualInput=17;m_widgetInlineReplace=true;s.input->setTyping(true);return;}
             if(layout.wide&&m_visualProperty=="grow"&&x<890){m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,"grow",selected["grow"].number()>0?"0":"1",m_status);return;}
             const auto field=selected[m_visualProperty.c_str()];
@@ -5067,7 +5120,7 @@ namespace nx
         }
         c.pop();
         c.push();c.translate(layout.rightDx+630,layout.rightDy);c.scale(layout.rightScale,1);c.translate(-630,0);panelScaleX=layout.rightScale;
-        button(630,156,120,"Back to content");button(752,156,66,(m_floatPanels&(1u<<static_cast<unsigned>(StudioPanel::WidgetDetails)))?"Dock":"Float");button(820,156,180,(std::to_string(m_document.target().width())+" x "+std::to_string(m_document.target().height())+" v").c_str());
+        button(630,156,120,"Back to content");button(752,156,66,(m_floatPanels&(1u<<static_cast<unsigned>(StudioPanel::WidgetDetails)))?"Dock":"Float");studioCombo(c,*m_font,820,156,180,m_document.target().resolutionName());
         const float actionsY=layout.wide?194.f:620.f;
         button(630,actionsY,98,"Anchors");button(730,actionsY,88,"Timeline");button(820,actionsY,88,"Delete");button(910,actionsY,90,"UI report");
         c.pop();panelScaleX=1;
@@ -5076,17 +5129,23 @@ namespace nx
         const auto resolutionMenu=[&](){
             if(!m_targetResolutionMenu)return;
             c.push();c.translate(layout.rightDx+630,layout.rightDy);c.scale(layout.rightScale,1);c.translate(-630,0);panelScaleX=layout.rightScale;
+            const float mx=630+(m_studioPointerX-modalX()-630-layout.rightDx)/layout.rightScale;
+            const float my=m_studioPointerY-modalY()-layout.rightDy;
+            const auto optionRow=[&](unsigned index,const std::string& label,bool selected){
+                const float yy=156+comboRowHeight*(1+index);
+                studioComboOption(c,*m_font,820,yy,180,label,selected,in(mx,my,820,yy,1000,yy+comboRowHeight));
+            };
             for(unsigned i=0;i<BlueprintTarget::resolutionCount;++i)
             {
                 auto option=target;option.resolution=i;
-                button(630,194+36.f*i,370,(std::string(option.resolutionName())+(option.highResolutionWarning()?" / poor performance risk":"")).c_str());
+                optionRow(i,std::string(option.resolutionName())+(option.highResolutionWarning()?" (!)":""),target.resolution==i);
             }
             if(target.resolution==3)
                 for(unsigned i=0;i<3;++i)
                 {
                     auto option=target;option.resolution=i;
                     const std::string label=std::string(m_widgetGuideMask&(1u<<i)?"[x] Guide: ":"[ ] Guide: ")+option.resolutionName();
-                    button(630,194+36.f*(BlueprintTarget::resolutionCount+i),370,label.c_str());
+                    optionRow(BlueprintTarget::resolutionCount+i,label,(m_widgetGuideMask&(1u<<i))!=0);
                 }
             c.pop();panelScaleX=1;
         };
@@ -5335,17 +5394,6 @@ namespace nx
             }
             button(630,584,370,m_widgetNavigation?"Back to widget events":"Controller navigation");
         }
-        else if(!m_widgetChoiceProperty.empty())
-        {
-            const auto options=widgetChoiceOptions(m_widgetChoiceProperty);
-            const auto current=designItem(tree.root(),m_widgetSelection)[m_widgetChoiceProperty.c_str()];
-            for(size_t i=0;i<options.size();++i)
-            {
-                const float yy=439+26.f*static_cast<float>(i);if(yy+25>layout.propertyEnd)break;
-                studioButton(c,630,yy,370,25,std::string(options[i])==current.text()?studioSelected:studioField);
-                panelText(*options[i]?options[i]:"Default / automatic",640,yy+3,text);
-            }
-        }
         else
         {
             const auto selected=designItem(tree.root(),m_widgetSelection);
@@ -5400,9 +5448,19 @@ namespace nx
                     else
                     {
                         const bool active=m_visualInput==17&&m_visualProperty==prop;
-                        drawInspectorField(c,xx+150,yy+1,216,23,active?m_visualText:value,active,nullptr,hover,panelScaleX);
-                        if(!widgetChoiceOptions(prop).empty())panelText("v",xx+352,yy+3,muted);
+                        if(!widgetChoiceOptions(prop).empty())
+                        {
+                            c.push();c.translate(xx+150,yy+1);c.scale(1.f/panelScaleX,1);
+                            studioCombo(c,*m_font,0,0,216*panelScaleX,value);c.pop();
+                        }
+                        else drawInspectorField(c,xx+150,yy+1,216,23,active?m_visualText:value,active,nullptr,hover,panelScaleX);
                     }
+                    continue;
+                }
+                if(!widgetChoiceOptions(prop).empty()&&std::string(prop)!="anchor")
+                {
+                    panelText(studioPropertyLabel(prop),xx+6,yy,muted);
+                    studioCombo(c,*m_font,xx+2,yy+15,cell-4,value,18);
                     continue;
                 }
                 studioButton(c,xx,yy,cell-4,33,hover?studioSelected:studioField,hover?accent:studioBorder);
@@ -5433,6 +5491,19 @@ namespace nx
             c.clip(mx+37,my+12,145,30);panelText(label.c_str(),mx+38,my+17,text);c.noClip();
         }
         resolutionMenu();
+        if(!m_widgetChoiceProperty.empty())
+        {
+            const auto options=widgetChoiceOptions(m_widgetChoiceProperty);
+            const auto current=designItem(tree.root(),m_widgetSelection)[m_widgetChoiceProperty.c_str()];
+            const float top=comboMenuTop(m_widgetChoiceY,m_widgetChoiceHeight,static_cast<unsigned>(options.size()),kBottom-modalY());
+            const float mx=m_studioPointerX-modalX(),my=m_studioPointerY-modalY();
+            for(size_t i=0;i<options.size();++i)
+            {
+                const float yy=top+comboRowHeight*static_cast<float>(i);
+                studioComboOption(c,*m_font,m_widgetChoiceX,yy,m_widgetChoiceWidth,*options[i]?options[i]:"Default / automatic",
+                    std::string(options[i])==current.text(),in(mx,my,m_widgetChoiceX,yy,m_widgetChoiceX+m_widgetChoiceWidth,yy+comboRowHeight));
+            }
+        }
     }
     void BlueprintWorkspace::releaseSceneTexturePicker(Services& s)
     {
@@ -5650,6 +5721,7 @@ namespace nx
         if(pressed&4u){if(m_document.redo()){selectGraph(std::min(m_graph,m_document.graphs.size()-1));m_status="Library edit redone.";}return;}
         if(m_widgetDesigner)
         {
+            if(!m_widgetChoiceProperty.empty()||m_targetResolutionMenu){updateWidgetDesigner(s,x,y,left,click);return;}
             if(pressed&16u){m_visualInput=19;input.setTyping(true);return;}
             const bool focusKey=input.raw().keys[static_cast<size_t>(Key::F)]&&!input.raw().keys[static_cast<size_t>(Key::Control)];
             if(focusKey&&!m_widgetFocusKey&&m_designUi&&!m_widgetSelection.empty())
@@ -5682,7 +5754,7 @@ namespace nx
         }
         if(m_visualPlacement&&m_visualWorkspace)
         {
-            if((pressed&64u)&&!input.typing()&&!m_sceneDeleteConfirm&&!m_sceneViewMenu&&!m_placementDragging&&!m_sceneSplitter&&m_sceneFolderDrag.empty()&&!m_sceneOrbit&&!m_scenePan)
+            if((pressed&64u)&&!input.typing()&&!m_sceneDeleteConfirm&&!m_sceneCollisionMenu&&!m_sceneViewMenu&&!m_placementDragging&&!m_sceneSplitter&&m_sceneFolderDrag.empty()&&!m_sceneOrbit&&!m_scenePan)
             {
                 m_scenePendingDelete=sceneSelection();
                 if(!m_scenePendingDelete.empty())
@@ -5919,6 +5991,16 @@ namespace nx
     }
     namespace
     {
+        constexpr const char* actorColliderLabels[]={"None","Box","Sphere","Capsule","Convex hull"};
+        constexpr const char* actorColliderValues[]={"none","box:1,1,1","sphere:0.5","capsule:0.5,2","convex:24,8"};
+        constexpr unsigned actorColliderCount=nativeConvexAvailable?5u:4u;
+        unsigned actorColliderIndex(const std::string& value)
+        {
+            const auto shape=value.substr(0,value.find(':'));
+            for(unsigned i=0;i<actorColliderCount;++i)
+                if(std::string(actorColliderValues[i]).substr(0,std::string(actorColliderValues[i]).find(':'))==shape)return i;
+            return actorColliderCount;
+        }
         constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits"};
         constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group"};
         std::string actorVector(JsonTree::Value v,const std::string& property)
@@ -5988,7 +6070,7 @@ namespace nx
     }
     void BlueprintWorkspace::leaveActorViewport(bool library)
     {
-        saveActorTab();cancelActorDrag();m_actorOrbit=false;m_actorEditor=false;m_assetBrowser=library;releasePlacementPreview();
+        saveActorTab();cancelActorDrag();m_actorOrbit=false;m_actorCollisionMenu=false;m_actorEditor=false;m_assetBrowser=library;releasePlacementPreview();
         for(const auto& tab:m_actorTabs)if(tab.id==m_actorTabId)
         {
             const auto found=std::find_if(m_document.graphs.begin(),m_document.graphs.end(),[&](const BlueprintDocument::Graph& g){return g.owner==tab.returnGraph.first&&g.name==tab.returnGraph.second;});
@@ -6013,7 +6095,7 @@ namespace nx
                 tab.screen=std::find(screens.begin(),screens.end(),m_actorTabScreen)!=screens.end()?m_actorTabScreen:(screens.empty()?std::string():screens.front());
             m_actorTabs.push_back(std::move(tab));found=m_actorTabs.end()-1;
         }
-        m_actorEditor=true;m_assetBrowser=true;m_assetLibrary=true;m_visualSelection=selected;
+        m_actorCollisionMenu=false;m_actorEditor=true;m_assetBrowser=true;m_assetLibrary=true;m_visualSelection=selected;
         m_actorTabId=selected;m_actorTabScreen=found->screen;
         m_visualInspector=m_visualPhysics=m_visualPlacement=m_widgetDesigner=false;
         m_visualComponent=found->component;m_visualComponentFirst=found->first;m_visualInput=0;m_actorDetailsScroll=found->detailsScroll;
@@ -6137,6 +6219,30 @@ namespace nx
         if(m_visualComponent>=count)m_visualComponent=0;
         const auto rows=static_cast<size_t>(std::max(1.f,(kBottom-218)/30.f));
         if(m_visualComponentFirst>=count)m_visualComponentFirst=0;
+        if(m_actorCollisionMenu)
+        {
+            if(click)
+            {
+                m_actorCollisionMenu=false;
+                const float menuX=kWidth-m_actorRightPanel+8;
+                const float top=comboMenuTop(m_actorCollisionMenuY,18,actorColliderCount+1,kBottom);
+                if(in(x,y,menuX,top,kWidth-8,top+comboRowHeight*(actorColliderCount+1)))
+                {
+                    const auto index=static_cast<unsigned>((y-top)/comboRowHeight);
+                    if(index==actorColliderCount)
+                    {
+                        if(sceneClassValue(entries[static_cast<u32>(m_visualComponent)],"collision")=="exact")m_status="Exact shell uses mesh geometry; choose another shape to edit dimensions.";
+                        else editActorProperty(s,"collision");
+                    }
+                    else if(index!=actorColliderIndex(sceneClassValue(entries[static_cast<u32>(m_visualComponent)],"collision")))
+                    {
+                        if(m_document.setVisualActorProperty(m_visualSelection,m_visualComponent,"collision",actorColliderValues[index],m_status))
+                        {m_actorCollision=true;m_status="Component collision shape updated.";}
+                    }
+                }
+            }
+            return;
+        }
         if(resizePanels(x,y,left,click,true)||updateGraphTabs(s,x,y,click))return;
         if(in(x,y,0,120,kLeft,kBottom-64))
         {
@@ -6302,6 +6408,7 @@ namespace nx
                     if(m_document.setVisualActorProperty(m_visualSelection,m_visualComponent,"simpleCollision",str(Vec3(std::max(0.02f,extent.x),std::max(0.02f,extent.y),std::max(0.02f,extent.z)))+";"+str(center),m_status)){m_actorCollision=true;m_status="Generated solid box from local mesh bounds. Undo restores prior collision.";}
                     return;
                 }
+                if(row==7){m_actorCollisionMenu=true;m_actorCollisionMenuY=item.y+16;return;}
                 if(editActorProperty(s,actorProperties[row])&&row>=1&&row<=3&&y>=item.y+15&&blueprintInputComponents("Vec3",m_visualText,m_actorAxisValues))
                 {m_actorAxis=std::clamp(static_cast<int>((x-right-8)/fieldWidth),0,2);m_visualText=m_actorAxisValues[static_cast<size_t>(m_actorAxis)];}
                 return;
@@ -6418,7 +6525,12 @@ namespace nx
                 {
                     std::string value=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
                     if(i==13)value=actorVector(v,"place");
-                    if(i==7)value=sceneClassValue(item,"collision");
+                    if(i==7)
+                    {
+                        value=sceneClassValue(item,"collision");
+                        studioCombo(c,*m_font,right+8,y+16,m_actorRightPanel-16,value,18);
+                        continue;
+                    }
                     c.clip(right+12,y+16,m_actorRightPanel-24,18);c.text(*m_font,value.empty()?"Default":value.c_str(),right+12,y+16,text);c.noClip();
                 }
             }
@@ -6433,7 +6545,7 @@ namespace nx
             const float horizontal=d*std::cos(m_actorPitch);
             const Vec3 focus(m_actorFocus[0],m_actorFocus[1],m_actorFocus[2]);
             space.setCamera(focus+Vec3(std::sin(m_placementYaw)*horizontal,d*std::sin(m_actorPitch),std::cos(m_placementYaw)*horizontal),focus,55);
-            space.m_showShapes=m_actorCollision;space.m_editorGrid=true;space.m_editorGridHeight=0;
+            space.m_editorColliderEntity=m_actorCollision?selectedEntity:0;space.m_editorColliderChildren=false;space.m_editorGrid=true;space.m_editorGridHeight=0;
             space.draw(c,kLeft,top,right-kLeft,kBottom-top);m_placementReady=true;
             c.clip(kLeft,top,right-kLeft,kBottom-top);
             if(selectedEntity)
@@ -6473,6 +6585,18 @@ namespace nx
         c.rect(0,kBottom,kWidth,kHeight-kBottom,studioChrome);
         c.clip(10,kBottom+4,kWidth-20,34);c.text(*m_font,(m_placementOmitted?"Preview unavailable for this definition; "+m_status:m_status).c_str(),12,kBottom+10,text);c.noClip();
         drawGraphTabs(c);
+        if(m_actorCollisionMenu)
+        {
+            const float menuX=right+8,topMenu=comboMenuTop(m_actorCollisionMenuY,18,actorColliderCount+1,kBottom);
+            unsigned current=actorColliderCount;
+            if(!resolved.empty()&&tree.root()["entities"].exists())current=actorColliderIndex(sceneClassValue(tree.root()["entities"][static_cast<u32>(m_visualComponent)],"collision"));
+            for(unsigned i=0;i<=actorColliderCount;++i)
+            {
+                const float yy=topMenu+comboRowHeight*i;
+                studioComboOption(c,*m_font,menuX,yy,m_actorRightPanel-16,i==actorColliderCount?"Edit dimensions...":actorColliderLabels[i],i<actorColliderCount&&i==current,
+                    in(m_studioPointerX,m_studioPointerY,menuX,yy,kWidth-8,yy+comboRowHeight));
+            }
+        }
         if(m_visualInput)
         {
             c.rect(0,0,kWidth,kHeight,{0,0,0,0.65f});const float x=(kWidth-560)*0.5f,y=(kHeight-160)*0.5f;
@@ -8282,7 +8406,7 @@ namespace nx
     }
     void BlueprintWorkspace::prepareInputEditor(size_t node)
     {
-        m_inputComponents.clear();m_inputChoices.clear();m_inputChoiceFirst=m_inputComponent=0;m_inputReplace=true;
+        m_inputComponents.clear();m_inputChoices.clear();m_inputChoiceFirst=m_inputComponent=0;m_inputReplace=true;m_inputEnum=m_inputEnumMenu=false;
         const auto& graph=m_document.graphs[m_graph];const auto& n=graph.nodes[node];
         const auto labels=blueprintInputComponentLabels(m_editType);
         if(!labels.empty())
@@ -8297,7 +8421,7 @@ namespace nx
             if(!blueprintInputComponents(m_editType,value,m_inputComponents))
             {m_inputComponents.assign(labels.size(),"0");if(m_editType=="Color")m_inputComponents[3]="1";}
         }
-        m_inputChoices=blueprintEnumChoices(m_editType);
+        m_inputChoices=blueprintEnumChoices(m_editType);m_inputEnum=!m_inputChoices.empty();
         if(!m_inputChoices.empty()&&m_edit.empty())
         {
             BlueprintNodeSpec spec;
@@ -9533,7 +9657,7 @@ namespace nx
             const auto flag=[](bool b){return b?"On":"Off";};
             add("freeLook","Camera: first-person look",flag(m_sceneFreeLook));add("fov","Camera field of view (30-100)",sceneNumber(m_sceneCameraFov),true);
             add("speed","Camera speed (units/s)",sceneNumber(m_sceneFlightSpeed),true);add("plane","Placement plane Y",sceneNumber(m_sceneDefaultPlane),true);
-            add("sky","Editor sky",flag(m_sceneSky));add("grid","World grid",flag(m_sceneGrid));add("yaw","Invert horizontal rotation",flag(m_sceneInvertYaw));add("pitch","Invert vertical rotation",flag(m_sceneInvertPitch));
+            add("sky","Editor sky",flag(m_sceneSky));add("grid","World grid",flag(m_sceneGrid));add("selectedCollision","Scene selected collision",flag(m_sceneSelectedCollision));add("yaw","Invert horizontal rotation",flag(m_sceneInvertYaw));add("pitch","Invert vertical rotation",flag(m_sceneInvertPitch));
             add("interval","Autosave interval (seconds; 0 disables)",sceneNumber(m_autosaveSeconds),true);add("projectAutosave","Autosave named project (otherwise recovery only)",flag(m_autosaveProject));
             add("density","UI density (0 auto, 1=100%, 2=125%, 3=150%)",std::to_string(m_uiScale),true);add("wires","Graph wires (0 curved, 1 orthogonal, 2 straight)",std::to_string(m_wireStyle),true);
             add("confirm","Confirm deletion",flag(m_confirmDelete));add("cameraSlow","Camera preset: Precision (4 u/s, 50 deg)");add("cameraNormal","Camera preset: Standard (12 u/s, 55 deg)");add("cameraFast","Camera preset: Large scene (48 u/s, 75 deg)");add("reset","Reset editor preferences");
@@ -9773,9 +9897,9 @@ namespace nx
                     else if(key=="cameraNormal"){m_sceneFlightSpeed=12;m_sceneCameraFov=55;}
                     else if(key=="cameraFast"){m_sceneFlightSpeed=48;m_sceneCameraFov=75;}
                     else if(key=="freeLook")m_sceneFreeLook=!m_sceneFreeLook;
-                    else if(key=="sky")m_sceneSky=!m_sceneSky;else if(key=="grid")m_sceneGrid=!m_sceneGrid;else if(key=="yaw")m_sceneInvertYaw=!m_sceneInvertYaw;else if(key=="pitch")m_sceneInvertPitch=!m_sceneInvertPitch;
+                    else if(key=="sky")m_sceneSky=!m_sceneSky;else if(key=="grid")m_sceneGrid=!m_sceneGrid;else if(key=="selectedCollision")m_sceneSelectedCollision=!m_sceneSelectedCollision;else if(key=="yaw")m_sceneInvertYaw=!m_sceneInvertYaw;else if(key=="pitch")m_sceneInvertPitch=!m_sceneInvertPitch;
                     else if(key=="projectAutosave")m_autosaveProject=!m_autosaveProject;else if(key=="confirm")m_confirmDelete=!m_confirmDelete;
-                    else if(key=="reset"){m_sceneFlightSpeed=12;m_sceneCameraFov=55;m_sceneDefaultPlane=m_placementHeight=0;m_sceneFreeLook=m_sceneSky=m_sceneGrid=m_sceneInvertYaw=m_confirmDelete=true;m_sceneInvertPitch=m_autosaveProject=false;m_autosaveSeconds=2;m_uiScale=m_wireStyle=0;for(auto& tab:m_visualTabs)if(!tab.widget)tab.height=0;}
+                    else if(key=="reset"){m_sceneFlightSpeed=12;m_sceneCameraFov=55;m_sceneDefaultPlane=m_placementHeight=0;m_sceneFreeLook=m_sceneSky=m_sceneGrid=m_sceneInvertYaw=m_sceneSelectedCollision=m_confirmDelete=true;m_sceneInvertPitch=m_autosaveProject=false;m_autosaveSeconds=2;m_uiScale=m_wireStyle=0;for(auto& tab:m_visualTabs)if(!tab.widget)tab.height=0;}
                     else continue;
                 }
                 m_placementReady=false;saveLayout(s);m_status="Editor preference saved.";NX_INFO("Blueprint Studio: editor setting %s changed",key.c_str());continue;
@@ -9971,8 +10095,8 @@ namespace nx
             if(m_widgetSplitter||m_splitter||m_sceneSplitter){m_widgetSplitter=m_splitter=m_sceneSplitter=0;saveLayout(s);return;}
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
-            if(m_actorEditor){if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
-            if(m_assetBrowser){if(m_sceneCollisionMenu){m_sceneCollisionMenu=false;return;}if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
+            if(m_actorEditor){if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
+            if(m_assetBrowser){if(m_widgetDesigner&&!m_widgetChoiceProperty.empty()){m_widgetChoiceProperty.clear();return;}if(m_widgetDesigner&&m_targetResolutionMenu){m_targetResolutionMenu=false;return;}if(m_sceneCollisionMenu){m_sceneCollisionMenu=false;return;}if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
@@ -9981,6 +10105,7 @@ namespace nx
             if(m_focus==28){m_deployField=-1;input.setTyping(false);m_focus=27;return;}
             if(m_focus==27){if(m_deviceWatchEditing){m_deviceWatchEditing=false;input.setTyping(false);return;}m_deviceAddressEditing=false;input.setTyping(false);m_focus=24;return;}
             if(m_focus==22&&m_sceneNaming){m_sceneNaming=false;input.setTyping(false);return;}
+            if(m_focus==6&&m_inputEnumMenu){m_inputEnumMenu=false;return;}
             if(m_focus){const bool save=m_focus==5;if(m_focus==25){m_deleteSelection.clear();m_skipDeleteConfirmation=false;}m_focus=0;input.setTyping(false);if(save)restoreSaveOrigin();m_status="Input cancelled.";return;}
             if(m_marquee){m_marquee=false;m_selectedNodes=m_marqueeBase;m_selection=m_selectedNodes.empty()?static_cast<size_t>(-1):m_selectedNodes.back();m_left=input.raw().mouseButtons[0];return;}
             if(m_minimapDragging){m_minimapDragging=false;return;}
@@ -10821,6 +10946,27 @@ namespace nx
             }
             m_left=left;return;
         }
+        if(m_focus==6&&m_inputEnum)
+        {
+            if(m_inputEnumMenu)
+            {
+                const size_t visible=std::min<size_t>(5,m_inputChoices.size());
+                const float top=309,bottom=top+comboRowHeight*static_cast<float>(visible);
+                if(in(x,y,360,top,920,bottom))
+                {
+                    if(input.wheel()<0&&m_inputChoiceFirst+visible<m_inputChoices.size())++m_inputChoiceFirst;
+                    if(input.wheel()>0&&m_inputChoiceFirst)--m_inputChoiceFirst;
+                    if(click)
+                    {
+                        const auto index=m_inputChoiceFirst+static_cast<size_t>((y-top)/comboRowHeight);
+                        if(index<m_inputChoices.size()){m_edit=m_inputChoices[index];m_status="Selected value. Enter = Apply.";}
+                    }
+                }
+                if(click)m_inputEnumMenu=false;
+                m_left=left;return;
+            }
+            if(click&&in(x,y,360,285,920,309)){m_inputEnumMenu=true;m_left=left;return;}
+        }
         const bool inputApply=m_focus==6&&click&&in(x,y,650,391,780,430);
         if(m_focus==6&&click&&in(x,y,790,391,920,430)){m_focus=0;input.setTyping(false);m_left=left;return;}
         if(m_focus==6&&!m_inputComponents.empty())
@@ -10846,7 +10992,7 @@ namespace nx
             if(click&&in(x,y,360,391,540,430)){m_document.clearInputValue(m_graph,m_selection,m_editPin);rebuildPins();m_focus=0;input.setTyping(false);m_status="Input reset to default, or requires a wire.";}
             m_left=left;return;
         }
-        if(m_focus==6&&!m_inputChoices.empty())
+        if(m_focus==6&&!m_inputEnum&&!m_inputChoices.empty())
         {
             if(in(x,y,360,452,920,620))
             {
@@ -12169,7 +12315,8 @@ namespace nx
             {
                 c.roundRect(340,226,600,224,9,studioChrome);
                 c.text(*m_font,("INPUT: "+m_editPin+" ("+m_editType+")").c_str(),360,245,accent);
-                if(m_inputComponents.empty())
+                if(m_inputEnum)studioCombo(c,*m_font,360,285,560,m_edit.empty()?"Select value...":m_edit);
+                else if(m_inputComponents.empty())
                 {
                     c.roundRect(360,285,560,36,4,{0.24f,0.35f,0.48f,1});
                     c.clip(364,285,552,36);drawEntryText(c,m_edit.c_str(),370,293,text,true,nullptr,Align::Left,544);c.noClip();
@@ -12191,13 +12338,24 @@ namespace nx
                 c.roundRect(650,391,130,39,4,{0.19f,0.4f,0.3f,1});c.text(*m_font,"Apply",715,400,text,Align::Center);
                 c.roundRect(790,391,130,39,4,{0.22f,0.31f,0.43f,1});c.text(*m_font,"Cancel",855,400,text,Align::Center);
                 c.text(*m_font,"Enter = Apply | Escape = Cancel",360,431,muted);
-                if(!m_inputChoices.empty())
+                if(m_inputEnum&&m_inputEnumMenu)
+                {
+                    const size_t visible=std::min<size_t>(5,m_inputChoices.size());
+                    for(size_t i=m_inputChoiceFirst;i<std::min(m_inputChoiceFirst+visible,m_inputChoices.size());++i)
+                    {
+                        const float yy=309+comboRowHeight*static_cast<float>(i-m_inputChoiceFirst);
+                        studioComboOption(c,*m_font,360,yy,560,m_inputChoices[i],m_edit==m_inputChoices[i],
+                            in(m_studioPointerX-modalX(),m_studioPointerY-modalY(),360,yy,920,yy+comboRowHeight));
+                    }
+                }
+                else if(!m_inputEnum&&!m_inputChoices.empty())
                 {
                     c.roundRect(340,450,600,178,8,studioChrome);c.text(*m_font,blueprintEnumChoices(m_editType).empty()?"Known named entities (scroll to choose)":"Enum values (scroll to choose)",360,451,accent);
                     for(size_t i=m_inputChoiceFirst;i<std::min(m_inputChoiceFirst+5,m_inputChoices.size());++i)
                     {
-                        const float yy=472+28*static_cast<float>(i-m_inputChoiceFirst);c.rect(360,yy,560,26,m_edit==m_inputChoices[i]?Color{0.24f,0.35f,0.48f,1}:Color{0.17f,0.23f,0.31f,1});
-                        c.push();c.clip(365,yy,550,26);c.text(*m_font,m_inputChoices[i].c_str(),370,yy+3,text);c.pop();
+                        const float yy=472+28*static_cast<float>(i-m_inputChoiceFirst);
+                        studioComboOption(c,*m_font,360,yy,560,m_inputChoices[i],m_edit==m_inputChoices[i],
+                            in(m_studioPointerX-modalX(),m_studioPointerY-modalY(),360,yy,920,yy+comboRowHeight));
                     }
                 }
             }

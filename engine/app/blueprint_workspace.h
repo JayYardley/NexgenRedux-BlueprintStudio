@@ -243,6 +243,8 @@ namespace nx
         int m_actorAxis=-1;
         std::vector<std::string> m_actorAxisValues;
         bool m_actorCollision=true,m_actorOrbit=false;
+        bool m_actorCollisionMenu=false;
+        float m_actorCollisionMenuY=0;
         float m_actorPitch=0.576375f,m_actorOrbitX=0,m_actorOrbitY=0;
         float m_actorFocus[3]={};
         unsigned m_actorMode=0;
@@ -290,6 +292,7 @@ namespace nx
         void drawWorkspaceAction(Canvas& c,float x,float width,const char* label,bool play,bool enabled=true);
         float m_sceneFlightSpeed=12.f,m_sceneCameraFov=55.f;
         bool m_sceneSky=true,m_sceneGrid=true,m_sceneInvertYaw=true,m_sceneInvertPitch=false;
+        bool m_sceneSelectedCollision=true;
         int m_sceneEditRow=-1,m_sceneEditAxis=-1;
         std::string m_sceneEditId,m_sceneEditOwner;
         std::vector<std::string> m_sceneEditValues;
@@ -353,6 +356,7 @@ namespace nx
         std::string widgetThemeId() const;
         std::string widgetStyleName() const;
         std::string m_widgetChoiceProperty;
+        float m_widgetChoiceX=0,m_widgetChoiceY=0,m_widgetChoiceWidth=0,m_widgetChoiceHeight=24;
         bool m_widgetInlineReplace=false;
         std::string m_widgetPaletteQuery,m_widgetHierarchyQuery,m_widgetPropertyQuery;
         std::vector<std::string> m_widgetLocks,m_widgetMulti;
@@ -515,6 +519,7 @@ namespace nx
         std::string m_editPin,m_editType;
         std::vector<std::string> m_inputComponents,m_inputChoices;
         size_t m_inputComponent=0,m_inputChoiceFirst=0;
+        bool m_inputEnum=false,m_inputEnumMenu=false;
         bool m_inputReplace=false;
         bool m_inlineDirty=false,m_paletteDragging=false,m_inlineSelectAll=false;
         size_t m_inlineCaret=0;

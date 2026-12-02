@@ -2565,7 +2565,7 @@ float4 effect(float2 uv, float4 color)
         {
             device.spaceLook(m_look, view.area);
         }
-        if (m_showShapes || m_showNavigation || m_debug.vertices.count())
+        if (m_showShapes || m_editorColliderEntity || m_showNavigation || m_debug.vertices.count())
         {
             drawOverlays();
         }

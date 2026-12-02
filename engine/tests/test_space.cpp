@@ -81,6 +81,34 @@ namespace
     }
 }
 
+NX_TEST(selectedEditorColliderDrawsOnlyRequestedGeometry)
+{
+    Place p;
+    const u32 root = p.thing({ 2, 0, 1 }, Shape3::Box, { 1, 2, 1 }, 0);
+    const u32 child = p.thing({ 0, 2, 0 }, Shape3::Capsule, { 0.5f, 1, 0.5f }, 0);
+    p.world.setParent(child, root);
+    const u32 sphere = p.thing({ -3, 0, 0 }, Shape3::Sphere, { 1, 1, 1 }, 0);
+
+    const auto draws = [&](){
+        p.draw();
+        NX_EXPECT(p.rig.device->stats().rejected == 0);
+        return p.rig.device->stats().draws;
+    };
+    const u32 baseline = draws();
+    p.space.m_editorColliderEntity = root;
+    NX_EXPECT(draws() == baseline + 1);
+    p.space.m_editorColliderChildren = true;
+    NX_EXPECT(draws() == baseline + 4); // Box plus both caps and the cylinder.
+    p.space.m_editorColliderEntity = child;
+    NX_EXPECT(draws() == baseline + 3);
+    p.space.m_editorColliderEntity = sphere;
+    NX_EXPECT(draws() == baseline + 1);
+    p.space.m_editorColliderEntity = 0;
+    NX_EXPECT(draws() == baseline);
+    p.space.m_showShapes = true;
+    NX_EXPECT(draws() == baseline + 5);
+}
+
 NX_TEST(matricesAndTurnsAgree)
 {
     const Quat q = Quat::fromAngles({ 20, 70, -35 });

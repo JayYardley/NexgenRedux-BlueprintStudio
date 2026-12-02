@@ -1144,6 +1144,8 @@ namespace nx
         bool m_editorSky = false; // fallback dome, set only by editor previews
         bool m_editorGrid = false; // native depth-tested reference grid, editor previews only
         float m_editorGridHeight = 0,m_editorGridX=0,m_editorGridZ=0;
+        u32 m_editorColliderEntity = 0; // Selected preview entity, optionally including attached components.
+        bool m_editorColliderChildren = false;
         bool m_showShapes = false;      // colliders drawn as lines: grey walls, green bodies, blue walkers, orange ragdolls, yellow areas
         bool m_showNavigation = false;  // where things can walk, from navigate
         float m_doppler = 0;      // how much sounds in space bend with how fast they come and go; 1 as they would
