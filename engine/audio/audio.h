@@ -14,6 +14,7 @@ namespace nx
         Pcm,    // samples in memory: short effects
         Adpcm,  // cooked: a quarter of the size, decoded while playing
         Ogg,    // compressed in memory, decoded while playing
+        Tracker,  // MOD or XM, its patterns played while playing
         Stream  // made as it plays, by a video: its data is a SoundStream
     };
 
@@ -48,7 +49,7 @@ namespace nx
         size_t bytes = 0;
     };
 
-    // Takes a whole file: WAV, Ogg Vorbis or cooked (MP3 and FLAC are made into these by the cook tool). WAV becomes samples; the others stay as they
+    // Takes a whole file: WAV, Ogg Vorbis, MOD, XM or cooked (MP3 and FLAC are made into these by the cook tool). WAV becomes samples; the others stay as they
     // are. nullptr if it can't be read. Free with freeSound.
     SoundData* loadSound(const u8* file, size_t size);
     void freeSound(SoundData* sound);
@@ -69,6 +70,7 @@ namespace nx
         float pan = 0;    // -1 left to 1 right
         float pitch = 1;
         bool loop = false;
+        float loopStart = 0, loopEnd = 0;   // seconds: where a loop goes back to, and from (0, the end)
         Bus bus = Bus::Effects;
         u8 priority = 128;  // a higher one may take the voice of a lower one
         float fadeIn = 0;   // seconds
@@ -84,6 +86,18 @@ namespace nx
         virtual bool start(Mix mix, void* user) = 0;
         virtual void stop() = 0;
         virtual const char* name() const = 0;
+
+        // The microphone: listened to from now, or not. False where there is none.
+        virtual bool listen(bool on) { (void)on; return false; }
+        // What it has heard since last asked, -1 to 1, one channel, up to so many; and how many of them a second.
+        virtual u32 heard(float* into, u32 most) { (void)into; (void)most; return 0; }
+        virtual u32 hearingRate() const { return 0; }
+
+        // What there is to play on, or listen to: up to most names, how many there are.
+        virtual u32 devices(bool microphone, char (*names)[128], u32 most) { (void)microphone; (void)names; (void)most; return 0; }
+        // Played on, or listened to, from now: by name, "" for the system's own. False where it can't choose.
+        virtual bool choose(bool microphone, const char* name) { (void)microphone; (void)name; return false; }
+        virtual const char* chosen(bool microphone) const { (void)microphone; return ""; }
     };
 
     // The platform's sound, or one that plays nothing. Release with nx::destroy.
@@ -111,6 +125,18 @@ namespace nx
         // Once a frame.
         void update();
 
+        // --- The microphone ---
+
+        // Listening from now, or not: false where there is none.
+        bool listen(bool on);
+        bool listening() const { return m_listening; }
+        // How loud it is now, 0 to 1.
+        float hearingLevel() const { return m_hearingLevel; }
+        u32 hearingRate() const { return m_output ? m_output->hearingRate() : 0; }
+        AudioOutput* output() { return m_output; }
+        // What it has heard since last asked, oldest first, up to so many: its last ten seconds are kept.
+        u32 takeHeard(float* into, u32 most);
+
         // The sound must stay loaded until the finished callback gives back its owner. No voice if
         // all are busy with more important things.
         Voice play(const SoundData& sound, void* owner, const PlayOptions& options);
@@ -122,6 +148,10 @@ namespace nx
         void setPan(Voice voice, float pan);
         void setPitch(Voice voice, float pitch);
         void setPaused(Voice voice, bool paused);
+        // To so many seconds in, at once; not a stream, and a tracker's song only to its start.
+        void seek(Voice voice, float seconds);
+        // Loops it between two points in seconds (an end of 0 is the sound's end) from now; loop false plays on to the end.
+        void setLoop(Voice voice, bool loop, float start, float end);
         bool playing(Voice voice) const;
         // Seconds into the sound.
         float position(Voice voice) const;
@@ -141,6 +171,10 @@ namespace nx
         void setGroup(u32 group) { m_group = group; }
         u32 group() const { return m_group; }
         void stopGroup(u32 group, float fadeOut);
+        // A voice that no screen owns: it plays on as screens open and close, until it is stopped. The one kept before
+        // fades out. A game's music, across its menus.
+        void keep(Voice voice);
+        Voice kept() const { return slotOf(m_kept) ? m_kept : Voice{}; }
         void pauseGroup(u32 group, bool paused);
 
         u32 voicesInUse() const;
@@ -188,6 +222,11 @@ namespace nx
         void analyse();
 
         AudioOutput* m_output = nullptr;
+        // What the microphone has heard, its last ten seconds round and round, and how loud the latest of it was.
+        float* m_heard = nullptr;
+        u32 m_heardSize = 0, m_heardStart = 0, m_heardCount = 0;
+        bool m_listening = false;
+        float m_hearingLevel = 0;
         Slot m_slots[kVoices];
         Channel* m_channels = nullptr;
         Command* m_commands = nullptr;
@@ -220,6 +259,7 @@ namespace nx
         Finished m_finished = nullptr;
         void* m_finishedUser = nullptr;
         u32 m_group = 0;
+        Voice m_kept;
         u32 m_refused = 0;
         u64 m_clock = 0;
     };

@@ -24,9 +24,46 @@ namespace nx::gpu
 
     enum class Topology : u8 { Triangles, Lines };
     // Multiply darkens what is there by the colour: for light maps and shading. Its alpha leaves what is there as it was.
-    enum class Blend : u8 { None, Alpha, Additive, Multiply, Count };
+    // Screen lightens it, as two pictures projected together; Subtract takes the colour away; Lighten and Darken keep
+    // the lighter or darker of each. Premultiplied is Alpha for pictures whose colours are already multiplied by their
+    // alpha. For Screen, Lighten and Premultiplied the canvas multiplies its colours by their alpha, so a picture's clear
+    // parts are to be black (as a premultiplied picture's are). New ones go at the end: the order is kept in scripts.
+    enum class Blend : u8 { None, Alpha, Additive, Multiply, Screen, Subtract, Lighten, Darken, Premultiplied, Count };
+
+    // How each is made, for every API alike: colour = source * src (op) target * dst, and the same for alpha.
+    enum class BlendFactor : u8 { Zero, One, SrcAlpha, InvSrcAlpha, DestColor, InvSrcColor };
+    enum class BlendOp : u8 { Add, ReverseSubtract, Min, Max };   // ReverseSubtract is target minus source
+    struct BlendSpec
+    {
+        BlendFactor src, dst;
+        BlendOp op;
+        BlendFactor srcAlpha, dstAlpha;
+        BlendOp opAlpha;
+    };
+    inline BlendSpec blendSpec(Blend b)
+    {
+        using F = BlendFactor;
+        using O = BlendOp;
+        switch (b)
+        {
+        case Blend::Additive: return { F::SrcAlpha, F::One, O::Add, F::One, F::InvSrcAlpha, O::Add };
+        case Blend::Multiply: return { F::DestColor, F::Zero, O::Add, F::Zero, F::One, O::Add };
+        case Blend::Screen: return { F::One, F::InvSrcColor, O::Add, F::One, F::InvSrcAlpha, O::Add };
+        case Blend::Subtract: return { F::SrcAlpha, F::One, O::ReverseSubtract, F::Zero, F::One, O::Add };
+        case Blend::Lighten: return { F::One, F::One, O::Max, F::One, F::InvSrcAlpha, O::Add };
+        case Blend::Darken: return { F::One, F::One, O::Min, F::One, F::InvSrcAlpha, O::Add };
+        case Blend::Premultiplied: return { F::One, F::InvSrcAlpha, O::Add, F::One, F::InvSrcAlpha, O::Add };
+        case Blend::None: return { F::One, F::Zero, O::Add, F::One, F::Zero, O::Add };
+        default: return { F::SrcAlpha, F::InvSrcAlpha, O::Add, F::One, F::InvSrcAlpha, O::Add };
+        }
+    }
+    // Whether the colours drawn with it are multiplied by their alpha first.
+    inline bool premultiplies(Blend b) { return b == Blend::Screen || b == Blend::Lighten || b == Blend::Premultiplied; }
     enum class Cull : u8 { None, Back };
     enum class Filter : u8 { Linear, Nearest };
+    // How a texture is read past its edges: Usual is as each way of drawing has it (meshes asked to repeat repeat,
+    // the rest stop at the edge).
+    enum class Wrap : u8 { Usual, Clamp, Repeat, Mirror };
     // A 2D draw and the stencil: Write marks where it covers with stencilRef and draws no colour; Inside and
     // Outside draw only where the stencil is (or isn't) stencilRef.
     enum class Stencil : u8 { None, Write, Inside, Outside };
@@ -76,6 +113,10 @@ namespace nx::gpu
         Stencil stencil = Stencil::None;
         u8 stencilRef = 0;
         bool clearStencil = false;  // the stencil of what is drawn into to 0 first, all of it
+        // A drawing effect's shade() instead of the plain image times colour; none, or one this GPU hasn't, as it is.
+        Effect effect;
+        const float* values = nullptr;   // its sixteen
+        float time = 0;
     };
 
     enum class PixelFormat : u8
@@ -124,7 +165,7 @@ namespace nx::gpu
     // --- Three dimensions: y up, right-handed, depth 0 near to 1 far, front faces counter-clockwise ---
 
     constexpr u32 kLights = 16;        // in a view
-    constexpr u32 kMeshLights = 4;     // on a mesh
+    constexpr u32 kMeshLights = 8;     // on a mesh, at most: Device::lightsPerMesh says how many
     constexpr u32 kFieldShapes = 24;
     constexpr u32 kShadowSize = 2048;
 
@@ -133,6 +174,11 @@ namespace nx::gpu
         Vec3 place;
         float range = 1;
         Color color;
+        // A spotlight's: the way it shines, and the cosines of the angles from it to its edge and to where it is full.
+        // -2 for both: all round.
+        Vec3 aim = { 0, 0, 1 };
+        float outer = -2, inner = -2;
+        bool shadows = false;    // cast where the GPU can: a spotlight's, or one all round, as six faces of a cube
     };
 
     // What everything in a picture has in common.
@@ -150,8 +196,53 @@ namespace nx::gpu
         u32 lightCount = 0;
         Mat4 shadows;            // world to the clip space that shadows were drawn in
         float shadowStrength = 0;  // 0: none
+        // Where the GPU has room for more of them: the sun's, more sharply, nearer the camera; and one spotlight's,
+        // the light in the view's list whose they are, or -1.
+        Mat4 shadowsNear, spotShadows;
+        bool cascaded = false;
+        int spotShadowLight = -1;
+        // A light that shines all round and casts them: what each face of a cube around it sees (+x, -x, +y, -y, +z,
+        // -z), and the light in the view's list, or -1.
+        Mat4 pointShadows[6];
+        int pointShadowLight = -1;
         Scissor area;            // where on the screen; not enabled: all of it
+        // What shiny things lit physically show of the sky: a picture all round, twice as wide as high; or the sky's
+        // colours, where they are drawn; or else the ambient light.
+        Texture skyPicture;
+        bool skyDrawn = false;
+        // Traced by rays, where the GPU can (Device::rayTracing) and the scene was given it this frame (traceScene):
+        // shadows from the sun and every light; with reflections, what shiny things lit physically show is what is
+        // there, not only the sky. As far as rays go, in metres.
+        bool rays = false, rayReflections = false;
+        float rayReach = 500;
+        // Soft shadows: rays to each light and the sun, spread over how wide they are (the sun's in degrees across, a
+        // light's in metres); one ray, to the middle, is sharp. How far rays look for what hides a place from the light
+        // all round, in metres, 0 for not at all.
+        u32 raySamples = 4;
+        float raySunSize = 1.5f, rayLightSize = 0.15f, rayOcclusion = 0.8f;
     };
+
+    // One thing rays can hit: some of a mesh's triangles (count 0: all from first), where it is, and what it looks like
+    // to a ray that hits it.
+    struct RayThing
+    {
+        Mesh mesh;
+        u32 first = 0, count = 0;
+        Mat4 world;
+        Color color = { 1, 1, 1, 1 };
+        Color emissive = { 0, 0, 0, 1 };
+        float metal = 0, rough = 1;
+        bool glows = false;   // a light's own: shown in what shines, but casting no shadow, so that it doesn't hide its light
+        bool standIn = false; // a field's, as triangles: hiding all else, but not the field, which they are a little off
+    };
+
+    // One of many copies of a mesh drawn at once: where it is, and its tint, times the draw's.
+    struct MeshCopy
+    {
+        Mat4 world;
+        Color tint = { 1, 1, 1, 1 };
+    };
+    static_assert(sizeof(MeshCopy) == 80);
 
     struct MeshDraw
     {
@@ -183,6 +274,14 @@ namespace nx::gpu
         u8 lightCount = 0;
         Effect effect;             // how it is coloured, and moved; none: as it is
         const float* values = nullptr;  // sixteen, for the effect
+        // Lit physically, as glTF's metal and roughness have it, the sky shown in what shines, where the GPU has
+        // shaders; elsewhere as glow and shine say. Maps as glTF's: its normals, metal in blue and roughness in
+        // green, light of its own, and how much light reaches it in red; none for those it hasn't.
+        bool physical = false;
+        float metal = 0, rough = 1;
+        float normalStrength = 1, occlusionStrength = 1;
+        Color emissive = { 0, 0, 0, 0 };
+        Texture normalMap, materialMap, emissiveMap, occlusionMap;
     };
 
     enum class FieldKind : u8 { Sphere, Box, Torus, Capsule, Plane, Cylinder };
@@ -212,7 +311,7 @@ namespace nx::gpu
     };
 
     // A shader that someone else has written: over a picture, or on a mesh.
-    enum class EffectKind : u8 { Picture, Surface };
+    enum class EffectKind : u8 { Picture, Surface, Drawing };
 
     // Light that spills from what is bright.
     struct Bloom
@@ -220,6 +319,36 @@ namespace nx::gpu
         float strength = 0.8f;
         float threshold = 0.7f;   // how bright
         float spread = 1;
+    };
+
+    // A view drawn in light brighter than white, and brought back for the screen: made brighter or darker, light spilled
+    // from what is brighter than the threshold, and what is brighter than white rolled off towards it.
+    struct Hdr
+    {
+        float exposure = 1;
+        float bloom = 0.4f;      // how much spills, 0 for none
+        float threshold = 1;     // how bright before it spills: 1 is white
+        float spread = 1;
+    };
+
+    // Particles kept and moved on the GPU, many more than the CPU could: their places and speeds in float pictures.
+    using Swarm = Handle<struct SwarmTag>;
+    struct SwarmStart
+    {
+        float x, y, z, age;
+        float vx, vy, vz, life;
+    };
+    struct SwarmLook
+    {
+        Vec3 gravity;               // metres a second each second
+        float drag = 0;             // of their speed lost each second
+        float turbulence = 0;       // metres a second each second, swirling
+        float sizeStart = 1, sizeEnd = 1;
+        float fadeIn = 0;           // part of their life
+        Color colorStart = { 1, 1, 1, 1 }, colorEnd = { 1, 1, 1, 0 };
+        Color light = { 1, 1, 1, 1 };  // what their colour is lit by
+        Blend blend = Blend::Additive;
+        Texture texture;            // none: a soft dot
     };
 
     // How a view in space is finished, from how far away each pixel is: on GPUs that can see that (seesDepth).
@@ -280,7 +409,10 @@ namespace nx::gpu
         virtual Texture createTarget(u32 width, u32 height) { (void)width; (void)height; return {}; }
         // Within a frame: everything drawn until endTarget goes into it, cleared first, 2D and 3D alike, and size() is its
         // size meanwhile. Effects, bloom and grading are for the screen, and do nothing here. False if it can't be.
-        virtual bool beginTarget(Texture target, const Color& clear) { (void)target; (void)clear; return false; }
+        // keep: drawn over what it has, not cleared (a picture never drawn into is clear).
+        virtual bool beginTarget(Texture target, const Color& clear, bool keep) { (void)target; (void)clear; (void)keep; return false; }
+        // A picture's pixels, RGBA, top row first: not while it is drawn into. False where it can't be read back.
+        virtual bool readTarget(Texture target, u8* pixels, size_t size) { (void)target; (void)pixels; (void)size; return false; }
         virtual void endTarget() {}
         virtual TextureInfo textureInfo(Texture texture) = 0;
 
@@ -302,13 +434,38 @@ namespace nx::gpu
         // Starts a picture, over what has been drawn but nearer than all of it.
         virtual void beginView(const View& view) = 0;
         virtual void drawMesh(const MeshDraw& draw) = 0;
+        // Many copies of one, each its own world and tint, with what else the draw says: at once where the GPU can,
+        // one after another where it can't.
+        // How many of the lights that reach a mesh light it.
+        virtual u32 lightsPerMesh() const { return 4; }
+        // Whether drawCopies draws them at once.
+        virtual bool copiesAtOnce() const { return false; }
+        virtual void drawCopies(const MeshDraw& draw, const MeshCopy* copies, u32 count)
+        {
+            MeshDraw one = draw;
+            for (u32 i = 0; i < count; i++)
+            {
+                one.world = copies[i].world;
+                one.color = { draw.color.r * copies[i].tint.r, draw.color.g * copies[i].tint.g, draw.color.b * copies[i].tint.b, draw.color.a * copies[i].tint.a };
+                drawMesh(one);
+            }
+        }
         // Behind everything else. False if this GPU can't: draw a dome instead.
         virtual bool drawSky() = 0;
         // Shapes by their distance, mixing with meshes. False if this GPU can't: make a mesh instead.
         virtual bool drawField(const Field& field) = 0;
 
         // Draws what casts shadows, seen from the sun, before beginView. False if this GPU can't.
-        virtual bool beginShadows(const Mat4& sunViewProjection) = 0;
+        // Shadows drawn into a layer: 0 the sun's, 1 the sun's nearer the camera, 2 a spotlight's, as far as
+        // shadowLayers goes.
+        virtual bool beginShadows(const Mat4& viewProjection, u32 layer) = 0;
+        virtual u32 shadowLayers() const { return 1; }
+        // Whether a light all round can cast them: its six faces are drawn as layers 3 to 8 of beginShadows.
+        virtual bool pointShadows() const { return false; }
+        // Ray tracing: whether this GPU can. The scene as rays see it, once a frame, before beginView: false if it
+        // couldn't be made, and then the view is drawn as it is without.
+        virtual bool rayTracing() const { return false; }
+        virtual bool traceScene(const RayThing* things, u32 count) { (void)things; (void)count; return false; }
         virtual void endShadows() = 0;
         // How many pixels across they are.
         virtual u32 shadowSize() const { return kShadowSize; }
@@ -328,6 +485,12 @@ namespace nx::gpu
             return {};
         }
         virtual void destroyEffect(Effect effect) { (void)effect; }
+        // How a texture is read from now on: past its edges, and how sharply far away at a slant, 1 to 16 (0: as
+        // usual). Where a GPU can't, as it can.
+        virtual void setTextureSampling(Texture texture, Wrap wrap, u32 anisotropy) { (void)texture; (void)wrap; (void)anisotropy; }
+        // Two pictures more for an effect, as extra1(uv) and extra2(uv) read them, repeated: a noise, a palette, a map of
+        // flow. None reads white.
+        virtual void setEffectTextures(Effect effect, Texture first, Texture second) { (void)effect; (void)first; (void)second; }
         // Puts all that has been drawn so far through one. The area is none for all of it.
         virtual bool applyEffect(Effect effect, const float (&values)[16], float time, const Scissor& area)
         {
@@ -352,6 +515,37 @@ namespace nx::gpu
         }
         // Whether it can see how far away what was drawn in space is: for spaceLook, and depthAt in picture effects.
         virtual bool seesDepth() const { return false; }
+        // Smooth edges with many samples to a pixel: what is drawn after beginSmooth goes into a target of that many, over
+        // what the screen had, and endSmooth puts it back on the screen within the area. Only on the screen, and only
+        // until something reads it back: an effect, bloom, a look. False where it can't.
+        virtual bool beginSmooth(u32 samples) { (void)samples; return false; }
+        virtual void endSmooth(const Scissor& area) { (void)area; }
+        // A console's own picture, sent to the television: each colour through a table of 256, its filters (flicker 0 to
+        // 5, and softening), and its mode, the screen's size changing with it. False where there's none of it.
+        virtual bool setGamma(const u8* red, const u8* green, const u8* blue) { (void)red; (void)green; (void)blue; return false; }
+        virtual bool setTelevisionFilters(u32 flicker, bool soft) { (void)flicker; (void)soft; return false; }
+        virtual bool setVideoMode(u32 width, u32 height, bool progressive, bool widescreen) { (void)width; (void)height; (void)progressive; (void)widescreen; return false; }
+
+        // Light brighter than white: what is drawn from here, over what the screen has, keeps it, until endHdr brings it
+        // back to the screen within the area. Only on the screen. False where it can't.
+        virtual bool beginHdr() { return false; }
+        // Whether it has float pictures: for light brighter than white, and particles on the GPU.
+        virtual bool floatPictures() const { return false; }
+        virtual void endHdr(const Hdr& hdr, const Scissor& area) { (void)hdr; (void)area; }
+
+        // Particles on the GPU, as many as `most` or a few more. None where it can't.
+        virtual Swarm createSwarm(u32 most) { (void)most; return {}; }
+        virtual void destroySwarm(Swarm swarm) { (void)swarm; }
+        // How many it holds: the newest take the place of the oldest when it is full.
+        virtual u32 swarmSize(Swarm swarm) const { (void)swarm; return 0; }
+        // Within a frame, before beginView: those that are new join it, then all move on by so many seconds.
+        virtual void stepSwarm(Swarm swarm, const SwarmLook& look, const SwarmStart* fresh, u32 count, float seconds, float time)
+        {
+            (void)swarm; (void)look; (void)fresh; (void)count; (void)seconds; (void)time;
+        }
+        // Within a view: drawn as squares that face the camera, as they are, in no order.
+        virtual void drawSwarm(Swarm swarm, const SwarmLook& look) { (void)swarm; (void)look; }
+
         // Finishes the view just drawn, over its area.
         virtual bool spaceLook(const SpaceLook& look, const Scissor& area)
         {
@@ -382,9 +576,17 @@ namespace nx::gpu
         virtual void setWait(bool wait) { (void)wait; }
     };
 
-    // The platform's own GPU. The window is Platform::nativeWindow().
-    // Both return nullptr on failure, after logging why. Release with nx::destroy.
-    Device* createDevice(void* nativeWindow);
+    // The GPUs this build can draw with, the best first: "d3d11", "d3d12", "vulkan", "metal", "opengl", "d3d9" or "d3d8", as their
+    // devices name themselves.
+    u32 backendCount();
+    const char* backendName(u32 index);
+    bool isBackend(const char* backend);
+    // One of them, on Platform::nativeWindow(): the one asked for, or "" for the best; any that won't start is passed
+    // over for the next. Both return nullptr on failure, after logging why. Release with nx::destroy.
+    Device* createDevice(void* nativeWindow, const char* backend = "");
+    // While createDevice makes one: whether it was asked for by name, and not only the best that starts. A GPU that is
+    // only software (Mesa's Vulkan on the CPU) starts only when asked for, so that OpenGL on the real one comes first.
+    bool backendAsked();
     Device* createNullDevice(u32 width, u32 height);
 
     inline bool validTextureSize(u32 width, u32 height)

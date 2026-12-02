@@ -5,12 +5,14 @@
 
 #include <string>
 #include <vector>
+#include <stdio.h>
+#include <string.h>
 
 namespace nx
 {
     struct WindowDesc
     {
-        const char* title = "Nexgen";
+        const char* title = "Nexgen Redux";
         u32 width = 1280;
         u32 height = 720;
         bool hidden = false;
@@ -76,10 +78,60 @@ namespace nx
         bool keys[static_cast<size_t>(Key::Count)] = {};
         float mouseX = 0, mouseY = 0;  // pixels from the top left
         float wheel = 0;               // turned since the start: up is more
+        float wheelX = 0;              // tilted, or a pad swiped, since the start: right is more
         float turnX = 0, turnY = 0;    // how far the mouse has moved since the start, in pixels, even where the pointer can't
-        bool mouseButtons[3] = {};     // left, right, middle
+        static constexpr u32 kMouseButtons = 5;
+        bool mouseButtons[kMouseButtons] = {};  // left, right, middle, back, forward
         bool hasMouse = false;
+        // The button held on the original Xbox's DVD remote: its code, 0 for none.
+        u32 remote = 0;
         Gamepad pads[kMaxPads];
+        // What each pad is, as the system or the pad database says: "Xbox controller", "PS4 Controller". Empty if not known.
+        char padNames[kMaxPads][48] = {};
+        void namePad(u32 pad, const char* name)
+        {
+            if (pad < kMaxPads)
+            {
+                snprintf(padNames[pad], sizeof(padNames[pad]), "%s", name ? name : "");
+            }
+        }
+        // Fingers on a touch screen now, in the order they came: each keeps its id while it stays down.
+        struct Touch
+        {
+            u32 id = 0;
+            float x = 0, y = 0;   // pixels from the top left
+        };
+        static constexpr u32 kTouches = 10;
+        Touch touches[kTouches];
+        u32 touchCount = 0;
+
+        void touch(u32 id, float x, float y, bool down)
+        {
+            for (u32 i = 0; i < touchCount; i++)
+            {
+                if (touches[i].id == id)
+                {
+                    if (down)
+                    {
+                        touches[i].x = x;
+                        touches[i].y = y;
+                    }
+                    else
+                    {
+                        for (u32 k = i + 1; k < touchCount; k++)
+                        {
+                            touches[k - 1] = touches[k];
+                        }
+                        touchCount--;
+                    }
+                    return;
+                }
+            }
+            if (down && touchCount < kTouches)
+            {
+                touches[touchCount++] = { id, x, y };
+            }
+        }
         // What a keyboard types, after layouts and Shift: the latest, round and round. Backspace is 8, Enter 13.
         static constexpr u32 kTyped = 32;
         u32 typed[kTyped] = {};
@@ -307,11 +359,29 @@ namespace nx
         virtual void removeSave(const char* name) = 0;
         // Somewhere else for them, so that a trial leaves the player's own alone. False if there is no such place.
         virtual bool setSaveFolder(const char*) { return false; }
+        // When one was last written, in seconds since 1970; 0 if there is none, or it can't be told.
+        virtual u64 saveTime(const char*) { return 0; }
+
+        // A Windows or Xbox file time, in seconds since 1970.
+        static u64 secondsOfFileTime(u64 time) { return time > 116444736000000000ull ? (time - 116444736000000000ull) / 10000000u : 0; }
+        // Whether a name in the saves' folder is a save that begins so; if it is, the save's name.
+        static bool isSave(const char* file, const char* prefix, std::string& name)
+        {
+            const size_t length = strlen(file), start = strlen(prefix);
+            if (length < start + 4 || strncmp(file, prefix, start) != 0 || strcmp(file + length - 4, ".sav") != 0)
+            {
+                return false;
+            }
+            name.assign(file, length - 4);
+            return true;
+        }
 
         // Calls back with the name of each folder, or each file, directly inside one.
         using FolderCallback = void (*)(const char* name, void* user);
         virtual void list(const char* path, bool folders, FolderCallback callback, void* user) = 0;
         void listFolders(const char* path, FolderCallback callback, void* user) { list(path, true, callback, user); }
+        // The names of the saves that begin so, as loadSave() takes them.
+        virtual void listSaves(const char*, FolderCallback, void*) {}
 
         // Files that the player brought: in the folder "own", which is beside the saves, or in the media on the
         // original Xbox. Those that have just been dropped on the window are put there, and are told of once.
@@ -319,8 +389,58 @@ namespace nx
 
         // The pointer is hidden and kept in the window, for looking about with the mouse. Let go when the window is left.
         virtual void lockMouse(bool) {}
+        // The pointer put somewhere, in pixels from the window's top left. False where it can't be.
+        virtual bool movePointer(float, float) { return false; }
+        // The window's own picture, in the task bar and on its title: RGBA, rows from the top.
+        virtual bool setIcon(const u8*, u32, u32) { return false; }
+        // Where the window's top left is on the desktop, and moving it there.
+        virtual bool windowPlace(int&, int&) { return false; }
+        virtual bool setWindowPlace(int, int) { return false; }
+        // Whether a window there, so big, would be seen: on a display that is still there. True where it can't be told.
+        virtual bool onScreen(int, int, u32, u32) const { return true; }
+        // The smallest the player may make it, in pixels: 0 for no less than the system's own.
+        virtual bool setMinimumSize(u32, u32) { return false; }
+        virtual bool setMaximised(bool) { return false; }
+        virtual bool maximised() const { return false; }
+        // How many times a second the display the window is on is drawn; 0 where it can't be said.
+        virtual float refreshRate() { return 0; }
+        // The system's own dialog for a file, waited for. To open: the file is brought in as the player's own, and its name
+        // there given back ("own:name"). To save: where it goes is kept for writeChosen, and its name given back. Empty
+        // if nothing was chosen, or there is no such dialog. kinds is the endings it may have, as "png;jpg".
+        virtual std::string chooseFile(const char*, const char*, bool, const char*) { return {}; }
+        // Writes the whole of a file where the player last chose to save one. False if they haven't.
+        virtual bool writeChosen(const void*, size_t) { return false; }
+        // The system's own dialog for a folder, waited for: each file directly in it is brought in as the player's own, as
+        // chooseFile brings one, and their names given back ("own:name"). None if nothing was chosen.
+        virtual std::vector<std::string> chooseFolder(const char*) { return {}; }
+        // A notice from the system, outside the game's window.
+        virtual bool notify(const char*, const char*) { return false; }
+        // Keeps the screen on and the machine awake meanwhile, as a film or a long wait wants.
+        virtual void keepAwake(bool) {}
+        // Words said aloud by the system's own voice, over any said before; and stopped.
+        virtual bool say(const char*) { return false; }
+        virtual void stopSaying() {}
+        // How full a pad's battery is, 0 to 100; -1 if it has none, or it can't be told.
+        virtual int padBattery(u32) const { return -1; }
+        // Saves to another of the console's storage devices, as the player chose: a 360's device. False where it can't.
+        virtual bool moveSaves(u32) { return false; }
+        // What a pad is, as the system says: on the original Xbox its subtype (1 a controller, 0x10 a wheel, 0x20 an
+        // arcade stick, 0x30 a flight stick, 0x50 a light gun, 0x80 a dance pad...). -1 where it can't be told.
+        virtual int padKind(u32) const { return -1; }
+        // Where a light gun's shots fall, put right: its middle and its top left, as the system takes them.
+        virtual bool calibrateLightGun(u32, int, int, int, int) { return false; }
         // A pad's motors, 0 to 1: the heavy, slow one and the light, quick one. They run until told otherwise.
         virtual void rumble(u32, float, float) {}
+        // The motors in a pad's triggers, 0 to 1, left and right, as an Xbox One pad has them. Where there are none, nothing.
+        virtual void rumbleTriggers(u32, float, float) {}
+        // The system's own keyboard on the screen, while something is typed into without a pad: what is typed on it
+        // comes as typing from keys does. Where there is none, or it isn't wanted, nothing.
+        virtual void showKeyboard(bool) {}
+        // Called when the system is about to put the app to sleep (true), and when it has woken it (false), from inside
+        // pumpEvents: the app is frozen as soon as it returns, so what must be kept is written then. Where the system
+        // never does, it is never called.
+        using SleepHandler = void (*)(void* user, bool asleep);
+        virtual void onSleep(SleepHandler, void*) {}
         // Whether the engine draws the mouse pointer, where nothing else does, and it is to be seen now.
         virtual bool drawsPointer() const { return false; }
 
@@ -342,7 +462,22 @@ namespace nx
         // Its inside, in pixels, while it isn't full-screen.
         virtual bool setWindowSize(u32, u32) { return false; }
         virtual void setPointer(PointerShape) {}
+        // A picture as the pointer, RGBA, top row first, pointing with hotX, hotY; nullptr for the shapes again. False
+        // where the system can't show one: the engine draws it then, with the system's own hidden.
+        virtual bool setPointerPicture(const u8*, u32, u32, u32, u32) { return false; }
+        virtual void hidePointer(bool) {}
         virtual bool focused() const { return true; }
+        // Whether the window can be seen at all: not while it is minimised, or on UWP hidden before it is put to sleep.
+        virtual bool visible() const { return true; }
+        // The displays there are, each's size in pixels, and the one the window is most on. A console's is its screen.
+        virtual u32 displayCount() { return 1; }
+        virtual bool displaySize(u32, u32&, u32&) { return false; }
+        virtual u32 currentDisplay() { return 0; }
+        // How many pixels the system draws for one of a plain display's: 1 at 96 dots an inch, 2 on a Retina display.
+        virtual float dpiScale() { return 1; }
+        // Whether the player has just asked to close the window, with its close button: told once. The app then quits,
+        // unless a screen keeps it open. Where that can't be stopped, pumpEvents() is false instead.
+        virtual bool takeClose() { return false; }
         // Waits for it to be answered: true for OK or yes. False at once where there are none.
         virtual bool showMessage(const char*, const char*, bool) { return false; }
         // The system's own clipboard; false where there is none, and the engine keeps one of its own.

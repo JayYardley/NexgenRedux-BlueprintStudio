@@ -37,9 +37,19 @@ namespace nx
 
         bool readBlend(Json json, gpu::Blend& out)
         {
+            static const char* const kNames[] = { "none", "alpha", "add", "multiply", "screen", "subtract", "lighten", "darken", "premultiplied" };
+            static_assert(sizeof(kNames) / sizeof(kNames[0]) == static_cast<size_t>(gpu::Blend::Count));
             const char* text = json.text();
-            out = strcmp(text, "add") == 0 ? gpu::Blend::Additive : strcmp(text, "none") == 0 ? gpu::Blend::None : gpu::Blend::Alpha;
-            return strcmp(text, "add") == 0 || strcmp(text, "none") == 0 || strcmp(text, "alpha") == 0;
+            for (u32 i = 0; i < static_cast<u32>(gpu::Blend::Count); i++)
+            {
+                if (strcmp(text, kNames[i]) == 0)
+                {
+                    out = static_cast<gpu::Blend>(i);
+                    return true;
+                }
+            }
+            out = gpu::Blend::Alpha;
+            return false;
         }
     }
 
@@ -263,7 +273,7 @@ namespace nx
             {
                 if (!readBlend(v, p.visual.blend))
                 {
-                    return fail(file, v.line(), "%s isn't a blend: use alpha, add or none", v.text());
+                    return fail(file, v.line(), "%s isn't a blend: use alpha, add, none, multiply, screen, subtract, lighten, darken or premultiplied", v.text());
                 }
             }
             else if (is("color"))
@@ -473,7 +483,7 @@ namespace nx
             {
                 if (!readBlend(v, s.blend))
                 {
-                    return fail(file, v.line(), "%s isn't a blend: use alpha, add or none", v.text());
+                    return fail(file, v.line(), "%s isn't a blend: use alpha, add, none, multiply, screen, subtract, lighten, darken or premultiplied", v.text());
                 }
             }
             else if (is("color") || is("colorEnd"))
@@ -534,6 +544,18 @@ namespace nx
             else if (is("spin"))
             {
                 s.spin = v.number();
+            }
+            else if (is("gpu"))
+            {
+                s.gpu = v.flag();
+            }
+            else if (is("most"))
+            {
+                s.most = v.number() < 1 ? 1 : v.number() > 1048576 ? 1048576 : static_cast<u32>(v.number());
+            }
+            else if (is("turbulence"))
+            {
+                s.turbulence = v.number();
             }
             else
             {

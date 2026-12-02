@@ -1,6 +1,7 @@
 #define GL_SILENCE_DEPRECATION
 #define __ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES 0
 #import <Cocoa/Cocoa.h>
+#import <IOKit/pwr_mgt/IOPMLib.h>
 #import <CoreHaptics/CoreHaptics.h>
 #import <GameController/GameController.h>
 
@@ -231,6 +232,103 @@ namespace nx
 
         class PlatformMacOS final : public PlatformPosix
         {
+            // --- The system's own: its panels, its notices, its voice, staying awake ---
+        public:
+            std::string chooseFile(const char* title, const char* kinds, bool save, const char* suggested) override
+            {
+                NSMutableArray<NSString*>* endings = [NSMutableArray array];
+                for (NSString* e in [[NSString stringWithUTF8String:kinds ? kinds : ""] componentsSeparatedByString:@";"])
+                {
+                    if (e.length)
+                    {
+                        [endings addObject:e];
+                    }
+                }
+                NSSavePanel* panel = save ? [NSSavePanel savePanel] : [NSOpenPanel openPanel];
+                panel.title = [NSString stringWithUTF8String:title ? title : ""];
+                if (endings.count)
+                {
+                    panel.allowedFileTypes = endings;
+                }
+                if (save && suggested)
+                {
+                    panel.nameFieldStringValue = [NSString stringWithUTF8String:suggested];
+                }
+                if ([panel runModal] != NSModalResponseOK || panel.URL == nil)
+                {
+                    return {};
+                }
+                const std::string path = panel.URL.path.UTF8String;
+                if (save)
+                {
+                    m_chosen = path;
+                    return panel.URL.lastPathComponent.UTF8String;
+                }
+                const std::string name = keepOwn(path.c_str(), false);
+                return name.empty() ? std::string() : "own:" + name;
+            }
+
+            std::vector<std::string> chooseFolder(const char* title) override
+            {
+                NSOpenPanel* panel = [NSOpenPanel openPanel];
+                panel.title = [NSString stringWithUTF8String:title ? title : ""];
+                panel.canChooseDirectories = YES;
+                panel.canChooseFiles = NO;
+                if ([panel runModal] != NSModalResponseOK || panel.URL == nil)
+                {
+                    return {};
+                }
+                return keepFolder(panel.URL.path.UTF8String);
+            }
+
+            bool writeChosen(const void* data, size_t size) override
+            {
+                FILE* file = m_chosen.empty() ? nullptr : fopen(m_chosen.c_str(), "wb");
+                if (file == nullptr)
+                {
+                    return false;
+                }
+                const bool fine = fwrite(data, 1, size, file) == size;
+                return fclose(file) == 0 && fine;
+            }
+
+            bool notify(const char* title, const char* text) override
+            {
+                // As a script asks it, through the system's own runner, the words passed apart from it.
+                return runAway({ "osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run",
+                                 title ? title : "", text ? text : "" });
+            }
+
+            void keepAwake(bool on) override
+            {
+                if (on && m_awake == 0)
+                {
+                    IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionLevelOn, CFSTR("Nexgen"), &m_awake);
+                }
+                else if (!on && m_awake)
+                {
+                    IOPMAssertionRelease(m_awake);
+                    m_awake = 0;
+                }
+            }
+
+            bool say(const char* text) override
+            {
+                if (m_voice == nil)
+                {
+                    m_voice = [[NSSpeechSynthesizer alloc] init];
+                }
+                [m_voice stopSpeaking];
+                return [m_voice startSpeakingString:[NSString stringWithUTF8String:text ? text : ""]];
+            }
+
+            void stopSaying() override { [m_voice stopSpeaking]; }
+
+        private:
+            std::string m_chosen;
+            IOPMAssertionID m_awake = 0;
+            NSSpeechSynthesizer* m_voice = nil;
+
         public:
             ~PlatformMacOS() override
             {
@@ -335,7 +433,14 @@ namespace nx
                         [NSApp activateIgnoringOtherApps:YES];
                     }
                     m_hidden = desc.hidden;
-                    return createContext();
+                    // OpenGL's context only if OpenGL starts: otherwise the view is Metal's.
+                    m_native.gl.user = this;
+                    m_native.gl.start = [](void* self) { return static_cast<PlatformMacOS*>(self)->createContext(); };
+                    m_native.gl.load = [](const char* function) { return dlsym(RTLD_DEFAULT, function); };
+                    m_native.gl.size = [](void* self, u32& width, u32& height) { static_cast<PlatformMacOS*>(self)->pixelSize(width, height); };
+                    m_native.view = [m_window contentView];
+                    m_native.hidden = m_hidden;
+                    return true;
                 }
             }
 
@@ -369,7 +474,7 @@ namespace nx
                 return result;
             }
             void closeStudioDebugger() override {[m_debugPanel release];m_debugPanel=nil;}
-            void* nativeWindow() override { return m_context ? &m_gl : nullptr; }
+            void* nativeWindow() override { return m_window ? &m_native : nullptr; }
 
             bool pumpEvents() override
             {
@@ -402,7 +507,50 @@ namespace nx
                     }
                     readPads();
                 }
-                return m_delegate == nil || !m_delegate->quit;
+                return true;
+            }
+
+            u32 displayCount() override
+            {
+                const NSUInteger count = [[NSScreen screens] count];
+                return count ? static_cast<u32>(count) : 1;
+            }
+
+            bool displaySize(u32 index, u32& width, u32& height) override
+            {
+                NSArray<NSScreen*>* screens = [NSScreen screens];
+                if (index >= [screens count])
+                {
+                    return false;
+                }
+                NSScreen* screen = screens[index];
+                const CGFloat scale = [screen backingScaleFactor] > 0 ? [screen backingScaleFactor] : 1;
+                width = static_cast<u32>([screen frame].size.width * scale);
+                height = static_cast<u32>([screen frame].size.height * scale);
+                return true;
+            }
+
+            u32 currentDisplay() override
+            {
+                NSScreen* screen = m_window ? [m_window screen] : nil;
+                const NSUInteger at = screen ? [[NSScreen screens] indexOfObject:screen] : NSNotFound;
+                return at == NSNotFound ? 0 : static_cast<u32>(at);
+            }
+
+            float dpiScale() override
+            {
+                const CGFloat scale = m_window ? [m_window backingScaleFactor] : [[NSScreen mainScreen] backingScaleFactor];
+                return scale > 0 ? static_cast<float>(scale) : 1.0f;
+            }
+
+            bool takeClose() override
+            {
+                if (m_delegate == nil || !m_delegate->quit)
+                {
+                    return false;
+                }
+                m_delegate->quit = false;
+                return true;
             }
 
             const InputState& input() const override { return m_input; }
@@ -431,6 +579,114 @@ namespace nx
                 }
             }
 
+            // The pointer put where it is asked, in pixels from the top left of the view: the whole desktop's points
+            // from the top left of the main display, as Quartz has them.
+            bool movePointer(float x, float y) override
+            {
+                if (m_window == nil)
+                {
+                    return false;
+                }
+                NSView* view = [m_window contentView];
+                const NSPoint inView = [view convertPointFromBacking:NSMakePoint(x, [view convertRectToBacking:[view bounds]].size.height - y)];
+                const NSPoint inWindow = [view convertPoint:inView toView:nil];
+                const NSRect onScreen = [m_window convertRectToScreen:NSMakeRect(inWindow.x, inWindow.y, 0, 0)];
+                const CGFloat top = [[[NSScreen screens] firstObject] frame].size.height;
+                CGWarpMouseCursorPosition(CGPointMake(onScreen.origin.x, top - onScreen.origin.y));
+                CGAssociateMouseAndMouseCursorPosition(true);
+                return true;
+            }
+
+            // The application's picture in the Dock.
+            bool setIcon(const u8* rgba, u32 width, u32 height) override
+            {
+                if (rgba == nullptr || width == 0 || height == 0)
+                {
+                    return false;
+                }
+                NSBitmapImageRep* rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:width pixelsHigh:height bitsPerSample:8 samplesPerPixel:4
+                                                                                  hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:width * 4 bitsPerPixel:32];
+                if (rep == nil)
+                {
+                    return false;
+                }
+                memcpy([rep bitmapData], rgba, static_cast<size_t>(width) * height * 4);
+                NSImage* image = [[NSImage alloc] initWithSize:NSMakeSize(width, height)];
+                [image addRepresentation:rep];
+                [NSApp setApplicationIconImage:image];
+                [image release];
+                [rep release];
+                return true;
+            }
+
+            // Its top left on the desktop, in points, from the top left of the main display.
+            bool windowPlace(int& x, int& y) override
+            {
+                if (m_window == nil)
+                {
+                    return false;
+                }
+                const NSRect frame = [m_window frame];
+                const CGFloat top = [[[NSScreen screens] firstObject] frame].size.height;
+                x = static_cast<int>(frame.origin.x);
+                y = static_cast<int>(top - frame.origin.y - frame.size.height);
+                return true;
+            }
+
+            bool setWindowPlace(int x, int y) override
+            {
+                if (m_window == nil || fullscreen())
+                {
+                    return false;
+                }
+                const CGFloat top = [[[NSScreen screens] firstObject] frame].size.height;
+                [m_window setFrameTopLeftPoint:NSMakePoint(x, top - y)];
+                return true;
+            }
+
+            bool setMinimumSize(u32 width, u32 height) override
+            {
+                if (m_window == nil)
+                {
+                    return false;
+                }
+                const CGFloat scale = [m_window backingScaleFactor] > 0 ? [m_window backingScaleFactor] : 1;
+                [m_window setContentMinSize:NSMakeSize(width / scale, height / scale)];
+                return true;
+            }
+
+            bool setMaximised(bool on) override
+            {
+                if (m_window == nil || fullscreen())
+                {
+                    return false;
+                }
+                if (static_cast<bool>([m_window isZoomed]) != on)
+                {
+                    [m_window zoom:nil];
+                }
+                return true;
+            }
+
+            bool maximised() const override { return m_window != nil && [m_window isZoomed]; }
+
+            float refreshRate() override
+            {
+                NSScreen* screen = m_window != nil ? [m_window screen] : [NSScreen mainScreen];
+                NSNumber* number = [[screen deviceDescription] objectForKey:@"NSScreenNumber"];
+                if (number == nil)
+                {
+                    return 0;
+                }
+                CGDisplayModeRef mode = CGDisplayCopyDisplayMode(static_cast<CGDirectDisplayID>([number unsignedIntValue]));
+                const double rate = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+                if (mode)
+                {
+                    CGDisplayModeRelease(mode);
+                }
+                return static_cast<float>(rate);
+            }
+
             bool setWindowSize(u32 width, u32 height) override
             {
                 if (m_window == nil || fullscreen() || width < 64 || height < 64)
@@ -447,8 +703,45 @@ namespace nx
             {
                 NSCursor* const shapes[] = { [NSCursor arrowCursor], [NSCursor pointingHandCursor], [NSCursor IBeamCursor], [NSCursor crosshairCursor], [NSCursor arrowCursor],
                                              [NSCursor openHandCursor], [NSCursor resizeLeftRightCursor], [NSCursor resizeUpDownCursor], [NSCursor operationNotAllowedCursor] };
+                m_shape = shape;
                 m_pointer = shapes[static_cast<u32>(shape) < 9 ? static_cast<u32>(shape) : 0];
                 [m_pointer set];
+            }
+
+            // A cursor of the picture, kept until another is chosen.
+            bool setPointerPicture(const u8* rgba, u32 width, u32 height, u32 hotX, u32 hotY) override
+            {
+                if (m_picture != nil)
+                {
+                    [m_picture release];
+                    m_picture = nil;
+                }
+                if (rgba == nullptr)
+                {
+                    setPointer(m_shape);
+                    return true;
+                }
+                @autoreleasepool
+                {
+                    NSBitmapImageRep* rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:width pixelsHigh:height bitsPerSample:8 samplesPerPixel:4
+                                                                                       hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+                                                                                   bitmapFormat:NSBitmapFormatAlphaNonpremultiplied bytesPerRow:width * 4 bitsPerPixel:32] autorelease];
+                    if (rep == nil || [rep bitmapData] == nullptr)
+                    {
+                        return false;
+                    }
+                    memcpy([rep bitmapData], rgba, static_cast<size_t>(width) * height * 4);
+                    NSImage* image = [[[NSImage alloc] initWithSize:NSMakeSize(width, height)] autorelease];
+                    [image addRepresentation:rep];
+                    m_picture = [[NSCursor alloc] initWithImage:image hotSpot:NSMakePoint(hotX, hotY)];
+                }
+                if (m_picture == nil)
+                {
+                    return false;
+                }
+                m_pointer = m_picture;
+                [m_pointer set];
+                return true;
             }
 
             bool focused() const override { return m_window != nil && [m_window isKeyWindow]; }
@@ -535,16 +828,13 @@ namespace nx
                 [m_context makeCurrentContext];
                 const GLint interval = m_hidden ? 0 : 1;
                 [m_context setValues:&interval forParameter:NSOpenGLContextParameterSwapInterval];
-                m_gl.wait = [](void* self, bool on)
+                m_native.gl.wait = [](void* self, bool on)
                 {
                     PlatformMacOS* p = static_cast<PlatformMacOS*>(self);
                     const GLint every = on && !p->m_hidden ? 1 : 0;
                     [p->m_context setValues:&every forParameter:NSOpenGLContextParameterSwapInterval];
                 };
-                m_gl.user = this;
-                m_gl.load = [](const char* function) { return dlsym(RTLD_DEFAULT, function); };
-                m_gl.size = [](void* self, u32& width, u32& height) { static_cast<PlatformMacOS*>(self)->pixelSize(width, height); };
-                m_gl.swap = [](void* self) { [static_cast<PlatformMacOS*>(self)->m_context flushBuffer]; };
+                m_native.gl.swap = [](void* self) { [static_cast<PlatformMacOS*>(self)->m_context flushBuffer]; };
                 return true;
             }
 
@@ -606,11 +896,19 @@ namespace nx
                     break;
                 case NSEventTypeOtherMouseDown:
                 case NSEventTypeOtherMouseUp:
-                    press(event, 2, type == NSEventTypeOtherMouseDown);
+                {
+                    // The middle, then back and forward.
+                    const NSInteger number = [event buttonNumber];
+                    press(event, number == 3 ? 3 : number == 4 ? 4 : 2, type == NSEventTypeOtherMouseDown);
                     break;
+                }
                 case NSEventTypeScrollWheel:
-                    m_input.wheel += static_cast<float>([event hasPreciseScrollingDeltas] ? [event scrollingDeltaY] / 10 : [event scrollingDeltaY]);
+                {
+                    const CGFloat by = [event hasPreciseScrollingDeltas] ? 10 : 1;
+                    m_input.wheel += static_cast<float>([event scrollingDeltaY] / by);
+                    m_input.wheelX -= static_cast<float>([event scrollingDeltaX] / by);
                     break;
+                }
                 default:
                     break;
                 }
@@ -732,9 +1030,10 @@ namespace nx
 
             void readPads()
             {
-                for (Gamepad& pad : m_input.pads)
+                for (u32 i = 0; i < kMaxPads; i++)
                 {
-                    pad = {};
+                    m_input.pads[i] = {};
+                    m_input.namePad(i, "");
                 }
                 u32 next = 0;
                 for (GCController* controller in [GCController controllers])
@@ -744,6 +1043,7 @@ namespace nx
                     {
                         continue;
                     }
+                    m_input.namePad(next, [controller vendorName] ? [[controller vendorName] UTF8String] : "Gamepad");
                     Gamepad& pad = m_input.pads[next++];
                     pad.connected = true;
                     // A pad works only while the window is in front.
@@ -815,8 +1115,10 @@ namespace nx
             NSWindow* m_window = nil;
             NSOpenGLContext* m_context = nil;
             NSCursor* m_pointer = nil;
+            NSCursor* m_picture = nil;   // made of a script's picture, ours to release
+            PointerShape m_shape = PointerShape::Arrow;
             void* m_library = nullptr;
-            GlWindow m_gl;
+            MacWindow m_native;
             InputState m_input;
             bool m_locked = false;
         bool m_hidden = false;

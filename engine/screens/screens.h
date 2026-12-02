@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bindings/bindings.h"
+#include "script/script_host.h"
 
 class asIScriptObject;
 class asIScriptFunction;
@@ -17,7 +18,7 @@ namespace nx
         char title[64] = {};
         char description[160] = {};
         char category[32] = {};
-        char demo[400] = {};  // what to press when it is shown off by itself
+        const char* demo = "";  // what to press when it is shown off by itself, kept apart: a puzzle's way through can be long
         float seconds = 0;    // and for how long, if it needs more than the others
         int order = 0;
     };
@@ -28,7 +29,8 @@ namespace nx
     class Screens : NonCopyable
     {
     public:
-        ~Screens() { shutdown(); }
+        static constexpr size_t kMostDemo = 2000;
+        ~Screens();
 
         // Folder holds one folder per screen. The first screen opened is the home screen.
         bool init(Services& services, const char* folder, const char* home);
@@ -49,6 +51,8 @@ namespace nx
 
         // One fixed step, then any changes it asked for.
         void update(float dt);
+        // The system is putting the app to sleep, or has woken it: told to the screen in front, as onSleep or onWake.
+        void sleep(bool asleep);
         void draw();
 
         u32 depth() const { return m_depth; }
@@ -62,6 +66,12 @@ namespace nx
         // The script's object of the screen on top, or nullptr.
         asIScriptObject* object() const { return m_depth ? m_stack[m_depth - 1].object : nullptr; }
         bool quitRequested() const { return m_quit; }
+        // A script's own wish to quit; false where it can't.
+        bool quit();
+        // The player closed the window: true to quit, unless the screen on top keeps it open.
+        bool closeAsked();
+        // An event of a script's own, for the screen on top at the start of the next update.
+        void post(const char* name, const char* value);
         // Off where closing the app makes no sense.
         void setCanQuit(bool can) { m_canQuit = can; }
         // Native desktop host may supply an optional development-tool action.
@@ -85,6 +95,8 @@ namespace nx
         bool previewing() const { return m_previewSave != nullptr; }
         bool resolvePreviewGlobal(const char* name,char* out,size_t size) const;
 #endif
+        // Whether a list of machines, as a screen.json's "platforms" gives it, has this one.
+        static bool madeFor(const char* list, const char* platform);
 
         u32 count() const;
         const ScreenInfo* info(u32 index) const;
@@ -120,6 +132,9 @@ namespace nx
         bool load(Entry& entry);
         void unload(Entry& entry, bool callExit);
         void callOptional(Entry& entry, const char* declaration);
+        bool callWith(Entry& entry, const char* declaration, const ScriptHost::Argument* arguments, u32 count, bool* answer = nullptr);
+        // What has happened since the last update: the window's size and focus, keys, typing, posted events.
+        void deliver(Entry& entry);
         void fail(Entry& entry);
         void enter(const Entry& entry);
         void setMenu(bool open);
@@ -138,6 +153,7 @@ namespace nx
         Services* m_services = nullptr;
         char m_folder[64] = {};
         ScreenInfo m_infos[kMaxScreens];
+        char* m_demos[kMaxScreens] = {};   // the demos' text, made only for those that have one
         u32 m_count = 0;
 
         Entry m_stack[kMaxDepth];
@@ -161,6 +177,11 @@ namespace nx
         bool (*m_blueprintProjectLauncher)() = nullptr;
 #endif
         bool m_blueprintError = false;
+        u32 m_width = 0, m_height = 0;
+        bool m_focused = true;
+        bool m_pads[kMaxPads] = {};   // connected, as the screen was told
+        bool m_keys[static_cast<size_t>(Key::Count)] = {};   // as the screen was told
+        std::vector<std::pair<std::string, std::string>> m_events;
         std::vector<std::string> m_included;
         std::string m_liveScreen,m_liveSource;
 #ifdef NX_DESKTOP_BLUEPRINT

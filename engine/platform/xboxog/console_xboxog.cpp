@@ -3,8 +3,10 @@
 #include "base/log.h"
 
 #include <xtl.h>
+#include <winsockx.h>
 #include <xboxkrnl/xboxkrnl.h>
 
+#include <conio.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -14,7 +16,6 @@ namespace nx
     {
         // Addresses on the bus.
         constexpr UCHAR kController = 0x20;   // which runs the fan, the light and the tray
-        constexpr UCHAR kSettings = 0xA8;     // the memory of keys and settings
 
         bool read(UCHAR address, UCHAR command, ULONG& value, bool word = false)
         {
@@ -42,21 +43,30 @@ namespace nx
             return false;
         }
 
+        // Where each drive is: these to begin with, and any that are mounted. Empty for a letter that isn't one.
+        char g_devices[26][64];
+        bool g_devicesSet = false;
+
+        char upper(char letter) { return static_cast<char>(letter >= 'a' && letter <= 'z' ? letter - 32 : letter); }
+
         // Where a drive is, or nullptr for a letter that isn't one.
         const char* device(char letter)
         {
-            switch (letter >= 'a' ? letter - 32 : letter)
+            if (!g_devicesSet)
             {
-            case 'C': return "\\Device\\Harddisk0\\Partition2";
-            case 'D': return "\\Device\\CdRom0";
-            case 'E': return "\\Device\\Harddisk0\\Partition1";
-            case 'F': return "\\Device\\Harddisk0\\Partition6";
-            case 'G': return "\\Device\\Harddisk0\\Partition7";
-            case 'X': return "\\Device\\Harddisk0\\Partition3";
-            case 'Y': return "\\Device\\Harddisk0\\Partition4";
-            case 'Z': return "\\Device\\Harddisk0\\Partition5";
-            default: return nullptr;
+                g_devicesSet = true;
+                memset(g_devices, 0, sizeof(g_devices));
+                const struct { char letter; const char* where; } usual[] = {
+                    { 'C', "\\Device\\Harddisk0\\Partition2" }, { 'D', "\\Device\\CdRom0" }, { 'E', "\\Device\\Harddisk0\\Partition1" },
+                    { 'F', "\\Device\\Harddisk0\\Partition6" }, { 'G', "\\Device\\Harddisk0\\Partition7" }, { 'X', "\\Device\\Harddisk0\\Partition3" },
+                    { 'Y', "\\Device\\Harddisk0\\Partition4" }, { 'Z', "\\Device\\Harddisk0\\Partition5" } };
+                for (const auto& u : usual)
+                {
+                    snprintf(g_devices[u.letter - 'A'], sizeof(g_devices[0]), "%s", u.where);
+                }
             }
+            letter = upper(letter);
+            return letter >= 'A' && letter <= 'Z' && g_devices[letter - 'A'][0] ? g_devices[letter - 'A'] : nullptr;
         }
 
         bool link(const char* name, const char* target)
@@ -91,7 +101,7 @@ namespace nx
             }
             char name[24];
             snprintf(name, sizeof(name), "\\??\\Nexgen-%c:", letter);
-            link(name, where);   // fails if it has been done, which is as good
+            link(name, where);   // fails if it has been done, which is as good: mounting makes it again
             snprintf(out, sizeof(out), "Nexgen-%c:%s", letter, path + 2);
             return true;
         }
@@ -164,13 +174,13 @@ namespace nx
     {
         ULONG value;
         const UCHAR at = static_cast<UCHAR>(address & 0xFE);
-        return address < 256 && command < 256 && at != kSettings && read(at, static_cast<UCHAR>(command), value, word) ? static_cast<int>(value) : -1;
+        return address < 256 && command < 256 && read(at, static_cast<UCHAR>(command), value, word) ? static_cast<int>(value) : -1;
     }
 
     bool consoleBusWrite(u32 address, u32 command, u32 value, bool word)
     {
         const UCHAR at = static_cast<UCHAR>(address & 0xFE);
-        return address < 256 && command < 256 && at != kSettings && write(at, static_cast<UCHAR>(command), value, word);
+        return address < 256 && command < 256 && write(at, static_cast<UCHAR>(command), value, word);
     }
 
     std::string consoleText(ConsoleText what)
@@ -222,6 +232,24 @@ namespace nx
             static const char* const names[] = { "SCART", "Component", "VGA", "RF", "S-Video", "", "Composite" };
             const DWORD pack = XGetAVPack();
             snprintf(text, sizeof(text), "%s", pack < 7 ? names[pack] : "Unknown");
+            break;
+        }
+        case ConsoleText::DiskModel:
+        case ConsoleText::DiskSerial:
+        {
+            // As the system read them from the disk when it started, the spaces at the end taken away.
+            const STRING& from = what == ConsoleText::DiskModel ? HalDiskModelNumber : HalDiskSerialNumber;
+            size_t length = from.Buffer ? from.Length : 0;
+            while (length && (from.Buffer[length - 1] == ' ' || from.Buffer[length - 1] == 0))
+            {
+                length--;
+            }
+            size_t start = 0;
+            while (start < length && from.Buffer[start] == ' ')
+            {
+                start++;
+            }
+            snprintf(text, sizeof(text), "%.*s", static_cast<int>(length - start), from.Buffer + start);
             break;
         }
         default: break;
@@ -293,7 +321,11 @@ namespace nx
         }
     }
 
-    bool consoleLaunch(const char* path)
+    bool launchImage(const char* path, PLAUNCH_DATA data);
+
+    bool consoleLaunch(const char* path) { return launchImage(path, nullptr); }
+
+    bool launchImage(const char* path, PLAUNCH_DATA data)
     {
         char here[280];
         const char* file = strrchr(path, '\\');
@@ -318,7 +350,7 @@ namespace nx
         unlink("\\??\\D:");
         if (link("\\??\\D:", folder))
         {
-            XLaunchNewImageA(image, nullptr);
+            XLaunchNewImageA(image, data);
         }
         // Only if it didn't work: this title needs its own again.
         unlink("\\??\\D:");
@@ -464,4 +496,616 @@ namespace nx
     }
 
     FtpFiles* consoleFiles() { return &g_drives; }
+}
+
+namespace nx
+{
+    // --- Files on any drive ---
+
+    void* consoleOpen(const char* path, bool write)
+    {
+        char here[280];
+        if (!local(path, here))
+        {
+            return nullptr;
+        }
+        const HANDLE file = CreateFileA(here, write ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ, write ? 0 : FILE_SHARE_READ, nullptr, write ? OPEN_ALWAYS : OPEN_EXISTING,
+                                        FILE_ATTRIBUTE_NORMAL, nullptr);
+        return file == INVALID_HANDLE_VALUE ? nullptr : file;
+    }
+
+    u64 consoleFileSize(void* file)
+    {
+        DWORD high = 0;
+        const DWORD low = GetFileSize(file, &high);
+        return low == 0xFFFFFFFF && GetLastError() != NO_ERROR ? 0 : static_cast<u64>(high) << 32 | low;
+    }
+
+    bool consoleSeek(void* file, u64 at)
+    {
+        LONG high = static_cast<LONG>(at >> 32);
+        return SetFilePointer(file, static_cast<LONG>(at & 0xFFFFFFFF), &high, FILE_BEGIN) != 0xFFFFFFFF || GetLastError() == NO_ERROR;
+    }
+
+    size_t consoleRead(void* file, void* data, size_t size)
+    {
+        DWORD got = 0;
+        return ReadFile(file, data, static_cast<DWORD>(size), &got, nullptr) ? got : 0;
+    }
+
+    size_t consoleWrite(void* file, const void* data, size_t size)
+    {
+        DWORD put = 0;
+        return WriteFile(file, data, static_cast<DWORD>(size), &put, nullptr) ? put : 0;
+    }
+
+    bool consoleCut(void* file) { return SetEndOfFile(file) != FALSE; }
+    void consoleClose(void* file) { CloseHandle(file); }
+
+    bool consoleRemove(const char* path, bool folder)
+    {
+        char here[280];
+        return local(path, here) && strlen(path) > 3 && (folder ? RemoveDirectoryA(here) : DeleteFileA(here));
+    }
+
+    bool consoleMakeFolder(const char* path)
+    {
+        char here[280];
+        return local(path, here) && CreateDirectoryA(here, nullptr);
+    }
+
+    bool consoleRename(const char* from, const char* to)
+    {
+        char a[280], b[280];
+        return local(from, a) && local(to, b) && MoveFileA(a, b);
+    }
+
+    bool consoleInfo(const char* path, u64& size, bool& folder)
+    {
+        size = 0;
+        folder = false;
+        char here[280];
+        WIN32_FILE_ATTRIBUTE_DATA data;
+        if (!local(path, here) || !GetFileAttributesExA(here, GetFileExInfoStandard, &data))
+        {
+            return false;
+        }
+        size = static_cast<u64>(data.nFileSizeHigh) << 32 | data.nFileSizeLow;
+        folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        return true;
+    }
+
+    // --- Drives ---
+
+    bool consoleMount(char letter, const char* where)
+    {
+        letter = upper(letter);
+        device(letter);   // the usual ones first
+        if (letter < 'A' || letter > 'Z' || where == nullptr || strncmp(where, "\\Device\\", 8) != 0 || strlen(where) >= sizeof(g_devices[0]))
+        {
+            return false;
+        }
+        // D is the system's own name for the title's drive, which its files are read from.
+        char name[24];
+        if (letter == 'D')
+        {
+            snprintf(name, sizeof(name), "%s", "\\??\\D:");
+        }
+        else
+        {
+            snprintf(name, sizeof(name), "\\??\\Nexgen-%c:", letter);
+        }
+        unlink(name);
+        snprintf(g_devices[letter - 'A'], sizeof(g_devices[0]), "%s", where);
+        return link(name, where);
+    }
+
+    bool consoleUnmount(char letter)
+    {
+        letter = upper(letter);
+        if (letter < 'A' || letter > 'Z' || device(letter) == nullptr)
+        {
+            return false;
+        }
+        if (letter == 'D')
+        {
+            // Back to the title's own folder, which its files are read from.
+            char back[320];
+            snprintf(back, sizeof(back), "%.*s", static_cast<int>(XeImageFileName->Length), XeImageFileName->Buffer);
+            if (char* end = strrchr(back, '\\'))
+            {
+                *end = 0;
+            }
+            unlink("\\??\\D:");
+            snprintf(g_devices['D' - 'A'], sizeof(g_devices[0]), "%s", "\\Device\\CdRom0");
+            return link("\\??\\D:", back);
+        }
+        char name[24];
+        snprintf(name, sizeof(name), "\\??\\Nexgen-%c:", letter);
+        unlink(name);
+        g_devices[letter - 'A'][0] = 0;
+        return true;
+    }
+
+    std::string consoleMounted(char letter)
+    {
+        const char* where = device(letter);
+        return where ? where : "";
+    }
+
+    bool consoleDismount(const char* where)
+    {
+        OBJECT_STRING name;
+        RtlInitAnsiString(reinterpret_cast<PANSI_STRING>(&name), where);
+        return NT_SUCCESS(IoDismountVolumeByName(&name));
+    }
+
+    u32 consoleMemoryUnits()
+    {
+        // The top slots in the low bits, the bottom ones from bit 16.
+        const DWORD in = XGetDevices(XDEVICE_TYPE_MEMORY_UNIT);
+        u32 out = 0;
+        for (u32 port = 0; port < 4; port++)
+        {
+            out |= (in & (1u << port)) ? 1u << (port * 2) : 0;
+            out |= (in & (1u << (port + 16))) ? 1u << (port * 2 + 1) : 0;
+        }
+        return out;
+    }
+
+    char consoleMountMemoryUnit(u32 port, u32 slot)
+    {
+        CHAR letter = 0;
+        if (port >= 4 || slot >= 2 || XMountMUA(port, slot == 0 ? XDEVICE_TOP_SLOT : XDEVICE_BOTTOM_SLOT, &letter) != ERROR_SUCCESS)
+        {
+            return 0;
+        }
+        return letter;
+    }
+
+    bool consoleUnmountMemoryUnit(u32 port, u32 slot)
+    {
+        return port < 4 && slot < 2 && XUnmountMU(port, slot == 0 ? XDEVICE_TOP_SLOT : XDEVICE_BOTTOM_SLOT) == ERROR_SUCCESS;
+    }
+
+    bool consoleFormat(const char* where, u32 clusterBytes)
+    {
+        if (where == nullptr || strncmp(where, "\\Device\\Harddisk", 16) != 0 || clusterBytes < 512 || (clusterBytes & (clusterBytes - 1)))
+        {
+            return false;
+        }
+        consoleDismount(where);
+        OBJECT_STRING name;
+        RtlInitAnsiString(reinterpret_cast<PANSI_STRING>(&name), where);
+        return XapiFormatFATVolumeEx(&name, clusterBytes) != FALSE;
+    }
+
+    // --- A whole disk ---
+
+    void* consoleOpenDisk(u32 which, bool write)
+    {
+        if (which > 1)
+        {
+            return nullptr;
+        }
+        char path[48];
+        snprintf(path, sizeof(path), "\\Device\\Harddisk%u\\Partition0", static_cast<unsigned>(which));
+        OBJECT_STRING name;
+        RtlInitAnsiString(reinterpret_cast<PANSI_STRING>(&name), path);
+        OBJECT_ATTRIBUTES attributes;
+        InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, nullptr);
+        IO_STATUS_BLOCK status;
+        HANDLE disk = nullptr;
+        const ACCESS_MASK access = SYNCHRONIZE | GENERIC_READ | (write ? GENERIC_WRITE : 0);
+        if (!NT_SUCCESS(NtOpenFile(&disk, access, &attributes, &status, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_SYNCHRONOUS_IO_ALERT | FILE_NO_INTERMEDIATE_BUFFERING)))
+        {
+            return nullptr;
+        }
+        return disk;
+    }
+
+    bool consoleDiskSize(void* disk, u64& sectors, u32& sectorBytes)
+    {
+        FILE_FS_SIZE_INFORMATION size;
+        memset(&size, 0, sizeof(size));
+        IO_STATUS_BLOCK status;
+        if (!NT_SUCCESS(NtQueryVolumeInformationFile(disk, &status, &size, sizeof(size), FileFsSizeInformation)) || size.BytesPerSector == 0)
+        {
+            return false;
+        }
+        sectorBytes = size.BytesPerSector;
+        sectors = static_cast<u64>(size.TotalAllocationUnits.QuadPart) * size.SectorsPerAllocationUnit;
+        return true;
+    }
+
+    namespace
+    {
+        // Through memory the disk can be read into straight: whole pages, a sector at a time if it must be.
+        bool sectors(void* disk, u64 sector, u32 count, u32 sectorBytes, void* data, bool write)
+        {
+            const ULONG bytes = count * sectorBytes;
+            void* page = XPhysicalAlloc(bytes, MAXULONG_PTR, 4096, PAGE_READWRITE);
+            if (page == nullptr)
+            {
+                return false;
+            }
+            if (write)
+            {
+                memcpy(page, data, bytes);
+            }
+            LARGE_INTEGER at;
+            at.QuadPart = static_cast<LONGLONG>(sector * sectorBytes);
+            IO_STATUS_BLOCK status;
+            const NTSTATUS done = write ? NtWriteFile(disk, nullptr, nullptr, nullptr, &status, page, bytes, &at) : NtReadFile(disk, nullptr, nullptr, nullptr, &status, page, bytes, &at);
+            if (NT_SUCCESS(done) && !write)
+            {
+                memcpy(data, page, bytes);
+            }
+            XPhysicalFree(page);
+            return NT_SUCCESS(done) && status.Information == bytes;
+        }
+    }
+
+    bool consoleReadSectors(void* disk, u64 sector, u32 count, u32 sectorBytes, void* out)
+    {
+        return count && sectorBytes && static_cast<u64>(count) * sectorBytes <= 1024 * 1024 && sectors(disk, sector, count, sectorBytes, out, false);
+    }
+    bool consoleWriteSectors(void* disk, u64 sector, u32 count, u32 sectorBytes, const void* data)
+    {
+        return count && sectorBytes && static_cast<u64>(count) * sectorBytes <= 1024 * 1024 && sectors(disk, sector, count, sectorBytes, const_cast<void*>(data), true);
+    }
+    void consoleCloseDisk(void* disk) { NtClose(disk); }
+
+    bool consolePartition(u32 disk, u32 number, u64& start, u64& sectors)
+    {
+        start = sectors = 0;
+        if (disk > 1 || number < 1 || number > 14)
+        {
+            return false;
+        }
+        // As the system's disk driver answers IOCTL_DISK_GET_PARTITION_INFO; not in the SDK's headers.
+        struct PartitionInformation
+        {
+            LARGE_INTEGER StartingOffset;
+            LARGE_INTEGER PartitionLength;
+            ULONG HiddenSectors;
+            ULONG PartitionNumber;
+            UCHAR PartitionType;
+            BOOLEAN BootIndicator;
+            BOOLEAN RecognizedPartition;
+            BOOLEAN RewritePartition;
+        };
+        constexpr ULONG kGetPartitionInfo = 0x00074004;
+        char path[48];
+        snprintf(path, sizeof(path), "\\Device\\Harddisk%u\\Partition%u", static_cast<unsigned>(disk), static_cast<unsigned>(number));
+        OBJECT_STRING name;
+        RtlInitAnsiString(reinterpret_cast<PANSI_STRING>(&name), path);
+        OBJECT_ATTRIBUTES attributes;
+        InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, nullptr);
+        IO_STATUS_BLOCK status;
+        HANDLE handle = nullptr;
+        if (!NT_SUCCESS(NtOpenFile(&handle, SYNCHRONIZE | GENERIC_READ, &attributes, &status, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_SYNCHRONOUS_IO_ALERT)))
+        {
+            return false;
+        }
+        PartitionInformation info;
+        memset(&info, 0, sizeof(info));
+        const bool fine = NT_SUCCESS(NtDeviceIoControlFile(handle, nullptr, nullptr, nullptr, &status, kGetPartitionInfo, nullptr, 0, &info, sizeof(info)));
+        NtClose(handle);
+        if (!fine || info.PartitionLength.QuadPart <= 0)
+        {
+            return false;
+        }
+        start = static_cast<u64>(info.StartingOffset.QuadPart) / 512;
+        sectors = static_cast<u64>(info.PartitionLength.QuadPart) / 512;
+        return true;
+    }
+
+    // --- Ports and memory ---
+
+    u32 consoleIn(u32 port, u32 bytes)
+    {
+        const unsigned short p = static_cast<unsigned short>(port);
+        return bytes == 1 ? static_cast<u32>(_inp(p)) : bytes == 2 ? static_cast<u32>(_inpw(p)) : static_cast<u32>(_inpd(p));
+    }
+
+    void consoleOut(u32 port, u32 value, u32 bytes)
+    {
+        const unsigned short p = static_cast<unsigned short>(port);
+        if (bytes == 1) _outp(p, static_cast<int>(value & 0xFF));
+        else if (bytes == 2) _outpw(p, static_cast<unsigned short>(value));
+        else _outpd(p, static_cast<unsigned long>(value));
+    }
+
+    u32 consolePeek(u32 address, u32 bytes)
+    {
+        const volatile u8* at = reinterpret_cast<const volatile u8*>(static_cast<uintptr_t>(address));
+        return bytes == 1 ? *at : bytes == 2 ? *reinterpret_cast<const volatile u16*>(at) : *reinterpret_cast<const volatile u32*>(at);
+    }
+
+    void consolePoke(u32 address, u32 value, u32 bytes)
+    {
+        volatile u8* at = reinterpret_cast<volatile u8*>(static_cast<uintptr_t>(address));
+        if (bytes == 1) *at = static_cast<u8>(value);
+        else if (bytes == 2) *reinterpret_cast<volatile u16*>(at) = static_cast<u16>(value);
+        else *reinterpret_cast<volatile u32*>(at) = value;
+    }
+
+    bool consolePortSteps(const u32* steps, u32 count, std::vector<u32>& read, const u16* words, u32 wordCount)
+    {
+        // The disk's interrupt held off meanwhile, as the system's driver would answer it.
+        KIRQL level = 0;
+        HalGetInterruptVector(0x0E, &level);
+        const KIRQL was = KfRaiseIrql(level);
+        // Every step runs, even after a wait has run out of time: the last are often what puts things back.
+        bool fine = true;
+        u32 used = 0;
+        for (u32 i = 0; i < count; i++)
+        {
+            const u32* s = steps + i * 4;
+            const unsigned short port = static_cast<unsigned short>(s[1]);
+            switch (static_cast<PortStep>(s[0]))
+            {
+            case PortStep::Out8: _outp(port, static_cast<int>(s[2] & 0xFF)); break;
+            case PortStep::Out16: _outpw(port, static_cast<unsigned short>(s[2])); break;
+            case PortStep::Out32: _outpd(port, static_cast<unsigned long>(s[2])); break;
+            case PortStep::In8: read.push_back(static_cast<u32>(_inp(port))); break;
+            case PortStep::In16: read.push_back(static_cast<u32>(_inpw(port))); break;
+            case PortStep::In32: read.push_back(static_cast<u32>(_inpd(port))); break;
+            case PortStep::WaitFor:
+            {
+                // Until (port & mask) == value, for up to two seconds.
+                bool there = false;
+                for (u32 tries = 0; tries < 200000 && !there; tries++)
+                {
+                    there = (static_cast<u32>(_inp(port)) & s[3]) == s[2];
+                    if (!there)
+                    {
+                        KeStallExecutionProcessor(10);
+                    }
+                }
+                fine = fine && there;
+                break;
+            }
+            case PortStep::Stall: KeStallExecutionProcessor(s[2] < 100000 ? s[2] : 100000); break;
+            case PortStep::ReadWords:
+                for (u32 k = 0; k < s[2] && k < 65536; k++)
+                {
+                    read.push_back(static_cast<u32>(_inpw(port)));
+                }
+                break;
+            case PortStep::WriteWords:
+                for (u32 k = 0; k < s[2] && used < wordCount; k++)
+                {
+                    _outpw(port, words[used++]);
+                }
+                break;
+            default: fine = false; break;
+            }
+        }
+        KfLowerIrql(was);
+        return fine;
+    }
+}
+
+namespace nx
+{
+    // --- Settings ---
+
+    bool consoleSetting(u32 index, std::string& bytes, u32& type)
+    {
+        u8 value[256];
+        ULONG kind = 0, got = 0;
+        if (!NT_SUCCESS(ExQueryNonVolatileSetting(index, &kind, value, sizeof(value), &got)) || got > sizeof(value))
+        {
+            return false;
+        }
+        bytes.assign(reinterpret_cast<const char*>(value), got);
+        type = kind;
+        return true;
+    }
+
+    bool consoleSetSetting(u32 index, u32 type, const std::string& bytes)
+    {
+        if (bytes.empty() || bytes.size() > 256)
+        {
+            return false;
+        }
+        u8 value[256];
+        memcpy(value, bytes.data(), bytes.size());
+        return NT_SUCCESS(ExSaveNonVolatileSetting(index, type, value, static_cast<ULONG>(bytes.size())));
+    }
+
+    bool consoleFormatMemoryUnit(u32 port, u32 slot)
+    {
+        if (port >= 4 || slot >= 2)
+        {
+            return false;
+        }
+        const DWORD at = slot == 0 ? XDEVICE_TOP_SLOT : XDEVICE_BOTTOM_SLOT;
+        XUnmountMU(port, at);   // if it was mounted
+        // A device for it, as the system names it, then the system's formatter over that.
+        char buffer[64];
+        OBJECT_STRING name;
+        name.Length = 0;
+        name.MaximumLength = sizeof(buffer) - 1;
+        name.Buffer = buffer;
+        if (!NT_SUCCESS(MU_CreateDeviceObject(port, at, &name)))
+        {
+            return false;
+        }
+        const BOOL done = XapiFormatFATVolumeEx(&name, 16384);
+        MU_CloseDeviceObject(port, at);
+        return done != FALSE;
+    }
+
+    // --- The clock, launching, the console ---
+
+    void consoleClock(int (&parts)[7])
+    {
+        LARGE_INTEGER now;
+        KeQuerySystemTime(&now);
+        TIME_FIELDS fields;
+        RtlTimeToTimeFields(&now, &fields);
+        const int values[7] = { fields.Year, fields.Month, fields.Day, fields.Hour, fields.Minute, fields.Second, fields.Weekday };
+        for (int i = 0; i < 7; i++)
+        {
+            parts[i] = values[i];
+        }
+    }
+
+    bool consoleSetClock(int year, int month, int day, int hour, int minute, int second)
+    {
+        TIME_FIELDS fields;
+        memset(&fields, 0, sizeof(fields));
+        fields.Year = static_cast<CSHORT>(year);
+        fields.Month = static_cast<CSHORT>(month);
+        fields.Day = static_cast<CSHORT>(day);
+        fields.Hour = static_cast<CSHORT>(hour);
+        fields.Minute = static_cast<CSHORT>(minute);
+        fields.Second = static_cast<CSHORT>(second);
+        LARGE_INTEGER when;
+        return RtlTimeFieldsToTime(&fields, &when) && NT_SUCCESS(NtSetSystemTime(&when, nullptr));
+    }
+
+    u32 consoleLaunchKind()
+    {
+        DWORD kind = 0;
+        static LAUNCH_DATA data;
+        return XGetLaunchInfo(&kind, &data) == ERROR_SUCCESS ? kind : 0xFFFFFFFF;
+    }
+
+    std::string consoleLaunchData()
+    {
+        DWORD kind = 0;
+        static LAUNCH_DATA data;
+        if (XGetLaunchInfo(&kind, &data) != ERROR_SUCCESS)
+        {
+            return {};
+        }
+        return std::string(reinterpret_cast<const char*>(&data), sizeof(data));
+    }
+
+    bool consoleLaunchWith(const char* path, const std::string& data)
+    {
+        static LAUNCH_DATA given;
+        memset(&given, 0, sizeof(given));
+        memcpy(&given, data.data(), data.size() < sizeof(given) ? data.size() : sizeof(given));
+        return launchImage(path, &given);
+    }
+
+    void consoleDashboardAt(u32 reason, u32 which)
+    {
+        LD_LAUNCH_DASHBOARD launch;
+        memset(&launch, 0, sizeof(launch));
+        launch.dwReason = reason;
+        launch.dwParameter1 = which;
+        XLaunchNewImageA(nullptr, reinterpret_cast<PLAUNCH_DATA>(&launch));
+    }
+
+    u32 consoleMemoryMegabytes()
+    {
+        MEMORYSTATUS status;
+        memset(&status, 0, sizeof(status));
+        GlobalMemoryStatus(&status);
+        return static_cast<u32>((status.dwTotalPhys + 512 * 1024) / (1024 * 1024));
+    }
+
+    u32 consolePciRead(u32 bus, u32 device, u32 function, u32 offset)
+    {
+        if (bus > 255 || device > 31 || function > 7 || offset > 252 || (offset & 3))
+        {
+            return 0xFFFFFFFF;
+        }
+        // As the console's system numbers a slot: the device above, its function in the low three bits.
+        const ULONG slot = (device << 5) | function;
+        ULONG value = 0xFFFFFFFF;
+        HalReadWritePCISpace(bus, slot, offset, &value, sizeof(value), FALSE);
+        return value;
+    }
+
+    u64 consoleMsr(u32 index)
+    {
+        u32 low = 0, high = 0;
+        __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(index));
+        return static_cast<u64>(high) << 32 | low;
+    }
+
+    u32 consoleTvEncoderOption(u32 option, u32 parameter)
+    {
+        // The graphics chip's registers, as Direct3D gives them.
+        ULONG result = 0;
+        AvSendTVEncoderOption(reinterpret_cast<PVOID>(0xFD000000), option, parameter, &result);
+        return result;
+    }
+
+    bool consoleRefurb(u32& powerOns, u64& firstSet)
+    {
+        XBOX_REFURB_INFO info;
+        memset(&info, 0, sizeof(info));
+        if (!NT_SUCCESS(ExReadWriteRefurbInfo(&info, sizeof(info), FALSE)))
+        {
+            return false;
+        }
+        powerOns = info.PowerCycleCount;
+        firstSet = static_cast<u64>(info.FirstSetTime.QuadPart);
+        return true;
+    }
+
+    bool consoleShuttingDown() { return HalIsResetOrShutdownPending() != FALSE; }
+
+    int consolePowerDownMinutes()
+    {
+        // In milliseconds; all ones when it won't.
+        const ULONG left = XAutoPowerDownTimeRemaining();
+        return left == 0 || left == 0xFFFFFFFF ? -1 : static_cast<int>(left / 60000);
+    }
+
+    // --- The network ---
+
+    u32 consoleLink() { return XNetGetEthernetLinkStatus(); }
+
+    namespace
+    {
+        // The system's block, as large as it might be: what it is beyond 512 bytes isn't known, so it is kept as it was.
+        struct NetBlock
+        {
+            u8 bytes[4096];
+        };
+        extern "C" NTSTATUS __attribute__((__stdcall__)) XNetLoadConfigParams(void* params);
+        extern "C" NTSTATUS __attribute__((__stdcall__)) XNetSaveConfigParams(const void* params);
+        extern "C" NTSTATUS __attribute__((__stdcall__)) XNetGetConfigStatus(void* status);
+    }
+
+    std::string consoleNetConfig()
+    {
+        static NetBlock block;
+        memset(&block, 0, sizeof(block));
+        if (!NT_SUCCESS(XNetLoadConfigParams(&block)))
+        {
+            return {};
+        }
+        return std::string(reinterpret_cast<const char*>(block.bytes), 512);
+    }
+
+    bool consoleSetNetConfig(const std::string& bytes)
+    {
+        static NetBlock block;
+        memset(&block, 0, sizeof(block));
+        if (bytes.empty() || bytes.size() > 512 || !NT_SUCCESS(XNetLoadConfigParams(&block)))
+        {
+            return false;
+        }
+        memcpy(block.bytes, bytes.data(), bytes.size());
+        return NT_SUCCESS(XNetSaveConfigParams(&block));
+    }
+
+    std::string consoleNetStatus()
+    {
+        // Its flags, then its address, mask, gateway, two name servers and the DHCP server: four bytes each.
+        static u8 status[512];
+        memset(status, 0, sizeof(status));
+        XNetGetConfigStatus(status);
+        return std::string(reinterpret_cast<const char*>(status), 28);
+    }
 }

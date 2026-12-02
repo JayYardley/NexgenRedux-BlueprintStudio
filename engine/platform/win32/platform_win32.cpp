@@ -1,10 +1,14 @@
 #include "platform/windows/platform_windows.h"
 #include "base/log.h"
+#include "input/pad_mapping.h"
 #include "platform/machines.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
+#include <commdlg.h>
+#include <shobjidl.h>
+#include <sapi.h>
 #include <xinput.h>
 
 #include <string.h>
@@ -12,11 +16,87 @@
 #include "platform/win32/studio_debug_window.h"
 #include "platform/win32/studio_tool_window.h"
 
+#include <vector>
+
 namespace nx
 {
     namespace
     {
         constexpr wchar_t kWindowClass[] = L"NexgenWindow";
+
+        // --- Gamepads that aren't XInput's: a PlayStation pad and the like, as raw HID, through hid.dll's parser, which
+        // is loaded when the first is seen. Which of its buttons and axes is which comes from input/pad_mapping. ---
+
+        struct HidCaps   // HIDP_CAPS
+        {
+            USHORT usage, usagePage, inputLength, outputLength, featureLength, reserved[17];
+            USHORT links, inputButtonCaps, inputValueCaps, inputIndices, outputButtonCaps, outputValueCaps, outputIndices, featureButtonCaps, featureValueCaps, featureIndices;
+        };
+
+        struct HidValueCaps   // HIDP_VALUE_CAPS
+        {
+            USHORT usagePage;
+            UCHAR reportId;
+            BOOLEAN isAlias;
+            USHORT bitField, linkCollection, linkUsage, linkUsagePage;
+            BOOLEAN isRange, isStringRange, isDesignatorRange, isAbsolute, hasNull;
+            UCHAR reserved;
+            USHORT bitSize, reportCount, reserved2[5];
+            ULONG unitsExp, units;
+            LONG logicalMin, logicalMax, physicalMin, physicalMax;
+            USHORT usageMin, usageMax, stringMin, stringMax, designatorMin, designatorMax, indexMin, indexMax;   // usageMin is the usage, if not a range
+        };
+
+        using HidGetCaps = LONG(WINAPI*)(void*, HidCaps*);
+        using HidGetValueCaps = LONG(WINAPI*)(int, HidValueCaps*, USHORT*, void*);
+        using HidGetUsages = LONG(WINAPI*)(int, USHORT, USHORT, USHORT*, ULONG*, void*, char*, ULONG);
+        using HidGetUsageValue = LONG(WINAPI*)(int, USHORT, USHORT, USHORT, ULONG*, void*, char*, ULONG);
+        constexpr LONG kHidOk = 0x00110000;
+
+        struct Hid
+        {
+            HMODULE library = nullptr;
+            HidGetCaps getCaps = nullptr;
+            HidGetValueCaps getValueCaps = nullptr;
+            HidGetUsages getUsages = nullptr;
+            HidGetUsageValue getUsageValue = nullptr;
+            bool tried = false;
+
+            bool ready()
+            {
+                if (!tried)
+                {
+                    tried = true;
+                    library = LoadLibraryW(L"hid.dll");
+                    if (library)
+                    {
+                        getCaps = reinterpret_cast<HidGetCaps>(reinterpret_cast<void*>(GetProcAddress(library, "HidP_GetCaps")));
+                        getValueCaps = reinterpret_cast<HidGetValueCaps>(reinterpret_cast<void*>(GetProcAddress(library, "HidP_GetValueCaps")));
+                        getUsages = reinterpret_cast<HidGetUsages>(reinterpret_cast<void*>(GetProcAddress(library, "HidP_GetUsages")));
+                        getUsageValue = reinterpret_cast<HidGetUsageValue>(reinterpret_cast<void*>(GetProcAddress(library, "HidP_GetUsageValue")));
+                    }
+                }
+                return getCaps && getValueCaps && getUsages && getUsageValue;
+            }
+        };
+
+        struct HidPad
+        {
+            HANDLE device = nullptr;
+            std::vector<char> parsed;   // the device's own description of its reports
+            struct Value
+            {
+                USHORT page, usage;
+                LONG low, high;
+                USHORT bits;
+                int axis;      // which of RawPad's axes, or -1
+                int hat;       // which of its hats, or -1
+            };
+            std::vector<Value> values;
+            const PadMapping* mapping = nullptr;
+            RawPad raw;
+        };
+
         class PlatformWin32 final : public PlatformWindows
         {
         public:
@@ -143,11 +223,18 @@ namespace nx
                 DragAcceptFiles(m_window, TRUE);
                 applyTitleBar();   // dark, if the system's apps are
                 // How far the mouse moves, as it is told, whatever the pointer does.
-                RAWINPUTDEVICE mouse = {};
-                mouse.usUsagePage = 1;
-                mouse.usUsage = 2;
-                mouse.hwndTarget = m_window;
-                RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
+                RAWINPUTDEVICE devices[3] = {};
+                devices[0].usUsagePage = 1;
+                devices[0].usUsage = 2;   // the mouse
+                devices[0].hwndTarget = m_window;
+                for (int i = 1; i < 3; i++)
+                {
+                    devices[i].usUsagePage = 1;
+                    devices[i].usUsage = static_cast<USHORT>(i == 1 ? 4 : 5);   // joysticks and gamepads
+                    devices[i].dwFlags = RIDEV_DEVNOTIFY;
+                    devices[i].hwndTarget = m_window;
+                }
+                RegisterRawInputDevices(devices, 3, sizeof(RAWINPUTDEVICE));
                 if (!desc.hidden)
                 {
                     ShowWindow(m_window, SW_SHOW);
@@ -156,6 +243,155 @@ namespace nx
             }
 
             void* nativeWindow() override { return m_window; }
+
+            // --- The system's own: dialogs, notices, staying awake, a voice, batteries ---
+
+            static std::wstring wide(const char* text)
+            {
+                std::wstring out(static_cast<size_t>(MultiByteToWideChar(CP_UTF8, 0, text ? text : "", -1, nullptr, 0)), L'\0');
+                MultiByteToWideChar(CP_UTF8, 0, text ? text : "", -1, &out[0], static_cast<int>(out.size()));
+                out.resize(out.size() ? out.size() - 1 : 0);
+                return out;
+            }
+
+            std::string chooseFile(const char* title, const char* kinds, bool save, const char* suggested) override
+            {
+                // "Pictures (*.png;*.jpg)", then the pattern, then the end, as the dialog takes them.
+                std::wstring patterns, filter;
+                for (const wchar_t c : wide(kinds))
+                {
+                    patterns += patterns.empty() || patterns.back() == L';' ? std::wstring(L"*.") + c : std::wstring(1, c);
+                }
+                filter = patterns.empty() ? std::wstring(L"All\0*.*\0", 8) : patterns + L'\0' + patterns + L'\0';
+                filter += L'\0';
+                wchar_t path[kMaxPath] = L"";
+                wcsncpy_s(path, wide(suggested).c_str(), _TRUNCATE);
+                const std::wstring heading = wide(title);
+                OPENFILENAMEW how = {};
+                how.lStructSize = sizeof(how);
+                how.hwndOwner = m_window;
+                how.lpstrFilter = filter.c_str();
+                how.lpstrFile = path;
+                how.nMaxFile = kMaxPath;
+                how.lpstrTitle = heading.c_str();
+                how.Flags = OFN_NOCHANGEDIR | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST);
+                if (!(save ? GetSaveFileNameW(&how) : GetOpenFileNameW(&how)))
+                {
+                    return {};
+                }
+                if (save)
+                {
+                    m_chosen = path;
+                    const wchar_t* last = wcsrchr(path, L'\\');
+                    char name[kMaxPath * 3] = "";
+                    WideCharToMultiByte(CP_UTF8, 0, last ? last + 1 : path, -1, name, sizeof(name), nullptr, nullptr);
+                    return name;
+                }
+                const std::string name = keepOwn(path, false);
+                return name.empty() ? std::string() : "own:" + name;
+            }
+
+            std::vector<std::string> chooseFolder(const char* title) override
+            {
+                CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+                IFileOpenDialog* dialog = nullptr;
+                if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))))
+                {
+                    return {};
+                }
+                DWORD how = 0;
+                dialog->GetOptions(&how);
+                dialog->SetOptions(how | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+                dialog->SetTitle(wide(title).c_str());
+                std::vector<std::string> names;
+                IShellItem* item = nullptr;
+                wchar_t* path = nullptr;
+                if (SUCCEEDED(dialog->Show(m_window)) && SUCCEEDED(dialog->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+                {
+                    names = keepFolder(path);
+                    CoTaskMemFree(path);
+                }
+                if (item)
+                {
+                    item->Release();
+                }
+                dialog->Release();
+                return names;
+            }
+
+            bool writeChosen(const void* data, size_t size) override
+            {
+                if (m_chosen.empty())
+                {
+                    return false;
+                }
+                const HANDLE file = CreateFileW(m_chosen.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (file == INVALID_HANDLE_VALUE)
+                {
+                    return false;
+                }
+                DWORD put = 0;
+                const bool fine = WriteFile(file, data, static_cast<DWORD>(size), &put, nullptr) && put == size;
+                CloseHandle(file);
+                return fine;
+            }
+
+            bool notify(const char* title, const char* text) override
+            {
+                // A balloon from an icon of the game's own beside the clock, which Windows shows as a notice.
+                NOTIFYICONDATAW icon = {};
+                icon.cbSize = sizeof(icon);
+                icon.hWnd = m_window;
+                icon.uID = 1;
+                icon.uFlags = NIF_INFO | NIF_ICON | NIF_TIP;
+                icon.hIcon = reinterpret_cast<HICON>(GetClassLongPtrW(m_window, GCLP_HICON));
+                icon.dwInfoFlags = NIIF_NONE;
+                wcsncpy_s(icon.szTip, wide(title).c_str(), _TRUNCATE);
+                wcsncpy_s(icon.szInfoTitle, wide(title).c_str(), _TRUNCATE);
+                wcsncpy_s(icon.szInfo, wide(text).c_str(), _TRUNCATE);
+                if (!m_noticeIcon)
+                {
+                    m_noticeIcon = Shell_NotifyIconW(NIM_ADD, &icon) != FALSE;
+                    return m_noticeIcon;
+                }
+                return Shell_NotifyIconW(NIM_MODIFY, &icon) != FALSE;
+            }
+
+            void keepAwake(bool on) override { SetThreadExecutionState(on ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : ES_CONTINUOUS); }
+
+            bool say(const char* text) override
+            {
+                if (m_voice == nullptr)
+                {
+                    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+                    if (FAILED(CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_ALL, IID_ISpVoice, reinterpret_cast<void**>(&m_voice))))
+                    {
+                        m_voice = nullptr;
+                        return false;
+                    }
+                }
+                return SUCCEEDED(m_voice->Speak(wide(text).c_str(), SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML, nullptr));
+            }
+
+            void stopSaying() override
+            {
+                if (m_voice)
+                {
+                    m_voice->Speak(L"", SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
+                }
+            }
+
+            int padBattery(u32 pad) const override
+            {
+                XINPUT_BATTERY_INFORMATION info = {};
+                if (pad >= 4 || !m_xinput[pad] || XInputGetBatteryInformation(pad, BATTERY_DEVTYPE_GAMEPAD, &info) != ERROR_SUCCESS ||
+                    info.BatteryType == BATTERY_TYPE_WIRED || info.BatteryType == BATTERY_TYPE_DISCONNECTED || info.BatteryType == BATTERY_TYPE_UNKNOWN)
+                {
+                    return -1;
+                }
+                static const int levels[4] = { 5, 30, 65, 100 };
+                return levels[info.BatteryLevel & 3];
+            }
 
             bool pumpEvents() override
             {
@@ -178,6 +414,66 @@ namespace nx
             }
 
             const InputState& input() const override { return m_input; }
+
+            // Every monitor, as Windows lists them.
+            static std::vector<RECT> monitors()
+            {
+                std::vector<RECT> all;
+                EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR, HDC, LPRECT rect, LPARAM user) -> BOOL {
+                    reinterpret_cast<std::vector<RECT>*>(user)->push_back(*rect);
+                    return TRUE;
+                }, reinterpret_cast<LPARAM>(&all));
+                return all;
+            }
+
+            u32 displayCount() override
+            {
+                const size_t count = monitors().size();
+                return count ? static_cast<u32>(count) : 1;
+            }
+
+            bool displaySize(u32 index, u32& width, u32& height) override
+            {
+                const std::vector<RECT> all = monitors();
+                if (index >= all.size())
+                {
+                    return false;
+                }
+                width = static_cast<u32>(all[index].right - all[index].left);
+                height = static_cast<u32>(all[index].bottom - all[index].top);
+                return true;
+            }
+
+            u32 currentDisplay() override
+            {
+                MONITORINFO info = { sizeof(info) };
+                if (m_window == nullptr || !GetMonitorInfoW(MonitorFromWindow(m_window, MONITOR_DEFAULTTONEAREST), &info))
+                {
+                    return 0;
+                }
+                const std::vector<RECT> all = monitors();
+                for (size_t i = 0; i < all.size(); i++)
+                {
+                    if (EqualRect(&all[i], &info.rcMonitor))
+                    {
+                        return static_cast<u32>(i);
+                    }
+                }
+                return 0;
+            }
+
+            float dpiScale() override
+            {
+                const UINT dpi = m_window ? GetDpiForWindow(m_window) : GetDpiForSystem();
+                return dpi ? static_cast<float>(dpi) / 96.0f : 1.0f;
+            }
+
+            bool takeClose() override
+            {
+                const bool close = m_close;
+                m_close = false;
+                return close;
+            }
 
             u64 totalMemory() override { return memory().ullTotalPhys; }
             u64 freeMemory() override { return memory().ullAvailPhys; }
@@ -299,7 +595,193 @@ namespace nx
             void setPointer(PointerShape shape) override
             {
                 static const WORD kShapes[] = { 32512, 32649, 32513, 32515, 32514, 32646, 32644, 32645, 32648 };   // IDC_ARROW and the rest
+                m_shape = shape;
                 m_pointer = LoadCursorW(nullptr, MAKEINTRESOURCEW(kShapes[static_cast<u32>(shape) < 9 ? static_cast<u32>(shape) : 0]));
+                showPointerNow();
+            }
+
+            // A cursor of the picture: its colours and alpha, with a mask that hides nothing.
+            bool movePointer(float x, float y) override
+            {
+                if (m_window == nullptr)
+                {
+                    return false;
+                }
+                POINT at = { static_cast<LONG>(x), static_cast<LONG>(y) };
+                ClientToScreen(m_window, &at);
+                return SetCursorPos(at.x, at.y) != 0;
+            }
+
+            // The window's own picture: big in the task bar and Alt+Tab, small on its title.
+            bool setIcon(const u8* rgba, u32 width, u32 height) override
+            {
+                if (m_window == nullptr || rgba == nullptr || width == 0 || height == 0)
+                {
+                    return false;
+                }
+                BITMAPINFO info = {};
+                info.bmiHeader.biSize = sizeof(info.bmiHeader);
+                info.bmiHeader.biWidth = static_cast<LONG>(width);
+                info.bmiHeader.biHeight = -static_cast<LONG>(height);   // top row first
+                info.bmiHeader.biPlanes = 1;
+                info.bmiHeader.biBitCount = 32;
+                info.bmiHeader.biCompression = BI_RGB;
+                void* bits = nullptr;
+                HDC screen = GetDC(nullptr);
+                HBITMAP colour = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+                ReleaseDC(nullptr, screen);
+                HBITMAP mask = CreateBitmap(static_cast<int>(width), static_cast<int>(height), 1, 1, nullptr);
+                HICON made = nullptr;
+                if (colour && mask && bits)
+                {
+                    u8* to = static_cast<u8*>(bits);
+                    for (u32 i = 0; i < width * height; i++)
+                    {
+                        to[i * 4 + 0] = rgba[i * 4 + 2];
+                        to[i * 4 + 1] = rgba[i * 4 + 1];
+                        to[i * 4 + 2] = rgba[i * 4 + 0];
+                        to[i * 4 + 3] = rgba[i * 4 + 3];
+                    }
+                    ICONINFO icon = {};
+                    icon.fIcon = TRUE;
+                    icon.hbmMask = mask;
+                    icon.hbmColor = colour;
+                    made = CreateIconIndirect(&icon);
+                }
+                if (colour) DeleteObject(colour);
+                if (mask) DeleteObject(mask);
+                if (made == nullptr)
+                {
+                    return false;
+                }
+                SendMessageW(m_window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(made));
+                SendMessageW(m_window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(made));
+                if (m_icon)
+                {
+                    DestroyIcon(m_icon);
+                }
+                m_icon = made;
+                return true;
+            }
+
+            bool windowPlace(int& x, int& y) override
+            {
+                RECT r;
+                if (m_window == nullptr || !GetWindowRect(m_window, &r))
+                {
+                    return false;
+                }
+                x = r.left;
+                y = r.top;
+                return true;
+            }
+
+            bool onScreen(int x, int y, u32 width, u32 height) const override
+            {
+                // Enough of its top to take hold of, on a monitor that is there.
+                const RECT top = { x, y, x + static_cast<LONG>(width), y + 40 };
+                return MonitorFromRect(&top, MONITOR_DEFAULTTONULL) != nullptr && height > 0;
+            }
+
+            bool setWindowPlace(int x, int y) override
+            {
+                if (m_window == nullptr || m_fullscreen)
+                {
+                    return false;
+                }
+                ShowWindow(m_window, SW_RESTORE);
+                return SetWindowPos(m_window, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER) != 0;
+            }
+
+            bool setMinimumSize(u32 width, u32 height) override
+            {
+                m_minWidth = width;
+                m_minHeight = height;
+                return m_window != nullptr;
+            }
+
+            bool setMaximised(bool on) override
+            {
+                if (m_window == nullptr || m_fullscreen)
+                {
+                    return false;
+                }
+                ShowWindow(m_window, on ? SW_MAXIMIZE : SW_RESTORE);
+                return true;
+            }
+
+            bool maximised() const override { return m_window && IsZoomed(m_window); }
+
+            float refreshRate() override
+            {
+                MONITORINFOEXW monitor = {};
+                monitor.cbSize = sizeof(monitor);
+                DEVMODEW mode = {};
+                mode.dmSize = sizeof(mode);
+                if (m_window && GetMonitorInfoW(MonitorFromWindow(m_window, MONITOR_DEFAULTTONEAREST), &monitor) &&
+                    EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
+                {
+                    return static_cast<float>(mode.dmDisplayFrequency);
+                }
+                return 0;
+            }
+
+            bool setPointerPicture(const u8* rgba, u32 width, u32 height, u32 hotX, u32 hotY) override
+            {
+                if (m_picture)
+                {
+                    DestroyIcon(m_picture);
+                    m_picture = nullptr;
+                }
+                if (rgba == nullptr)
+                {
+                    setPointer(m_shape);
+                    return true;
+                }
+                BITMAPINFO info = {};
+                info.bmiHeader.biSize = sizeof(info.bmiHeader);
+                info.bmiHeader.biWidth = static_cast<LONG>(width);
+                info.bmiHeader.biHeight = -static_cast<LONG>(height);   // top row first
+                info.bmiHeader.biPlanes = 1;
+                info.bmiHeader.biBitCount = 32;
+                info.bmiHeader.biCompression = BI_RGB;
+                void* bits = nullptr;
+                HDC screen = GetDC(nullptr);
+                HBITMAP colour = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+                ReleaseDC(nullptr, screen);
+                HBITMAP mask = CreateBitmap(static_cast<int>(width), static_cast<int>(height), 1, 1, nullptr);
+                if (colour && mask && bits)
+                {
+                    u8* to = static_cast<u8*>(bits);
+                    for (u32 i = 0; i < width * height; i++)
+                    {
+                        to[i * 4 + 0] = rgba[i * 4 + 2];
+                        to[i * 4 + 1] = rgba[i * 4 + 1];
+                        to[i * 4 + 2] = rgba[i * 4 + 0];
+                        to[i * 4 + 3] = rgba[i * 4 + 3];
+                    }
+                    ICONINFO icon = {};
+                    icon.fIcon = FALSE;
+                    icon.xHotspot = hotX;
+                    icon.yHotspot = hotY;
+                    icon.hbmMask = mask;
+                    icon.hbmColor = colour;
+                    m_picture = CreateIconIndirect(&icon);
+                }
+                if (colour) DeleteObject(colour);
+                if (mask) DeleteObject(mask);
+                if (m_picture == nullptr)
+                {
+                    return false;
+                }
+                m_pointer = m_picture;
+                showPointerNow();
+                return true;
+            }
+
+            // The pointer as it is chosen, at once if it is over the window.
+            void showPointerNow()
+            {
                 POINT at;
                 RECT inside;
                 if (m_window && GetCursorPos(&at) && ScreenToClient(m_window, &at) && GetClientRect(m_window, &inside) && PtInRect(&inside, at) && !m_locked)
@@ -359,14 +841,16 @@ namespace nx
                 }
                 for (u32 i = 0; i < kMaxPads; i++)
                 {
-                    if (!m_input.pads[i].connected && !look)
+                    if (!m_xinput[i] && !look)
                     {
                         continue;
                     }
                     Gamepad pad;
                     XINPUT_STATE state = {};
+                    m_xinput[i] = false;
                     if (XInputGetState(i, &state) == ERROR_SUCCESS)
                     {
+                        m_xinput[i] = true;
                         static const struct { WORD mask; Button button; } map[] = {
                             { XINPUT_GAMEPAD_DPAD_UP, Button::Up }, { XINPUT_GAMEPAD_DPAD_DOWN, Button::Down },
                             { XINPUT_GAMEPAD_DPAD_LEFT, Button::Left }, { XINPUT_GAMEPAD_DPAD_RIGHT, Button::Right },
@@ -399,6 +883,192 @@ namespace nx
                         pad.connected = connected;
                     }
                     m_input.pads[i] = pad;
+                    m_input.namePad(i, pad.connected ? "Xbox controller" : "");
+                }
+                u32 slot = 0;
+                for (HidPad& h : m_hidPads)
+                {
+                    while (slot < kMaxPads && m_xinput[slot])
+                    {
+                        slot++;
+                    }
+                    if (slot >= kMaxPads)
+                    {
+                        break;
+                    }
+                    Gamepad pad = mapPad(h.mapping ? *h.mapping : genericPadMapping(), h.raw);
+                    if (!m_focused)
+                    {
+                        pad = {};
+                        pad.connected = true;
+                    }
+                    m_input.namePad(slot, h.mapping ? h.mapping->name : "Gamepad");
+                    m_input.pads[slot++] = pad;
+                }
+            }
+
+            // A HID pad as it comes: what it is, whether XInput has it already, and how its reports are laid out.
+            HidPad* hidPad(HANDLE device)
+            {
+                for (HidPad& h : m_hidPads)
+                {
+                    if (h.device == device)
+                    {
+                        return &h;
+                    }
+                }
+                for (HANDLE seen : m_notPads)
+                {
+                    if (seen == device)
+                    {
+                        return nullptr;
+                    }
+                }
+                m_notPads.push_back(device);   // until it proves to be one
+                wchar_t name[512] = L"";
+                UINT length = 512;
+                RID_DEVICE_INFO info = {};
+                info.cbSize = sizeof(info);
+                UINT infoSize = sizeof(info);
+                UINT parsedSize = 0;
+                if (!m_hid.ready() || GetRawInputDeviceInfoW(device, RIDI_DEVICENAME, name, &length) == static_cast<UINT>(-1) || wcsstr(name, L"IG_") ||
+                    GetRawInputDeviceInfoW(device, RIDI_DEVICEINFO, &info, &infoSize) == static_cast<UINT>(-1) || info.dwType != RIM_TYPEHID ||
+                    GetRawInputDeviceInfoW(device, RIDI_PREPARSEDDATA, nullptr, &parsedSize) != 0 || parsedSize == 0)
+                {
+                    return nullptr;   // XInput's own (IG_ in its name), or not one that can be read
+                }
+                HidPad h;
+                h.device = device;
+                h.parsed.resize(parsedSize);
+                if (GetRawInputDeviceInfoW(device, RIDI_PREPARSEDDATA, h.parsed.data(), &parsedSize) == static_cast<UINT>(-1))
+                {
+                    return nullptr;
+                }
+                HidCaps caps = {};
+                if (m_hid.getCaps(h.parsed.data(), &caps) != kHidOk)
+                {
+                    return nullptr;
+                }
+                std::vector<HidValueCaps> values(caps.inputValueCaps);
+                USHORT count = caps.inputValueCaps;
+                if (count && m_hid.getValueCaps(0, values.data(), &count, h.parsed.data()) != kHidOk)
+                {
+                    return nullptr;
+                }
+                // Axes in the order of their usages, X, Y, Z, Rx, Ry, Rz, sliders and dials, as DirectInput has them;
+                // the hat apart.
+                for (USHORT usage = 0x30; usage <= 0x39; usage++)
+                {
+                    for (USHORT k = 0; k < count; k++)
+                    {
+                        const HidValueCaps& v = values[k];
+                        const bool has = v.usagePage == 1 && (v.isRange ? usage >= v.usageMin && usage <= v.usageMax : usage == v.usageMin);
+                        if (!has || usage == 0x38)
+                        {
+                            continue;
+                        }
+                        HidPad::Value value = { 1, usage, v.logicalMin, v.logicalMax, v.bitSize, -1, -1 };
+                        int axes = 0, hats = 0;
+                        for (const HidPad::Value& o : h.values)
+                        {
+                            axes += o.axis >= 0;
+                            hats += o.hat >= 0;
+                        }
+                        if (usage == 0x39)
+                        {
+                            value.hat = hats < static_cast<int>(RawPad::kHats) ? hats : -1;
+                        }
+                        else
+                        {
+                            value.axis = axes < static_cast<int>(RawPad::kAxes) ? axes : -1;
+                        }
+                        h.values.push_back(value);
+                        break;
+                    }
+                }
+                char guid[33];
+                padGuid(3, static_cast<u16>(info.hid.dwVendorId), static_cast<u16>(info.hid.dwProductId), 0, guid);
+                h.mapping = findPadMapping(guid);
+                NX_INFO("gamepad %s: %s", guid, h.mapping ? h.mapping->name : "not known, as a common one: a gamecontrollerdb.txt in the game's shared folder can say");
+                m_notPads.pop_back();
+                m_hidPads.push_back(h);
+                return &m_hidPads.back();
+            }
+
+            void readHid(const RAWINPUT& raw)
+            {
+                HidPad* h = hidPad(raw.header.hDevice);
+                if (h == nullptr)
+                {
+                    return;
+                }
+                const DWORD size = raw.data.hid.dwSizeHid;
+                for (DWORD r = 0; r < raw.data.hid.dwCount; r++)
+                {
+                    char* report = const_cast<char*>(reinterpret_cast<const char*>(raw.data.hid.bRawData)) + r * size;
+                    USHORT down[RawPad::kButtons];
+                    ULONG downCount = RawPad::kButtons;
+                    if (m_hid.getUsages(0, 9, 0, down, &downCount, h->parsed.data(), report, size) == kHidOk)
+                    {
+                        for (bool& b : h->raw.buttons)
+                        {
+                            b = false;
+                        }
+                        for (ULONG i = 0; i < downCount; i++)
+                        {
+                            if (down[i] >= 1 && down[i] <= RawPad::kButtons)
+                            {
+                                h->raw.buttons[down[i] - 1] = true;
+                            }
+                        }
+                    }
+                    for (const HidPad::Value& v : h->values)
+                    {
+                        ULONG value = 0;
+                        if (m_hid.getUsageValue(0, v.page, 0, v.usage, &value, h->parsed.data(), report, size) != kHidOk)
+                        {
+                            continue;
+                        }
+                        // Read as unsigned; a range below 0 is taken as the bits give it.
+                        LONG low = v.low, high = v.high;
+                        if (high < low || (low < 0 && v.bits < 32))
+                        {
+                            const LONG top = v.bits >= 31 ? 0x7FFFFFFF : (1L << v.bits) - 1;
+                            low = 0;
+                            high = top;
+                        }
+                        if (v.hat >= 0)
+                        {
+                            // 0 up, then round clockwise in eighths; outside, nothing.
+                            static const u8 kDirections[8] = { 1, 3, 2, 6, 4, 12, 8, 9 };
+                            const LONG at = static_cast<LONG>(value) - low;
+                            h->raw.hats[v.hat] = at >= 0 && at < 8 && high - low >= 7 ? kDirections[at] : 0;
+                        }
+                        else if (v.axis >= 0 && high > low)
+                        {
+                            h->raw.axes[v.axis] = (static_cast<float>(static_cast<LONG>(value) - low) / static_cast<float>(high - low)) * 2 - 1;
+                        }
+                    }
+                }
+            }
+
+            void forgetHid(HANDLE device)
+            {
+                for (size_t i = 0; i < m_hidPads.size(); i++)
+                {
+                    if (m_hidPads[i].device == device)
+                    {
+                        m_hidPads.erase(m_hidPads.begin() + static_cast<long>(i));
+                        break;
+                    }
+                }
+                for (size_t i = 0; i < m_notPads.size(); i++)
+                {
+                    if (m_notPads[i] == device)
+                    {
+                        m_notPads.erase(m_notPads.begin() + static_cast<long>(i));
+                        break;
+                    }
                 }
             }
 
@@ -449,7 +1119,7 @@ namespace nx
                 {
                     SetCapture(m_window);
                 }
-                else if (!m_input.mouseButtons[0] && !m_input.mouseButtons[1] && !m_input.mouseButtons[2])
+                else if (!m_input.mouseButtons[0] && !m_input.mouseButtons[1] && !m_input.mouseButtons[2] && !m_input.mouseButtons[3] && !m_input.mouseButtons[4])
                 {
                     ReleaseCapture();
                 }
@@ -467,9 +1137,19 @@ namespace nx
                         sizes->ptMaxTrackSize.y = sizes->ptMaxSize.y = 16384;
                         return 0;
                     }
+                    if (m_minWidth || m_minHeight)
+                    {
+                        // The smallest asked for, inside: the frame round it added.
+                        RECT rect = { 0, 0, static_cast<LONG>(m_minWidth), static_cast<LONG>(m_minHeight) };
+                        AdjustWindowRectExForDpi(&rect, WS_OVERLAPPEDWINDOW, FALSE, 0, GetDpiForWindow(window));
+                        MINMAXINFO* sizes = reinterpret_cast<MINMAXINFO*>(lParam);
+                        sizes->ptMinTrackSize.x = m_minWidth ? rect.right - rect.left : sizes->ptMinTrackSize.x;
+                        sizes->ptMinTrackSize.y = m_minHeight ? rect.bottom - rect.top : sizes->ptMinTrackSize.y;
+                        return 0;
+                    }
                     break;
                 case WM_CLOSE:
-                    m_quit = true;  // the window stays until the GPU has let go of it
+                    m_close = true;  // asked of the screen; the window stays until the GPU has let go of it
                     return 0;
                 case WM_SETTINGCHANGE:
                     // Apps were set to look dark or light: a frame that follows the system follows it.
@@ -519,6 +1199,22 @@ namespace nx
                         m_input.type(static_cast<u32>(wParam));
                     }
                     return 0;
+                case WM_POINTERDOWN:
+                case WM_POINTERUPDATE:
+                case WM_POINTERUP:
+                case WM_POINTERCAPTURECHANGED:
+                {
+                    const UINT32 id = GET_POINTERID_WPARAM(wParam);
+                    POINTER_INPUT_TYPE kind = PT_POINTER;
+                    if (GetPointerType(id, &kind) && kind == PT_TOUCH)
+                    {
+                        POINT at = { static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };   // on the screen
+                        ScreenToClient(window, &at);
+                        const bool down = message != WM_POINTERUP && message != WM_POINTERCAPTURECHANGED && IS_POINTER_INCONTACT_WPARAM(wParam);
+                        m_input.touch(id, static_cast<float>(at.x), static_cast<float>(at.y), down);
+                    }
+                    break;
+                }
                 case WM_MOUSEMOVE:
                     m_input.hasMouse = true;
                     m_input.mouseX = static_cast<float>(static_cast<short>(LOWORD(lParam)));
@@ -541,16 +1237,30 @@ namespace nx
                 }
                 case WM_INPUT:
                 {
-                    RAWINPUT raw;
-                    UINT size = sizeof(raw);
-                    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1) && raw.header.dwType == RIM_TYPEMOUSE &&
-                        !(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) && m_focused)
+                    // Room for a mouse's, or a gamepad's reports.
+                    alignas(8) char buffer[1024];
+                    RAWINPUT& raw = *reinterpret_cast<RAWINPUT*>(buffer);
+                    UINT size = sizeof(buffer);
+                    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, buffer, &size, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1))
                     {
-                        m_input.turnX += static_cast<float>(raw.data.mouse.lLastX);
-                        m_input.turnY += static_cast<float>(raw.data.mouse.lLastY);
+                        if (raw.header.dwType == RIM_TYPEMOUSE && !(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) && m_focused)
+                        {
+                            m_input.turnX += static_cast<float>(raw.data.mouse.lLastX);
+                            m_input.turnY += static_cast<float>(raw.data.mouse.lLastY);
+                        }
+                        else if (raw.header.dwType == RIM_TYPEHID)
+                        {
+                            readHid(raw);
+                        }
                     }
                     return DefWindowProcW(window, message, wParam, lParam);
                 }
+                case WM_INPUT_DEVICE_CHANGE:
+                    if (wParam == GIDC_REMOVAL)
+                    {
+                        forgetHid(reinterpret_cast<HANDLE>(lParam));
+                    }
+                    return 0;
                 case WM_MOUSEWHEEL:
                     m_input.wheel += static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
                     return 0;
@@ -560,6 +1270,13 @@ namespace nx
                 case WM_RBUTTONUP: mouse(1, false); return 0;
                 case WM_MBUTTONDOWN: mouse(2, true); return 0;
                 case WM_MBUTTONUP: mouse(2, false); return 0;
+                case WM_XBUTTONDOWN:
+                case WM_XBUTTONUP:
+                    mouse(GET_XBUTTON_WPARAM(wParam) == XBUTTON1 ? 3 : 4, message == WM_XBUTTONDOWN);
+                    return TRUE;
+                case WM_MOUSEHWHEEL:
+                    m_input.wheelX += static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
+                    return 0;
                 default:
                     break;
                 }
@@ -581,7 +1298,18 @@ namespace nx
             StudioToolWindow m_studioTools[static_cast<size_t>(StudioPanel::Count)];
             HANDLE m_blueprintProcess=nullptr;
             HWND m_window = nullptr;
+            HICON m_icon = nullptr;           // a picture of the game's own, given by a script
+            u32 m_minWidth = 0, m_minHeight = 0;
             HCURSOR m_pointer = nullptr;
+            Hid m_hid;
+            std::vector<HidPad> m_hidPads;
+            std::vector<HANDLE> m_notPads;   // raw input devices that aren't pads to read
+            bool m_xinput[kMaxPads] = {};
+            std::wstring m_chosen;          // where the player last chose to save
+            bool m_noticeIcon = false;
+            ISpVoice* m_voice = nullptr;    // the slots XInput's pads have
+            HCURSOR m_picture = nullptr;   // made of a script's picture
+            PointerShape m_shape = PointerShape::Arrow;
             TitleBar m_titleBar;
             bool m_editorChrome = false;
             bool m_coloured = false, m_cornered = false, m_backed = false;   // set once, so put back when asked
@@ -592,6 +1320,7 @@ namespace nx
             bool m_focused = false;
             bool m_wantLocked = false, m_locked = false;
             bool m_quit = false;
+            bool m_close = false;
             bool m_hidden = false;
         };
     }

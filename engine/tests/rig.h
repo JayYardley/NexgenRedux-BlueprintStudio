@@ -40,6 +40,25 @@ namespace nx::test
         bool openWindow(const WindowDesc&) override { return true; }
         void* nativeWindow() override { return nullptr; }
         bool pumpEvents() override { return true; }
+        bool focus = true, close = false;   // as the player leaves the window, or closes it
+        bool focused() const override { return focus; }
+        void listSaves(const char* prefix, FolderCallback callback, void* user) override
+        {
+            for (const auto& k : kept)
+            {
+                if (k.first.compare(0, strlen(prefix), prefix) == 0)
+                {
+                    callback(k.first.c_str(), user);
+                }
+            }
+        }
+        u64 saveTime(const char* name) override { return kept.count(name) ? 1700000000u : 0; }
+        bool takeClose() override
+        {
+            const bool was = close;
+            close = false;
+            return was;
+        }
         const InputState& input() const override { return state; }
         double seconds() override { return now; }
         void sleep(double) override {}
@@ -118,7 +137,7 @@ namespace nx::test
         bool loadSave(const char* name, FileData& out) override
         {
             const auto other = kept.find(name);
-            const std::string& from = strchr(name, '.') == nullptr ? saved : other != kept.end() ? other->second : nothing;
+            const std::string& from = strpbrk(name, ".~") == nullptr ? saved : other != kept.end() ? other->second : nothing;
             if (from.empty())
             {
                 return false;
@@ -131,7 +150,7 @@ namespace nx::test
 
         bool writeSave(const char* name, const void* data, size_t size) override
         {
-            (strchr(name, '.') == nullptr ? saved : kept[name]).assign(static_cast<const char*>(data), size);
+            (strpbrk(name, ".~") == nullptr ? saved : kept[name]).assign(static_cast<const char*>(data), size);
             return true;
         }
 
@@ -153,7 +172,22 @@ namespace nx::test
 
         u64 totalMemory() override { return 0; }
         u64 freeMemory() override { return 0; }
-        const char* name() const override { return "test"; }
+        const char* name() const override { return platformName; }
+
+        // A window, for tests that act as a computer: what was asked of it.
+        const char* platformName = "test";
+        bool isFull = false, big = false, seen = true;
+        int x = 100, y = 80;
+        u32 width = 0, height = 0;
+        bool desk() const { return strcmp(platformName, "test") != 0; }   // otherwise only the screen, as a console
+        bool setFullscreen(bool on) override { isFull = on && desk(); return desk(); }
+        bool fullscreen() const override { return isFull; }
+        bool setMaximised(bool on) override { big = on && desk(); return desk(); }
+        bool maximised() const override { return big; }
+        bool windowPlace(int& outX, int& outY) override { outX = x; outY = y; return desk(); }
+        bool setWindowPlace(int toX, int toY) override { if (desk()) { x = toX; y = toY; } return desk(); }
+        bool setWindowSize(u32 w, u32 h) override { if (desk()) { width = w; height = h; } return desk(); }
+        bool onScreen(int, int, u32, u32) const override { return seen; }
     };
 
     inline const char kShip[] = "showcase/parallax/asset/ship.png";

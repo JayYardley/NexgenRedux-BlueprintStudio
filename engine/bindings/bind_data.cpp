@@ -1,6 +1,7 @@
 #include "assets/decode.h"
 #include "bindings/script_refs.h"
 #include "net/digest.h"
+#include "platform/platform.h"
 #include "save/save.h"
 
 #include <atomic>
@@ -41,6 +42,7 @@ namespace nx
     {
         constexpr u32 kMostPixels = 2048;
 
+        float clampFloat(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
         u8 toByte(float v) { return static_cast<u8>(v <= 0 ? 0 : v >= 1 ? 255 : v * 255.0f + 0.5f); }
 
         Pixels* adopt(u8* rgba, u32 width, u32 height)
@@ -82,9 +84,9 @@ namespace nx
         Pixels* makeClear(u32 width, u32 height) { return makePixels(width, height, Color{ 0, 0, 0, 0 }); }
 
         // "saved:shot.png" is a PNG kept with the saves, under the running screen's name.
-        bool savedName(const Services& s, const std::string& name, std::string& out)
+        bool savedName(const Services& s, const std::string& name, std::string& out, const char* ending = ".png")
         {
-            if (name.size() < 11 || name.compare(0, 6, "saved:") != 0 || name.compare(name.size() - 4, 4, ".png") != 0)
+            if (name.size() < 11 || name.compare(0, 6, "saved:") != 0 || name.compare(name.size() - 4, 4, ending) != 0)
             {
                 return false;
             }
@@ -205,6 +207,264 @@ namespace nx
             p->changed = true;
         }
 
+        // --- Changed: made bigger or smaller, a part of it, turned, mirrored, blurred, drawn on ---
+
+        // A blank one, of its own; null, and said why, if it can't be.
+        Pixels* blankPixels(u32 width, u32 height)
+        {
+            if (width == 0 || height == 0 || width > 2048 || height > 2048)
+            {
+                scriptError("pixels are 1 to 2048 a side");
+                return nullptr;
+            }
+            const size_t bytes = static_cast<size_t>(width) * height * 4;
+            u8* rgba = static_cast<u8*>(memAlloc(bytes, MemTag::Script));
+            if (rgba == nullptr)
+            {
+                scriptError("there isn't the memory for so many pixels");
+                return nullptr;
+            }
+            memset(rgba, 0, bytes);
+            return adopt(rgba, width, height);
+        }
+
+        // Smoothly between the four nearest, its edge on beyond it.
+        void sample(const Pixels* p, float x, float y, float (&out)[4])
+        {
+            x = x < 0 ? 0 : x > static_cast<float>(p->width - 1) ? static_cast<float>(p->width - 1) : x;
+            y = y < 0 ? 0 : y > static_cast<float>(p->height - 1) ? static_cast<float>(p->height - 1) : y;
+            const u32 x0 = static_cast<u32>(x), y0 = static_cast<u32>(y);
+            const u32 x1 = x0 + 1 < p->width ? x0 + 1 : x0, y1 = y0 + 1 < p->height ? y0 + 1 : y0;
+            const float tx = x - static_cast<float>(x0), ty = y - static_cast<float>(y0);
+            for (u32 c = 0; c < 4; c++)
+            {
+                const auto at = [&](u32 px, u32 py) { return static_cast<float>(p->rgba[(static_cast<size_t>(py) * p->width + px) * 4 + c]); };
+                const float top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * tx;
+                const float bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * tx;
+                out[c] = top + (bottom - top) * ty;
+            }
+        }
+
+        Pixels* pixelResized(u32 width, u32 height, const Pixels* p)
+        {
+            Pixels* out = blankPixels(width, height);
+            if (out == nullptr)
+            {
+                return nullptr;
+            }
+            // Each new pixel from where its middle falls; made much smaller, from a few of the old ones each.
+            const float sx = static_cast<float>(p->width) / static_cast<float>(width), sy = static_cast<float>(p->height) / static_cast<float>(height);
+            const u32 taps = sx > 2 || sy > 2 ? 3 : 1;
+            for (u32 y = 0; y < height; y++)
+            {
+                for (u32 x = 0; x < width; x++)
+                {
+                    float sum[4] = {};
+                    for (u32 j = 0; j < taps; j++)
+                    {
+                        for (u32 i = 0; i < taps; i++)
+                        {
+                            float c[4];
+                            sample(p, (static_cast<float>(x) + (static_cast<float>(i) + 0.5f) / static_cast<float>(taps)) * sx - 0.5f,
+                                   (static_cast<float>(y) + (static_cast<float>(j) + 0.5f) / static_cast<float>(taps)) * sy - 0.5f, c);
+                            for (u32 k = 0; k < 4; k++) sum[k] += c[k];
+                        }
+                    }
+                    u8* to = out->rgba + (static_cast<size_t>(y) * width + x) * 4;
+                    for (u32 k = 0; k < 4; k++) to[k] = static_cast<u8>(sum[k] / static_cast<float>(taps * taps) + 0.5f);
+                }
+            }
+            return out;
+        }
+
+        Pixels* pixelPart(int x, int y, u32 width, u32 height, const Pixels* p)
+        {
+            Pixels* out = blankPixels(width, height);
+            if (out == nullptr)
+            {
+                return nullptr;
+            }
+            for (u32 row = 0; row < height; row++)
+            {
+                for (u32 col = 0; col < width; col++)
+                {
+                    const int sx = x + static_cast<int>(col), sy = y + static_cast<int>(row);
+                    if (sx >= 0 && sy >= 0 && sx < static_cast<int>(p->width) && sy < static_cast<int>(p->height))
+                    {
+                        memcpy(out->rgba + (static_cast<size_t>(row) * width + col) * 4, p->rgba + (static_cast<size_t>(sy) * p->width + static_cast<u32>(sx)) * 4, 4);
+                    }
+                }
+            }
+            return out;
+        }
+
+        Pixels* pixelTurned(int quarters, const Pixels* p)
+        {
+            const int q = ((quarters % 4) + 4) % 4;
+            const u32 width = q % 2 ? p->height : p->width, height = q % 2 ? p->width : p->height;
+            Pixels* out = blankPixels(width, height);
+            if (out == nullptr)
+            {
+                return nullptr;
+            }
+            for (u32 y = 0; y < p->height; y++)
+            {
+                for (u32 x = 0; x < p->width; x++)
+                {
+                    // Clockwise, a quarter at a time.
+                    u32 tx = x, ty = y;
+                    if (q == 1) { tx = p->height - 1 - y; ty = x; }
+                    else if (q == 2) { tx = p->width - 1 - x; ty = p->height - 1 - y; }
+                    else if (q == 3) { tx = y; ty = p->width - 1 - x; }
+                    memcpy(out->rgba + (static_cast<size_t>(ty) * width + tx) * 4, p->rgba + (static_cast<size_t>(y) * p->width + x) * 4, 4);
+                }
+            }
+            return out;
+        }
+
+        void pixelFlip(bool across, Pixels* p)
+        {
+            for (u32 y = 0; y < (across ? p->height : p->height / 2); y++)
+            {
+                for (u32 x = 0; x < (across ? p->width / 2 : p->width); x++)
+                {
+                    u8* a = p->rgba + (static_cast<size_t>(y) * p->width + x) * 4;
+                    u8* b = across ? p->rgba + (static_cast<size_t>(y) * p->width + (p->width - 1 - x)) * 4 : p->rgba + (static_cast<size_t>(p->height - 1 - y) * p->width + x) * 4;
+                    u8 t[4];
+                    memcpy(t, a, 4);
+                    memcpy(a, b, 4);
+                    memcpy(b, t, 4);
+                }
+            }
+            p->changed = true;
+        }
+
+        // Three boxes across, then down: as a Gaussian blur so wide.
+        void pixelBlur(float radius, Pixels* p)
+        {
+            const int r = static_cast<int>(radius / 1.7f + 0.5f);
+            if (r < 1)
+            {
+                return;
+            }
+            const size_t count = static_cast<size_t>(p->width) * p->height;
+            float* a = static_cast<float*>(memAlloc(count * 4 * sizeof(float), MemTag::Script));
+            float* b = static_cast<float*>(memAlloc(count * 4 * sizeof(float), MemTag::Script));
+            if (a == nullptr || b == nullptr)
+            {
+                memFree(a);
+                memFree(b);
+                scriptError("there isn't the memory to blur so many pixels");
+                return;
+            }
+            for (size_t i = 0; i < count * 4; i++)
+            {
+                a[i] = static_cast<float>(p->rgba[i]);
+            }
+            const int w = static_cast<int>(p->width), h = static_cast<int>(p->height);
+            for (int pass = 0; pass < 6; pass++)
+            {
+                const bool down = pass % 2 == 1;
+                const int length = down ? h : w, lines = down ? w : h;
+                for (int line = 0; line < lines; line++)
+                {
+                    const auto at = [&](int i) -> size_t
+                    {
+                        i = i < 0 ? 0 : i >= length ? length - 1 : i;
+                        return (down ? static_cast<size_t>(i) * static_cast<size_t>(w) + static_cast<size_t>(line) : static_cast<size_t>(line) * static_cast<size_t>(w) + static_cast<size_t>(i)) * 4;
+                    };
+                    for (int c = 0; c < 4; c++)
+                    {
+                        float sum = 0;
+                        for (int i = -r; i <= r; i++) sum += a[at(i) + static_cast<size_t>(c)];
+                        for (int i = 0; i < length; i++)
+                        {
+                            b[at(i) + static_cast<size_t>(c)] = sum / static_cast<float>(2 * r + 1);
+                            sum += a[at(i + r + 1) + static_cast<size_t>(c)] - a[at(i - r) + static_cast<size_t>(c)];
+                        }
+                    }
+                }
+                float* t = a;
+                a = b;
+                b = t;
+            }
+            for (size_t i = 0; i < count * 4; i++)
+            {
+                p->rgba[i] = static_cast<u8>(a[i] + 0.5f);
+            }
+            memFree(a);
+            memFree(b);
+            p->changed = true;
+        }
+
+        // A colour over a pixel, as much as its alpha and how much of the pixel it covers say.
+        void blend(Pixels* p, int x, int y, const Color& color, float cover)
+        {
+            if (x < 0 || y < 0 || x >= static_cast<int>(p->width) || y >= static_cast<int>(p->height))
+            {
+                return;
+            }
+            u8* to = p->rgba + (static_cast<size_t>(y) * p->width + static_cast<u32>(x)) * 4;
+            const float a = clampFloat(color.a * cover, 0, 1);
+            const float was = static_cast<float>(to[3]) / 255.0f;
+            const float out = a + was * (1 - a);
+            const float c[3] = { color.r, color.g, color.b };
+            for (u32 k = 0; k < 3; k++)
+            {
+                const float under = static_cast<float>(to[k]) / 255.0f;
+                to[k] = toByte(out > 0 ? (c[k] * a + under * was * (1 - a)) / out : 0);
+            }
+            to[3] = toByte(out);
+        }
+
+        void pixelRect(float x, float y, float w, float h, const Color& color, Pixels* p)
+        {
+            for (int py = static_cast<int>(floorf(y)); py < static_cast<int>(ceilf(y + h)); py++)
+            {
+                for (int px = static_cast<int>(floorf(x)); px < static_cast<int>(ceilf(x + w)); px++)
+                {
+                    // How much of the pixel is inside, at the edges.
+                    const float cx = fminf(static_cast<float>(px + 1), x + w) - fmaxf(static_cast<float>(px), x);
+                    const float cy = fminf(static_cast<float>(py + 1), y + h) - fmaxf(static_cast<float>(py), y);
+                    if (cx > 0 && cy > 0) blend(p, px, py, color, cx * cy);
+                }
+            }
+            p->changed = true;
+        }
+
+        void pixelCircle(float x, float y, float radius, const Color& color, Pixels* p)
+        {
+            for (int py = static_cast<int>(floorf(y - radius)); py <= static_cast<int>(ceilf(y + radius)); py++)
+            {
+                for (int px = static_cast<int>(floorf(x - radius)); px <= static_cast<int>(ceilf(x + radius)); px++)
+                {
+                    const float dx = static_cast<float>(px) + 0.5f - x, dy = static_cast<float>(py) + 0.5f - y;
+                    const float cover = clampFloat(radius - sqrtf(dx * dx + dy * dy) + 0.5f, 0, 1);
+                    if (cover > 0) blend(p, px, py, color, cover);
+                }
+            }
+            p->changed = true;
+        }
+
+        void pixelLine(float x0, float y0, float x1, float y1, const Color& color, float width, Pixels* p)
+        {
+            // Each pixel near it, by how far it is from the line, its ends round.
+            const float half = fmaxf(width, 0.5f) * 0.5f;
+            const float dx = x1 - x0, dy = y1 - y0, length2 = dx * dx + dy * dy;
+            for (int py = static_cast<int>(floorf(fminf(y0, y1) - half - 1)); py <= static_cast<int>(ceilf(fmaxf(y0, y1) + half + 1)); py++)
+            {
+                for (int px = static_cast<int>(floorf(fminf(x0, x1) - half - 1)); px <= static_cast<int>(ceilf(fmaxf(x0, x1) + half + 1)); px++)
+                {
+                    const float cx = static_cast<float>(px) + 0.5f, cy = static_cast<float>(py) + 0.5f;
+                    const float t = length2 > 0 ? clampFloat(((cx - x0) * dx + (cy - y0) * dy) / length2, 0, 1) : 0;
+                    const float ex = x0 + dx * t - cx, ey = y0 + dy * t - cy;
+                    const float cover = clampFloat(half - sqrtf(ex * ex + ey * ey) + 0.5f, 0, 1);
+                    if (cover > 0) blend(p, px, py, color, cover);
+                }
+            }
+            p->changed = true;
+        }
+
         Pixels* pixelCopy(const Pixels* p)
         {
             const size_t bytes = static_cast<size_t>(p->width) * p->height * 4;
@@ -218,13 +478,13 @@ namespace nx
             return adopt(rgba, p->width, p->height);
         }
 
-        // A texture of them, sent again to the GPU when they have changed since it was last asked for.
-        TextureRef* pixelTexture(Pixels* p)
+        // Their texture, sent again to the GPU when they have changed since it was last asked for. False where the GPU can't.
+        bool uploadPixels(Pixels* p)
         {
             Assets& assets = *p->assets;
             if (p->texture == nullptr && (p->texture = assets.dynamicTexture(p->width, p->height)) == nullptr)
             {
-                return nullptr;
+                return false;
             }
             gpu::Device& device = assets.device();
             if (p->changed)
@@ -252,6 +512,44 @@ namespace nx
                 }
                 p->changed = false;
             }
+            return true;
+        }
+
+        // The picture a script made the pointer: the system's own where it can, else drawn by the engine.
+        Pixels* g_pointerPixels = nullptr;
+        i32 g_pointerHotX = 0, g_pointerHotY = 0;
+        bool g_pointerNative = false;
+
+        bool windowIcon(Pixels* p)
+        {
+            return p && p->width && p->height && p->width <= 256 && p->height <= 256 && services().platform->setIcon(p->rgba, p->width, p->height);
+        }
+        void windowPointerPicture(Pixels* p, int hotX, int hotY)
+        {
+            forgetPointerPicture();
+            if (p == nullptr || p->width == 0 || p->height == 0 || p->width > 256 || p->height > 256)
+            {
+                return;
+            }
+            p->addRef();
+            g_pointerPixels = p;
+            g_pointerHotX = hotX < 0 ? 0 : hotX >= static_cast<int>(p->width) ? static_cast<int>(p->width) - 1 : hotX;
+            g_pointerHotY = hotY < 0 ? 0 : hotY >= static_cast<int>(p->height) ? static_cast<int>(p->height) - 1 : hotY;
+            g_pointerNative = services().platform->setPointerPicture(p->rgba, p->width, p->height, static_cast<u32>(g_pointerHotX), static_cast<u32>(g_pointerHotY));
+            if (!g_pointerNative)
+            {
+                services().platform->hidePointer(true);
+            }
+        }
+
+        // A texture of them, to draw.
+        TextureRef* pixelTexture(Pixels* p)
+        {
+            if (!uploadPixels(p))
+            {
+                return nullptr;
+            }
+            Assets& assets = *p->assets;
             assets.addRef(p->texture);
             TextureRef* handle = create<TextureRef>(MemTag::Script);
             if (handle == nullptr)
@@ -572,6 +870,82 @@ namespace nx
         return adopt(rgba, w, h);
     }
 
+
+    bool savedFileName(const std::string& name, const char* ending, std::string& kept)
+    {
+        return savedName(services(), name, kept, ending);
+    }
+
+    Pixels* pixelsFromRgba(const u8* rgba, u32 width, u32 height)
+    {
+        const size_t bytes = static_cast<size_t>(width) * height * 4;
+        u8* copy = static_cast<u8*>(memAlloc(bytes, MemTag::Script));
+        if (copy == nullptr)
+        {
+            return nullptr;
+        }
+        memcpy(copy, rgba, bytes);
+        return adopt(copy, width, height);
+    }
+
+    bool pixelsOf(const Pixels* p, const u8*& rgba, u32& width, u32& height)
+    {
+        if (p == nullptr || p->rgba == nullptr)
+        {
+            return false;
+        }
+        rgba = p->rgba;
+        width = p->width;
+        height = p->height;
+        return true;
+    }
+
+    Pixels* readPicture(const TextureRef* picture)
+    {
+        gpu::Device& device = *services().device;
+        if (picture == nullptr || picture->asset == nullptr || !picture->asset->texture)
+        {
+            return nullptr;
+        }
+        const gpu::TextureInfo info = device.textureInfo(picture->asset->texture);
+        const size_t bytes = static_cast<size_t>(info.width) * info.height * 4;
+        u8* rgba = bytes ? static_cast<u8*>(memAlloc(bytes, MemTag::Script)) : nullptr;
+        if (rgba == nullptr || !device.readTarget(picture->asset->texture, rgba, bytes))
+        {
+            memFree(rgba);
+            return nullptr;
+        }
+        return adopt(rgba, info.width, info.height);
+    }
+
+    void forgetPointerPicture()
+    {
+        if (g_pointerPixels)
+        {
+            if (g_pointerNative)
+            {
+                services().platform->setPointerPicture(nullptr, 0, 0, 0, 0);
+            }
+            else
+            {
+                services().platform->hidePointer(false);
+            }
+            g_pointerPixels->release();
+            g_pointerPixels = nullptr;
+        }
+    }
+
+    const Asset* drawnPointer(i32& hotX, i32& hotY)
+    {
+        if (g_pointerPixels == nullptr || g_pointerNative || !uploadPixels(g_pointerPixels))
+        {
+            return nullptr;
+        }
+        hotX = g_pointerHotX;
+        hotY = g_pointerHotY;
+        return g_pointerPixels->texture;
+    }
+
     void bindData(Binder& b)
     {
         b.section("Pixels", "Pictures as colours that a script reads and writes, one pixel at a time: made, loaded, drawn and saved.");
@@ -587,11 +961,23 @@ namespace nx
         b.method("void fill(const Color &in color)", NX_OBJ_LAST(pixelFill), "Every one the same.");
         b.method("void paste(const Pixels@+ from, int x, int y)", NX_OBJ_LAST(pixelPaste), "Another's pixels over these, its top left at x, y, as they are: what is see-through in it is see-through here.");
         b.method("Pixels@ copy() const", NX_OBJ_LAST(pixelCopy), "Another the same, of its own.");
+        b.method("Pixels@ resized(uint width, uint height) const", NX_OBJ_LAST(pixelResized), "Another, bigger or smaller, smoothly: up to 2048 a side.");
+        b.method("Pixels@ part(int x, int y, uint width, uint height) const", NX_OBJ_LAST(pixelPart), "Another of a part of it, its top left at x, y; what is outside it clear.");
+        b.method("Pixels@ turned(int quarters) const", NX_OBJ_LAST(pixelTurned), "Another, turned a quarter clockwise so many times: -1 is a quarter the other way.");
+        b.method("void flip(bool across = true)", NX_OBJ_LAST(pixelFlip), "Mirrored, left for right; or top for bottom.");
+        b.method("void blur(float radius)", NX_OBJ_LAST(pixelBlur), "Softened, about so many pixels each way.");
+        b.method("void rect(float x, float y, float width, float height, const Color &in color)", NX_OBJ_LAST(pixelRect), "A rectangle drawn over it, by the colour's alpha, its edges smooth.");
+        b.method("void circle(float x, float y, float radius, const Color &in color)", NX_OBJ_LAST(pixelCircle), "A filled circle drawn over it, its edge smooth.");
+        b.method("void line(float x0, float y0, float x1, float y1, const Color &in color, float width = 1)", NX_OBJ_LAST(pixelLine), "A line drawn over it, so wide, its ends round.");
         b.method("Texture@ get_texture() property", NX_OBJ_LAST(pixelTexture), "To draw them: the same texture each time, sent to the GPU again if a pixel has changed since it was last asked for. Change many, then draw. Null where the GPU can't.");
         b.method("string png() const", NX_OBJ_LAST(pixelPng), "As a PNG file, in a string: to send, or to keep in a save.");
         b.method("bool save(const string &in name)", NX_OBJ_LAST(pixelSave), "Keeps them as a PNG with the saves: `saved:` and a short, plain name that ends in .png. Assets::pixels reads it back. On a computer it is a file in the saves' folder. False if it couldn't be.");
+        b.names("Window");
+        b.function("bool icon(Pixels@+ picture)", NX_FN(windowIcon), "The game's own picture for its window, on its title and in the task bar, or the Dock on macOS: 256 pixels a side at most. False where it can't be.");
+        b.function("void pointerPicture(Pixels@+ picture, int hotX = 0, int hotY = 0)", NX_FN(windowPointerPicture), "A picture as the pointer, up to 256 pixels a side, the point it points with at hotX, hotY from its top left: the system's own pointer on Windows and macOS, drawn by the engine elsewhere and on a console. Null, or choosing a pointer, goes back to the shapes.");
         b.names("Assets");
         b.function("Pixels@ pixelsFrom(const string &in file)", NX_FN(decodePixels), "A picture's pixels from the bytes of a PNG, JPEG, TGA, BMP or GIF: from a Zip, the web or a save. Null if they aren't one, of up to 2048 pixels a side.");
+        b.function("Pixels@ readPicture(Texture@+ picture)", NX_FN(readPicture), "A picture drawn into, as pixels: to look at, change, draw elsewhere or save. Not while it is being drawn into. Null where the GPU can't read one back (the Xbox 360), or for a picture that isn't one to draw into.");
         b.function("Pixels@ pixels(const string &in name)", NX_FN(loadPixels), "A picture's pixels, read now: `asset:`, `shared:`, `engine:` or `own:`, or `saved:` for one that Pixels.save kept. Null if there is none.");
         b.names("");
 

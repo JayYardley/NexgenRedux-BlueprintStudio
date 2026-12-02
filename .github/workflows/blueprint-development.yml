@@ -10,6 +10,13 @@ on:
       - ".github/workflows/blueprint-development.yml"
       - "Build Studio.bat"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_ref:
+        description: Exact integration commit to build and test
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -28,7 +35,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: true
+          ref: ${{ inputs.source_ref || github.sha }}
+          submodules: recursive
           persist-credentials: false
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -68,7 +76,8 @@ jobs:
           New-Item -ItemType Directory -Path $out -Force | Out-Null
           Copy-Item build-dev/showcase/Release/nexgen.exe,build-dev/showcase/Release/nexgen-blueprint-studio.exe $out
           $media = git rev-parse HEAD:NexgenRedux-Media
-          @("DEVELOPMENT ONLY - not a release", "Commit: $env:GITHUB_SHA", "Media submodule: $media", "Copy both executables beside a matching Nexgen Redux media folder. Back up existing binaries first.") | Set-Content "$out/BUILDINFO.txt"
+          $revision = git rev-parse HEAD
+          @("DEVELOPMENT ONLY - not a release", "Commit: $revision", "Media submodule: $media", "Copy both executables beside a matching Nexgen Redux media folder. Back up existing binaries first.") | Set-Content "$out/BUILDINFO.txt"
       - uses: actions/upload-artifact@v6
         with:
           name: Studio-development-windows-x64

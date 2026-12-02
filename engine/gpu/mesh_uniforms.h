@@ -14,16 +14,27 @@ namespace nx::gpu
         Mat4 viewProjection, shadowMatrix;
         float eye[4], sunDirection[4], sunColor[4], ambientSky[4], ambientGround[4], fogColor[4], fogRange[4];
         float cameraRight[4], cameraUp[4], cameraForward[4], skyTop[4], skyHorizon[4];
-        float lightPlace[kLights][4], lightColor[kLights][4];
+        float lightPlace[kLights][4], lightColor[kLights][4];   // color w: a spotlight's inner cosine
+        float lightAim[kLights][4];  // a spotlight's way, and its outer cosine; -2, all round
+        float skyInfo[4];  // a sky picture, its mips, the sky's colours drawn
+        Mat4 shadowNear, spotShadow;
+        float shadowMore[4];  // a map nearer the camera; the light whose shadow is the third layer, -1 none; the light
+                              // all round whose six faces are in the fourth and fifth, -1 none
+        Mat4 pointShadow[6];
+        float rayInfo[4];   // traced by rays; with reflections; rays to each light; as far as rays go
+        float rayMore[4];   // how wide the sun is (its radius at a distance of 1); a light's radius; how far occlusion reaches
     };
 
     struct ObjectUniforms
     {
         Mat4 world;
         float tint[4], surface[4];
-        i32 lights[4];
+        i32 lights[kMeshLights];
         float wind[4];   // bend along x and z, cutout
         float volume[4]; // offset, and scale; 0 for none
+        float material[4];  // metal, rough, normal strength, physical
+        float emissive[4];  // its own light; occlusion strength
+        float maps[4];      // a normal map, metal and roughness, emissive, occlusion: 1 for each it has
     };
 
     struct FieldUniforms
@@ -75,8 +86,38 @@ namespace nx::gpu
         for (u32 i = 0; i < v.lightCount && i < kLights; i++)
         {
             put(u.lightPlace[i], v.lights[i].place, v.lights[i].range > 0 ? 1 / v.lights[i].range : 1);
-            put(u.lightColor[i], v.lights[i].color, 1);
+            put(u.lightColor[i], v.lights[i].color, v.lights[i].inner);
+            put(u.lightAim[i], v.lights[i].aim, v.lights[i].outer);
         }
+        u.shadowNear = half * v.shadowsNear;
+        u.spotShadow = half * v.spotShadows;
+        u.shadowMore[0] = v.cascaded ? 1.0f : 0.0f;
+        u.shadowMore[1] = static_cast<float>(v.spotShadowLight);
+        u.shadowMore[2] = static_cast<float>(v.pointShadowLight);
+        for (u32 f = 0; f < 6; f++)
+        {
+            u.pointShadow[f] = half * v.pointShadows[f];
+        }
+        u.skyInfo[0] = v.skyPicture ? 1.0f : 0.0f;
+        u.skyInfo[2] = v.skyDrawn ? 1.0f : 0.0f;
+        u.rayInfo[0] = v.rays ? 1.0f : 0.0f;
+        u.rayInfo[1] = v.rays && v.rayReflections ? 1.0f : 0.0f;
+        u.rayInfo[2] = static_cast<float>(v.raySamples);
+        u.rayInfo[3] = v.rayReach;
+        u.rayMore[0] = tanf(v.raySunSize * 0.5f * 3.14159265f / 180);
+        u.rayMore[1] = v.rayLightSize * 0.5f;
+        u.rayMore[2] = v.rayOcclusion;
+    }
+
+    // The mips of a sky picture so big, for how rough a reflection of it is.
+    inline float mipsOf(u32 width, u32 height)
+    {
+        float mips = 0;
+        for (u32 size = width > height ? width : height; size > 1; size >>= 1)
+        {
+            mips += 1;
+        }
+        return mips;
     }
 
     inline void fillObject(ObjectUniforms& u, const MeshDraw& d)
@@ -95,10 +136,19 @@ namespace nx::gpu
         u.volume[1] = d.volumeOffset.y;
         u.volume[2] = d.volumeOffset.z;
         u.volume[3] = d.volume ? d.volumeScale : 0.0f;
-        for (u32 i = 0; i < 4; i++)
+        for (u32 i = 0; i < kMeshLights; i++)
         {
             u.lights[i] = i < d.lightCount ? d.lights[i] : -1;
         }
+        u.material[0] = d.metal;
+        u.material[1] = d.rough;
+        u.material[2] = d.normalStrength;
+        u.material[3] = d.physical ? 1.0f : 0.0f;
+        put(u.emissive, d.emissive, d.occlusionStrength);
+        u.maps[0] = d.normalMap ? 1.0f : 0.0f;
+        u.maps[1] = d.materialMap ? 1.0f : 0.0f;
+        u.maps[2] = d.emissiveMap ? 1.0f : 0.0f;
+        u.maps[3] = d.occlusionMap ? 1.0f : 0.0f;
     }
 
     inline void fillField(FieldUniforms& u, const Field& f)

@@ -125,6 +125,10 @@ for n in list(nodes):
     if n['category']=='Canvas' and n['call']=='paragraph' and n['inputs'][-1]['type']=='Align':
         old=dict(n, id=n['id'].removesuffix(',Align'), inputs=n['inputs'][:-1], arguments=n['arguments'][:-1], title='paragraph (legacy)')
         nodes.append(old)
+    # Existing saved graphs use the old two-argument point-light signature.
+    # The new shadows argument defaults to false in native AngelScript.
+    if n['category']=='Entity' and n['call']=='light' and n['inputs'][-1]['name']=='shadows' and n['inputs'][-1].get('default') is False:
+        nodes.append(dict(n, id=n['id'].removesuffix(',bool'), inputs=n['inputs'][:-1], arguments=n['arguments'][:-1], title='light (legacy)'))
 # Enums are collected from the same reference, not inferred from name strings.
 enums={}
 for name in values-{'bool','int','uint','int64','uint64','float','double','string','Vec2','Vec3','Color','Voice','Tween'}:

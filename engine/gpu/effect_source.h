@@ -10,6 +10,14 @@
 // (farthest for the sky), sunPlace where the sun is (0 to 1 across), sunInFront 1 if it is ahead, and upward which
 // way is up as the camera sees it: enough for god rays, fog by distance and the like. Elsewhere depthAt is farthest.
 //
+// A drawing effect, for what the canvas draws next (pictures, shapes, text), has:
+//     float4 shade(float4 tint, float2 uv)
+// and picture(uv) is the image being drawn (white for shapes); tint is its colour, with alpha; place is the pixel
+// it colours, from the top left of what is drawn on (size across). Plainly, return picture(uv) * tint.
+//
+// Any effect may read two pictures more, given it by Effect::texture: extra1(uv) and extra2(uv), repeated beyond 0 to 1;
+// white where there is none (and in move() on the Xbox 360, whose corners can't read them).
+//
 // A surface effect has:
 //     float4 paint(float4 color, float2 uv, float3 place, float3 normal, inout float glow)
 // which is lit afterwards; glow 1 is as bright as its colour. picture(uv) is its image. With
@@ -43,6 +51,15 @@ namespace nx::gpu::shaders
 #define ddx dFdx
 #define ddy dFdy
 #define saturate(x) clamp(x, 0.0, 1.0)
+// GLSL's old noise functions, which Apple's still has: an effect's own of those names are its own.
+#define noise1 nx_noise1
+#define noise2 nx_noise2
+#define noise3 nx_noise3
+#define noise4 nx_noise4
+uniform sampler2D effectExtra1;
+uniform sampler2D effectExtra2;
+vec4 extra1(vec2 uv) { return texture(effectExtra1, uv); }
+vec4 extra2(vec2 uv) { return texture(effectExtra2, uv); }
 layout(std140) uniform EffectValues
 {
     vec4 values[4];
@@ -61,6 +78,11 @@ layout(std140) uniform EffectValues
 )";
 
     inline const char kEffectHlslWords[] = R"(
+Texture2D effectExtra1 : register(t5);
+Texture2D effectExtra2 : register(t6);
+SamplerState effectRepeat : register(s5);
+float4 extra1(float2 uv) { return effectExtra1.SampleLevel(effectRepeat, uv, 0); }
+float4 extra2(float2 uv) { return effectExtra2.SampleLevel(effectRepeat, uv, 0); }
 cbuffer EffectValues : register(b3)
 {
     float4 values[4];

@@ -132,7 +132,7 @@ namespace nx
         flush();
     }
 
-    bool Canvas::beginTarget(const Asset& target, const Color& clear)
+    bool Canvas::beginTarget(const Asset& target, const Color& clear, bool keep)
     {
         if (m_inTarget || !target.texture)
         {
@@ -143,7 +143,7 @@ namespace nx
         {
             return false;
         }
-        if (!m_device->beginTarget(target.texture, clear))
+        if (!m_device->beginTarget(target.texture, clear, keep))
         {
             return false;
         }
@@ -235,6 +235,11 @@ namespace nx
     Vec2 Canvas::toDesign(float x, float y) const
     {
         return { (x - m_offsetX) / m_scale, (y - m_offsetY) / m_scale };
+    }
+
+    Vec2 Canvas::fromDesign(float x, float y) const
+    {
+        return { x * m_scale + m_offsetX, y * m_scale + m_offsetY };
     }
 
     bool Canvas::effect(const Asset& effect, const float (&values)[16], float time)
@@ -405,14 +410,22 @@ namespace nx
 
     u32 Canvas::pack(const Color& c) const
     {
-        return static_cast<u32>(toByte(c.r)) | (static_cast<u32>(toByte(c.g)) << 8) | (static_cast<u32>(toByte(c.b)) << 16) | (static_cast<u32>(toByte(c.a * m_state.alpha)) << 24);
+        const float a = c.a * m_state.alpha;
+        const float k = gpu::premultiplies(m_state.blend) ? a : 1.0f;
+        return static_cast<u32>(toByte(c.r * k)) | (static_cast<u32>(toByte(c.g * k)) << 8) | (static_cast<u32>(toByte(c.b * k)) << 16) | (static_cast<u32>(toByte(a)) << 24);
     }
 
     void Canvas::use(gpu::Texture texture, float uMax, float vMax)
     {
-        if (m_count && (texture != m_texture || m_state.blend != m_batchBlend || m_state.filter != m_batchFilter || !same(m_state.scissor, m_batchScissor) || m_stencil != m_batchStencil))
+        const bool otherEffect = m_state.effect != m_batchEffect || (m_state.effect && m_state.values && memcmp(m_state.values, m_batchValues, sizeof(m_batchValues)) != 0);
+        if (m_count && (texture != m_texture || m_state.blend != m_batchBlend || m_state.filter != m_batchFilter || !same(m_state.scissor, m_batchScissor) || m_stencil != m_batchStencil || otherEffect))
         {
             flush();
+        }
+        m_batchEffect = m_state.effect;
+        if (m_state.effect && m_state.values)
+        {
+            memcpy(m_batchValues, m_state.values, sizeof(m_batchValues));
         }
         m_batchStencil = m_stencil;
         m_texture = texture;
@@ -450,6 +463,9 @@ namespace nx
         draw.stencilRef = m_stencilRef;
         draw.clearStencil = m_clearStencil;
         m_clearStencil = false;
+        draw.effect = m_batchEffect;
+        draw.values = m_batchValues;
+        draw.time = m_time;
         draw.transform = Mat4::ortho(0, m_pixelWidth, m_pixelHeight, 0, 0, 1);
         m_device->draw(draw);
         m_draws++;

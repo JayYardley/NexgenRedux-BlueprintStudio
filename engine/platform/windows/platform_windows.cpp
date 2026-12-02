@@ -169,6 +169,43 @@ namespace nx
         }
     }
 
+    void PlatformWindows::listSaves(const char* prefix, FolderCallback callback, void* user)
+    {
+        wchar_t full[kMaxPath];
+        if (swprintf(full, kMaxPath, L"%ls\\%hs*", m_saves, prefix) < 0)
+        {
+            return;
+        }
+        WIN32_FIND_DATAW found;
+        const HANDLE search = FindFirstFileExW(full, FindExInfoBasic, &found, FindExSearchNameMatch, nullptr, 0);
+        if (search == INVALID_HANDLE_VALUE)
+        {
+            return;
+        }
+        do
+        {
+            char file[MAX_PATH * 3];
+            std::string name;
+            if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && WideCharToMultiByte(CP_UTF8, 0, found.cFileName, -1, file, sizeof(file), nullptr, nullptr) &&
+                isSave(file, prefix, name))
+            {
+                callback(name.c_str(), user);
+            }
+        } while (FindNextFileW(search, &found));
+        FindClose(search);
+    }
+
+    u64 PlatformWindows::saveTime(const char* name)
+    {
+        wchar_t full[kMaxPath];
+        WIN32_FILE_ATTRIBUTE_DATA data;
+        if (!savePath(name, L"", full) || !GetFileAttributesExW(full, GetFileExInfoStandard, &data))
+        {
+            return 0;
+        }
+        return secondsOfFileTime((static_cast<u64>(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime);
+    }
+
     bool PlatformWindows::setSaveFolder(const char* path)
     {
         if(m_blueprintLease)return false;
@@ -234,7 +271,7 @@ namespace nx
         FindClose(search);
     }
 
-    void PlatformWindows::keepOwn(const wchar_t* from)
+    std::string PlatformWindows::keepOwn(const wchar_t* from, bool dropped)
     {
         WIN32_FILE_ATTRIBUTE_DATA data;
         const wchar_t* last = from;
@@ -251,12 +288,12 @@ namespace nx
         if (!GetFileAttributesExW(from, GetFileExInfoStandard, &data) || (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || data.nFileSizeHigh || data.nFileSizeLow > 64 * 1024 * 1024 || name.empty() || name.size() > 60 || name[0] == '.')
         {
             NX_WARN("a file that was dropped is too large, or isn't one");
-            return;
+            return {};
         }
         wchar_t folder[kMaxPath], full[kMaxPath];
         if (swprintf(folder, kMaxPath, L"%ls\\own", m_saves) < 0 || swprintf(full, kMaxPath, L"%ls\\%hs", folder, name.c_str()) < 0)
         {
-            return;
+            return {};
         }
         CreateDirectoryW(m_saves, nullptr);
         CreateDirectoryW(folder, nullptr);
@@ -284,9 +321,42 @@ namespace nx
         if (FAILED(CopyFile2(from, full, &how)))
         {
             NX_ERROR("cannot keep %s (%lu)", name.c_str(), GetLastError());
-            return;
+            return {};
         }
-        m_dropped.push_back(name);
+        if (dropped)
+        {
+            m_dropped.push_back(name);
+        }
+        return name;
+    }
+
+    std::vector<std::string> PlatformWindows::keepFolder(const wchar_t* folder)
+    {
+        std::vector<std::string> names;
+        wchar_t pattern[kMaxPath], full[kMaxPath];
+        if (swprintf(pattern, kMaxPath, L"%ls\\*", folder) < 0)
+        {
+            return names;
+        }
+        WIN32_FIND_DATAW found;
+        const HANDLE search = FindFirstFileW(pattern, &found);
+        if (search == INVALID_HANDLE_VALUE)
+        {
+            return names;
+        }
+        do
+        {
+            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && swprintf(full, kMaxPath, L"%ls\\%ls", folder, found.cFileName) >= 0)
+            {
+                const std::string name = keepOwn(full, false);
+                if (!name.empty())
+                {
+                    names.push_back("own:" + name);
+                }
+            }
+        } while (names.size() < 1024 && FindNextFileW(search, &found));
+        FindClose(search);
+        return names;
     }
 
     std::string PlatformWindows::locale()

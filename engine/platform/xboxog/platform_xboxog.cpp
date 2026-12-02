@@ -50,8 +50,11 @@ namespace nx
                 QueryPerformanceCounter(&m_start);
 
                 // A USB keyboard and mouse too, through an adapter in a controller port or its bottom slot.
-                XDEVICE_PREALLOC_TYPE types[] = { { XDEVICE_TYPE_GAMEPAD, kMaxPads }, { XDEVICE_TYPE_DEBUG_KEYBOARD, 1 }, { XDEVICE_TYPE_DEBUG_MOUSE, 1 } };
-                XInitDevices(3, types);
+                // And the DVD kit's remote, whose receiver goes in a controller port.
+                // And a Communicator headset's microphone, for Microphone::listen.
+                XDEVICE_PREALLOC_TYPE types[] = { { XDEVICE_TYPE_GAMEPAD, kMaxPads }, { XDEVICE_TYPE_DEBUG_KEYBOARD, 1 }, { XDEVICE_TYPE_DEBUG_MOUSE, 1 }, { XDEVICE_TYPE_IR_REMOTE, 1 },
+                                                  { XDEVICE_TYPE_VOICE_MICROPHONE, 1 }, { XDEVICE_TYPE_MEMORY_UNIT, 8 } };
+                XInitDevices(6, types);
                 XINPUT_DEBUG_KEYQUEUE_PARAMETERS queue = {};
                 queue.dwFlags = XINPUT_DEBUG_KEYQUEUE_FLAG_KEYDOWN | XINPUT_DEBUG_KEYQUEUE_FLAG_KEYREPEAT | XINPUT_DEBUG_KEYQUEUE_FLAG_KEYUP;
                 queue.dwQueueSize = 32;
@@ -69,6 +72,27 @@ namespace nx
             // There is one screen, and the GPU device owns it.
             bool openWindow(const WindowDesc&) override { return true; }
             void* nativeWindow() override { return nullptr; }
+
+            int padKind(u32 pad) const override
+            {
+                XINPUT_CAPABILITIES caps;
+                memset(&caps, 0, sizeof(caps));
+                return pad < kMaxPads && m_pads[pad] && XInputGetCapabilities(m_pads[pad], &caps) == ERROR_SUCCESS ? static_cast<int>(caps.SubType) : -1;
+            }
+
+            bool calibrateLightGun(u32 pad, int middleX, int middleY, int cornerX, int cornerY) override
+            {
+                if (pad >= kMaxPads || m_pads[pad] == nullptr)
+                {
+                    return false;
+                }
+                XINPUT_LIGHTGUN_CALIBRATION_OFFSETS offsets;
+                offsets.wCenterX = static_cast<WORD>(middleX);
+                offsets.wCenterY = static_cast<WORD>(middleY);
+                offsets.wUpperLeftX = static_cast<WORD>(cornerX);
+                offsets.wUpperLeftY = static_cast<WORD>(cornerY);
+                return XInputSetLightgunCalibration(m_pads[pad], &offsets) == ERROR_SUCCESS;
+            }
 
             bool pumpEvents() override
             {
@@ -88,10 +112,12 @@ namespace nx
                         m_rumble[i] = PadRumble();
                     }
                     m_input.pads[i] = m_pads[i] ? readPad(m_pads[i]) : Gamepad();
+                    m_input.namePad(i, m_pads[i] ? "Xbox controller" : "");
                     sendRumble(i);
                 }
                 readKeyboard();
                 readMouse();
+                readRemote();
                 return true;
             }
 
@@ -200,6 +226,32 @@ namespace nx
                     {
                         m_input.type(static_cast<u8>(stroke.Ascii));
                     }
+                }
+            }
+
+            // The DVD remote sends a button's code again and again while it is held, and nothing when it is let go: it is
+            // held while they come, and a moment after.
+            void readRemote()
+            {
+                openClose(XDEVICE_TYPE_IR_REMOTE, m_remotes, nullptr);
+                const double now = seconds();
+                for (u32 i = 0; i < kPorts; i++)
+                {
+                    XINPUT_STATE state;
+                    if (m_remotes[i] == nullptr || XInputGetState(m_remotes[i], &state) != ERROR_SUCCESS || state.dwPacketNumber == m_remotePacket[i])
+                    {
+                        continue;
+                    }
+                    m_remotePacket[i] = state.dwPacketNumber;
+                    // After the packet's number: the button's code, then how long since the last.
+                    WORD code = 0;
+                    memcpy(&code, reinterpret_cast<const u8*>(&state) + sizeof(state.dwPacketNumber), sizeof(code));
+                    m_input.remote = code & 0xFF;
+                    m_remoteAt = now;
+                }
+                if (m_input.remote && now - m_remoteAt > 0.15)
+                {
+                    m_input.remote = 0;
                 }
             }
 
@@ -345,6 +397,41 @@ namespace nx
                 }
             }
 
+            void listSaves(const char* prefix, FolderCallback callback, void* user) override
+            {
+                char full[260];
+                if (snprintf(full, sizeof(full), "%s\\%s*", m_saves, prefix) >= static_cast<int>(sizeof(full)))
+                {
+                    return;
+                }
+                WIN32_FIND_DATAA found;
+                const HANDLE search = FindFirstFileA(full, &found);
+                if (search == INVALID_HANDLE_VALUE)
+                {
+                    return;
+                }
+                do
+                {
+                    std::string name;
+                    if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && isSave(found.cFileName, prefix, name))
+                    {
+                        callback(name.c_str(), user);
+                    }
+                } while (FindNextFileA(search, &found));
+                FindClose(search);
+            }
+
+            u64 saveTime(const char* name) override
+            {
+                char full[64];
+                WIN32_FILE_ATTRIBUTE_DATA data;
+                if (!savePath(name, "sav", full) || !GetFileAttributesExA(full, GetFileExInfoStandard, &data))
+                {
+                    return 0;
+                }
+                return secondsOfFileTime((static_cast<u64>(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime);
+            }
+
             bool setSaveFolder(const char* path) override
             {
                 m_saves = path;
@@ -376,6 +463,8 @@ namespace nx
 
             u64 totalMemory() override { return memory().dwTotalPhys; }
             u64 freeMemory() override { return memory().dwAvailPhys; }
+            // The television's: 50 for PAL at 50 Hz, otherwise 60.
+            float refreshRate() override { return m_screenHeight > 500 ? 50.0f : 60.0f; }
             const char* name() const override { return "Original Xbox"; }
             bool localTime(u32& hour, u32& minute, u32& second) override
             {
@@ -482,6 +571,9 @@ namespace nx
             HANDLE m_keyboards[kPorts] = {};
             HANDLE m_mice[kPorts] = {};
             DWORD m_mousePacket[kPorts] = {};
+            HANDLE m_remotes[kPorts] = {};
+            DWORD m_remotePacket[kPorts] = {};
+            double m_remoteAt = 0;
             bool m_keyQueue = false, m_locked = false;
             float m_screenHeight = 480;
         };

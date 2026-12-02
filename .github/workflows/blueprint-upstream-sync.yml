@@ -60,6 +60,12 @@ jobs:
             assert(node && node.pure && node.result === 'string' && node.inputs.length === 0, id);
           }
           for (const id of ['api:Windows:Windows::set_titleLook:TitleLook','api:Windows:Windows::set_backdrop:Backdrop','api:Windows:Windows::set_corners:Corners','api:Windows:Windows::get_titleColors:','api:Packed:writeI64:Packed@,int64','api:Packed:readI64:Packed@','api:Curve:Curve:','api:Curve:at:Curve@,float','api:Curve:triangulate:array<Vec2>@','api:Batch:Batch:','api:Packed:Packed:','api:Zip:Zip:','api:Vec2:rotated:Vec2,float','api:Data:Data::crc32:string','api:Thread:Thread:string','api:Channel:Channel:string','api:Channel:pop:Channel@:string out','api:Window:Window::resize:uint,uint','api:System:System::get_processors:','api:System:System::get_hour:','api:System:System::get_minute:','api:System:System::get_second:','api:System:System::clock:bool','api:Samples:Samples:uint,uint,uint','api:AudioStream:AudioStream:uint,uint,float']) assert(nodes.some(n => n.id === id), id);
+          if (require('node:fs').existsSync('engine/scene/hulls.h')) {
+            const hull = nodes.find(n => n.id === 'api:Entity:convex:Entity@,uint,uint,uint,uint');
+            assert(hull && !hull.pure, 'native convex collision');
+            assert.deepEqual(hull.inputs.map(p=>[p.name,p.default]),[['target',undefined],['points',24],['pieces',8],['group',0],['hits',0]]);
+            for (const id of ['api:Entity:light:Entity@,Color,float','api:Entity:light:Entity@,Color,float,bool','api:Entity:material:Entity@,float,float','api:Space:Space::set_orthographic:float','api:Space:Space::set_rayTracing:bool','api:Space:Space::get_canTrace:','api:Space:Space::set_showShapes:bool']) assert(nodes.some(n => n.id===id), id);
+          }
           for (const call of ['wait','demand','Worker::sleep']) assert(!nodes.some(n => ['Thread','Channel'].includes(n.category) && n.call === call), call);
           JS
           git diff --check
@@ -77,6 +83,13 @@ jobs:
   verify:
     needs: refresh
     uses: ./.github/workflows/blueprint-native.yml
+    with:
+      source_ref: ${{ needs.refresh.outputs.revision }}
+    permissions:
+      contents: read
+  windows-development:
+    needs: refresh
+    uses: ./.github/workflows/blueprint-development.yml
     with:
       source_ref: ${{ needs.refresh.outputs.revision }}
     permissions:

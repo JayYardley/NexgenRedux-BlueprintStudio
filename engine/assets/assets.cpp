@@ -421,6 +421,14 @@ namespace nx
                 load.model = loadModel(load.file.data, load.file.size, load.path, readBeside, &load);
                 load.file.clear();
             }
+            else if (isDdsTexture(load.file.data, load.file.size))
+            {
+                if (!readDdsTexture(load.file.data, load.file.size, load.texture))
+                {
+                    load.texture = {};
+                    NX_ERROR("%s isn't a DDS this engine can read: DXT1 or DXT5 (BC1 or BC3), up to %u pixels a side", load.path, static_cast<unsigned>(gpu::kMaxTextureSize));
+                }
+            }
             else if (isCookedTexture(load.file.data, load.file.size))
             {
                 if (!readCookedTexture(load.file.data, load.file.size, load.texture))
@@ -537,7 +545,9 @@ namespace nx
                 return;
             }
             const std::string source(reinterpret_cast<const char*>(load.file.data), load.file.size);
-            const gpu::EffectKind kind = source.find("paint(") != std::string::npos ? gpu::EffectKind::Surface : gpu::EffectKind::Picture;
+            const gpu::EffectKind kind = source.find("paint(") != std::string::npos   ? gpu::EffectKind::Surface
+                                         : source.find("shade(") != std::string::npos ? gpu::EffectKind::Drawing
+                                                                                      : gpu::EffectKind::Picture;
             char error[512] = "";
             const gpu::Effect made = m_device->createEffect(kind, source.c_str(), error, sizeof(error));
             if (!made && error[0])
@@ -594,6 +604,7 @@ namespace nx
             }
             unloadData(asset);
             asset.texture = texture;
+            m_device->setTextureSampling(texture, asset.wrap, asset.anisotropy);
             asset.width = load.texture.width;
             asset.height = load.texture.height;
             asset.bytes = m_device->textureInfo(texture).bytes;
@@ -700,6 +711,7 @@ namespace nx
                     return false;
                 }
                 asset.texture = texture;
+                m_device->setTextureSampling(texture, asset.wrap, asset.anisotropy);
                 asset.width = cooked.width;
                 asset.height = cooked.height;
                 asset.font = font;

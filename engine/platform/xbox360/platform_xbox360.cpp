@@ -33,12 +33,29 @@ namespace nx
 
             // Saves go in a package of the title's own on the hard disk, seen as save:. Opened for the first player if
             // one is signed in, or for nobody.
+            bool moveSaves(u32 device) override
+            {
+                if (device == 0)
+                {
+                    return false;
+                }
+                if (m_mounted)
+                {
+                    XContentFlush("save", nullptr);
+                    XContentClose("save", nullptr);
+                    m_mounted = false;
+                }
+                m_device = device;
+                mountSaves();
+                return m_mounted;
+            }
+
             void mountSaves()
             {
                 XCONTENT_DATA content = {};
-                content.DeviceID = 1;  // the hard disk
+                content.DeviceID = m_device;  // the hard disk, unless the player chose another
                 content.dwContentType = XCONTENTTYPE_SAVEDGAME;
-                const wchar_t* shown = L"Nexgen";
+                const wchar_t* shown = L"Nexgen Redux";
                 for (u32 i = 0; shown[i] && i + 1 < XCONTENT_MAX_DISPLAYNAME_LENGTH; i++)
                 {
                     content.szDisplayName[i] = shown[i];
@@ -80,6 +97,7 @@ namespace nx
                 for (DWORD i = 0; i < kMaxPads; i++)
                 {
                     m_input.pads[i] = readPad(i);
+                    m_input.namePad(i, m_input.pads[i].connected ? "Xbox 360 controller" : "");
                 }
                 readKeyboard();
                 return true;
@@ -215,6 +233,41 @@ namespace nx
                 }
             }
 
+            void listSaves(const char* prefix, FolderCallback callback, void* user) override
+            {
+                char full[260];
+                if (snprintf(full, sizeof(full), "%s\\%s*", m_saves, prefix) >= static_cast<int>(sizeof(full)))
+                {
+                    return;
+                }
+                WIN32_FIND_DATA found;
+                const HANDLE search = FindFirstFile(full, &found);
+                if (search == INVALID_HANDLE_VALUE)
+                {
+                    return;
+                }
+                do
+                {
+                    std::string name;
+                    if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && isSave(found.cFileName, prefix, name))
+                    {
+                        callback(name.c_str(), user);
+                    }
+                } while (FindNextFile(search, &found));
+                FindClose(search);
+            }
+
+            u64 saveTime(const char* name) override
+            {
+                char full[96];
+                WIN32_FILE_ATTRIBUTE_DATA data;
+                if (!savePath(name, "sav", full) || !GetFileAttributesExA(full, GetFileExInfoStandard, &data))
+                {
+                    return 0;
+                }
+                return secondsOfFileTime((static_cast<u64>(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime);
+            }
+
             bool setSaveFolder(const char* path) override
             {
                 m_saves = path;
@@ -247,6 +300,12 @@ namespace nx
 
             u64 totalMemory() override { return memory().dwTotalPhys; }
             u64 freeMemory() override { return memory().dwAvailPhys; }
+            float refreshRate() override
+            {
+                XVIDEO_MODE mode = {};
+                XGetVideoMode(&mode);
+                return mode.RefreshRate > 1 ? mode.RefreshRate : 60.0f;
+            }
             const char* name() const override { return "Xbox 360"; }
             u32 processors() override { return 6; }   // three cores of two threads
             bool localTime(u32& hour, u32& minute, u32& second) override
@@ -364,6 +423,7 @@ namespace nx
             }
 
             const char* m_saves = "game:\\saves";
+            u32 m_device = 1;
             bool m_mounted = false;
             LARGE_INTEGER m_frequency = {};
             LARGE_INTEGER m_start = {};

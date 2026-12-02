@@ -1,6 +1,6 @@
 # Permanent Redux reference library
 
-Pinned media revision: `e17946615c49831835c66b2df51850a7ae735fcc`. All 85 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
+Pinned media revision: `6f4235eec315a32f4bb4f7eee2f7a6805360a819`. All 100 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
 
 ## Acceptance states
 
@@ -43,3 +43,6 @@ Object graphs now include native constructors and member functions (typed instan
 
 
 Upstream 1.0.2 media delta changes only showcase/main/main.as (version display); no reference IDs were added or removed. All 85 entries remain permanent. Rerun the native import audit with the new pin; previous audit counts are historical.
+
+### Upstream e1d3c6b / media 6f4235e audit
+The new catalogue is generated from the pinned media tree: all 85 previous IDs and 237 assets remain, plus 15 new IDs and six assets (100 screens, 243 asset/shared paths). Original demos remain permanent educational references; open a private copy to edit. New demos: Bright (HDR and GPU particles), Cameras (orthographic/roll/debug drawing), Console and Disks (read-only Xbox system/storage), Copies (instanced geometry), Desktop (OS integration), Hulls (convex collision), Making (runtime-generated assets), Materials (physical shading), Microphone (audio capture), Ray Hills and Rays (capability-gated tracing), Spotlights, Surfaces (render targets) and Xbox 360 (platform features). The exact native import audit must report all 100 IDs; no conversion parity is assumed. Quat-based copies/debug-box APIs and new complex types require dedicated visual type support; no unsafe storage or microphone automation is added. Retain exact-source forest preview safety guard.

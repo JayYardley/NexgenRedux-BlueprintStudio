@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/math.h"
 #include "base/types.h"
 
 class asIScriptEngine;
@@ -82,12 +83,15 @@ namespace nx
             Argument(void* value) : object(value) {}
             Argument(int value) : kind(1), number(value) {}
             Argument(float value) : kind(2), fraction(value) {}
+            Argument(bool value) : kind(3), number(value ? 1 : 0) {}
             u8 kind = 0;
             void* object = nullptr;
             int number = 0;
             float fraction = 0;
         };
         bool callWith(asIScriptFunction* function, const Argument* arguments, u32 count);
+        // The same for a method; what it gives back, if it is a bool, in answer. Not for use inside another call.
+        bool callMethodWith(asIScriptObject* object, asIScriptFunction* method, const Argument* arguments, u32 count, bool* answer = nullptr);
 
         // For coroutines: a context of their own, with the same limits.
         asIScriptContext* createContext();
@@ -122,6 +126,7 @@ namespace nx
     private:
         bool prepare(asIScriptFunction* function);
         bool prepareMethod(asIScriptObject* object, asIScriptFunction* method);
+        bool setArguments(const Argument* arguments, u32 count);
         bool run();
         bool finished(asIScriptContext* context, int result);
         static void lineCallback(asIScriptContext* context, void* host);
@@ -148,6 +153,8 @@ namespace nx
 
     // Vec2 and Vec3, with every operator. Called by ScriptHost::init.
     bool bindMath(ScriptHost& host);
+    // Facing along a direction, its top towards up: z along forward, as an entity's is.
+    Quat lookRotation(const Vec3& forward, const Vec3& up);
 
     // Calls native functions of many shapes from script and checks what comes back. This is how a
     // platform's calling convention is proved. Returns the number of failures, or -1 if it can't run.

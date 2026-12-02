@@ -20,6 +20,11 @@ jobs:
       - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Enable compiler cache
         run: echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+      - name: Initialize pinned third-party source headers for dependency audit
+        run: |
+          if git ls-files --stage engine/third_party | grep -q '^160000 '; then
+            git submodule update --init --recursive engine/third_party
+          fi
       - name: Fast source and catalogue checks
         run: |
           cmake -DROOT="$GITHUB_WORKSPACE/engine" -P engine/cmake/CheckSelfContained.cmake

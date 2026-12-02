@@ -21,6 +21,8 @@ namespace nx
         bool writeSave(const char* name, const void* data, size_t size) override;
         void removeSave(const char* name) override;
         bool setSaveFolder(const char* path) override;
+        void listSaves(const char* prefix, FolderCallback callback, void* user) override;
+        u64 saveTime(const char* name) override;
         bool writeFile(const char* path, const void* data, size_t size) override;
         bool createOwnFolder(const char* name) override;
         bool blueprintOwnPath(const char* path,std::string& out) override;
@@ -39,7 +41,10 @@ namespace nx
         static constexpr int kMaxPath = 1024;
 
         // Copies a file to the player's own.
-        void keepOwn(const wchar_t* from);
+        // Brings a file in as the player's own, and gives its name there; told of as dropped if it was.
+        std::string keepOwn(const wchar_t* from, bool dropped = true);
+        // Each file directly in a folder, kept as keepOwn keeps one: their names, as "own:name".
+        std::vector<std::string> keepFolder(const wchar_t* folder);
 
         // The folders that hold "media" and the saves, without a slash at the end.
         bool setFolders(const wchar_t* base, const wchar_t* saves);

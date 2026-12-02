@@ -16,6 +16,10 @@ namespace nx
     // Meshes that every screen can use, made once.
     enum class Solid : u8 { None, Box, Sphere, Cylinder, Cone, Torus, Capsule, Plane, Count };
 
+    // How a space's edges are smoothed: not at all, by a pass over the finished view, or with many samples to a pixel
+    // (which is the first where the view's look reads depth, or the GPU can't).
+    enum class Antialias : u8 { Off, Fxaa, Msaa };
+
     class SolidMeshes : NonCopyable
     {
     public:
@@ -35,8 +39,16 @@ namespace nx
         // Whose sky the dome is coloured as.
         const void* domeOwner() const { return m_domeOwner; }
         void setDomeOwner(const void* owner) { m_domeOwner = owner; }
+        // For every space: the player's choice, kept with the settings.
+        Antialias antialias() const { return m_antialias; }
+        void setAntialias(Antialias a) { m_antialias = a; }
+        // The pass that smooths edges, made when first needed; none where the GPU has no effects.
+        gpu::Effect fxaa();
 
     private:
+        Antialias m_antialias = Antialias::Off;
+        gpu::Effect m_fxaa;
+        bool m_fxaaTried = false;
         gpu::Device* m_device = nullptr;
         bool m_made = false;
         const void* m_domeOwner = nullptr;
@@ -54,7 +66,9 @@ namespace nx
         Vec3 middle;
         float radius = 0;
         int refs = 1;
-        bool changed = true;
+        bool changed = true;   // made again: vertices or triangles added or taken away
+        bool moved = false;    // only its vertices changed, as many as there were: written over in place
+        bool dynamic = false;  // made to be written over, once its vertices have been moved
 
         void addRef() { refs++; }
         void release();
@@ -74,6 +88,10 @@ namespace nx
         {
             if (--refs == 0)
             {
+                for (Asset* extra : extras)
+                {
+                    if (extra) owner->release(extra);
+                }
                 owner->release(asset);
                 destroy(this);
             }
@@ -81,6 +99,32 @@ namespace nx
         bool failed() const { return asset->failed; }
         bool ready() const { return asset->ready; }
         bool works() const { return static_cast<bool>(asset->effect); }
+        // Two pictures more, held while it is: told to the GPU each time it is used, as they arrive.
+        Asset* extras[2];
+        void texture(u32 which, Asset* picture)
+        {
+            if (which < 1 || which > 2)
+            {
+                return;
+            }
+            Asset*& slot = extras[which - 1];
+            if (picture)
+            {
+                owner->addRef(picture);
+            }
+            if (slot)
+            {
+                owner->release(slot);
+            }
+            slot = picture;
+        }
+        void bind(gpu::Device& device) const
+        {
+            if (asset->effect && (extras[0] || extras[1]))
+            {
+                device.setEffectTextures(asset->effect, extras[0] ? extras[0]->texture : gpu::Texture(), extras[1] ? extras[1]->texture : gpu::Texture());
+            }
+        }
         void set(u32 index, float value)
         {
             if (index < 16)
@@ -90,7 +134,8 @@ namespace nx
         }
     };
 
-    enum class Shape3 : u8 { Sphere, Box, Capsule, Shell };   // a shell is the triangles of its model
+    enum class Shape3 : u8 { Sphere, Box, Capsule, Shell, Hull };   // a shell is the triangles of its model; a hull, convex round it
+    struct HullSet;
 
     // Where something is. An entity that has one is in space rather than on the plane.
     struct Spatial
@@ -112,6 +157,19 @@ namespace nx
     struct Moves;
 
     // What it looks like.
+    // Copies of an entity's look, each placed from where it is: drawn at each of them instead of once, many at once
+    // where the GPU can. Rocks, trees, crowds, debris.
+    struct Copies
+    {
+        static constexpr u32 kMost = 65536;
+        GrowArray<gpu::MeshCopy, MemTag::General> each;   // its world from the entity's, and its tint
+        GrowArray<gpu::MeshCopy, MemTag::Frame> seen;     // those in view now, in the world
+        Vec3 middle;          // a ball round all of them, from the entity
+        float radius = 0;
+        float madeFor = -1;   // the radius of one, as it was when the ball was made
+        bool stale = true;
+    };
+
     struct Appearance
     {
         u32 owner;
@@ -125,6 +183,8 @@ namespace nx
         gpu::Blend blend;
         gpu::Color color;
         float glow, shine;
+        bool material;         // lit physically, as metal and rough say, as a model's parts are
+        float metal, rough;
         bool impostor;         // far away, a picture of it instead
         bool decal;            // laid over what is there: nothing else is laid over it
         Asset* sprite;         // held; a picture of angles across and frames down, instead of a model
@@ -142,6 +202,7 @@ namespace nx
         bool bentReady;
         float bentAt;
         struct Moves* moves;     // owned; what more it does, once it is asked for
+        Copies* copies;          // owned; drawn at each of these instead of once, if there are any
     };
 
     // Animation of a model beyond one animation at a time, made only for those that use it.
@@ -190,6 +251,10 @@ namespace nx
         u32 owner;
         gpu::Color color;
         float range;
+        // A spotlight's, shining the way the entity faces: the cosines of the angles from that way to its edge and to
+        // where it is full. -2 for both: all round.
+        float outer, inner;
+        bool shadows;            // a spotlight's, where the GPU can
     };
 
     struct Collider3
@@ -211,6 +276,8 @@ namespace nx
         Vec3 axes[3];
         const ModelData* model;  // a shell's, once it has arrived
         Vec3 size;
+        const HullSet* hulls;    // a hull's, once what it looks like has arrived
+        u8 hullPoints, hullPieces;
     };
 
     struct Body3
@@ -273,6 +340,8 @@ namespace nx
         const Spatial* getSpatial(u32 id) const { return const_cast<Space*>(this)->getSpatial(id); }
         Appearance* appearance(u32 id);
         Appearance* getAppearance(u32 id);
+        // Its copies, made the first time it is asked for. Null if there is no room.
+        Copies* copies(u32 id);
         Light3* light(u32 id);
         Collider3* collider(u32 id);
         Collider3* getCollider(u32 id);
@@ -310,6 +379,7 @@ namespace nx
         gpu::SpaceLook& look() { return m_look; }
         void setExposureSpeed(float speed) { m_exposureSpeed = speed > 0 ? speed : 0.01f; }
         bool seesDepth() const { return m_solids && m_solids->device() && m_solids->device()->seesDepth(); }
+        bool copiesAtOnce() const { return m_solids && m_solids->device() && m_solids->device()->copiesAtOnce(); }
         void setDecalLimit(u32 limit) { m_decalLimit = limit; }
         Moves* moves(u32 id);   // made if it isn't there
         void pendingAnimation(u32 id, const char* name);
@@ -330,6 +400,30 @@ namespace nx
         bool emit(u32 id, const char* style, float rate);
         u32 particles() const { return m_particleCount; }
         void clearParticles();
+        // Whether a style's particles are on the GPU: asked for, and the GPU can.
+        bool onGpu(u32 style);
+
+        // --- Light brighter than white: drawn so, then brought back for the screen, where the GPU can ---
+        void setHdr(bool on) { m_hdr = on; }
+        bool hdr() const { return m_hdr; }
+        // Traced by rays where the GPU can: shadows from the sun and every light, and with reflections, what shiny
+        // things show of the rest.
+        void setRays(bool on) { m_rays = on; }
+        bool rays() const { return m_rays; }
+        void setRayReflections(bool on) { m_rayReflections = on; }
+        bool rayReflections() const { return m_rayReflections; }
+        // Soft shadows and the dark of corners, with rays: see gpu::View.
+        void setRaySamples(u32 n) { m_raySamples = n < 1 ? 1 : n > 16 ? 16 : n; }
+        u32 raySamples() const { return m_raySamples; }
+        void setRaySunSize(float degrees) { m_raySunSize = degrees < 0 ? 0 : degrees > 20 ? 20 : degrees; }
+        float raySunSize() const { return m_raySunSize; }
+        void setRayLightSize(float metres) { m_rayLightSize = metres < 0 ? 0 : metres; }
+        float rayLightSize() const { return m_rayLightSize; }
+        void setRayOcclusion(float metres) { m_rayOcclusion = metres < 0 ? 0 : metres; }
+        float rayOcclusion() const { return m_rayOcclusion; }
+        // Whether the last view drawn was traced by rays.
+        bool traced() const { return m_traced; }
+        gpu::Hdr& hdrLook() { return m_hdrLook; }
 
         // --- Sound ---
 
@@ -352,6 +446,14 @@ namespace nx
 
         // --- Surroundings ---
 
+        // Orthographic, so many metres seen from top to bottom with nothing smaller for being farther; 0 for perspective.
+        void setOrthographic(float height) { m_ortho = height > 0 ? height : 0; }
+        float orthographic() const { return m_ortho; }
+        // The camera rolled about the way it looks, in degrees, clockwise as it sees.
+        void setRoll(float degrees) { m_roll = degrees; }
+        float roll() const { return m_roll; }
+        // Where a ray through a place on the screen starts: the eye, or in orthographic, on the picture.
+        Vec3 rayStart(const Vec2& screen) const;
         void setCamera(const Vec3& from, const Vec3& to, float angle) { m_cameraEntity=0; m_cameraUp={0,1,0}; m_from = from; m_to = to; m_focusTo[m_focusCount < 3 ? m_focusCount : 3] = to; m_focus[m_focusCount < 3 ? m_focusCount++ : 3] = from; m_angle = angle < 5 ? 5 : angle > 150 ? 150 : angle; }
         void setSun(const Vec3& direction, const gpu::Color& color) { m_sun = direction.normalized(); m_sunColor = color; }
         void setAmbient(const gpu::Color& sky, const gpu::Color& ground) { m_ambientSky = sky; m_ambientGround = ground; }
@@ -426,6 +528,9 @@ namespace nx
 
         // Hills from a number: squares each way (a multiple of 32, up to 256), metres to a square. An island
         // goes down all round, to below 0.
+        // Land as a picture says, its brightness as how high, from nothing to so many metres: a pixel to each square,
+        // up to 256 each way, its middle at the middle. False if there is no room.
+        bool makeLandFrom(const u8* rgba, u32 width, u32 height, float spacing, float tall);
         bool makeLand(u32 seed, u32 squares, float spacing, float height, float roughness, bool island);
         // The same without end: regions of 32 squares are made as the camera comes near, and go as it
         // leaves. Reach is how many regions away.
@@ -652,7 +757,8 @@ namespace nx
             Vec3 half;
             Vec3 axes[3];
             const ModelData* model;
-            Vec3 size;         // a shell's
+            const HullSet* hulls;
+            Vec3 size;         // a shell's or a hull's
             float inverseMass;
             Vec3 inverseInertia;  // along its own axes
             float friction, bounce;
@@ -715,11 +821,20 @@ namespace nx
         void advance(const Appearance& a, int animation, float& time, float dt, bool loop) const;
         void drawAppearance(const Appearance& a, u32 detail, const gpu::View& view, bool shadow, bool see);
         void pickLights(const gpu::View& view, const Vec3& middle, float radius, gpu::MeshDraw& draw) const;
+        // A ball round what it shows, all its copies if it has them, and round one alone.
         void boundsOf(const Appearance& a, const Mat4& world, Vec3& middle, float& radius) const;
+        void oneBounds(const Appearance& a, const Mat4& world, Vec3& middle, float& radius) const;
+        // A draw of it: once, or at each of its copies in view.
+        void drawEach(const Appearance& a, const gpu::MeshDraw& draw, bool shadow);
+        Frustum m_seeing = {};
+        bool m_seeingSet = false;
         void drawBlobs(const gpu::View& view, const Frustum& frustum);
         void emitParticles(float dt);
         void moveParticles(float dt);
         void drawParticles(const gpu::View& view);
+        void stepSwarms(gpu::Device& device);
+        void drawSwarms(gpu::Device& device);
+        gpu::SwarmLook swarmLook(u32 style) const;
         // Colliders and where things can walk, drawn as lines over the view.
         void drawOverlays();
         void listen(float dt);
@@ -737,6 +852,7 @@ namespace nx
         void startLand(u32 seed, float spacing, float height, float roughness);
         bool readThing(JsonTree::Value json, const Vec3& at, bool streamed, const char* file, u32& id);
         void drawLand(const gpu::View& view, const Frustum& frustum, bool shadow);
+        void traceLand();
         void drawWater(const gpu::View& view);
         // cards.cpp: grass, and pictures that face the camera.
         struct GrassCell
@@ -788,6 +904,7 @@ namespace nx
         void voxelsChanged(int fromX, int fromY, int fromZ, int toX, int toY, int toZ);
         void buildVoxelChunk(u32 index);
         void drawVoxels(const gpu::View& view, const Frustum& frustum, bool shadow);
+        void traceVoxels();
         u32 touchVoxels(const Rigid& a, Contact (&contacts)[4]) const;
         float rayVoxels(const Vec3& from, const Vec3& way, int (&cell)[3], Vec3& normal) const;
         // nav.cpp
@@ -807,8 +924,25 @@ namespace nx
         template <typename F>
         static void eachTriangle(const Rigid& shell, const Vec3& low, const Vec3& high, const F& visit);
         static u32 touchShell(const Rigid& a, const Rigid& shell, Contact (&contacts)[4]);
+        static void shellTriangles(const Rigid& shell, const Vec3& low, const Vec3& high, void (*visit)(const Vec3 (&)[3], void*), void* data);
         static float rayShell(const Rigid& shell, const Vec3& from, const Vec3& way, float most, Vec3& normal);
         const ModelData* shellModel(u32 owner) const;
+
+        // convex.cpp
+        struct HullCache
+        {
+            const void* source;
+            u32 points, pieces;
+            HullSet* set;
+            gpu::Mesh mesh;
+        };
+        static u32 touchHull(const Rigid& a, const Rigid& b, Contact (&contacts)[4]);
+        static u32 touchHullTriangles(const Rigid& a, const Rigid& shell, Contact (&contacts)[4]);
+        static float rayHull(const Rigid& r, const Vec3& from, const Vec3& way, float most, Vec3& normal);
+        static u32 hullCorners(const Rigid& r, Vec3* out, u32 room);
+        const HullSet* hullsFor(u32 owner, u32 points, u32 pieces) const;
+        gpu::Mesh hullMesh(const HullSet* set) const;
+        void freeHulls();
 
         // sculpt.cpp
         struct Brush
@@ -890,12 +1024,28 @@ namespace nx
         GrowArray<Appearance> m_appearances;
         GrowArray<Light3> m_lights;
         GrowArray<Collider3> m_colliders;
+        GrowArray<HullCache> m_hullCache;
         GrowArray<Body3> m_bodies;
         GrowArray<Joint3> m_joints3;
         GrowArray<u32> m_rigidOf;     // each entity's place in m_rigid this step, for joints
         GrowArray<Emitter3> m_emitters;
         GrowArray<Particle3> m_particles[16];
         u32 m_particleCount = 0;
+        // Styles on the GPU: each its own swarm, and those that are new this frame.
+        gpu::Swarm m_swarms[16];
+        bool m_swarmFailed[16] = {};
+        GrowArray<gpu::SwarmStart, MemTag::General> m_fresh[16];
+        float m_swarmSeconds = 0;
+        bool m_hdr = false;
+        bool m_rays = false, m_rayReflections = true, m_traced = false;
+        u32 m_raySamples = 4;
+        float m_raySunSize = 1.5f, m_rayLightSize = 0.15f, m_rayOcclusion = 0.8f;
+        GrowArray<gpu::RayThing> m_rayThings;
+        bool traceRays(gpu::Device& device);
+        // The field's shapes as triangles, but planes that join, which go on for ever: made again when they have
+        // changed (no more than about twenty times a second).
+        gpu::Mesh fieldTriangles(gpu::Device& device);
+        gpu::Hdr m_hdrLook;
         gpu::Mesh m_particleMeshes[6];      // used in turn, as each can be filled once a frame
         u32 m_particleMesh = 0;
         MeshData m_particleData;
@@ -908,6 +1058,8 @@ namespace nx
         u32 m_cameraEntity=0;
         void refreshActorCamera(bool focus);
         float m_angle = 60, m_far = 400;
+        float m_ortho = 0, m_roll = 0;
+        bool m_lastOrtho = false;
         Vec3 m_sun = { 0.4f, 0.8f, 0.45f };
         gpu::Color m_sunColor = { 0.9f, 0.86f, 0.78f, 1 };
         gpu::Color m_ambientSky = { 0.38f, 0.44f, 0.55f, 1 }, m_ambientGround = { 0.2f, 0.19f, 0.17f, 1 };
@@ -960,6 +1112,31 @@ namespace nx
         gpu::SpaceLook m_look;
         gpu::Mesh m_editorGridMesh;
         gpu::Mesh m_navMesh;
+        // Lines a script asked for: each a flat triangle, its edges drawn. Kept until it asks for more after an update,
+        // or an update goes by with none asked for.
+        MeshData m_debug;
+        gpu::Mesh m_debugMesh;
+        bool m_debugOld = false;
+    public:
+        static constexpr u32 kMostDebugLines = 20000;
+        void debugLine(const Vec3& a, const Vec3& b, const gpu::Color& color)
+        {
+            if (m_debugOld)
+            {
+                m_debug.clear();
+                m_debugOld = false;
+            }
+            if (m_debug.vertices.count() + 3 <= kMostDebugLines * 3)
+            {
+                const u32 at = m_debug.vertices.count();
+                m_debug.vertex(a, Vec3(0, 1, 0), color, 0, 0);
+                m_debug.vertex(b, Vec3(0, 1, 0), color, 0, 0);
+                m_debug.vertex(b, Vec3(0, 1, 0), color, 0, 0);
+                m_debug.triangle(at, at + 1, at + 2);
+            }
+        }
+        u32 debugLines() const { return m_debug.vertices.count() / 3; }
+    private:
         u32 m_navVersion = 0, m_navMeshVersion = 0;
     public:
         float m_editorOrthoHalfHeight=0; // editor-only orthographic projection, zero is perspective
@@ -973,6 +1150,9 @@ namespace nx
     private:
         float m_exposureSpeed = 2;
         u32 m_landSquares = 0;       // 0: endless
+        GrowArray<float, MemTag::General> m_heightmap;   // from a picture, 0 to 1: how high each corner is
+        u32 m_heightsAcross = 0, m_heightsDown = 0;      // 0: from noise
+        float pictureHeight(int x, int z) const;
         u32 m_landSeed = 0, m_reach = 0, m_regionsWaiting = 0;
         float m_landSpacing = 1, m_landHeight = 0, m_landRough = 0;
         GrowArray<Chunk> m_chunks;
@@ -997,6 +1177,7 @@ namespace nx
         u32 m_fieldLatest = 0;
         MeshData m_fieldData;
         float m_fieldMade = -1;
+        gpu::Field m_fieldMadeFrom;   // what the latest triangles are of
 
         GrowArray<Rigid> m_rigid;
         GrowArray<u32> m_rigidOrder, m_hitters;

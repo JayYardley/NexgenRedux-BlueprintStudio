@@ -7,6 +7,7 @@
 #include "rig.h"
 #include "blueprint_fixtures.h"
 #include "scene/world.h"
+#include "scene/hulls.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/graph_geometry.h"
@@ -2785,6 +2786,35 @@ NX_TEST(nativeActorPhysicsAndInstanceOverridesRun)
     NX_EXPECT(collider&&collider->shape==Shape3::Box);
 }
 
+NX_TEST(nativeActorConvexCollisionRuns)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool ok=doc.createVisualAsset("actor",id,error)&&
+        doc.setVisualActorProperty(id,0,"convexCollision","convex:16,4",error)&&
+        doc.setVisualActorProperty(id,0,"mass","1",error)&&
+        doc.setVisualActorProperty(id,0,"gravity","1",error)&&
+        doc.placeVisualActor("Screen",id,"0,3,0",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(ok);if(!ok)return;
+    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Native convex actor\"}";
+    r.platform.files["showcase/main/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.step(3);NX_EXPECT(!r.screens.failed());
+    if(!r.services.world){NX_EXPECT(false);return;}
+    auto& world=*r.services.world;
+    const auto actor=world.findNamed("Root");NX_EXPECT(actor);if(!actor)return;
+    auto& space=world.space();space.setGround(0);space.m_showShapes=true;
+    r.step(300);
+    const auto* collider=space.getCollider(actor);
+    NX_EXPECT(collider&&collider->shape==Shape3::Hull&&collider->hullPoints==16&&collider->hullPieces==4);
+    NX_EXPECT(collider&&collider->hulls&&collider->hulls->pieces.count()>0);
+    if(collider&&collider->hulls)
+        for(const auto& piece:collider->hulls->pieces)NX_EXPECT(piece.points<=16);
+    const auto* spatial=space.getSpatial(actor);
+    NX_EXPECT(spatial&&fabsf(spatial->place.y-0.5f)<0.08f);
+    NX_EXPECT(!r.screens.failed());
+}
+
 NX_TEST(nativeNestedWidgetDesignerCompilesIntoLiveRuntime)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
@@ -4338,7 +4368,7 @@ NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
     if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
     r.step(3);r.screens.setDevelopmentPaused(true);
     const auto entries=blueprintReferenceCatalogue(r.platform);
-    NX_EXPECT(entries.size()==85);
+    NX_EXPECT(entries.size()==100);
     size_t direct=0,adaptations=0,blocked=0;
     for(const auto& entry:entries)
     {

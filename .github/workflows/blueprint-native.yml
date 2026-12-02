@@ -36,6 +36,11 @@ jobs:
       - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Enable compiler cache
         run: echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+      - name: Initialize pinned third-party source headers for dependency audit
+        run: |
+          if git ls-files --stage engine/third_party | grep -q '^160000 '; then
+            git submodule update --init --recursive engine/third_party
+          fi
       - name: Check engine self-contained dependency policy
         run: cmake -DROOT="$GITHUB_WORKSPACE/engine" -P engine/cmake/CheckSelfContained.cmake
       - name: Check generated catalogue
@@ -66,7 +71,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref || github.sha }}
-          submodules: true
+          submodules: recursive
           persist-credentials: false
       - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Enable compiler cache
@@ -97,7 +102,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref || github.sha }}
-          submodules: true
+          submodules: recursive
           persist-credentials: false
       - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Enable compiler cache
@@ -117,10 +122,13 @@ jobs:
           test -s NexgenRedux-Media/media/showcase/channels/main.as
           test -s NexgenRedux-Media/media/showcase/channels/asset/stage.png
           build/showcase/nexgen --screen hub --null --frames 120 --saves "$RUNNER_TEMP/bp-hub"
+          if test -f engine/scene/hulls.h; then
+            build/showcase/nexgen --screen hulls --null --frames 240 --saves "$RUNNER_TEMP/bp-hulls"
+          fi
           xvfb-run -a -s "-screen 0 1280x720x24 -noreset" build/showcase/nexgen --screen channels --hidden --silent --frames 120 --saves "$RUNNER_TEMP/bp-channels"
       - name: Run native document and engine tests
         run: ctest --test-dir build --output-on-failure --timeout 300 -R '^(blueprint_runtime|blueprint_native_document|blueprint_platform_files|blueprint_debugger|blueprint_remote_trace)$'
-      - name: Report all 85 native Redux reference import results
+      - name: Report all pinned native Redux reference import results
         if: ${{ !cancelled() }}
         run: |
           python3 - <<'PY'
@@ -134,7 +142,9 @@ jobs:
           ids = [row.split(" | ", 1)[0] for row in screens]
           for row in rows:
               print("REFERENCE AUDIT " + row)
-          assert len(totals) == 1 and len(ids) == len(set(ids)) == 85, (len(totals), len(ids), len(set(ids)))
+          catalog = Path("engine/tools/blueprint/studio_reference_catalog.inc").read_text().split("studioReferenceMedia",1)[0]
+          expected = re.findall(r'"([^"]+)"', catalog)
+          assert len(totals) == 1 and len(ids) == len(set(ids)) == len(expected) and set(ids) == set(expected), (len(totals), len(ids), len(set(ids)), len(expected), sorted(set(expected)-set(ids)))
           counts = Counter()
           for row in screens:
               _, status, detail = row.split(" | ", 2)
@@ -243,7 +253,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref || github.sha }}
-          submodules: true
+          submodules: recursive
           persist-credentials: false
       - name: Configure
         run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release

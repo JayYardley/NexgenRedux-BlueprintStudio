@@ -22,7 +22,7 @@ namespace nx
         }
     }
 
-    enum class Verb : u8 { Play, Stop, Volume, Pan, Pitch, Pause, BusVolume, Master, Effects, GiveReverb, GiveEcho, GiveWaver };
+    enum class Verb : u8 { Play, Stop, Volume, Pan, Pitch, Pause, Seek, Loop, BusVolume, Master, Effects, GiveReverb, GiveEcho, GiveWaver };
 
     struct Audio::Command
     {
@@ -94,6 +94,10 @@ namespace nx
             destroy(m_output);
             m_output = nullptr;
         }
+        memFree(m_heard);
+        m_heard = nullptr;
+        m_heardSize = m_heardStart = m_heardCount = 0;
+        m_listening = false;
         if (m_channels)
         {
             // The mixing thread has gone, so this one may finish its work.
@@ -163,8 +167,69 @@ namespace nx
         return true;
     }
 
+    bool Audio::listen(bool on)
+    {
+        if (m_output == nullptr || on == m_listening)
+        {
+            return on == m_listening;
+        }
+        m_heardStart = m_heardCount = 0;
+        m_hearingLevel = 0;
+        m_listening = m_output->listen(on) && on;
+        if (m_listening && m_heard == nullptr)
+        {
+            m_heardSize = m_output->hearingRate() * 10;
+            m_heard = static_cast<float*>(memAlloc(sizeof(float) * m_heardSize, MemTag::Audio));
+            if (m_heard == nullptr)
+            {
+                m_output->listen(false);
+                m_listening = false;
+            }
+        }
+        return m_listening == on;
+    }
+
+    u32 Audio::takeHeard(float* into, u32 most)
+    {
+        const u32 count = m_heardCount < most ? m_heardCount : most;
+        for (u32 i = 0; i < count; i++)
+        {
+            into[i] = m_heard[(m_heardStart + i) % m_heardSize];
+        }
+        m_heardStart = m_heardSize ? (m_heardStart + count) % m_heardSize : 0;
+        m_heardCount -= count;
+        return count;
+    }
+
     void Audio::update()
     {
+        // What the microphone heard since the last update: kept, ten seconds at most, and how loud it was.
+        if (m_listening && m_output)
+        {
+            float chunk[1024];
+            double sum = 0;
+            u32 total = 0;
+            for (u32 got = m_output->heard(chunk, 1024); got; got = m_output->heard(chunk, 1024))
+            {
+                for (u32 i = 0; i < got; i++)
+                {
+                    sum += static_cast<double>(chunk[i]) * chunk[i];
+                    // Kept round and round: once full, the oldest makes room.
+                    m_heard[(m_heardStart + m_heardCount) % m_heardSize] = chunk[i];
+                    if (m_heardCount < m_heardSize)
+                    {
+                        m_heardCount++;
+                    }
+                    else
+                    {
+                        m_heardStart = (m_heardStart + 1) % m_heardSize;
+                    }
+                }
+                total += got;
+            }
+            const float level = total ? static_cast<float>(sqrt(sum / total)) * 1.4f : 0;
+            m_hearingLevel = level > m_hearingLevel ? (level < 1 ? level : 1) : m_hearingLevel * 0.85f;
+        }
         m_clock++;
         for (Slot& slot : m_slots)
         {
@@ -354,6 +419,46 @@ namespace nx
         return slotOf(voice) != nullptr;
     }
 
+    void Audio::seek(Voice voice, float seconds)
+    {
+        if (slotOf(voice))
+        {
+            Command command = {};
+            command.verb = Verb::Seek;
+            command.voice = static_cast<u8>(voice.value & 0xFF);
+            command.generation = voice.value >> 8;
+            command.value = seconds > 0 ? seconds : 0;
+            send(command);
+        }
+    }
+
+    void Audio::setLoop(Voice voice, bool loop, float start, float end)
+    {
+        if (slotOf(voice))
+        {
+            Command command = {};
+            command.verb = Verb::Loop;
+            command.voice = static_cast<u8>(voice.value & 0xFF);
+            command.generation = voice.value >> 8;
+            command.options.loop = loop;
+            command.value = start > 0 ? start : 0;
+            command.seconds = end > 0 ? end : 0;
+            send(command);
+        }
+    }
+
+    // The source to a frame, what is buffered left as it is. False if it can't go there.
+    static bool seekSource(const SoundData& sound, SoundDecoder* decoder, u64& played, u64 frame)
+    {
+        frame = frame < sound.frames ? frame : sound.frames;
+        if (decoder && !seekDecoder(*decoder, static_cast<u32>(frame)))
+        {
+            return false;
+        }
+        played = frame;
+        return true;
+    }
+
     float Audio::position(Voice voice) const
     {
         const Slot* slot = slotOf(voice);
@@ -426,6 +531,21 @@ namespace nx
         command.verb = Verb::Master;
         command.value = m_master;
         send(command);
+    }
+
+    void Audio::keep(Voice voice)
+    {
+        Slot* slot = slotOf(voice);
+        if (slot == nullptr || voice.value == m_kept.value)
+        {
+            return;
+        }
+        if (slotOf(m_kept))
+        {
+            stop(m_kept, 1.0f);
+        }
+        slot->group = 0;   // no screen's
+        m_kept = voice;
     }
 
     void Audio::stopGroup(u32 group, float fadeOut)
@@ -615,6 +735,19 @@ namespace nx
         case Verb::Pause:
             channel.paused = c.value != 0 && !channel.stopping;
             break;
+        case Verb::Seek:
+            if (seekSource(*channel.sound, channel.decoder, channel.played, static_cast<u64>(c.value * channel.sound->rate)))
+            {
+                channel.position = 0;
+                channel.available = 0;
+                channel.ended = false;
+            }
+            break;
+        case Verb::Loop:
+            channel.options.loop = c.options.loop;
+            channel.options.loopStart = c.value;
+            channel.options.loopEnd = c.seconds;
+            break;
         default:
             break;
         }
@@ -647,14 +780,24 @@ namespace nx
                 ch.position -= used;
                 ch.available = keep;
                 u32 got = 0;
-                const u32 room = kSourceChunk + 1 - keep;
+                u32 room = kSourceChunk + 1 - keep;
                 i16* to = ch.samples + static_cast<size_t>(keep) * channels;
+                // A loop's points, in frames: back to its start from its end (the sound's, if it has none).
+                const u64 loopStart = static_cast<u64>(ch.options.loopStart * sound.rate);
+                const u64 loopEnd = ch.options.loopEnd > 0 ? static_cast<u64>(ch.options.loopEnd * sound.rate) : 0;
+                if (ch.options.loop && loopEnd > loopStart && ch.played >= loopEnd)
+                {
+                    seekSource(sound, ch.decoder, ch.played, loopStart);
+                }
+                if (ch.options.loop && loopEnd > loopStart && ch.played < loopEnd && loopEnd - ch.played < room)
+                {
+                    room = static_cast<u32>(loopEnd - ch.played);
+                }
                 if (ch.decoder)
                 {
                     got = decode(*ch.decoder, to, room);
-                    if (got == 0 && ch.options.loop && rewindDecoder(*ch.decoder))
+                    if (got == 0 && ch.options.loop && seekSource(sound, ch.decoder, ch.played, loopStart < sound.frames ? loopStart : 0))
                     {
-                        ch.played = 0;
                         got = decode(*ch.decoder, to, room);
                     }
                 }
@@ -662,7 +805,7 @@ namespace nx
                 {
                     if (ch.played >= sound.frames && ch.options.loop)
                     {
-                        ch.played = 0;
+                        ch.played = loopStart < sound.frames ? loopStart : 0;
                     }
                     const u64 left = sound.frames - ch.played;
                     got = left < room ? static_cast<u32>(left) : room;

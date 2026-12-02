@@ -1,11 +1,11 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns="https://github.com/avaloniaui" xmlns:n="using:NexgenCook" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="NexgenCook.NewGameWindow" Title="Nexgen Cook: a new game" Icon="avares://nexgen-cook/cook.ico" Width="720" Height="520" MinWidth="560" MinHeight="440"
         Background="#10141F" WindowStartupLocation="CenterOwner">
   <Window.Styles>
     <Style Selector="TextBlock.label"><Setter Property="Foreground" Value="#8A94AE" /><Setter Property="FontSize" Value="13" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
     <Style Selector="Border.card"><Setter Property="Background" Value="#182032" /><Setter Property="CornerRadius" Value="10" /><Setter Property="Padding" Value="18" /></Style>
   </Window.Styles>
-  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="20" RowSpacing="14">
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="20" RowSpacing="14">
     <StackPanel Spacing="4">
       <TextBlock Text="A new game" FontSize="24" FontWeight="SemiBold" />
       <TextBlock Classes="label" TextWrapping="Wrap"
@@ -27,9 +27,10 @@
     </Border>
     <TextBlock x:Name="About" Grid.Row="2" Classes="label" TextWrapping="Wrap" VerticalAlignment="Top" />
     <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-      <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#A8B2CB" />
       <Button x:Name="OpenIt" Grid.Column="1" Content="Open its folder" IsVisible="False" />
       <Button x:Name="Make" Grid.Column="2" Content="Make it" Classes="accent" Width="110" HorizontalContentAlignment="Center" />
     </Grid>
+    <!-- What is going on, along the bottom, edge to edge. -->
+    <n:StatusBar x:Name="Status" Grid.Row="4" Margin="-20,0,-20,-20" />
   </Grid>
 </Window>

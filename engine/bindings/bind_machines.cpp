@@ -2,6 +2,9 @@
 #include "gpu/gpu.h"
 #include "platform/machines.h"
 
+#include <scriptarray/scriptarray.h>
+#include "scene/space.h"
+
 // What each kind of machine can do that others can't, beside the original Xbox's in bind_xbox.cpp. Each is a
 // namespace of its own, there everywhere so that scripts run anywhere: elsewhere `available` is false.
 namespace nx
@@ -27,6 +30,95 @@ namespace nx
         void x360Dashboard() { xbox360::toDashboard(); }
         void x360Restart() { xbox360::restart(); }
         void x360PowerOff() { xbox360::powerOff(); }
+        bool x360Mount(const std::string& name, const std::string& device) { return xbox360::mount(name.c_str(), device.c_str()); }
+        bool x360Unmount(const std::string& name) { return xbox360::unmount(name.c_str()); }
+        u32 x360DriveSize(const std::string& name)
+        {
+            u64 total = 0, free = 0;
+            return xbox360::driveSpace(name.c_str(), total, free) ? static_cast<u32>(total / (1024 * 1024)) : 0;
+        }
+        u32 x360DriveFree(const std::string& name)
+        {
+            u64 total = 0, free = 0;
+            return xbox360::driveSpace(name.c_str(), total, free) ? static_cast<u32>(free / (1024 * 1024)) : 0;
+        }
+        bool x360Guide() { return xbox360::guideOpen(); }
+        u32 x360StorageChanges() { return xbox360::storageChanges(); }
+        u32 x360SignInChanges() { return xbox360::signInChanges(); }
+        bool x360AskText(const std::string& title, const std::string& description, const std::string& given, u32 most, bool password)
+        {
+            return xbox360::askText(title.c_str(), description.c_str(), given.c_str(), most, password);
+        }
+        bool x360AskChoice(const std::string& title, const std::string& text, CScriptArray* buttons)
+        {
+            std::string list[3];
+            const u32 count = buttons ? (buttons->GetSize() < 3 ? buttons->GetSize() : 3) : 0;
+            for (u32 i = 0; i < count; i++)
+            {
+                list[i] = *static_cast<const std::string*>(buttons->At(i));
+            }
+            return xbox360::askChoice(title.c_str(), text.c_str(), list, count);
+        }
+        bool x360AskStorage(u32 megabytes) { return xbox360::askStorage(static_cast<u64>(megabytes) * 1024 * 1024); }
+        bool x360UseStorage(u32 device) { return services().platform->moveSaves(device); }
+        Pixels* x360Picture(u32 player, bool small)
+        {
+            std::string rgba;
+            u32 side = 0;
+            return xbox360::playerPicture(player, small, rgba, side) ? pixelsFromRgba(reinterpret_cast<const u8*>(rgba.data()), side, side) : nullptr;
+        }
+        std::string x360Profile(u32 player, u32 id, u32& kind)
+        {
+            std::string bytes;
+            return xbox360::profileSetting(player, id, kind, bytes) ? bytes : "";
+        }
+        bool x360SetProfile(u32 player, u32 id, const std::string& bytes, u32 kind) { return xbox360::setProfileSetting(player, id, kind, bytes); }
+        std::string x360Compress(const std::string& bytes)
+        {
+            std::string out;
+            return xbox360::compress(bytes, out) ? out : "";
+        }
+        std::string x360Decompress(const std::string& bytes, u32 size)
+        {
+            std::string out;
+            return xbox360::decompress(bytes, size, out) ? out : "";
+        }
+        float g_joints[6][20][4];
+        u32 g_bodies = 0;
+        bool x360ShowAvatar(u32 player, float x, float y, float width, float height, u32 view) { return xbox360::showAvatar(player, x, y, width, height, view); }
+        bool x360HearVoice(u64 xuid, const std::string& data) { return xbox360::hearVoice(xuid, data); }
+        u32 x360ReadKinect()
+        {
+            g_bodies = xbox360::readKinect(g_joints);
+            return g_bodies;
+        }
+        CScriptArray* x360Joints(u32 body)
+        {
+            CScriptArray* out = CScriptArray::Create(asGetActiveContext()->GetEngine()->GetTypeInfoByDecl("array<Vec3>"), body < 6 && (g_bodies & (1u << body)) ? 20 : 0);
+            for (asUINT j = 0; j < out->GetSize(); j++)
+            {
+                *static_cast<Vec3*>(out->At(j)) = Vec3(g_joints[body][j][0], g_joints[body][j][1], g_joints[body][j][2]);
+            }
+            return out;
+        }
+        CScriptArray* x360JointsSure(u32 body)
+        {
+            CScriptArray* out = CScriptArray::Create(asGetActiveContext()->GetEngine()->GetTypeInfoByDecl("array<uint>"), body < 6 && (g_bodies & (1u << body)) ? 20 : 0);
+            for (asUINT j = 0; j < out->GetSize(); j++)
+            {
+                *static_cast<u32*>(out->At(j)) = static_cast<u32>(g_joints[body][j][3]);
+            }
+            return out;
+        }
+        std::string x360Smc(CScriptArray* request)
+        {
+            u8 sent[16] = {}, answer[16] = {};
+            for (asUINT i = 0; request && i < request->GetSize() && i < 16; i++)
+            {
+                sent[i] = static_cast<u8>(*static_cast<const u32*>(request->At(i)));
+            }
+            return xbox360::smc(sent, answer) ? std::string(reinterpret_cast<const char*>(answer), 16) : std::string();
+        }
 
         // --- Xbox One and Series ---
         bool oneAvailable() { return xboxone::available(); }
@@ -89,6 +181,17 @@ namespace nx
         u32 windowWidth() { u32 w = 0, h = 0; services().device->size(w, h); return w; }
         u32 windowHeight() { u32 w = 0, h = 0; services().device->size(w, h); return h; }
         bool windowResize(u32 width, u32 height) { return platform().setWindowSize(width, height); }
+        Vec2 windowPlace()
+        {
+            int x = 0, y = 0;
+            platform().windowPlace(x, y);
+            return { static_cast<float>(x), static_cast<float>(y) };
+        }
+        void windowSetPlace(const Vec2& at) { platform().setWindowPlace(static_cast<int>(at.x), static_cast<int>(at.y)); }
+        bool windowMinimumSize(u32 width, u32 height) { return platform().setMinimumSize(width, height); }
+        bool windowMaximised() { return platform().maximised(); }
+        void windowSetMaximised(bool on) { platform().setMaximised(on); }
+        float windowRefreshRate() { return platform().refreshRate(); }
         bool g_vsync = true;
         bool windowVsync() { return g_vsync; }
         void windowSetVsync(bool on) { g_vsync = on; services().device->setWait(on); }
@@ -100,11 +203,33 @@ namespace nx
             const PointerShape shape = static_cast<PointerShape>(value);
             if (value >= 0 && value < static_cast<int>(PointerShape::Count))
             {
+                forgetPointerPicture();
                 g_pointer = shape;
                 platform().setPointer(shape);
             }
         }
         bool windowFocused() { return platform().focused(); }
+        u32 windowDisplays() { return platform().displayCount(); }
+        u32 windowDisplay() { return platform().currentDisplay(); }
+        Vec2 windowDisplaySize(int index)
+        {
+            u32 w = 0, h = 0;
+            const u32 which = index < 0 ? platform().currentDisplay() : static_cast<u32>(index);
+            if (!platform().displaySize(which, w, h) && which == 0)
+            {
+                services().device->size(w, h);   // a console's screen: what is drawn
+            }
+            return Vec2(static_cast<float>(w), static_cast<float>(h));
+        }
+        float windowDpiScale() { return platform().dpiScale(); }
+        int windowAntialias() { return services().solids ? static_cast<int>(services().solids->antialias()) : 0; }
+        void windowSetAntialias(int value)
+        {
+            if (services().solids && value >= 0 && value <= static_cast<int>(Antialias::Msaa))
+            {
+                services().solids->setAntialias(static_cast<Antialias>(value));
+            }
+        }
 
         // The time of day; -1, or nothing, where it can't be told.
         int timePart(int which)
@@ -236,6 +361,51 @@ namespace nx
         bool systemCharging() { return windows::available() ? windows::charging() : mac::available() ? mac::charging() : linux_::available() ? linux_::charging() : false; }
     }
 
+    bool windowWaits() { return windowVsync(); }
+    void setWindowWaits(bool on) { g_vsync = on; }
+
+    namespace
+    {
+        std::vector<std::string> g_arguments;
+
+        CScriptArray* systemArguments()
+        {
+            CScriptArray* out = CScriptArray::Create(asGetActiveContext()->GetEngine()->GetTypeInfoByDecl("array<string>"), static_cast<asUINT>(g_arguments.size()));
+            for (size_t i = 0; i < g_arguments.size(); i++)
+            {
+                out->SetValue(static_cast<asUINT>(i), &g_arguments[i]);
+            }
+            return out;
+        }
+        std::string systemChooseFile(const std::string& title, const std::string& kinds, bool save, const std::string& suggested)
+        {
+            return services().platform->chooseFile(title.c_str(), kinds.c_str(), save, suggested.c_str());
+        }
+        bool systemWriteChosen(const std::string& bytes) { return services().platform->writeChosen(bytes.data(), bytes.size()); }
+        CScriptArray* systemChooseFolder(const std::string& title)
+        {
+            const std::vector<std::string> names = services().platform->chooseFolder(title.c_str());
+            CScriptArray* out = CScriptArray::Create(asGetActiveContext()->GetEngine()->GetTypeInfoByDecl("array<string>"), static_cast<asUINT>(names.size()));
+            for (asUINT i = 0; i < names.size(); i++)
+            {
+                *static_cast<std::string*>(out->At(i)) = names[i];
+            }
+            return out;
+        }
+        bool systemNotify(const std::string& title, const std::string& text) { return services().platform->notify(title.c_str(), text.c_str()); }
+        bool g_awake = false;
+        bool systemAwake() { return g_awake; }
+        void systemSetAwake(bool on)
+        {
+            g_awake = on;
+            services().platform->keepAwake(on);
+        }
+        bool systemSay(const std::string& text) { return services().platform->say(text.c_str()); }
+        void systemStopSaying() { services().platform->stopSaying(); }
+    }
+
+    void setGameArguments(const std::vector<std::string>& arguments) { g_arguments = arguments; }
+
     void bindMachines(Binder& b)
     {
         b.enumType("Pointer", "How the mouse pointer looks over the window.");
@@ -248,6 +418,11 @@ namespace nx
             b.enumValue(shapes[i], static_cast<int>(i), meanings[i]);
         }
 
+        b.enumType("Antialias", "How the edges of things in space are smoothed.");
+        b.enumValue("AntialiasOff", 0, "Not at all: the sharpest, and the quickest.");
+        b.enumValue("AntialiasFxaa", 1, "By a pass over each view once it is drawn: cheap, on every GPU with effects, and with every look. A little softer.");
+        b.enumValue("AntialiasMsaa", 2, "With four samples to a pixel, on Windows, Linux and macOS: the cleanest. Where a view's look reads its depth (occlusion, reflections, focus, exposure), or the GPU can't, that view is smoothed as by AntialiasFxaa instead. A screen effect after it that asks depthAt sees the sky.");
+
         b.section("Window", "The window, on a computer: full-screen or not, its size, title and pointer, and messages. On a console there is only the screen: `available` is false, and changing it does nothing.");
         b.names("Window");
         b.function("bool get_available() property", NX_FN(windowAvailable), "Whether there is a window to change: on Windows, Linux and macOS.");
@@ -258,17 +433,38 @@ namespace nx
         b.function("uint get_width() property", NX_FN(windowWidth), "Pixels across what is drawn: the window's inside, or the screen.");
         b.function("uint get_height() property", NX_FN(windowHeight), "Pixels down.");
         b.function("bool resize(uint width, uint height)", NX_FN(windowResize), "Makes its inside so many pixels, while it isn't full-screen. False where it can't be.");
+        b.function("Vec2 get_place() property", NX_FN(windowPlace), "Where its top left is on the desktop: pixels, or points on macOS.");
+        b.function("void set_place(const Vec2 &in) property", NX_FN(windowSetPlace), "Moves it there, while it isn't full-screen.");
+        b.function("bool smallest(uint width, uint height)", NX_FN(windowMinimumSize), "The smallest the player may make its inside, in pixels: 0 for no less than the system's own. False where it can't be.");
+        b.function("bool get_maximised() property", NX_FN(windowMaximised), "Whether it fills the desktop, its frame still round it.");
+        b.function("void set_maximised(bool) property", NX_FN(windowSetMaximised), "Fills the desktop, or goes back to its size.");
+        b.function("float get_refreshRate() property", NX_FN(windowRefreshRate), "How many times a second the display it is on is drawn: 60, 144... 0 where it can't be said, as on Linux.");
         b.function("bool get_vsync() property", NX_FN(windowVsync), "Whether each frame waits for the screen's refresh: true to begin with.");
         b.function("void set_vsync(bool) property", NX_FN(windowSetVsync), "Waits for the refresh, smooth and without tearing, or doesn't, for as many frames as it can make. Consoles always wait.");
+        b.function("Antialias get_antialias() property", NX_FN(windowAntialias), "How the edges of things in space are smoothed. Off at first: a game that lets the player choose keeps the choice itself.");
+        b.function("void set_antialias(Antialias) property", NX_FN(windowSetAntialias), "How the edges of things in space are smoothed, for every view. Text and the interface stay sharp.");
         b.function("Pointer get_pointer() property", NX_FN(windowPointer), "How the pointer looks.");
         b.function("void set_pointer(Pointer) property", NX_FN(windowSetPointer), "Changes how it looks over the window, until changed again: a hand over a button, a bar over a field.");
         b.function("bool get_focused() property", NX_FN(windowFocused), "Whether it is the window being used: false while the player is in another, which is a time to pause.");
+        b.function("uint get_displays() property", NX_FN(windowDisplays), "How many displays there are: 1 on a console. Linux counts all of X's monitors as one.");
+        b.function("uint get_display() property", NX_FN(windowDisplay), "Which the window is most on, from 0.");
+        b.function("Vec2 displaySize(int display = -1)", NX_FN(windowDisplaySize), "A display's size in pixels, the window's own if -1: for choosing a window's size, or a full screen's. 0, 0 if there is no such display.");
+        b.function("float get_dpiScale() property", NX_FN(windowDpiScale), "How many pixels the system draws where a plain display draws one: 1 at 96 dots an inch, 1.5 or 2 on a sharp laptop's or a Retina display. 1 on a console.");
         b.function("bool message(const string &in title, const string &in text)", NX_FN(windowMessage), "The system's own box with a message and OK, waited for. False where there is none: on a console, or Linux with no zenity, kdialog or xmessage.");
         b.function("bool ask(const string &in title, const string &in question)", NX_FN(windowAsk), "The same with Yes and No: true for yes.");
         b.names("");
 
         b.section("System", "What every machine can say about itself, and do, in the same way.");
         b.names("System");
+        b.function("array<string>@ get_arguments() property", NX_FN(systemArguments), "What was given on the command line after \"--\", for the game itself: `nexgen -- level3 easy`.");
+        b.function("string chooseFile(const string &in title, const string &in kinds = \"\", bool save = false, const string &in suggested = \"\")", NX_FN(systemChooseFile), "The system's own dialog for a file, waited for; kinds are its endings, as \"png;jpg\". To open, the file is brought in as the player's own and its name given back, as \"own:level.json\", for Assets and the rest to read. To save, its name is given back and writeChosen writes it. Empty if nothing was chosen. On Windows, Linux (with zenity or kdialog) and macOS.");
+        b.function("array<string>@ chooseFolder(const string &in title)", NX_FN(systemChooseFolder), "The system's own dialog for a folder, waited for: each file directly in it is brought in as the player's own, as chooseFile brings one, and their names given back, as \"own:level1.json\". None if nothing was chosen. On Windows, Linux (with zenity or kdialog) and macOS.");
+        b.function("bool writeChosen(const string &in bytes)", NX_FN(systemWriteChosen), "Writes the whole of the file where the player last chose to save one: there, and nowhere else.");
+        b.function("bool notify(const string &in title, const string &in text)", NX_FN(systemNotify), "A notice from the system, outside the window, as when something long has finished. On Linux it needs notify-send.");
+        b.function("bool get_keepAwake() property", NX_FN(systemAwake), "Whether the screen is kept on.");
+        b.function("void set_keepAwake(bool) property", NX_FN(systemSetAwake), "Keeps the screen on and the machine awake meanwhile, for a film or a long wait.");
+        b.function("bool say(const string &in text)", NX_FN(systemSay), "Says words aloud in the system's own voice, over any it was saying. On Linux it needs spd-say or espeak-ng.");
+        b.function("void stopSaying()", NX_FN(systemStopSaying), "Stops it.");
         b.function("string get_clipboard() property", NX_FN(systemClipboard), "The text that was copied. Where the system has no clipboard, as on a console, the game keeps its own.");
         b.function("void set_clipboard(const string &in) property", NX_FN(systemSetClipboard), "Copies text, to paste elsewhere or here. On Linux it needs wl-copy, xclip or xsel.");
         b.function("string get_locale() property", NX_FN(systemLocale), "The language and region it is set to, as \"en-GB\" or \"pt-BR\"; a console says the language only, as \"ja\". \"en\" if it can't be told.");
@@ -303,6 +499,48 @@ namespace nx
         b.function("void toDashboard()", NX_FN(x360Dashboard), "Leaves for the dashboard.");
         b.function("void restart()", NX_FN(x360Restart), "Restarts the console.");
         b.function("void powerOff()", NX_FN(x360PowerOff), "Turns it off.");
+        b.function("bool mount(const string &in name, const string &in device)", NX_FN(x360Mount), "Gives a device a name, so that \"name:\\\\Folder\" is a path: \"hdd\" for \"\\\\Device\\\\Harddisk0\\\\Partition1\", \"usb0\" for \"\\\\Device\\\\Mass0\", \"dvd\" for \"\\\\Device\\\\Cdrom0\". Then Xbox360::open, files and folders reach it.");
+        b.function("bool unmount(const string &in name)", NX_FN(x360Unmount), "Takes the name away.");
+        b.function("uint driveSize(const string &in name)", NX_FN(x360DriveSize), "Megabytes on a drive by its name, as \"hdd\", or 0 if it isn't there.");
+        b.function("uint driveFree(const string &in name)", NX_FN(x360DriveFree), "Megabytes free.");
+        b.function("bool get_guideOpen() property", NX_FN(x360Guide), "Whether the system's guide is over the game: pause it meanwhile.");
+        b.function("uint get_storageChanges() property", NX_FN(x360StorageChanges), "How many times a memory unit or USB stick has gone in or out since the title started.");
+        b.function("uint get_signInChanges() property", NX_FN(x360SignInChanges), "How many times someone has signed in or out.");
+        b.function("bool askText(const string &in title, const string &in description, const string &in given = \"\", uint most = 64, bool password = false)", NX_FN(x360AskText), "Shows the system's keyboard, for a name or an address: `asked` says when it is done, and `answer` what was typed. One box at a time.");
+        b.function("bool askChoice(const string &in title, const string &in text, const array<string> &in buttons)", NX_FN(x360AskChoice), "Shows the system's message, with up to three buttons: `choice` says which was pressed.");
+        b.function("bool askStorage(uint megabytes = 1)", NX_FN(x360AskStorage), "Asks the player where to keep saves, among the devices with so much room: `storage` says which. useStorage moves the saves there.");
+        b.function("bool showSignIn(uint panes = 1)", NX_FN(xbox360::showSignIn), "Shows the system's sign-in, for as many players as panes.");
+        b.function("int get_asked() property", NX_FN(xbox360::asked), "0 while a box is up, 1 when it was answered, 2 when it was cancelled, -1 if none was asked.");
+        b.function("string get_answer() property", NX_FN(xbox360::answerText), "What was typed on the keyboard.");
+        b.function("int get_choice() property", NX_FN(xbox360::answerChoice), "Which button was pressed, from 0; -1 if none.");
+        b.function("uint get_storage() property", NX_FN(xbox360::answerStorage), "The device chosen, or 0.");
+        b.function("bool useStorage(uint device)", NX_FN(x360UseStorage), "Keeps saves on that device from now on: those already there are kept with it. The game asks again each time it starts, as 360 games do.");
+        b.function("bool signedIn(uint player)", NX_FN(xbox360::signedIn), "Whether someone is signed in as that player, 0 to 3.");
+        b.function("string playerName(uint player)", NX_FN(xbox360::playerName), "Their gamertag, or empty.");
+        b.function("string playerId(uint player)", NX_FN(xbox360::playerId), "A number the system knows them by, in hex: to tell their saves apart, kept on the console.");
+        b.function("Pixels@ playerPicture(uint player, bool small = false)", NX_FN(x360Picture), "Their gamer picture, 64 a side (32 small), or null.");
+        b.function("int padKind(uint pad)", NX_FN(xbox360::padKind), "What a pad is: 1 a controller, 2 a wheel, 3 an arcade stick, 4 a flight stick, 5 a dance pad, 6 a guitar, 8 drums. -1 if none is there.");
+        b.function("bool get_playerMusic() property", NX_FN(xbox360::playerMusic), "Whether the player's own music is playing, from the guide: the game's own music would go under it.");
+        b.function("string smc(const array<uint> &in request)", NX_FN(x360Smc), "Sixteen bytes to the system controller, and the sixteen it answers. Nothing is checked.");
+        b.function("string profileSetting(uint player, uint id, uint &out kind)", NX_FN(x360Profile), "A player's profile setting by the SDK's own id (XPROFILE_...), raw: its bytes, numbers low byte first and text as UTF-8, and its kind: 1 a 32-bit number, 2 a 64-bit one, 3 a double, 4 text, 5 a float, 6 bytes. Empty if there is none.");
+        b.function("bool setProfileSetting(uint player, uint id, const string &in bytes, uint kind = 6)", NX_FN(x360SetProfile), "Writes one, as it is given: the system lets a title write only its own (XPROFILE_TITLE_SPECIFIC1 to 3), about 1 KB each, which go with the profile.");
+        b.function("string compress(const string &in bytes)", NX_FN(x360Compress), "Squeezed with LZX, as the system's own packages are. Empty if it couldn't be.");
+        b.function("string decompress(const string &in bytes, uint size)", NX_FN(x360Decompress), "Back again, to so many bytes as it was.");
+        b.function("bool startKinect()", NX_FN(xbox360::startKinect), "Starts the Kinect looking for bodies. False if there is none.");
+        b.function("void stopKinect()", NX_FN(xbox360::stopKinect), "Stops it.");
+        b.function("uint readKinect()", NX_FN(x360ReadKinect), "What it sees now, each update: a bit for each of six bodies it is following.");
+        b.function("array<Vec3>@ joints(uint body)", NX_FN(x360Joints), "A body's twenty joints, as readKinect last saw them, in metres from the sensor, in the SDK's order (NUI_SKELETON_POSITION_...). Empty if it isn't followed.");
+        b.function("array<uint>@ jointsSure(uint body)", NX_FN(x360JointsSure), "How sure it is of each: 0 not at all, 1 guessed, 2 seen.");
+        b.function("bool showAvatar(uint player, float x, float y, float width, float height, uint view = 0)", NX_FN(x360ShowAvatar), "A signed-in player's avatar, drawn by the system's own renderer over the whole picture this frame, in a rectangle of the screen in pixels: its whole body (0), head (1), or head and shoulders (2). Asked for each frame it is to be seen. False until it has come: it is fetched the first time.");
+        b.function("bool animateAvatar(uint player, uint stock)", NX_FN(xbox360::animateAvatar), "One of the system's own animations, over and over: 0 to 7 ways of standing, 8 waving, 9 clapping, 10 celebrating.");
+        b.function("bool startVoice()", NX_FN(xbox360::startVoice), "Starts chat voice, the system's own, through headsets, for the players signed in.");
+        b.function("void stopVoice()", NX_FN(xbox360::stopVoice), "Stops it.");
+        b.function("bool headset(uint player)", NX_FN(xbox360::headset), "Whether a player has a headset in.");
+        b.function("bool talking(uint player)", NX_FN(xbox360::talking), "Whether a player is talking into it now.");
+        b.function("string voiceData(uint player)", NX_FN(xbox360::voiceData), "What a player has said since this was last asked, squeezed, as packets to send to the other consoles, with their XUID. Empty if nothing.");
+        b.function("bool hearVoice(uint64 xuid, const string &in data)", NX_FN(x360HearVoice), "What another console's player said, as their voiceData came: heard through the headsets here. Someone new is listened to from then on.");
+        b.function("bool remoteTalking(uint64 xuid)", NX_FN(xbox360::remoteTalking), "Whether that player is heard talking now.");
+        b.function("uint64 xuid(uint player)", NX_FN(xbox360::playerXuid), "A signed-in player's XUID: how another console knows whose voice it hears. 0 if nobody is.");
         b.names("");
 
         b.section("XboxOne", "What only an Xbox One or Series has, running the engine as an app. Elsewhere `available` is false and readings are empty.");

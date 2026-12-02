@@ -1,6 +1,15 @@
 #include "platform/machines.h"
+#include "base/log.h"
+#include "platform/xbox360/natives.h"
 
 #include <xtl.h>
+#include <xmp.h>
+#include <xonline.h>
+#include <xcompress.h>
+#include <nuiapi.h>
+#include <xmedia2.h>
+#include <xavatar.h>
+#include <xhv2.h>
 
 #include <stdio.h>
 
@@ -10,6 +19,14 @@ extern "C"
 {
     void __stdcall HalSendSMCMessage(void* request, void* response);
     void __stdcall HalReturnToFirmware(unsigned long routine);
+
+    struct AnsiString
+    {
+        unsigned short length, most;
+        char* buffer;
+    };
+    long __stdcall ObCreateSymbolicLink(AnsiString* name, AnsiString* target);
+    long __stdcall ObDeleteSymbolicLink(AnsiString* name);
 
     struct KernelVersion
     {
@@ -139,4 +156,815 @@ namespace nx::xbox360
     void toDashboard() { XLaunchNewImage(XLAUNCH_KEYWORD_DASH, 0); }
     void restart() { HalReturnToFirmware(kRebootQuiesce); }
     void powerOff() { HalReturnToFirmware(kPowerDown); }
+
+    // --- Drives ---
+
+    namespace
+    {
+        AnsiString ansi(const char* text)
+        {
+            AnsiString s;
+            s.length = static_cast<unsigned short>(strlen(text));
+            s.most = static_cast<unsigned short>(s.length + 1);
+            s.buffer = const_cast<char*>(text);
+            return s;
+        }
+    }
+
+    bool mount(const char* name, const char* device)
+    {
+        char link[64];
+        if (strlen(name) > 40 || strncmp(device, "\\Device\\", 8) != 0)
+        {
+            return false;
+        }
+        snprintf(link, sizeof(link), "\\??\\%s:", name);
+        AnsiString from = ansi(link), to = ansi(device);
+        ObDeleteSymbolicLink(&from);
+        return ObCreateSymbolicLink(&from, &to) >= 0;
+    }
+
+    bool unmount(const char* name)
+    {
+        char link[64];
+        if (strlen(name) > 40)
+        {
+            return false;
+        }
+        snprintf(link, sizeof(link), "\\??\\%s:", name);
+        AnsiString from = ansi(link);
+        return ObDeleteSymbolicLink(&from) >= 0;
+    }
+
+    bool driveSpace(const char* name, u64& total, u64& free)
+    {
+        char root[64];
+        snprintf(root, sizeof(root), "%s:\\", name);
+        ULARGE_INTEGER mine, all, left;
+        if (!GetDiskFreeSpaceEx(root, &mine, &all, &left))
+        {
+            total = free = 0;
+            return false;
+        }
+        total = all.QuadPart;
+        free = left.QuadPart;
+        return true;
+    }
+
+    // --- What the system says ---
+
+    namespace
+    {
+        HANDLE g_listener = nullptr;
+        bool g_guide = false;
+        u32 g_storage = 0, g_signIn = 0;
+
+        void listen()
+        {
+            if (g_listener == nullptr)
+            {
+                g_listener = XNotifyCreateListener(XNOTIFY_SYSTEM);
+            }
+            DWORD id = 0;
+            ULONG_PTR param = 0;
+            while (g_listener && XNotifyGetNext(g_listener, 0, &id, &param))
+            {
+                if (id == XN_SYS_UI)
+                {
+                    g_guide = param != 0;
+                }
+                else if (id == XN_SYS_STORAGEDEVICESCHANGED)
+                {
+                    g_storage++;
+                }
+                else if (id == XN_SYS_SIGNINCHANGED)
+                {
+                    g_signIn++;
+                }
+            }
+        }
+
+        // Text as the system's boxes want it, and back: UTF-8 one way, UTF-16 the other.
+        void wide(const char* in, wchar_t* out, u32 most)
+        {
+            u32 n = 0;
+            const unsigned char* s = reinterpret_cast<const unsigned char*>(in ? in : "");
+            while (*s && n + 1 < most)
+            {
+                u32 c = *s++;
+                if (c >= 0xE0 && s[0] && s[1])
+                {
+                    c = ((c & 0x0F) << 12) | ((s[0] & 0x3F) << 6) | (s[1] & 0x3F);
+                    s += 2;
+                }
+                else if (c >= 0xC0 && s[0])
+                {
+                    c = ((c & 0x1F) << 6) | (s[0] & 0x3F);
+                    s += 1;
+                }
+                out[n++] = static_cast<wchar_t>(c);
+            }
+            out[n] = 0;
+        }
+
+        std::string narrow(const wchar_t* in)
+        {
+            std::string out;
+            for (; in && *in; in++)
+            {
+                const u32 c = static_cast<u32>(*in);
+                if (c < 0x80)
+                {
+                    out += static_cast<char>(c);
+                }
+                else if (c < 0x800)
+                {
+                    out += static_cast<char>(0xC0 | (c >> 6));
+                    out += static_cast<char>(0x80 | (c & 0x3F));
+                }
+                else
+                {
+                    out += static_cast<char>(0xE0 | (c >> 12));
+                    out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+                    out += static_cast<char>(0x80 | (c & 0x3F));
+                }
+            }
+            return out;
+        }
+
+        // The one box that may be up, and what it gives back.
+        enum class Box { None, Text, Choice, Storage };
+        Box g_box = Box::None;
+        XOVERLAPPED g_overlapped;
+        wchar_t g_title[128], g_description[256], g_given[256], g_result[257];
+        wchar_t g_buttons[3][64];
+        const wchar_t* g_buttonList[3];
+        MESSAGEBOX_RESULT g_choice;
+        XCONTENTDEVICEID g_device = 0;
+
+        bool start()
+        {
+            if (g_box != Box::None && !XHasOverlappedIoCompleted(&g_overlapped))
+            {
+                return false;   // one is up already
+            }
+            memset(&g_overlapped, 0, sizeof(g_overlapped));
+            return true;
+        }
+    }
+
+    bool guideOpen()
+    {
+        listen();
+        return g_guide;
+    }
+
+    u32 storageChanges()
+    {
+        listen();
+        return g_storage;
+    }
+
+    u32 signInChanges()
+    {
+        listen();
+        return g_signIn;
+    }
+
+    bool askText(const char* title, const char* description, const char* given, u32 most, bool password)
+    {
+        if (!start())
+        {
+            return false;
+        }
+        wide(title, g_title, 128);
+        wide(description, g_description, 256);
+        wide(given, g_given, 256);
+        memset(g_result, 0, sizeof(g_result));
+        const DWORD length = most < 1 ? 1 : most > 256 ? 256 : most;
+        const DWORD done = XShowKeyboardUI(0, password ? VKBD_LATIN_PASSWORD : VKBD_DEFAULT, g_given, g_title, g_description, g_result, length + 1, &g_overlapped);
+        g_box = done == ERROR_IO_PENDING || done == ERROR_SUCCESS ? Box::Text : Box::None;
+        return g_box == Box::Text;
+    }
+
+    bool askChoice(const char* title, const char* text, const std::string* buttons, u32 count)
+    {
+        if (!start() || count < 1 || count > 3)
+        {
+            return false;
+        }
+        wide(title, g_title, 128);
+        wide(text, g_description, 256);
+        for (u32 i = 0; i < count; i++)
+        {
+            wide(buttons[i].c_str(), g_buttons[i], 64);
+            g_buttonList[i] = g_buttons[i];
+        }
+        memset(&g_choice, 0, sizeof(g_choice));
+        const DWORD done = XShowMessageBoxUI(0, g_title, g_description, count, g_buttonList, 0, XMB_NOICON, &g_choice, &g_overlapped);
+        g_box = done == ERROR_IO_PENDING || done == ERROR_SUCCESS ? Box::Choice : Box::None;
+        return g_box == Box::Choice;
+    }
+
+    bool askStorage(u64 bytes)
+    {
+        if (!start())
+        {
+            return false;
+        }
+        ULARGE_INTEGER wanted;
+        wanted.QuadPart = bytes;
+        g_device = 0;
+        const DWORD done = XShowDeviceSelectorUI(0, XCONTENTTYPE_SAVEDGAME, 0, wanted, &g_device, &g_overlapped);
+        g_box = done == ERROR_IO_PENDING || done == ERROR_SUCCESS ? Box::Storage : Box::None;
+        return g_box == Box::Storage;
+    }
+
+    bool showSignIn(u32 panes) { return XShowSigninUI(panes < 1 ? 1 : panes > 4 ? 4 : panes, 0) == ERROR_SUCCESS; }
+
+    int asked()
+    {
+        if (g_box == Box::None)
+        {
+            return -1;
+        }
+        if (!XHasOverlappedIoCompleted(&g_overlapped))
+        {
+            return 0;
+        }
+        return XGetOverlappedExtendedError(&g_overlapped) == ERROR_SUCCESS ? 1 : 2;
+    }
+
+    std::string answerText() { return g_box == Box::Text && asked() == 1 ? narrow(g_result) : std::string(); }
+    int answerChoice() { return g_box == Box::Choice && asked() == 1 ? static_cast<int>(g_choice.dwButtonPressed) : -1; }
+    u32 answerStorage() { return g_box == Box::Storage && asked() == 1 ? g_device : 0; }
+
+    // --- Players ---
+
+    bool signedIn(u32 player) { return player < 4 && XUserGetSigninState(player) != eXUserSigninState_NotSignedIn; }
+
+    std::string playerName(u32 player)
+    {
+        char name[32] = "";
+        return player < 4 && XUserGetName(player, name, sizeof(name)) == ERROR_SUCCESS ? name : "";
+    }
+
+    std::string playerId(u32 player)
+    {
+        XUID id = 0;
+        if (player >= 4 || XUserGetXUID(player, &id) != ERROR_SUCCESS)
+        {
+            return {};
+        }
+        char text[24];
+        snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(id));
+        return text;
+    }
+
+    bool playerPicture(u32 player, bool small, std::string& rgba, u32& side)
+    {
+        side = small ? 32 : 64;
+        std::string argb(static_cast<size_t>(side) * side * 4, '\0');
+        if (player >= 4 || XUserReadGamerPicture(player, small, reinterpret_cast<PBYTE>(&argb[0]), side * 4, side, nullptr) != ERROR_SUCCESS)
+        {
+            side = 0;
+            return false;
+        }
+        // A, R, G, B as the system has them, to R, G, B, A.
+        rgba.resize(argb.size());
+        for (size_t i = 0; i < argb.size(); i += 4)
+        {
+            rgba[i] = argb[i + 1];
+            rgba[i + 1] = argb[i + 2];
+            rgba[i + 2] = argb[i + 3];
+            rgba[i + 3] = argb[i];
+        }
+        return true;
+    }
+
+    int padKind(u32 pad)
+    {
+        XINPUT_CAPABILITIES caps;
+        memset(&caps, 0, sizeof(caps));
+        return pad < 4 && XInputGetCapabilities(pad, XINPUT_FLAG_GAMEPAD, &caps) == ERROR_SUCCESS ? static_cast<int>(caps.SubType) : -1;
+    }
+
+    bool playerMusic()
+    {
+        BOOL title = TRUE;
+        return XMPTitleHasPlaybackControl(&title) == ERROR_SUCCESS && !title;
+    }
+
+    bool smc(const u8 (&request)[16], u8 (&answer)[16])
+    {
+        u8 sent[16];
+        memcpy(sent, request, 16);
+        memset(answer, 0, 16);
+        HalSendSMCMessage(sent, answer);
+        return true;
+    }
+
+    // --- Profile settings ---
+
+    bool profileSetting(u32 player, u32 id, u32& kind, std::string& bytes)
+    {
+        kind = 0;
+        bytes.clear();
+        if (player >= 4)
+        {
+            return false;
+        }
+        const DWORD ids[1] = { id };
+        DWORD size = 0;
+        if (XUserReadProfileSettings(0, player, 1, ids, &size, nullptr, nullptr) != ERROR_INSUFFICIENT_BUFFER || size == 0)
+        {
+            return false;
+        }
+        std::string room(size, '\0');
+        PXUSER_READ_PROFILE_SETTING_RESULT result = reinterpret_cast<PXUSER_READ_PROFILE_SETTING_RESULT>(&room[0]);
+        if (XUserReadProfileSettings(0, player, 1, ids, &size, result, nullptr) != ERROR_SUCCESS || result->dwSettingsLen < 1)
+        {
+            return false;
+        }
+        const XUSER_DATA& data = result->pSettings[0].data;
+        kind = data.type;
+        switch (data.type)
+        {
+        case XUSER_DATA_TYPE_INT32: bytes.assign(reinterpret_cast<const char*>(&data.nData), 4); break;
+        case XUSER_DATA_TYPE_INT64: bytes.assign(reinterpret_cast<const char*>(&data.i64Data), 8); break;
+        case XUSER_DATA_TYPE_DOUBLE: bytes.assign(reinterpret_cast<const char*>(&data.dblData), 8); break;
+        case XUSER_DATA_TYPE_FLOAT: bytes.assign(reinterpret_cast<const char*>(&data.fData), 4); break;
+        case XUSER_DATA_TYPE_UNICODE: bytes = narrow(data.string.pwszData); break;
+        case XUSER_DATA_TYPE_BINARY:
+            if (data.binary.pbData)
+            {
+                bytes.assign(reinterpret_cast<const char*>(data.binary.pbData), data.binary.cbData);
+            }
+            break;
+        default: break;
+        }
+        // The console keeps numbers with their high byte first: here, as everywhere else, the low byte first.
+        if (data.type != XUSER_DATA_TYPE_UNICODE && data.type != XUSER_DATA_TYPE_BINARY)
+        {
+            std::string turned(bytes.rbegin(), bytes.rend());
+            bytes = turned;
+        }
+        return true;
+    }
+
+    bool setProfileSetting(u32 player, u32 id, u32 kind, const std::string& bytes)
+    {
+        if (player >= 4 || bytes.size() > XPROFILE_SETTING_MAX_SIZE)
+        {
+            return false;
+        }
+        XUSER_PROFILE_SETTING setting;
+        memset(&setting, 0, sizeof(setting));
+        setting.dwSettingId = id;
+        setting.data.type = static_cast<BYTE>(kind);
+        std::string held(bytes.rbegin(), bytes.rend());   // numbers high byte first, as the console keeps them
+        if (kind == XUSER_DATA_TYPE_INT32 && bytes.size() == 4)
+        {
+            memcpy(&setting.data.nData, held.data(), 4);
+        }
+        else if (kind == XUSER_DATA_TYPE_FLOAT && bytes.size() == 4)
+        {
+            memcpy(&setting.data.fData, held.data(), 4);
+        }
+        else if (kind == XUSER_DATA_TYPE_BINARY)
+        {
+            setting.data.binary.cbData = static_cast<DWORD>(bytes.size());
+            setting.data.binary.pbData = reinterpret_cast<PBYTE>(const_cast<char*>(bytes.data()));
+        }
+        else
+        {
+            return false;
+        }
+        return XUserWriteProfileSettings(player, 1, &setting, nullptr) == ERROR_SUCCESS;
+    }
+
+    // --- LZX ---
+
+    bool compress(const std::string& in, std::string& out)
+    {
+        XMEMCOMPRESSION_CONTEXT context = nullptr;
+        if (FAILED(XMemCreateCompressionContext(XMEMCODEC_LZX, nullptr, 0, &context)))
+        {
+            return false;
+        }
+        SIZE_T size = in.size() + in.size() / 8 + 1024;
+        out.resize(size);
+        const bool fine = SUCCEEDED(XMemCompress(context, &out[0], &size, in.data(), in.size()));
+        XMemDestroyCompressionContext(context);
+        out.resize(fine ? size : 0);
+        return fine;
+    }
+
+    bool decompress(const std::string& in, u32 size, std::string& out)
+    {
+        XMEMDECOMPRESSION_CONTEXT context = nullptr;
+        if (size == 0 || size > 64u * 1024 * 1024 || FAILED(XMemCreateDecompressionContext(XMEMCODEC_LZX, nullptr, 0, &context)))
+        {
+            return false;
+        }
+        SIZE_T got = size;
+        out.resize(size);
+        const bool fine = SUCCEEDED(XMemDecompress(context, &out[0], &got, in.data(), in.size()));
+        XMemDestroyDecompressionContext(context);
+        out.resize(fine ? got : 0);
+        return fine;
+    }
+
+    // --- The Kinect ---
+
+    namespace
+    {
+        bool g_kinect = false;
+    }
+
+    bool startKinect()
+    {
+        if (!g_kinect)
+        {
+            g_kinect = SUCCEEDED(NuiInitialize(NUI_INITIALIZE_FLAG_USES_SKELETON, NUI_INITIALIZE_DEFAULT_HARDWARE_THREAD)) && SUCCEEDED(NuiSkeletonTrackingEnable(nullptr, 0));
+        }
+        return g_kinect;
+    }
+
+    void stopKinect()
+    {
+        if (g_kinect)
+        {
+            NuiSkeletonTrackingDisable();
+            NuiShutdown();
+            g_kinect = false;
+        }
+    }
+
+    u32 readKinect(float (&joints)[6][20][4])
+    {
+        if (!g_kinect)
+        {
+            return 0;
+        }
+        static NUI_SKELETON_FRAME frame;
+        if (FAILED(NuiSkeletonGetNextFrame(0, &frame)))
+        {
+            return 0;
+        }
+        u32 tracked = 0;
+        for (u32 b = 0; b < NUI_SKELETON_COUNT && b < 6; b++)
+        {
+            const NUI_SKELETON_DATA& body = frame.SkeletonData[b];
+            if (body.eTrackingState != NUI_SKELETON_TRACKED)
+            {
+                continue;
+            }
+            tracked |= 1u << b;
+            for (u32 j = 0; j < NUI_SKELETON_POSITION_COUNT && j < 20; j++)
+            {
+                float v[4];
+                memcpy(v, &body.SkeletonPositions[j], sizeof(v));
+                joints[b][j][0] = v[0];
+                joints[b][j][1] = v[1];
+                joints[b][j][2] = v[2];
+                joints[b][j][3] = static_cast<float>(body.eSkeletonPositionTrackingState[j]);
+            }
+        }
+        return tracked;
+    }
+
+    // --- XMV films, the system's own player, handing each frame back ---
+
+    namespace
+    {
+        struct Film
+        {
+            IXMedia2XmvPlayer* player = nullptr;
+            bool ended = false;
+        };
+    }
+
+    void* openXmv(const u8* bytes, size_t size, u32& width, u32& height)
+    {
+        width = height = 0;
+        if (g_d3d == nullptr || g_xaudio2 == nullptr || bytes == nullptr || size < 16)
+        {
+            return nullptr;
+        }
+        XMEDIA_XMV_CREATE_PARAMETERS params;
+        memset(&params, 0, sizeof(params));
+        params.createType = XMEDIA_CREATE_FROM_MEMORY;
+        params.createFromMemory.pvBuffer = const_cast<u8*>(bytes);
+        params.createFromMemory.dwBufferSize = static_cast<DWORD>(size);
+        params.dwAudioStreamId = XMEDIA_STREAM_ID_USE_DEFAULT;
+        params.dwVideoStreamId = XMEDIA_STREAM_ID_USE_DEFAULT;
+        IXMedia2XmvPlayer* player = nullptr;
+        if (FAILED(XMedia2CreateXmvPlayer(static_cast<IDirect3DDevice9*>(g_d3d), static_cast<IXAudio2*>(g_xaudio2), &params, &player)) || player == nullptr)
+        {
+            return nullptr;
+        }
+        XMEDIA_VIDEO_DESCRIPTOR video;
+        memset(&video, 0, sizeof(video));
+        if (FAILED(player->GetVideoDescriptor(&video)) || video.dwWidth == 0 || video.dwHeight == 0)
+        {
+            player->Release();
+            return nullptr;
+        }
+        width = video.dwWidth;
+        height = video.dwHeight;
+        player->Pause();   // it runs from when it is made: paused till it is played
+        Film* film = new Film;
+        film->player = player;
+        return film;
+    }
+
+    void closeXmv(void* f)
+    {
+        Film* film = static_cast<Film*>(f);
+        if (film)
+        {
+            film->player->Stop(XMEDIA_STOP_IMMEDIATE);
+            film->player->Release();
+            delete film;
+        }
+    }
+
+    void playXmv(void* f, bool play)
+    {
+        // Not Play(), which plays the whole film itself, waiting till it ends: frames are taken one at a time, and it
+        // runs from when it is made, so it is only paused and resumed.
+        Film* film = static_cast<Film*>(f);
+        if (film)
+        {
+            if (play)
+            {
+                film->player->Resume();
+            }
+            else
+            {
+                film->player->Pause();
+            }
+        }
+    }
+
+    bool drawXmv(void* f, u32 width, u32 height, float& next)
+    {
+        next = 0;
+        Film* film = static_cast<Film*>(f);
+        if (film == nullptr || film->ended)
+        {
+            return false;
+        }
+        // Filling what is being drawn into; without waiting for its sound, so the game goes on at its own pace, and
+        // asked again when it says the next is due.
+        RECT whole = { 0, 0, static_cast<LONG>(width), static_cast<LONG>(height) };
+        film->player->SetRectangle(&whole);
+        LONG wait = 0;
+        const HRESULT drawn = film->player->RenderNextFrame(XMEDIA_PLAY_DISABLE_AV_SYNC, &wait);
+        if (drawn == static_cast<HRESULT>(XMEDIA_W_EOF) || FAILED(drawn))
+        {
+            film->ended = true;
+            return false;
+        }
+        next = wait > 0 ? static_cast<float>(wait) / 1000.0f : 0;
+        return drawn == S_OK;
+    }
+
+    bool xmvDone(void* f)
+    {
+        const Film* film = static_cast<const Film*>(f);
+        return film == nullptr || film->ended;
+    }
+
+    float xmvDuration(void* f)
+    {
+        Film* film = static_cast<Film*>(f);
+        XMEDIA_VIDEO_DESCRIPTOR video;
+        memset(&video, 0, sizeof(video));
+        return film && SUCCEEDED(film->player->GetVideoDescriptor(&video)) ? static_cast<float>(video.dwClipDuration) / 1000.0f : 0;
+    }
+
+    // --- Avatars, drawn by the system's own renderer over the frame ---
+
+    namespace
+    {
+        struct Avatar
+        {
+            IXAvatarRenderer* renderer = nullptr;
+            IXAvatarAnimation* animation = nullptr;
+            bool asked = false;            // its metadata fetched, or tried
+            bool shown = false;            // wanted this frame
+            float x = 0, y = 0, width = 0, height = 0;
+            u32 view = 0;
+        };
+        Avatar g_avatars[4];
+        bool g_avatarsReady = false;
+
+        void drawAvatars()
+        {
+            IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(g_d3d);
+            if (device == nullptr)
+            {
+                return;
+            }
+            D3DVIEWPORT9 before;
+            device->GetViewport(&before);
+            for (Avatar& a : g_avatars)
+            {
+                if (!a.shown || a.renderer == nullptr)
+                {
+                    continue;
+                }
+                a.shown = false;
+                a.renderer->Update(1.0f / 60.0f);
+                D3DVIEWPORT9 port = { static_cast<DWORD>(a.x), static_cast<DWORD>(a.y), static_cast<DWORD>(a.width), static_cast<DWORD>(a.height), 0.0f, 1.0f };
+                device->SetViewport(&port);
+                const D3DRECT area = { static_cast<LONG>(a.x), static_cast<LONG>(a.y), static_cast<LONG>(a.x + a.width), static_cast<LONG>(a.y + a.height) };
+                device->Clear(1, &area, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
+                const XAVATAR_RENDER_VIEW views[3] = { XAVATAR_RENDER_VIEW_FULL_BODY, XAVATAR_RENDER_VIEW_HEAD, XAVATAR_RENDER_VIEW_HEAD_AND_SHOULDERS };
+                XMMATRIX model, view, projection;
+                if (SUCCEEDED(a.renderer->GetMatrices(views[a.view < 3 ? a.view : 0], a.width / (a.height > 0 ? a.height : 1), &model, &view, &projection)))
+                {
+                    a.renderer->Render(device, model, view, projection);
+                }
+            }
+            device->SetViewport(&before);
+        }
+    }
+
+    bool showAvatar(u32 player, float x, float y, float width, float height, u32 view)
+    {
+        if (player >= 4 || g_d3d == nullptr || width < 1 || height < 1)
+        {
+            return false;
+        }
+        if (!g_avatarsReady)
+        {
+            if (FAILED(XAvatarInitialize(XAVATAR_COORDINATE_SYSTEM_LEFT_HANDED, XAVATAR_INITIALIZE_FLAGS_ENABLERENDERER, 1, 2, static_cast<IDirect3DDevice9*>(g_d3d))))
+            {
+                return false;
+            }
+            g_avatarsReady = true;
+            g_drawOver = drawAvatars;
+        }
+        Avatar& a = g_avatars[player];
+        if (!a.asked)
+        {
+            a.asked = true;
+            XAVATAR_METADATA metadata;
+            memset(&metadata, 0, sizeof(metadata));
+            if (XAvatarGetMetadataLocalUser(player, &metadata, nullptr) != ERROR_SUCCESS ||
+                FAILED(XAvatarCreateRenderer(&metadata, XAVATAR_COMPONENT_MASK_ALL, XAVATAR_SHADOW_SIZE_NONE, XAVATAR_MIPMAP_RECOMMENDED_BUFFER_SIZE, 0, &a.renderer)))
+            {
+                a.renderer = nullptr;
+            }
+        }
+        if (a.renderer == nullptr)
+        {
+            return false;
+        }
+        a.shown = true;
+        a.x = x;
+        a.y = y;
+        a.width = width;
+        a.height = height;
+        a.view = view;
+        return a.renderer->GetStatus() == S_OK;
+    }
+
+    bool animateAvatar(u32 player, u32 stock)
+    {
+        static const XAVATAR_ASSET_ID* const kStock[] = { &XAVATAR_ANIMATION_GENERIC_STAND_0, &XAVATAR_ANIMATION_GENERIC_STAND_1, &XAVATAR_ANIMATION_GENERIC_STAND_2,
+                                              &XAVATAR_ANIMATION_GENERIC_STAND_3, &XAVATAR_ANIMATION_GENERIC_STAND_4, &XAVATAR_ANIMATION_GENERIC_STAND_5,
+                                              &XAVATAR_ANIMATION_GENERIC_STAND_6, &XAVATAR_ANIMATION_GENERIC_STAND_7, &XAVATAR_ANIMATION_GENERIC_WAVE,
+                                              &XAVATAR_ANIMATION_GENERIC_CLAP, &XAVATAR_ANIMATION_GENERIC_CELEBRATE };
+        if (player >= 4 || stock >= sizeof(kStock) / sizeof(kStock[0]) || g_avatars[player].renderer == nullptr)
+        {
+            return false;
+        }
+        Avatar& a = g_avatars[player];
+        if (a.animation)
+        {
+            a.animation->Release();
+            a.animation = nullptr;
+        }
+        if (FAILED(XAvatarLoadAnimation(kStock[stock], 0, &a.animation)) || a.animation == nullptr)
+        {
+            return false;
+        }
+        LPXAVATARANIMATION list[1] = { a.animation };
+        return SUCCEEDED(a.renderer->PlayAnimations(1, list, XAVATAR_PLAYANIMATIONS_FLAGS_LOOP_LAST_ANIM));
+    }
+
+    // --- Chat voice, the system's own ---
+
+    namespace
+    {
+        IXHV2Engine* g_voice = nullptr;
+    }
+
+    bool startVoice()
+    {
+        if (g_voice)
+        {
+            return true;
+        }
+        if (g_xaudio2 == nullptr)
+        {
+            return false;
+        }
+        static XHV_PROCESSING_MODE chat[1] = { XHV_VOICECHAT_MODE };
+        XHV_INIT_PARAMS params;
+        memset(&params, 0, sizeof(params));
+        params.dwMaxLocalTalkers = 4;
+        params.dwMaxRemoteTalkers = 16;
+        params.localTalkerEnabledModes = chat;
+        params.dwNumLocalTalkerEnabledModes = 1;
+        params.remoteTalkerEnabledModes = chat;
+        params.dwNumRemoteTalkerEnabledModes = 1;
+        params.pXAudio2 = static_cast<IXAudio2*>(g_xaudio2);
+        if (FAILED(XHV2CreateEngine(&params, nullptr, &g_voice)) || g_voice == nullptr)
+        {
+            g_voice = nullptr;
+            return false;
+        }
+        for (DWORD player = 0; player < 4; player++)
+        {
+            if (XUserGetSigninState(player) != eXUserSigninState_NotSignedIn && SUCCEEDED(g_voice->RegisterLocalTalker(player)))
+            {
+                g_voice->StartLocalProcessingModes(player, chat, 1);
+            }
+        }
+        return true;
+    }
+
+    void stopVoice()
+    {
+        if (g_voice)
+        {
+            g_voice->Release();
+            g_voice = nullptr;
+        }
+    }
+
+    bool headset(u32 player) { return g_voice && player < 4 && g_voice->IsHeadsetPresent(player); }
+    bool talking(u32 player) { return g_voice && player < 4 && g_voice->IsLocalTalking(player); }
+
+    std::string voiceData(u32 player)
+    {
+        std::string data;
+        if (g_voice == nullptr || player >= 4 || !(g_voice->GetDataReadyFlags() & (1u << player)))
+        {
+            return data;
+        }
+        BYTE buffer[1024];
+        DWORD size = sizeof(buffer), packets = 0;
+        if (SUCCEEDED(g_voice->GetLocalChatData(player, buffer, &size, &packets)))
+        {
+            data.assign(reinterpret_cast<const char*>(buffer), size);
+        }
+        return data;
+    }
+
+    bool hearVoice(u64 xuid, const std::string& data)
+    {
+        if (g_voice == nullptr || data.empty())
+        {
+            return false;
+        }
+        // Someone not heard from before is listened to from now on.
+        if (!g_voice->IsRemoteTalking(xuid))
+        {
+            DWORD count = 0;
+            XUID known[16];
+            bool there = false;
+            if (SUCCEEDED(g_voice->GetRemoteTalkers(&count, known)))
+            {
+                for (DWORD i = 0; i < count && i < 16; i++)
+                {
+                    there = there || known[i] == xuid;
+                }
+            }
+            if (!there)
+            {
+                static XHV_PROCESSING_MODE chat[1] = { XHV_VOICECHAT_MODE };
+                if (FAILED(g_voice->RegisterRemoteTalker(xuid, nullptr, nullptr, nullptr)))
+                {
+                    return false;
+                }
+                g_voice->StartRemoteProcessingModes(xuid, chat, 1);
+            }
+        }
+        DWORD size = static_cast<DWORD>(data.size());
+        return SUCCEEDED(g_voice->SubmitIncomingChatData(xuid, reinterpret_cast<const BYTE*>(data.data()), &size));
+    }
+
+    bool remoteTalking(u64 xuid) { return g_voice && g_voice->IsRemoteTalking(xuid); }
+
+    u64 playerXuid(u32 player)
+    {
+        XUID xuid = 0;
+        return player < 4 && XUserGetXUID(player, &xuid) == ERROR_SUCCESS ? static_cast<u64>(xuid) : 0;
+    }
 }

@@ -27,6 +27,87 @@ namespace nx
         void toDashboard();
         void restart();
         void powerOff();
+
+        // Drives by name, as "hdd" for "\Device\Harddisk0\Partition1" or "usb0" for "\Device\Mass0": then
+        // "hdd:\Folder" is a path. Megabytes on one, and free; 0 if it isn't there.
+        bool mount(const char* name, const char* device);
+        bool unmount(const char* name);
+        bool driveSpace(const char* name, u64& total, u64& free);
+
+        // The system: whether its guide is over the game, and how many times the storage and who is signed in have
+        // changed since the title started. Asked, they take what the system has said since.
+        bool guideOpen();
+        u32 storageChanges();
+        u32 signInChanges();
+
+        // The system's own boxes, one at a time: started here, and then asked, as they go on while the game does.
+        bool askText(const char* title, const char* description, const char* given, u32 most, bool password);
+        bool askChoice(const char* title, const char* text, const std::string* buttons, u32 count);
+        bool askStorage(u64 bytes);
+        bool showSignIn(u32 panes);
+        // 0 while one is up, 1 answered, 2 cancelled, -1 none asked.
+        int asked();
+        std::string answerText();
+        int answerChoice();
+        u32 answerStorage();
+
+        // Players 0 to 3.
+        bool signedIn(u32 player);
+        std::string playerName(u32 player);
+        // A number the system knows them by, in hex: to tell saves apart, not to send anywhere.
+        std::string playerId(u32 player);
+        // Their gamer picture, RGBA, 64 a side (32 small). False if there is none.
+        bool playerPicture(u32 player, bool small, std::string& rgba, u32& side);
+        // What a pad is: 1 a controller, 2 a wheel, 3 an arcade stick, 4 a flight stick, 5 a dance pad, 6 a guitar...
+        int padKind(u32 pad);
+        // Whether the player's own music is playing, from the guide, over the game's.
+        bool playerMusic();
+        // Sixteen bytes to the system controller, and its sixteen back. Nothing is checked.
+        bool smc(const u8 (&request)[16], u8 (&answer)[16]);
+
+        // A player's profile setting by the SDK's own id (XPROFILE_...), raw: its kind (1 a 32-bit number, 4 text, 5 a
+        // float, 6 bytes...) and its bytes, text as UTF-8. Writing is for the title's own (XPROFILE_TITLE_SPECIFIC1 to 3).
+        bool profileSetting(u32 player, u32 id, u32& kind, std::string& bytes);
+        bool setProfileSetting(u32 player, u32 id, u32 kind, const std::string& bytes);
+        // LZX, as the system's packages are squeezed: in, and back to so many bytes.
+        bool compress(const std::string& in, std::string& out);
+        bool decompress(const std::string& in, u32 size, std::string& out);
+        // The Kinect's bodies: started, then read each frame. A bit for each of six that is tracked, and for each, twenty
+        // joints: x, y and z in metres from the sensor, and how sure it is (0 not, 1 guessed, 2 seen).
+        bool startKinect();
+        void stopKinect();
+        u32 readKinect(float (&joints)[6][20][4]);
+
+        // An XMV (or WMV) film, played by the system's own player from bytes that are kept while it is open; its sound
+        // goes out through XAudio2 by itself. Its size; nullptr if it isn't one. Its next frame is drawn by the player
+        // into whatever is being drawn into, so big, once it is due: false while none is, and seconds till the next.
+        void* openXmv(const u8* bytes, size_t size, u32& width, u32& height);
+        void closeXmv(void* film);
+        void playXmv(void* film, bool play);   // or pause
+        bool drawXmv(void* film, u32 width, u32 height, float& next);
+        bool xmvDone(void* film);
+        float xmvDuration(void* film);
+
+        // A player's avatar, drawn by the system's own renderer over the whole picture this frame, in a rectangle of the
+        // screen in pixels: its whole body (0), head (1), or head and shoulders (2). Asked for each frame it is to be
+        // seen. False while it isn't there to draw (it is fetched the first time, and drawn once it has come).
+        bool showAvatar(u32 player, float x, float y, float width, float height, u32 view);
+        // An animation the system has, by its number in the SDK's list of stock ones (0 standing, 8 waving...), played
+        // by a player's avatar, over and over.
+        bool animateAvatar(u32 player, u32 stock);
+
+        // Chat voice, the system's own, through a headset: started for the players signed in. What a player has said
+        // since it was last asked, as packets to send to the others; what another console's player said (by their
+        // XUID), to be heard; and who is talking.
+        bool startVoice();
+        void stopVoice();
+        bool headset(u32 player);
+        bool talking(u32 player);
+        std::string voiceData(u32 player);
+        bool hearVoice(u64 xuid, const std::string& data);
+        bool remoteTalking(u64 xuid);
+        // A signed-in player's XUID, which is how another console knows whose voice it hears; 0 if nobody is.
+        u64 playerXuid(u32 player);
     }
 
     namespace xboxone

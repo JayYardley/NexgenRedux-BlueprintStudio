@@ -1,4 +1,5 @@
 #include "scene/space.h"
+#include "scene/hulls.h"
 #include "scene/world.h"
 
 #include <math.h>
@@ -76,6 +77,22 @@ namespace nx
                 device.drawMesh(d);
             }
         }
+        // A script's own lines: made again each time, as they change every frame.
+        device.destroyMesh(m_debugMesh);
+        m_debugMesh = {};
+        if (m_debug.vertices.count())
+        {
+            m_debugMesh = device.createMesh(m_debug.vertices.begin(), m_debug.vertices.count(), m_debug.indices.begin(), m_debug.indices.count(), false);
+            if (m_debugMesh)
+            {
+                d.mesh = m_debugMesh;
+                d.first = d.count = 0;
+                d.world = Mat4();
+                d.color = { 1, 1, 1, 1 };
+                d.blend = gpu::Blend::None;
+                device.drawMesh(d);
+            }
+        }
         if (!m_showShapes)
         {
             return;
@@ -132,6 +149,15 @@ namespace nx
                 d.world = m_spatials[e.parts3[0]].world;
                 device.drawMesh(d);
                 d.first = d.count = 0;
+            }
+            else if (r.shape == Shape3::Hull && r.hulls && (d.mesh = hullMesh(r.hulls)))
+            {
+                // Its hulls, each piece of it.
+                const Vec3 mid = (r.hulls->low + r.hulls->high) * 0.5f;
+                const Vec3 from(mid.x * r.size.x, mid.y * r.size.y, mid.z * r.size.z);
+                d.first = d.count = 0;
+                d.world = compose(r.place - r.turn.rotate(from), r.turn, r.size);
+                device.drawMesh(d);
             }
             else
             {

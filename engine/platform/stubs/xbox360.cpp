@@ -13,4 +13,72 @@ namespace nx::xbox360
     void toDashboard() {}
     void restart() {}
     void powerOff() {}
+    bool mount(const char*, const char*) { return false; }
+    bool unmount(const char*) { return false; }
+    bool driveSpace(const char*, u64& total, u64& free)
+    {
+        total = free = 0;
+        return false;
+    }
+    bool guideOpen() { return false; }
+    u32 storageChanges() { return 0; }
+    u32 signInChanges() { return 0; }
+    bool askText(const char*, const char*, const char*, u32, bool) { return false; }
+    bool askChoice(const char*, const char*, const std::string*, u32) { return false; }
+    bool askStorage(u64) { return false; }
+    bool showSignIn(u32) { return false; }
+    int asked() { return -1; }
+    std::string answerText() { return {}; }
+    int answerChoice() { return -1; }
+    u32 answerStorage() { return 0; }
+    bool signedIn(u32) { return false; }
+    std::string playerName(u32) { return {}; }
+    std::string playerId(u32) { return {}; }
+    bool playerPicture(u32, bool, std::string&, u32& side)
+    {
+        side = 0;
+        return false;
+    }
+    int padKind(u32) { return -1; }
+    bool playerMusic() { return false; }
+    bool smc(const u8 (&)[16], u8 (&answer)[16])
+    {
+        for (u8& a : answer) a = 0;
+        return false;
+    }
+    bool profileSetting(u32, u32, u32& kind, std::string&)
+    {
+        kind = 0;
+        return false;
+    }
+    bool setProfileSetting(u32, u32, u32, const std::string&) { return false; }
+    bool compress(const std::string&, std::string&) { return false; }
+    bool decompress(const std::string&, u32, std::string&) { return false; }
+    bool startKinect() { return false; }
+    void stopKinect() {}
+    u32 readKinect(float (&)[6][20][4]) { return 0; }
+    void* openXmv(const u8*, size_t, u32& width, u32& height)
+    {
+        width = height = 0;
+        return nullptr;
+    }
+    void closeXmv(void*) {}
+    void playXmv(void*, bool) {}
+    bool drawXmv(void*, u32, u32, float& next)
+    {
+        next = 0;
+        return false;
+    }
+    bool xmvDone(void*) { return true; }
+    float xmvDuration(void*) { return 0; }
+    bool showAvatar(u32, float, float, float, float, u32) { return false; }
+    bool animateAvatar(u32, u32) { return false; }
+    bool startVoice() { return false; }
+    void stopVoice() {}
+    bool headset(u32) { return false; }
+    bool talking(u32) { return false; }
+    std::string voiceData(u32) { return {}; }
+    bool hearVoice(u64, const std::string&) { return false; }
+    bool remoteTalking(u64) { return false; }
+    u64 playerXuid(u32) { return 0; }
 }

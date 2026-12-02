@@ -2,6 +2,7 @@
 #include "rig.h"
 
 #include "assets/geometry.h"
+#include "scene/hulls.h"
 #include "scene/world.h"
 
 #include <math.h>
@@ -130,6 +131,104 @@ NX_TEST(thingsFallAndRest)
     const Vec3 before = p.at(box);
     p.step(300);
     NX_EXPECT(close(before, p.at(box), 0.002f));
+}
+
+NX_TEST(hullsAreMade)
+{
+    const gpu::Color white = { 1, 1, 1, 1 };
+    const auto make = [&](const MeshData& d, u32 points, u32 pieces, HullSet& out)
+    {
+        Vec3 places[4096];
+        u32 triangles[3 * 8192];
+        for (u32 i = 0; i < d.vertices.count(); i++)
+        {
+            places[i] = { d.vertices[i].x, d.vertices[i].y, d.vertices[i].z };
+        }
+        for (u32 i = 0; i < d.indices.count(); i++)
+        {
+            triangles[i] = d.indices[i];
+        }
+        return makeHulls(places, d.vertices.count(), triangles, d.indices.count() / 3, points, pieces, out);
+    };
+    // Inside every face of some piece.
+    const auto inside = [](const HullSet& set, const Vec3& at)
+    {
+        for (const HullPiece& piece : set.pieces)
+        {
+            bool in = true;
+            for (u32 f = 0; f < piece.faces && in; f++)
+            {
+                const HullFace& face = set.faces[piece.firstFace + f];
+                in = face.normal.dot(at) - face.distance < 1e-4f;
+            }
+            if (in)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    MeshData box;
+    box.box({}, { 0.5f, 0.5f, 0.5f }, white);
+    HullSet set;
+    NX_EXPECT(make(box, 24, 8, set));
+    NX_EXPECT(set.pieces.count() == 1 && set.points.count() == 8 && set.faces.count() == 6);
+    NX_EXPECT(close(set.low, { -0.5f, -0.5f, -0.5f }) && close(set.high, { 0.5f, 0.5f, 0.5f }));
+    // A ball, with as many corners as asked for at most, and round all of it but a little.
+    MeshData ball;
+    ball.sphere({}, 0.5f, 16, white);
+    set.clear();
+    NX_EXPECT(make(ball, 20, 1, set));
+    NX_EXPECT(set.pieces.count() == 1 && set.points.count() <= 20 && set.points.count() >= 12);
+    NX_EXPECT(inside(set, { 0.3f, 0.2f, 0.1f }) && !inside(set, { 0.5f, 0.3f, 0 }));
+    // A ring: one hull fills its hole; split, its hole is empty and the ring is still there.
+    MeshData ring;
+    ring.torus(0.35f, 0.15f, 14, white);
+    set.clear();
+    NX_EXPECT(make(ring, 24, 1, set));
+    NX_EXPECT(inside(set, {}));
+    set.clear();
+    NX_EXPECT(make(ring, 24, 8, set));
+    NX_EXPECT(set.pieces.count() > 2 && set.pieces.count() <= 8);
+    NX_EXPECT(!inside(set, {}));
+    NX_EXPECT(inside(set, { 0.35f, 0, 0 }) && inside(set, { 0, 0, -0.35f }) && inside(set, { -0.35f, 0, 0 }));
+}
+
+NX_TEST(hullsFallAndRest)
+{
+    Place p;
+    p.space.setGround(0);
+    const auto hull = [&](const Vec3& at, Solid solid, u32 pieces, float mass)
+    {
+        const u32 id = p.thing(at, Shape3::Hull, { 0.5f, 0.5f, 0.5f }, mass);
+        p.space.appearance(id)->solid = solid;
+        Collider3* c = p.space.collider(id);
+        c->hullPoints = 24;
+        c->hullPieces = static_cast<u8>(pieces);
+        return id;
+    };
+    const u32 box = hull({ 0, 3, 0 }, Solid::Box, 1, 1);
+    const u32 cone = hull({ 3, 3, 0 }, Solid::Cone, 1, 1);
+    const u32 lower = hull({ 6, 0.5f, 0 }, Solid::Box, 1, 1);
+    const u32 upper = hull({ 6.1f, 1.6f, 0 }, Solid::Box, 1, 1);
+    // Rings standing still on the ground: a ball falls through the hole of one split in pieces, and rests on the other.
+    const u32 whole = hull({ 10, 0.15f, 0 }, Solid::Torus, 1, 0);
+    const u32 split = hull({ 13, 0.15f, 0 }, Solid::Torus, 8, 0);
+    const u32 onWhole = p.thing({ 10, 1, 0 }, Shape3::Sphere, { 0.1f, 0, 0 }, 1);
+    const u32 inSplit = p.thing({ 13, 1, 0 }, Shape3::Sphere, { 0.1f, 0, 0 }, 1);
+    // And a ring that falls, onto a box.
+    const u32 floor = p.thing({ 16, -0.5f, 0 }, Shape3::Box, { 2, 0.5f, 2 }, 0);
+    const u32 falls = hull({ 16, 2, 0 }, Solid::Torus, 8, 1);
+    p.step(300);
+    NX_EXPECT(fabsf(p.at(box).y - 0.5f) < 0.03f);
+    NX_EXPECT(fabsf(p.at(cone).y - 0.5f) < 0.05f);
+    NX_EXPECT(fabsf(p.at(lower).y - 0.5f) < 0.05f && fabsf(p.at(upper).y - 1.5f) < 0.07f);
+    NX_EXPECT(p.at(onWhole).y > 0.2f);
+    NX_EXPECT(p.at(inSplit).y < 0.13f);
+    NX_EXPECT(fabsf(p.at(falls).y - 0.15f) < 0.04f);
+    (void)whole;
+    (void)split;
+    (void)floor;
 }
 
 NX_TEST(boxesStackInSpace)
@@ -544,6 +643,28 @@ NX_TEST(thereIsSomethingUnderTheLand)
     NX_EXPECT(p.space.hole(0, 0, 6, false) && p.space.heightAt(0, 0) > 1.9f && p.space.landEdits().empty());
 }
 
+NX_TEST(landComesFromAPicture)
+{
+    // Dark on the left, bright on the right: low, then high.
+    u8 rgba[64 * 48 * 4];
+    for (u32 i = 0; i < 64 * 48; i++)
+    {
+        const u8 v = (i % 64) < 32 ? 0 : 255;
+        rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = v;
+        rgba[i * 4 + 3] = 255;
+    }
+    Place p;
+    NX_EXPECT(!p.space.makeLandFrom(rgba, 1, 1, 1, 10));
+    NX_EXPECT(p.space.makeLandFrom(rgba, 64, 48, 2, 10));
+    NX_EXPECT(fabsf(p.space.landSize() - 128) < 0.01f);
+    NX_EXPECT(fabsf(p.space.heightAt(-20, 0)) < 0.05f && fabsf(p.space.heightAt(20, 0) - 10) < 0.05f);
+    NX_EXPECT(fabsf(p.space.heightAt(-1, 0) - 5) < 0.5f);
+    // Flattened as any land, and made again from nothing as it was.
+    p.space.flatten(20, 0, 6, 3);
+    NX_EXPECT(fabsf(p.space.heightAt(20, 0) - 3) < 0.05f);
+    NX_EXPECT(p.space.makeLand(7, 32, 2, 4, 0.5f, false) && p.space.landSize() < 65);
+}
+
 NX_TEST(landHasWallsAtItsSides)
 {
     Place p;
@@ -949,6 +1070,20 @@ NX_TEST(thingsAreHeldByBones)
                         hand = hand || robot.bone(i) == "hand.r";
                     check(hand);
                     check(robot.animate("wave"));
+                    // Its length, from it and from its model; and a moment of it, held there.
+                    float length = robot.animationLength;
+                    check(length > 0.1f && abs(Assets::model("shared:model/robot.glb").animationLength("wave") - length) < 0.001f);
+                    check(Assets::model("shared:model/robot.glb").animationLength("fly") == 0);
+                    robot.animationSpeed = 0;
+                    robot.animationTime = length * 0.5f;
+                    check(abs(robot.animationTime - length * 0.5f) < 0.001f);
+                    robot.animationTime = length * 1.25f;
+                    check(abs(robot.animationTime - length * 0.25f) < 0.001f);
+                }
+                if (frames == 7)
+                {
+                    check(abs(robot.animationTime - robot.animationLength * 0.25f) < 0.001f);
+                    robot.animationSpeed = 1;
                 }
                 if (frames > 10 && frames % 6 == 0)
                     seen.insertLast(held.worldPlace);
@@ -976,6 +1111,7 @@ NX_TEST(thingsAreHeldByBones)
                     array<float> two = { 0, 1 };
                     check(!robot.animateBlend(wrong, two) && !robot.animateBlend(names, two));
                     robot.blendBy = 2;
+                    check(robot.animationLength == 0 && robot.animationTime == 0);
                     check(robot.blendBy == 2 && !robot.animated);
                     check(robot.animateLayer("wave", "chest") && !robot.layerPlayed);
                     check(!robot.animateLayer("wave", "tail") && !robot.animateLayer("fly", "chest"));
@@ -1421,6 +1557,34 @@ NX_TEST(lightsOnThePlane)
     r.step(3);
 }
 
+NX_TEST(meshVerticesMoveInPlace)
+{
+    gpu::Device* device = gpu::createNullDevice(64, 64);
+    CustomMesh* m = create<CustomMesh>(MemTag::Script);
+    m->device = device;
+    m->data.plane(1, 1, 4, { 1, 1, 1, 1 });
+    m->upload();
+    const gpu::Mesh first = m->mesh;
+    NX_EXPECT(first && !m->dynamic && !m->changed);
+    // Moved once: made again, to be written over; then written over where it is.
+    m->data.vertices[0].y = 2;
+    m->moved = true;
+    m->upload();
+    const gpu::Mesh second = m->mesh;
+    NX_EXPECT(second && m->dynamic && !m->moved && m->radius > 1);
+    m->data.vertices[0].y = 5;
+    m->moved = true;
+    m->upload();
+    NX_EXPECT(m->mesh == second && !m->moved && m->radius > 2.5f);
+    // Added to: made again, still to be written over.
+    m->data.vertex({ 0, 0, 0 }, { 0, 1, 0 }, { 1, 1, 1, 1 }, 0, 0);
+    m->changed = true;
+    m->upload();
+    NX_EXPECT(m->mesh && m->dynamic && !m->changed);
+    m->release();
+    destroy(device);
+}
+
 NX_TEST(scriptsUseSpace)
 {
     Rig r;
@@ -1450,6 +1614,16 @@ NX_TEST(scriptsUseSpace)
                 uint first = roof.vertices;
                 roof.cylinder(Vec3(), 1, 1, 0);
                 roof.move(first, Vec3(0, 1, 0), Vec3(0, 45, 0));
+                Space::hdr = true;
+                Space::exposure = 1.5f;
+                Space::hdrBloom(0.5f, 1.2f);
+                if (!Space::hdr || abs(Space::exposure - 1.5f) > 0.001f || !Space::floatPictures) { array<int> nope; nope[1] = 0; }
+                roof.setPlace(0, Vec3(0.5f, 3, 1));
+                roof.setColor(0, Green);
+                roof.setNormal(0, Vec3(0, 2, 0));
+                roof.setUv(0, 0.5f, 0.25f);
+                if ((roof.place(0) - Vec3(0.5f, 3, 1)).length() > 0.001f || abs(roof.color(0).g - 0.82f) > 0.01f || abs(roof.normal(0).y - 1) > 0.001f) { array<int> nope; nope[1] = 0; }
+                if (roof.place(99999).length() != 0) { array<int> nope; nope[1] = 0; }
                 @hero = Space::spawn(Vec3(0, 0, 0));
                 hero.name = "hero";
                 hero.mesh(roof, Blue);
@@ -1744,7 +1918,8 @@ NX_TEST(particlesFlyInSpace)
     p.rig.platform.extraPath = "scene.json";
     p.rig.platform.extraText = R"({ "particles": {
         "spark": { "life": [0.5, 1], "speed": [4, 5], "size": [0.2, 0], "spread": 60, "color": "#ffff00", "gravity": 1 },
-        "smoke": { "life": 2, "speed": 1, "size": [0.5, 2], "spread": 20, "color": "#808080", "blend": "alpha", "fadeIn": 0.2, "spin": 90 } } })";
+        "smoke": { "life": 2, "speed": 1, "size": [0.5, 2], "spread": 20, "color": "#808080", "blend": "alpha", "fadeIn": 0.2, "spin": 90 },
+        "swarm": { "gpu": true, "most": 5000, "turbulence": 2, "life": 3, "speed": 1, "size": 0.1, "color": "#ffffff" } } })";
     NX_EXPECT(p.world.load("scene.json", "showcase/shapes"));
     NX_EXPECT(p.space.burst("spark", { 0, 1, 0 }, 100, { 0, 1, 0 }));
     NX_EXPECT(!p.space.burst("none", { 0, 1, 0 }, 100, { 0, 1, 0 }));
@@ -1763,6 +1938,12 @@ NX_TEST(particlesFlyInSpace)
     // Never more than there is room for.
     p.space.burst("smoke", {}, 100000, { 0, 1, 0 });
     NX_EXPECT(p.space.particles() <= 500);
+    // On the GPU: not counted among those on the CPU, made new when it is next drawn, and all of them drawn.
+    const u32 before = p.space.particles();
+    NX_EXPECT(p.space.burst("swarm", {}, 1000, { 0, 1, 0 }) && p.space.particles() == before);
+    p.step();
+    p.draw(1);
+    NX_EXPECT(p.rig.device->stats().rejected == 0 && p.rig.device->stats().triangles >= 128 * 128 * 2);
     p.world.clear();
     NX_EXPECT(p.space.particles() == 0);
 }

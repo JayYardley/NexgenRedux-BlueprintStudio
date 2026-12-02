@@ -1,5 +1,6 @@
 #include "base/json_value.h"
 #include "bindings/script_refs.h"
+#include "scene/hulls.h"
 
 #include <scriptarray/scriptarray.h>
 
@@ -79,14 +80,48 @@ namespace nx
                 m->data.plane(width * 0.5f, depth * 0.5f, squares, color);
             }
         }
+        // --- Its vertices, changed where they are ---
+        gpu::MeshVertex* vertexOf(u32 index, CustomMesh* m)
+        {
+            if (index >= m->data.vertices.count())
+            {
+                scriptError("there is no such vertex");
+                return nullptr;
+            }
+            m->moved = true;
+            return &m->data.vertices[index];
+        }
+        const gpu::MeshVertex* someVertex(u32 index, const CustomMesh* m) { return index < m->data.vertices.count() ? &m->data.vertices[index] : nullptr; }
+        Vec3 meshPlace(u32 i, const CustomMesh* m) { const gpu::MeshVertex* v = someVertex(i, m); return v ? Vec3(v->x, v->y, v->z) : Vec3(); }
+        Vec3 meshNormal(u32 i, const CustomMesh* m) { const gpu::MeshVertex* v = someVertex(i, m); return v ? Vec3(v->nx, v->ny, v->nz) : Vec3(); }
+        Color meshColor(u32 i, const CustomMesh* m)
+        {
+            const gpu::MeshVertex* v = someVertex(i, m);
+            return v ? Color(v->r / 255.0f, v->g / 255.0f, v->b / 255.0f, v->a / 255.0f) : Color();
+        }
+        void meshSetPlace(u32 i, const Vec3& p, CustomMesh* m) { if (gpu::MeshVertex* v = vertexOf(i, m)) { v->x = p.x; v->y = p.y; v->z = p.z; } }
+        void meshSetNormal(u32 i, const Vec3& n, CustomMesh* m) { if (gpu::MeshVertex* v = vertexOf(i, m)) { const Vec3 u = n.normalized(); v->nx = u.x; v->ny = u.y; v->nz = u.z; } }
+        void meshSetUv(u32 i, float u, float uv, CustomMesh* m) { if (gpu::MeshVertex* v = vertexOf(i, m)) { v->u = u; v->v = uv; } }
+        void meshSetColor(u32 i, const Color& c, CustomMesh* m)
+        {
+            if (gpu::MeshVertex* v = vertexOf(i, m))
+            {
+                const auto byte = [](float f) { return static_cast<u8>(f <= 0 ? 0 : f >= 1 ? 255 : f * 255.0f + 0.5f); };
+                v->r = byte(c.r);
+                v->g = byte(c.g);
+                v->b = byte(c.b);
+                v->a = byte(c.a);
+            }
+        }
+
         void meshMove(u32 first, const Vec3& place, const Vec3& angles, const Vec3& size, CustomMesh* m)
         {
-            m->changed = true;
+            m->moved = true;
             m->data.transform(first, compose(place, Quat::fromAngles(angles), size));
         }
         void meshSmooth(CustomMesh* m)
         {
-            m->changed = true;
+            m->moved = true;
             m->data.computeNormals();
         }
         void meshClear(CustomMesh* m)
@@ -112,6 +147,17 @@ namespace nx
         }
         u32 modelAnimations(const ModelRef* m) { return m->asset->model ? m->asset->model->animations.count() : 0; }
         std::string modelAnimation(u32 index, const ModelRef* m) { return index < modelAnimations(m) ? m->asset->model->animations[index].name : ""; }
+        float modelAnimationLength(const std::string& name, const ModelRef* m)
+        {
+            for (u32 i = 0; i < modelAnimations(m); i++)
+            {
+                if (name == m->asset->model->animations[i].name)
+                {
+                    return m->asset->model->animations[i].length;
+                }
+            }
+            return 0;
+        }
         u32 modelBones(const ModelRef* m) { return m->asset->model ? m->asset->model->bones.count() : 0; }
         std::string modelBone(u32 index, const ModelRef* m) { return index < modelBones(m) ? m->asset->model->bones[index].name : ""; }
 
@@ -127,6 +173,8 @@ namespace nx
         }
         Vec3 getAngles(const EntityRef* e) { const Spatial* s = someSpatial(e); return s ? s->turn.angles() : Vec3(); }
         void setAngles(const Vec3& v, EntityRef* e) { if (Spatial* s = spatialOf(e)) s->turn = Quat::fromAngles(v); }
+        Quat getOrientation(const EntityRef* e) { const Spatial* s = someSpatial(e); return s ? s->turn : Quat(); }
+        void setOrientation(const Quat& q, EntityRef* e) { if (Spatial* s = spatialOf(e)) s->turn = q.normalized(); }
         Vec3 getSize(const EntityRef* e) { const Spatial* s = someSpatial(e); return s ? s->size : Vec3(1, 1, 1); }
         void setSize(const Vec3& v, EntityRef* e) { if (Spatial* s = spatialOf(e)) s->size = v; }
         Vec3 getForward(const EntityRef* e) { const Spatial* s = someSpatial(e); return s ? s->turn.rotate({ 0, 0, 1 }) : Vec3(0, 0, 1); }
@@ -251,6 +299,60 @@ namespace nx
         bool getStreamed(const EntityRef* e) { const Spatial* s = someSpatial(e); return s && s->streamed; }
         Vec3 getColliderAt(const EntityRef* e) { const Collider3* c = e->world ? e->world->space().getCollider(e->id) : nullptr; return c ? c->middle : Vec3(); }
         void setShine(float v, EntityRef* e) { if (Appearance* a = lookOf(e)) a->shine = v; }
+        void entityMaterial(float metal, float rough, EntityRef* e)
+        {
+            if (Appearance* a = lookOf(e))
+            {
+                a->material = true;
+                a->metal = std::min(std::max(metal, 0.0f), 1.0f);
+                a->rough = std::min(std::max(rough, 0.0f), 1.0f);
+            }
+        }
+
+        // Copies of its look, placed from it.
+        gpu::MeshCopy copyOf(const Vec3& place, const Quat& turn, const Vec3& size, const Color& tint)
+        {
+            gpu::MeshCopy c;
+            c.world = compose(place, turn, size);
+            c.tint = tint;
+            return c;
+        }
+        int entityAddCopy(const Vec3& place, const Quat& turn, const Vec3& size, const Color& tint, EntityRef* e)
+        {
+            Copies* c = e->world ? e->world->space().copies(e->id) : nullptr;
+            if (c == nullptr || c->each.count() >= Copies::kMost || !c->each.push(copyOf(place, turn, size, tint)))
+            {
+                scriptError("no room for another copy: there are at most 65536");
+                return -1;
+            }
+            c->stale = true;
+            return static_cast<int>(c->each.count() - 1);
+        }
+        void entitySetCopy(u32 index, const Vec3& place, const Quat& turn, const Vec3& size, const Color& tint, EntityRef* e)
+        {
+            const Appearance* a = someLook(e);
+            if (a == nullptr || a->copies == nullptr || index >= a->copies->each.count())
+            {
+                scriptError("there is no such copy");
+                return;
+            }
+            a->copies->each[index] = copyOf(place, turn, size, tint);
+            a->copies->stale = true;
+        }
+        void entityClearCopies(EntityRef* e)
+        {
+            const Appearance* a = someLook(e);
+            if (a && a->copies)
+            {
+                a->copies->each.clear();
+                a->copies->stale = true;
+            }
+        }
+        u32 entityCopyCount(const EntityRef* e)
+        {
+            const Appearance* a = someLook(e);
+            return a && a->copies ? a->copies->each.count() : 0;
+        }
         float getSway(const EntityRef* e) { const Appearance* a = someLook(e); return a ? a->sway : 0; }
         bool getImpostor(const EntityRef* e) { const Appearance* a = someLook(e); return a && a->impostor; }
         void setImpostor(bool v, EntityRef* e) { if (Appearance* a = lookOf(e)) a->impostor = v; }
@@ -274,9 +376,18 @@ namespace nx
         void setTwoSided(bool v, EntityRef* e) { if (Appearance* a = lookOf(e)) a->twoSided = v; }
         void setShadow(bool v, EntityRef* e) { if (Appearance* a = lookOf(e)) a->casts = v; }
         u32 getDetail(const EntityRef* e) { const Appearance* a = e->world ? e->world->space().getAppearance(e->id) : nullptr; return a ? a->detail : 0; }
+        void effectTexture(u32 which, const TextureRef* picture, EffectUse* effect)
+        {
+            if (which < 1 || which > 2)
+            {
+                scriptError("an effect's pictures more are 1 and 2");
+                return;
+            }
+            effect->texture(which, picture ? picture->asset : nullptr);
+        }
         void entityEffect(EffectUse* effect, EntityRef* e) { if (e->world) e->world->space().setEffect(e->id, effect); }
         // In space it lights what is within so many metres; on the plane, so many units round it.
-        void entityLight(const Color& color, float range, EntityRef* e)
+        void entityLight(const Color& color, float range, bool shadows, EntityRef* e)
         {
             if (e->world == nullptr)
             {
@@ -299,6 +410,25 @@ namespace nx
             {
                 l->color = color;
                 l->range = range > 0.01f ? range : 0.01f;
+                l->outer = l->inner = -2;
+                l->shadows = shadows;
+            }
+        }
+        void entitySpotlight(const Color& color, float range, float angle, float softness, bool shadows, EntityRef* e)
+        {
+            if (e->world == nullptr)
+            {
+                return;
+            }
+            if (Light3* l = e->world->space().light(e->id))
+            {
+                // Half of it each side of the way it faces; fading in over so much of that from its edge.
+                const float half = std::min(std::max(angle, 1.0f), 170.0f) * 0.5f * 0.0174533f;
+                l->color = color;
+                l->range = range > 0.01f ? range : 0.01f;
+                l->outer = cosf(half);
+                l->inner = cosf(half * (1 - std::min(std::max(softness, 0.0f), 1.0f)) - 0.0001f);
+                l->shadows = shadows;
             }
         }
         void entityEmit(const std::string& style, float rate, EntityRef* e)
@@ -376,6 +506,32 @@ namespace nx
             }
         }
         void setAnimationSpeed(float v, EntityRef* e) { if (Appearance* a = lookOf(e)) a->speed = v; }
+        // The one animation playing, if a model has come and plays one alone: not a blend.
+        const ModelAnimation* playing(const Appearance* a)
+        {
+            return a && a->model && a->model->model && a->animation >= 0 && static_cast<u32>(a->animation) < a->model->model->animations.count()
+                ? &a->model->model->animations[static_cast<u32>(a->animation)] : nullptr;
+        }
+        float getAnimationTime(const EntityRef* e) { const Appearance* a = someLook(e); return playing(a) ? a->time : 0; }
+        float getAnimationLength(const EntityRef* e) { const ModelAnimation* m = playing(someLook(e)); return m ? m->length : 0; }
+        void setAnimationTime(float v, EntityRef* e)
+        {
+            Appearance* a = lookOf(e);
+            const ModelAnimation* m = playing(a);
+            if (m == nullptr)
+            {
+                return;
+            }
+            // Wrapped round if it loops, else kept within it; bent again at once.
+            if (a->loop && m->length > 0)
+            {
+                v = fmodf(v, m->length);
+                v = v < 0 ? v + m->length : v;
+            }
+            a->time = v < 0 ? 0 : v > m->length ? m->length : v;
+            a->change = 0;
+            a->bentReady = false;
+        }
 
         void collide(EntityRef* e, Shape3 shape, const Vec3& half, u32 group, u32 hits)
         {
@@ -390,12 +546,22 @@ namespace nx
                 c->half = { half.x > 0.001f ? half.x : 0.001f, half.y > 0.001f ? half.y : 0.001f, half.z > 0.001f ? half.z : 0.001f };
                 c->group = static_cast<u8>(group);
                 c->hits = static_cast<u16>(hits);
+                c->hulls = nullptr;
             }
         }
         void entitySphere(float radius, u32 group, u32 hits, EntityRef* e) { collide(e, Shape3::Sphere, { radius, radius, radius }, group, hits); }
         void entityCube(const Vec3& size, u32 group, u32 hits, EntityRef* e) { collide(e, Shape3::Box, size * 0.5f, group, hits); }
         void entityCapsule(float radius, float height, u32 group, u32 hits, EntityRef* e) { collide(e, Shape3::Capsule, { radius, height * 0.5f, radius }, group, hits); }
         void entityExact(u32 group, u32 hits, EntityRef* e) { collide(e, Shape3::Shell, { 0.01f, 0.01f, 0.01f }, group, hits); }
+        void entityConvex(u32 points, u32 pieces, u32 group, u32 hits, EntityRef* e)
+        {
+            collide(e, Shape3::Hull, { 0.5f, 0.5f, 0.5f }, group, hits);
+            if (Collider3* c = e->world ? e->world->space().getCollider(e->id) : nullptr)
+            {
+                c->hullPoints = static_cast<u8>(points < 4 ? 4 : points > kHullPointsMost ? kHullPointsMost : points);
+                c->hullPieces = static_cast<u8>(pieces < 1 ? 1 : pieces > kHullPiecesMost ? kHullPiecesMost : pieces);
+            }
+        }
         void setColliderAt(const Vec3& v, EntityRef* e) { if (Collider3* c = e->world ? e->world->space().getCollider(e->id) : nullptr) c->middle = v; }
 
         // --- Space:: ---
@@ -466,6 +632,32 @@ namespace nx
         bool spaceLines() { return space().lines(); }
         void spaceSetLines(bool v) { space().setLines(v); }
         void spaceShadows(float strength, float distance) { space().setShadows(strength, distance); }
+        bool spaceGetHdr() { return space().hdr(); }
+        bool spaceGetRays() { return space().rays(); }
+        void spaceSetRays(bool on) { space().setRays(on); }
+        bool spaceGetRayReflections() { return space().rayReflections(); }
+        void spaceSetRayReflections(bool on) { space().setRayReflections(on); }
+        u32 spaceGetRaySamples() { return space().raySamples(); }
+        void spaceSetRaySamples(u32 n) { space().setRaySamples(n); }
+        float spaceGetRaySunSize() { return space().raySunSize(); }
+        void spaceSetRaySunSize(float v) { space().setRaySunSize(v); }
+        float spaceGetRayLightSize() { return space().rayLightSize(); }
+        void spaceSetRayLightSize(float v) { space().setRayLightSize(v); }
+        float spaceGetRayOcclusion() { return space().rayOcclusion(); }
+        void spaceSetRayOcclusion(float v) { space().setRayOcclusion(v); }
+        bool spaceCanTrace() { return services().device && services().device->rayTracing(); }
+        bool spaceTraced() { return space().traced(); }
+        void spaceSetHdr(bool on) { space().setHdr(on); }
+        float spaceGetExposure() { return space().hdrLook().exposure; }
+        void spaceSetExposure(float v) { space().hdrLook().exposure = v > 0 ? v : 0.0001f; }
+        void spaceHdrBloom(float strength, float threshold, float spread)
+        {
+            gpu::Hdr& h = space().hdrLook();
+            h.bloom = strength > 0 ? strength : 0;
+            h.threshold = threshold > 0 ? threshold : 0;
+            h.spread = spread > 0 ? spread : 0;
+        }
+        bool spaceFloatPictures() { return services().device && services().device->floatPictures(); }
         void spaceFarthest(float distance) { space().setFar(distance); }
         Vec3 spaceGetGravity() { return space().gravity(); }
         void spaceGravity(const Vec3& g) { space().setGravity(g); }
@@ -506,6 +698,20 @@ namespace nx
         void spaceLand(u32 seed, u32 squares, float spacing, float height, float roughness, bool island)
         {
             if (!space().makeLand(seed, squares, spacing, height, roughness, island))
+            {
+                scriptError("no room for the land");
+            }
+        }
+        void spaceLandFrom(const Pixels* heights, float spacing, float height)
+        {
+            const u8* rgba = nullptr;
+            u32 width = 0, down = 0;
+            if (!pixelsOf(heights, rgba, width, down))
+            {
+                scriptError("land needs a picture of heights");
+                return;
+            }
+            if (!space().makeLandFrom(rgba, width, down, spacing, height))
             {
                 scriptError("no room for the land");
             }
@@ -617,8 +823,74 @@ namespace nx
             space().setExposureSpeed(speed);
         }
         bool spaceSeesDepth() { return space().seesDepth(); }
+        bool spaceCopiesAtOnce() { return space().copiesAtOnce(); }
         float spaceDoppler() { return space().m_doppler; }
         bool spaceShowShapes() { return space().m_showShapes; }
+        gpu::Color debugColor(const Color& c) { return gpu::Color(c.r, c.g, c.b, 1); }
+        void spaceDebugLine(const Vec3& a, const Vec3& b, const Color& c) { space().debugLine(a, b, debugColor(c)); }
+        void spaceDebugRay(const Vec3& from, const Vec3& way, const Color& c)
+        {
+            const gpu::Color g = debugColor(c);
+            const Vec3 to = from + way;
+            space().debugLine(from, to, g);
+            // A small head, across the way it goes.
+            const float far = way.length();
+            if (far > 1e-6f)
+            {
+                const Vec3 d = way * (1.0f / far);
+                Vec3 side = d.cross(fabsf(d.y) < 0.9f ? Vec3(0, 1, 0) : Vec3(1, 0, 0)).normalized() * (far * 0.08f);
+                space().debugLine(to, to - d * (far * 0.15f) + side, g);
+                space().debugLine(to, to - d * (far * 0.15f) - side, g);
+            }
+        }
+        void spaceDebugBox(const Vec3& middle, const Vec3& size, const Quat& turn, const Color& c)
+        {
+            const gpu::Color g = debugColor(c);
+            Vec3 corner[8];
+            for (int i = 0; i < 8; i++)
+            {
+                const Vec3 local((i & 1 ? 0.5f : -0.5f) * size.x, (i & 2 ? 0.5f : -0.5f) * size.y, (i & 4 ? 0.5f : -0.5f) * size.z);
+                corner[i] = middle + turn.rotate(local);
+            }
+            static const int kEdges[12][2] = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 }, { 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
+            for (const auto& e : kEdges)
+            {
+                space().debugLine(corner[e[0]], corner[e[1]], g);
+            }
+        }
+        void spaceDebugSphere(const Vec3& middle, float radius, const Color& c)
+        {
+            const gpu::Color g = debugColor(c);
+            constexpr int kAround = 24;
+            for (int ring = 0; ring < 3; ring++)
+            {
+                for (int i = 0; i < kAround; i++)
+                {
+                    const float a0 = 6.2831853f * static_cast<float>(i) / kAround, a1 = 6.2831853f * static_cast<float>(i + 1) / kAround;
+                    const auto at = [&](float a) {
+                        const float s = sinf(a) * radius, k = cosf(a) * radius;
+                        return middle + (ring == 0 ? Vec3(k, s, 0) : ring == 1 ? Vec3(k, 0, s) : Vec3(0, k, s));
+                    };
+                    space().debugLine(at(a0), at(a1), g);
+                }
+            }
+        }
+        void spaceDebugGrid(const Vec3& middle, float size, float spacing, const Color& c)
+        {
+            const gpu::Color g = debugColor(c);
+            if (spacing <= 0 || size <= 0)
+            {
+                return;
+            }
+            const int lines = static_cast<int>(size / spacing);
+            const float half = static_cast<float>(lines) * spacing * 0.5f;
+            for (int i = 0; i <= lines && i <= 500; i++)
+            {
+                const float k = -half + static_cast<float>(i) * spacing;
+                space().debugLine(middle + Vec3(k, 0, -half), middle + Vec3(k, 0, half), g);
+                space().debugLine(middle + Vec3(-half, 0, k), middle + Vec3(half, 0, k), g);
+            }
+        }
         void spaceSetShowShapes(bool v) { space().m_showShapes = v; }
         bool spaceShowNavigation() { return space().m_showNavigation; }
         void spaceSetShowNavigation(bool v) { space().m_showNavigation = v; }
@@ -706,6 +978,11 @@ namespace nx
         bool spaceToScreen(const Vec3& place, Vec2& screen) { return space().toScreen(place, screen); }
         Vec3 spaceRay(const Vec2& screen) { return space().rayThrough(screen); }
         Vec3 spaceEye() { return space().cameraPlace(); }
+        void spaceOrthographic(float height) { space().setOrthographic(height); }
+        float spaceGetOrthographic() { return space().orthographic(); }
+        void spaceRoll(float degrees) { space().setRoll(degrees); }
+        float spaceGetRoll() { return space().roll(); }
+        Vec3 spaceRayStart(const Vec2& screen) { return space().rayStart(screen); }
         u32 spaceDrawn() { return space().stats().drawn; }
         u32 spaceHidden() { return space().stats().hidden; }
         u32 spaceDrawnAt(u32 level) { return level < 3 ? space().stats().details[level] : 0; }
@@ -727,6 +1004,7 @@ namespace nx
         b.method("uint get_triangles() const property", NX_OBJ_LAST(modelTriangles), "How many it has, close up.");
         b.method("uint get_animations() const property", NX_OBJ_LAST(modelAnimations), "How many it has.");
         b.method("string animation(uint index) const", NX_OBJ_LAST(modelAnimation), "The name of one.");
+        b.method("float animationLength(const string &in name) const", NX_OBJ_LAST(modelAnimationLength), "How many seconds one lasts; 0 if it isn't there.");
         b.method("uint get_bones() const property", NX_OBJ_LAST(modelBones), "How many bones it bends by, which things can be attached to.");
         b.method("string bone(uint index) const", NX_OBJ_LAST(modelBone), "The name of one, such as \"hand.r\".");
 
@@ -740,13 +1018,14 @@ namespace nx
         b.enumValue("SolidCapsule", static_cast<int>(Solid::Capsule), "A round-ended cylinder, 2 metres tall.");
         b.enumValue("SolidPlane", static_cast<int>(Solid::Plane), "Flat, facing up.");
 
-        b.refType("Effect", 0, "A shader of your own, over the whole picture or on a thing in space. See the guide.");
+        b.refType("Effect", 0, "A shader of your own: over the whole picture, on a thing in space, or on what the canvas draws. See the guide.");
         b.behaviour(asBEHAVE_ADDREF, "void f()", NX_METHOD(EffectUse, addRef));
         b.behaviour(asBEHAVE_RELEASE, "void f()", NX_METHOD(EffectUse, release));
         b.method("bool get_failed() const property", NX_METHOD(EffectUse, failed), "Whether it could not be loaded, or has a mistake in it, which is in the log.");
         b.method("bool get_ready() const property", NX_METHOD(EffectUse, ready), "Whether it has arrived.");
         b.method("bool get_works() const property", NX_METHOD(EffectUse, works), "Whether this GPU can do it. The original Xbox can't.");
         b.method("void set(uint index, float value)", NX_METHOD(EffectUse, set), "Changes one of its sixteen values: 0 to 3 are values[0].x to values[0].w, and so on.");
+        b.method("void texture(uint which, Texture@+ picture)", NX_OBJ_LAST(effectTexture), "One of two pictures more for it to read, 1 or 2, as extra1(uv) and extra2(uv) do, repeated: a noise, a palette, a map of flow, a picture drawn into. null for none, which reads white.");
 
         b.refType("Mesh", 0, "Triangles made by a script. Shared by every entity that shows it.");
         b.behaviour(asBEHAVE_FACTORY, "Mesh@ f()", NX_FN(makeMesh));
@@ -756,6 +1035,13 @@ namespace nx
         b.method("uint get_triangles() const property", NX_OBJ_LAST(meshTriangles), "How many there are so far.");
         b.method("uint vertex(const Vec3 &in place, const Vec3 &in normal, const Color &in color = White, float u = 0, float v = 0)", NX_OBJ_LAST(meshAdd), "Adds one and returns its number.");
         b.method("void triangle(uint a, uint b, uint c)", NX_OBJ_LAST(meshTriangle), "Joins three vertices, counter-clockwise seen from the front.");
+        b.method("Vec3 place(uint vertex) const", NX_OBJ_LAST(meshPlace), "Where one is.");
+        b.method("Vec3 normal(uint vertex) const", NX_OBJ_LAST(meshNormal), "Which way one faces.");
+        b.method("Color color(uint vertex) const", NX_OBJ_LAST(meshColor), "One's colour.");
+        b.method("void setPlace(uint vertex, const Vec3 &in place)", NX_OBJ_LAST(meshSetPlace), "Moves one, where it is: a wave, a flag or a dent each frame, with no new mesh made. smooth() afterwards faces them again.");
+        b.method("void setNormal(uint vertex, const Vec3 &in normal)", NX_OBJ_LAST(meshSetNormal), "Faces one another way.");
+        b.method("void setColor(uint vertex, const Color &in color)", NX_OBJ_LAST(meshSetColor), "Colours one.");
+        b.method("void setUv(uint vertex, float u, float v)", NX_OBJ_LAST(meshSetUv), "Where on its picture one is.");
         b.method("void quad(const Vec3 &in a, const Vec3 &in b, const Vec3 &in c, const Vec3 &in d, const Color &in color = White)", NX_OBJ_LAST(meshQuad), "Four corners, counter-clockwise seen from the front.");
         b.method("void box(const Vec3 &in middle, const Vec3 &in size, const Color &in color = White)", NX_OBJ_LAST(meshBox), "Adds a box.");
         b.method("void sphere(const Vec3 &in middle, float radius, const Color &in color = White, uint around = 16)", NX_OBJ_LAST(meshSphere), "Adds a ball.");
@@ -776,6 +1062,8 @@ namespace nx
         b.method("Vec3 toSpace(const Vec3 &in place) const", NX_OBJ_LAST(entityOutward), "Where a place of its own is in space, as it is turned and sized: its hand, or the end of its gun.");
         b.method("Vec3 get_angles() const property", NX_OBJ_LAST(getAngles), "Degrees it is tipped, turned and rolled: about x, y and z.");
         b.method("void set_angles(const Vec3 &in) property", NX_OBJ_LAST(setAngles), "Turns it.");
+        b.method("Quat get_orientation() const property", NX_OBJ_LAST(getOrientation), "How it is turned, as a Quat: to turn it smoothly with slerp, or put turns together.");
+        b.method("void set_orientation(const Quat &in) property", NX_OBJ_LAST(setOrientation), "Turns it so.");
         b.method("Vec3 get_size() const property", NX_OBJ_LAST(getSize), "Its size along each axis; 1 is normal.");
         b.method("void set_size(const Vec3 &in) property", NX_OBJ_LAST(setSize), "Resizes it.");
         b.method("Vec3 get_forward() const property", NX_OBJ_LAST(getForward), "Which way it faces: z, turned as it is.");
@@ -796,6 +1084,12 @@ namespace nx
         b.method("void set_sway(float) property", NX_OBJ_LAST(setSway), "How far the wind leans it: for each metre of height, at the strongest gust. 0.03 suits a tree, 0.1 grass.");
         b.method("float get_shine() const property", NX_OBJ_LAST(getShine), "How much it shows a highlight from the sun.");
         b.method("void set_shine(float) property", NX_OBJ_LAST(setShine), "How much it shows a highlight from the sun, 0 to 1.");
+        b.method("void material(float metal, float rough)", NX_OBJ_LAST(entityMaterial), "Lit physically, as a model's parts are: how much of a metal it is, and how rough, each 0 to 1. Smooth and metal, it shows what is around it: the sky, and with Space::rayTracing, what is really there.");
+        b.method("int addCopy(const Vec3 &in place, const Quat &in turn = Quat(), const Vec3 &in size = Vec3(1, 1, 1), const Color &in tint = White)", NX_OBJ_LAST(entityAddCopy),
+                 "Shows its look again, placed, turned and sized from where it is, tinted: once it has a copy, it is drawn at each of its copies instead of once, many at once where the GPU can. Rocks, trees, crowds, debris: thousands, each cheaper than an entity of its own, all moving with it. Up to 65536; which one this is.");
+        b.method("void setCopy(uint index, const Vec3 &in place, const Quat &in turn = Quat(), const Vec3 &in size = Vec3(1, 1, 1), const Color &in tint = White)", NX_OBJ_LAST(entitySetCopy), "Moves, turns, sizes or tints one of its copies.");
+        b.method("void clearCopies()", NX_OBJ_LAST(entityClearCopies), "Takes away its copies: it is drawn once again, where it is.");
+        b.method("uint get_copies() const property", NX_OBJ_LAST(entityCopyCount), "How many copies of it there are.");
         b.method("float get_glowing() const property", NX_OBJ_LAST(getGlowing), "How bright it is by itself.");
         b.method("void set_glowing(float) property", NX_OBJ_LAST(setGlowing), "1 is as bright as its colour, even in the dark.");
         b.method("bool get_twoSided() const property", NX_OBJ_LAST(getTwoSided), "Whether the backs of its triangles are drawn.");
@@ -803,7 +1097,9 @@ namespace nx
         b.method("bool get_shadow() const property", NX_OBJ_LAST(getShadow), "Whether it casts one.");
         b.method("void set_shadow(bool) property", NX_OBJ_LAST(setShadow), "Whether it casts one.");
         b.method("uint get_detail() const property", NX_OBJ_LAST(getDetail), "The level it was last drawn at: 0 is all of it, 2 the least.");
-        b.method("void light(const Color &in color, float range)", NX_OBJ_LAST(entityLight), "Lights what is near it: in space, what is within so many metres; on the plane, so many units round it, fading to nothing, with shadows behind solid tiles and occluders, while Scene::ambient isn't white. A range of 0 puts out a light on the plane.");
+        b.method("void spotlight(const Color &in color, float range, float angle = 45, float softness = 0.3, bool shadows = false)", NX_OBJ_LAST(entitySpotlight),
+                 "Lights what is ahead of it, the way it faces, in a cone so many degrees across, softening over so much of that from its edge (0 sharp, 1 all the way): a torch, a stage light, a car's lamps. In space; `light` lights all round. With shadows, the nearest such that is seen casts them, on Windows, Linux and macOS.");
+        b.method("void light(const Color &in color, float range, bool shadows = false)", NX_OBJ_LAST(entityLight), "Lights what is near it: in space, what is within so many metres, all round, and with shadows the nearest such that is seen casts them, as six faces of a cube, on Windows, UWP, Linux and macOS; on the plane, so many units round it, fading to nothing, with shadows behind solid tiles and occluders, while Scene::ambient isn't white. A range of 0 puts out a light on the plane.");
         b.method("bool attach(Entity@+ parent, const string &in bone)", NX_OBJ_LAST(entityAttachBone), "Moves with one of the parent's model's bones, by name, as a hand holds a sword or a head wears a hat: its place, turn and size are then from that bone, and it follows every animation. False if either isn't in space.");
         b.method("uint get_bones() const property", NX_OBJ_LAST(entityBones), "How many bones its model has, once it has come.");
         b.method("string bone(uint index) const", NX_OBJ_LAST(entityBone), "The name of one.");
@@ -811,6 +1107,9 @@ namespace nx
         b.method("bool get_animated() const property", NX_OBJ_LAST(getAnimated), "Whether an animation that doesn't loop has finished.");
         b.method("float get_animationSpeed() const property", NX_OBJ_LAST(getAnimationSpeed), "How fast its animation plays.");
         b.method("void set_animationSpeed(float) property", NX_OBJ_LAST(setAnimationSpeed), "1 is normal.");
+        b.method("float get_animationTime() const property", NX_OBJ_LAST(getAnimationTime), "How many seconds into its animation it is; 0 if none plays, or a blend does.");
+        b.method("void set_animationTime(float) property", NX_OBJ_LAST(setAnimationTime), "Goes to a moment of its animation, at once: wrapped round if it loops, else kept within it. With animationSpeed 0 it stays there, to scrub through one or pose it.");
+        b.method("float get_animationLength() const property", NX_OBJ_LAST(getAnimationLength), "How many seconds its animation lasts; 0 if none plays, or a blend does.");
         b.method("bool animateBlend(array<string>@+ names, array<float>@+ at, float change = 0.25)", NX_OBJ_LAST(entityBlend), "Plays several of its model's animations at once, mixed by `blendBy`: each is at a point along a line, as idle at 0, walk at 1.5 and run at 4 for its speed, and between two points it is some of each, their steps kept together. Changes to it over some seconds; asking again only changes the points. Up to 8. False if any isn't there, or the model hasn't arrived.");
         b.method("float get_blendBy() const property", NX_OBJ_LAST(getBlendBy), "Where along the line of `animateBlend` it is.");
         b.method("void set_blendBy(float) property", NX_OBJ_LAST(setBlendBy), "Where along the line of `animateBlend` it is: its speed, say.");
@@ -839,6 +1138,7 @@ namespace nx
         b.method("void cube(const Vec3 &in size, uint group = 0, uint hits = 0)", NX_OBJ_LAST(entityCube), "The same with a box, which turns with it.");
         b.method("void capsule(float radius, float height, uint group = 0, uint hits = 0)", NX_OBJ_LAST(entityCapsule), "The same with an upright cylinder with round ends, included in its height.");
         b.method("void exact(uint group = 0, uint hits = 0)", NX_OBJ_LAST(entityExact), "The same with every triangle of its model, from both sides, so that what has an inside can be gone into. For walls: what moves is a box instead, as is a model with bones.");
+        b.method("void convex(uint points = 24, uint pieces = 8, uint group = 0, uint hits = 0)", NX_OBJ_LAST(entityConvex), "The same with a convex shape round its model, mesh or solid, with no more than points corners (4 to 64), made once and kept. With pieces above 1, what bends inward (a bowl, an arch, a torus) is split into up to that many, each convex, so things go into it. It moves as well as stands: what is round tumbles, what is flat rests flat.");
         b.method("Vec3 get_colliderAt() const property", NX_OBJ_LAST(getColliderAt), "Where its collider is, from its place.");
         b.method("void set_colliderAt(const Vec3 &in) property", NX_OBJ_LAST(setColliderAt), "Moves its collider from its place: up by half its height, for something whose place is at its feet.");
 
@@ -874,11 +1174,17 @@ namespace nx
         b.function("void focus(float distance, float depth = 1, float blur = 10, float falloff = 6, float bokeh = 1)", NX_FN(spaceFocus), "Depth of field: sharp at so many metres and depth either side, blurred further from it, most so falloff metres on, by blur pixels across (at 720 high); the brightest spread into round bokeh, by bokeh. A distance of 0 for none. Where `depthEffects`.");
         b.function("void autoExposure(float brightness = 0.4, float range = 2.5, float speed = 2)", NX_FN(spaceExposure), "Makes the view brighter or darker, gradually, toward an average brightness (0 to 1), by as much as range times either way, as eyes adjust going in and out of the dark. 0 for none. Where `depthEffects`.");
         b.function("bool get_showShapes() property", NX_FN(spaceShowShapes), "Whether colliders are drawn.");
+        b.function("void debugLine(const Vec3 &in from, const Vec3 &in to, const Color &in color = White)", NX_FN(spaceDebugLine), "A line in space, drawn by Space::draw until the script asks for others in a later update: ask for them each update, as things move. For seeing what a script does: where it aims, what it sees. Up to 20000 lines.");
+        b.function("void debugRay(const Vec3 &in from, const Vec3 &in way, const Color &in color = White)", NX_FN(spaceDebugRay), "An arrow from a place along a direction, as long as it is.");
+        b.function("void debugBox(const Vec3 &in middle, const Vec3 &in size, const Quat &in turn = Quat(), const Color &in color = White)", NX_FN(spaceDebugBox), "The edges of a box: bounds, a trigger, an area.");
+        b.function("void debugSphere(const Vec3 &in middle, float radius, const Color &in color = White)", NX_FN(spaceDebugSphere), "Three rings of a ball: a reach, a range of hearing.");
+        b.function("void debugGrid(const Vec3 &in middle, float size = 10, float spacing = 1, const Color &in color = Color(0.5f, 0.5f, 0.5f))", NX_FN(spaceDebugGrid), "Lines across the ground, so far apart.");
         b.function("void set_showShapes(bool) property", NX_FN(spaceSetShowShapes), "Draws every collider as lines over the view, to see what touches what: grey walls, green bodies (darker asleep), blue walkers, orange ragdolls, yellow areas that only feel.");
         b.function("bool get_showNavigation() property", NX_FN(spaceShowNavigation), "Whether where things can walk is drawn.");
         b.function("void set_showNavigation(bool) property", NX_FN(spaceSetShowNavigation), "Draws the squares that navigate found can be walked on, in green.");
         b.function("float get_doppler() property", NX_FN(spaceDoppler), "How much sounds in space rise as they come closer and fall as they go, as a car or a siren passing does: 0, none, to begin with; 1 as they would.");
         b.function("void set_doppler(float) property", NX_FN(spaceSetDoppler), "How much sounds in space rise as they come closer and fall as they go: 1 as they would, more to make it plain.");
+        b.function("bool get_copiesAtOnce() property", NX_FN(spaceCopiesAtOnce), "Whether an entity's copies are drawn all at once here, as on Windows, Linux and macOS, or one after another, as on the Xboxes: the same either way, only slower.");
         b.function("bool get_depthEffects() property", NX_FN(spaceSeesDepth), "Whether this GPU can do occlusion, reflections, focus and autoExposure, and depthAt in picture effects: everywhere but the original Xbox.");
         b.function("void fog(const Color &in color, float start, float end)", NX_FN(spaceFog), "Hides what is far away.");
         b.function("void grass(Model@+ tuft, float perSquareMetre = 3, float distance = 30)", NX_FN(spaceGrass), "Grows tufts of a model over the land near the camera, where it is green, flat enough and dry, coloured as the land is there; they bend in the wind. null for none.");
@@ -893,6 +1199,26 @@ namespace nx
         b.function("bool get_lines() property", NX_FN(spaceLines), "Whether only the edges of triangles are drawn.");
         b.function("void set_lines(bool) property", NX_FN(spaceSetLines), "Draws only those, to see how things are made.");
         b.function("void shadows(float strength, float distance = 40)", NX_FN(spaceShadows), "How dark they are, 0 to 1, and how far they reach. Simple ones are drawn where the GPU can't do real ones.");
+        b.function("bool get_hdr() property", NX_FN(spaceGetHdr), "Whether it is drawn in light brighter than white.");
+        b.function("bool get_rayTracing() property", NX_FN(spaceGetRays), "Whether it is asked to be traced by rays.");
+        b.function("void set_rayTracing(bool) property", NX_FN(spaceSetRays), "Traces it by rays, where the GPU can (`canTrace`): the sun and every light cast shadows, softened by how wide each is (`raySunSize`, `rayLightSize`), from what is out of view too, corners are darkened (`rayOcclusion`), and with `rayReflections`, what is smooth and lit physically shows what is really around it. Elsewhere it is drawn as it was. A game that lets the player choose keeps the choice itself.");
+        b.function("bool get_rayReflections() property", NX_FN(spaceGetRayReflections), "Whether rays show what is around in what is smooth, with `rayTracing`. On at first.");
+        b.function("void set_rayReflections(bool) property", NX_FN(spaceSetRayReflections), "Shows what is really around in what is smooth and lit physically, with `rayTracing`; off, only the shadows are traced.");
+        b.function("uint get_raySamples() property", NX_FN(spaceGetRaySamples), "Rays to the sun and each light from each place, and for how open it is, with `rayTracing`: 4 at first.");
+        b.function("void set_raySamples(uint) property", NX_FN(spaceSetRaySamples), "Rays to the sun and each light from each place, spread over how wide each is, 1 to 16: the more, the smoother shadows' soft edges and the slower. 1 is sharp.");
+        b.function("float get_raySunSize() property", NX_FN(spaceGetRaySunSize), "How wide the sun is, in degrees across, for the soft edges of its shadows with `rayTracing`: 1.5 at first.");
+        b.function("void set_raySunSize(float) property", NX_FN(spaceSetRaySunSize), "How wide the sun is, in degrees across (0 to 20): the wider, the softer its shadows' edges, the more the further they fall. The real sun is half a degree.");
+        b.function("float get_rayLightSize() property", NX_FN(spaceGetRayLightSize), "How big each light is, in metres across, for the soft edges of its shadows with `rayTracing`: 0.15 at first.");
+        b.function("void set_rayLightSize(float) property", NX_FN(spaceSetRayLightSize), "How big each light is, in metres across: the bigger, the softer its shadows' edges. 0 is a point, and sharp.");
+        b.function("float get_rayOcclusion() property", NX_FN(spaceGetRayOcclusion), "How far rays look round each place for what hides it from the light all round, in metres, with `rayTracing`: 0.8 at first.");
+        b.function("void set_rayOcclusion(float) property", NX_FN(spaceSetRayOcclusion), "How far rays look round each place for what hides it from the light all round (the sky's and the ground's), in metres: corners, creases and where things touch are darker, the nearer what hides them. 0 for none.");
+        b.function("bool get_canTrace() property", NX_FN(spaceCanTrace), "Whether this GPU traces rays: Vulkan with ray queries, Direct3D 12 with DXR 1.1 (on Windows and in UWP there), or Metal with ray tracing on macOS 13 and later.");
+        b.function("bool get_traced() property", NX_FN(spaceTraced), "Whether the last view drawn was traced by rays.");
+        b.function("void set_hdr(bool) property", NX_FN(spaceSetHdr), "Draws it in light brighter than white, and brings that back for the screen: what is brighter than white spills light and rolls off toward white instead of being cut off. Lights, glows and colours above 1 then mean something. Where `floatPictures`; elsewhere as it was.");
+        b.function("float get_exposure() property", NX_FN(spaceGetExposure), "How much brighter or darker light brighter than white is made for the screen.");
+        b.function("void set_exposure(float) property", NX_FN(spaceSetExposure), "1 as it is; 2 twice as bright, 0.5 half.");
+        b.function("void hdrBloom(float strength = 0.4, float threshold = 1, float spread = 1)", NX_FN(spaceHdrBloom), "How much light spills from what is brighter than the threshold, with `hdr`: 1 is white. 0 for none.");
+        b.function("bool get_floatPictures() property", NX_FN(spaceFloatPictures), "Whether the GPU has float pictures, for `hdr` and particles with \"gpu\": true. On Windows, Linux and macOS; not on the Xboxes.");
         b.function("void farthest(float distance)", NX_FN(spaceFarthest), "Nothing beyond is drawn.");
         b.function("Vec3 get_gravity() property", NX_FN(spaceGetGravity), "What pulls on those that feel it.");
         b.function("void set_gravity(const Vec3 &in) property", NX_FN(spaceGravity), "Metres a second, each second. It starts as that of the Earth.");
@@ -921,6 +1247,7 @@ namespace nx
         b.function("void waterColors(const Color &in shallow, const Color &in deep)", NX_FN(spaceWaterColors), "Its colour where it is shallow and where it is deep; alpha is how much it hides.");
         b.function("void waterFoam(float shore = 1, float crests = 0)", NX_FN(spaceWaterFoam), "How much foam where it meets the land, and on the tops of waves.");
         b.function("void land(uint seed, uint squares, float spacing, float height, float roughness = 0.5, bool island = false)", NX_FN(spaceLand), "Makes hills: so many squares each way (a multiple of 32, up to 256), metres to a square, and about how high. An island goes down all round, to below 0.");
+        b.function("void landFrom(const Pixels@+ heights, float spacing = 1, float height = 20)", NX_FN(spaceLandFrom), "Makes land as a picture says: the brighter, the higher, from 0 to so many metres. A pixel to each square, up to 256 each way, its middle at 0, 0. Raise, flatten and paint it as any land.");
         b.function("void endlessLand(uint seed, float spacing, float height, float roughness = 0.5, uint reach = 5)", NX_FN(spaceEndless), "The same without end: regions of 32 squares are made in the background as the camera comes near, up to so many away, and go when it leaves.");
         b.function("bool nextRegion(int &out x, int &out z, bool &out arrived)", NX_FN(spaceNextRegion), "A region that has come or gone, or false when there is no more to tell. Ask each update, to put things in those that arrive; make them streamed and they go by themselves.");
         b.function("float get_regionSize() property", NX_FN(spaceRegionSize), "Metres along a side. Region x, z begins at that many times x and z.");
@@ -966,6 +1293,11 @@ namespace nx
         b.function("bool toScreen(const Vec3 &in place, Vec2 &out screen)", NX_FN(spaceToScreen), "Where a place was when last drawn. False if it is behind the camera.");
         b.function("Vec3 ray(const Vec2 &in screen)", NX_FN(spaceRay), "The direction from the camera through a place on the screen.");
         b.function("Vec3 get_eye() property", NX_FN(spaceEye), "Where the camera is.");
+        b.function("Vec3 rayFrom(const Vec2 &in screen)", NX_FN(spaceRayStart), "Where a ray through a place on the screen starts: the eye, or in orthographic, behind that place. With ray(), for picking whichever the camera is.");
+        b.function("float get_orthographic() property", NX_FN(spaceGetOrthographic), "How many metres the camera sees from top to bottom when nothing is smaller for being farther away: isometric and strategy views, a map. 0, as at first, sees in perspective, as camera()'s angle says.");
+        b.function("void set_orthographic(float) property", NX_FN(spaceOrthographic), "Sets it; 0 for perspective. Looks that read depth (occlusion, reflections, focus, exposure, depthAt) are for perspective.");
+        b.function("float get_roll() property", NX_FN(spaceGetRoll), "Degrees the camera is rolled about the way it looks, clockwise as it sees: a plane banking, a car leaning into a bend.");
+        b.function("void set_roll(float) property", NX_FN(spaceRoll), "Rolls it; 0, as at first, keeps it level.");
         b.function("uint get_drawn() property", NX_FN(spaceDrawn), "How many entities were drawn last.");
         b.function("uint drawnAt(uint level)", NX_FN(spaceDrawnAt), "How many at a level of detail: 0 is all of it, 2 the least.");
         b.function("uint get_hidden() property", NX_FN(spaceHidden), "How many were out of sight or too small.");

@@ -10,6 +10,7 @@
 #include "net/secure.h"
 #include "gpu/gpu.h"
 #include "input/input.h"
+#include "input/pad_mapping.h"
 #include "platform/platform.h"
 #include "screens/screens.h"
 #include "script/debugger.h"
@@ -41,6 +42,9 @@
 //                   it first, and --debug-remote lets one on another machine connect
 //   --saves FOLDER  keep saves there, and keep them with --demo too
 //   --size W H      window size
+//   --reset         the engine's settings back to how they start: the GPU, window, volume, bindings and the rest
+//   --gpu NAME      draw with that GPU (d3d11, vulkan, opengl): the best there is, or the one chosen with App::gpu,
+//                   otherwise
 //   --hidden (and silent), --silent (visible window without audio), --null, --menu (open the engine's menu for a capture)
 //   --clean         with --demo: no captions over the demos, for footage
 //   --meeting PORT  be a meeting place for rooms on the internet, with no window, until stopped
@@ -53,6 +57,8 @@ namespace
     struct Options
     {
         const char* screen = nullptr;
+        const char* gpu = nullptr;     // --gpu: which GPU to draw with
+        bool reset = false;            // --reset: the engine's settings back to how they start
         const char* capture = nullptr;
         const char* docs = nullptr;
         const char* saves = nullptr;
@@ -65,6 +71,7 @@ namespace
         bool bench = false;
         size_t budget = 0;
         u32 width = 1280, height = 720;
+        bool sized = false;        // the size was given: not the one the window was left at
         bool hidden = false;
         bool silent = false;
         bool clean = false;        // demos without their captions, for footage
@@ -359,7 +366,7 @@ namespace
         const char* m_only;
         float m_left = kAtHome;
         u32 m_next = 0;
-        char m_script[400] = {};
+        char m_script[Screens::kMostDemo] = {};
         float m_length = 0;
         const char* m_at = m_script;
         float m_hold = 0;
@@ -504,7 +511,7 @@ namespace
     // kept by too) and the screen it opens on. Without one, the showcase.
     struct Game
     {
-        char title[64] = "Nexgen";
+        char title[64] = "Nexgen Redux";
         char folder[64] = "showcase";
         char home[64] = "main";
     };
@@ -537,9 +544,43 @@ namespace
         return game;
     }
 
+    // Gamepads the engine doesn't know, from SDL's gamecontrollerdb.txt: the engine's own folder's, then the game's
+    // shared folder's, which wins. Looked for first, so that none says nothing.
+    void readPadMappings(Platform& platform, const char* folder)
+    {
+        char shared[96];
+        snprintf(shared, sizeof(shared), "%s/shared", folder);
+        for (const char* where : { "engine", static_cast<const char*>(shared) })
+        {
+            bool there = false;
+            platform.list(where, false, [](const char* name, void* user) { *static_cast<bool*>(user) = *static_cast<bool*>(user) || strcmp(name, "gamecontrollerdb.txt") == 0; }, &there);
+            char path[128];
+            snprintf(path, sizeof(path), "%s/gamecontrollerdb.txt", where);
+            FileData file;
+            if (there && platform.readFile(path, file, MemTag::General))
+            {
+                NX_INFO("%s: %u gamepads", path, addPadMappings(reinterpret_cast<const char*>(file.data)));
+            }
+        }
+    }
+
     bool run(Platform& platform, const Options& options)
     {
         const Game game = readGame(platform);
+        readPadMappings(platform, game.folder);
+        // Which GPU: --gpu, else the one chosen last time (kept with the engine's settings), else the best that starts.
+        char chosenGpu[32] = "";
+        if (options.gpu)
+        {
+            snprintf(chosenGpu, sizeof(chosenGpu), "%s", options.gpu);
+        }
+        else if (!options.null && !options.reset && gpu::backendCount() > 1)
+        {
+            Save settings;
+            settings.setReadOnly();
+            settings.init(platform, game.folder);
+            snprintf(chosenGpu, sizeof(chosenGpu), "%s", settings.get("gpu", ""));
+        }
         WindowDesc window;
 #ifdef NX_STUDIO_EXECUTABLE
         window.title = "Nexgen Blueprint Studio";
@@ -553,7 +594,7 @@ namespace
         {
             return false;
         }
-        gpu::Device* device = options.null ? gpu::createNullDevice(options.width, options.height) : gpu::createDevice(platform.nativeWindow());
+        gpu::Device* device = options.null ? gpu::createNullDevice(options.width, options.height) : gpu::createDevice(platform.nativeWindow(), chosenGpu);
         if (device == nullptr)
         {
             return false;
@@ -610,8 +651,15 @@ namespace
             {
                 save.setReadOnly();
             }
-            loadSettings(services);
+            // The window as it was left, unless this is a run to repeat: a capture, a tour, a demo, a size given.
+            const bool ownWindow = !(options.frames || options.tour || options.demo > 0 || options.docs || options.hidden || options.null || options.sized);
+            if (options.reset)
+            {
+                resetSettings(services);
+            }
+            loadSettings(services, ownWindow);
             services.development = options.dev;
+            services.everyScreen = options.tour > 0;
             services.debugger = &debugger;
             // While scripts are stopped the window still answers, though nothing in it moves.
             debugger.setIdle([](void* user) { static_cast<Platform*>(user)->pumpEvents(); }, &platform);
@@ -672,9 +720,33 @@ namespace
                 double last = platform.seconds();
                 double nextLook = 0;
                 float unspent = 0, between = 0;
+                // Put to sleep: the screen writes what it must, and then the engine, before the system freezes it.
+                struct Sleeper
+                {
+                    Screens* screens;
+                    Services* services;
+                    Save* save;
+                    bool ownWindow;
+                } sleeper = { &screens, &services, &save, ownWindow };
+                platform.onSleep([](void* user, bool asleep)
+                {
+                    Sleeper& s = *static_cast<Sleeper*>(user);
+                    NX_INFO(asleep ? "put to sleep" : "woken");
+                    s.screens->sleep(asleep);
+                    if (asleep)
+                    {
+                        saveSettings(*s.services, s.ownWindow);
+                        s.save->flush();
+                    }
+                }, &sleeper);
+                bool keyboardShown = false;
                 int frame = 0;
                 while (!done && platform.pumpEvents() && !screens.quitRequested())
                 {
+                    if (platform.takeClose() && screens.closeAsked())
+                    {
+                        break;
+                    }
                     const double now = platform.seconds();
                     if (frame == 30)
                     {
@@ -771,11 +843,29 @@ namespace
                         {
                             platform.rumble(i, heavy, light);
                         }
+                        if (input.triggersChanged(i, heavy, light))
+                        {
+                            platform.rumbleTriggers(i, heavy, light);
+                        }
                     }
+                    // The system's keyboard while something is typed into without a pad.
+                    if (input.typing() != keyboardShown)
+                    {
+                        keyboardShown = input.typing();
+                        platform.showKeyboard(keyboardShown);
+                    }
+
                     const double updated = platform.seconds();
                     updating += updated - now;
                     const double updateMs=(updated-now)*1000.0;
-                    if (device->beginFrame({ 0, 0, 0, 1 }))
+                    // Hidden, nothing is drawn: presenting to a window that can't be seen waits until it can, and on UWP
+                    // that is never, as it is hidden before it is put to sleep.
+                    const bool seen = platform.visible();
+                    if (!seen)
+                    {
+                        platform.sleep(0.03);
+                    }
+                    if (seen && device->beginFrame({ 0, 0, 0, 1 }))
                     {
                         canvas.begin();
 #ifdef NX_STUDIO_EXECUTABLE
@@ -786,8 +876,20 @@ namespace
 #ifdef NX_STUDIO_EXECUTABLE
                         if(studio.active()&&studio.previewing())studio.drawPreviewOverlay(canvas);
 #endif
-                        // Where nothing else shows the pointer, it is drawn here: an arrow, outlined.
-                        if ((platform.drawsPointer() && input.raw().hasMouse) || input.stickPointing())
+                        // Where nothing else shows the pointer, it is drawn here: a script's picture, or an arrow, outlined.
+                        i32 hotX = 0, hotY = 0;
+                        const Asset* picture = drawnPointer(hotX, hotY);
+                        if (picture && (input.raw().hasMouse || input.stickPointing()))
+                        {
+                            u32 w = 0, h = 0;
+                            device->size(w, h);
+                            canvas.design(static_cast<float>(w), static_cast<float>(h));
+                            // Its own pixels on a computer; a console's screen is seen from further away.
+                            const float k = platform.drawsPointer() && h > 480 ? static_cast<float>(h) / 480 : 1;
+                            canvas.image(*picture, input.raw().mouseX - static_cast<float>(hotX) * k, input.raw().mouseY - static_cast<float>(hotY) * k,
+                                         static_cast<float>(picture->width) * k, static_cast<float>(picture->height) * k, { 1, 1, 1, 1 });
+                        }
+                        else if ((platform.drawsPointer() && input.raw().hasMouse) || input.stickPointing())
                         {
                             u32 w = 0, h = 0;
                             device->size(w, h);
@@ -846,21 +948,24 @@ namespace
                     ok = saveCapture(*device, options.capture) && ok;
                 }
             }
+            platform.onSleep(nullptr, nullptr);   // the sleeper it was given is gone
 #ifdef NX_STUDIO_EXECUTABLE
             studio.stopPreview(services);
             studio.recover(services);
             studio.close(services);
 #endif
             screens.shutdown();
+            forgetPointerPicture();
             // No pad goes on shaking after the program has gone.
             for (u32 i = 0; i < kMaxPads; i++)
             {
                 platform.rumble(i, 0, 0);
+                platform.rumbleTriggers(i, 0, 0);
             }
             coroutines.shutdown();
             host.shutdown();
             audio.shutdown();
-            saveSettings(services);
+            saveSettings(services, ownWindow);
             save.flush();
             assets.trim();
             if (ok && assets.stats().inUse)
@@ -937,9 +1042,19 @@ int main(int argc, char** argv)
 #endif
     Options options;
     const auto value = [&](int& i) { return i + 1 < argc ? argv[++i] : ""; };
+    std::vector<std::string> forGame;
     for (int i = 1; i < argc; i++)
     {
         const char* a = argv[i];
+        if (strcmp(a, "--") == 0)
+        {
+            // The rest is the game's own.
+            for (int k = i + 1; k < argc; k++)
+            {
+                forGame.push_back(argv[k]);
+            }
+            break;
+        }
         if (strcmp(a, "--version") == 0)
         {
             printf("Nexgen %s%s%s\n", NX_VERSION, NX_COMMIT[0] ? " " : "", NX_COMMIT);
@@ -955,7 +1070,9 @@ int main(int argc, char** argv)
         else if (strcmp(a, "--tour") == 0) options.tour = atoi(value(i));
         else if (strcmp(a, "--demo") == 0) options.demo = static_cast<float>(atof(value(i)));
         else if (strcmp(a, "--budget") == 0) options.budget = static_cast<size_t>(atof(value(i)) * 1024 * 1024);
-        else if (strcmp(a, "--size") == 0) { options.width = static_cast<u32>(atoi(value(i))); options.height = static_cast<u32>(atoi(value(i))); }
+        else if (strcmp(a, "--gpu") == 0) options.gpu = value(i);
+        else if (strcmp(a, "--reset") == 0) options.reset = true;
+        else if (strcmp(a, "--size") == 0) { options.width = static_cast<u32>(atoi(value(i))); options.height = static_cast<u32>(atoi(value(i))); options.sized = true; }
         else if (strcmp(a, "--hidden") == 0) options.hidden = true;
         else if (strcmp(a, "--silent") == 0) options.silent = true;
         else if (strcmp(a, "--clean") == 0) options.clean = true;
@@ -973,6 +1090,7 @@ int main(int argc, char** argv)
         else if (strcmp(a, "--meeting") == 0) options.meeting = atoi(value(i));
     }
 
+    nx::setGameArguments(forGame);
 #ifdef NX_STUDIO_EXECUTABLE
     // Bare executable opens the project library. Explicit --blueprint-studio
     // remains a direct graph entry for existing automation and recovery tools.
