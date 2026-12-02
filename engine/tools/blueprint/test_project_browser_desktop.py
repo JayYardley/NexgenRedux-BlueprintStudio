@@ -43,9 +43,37 @@ def click(x,y):
     xdo("mousemove","--window",window,x,y)
     time.sleep(0.15)
     xdo("mousedown",1)
-    time.sleep(0.2)
-    xdo("mouseup",1)
-    time.sleep(0.3)
+    try:
+        # Software-rendered editor frames may exceed the old 200 ms pulse.
+        time.sleep(0.45)
+    finally:
+        xdo("mouseup",1)
+    time.sleep(0.45)
+
+def confirmed_click(x,y,predicate,label):
+    # The native editor samples button state per update. Hold the press until
+    # its own observable state acknowledges it, rather than replaying a click
+    # that might already have toggled a control. Always release on failure.
+    xdo("mousemove","--window",window,x,y)
+    time.sleep(0.15)
+    xdo("mousedown",1)
+    try:
+        wait_for(predicate,label)
+    finally:
+        xdo("mouseup",1)
+    time.sleep(0.5)
+
+def region_pixels(x,y,width,height):
+    conn.sync()
+    win=conn.create_resource_object("window",window)
+    image=win.get_image(x,y,width,height,X.ZPixmap,0xffffffff)
+    return image.data
+
+def select_outliner_mode(event,label):
+    count=log.read_text(errors="replace").count(event)
+    before=region_pixels(965,78,230,26)
+    confirmed_click(1235,90,lambda:log.read_text(errors="replace").count(event)>count,label)
+    wait_for(lambda:region_pixels(965,78,230,26)!=before,"present "+label)
 
 def drag(x1,y1,x2,y2):
     xdo("mousemove","--window",window,x1,y1)
@@ -349,11 +377,9 @@ with log.open("wb") as out:
             opened=log.read_text(errors="replace").count("scene viewport menu opened")
             previous=log.read_text(errors="replace").count(event)
             before=view_menu_pixels()
-            click(322,90)
-            wait_for(lambda:log.read_text(errors="replace").count("scene viewport menu opened")>opened,"open viewport menu")
+            confirmed_click(322,90,lambda:log.read_text(errors="replace").count("scene viewport menu opened")>opened,"open viewport menu")
             wait_for(lambda:view_menu_pixels()!=before,"present viewport menu")
-            click(270,y)
-            wait_for(lambda:log.read_text(errors="replace").count(event)>previous,label)
+            confirmed_click(270,y,lambda:log.read_text(errors="replace").count(event)>previous,label)
         select_view(178,"scene viewport Front","front orthographic viewport")
         capture("08a-scene-front")
         select_view(206,"scene viewport Right","right orthographic viewport")
@@ -388,9 +414,7 @@ with log.open("wb") as out:
         wait_for(lambda:organization.is_file() and any(v["path"]=="Environment/Props" for v in json.loads(organization.read_text()).get("folders",[])),"persist nested Outliner folder")
         assert json.loads(path.read_text())==saved_scene,"Editor folder changed runtime graph data"
         capture("08a-scene-outliner-folder")
-        layer_count=log.read_text(errors="replace").count("Outliner Layers")
-        click(1235,90)
-        wait_for(lambda:log.read_text(errors="replace").count("Outliner Layers")>layer_count,"switch independent layer organization")
+        select_outliner_mode("Outliner Layers","switch independent layer organization")
         click(1020,372)
         xdo("type","--delay",40,"Gameplay")
         key("Return")
@@ -410,35 +434,27 @@ with log.open("wb") as out:
             win=conn.create_resource_object("window",window)
             return win.get_image(x-9,148,18,18,X.ZPixmap,0xffffffff).data
         eye_before=layer_icon(1238)
-        click(1238,157)
-        wait_for(lambda:any(v.endswith("/layer/Gameplay") for v in json.loads(organization.read_text()).get("hiddenLayers",[])),"hide entire layer")
+        confirmed_click(1238,157,lambda:any(v.endswith("/layer/Gameplay") for v in json.loads(organization.read_text()).get("hiddenLayers",[])),"hide entire layer")
         wait_for(lambda:layer_icon(1238)!=eye_before,"present hidden layer icon")
         lock_before=layer_icon(1263)
-        click(1263,157)
-        wait_for(lambda:any(v.endswith("/layer/Gameplay") for v in json.loads(organization.read_text()).get("lockedLayers",[])),"lock entire layer")
+        confirmed_click(1263,157,lambda:any(v.endswith("/layer/Gameplay") for v in json.loads(organization.read_text()).get("lockedLayers",[])),"lock entire layer")
         wait_for(lambda:layer_icon(1263)!=lock_before,"present locked layer icon")
         assert json.loads(path.read_text())==saved_scene,"Layer flags modified project runtime graph"
         capture("08a-scene-layer-flags")
         hidden_icon=layer_icon(1238)
-        click(1238,157)
-        wait_for(lambda:not json.loads(organization.read_text()).get("hiddenLayers"),"restore layer visibility")
+        confirmed_click(1238,157,lambda:not json.loads(organization.read_text()).get("hiddenLayers"),"restore layer visibility")
         wait_for(lambda:layer_icon(1238)!=hidden_icon,"present restored layer icon")
         locked_icon=layer_icon(1263)
-        click(1263,157)
-        wait_for(lambda:not json.loads(organization.read_text()).get("lockedLayers"),"restore layer lock")
+        confirmed_click(1263,157,lambda:not json.loads(organization.read_text()).get("lockedLayers"),"restore layer lock")
         wait_for(lambda:layer_icon(1263)!=locked_icon,"present unlocked layer icon")
         assert json.loads(path.read_text())==saved_scene,"Restoring layer flags modified project runtime graph"
         click(1100,123)
         for _ in "Gameplay": key("BackSpace")
         key("Return")
         # The procedural authoring update adds Script objects between Layers and Folders.
-        script_count=log.read_text(errors="replace").count("Outliner Script objects")
-        click(1235,90)
-        wait_for(lambda:log.read_text(errors="replace").count("Outliner Script objects")>script_count,"switch to procedural Script objects")
+        select_outliner_mode("Outliner Script objects","switch to procedural Script objects")
         capture("08a-scene-script-objects")
-        folder_count=log.read_text(errors="replace").count("Outliner Folders")
-        click(1235,90)
-        wait_for(lambda:log.read_text(errors="replace").count("Outliner Folders")>folder_count,"return to placed actor folders")
+        select_outliner_mode("Outliner Folders","return to placed actor folders")
         assert json.loads(path.read_text())==saved_scene,"Script objects view changed runtime graph data"
         # Drag an actor below the next sibling, then move it back above that sibling.
         # Both operations must preserve runtime graph bytes and persist editor-only ordering.
