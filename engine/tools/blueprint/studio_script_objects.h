@@ -123,7 +123,8 @@ namespace nx
                     float seed=0,squares=0;std::string island;
                     if(studioScriptScalar(g,ni,"seed",seed)&&studioScriptScalar(g,ni,"squares",squares)&&
                        studioScriptScalar(g,ni,"spacing",row.spacing)&&studioScriptScalar(g,ni,"height",row.height)&&
-                       studioScriptScalar(g,ni,"roughness",row.roughness)&&studioScriptInput(g,ni,"island",island)&&
+                       studioScriptScalar(g,ni,"roughness",row.roughness)&&(studioScriptInput(g,ni,"island",island)||
+                        (std::none_of(g.links.begin(),g.links.end(),[&](const auto& l){return l.to==ni&&l.input=="island";})&&(island="false")=="false"))&&
                        (island=="true"||island=="false")&&seed>=0&&seed<=16777216.f&&std::floor(seed)==seed&&
                        squares>=32&&squares<=256&&std::fmod(squares,32.f)==0&&row.spacing>0&&row.spacing<=100&&
                        std::abs(row.height)<=1000&&row.roughness>=0&&row.roughness<=1)

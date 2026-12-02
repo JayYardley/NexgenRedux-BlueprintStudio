@@ -8,6 +8,7 @@
 #include "tools/blueprint/graph_geometry.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_script_objects.h"
+#include "tools/blueprint/studio_forest_preview.h"
 #include "script/script_host.h"
 #include "script/debugger.h"
 #include "script/breakpoint_value.h"
@@ -274,6 +275,7 @@ namespace nx
 
     void BlueprintWorkspace::close(Services& s)
     {
+        closeForestPreview();
         releaseSceneTexturePicker(s);
         if (!active()) return;
         stopPreview(s);
@@ -1578,6 +1580,198 @@ namespace nx
         }
         return rows;
     }
+    void BlueprintWorkspace::closeForestPreview()
+    {
+        if(m_forestWorld){destroy(m_forestWorld);m_forestWorld=nullptr;}
+        m_forestIds.clear();m_forestSelected=0;m_forestOrbit=false;
+    }
+
+    bool BlueprintWorkspace::regenerateForestPreview(Services& s)
+    {
+        // Only byte-for-byte reviewed bundled source may execute here. Never execute
+        // arbitrary imported scripts, lifecycle updates, draw, or callbacks.
+        FileData bytes;
+        std::string preview;
+        if(!s.platform||!s.host||!s.solids||!s.assets||
+           !s.platform->readFile("showcase/forest/main.as",bytes,MemTag::General)||
+           !studioForestPreviewSource(std::string(reinterpret_cast<const char*>(bytes.data),bytes.size),m_forestXbox,preview))
+        {m_status="Forest source differs from reviewed revision; preview blocked. Original retained.";return false;}
+        if(!s.platform->fileTime("showcase/shared/model/pine.glb")||!s.platform->fileTime("showcase/shared/model/oak.glb"))
+        {m_status="Forest models missing; preview blocked.";return false;}
+        constexpr const char* module="blueprint-forest-preview";
+        World* candidate=create<World>(MemTag::Scene,*s.assets,*s.host,module,4096,0);
+        if(!candidate){m_status="Forest preview allocation failed.";return false;}
+        candidate->space().init(s.solids);
+        auto* priorWorld=s.world;const u32 priorRandom=s.random;
+        char priorFolder[sizeof(s.folder)];std::memcpy(priorFolder,s.folder,sizeof(s.folder));
+        std::snprintf(s.folder,sizeof(s.folder),"%s","showcase/forest");
+        s.world=candidate;s.random=m_forestSeed;
+        bool ok=false;
+        if(s.host->compile(module,"forest-preview.as",preview.data(),preview.size()))
+        {
+            auto* type=s.host->findType(module,"ForestScreen");
+            auto* object=type?s.host->create(type):nullptr;
+            if(object)
+            {
+                auto* enter=type->GetMethodByDecl("void onEnter()");
+                ok=enter&&s.host->callMethod(object,enter);
+                s.host->release(object);
+            }
+        }
+        s.host->discard(module);s.world=priorWorld;s.random=priorRandom;
+        std::memcpy(s.folder,priorFolder,sizeof(s.folder));
+        const u32 expected=m_forestXbox?500u:2000u;
+        if(!ok||candidate->count()!=expected||!candidate->space().hasLand())
+        {destroy(candidate);m_status="Forest construction failed or produced unexpected entities. Nothing replaced.";return false;}
+        std::vector<u32> ids;
+        candidate->eachEntity([&](u32 id,const World::Entity&)
+        {candidate->space().transform(id&0xffffu);ids.push_back(id);});
+        closeForestPreview();m_forestWorld=candidate;m_forestIds=std::move(ids);
+        m_forestStatus="Original construction preview; changes apply to snapshot only.";
+        m_status=m_forestStatus;
+        NX_INFO("Blueprint Studio: reviewed forest preview ready (%u entities, seed %u)",expected,m_forestSeed);
+        return true;
+    }
+
+    void BlueprintWorkspace::openForestPreview(Services& s)
+    {
+        m_forestXbox=m_document.target().xbox();m_forestSeed=2463534242u;
+        m_forestYaw=0.65f;m_forestPitch=0.85f;m_forestDistance=260.f;
+        m_forestFocus=Vec3(0,0,0);
+        if(regenerateForestPreview(s)){m_forestFocus.y=m_forestWorld->space().heightAt(0,0);s.input->setTyping(false);}
+    }
+
+    void BlueprintWorkspace::bakeForestPreview(Services& s)
+    {
+        if(!m_forestWorld)return;
+        // Native Space::load format. Keep the procedural terrain/environment separate;
+        // this is an explicit snapshot of renderable instances, not a runtime conversion.
+        JsonValue root;auto* entities=root.put("entities");entities->setArray();
+        auto& space=m_forestWorld->space();
+        const auto vector=[](JsonValue* json,const Vec3& value)
+        {json->setArray();json->add()->setNumber(value.x);json->add()->setNumber(value.y);json->add()->setNumber(value.z);};
+        unsigned count=0;
+        for(const auto id:m_forestIds)
+        {
+            const auto* spatial=space.getSpatial(id);const auto* appearance=space.getAppearance(id);
+            if(!spatial||!appearance||!appearance->model||!m_forestWorld->alive(id))
+            {m_forestStatus="Bake stopped: an instance has no representable native model.";return;}
+            const std::string path=appearance->model->path;
+            const char* model=path=="showcase/shared/model/pine.glb"?"shared:model/pine.glb":
+                path=="showcase/shared/model/oak.glb"?"shared:model/oak.glb":nullptr;
+            if(!model){m_forestStatus="Bake stopped: unexpected model path.";return;}
+            auto* item=entities->add();item->put("name")->setText("Tree_"+std::to_string(++count));
+            item->put("model")->setText(model);vector(item->put("place"),spatial->place);
+            vector(item->put("angles"),spatial->turn.angles());vector(item->put("size"),spatial->size);
+            item->put("sway")->setNumber(appearance->sway);item->put("impostor")->setFlag(appearance->impostor);
+        }
+        const auto file="forest-baked-"+std::to_string(m_forestSeed)+"-"+(m_forestXbox?"xbox-":"desktop-")+std::to_string(static_cast<long long>(std::time(nullptr)))+".json";
+        const auto path="own/"+file;
+        if(s.platform->fileTime(path.c_str())){m_forestStatus="Snapshot filename exists; choose Bake again.";return;}
+        if(writeVerified(s,path,root.write(false)))m_forestStatus="Saved own/"+file+" ("+std::to_string(count)+" trees; terrain remains procedural).";
+        else m_forestStatus=m_status;
+    }
+
+    void BlueprintWorkspace::updateForestPreview(Services& s)
+    {
+        auto& input=*s.input;const auto& raw=input.raw();auto& canvas=*s.canvas;
+        const float scale=std::min(canvas.pixelWidth()/kWidth,canvas.pixelHeight()/kHeight);
+        if(!(scale>0))return;
+        const float x=(raw.mouseX-(canvas.pixelWidth()-kWidth*scale)*0.5f)/scale;
+        const float y=(raw.mouseY-(canvas.pixelHeight()-kHeight*scale)*0.5f)/scale;
+        const bool left=raw.mouseButtons[0],click=left&&!m_left,right=raw.mouseButtons[1];m_left=left;
+        if(input.pressed(Action::Menu)||(click&&in(x,y,12,12,124,44))){closeForestPreview();return;}
+        if(click&&in(x,y,136,12,290,44))
+        {
+            m_forestXbox=!m_forestXbox;
+            if(!regenerateForestPreview(s)){m_forestXbox=!m_forestXbox;m_forestStatus=m_status;}return;
+        }
+        if(click&&in(x,y,302,12,442,44))
+        {
+            const u32 prior=m_forestSeed;
+            m_forestSeed=m_forestSeed==0xffffffffu?1u:m_forestSeed+1u;
+            if(!regenerateForestPreview(s)){m_forestSeed=prior;m_forestStatus=m_status;}return;
+        }
+        if(click&&in(x,y,454,12,590,44)){if(!regenerateForestPreview(s))m_forestStatus=m_status;return;}
+        if(click&&in(x,y,602,12,768,44)){bakeForestPreview(s);return;}
+        const float viewportRight=kWidth-270;
+        auto& space=m_forestWorld->space();
+        if(right&&in(x,y,8,82,viewportRight,kBottom))
+        {
+            if(m_forestOrbit)
+            {m_forestYaw+=(x-m_forestPointerX)*0.008f;m_forestPitch=std::clamp(m_forestPitch+(y-m_forestPointerY)*0.006f,0.12f,1.5f);}
+            m_forestOrbit=true;m_forestPointerX=x;m_forestPointerY=y;
+        }
+        else m_forestOrbit=false;
+        if(in(x,y,8,82,viewportRight,kBottom)&&input.wheel()!=0)
+            m_forestDistance=std::clamp(m_forestDistance*std::pow(0.85f,static_cast<float>(input.wheel())),8.f,650.f);
+        if(click&&in(x,y,8,82,viewportRight,kBottom))
+        {
+            const Vec3 eye=space.cameraPlace(),ray=space.rayThrough({x,y});
+            float distance=10000.f;u32 selected=0;
+            for(const u32 id:m_forestIds)if(space.pickSurface(id,eye,ray,distance))selected=id;
+            m_forestSelected=selected;
+        }
+        if(click&&x>viewportRight+8&&y>=120&&y<154&&!m_forestIds.empty())
+        {
+            const auto it=std::find(m_forestIds.begin(),m_forestIds.end(),m_forestSelected);
+            const size_t index=it==m_forestIds.end()?0:static_cast<size_t>(it-m_forestIds.begin());
+            m_forestSelected=m_forestIds[(index+(x<viewportRight+135?m_forestIds.size()-1:1))%m_forestIds.size()];
+        }
+        auto* selected=space.getSpatial(m_forestSelected);
+        if(!selected)return;
+        if(click&&in(x,y,viewportRight+8,164,kWidth-8,196))
+        {m_forestFocus=selected->place;m_forestDistance=20.f;return;}
+        if(click&&x>viewportRight+8&&x<kWidth-8&&y>=230&&y<230+4*42)
+        {
+            const unsigned axis=static_cast<unsigned>((y-230)/42);const float delta=x<viewportRight+135?-1.f:1.f;
+            if(axis==0)selected->place.x+=delta;
+            else if(axis==1)selected->place.y+=delta;
+            else if(axis==2)selected->place.z+=delta;
+            else selected->turn=Quat::fromAngles(selected->turn.angles()+Vec3(0,delta*15.f,0));
+            space.transform(m_forestSelected&0xffffu);m_forestStatus="Snapshot override applied. Bake to retain it; Regenerate resets overrides.";
+        }
+    }
+
+    void BlueprintWorkspace::drawForestPreview(Canvas& c)
+    {
+        c.rect(0,0,kWidth,kHeight,studioCanvas);
+        const auto button=[&](float x,float y,float w,const char* label)
+        {studioButton(c,x,y,w,32,studioRaised);c.clip(x+3,y,w-6,32);c.text(*m_font,label,x+w*0.5f,y+6,text,Align::Center);c.noClip();};
+        button(12,12,112,"Close");button(136,12,154,m_forestXbox?"Xbox / 500":"Desktop / 2000");
+        button(302,12,140,"Next seed");button(454,12,136,"Regenerate");button(602,12,166,"Bake snapshot");
+        c.clip(12,48,kWidth-24,30);c.text(*m_font,("FOREST / original script construction | seed "+std::to_string(m_forestSeed)+" | "+std::to_string(m_forestIds.size())+" generated actors | Right drag orbit, wheel zoom").c_str(),12,52,accent);c.noClip();
+        const float viewportRight=kWidth-270;
+        auto& space=m_forestWorld->space();const float horizontal=m_forestDistance*std::cos(m_forestPitch);
+        space.setCamera(m_forestFocus+Vec3(std::sin(m_forestYaw)*horizontal,m_forestDistance*std::sin(m_forestPitch),std::cos(m_forestYaw)*horizontal),m_forestFocus,55.f);
+        space.setFar(std::max(400.f,m_forestDistance*4.f));
+        space.draw(c,8,82,viewportRight-8,kBottom-82);
+        c.rect(viewportRight+1,82,269,kBottom-82,studioPanel);
+        c.text(*m_font,"GENERATED ACTORS",viewportRight+12,88,accent);
+        button(viewportRight+8,120,120,"Previous");button(viewportRight+140,120,120,"Next");
+        const auto* selected=space.getSpatial(m_forestSelected);
+        if(selected)
+        {
+            const auto it=std::find(m_forestIds.begin(),m_forestIds.end(),m_forestSelected);
+            c.text(*m_font,("Tree "+std::to_string(static_cast<size_t>(it-m_forestIds.begin())+1)).c_str(),viewportRight+12,202,text);
+            button(viewportRight+8,164,252,"Focus selected tree");
+            const char* labels[]={"X","Y","Z","Yaw"};
+            const float values[]={selected->place.x,selected->place.y,selected->place.z,selected->turn.angles().y};
+            for(unsigned i=0;i<4;++i)
+            {
+                const float yy=230+42.f*i;
+                button(viewportRight+8,yy,120,(std::string(labels[i])+" -").c_str());
+                button(viewportRight+140,yy,120,(std::string(labels[i])+" +").c_str());
+                c.text(*m_font,std::to_string(values[i]).c_str(),viewportRight+134,yy+24,muted,Align::Center);
+            }
+            Vec2 point;if(space.toScreen(selected->place,point)&&in(point.x,point.y,8,82,viewportRight,kBottom))
+                c.roundLine(point.x-9,point.y-9,18,18,3,2,accent);
+        }
+        else c.paragraph(*m_font,"Click a tree in the viewport, or select an instance using Previous / Next.",viewportRight+12,170,244,muted);
+        c.paragraph(*m_font,"Snapshot overrides only. Bake writes native tree entities; terrain and source generation remain unchanged.",viewportRight+12,430,244,muted);
+        c.clip(12,kBottom+4,kWidth-24,24);c.text(*m_font,m_forestStatus.c_str(),12,kBottom+5,muted);c.noClip();
+    }
+
     bool BlueprintWorkspace::openReference(Services& s,size_t index)
     {
         if(index>=m_references.size())return false;
@@ -3425,12 +3619,12 @@ namespace nx
         {
             const auto sites=studioScriptObjects(m_document,assetScreen());
             const size_t capacity=static_cast<size_t>(std::max(1.f,(kBottom-210)/42));
-            const auto first=std::min(m_sceneScriptFirst,sites.size()>capacity?sites.size()-capacity:0);
+            const auto scriptFirst=std::min(m_sceneScriptFirst,sites.size()>capacity?sites.size()-capacity:0);
             c.rect(right,108,m_sceneRightWidth,kBottom-108,studioPanel);
             c.paragraph(*m_font,"Source sites, not instance counts. Click to edit the original graph.",right+9,112,m_sceneRightWidth-18,muted);
-            for(size_t i=0;i<capacity&&first+i<sites.size();++i)
+            for(size_t i=0;i<capacity&&scriptFirst+i<sites.size();++i)
             {
-                const auto& site=sites[first+i];const float yy=160+42.f*static_cast<float>(i);
+                const auto& site=sites[scriptFirst+i];const float yy=160+42.f*static_cast<float>(i);
                 c.rect(right+6,yy,m_sceneRightWidth-12,40,studioRaised);
                 c.clip(right+10,yy,m_sceneRightWidth-20,40);
                 c.text(*m_font,(site.label+" / "+m_document.graphs[site.graph].name).c_str(),right+12,yy+2,text);
@@ -9612,6 +9806,7 @@ namespace nx
         m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty()){m_deviceAddress=discovered;m_deployFields[3]=discovered;}updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
         updateDetachedDebugger(s);
         resizeWorkspace(*s.canvas);
+        if(m_forestWorld){updateForestPreview(s);return;}
         if(!m_tileActive)
         {
             if(m_restoreFloatPanels&&!m_browsing&&!m_focus&&!modalOpen()&&!m_playing)
@@ -10251,7 +10446,7 @@ namespace nx
                 if(click)
                 {
                     const auto row=m_referenceFirst+static_cast<size_t>((y-166)/36);
-                    if(row<rows.size())openReference(s,rows[row]);
+                    if(row<rows.size()){const auto index=rows[row];if(m_references[index].id=="forest"&&x>=1110)openForestPreview(s);else openReference(s,index);}
                 }
             }
             else if(m_projectPage!=1&&in(x,y,280,166,1240,598))
@@ -11076,6 +11271,7 @@ namespace nx
         if (!active()) return;
         resizeWorkspace(c);
         c.design(kWidth,kHeight);
+        if(m_forestWorld){drawForestPreview(c);return;}
         if(m_tileActive){drawTileEditor(c);return;}
         if(m_actorEditor){drawActorEditor(c);drawStudioMenu(c);return;}
         c.rect(0,0,kWidth,kHeight,studioCanvas);
@@ -11635,7 +11831,8 @@ namespace nx
                         c.roundLine(294,y+13,13,11,2,1,muted);c.roundLine(297,y+7,7,8,3,1,muted);
                         c.clip(320,y,445,33);c.text(*m_font,entry.title.c_str(),320,y+8,text);c.noClip();
                         c.clip(770,y,210,33);c.text(*m_font,entry.category.c_str(),770,y+8,muted);c.noClip();
-                        c.clip(985,y,240,33);c.text(*m_font,m_referenceStates[row].c_str(),990,y+8,entry.id=="tiles"?accent:muted);c.noClip();
+                        c.clip(985,y,entry.id=="forest"?120.f:240.f,33);c.text(*m_font,m_referenceStates[row].c_str(),990,y+8,entry.id=="tiles"?accent:muted);c.noClip();
+                        if(entry.id=="forest"){studioButton(c,1110,y+2,120,29,studioAction);c.text(*m_font,"Preview forest",1170,y+7,text,Align::Center);}
                     }
                     c.text(*m_font,"Scroll for more. Locked originals; each successful open creates a private copy.",280,602,muted);
                 }

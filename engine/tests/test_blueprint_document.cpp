@@ -10,6 +10,7 @@
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_tile_edit.h"
 #include "tools/blueprint/studio_script_objects.h"
+#include "tools/blueprint/studio_forest_preview.h"
 #include "tools/blueprint/studio_sequence_curve.h"
 #include <cstring>
 #include <algorithm>
@@ -3080,4 +3081,14 @@ NX_TEST(nativeStudioScriptObjectSites)
     NX_EXPECT(doc.connect(0,3,"result",1,"place",error));
     rows=studioScriptObjects(doc,owner);
     if(rows.size()==2)NX_EXPECT(rows[0].marker&&rows[0].xyz[2]==6);
+}
+
+NX_TEST(nativeReviewedForestPreviewSource)
+{
+    std::string preview;
+    const std::string original=studioReviewedForestSource;
+    NX_EXPECT(studioForestPreviewSource(original,true,preview)&&preview.find("trees = 500;")!=std::string::npos);
+    NX_EXPECT(studioForestPreviewSource(original,false,preview)&&preview.find("trees = 2000;")!=std::string::npos);
+    NX_EXPECT(!studioForestPreviewSource(original+"// changed",true,preview));
+    NX_EXPECT(original.find("App::platform == \"Original Xbox\" ? 500 : 2000")!=std::string::npos);
 }
