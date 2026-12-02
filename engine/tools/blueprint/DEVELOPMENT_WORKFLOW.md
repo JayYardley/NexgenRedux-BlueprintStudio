@@ -20,3 +20,6 @@ Numbered beta releases acquire one native Apple Silicon runner (`macos-latest`) 
 
 ### Prioritize Apple Silicon release provisioning
 If the consolidated engine ARM64 job is not assigned, the numbered beta uses the previously successful `Native Studio (macos-arm64)` verification runner for both Apple Silicon packages. Native verification must finish before the remaining package matrix starts. Standalone native and engine workflows preserve their platform coverage. This deliberately trades some parallelism for avoiding repeated unnecessary rebuilds during runner outages; exact-commit package and checksum requirements are unchanged.
+
+### Cache outage fallback
+Linux native release verification probes sccache before configuring and retries the same targets directly if a cache infrastructure error interrupts compilation. Compiler flags, sanitizer modes and release gates remain intact. Cold builds have additional time budget; dependent GUI tests do not run against nonexistent binaries. A real compiler or test failure still blocks publication.

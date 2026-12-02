@@ -3616,7 +3616,7 @@ namespace nx
             {
                 const float width=(layout.right+ox-(m_sceneLeftWidth+4)-viewWidth)/4.f;
                 const auto index=gx<m_sceneLeftWidth+4+viewWidth?0u:1u+static_cast<unsigned>((gx-(m_sceneLeftWidth+4+viewWidth))/width);
-                if(index==0){if(gx>=m_sceneLeftWidth+4+viewWidth-24)m_sceneViewMenu=!m_sceneViewMenu;else setSceneView(m_placement3D?1u:0u);}else if(index==1)frameScenePlacement();else if(index==2)m_gizmoMode=(m_gizmoMode+1)%3;else if(index==3)m_sceneSnap[m_gizmoMode]=(m_sceneSnap[m_gizmoMode]+1)%4;
+                if(index==0){if(gx>=m_sceneLeftWidth+4+viewWidth-24){m_sceneViewMenu=!m_sceneViewMenu;if(m_sceneViewMenu)NX_INFO("Blueprint Studio: scene viewport menu opened");}else setSceneView(m_placement3D?1u:0u);}else if(index==1)frameScenePlacement();else if(index==2)m_gizmoMode=(m_gizmoMode+1)%3;else if(index==3)m_sceneSnap[m_gizmoMode]=(m_sceneSnap[m_gizmoMode]+1)%4;
                 else if(index==4)m_sceneActorSnap=!m_sceneActorSnap;
                 m_placementReady=false;return;
             }

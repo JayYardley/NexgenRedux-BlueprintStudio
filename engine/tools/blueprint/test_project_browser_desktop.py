@@ -338,17 +338,28 @@ with log.open("wb") as out:
         wait_for(lambda:abs(float(placement_values()["place"].split(",")[0])-2.5)<0.0001,"inline X location edit")
         new_xyz=[float(v) for v in placement_values()["place"].split(",")]
         assert new_xyz[1:]==old_xyz[1:],"Axis edit changed unrelated coordinates"
-        # View selector: use the arrow at the right of Perspective.
-        click(322,90); click(270,178)
-        wait_for(lambda:logged("scene viewport Front"),"front orthographic viewport")
+        # Use a fresh event for each choice; old Perspective logs must not
+        # satisfy a later transition. Wait for the menu itself to be presented
+        # before selecting, since rebuilding a view can delay input frames.
+        def view_menu_pixels():
+            conn.sync()
+            win=conn.create_resource_object("window",window)
+            return win.get_image(250,110,50,22,X.ZPixmap,0xffffffff).data
+        def select_view(y, event, label):
+            opened=log.read_text(errors="replace").count("scene viewport menu opened")
+            previous=log.read_text(errors="replace").count(event)
+            before=view_menu_pixels()
+            click(322,90)
+            wait_for(lambda:log.read_text(errors="replace").count("scene viewport menu opened")>opened,"open viewport menu")
+            wait_for(lambda:view_menu_pixels()!=before,"present viewport menu")
+            click(270,y)
+            wait_for(lambda:log.read_text(errors="replace").count(event)>previous,label)
+        select_view(178,"scene viewport Front","front orthographic viewport")
         capture("08a-scene-front")
-        click(322,90); click(270,206)
-        wait_for(lambda:logged("scene viewport Right"),"right orthographic viewport")
+        select_view(206,"scene viewport Right","right orthographic viewport")
         capture("08a-scene-right")
-        click(322,90); click(270,122)
-        wait_for(lambda:logged("scene viewport Perspective"),"restore perspective viewport")
-        click(322,90); click(270,234)
-        wait_for(lambda:logged("scene four viewports enabled"),"four simultaneous native viewports")
+        select_view(122,"scene viewport Perspective","restore perspective viewport")
+        select_view(234,"scene four viewports enabled","four simultaneous native viewports")
         capture("08a-scene-four-viewports")
         front_count=log.read_text(errors="replace").count("scene viewport Front")
         xdo("mousemove","--window",window,350,400); xdo("click",4)
@@ -360,7 +371,7 @@ with log.open("wb") as out:
         finally:
             xdo("mouseup",3)
         capture("08a-scene-four-viewports-active")
-        click(322,90); click(270,122)
+        select_view(122,"scene viewport Perspective","exit four viewport mode")
         click(1240,410)
         capture("08a-scene-class-details")
         click(1240,410)

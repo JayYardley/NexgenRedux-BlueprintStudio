@@ -9,7 +9,7 @@ case "$mode" in
   *) echo "Unknown mode: $mode" >&2; exit 2 ;;
 esac
 compiler=(g++)
-if command -v sccache >/dev/null 2>&1; then compiler=(sccache g++); fi
+if [[ "${NX_BLUEPRINT_DISABLE_CACHE:-0}" != 1 ]] && command -v sccache >/dev/null 2>&1; then compiler=(sccache g++); fi
 flags=(-std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -Iengine "${extra[@]}")
 sources=(engine/tests/main.cpp engine/tests/test_blueprint_document.cpp
   engine/tools/blueprint/native_document.cpp engine/tools/blueprint/native_compile.cpp
