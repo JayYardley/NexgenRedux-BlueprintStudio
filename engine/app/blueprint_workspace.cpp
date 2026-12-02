@@ -6978,6 +6978,8 @@ namespace nx
         }
         m_sceneReturnToPlacement=m_visualPlacement;
         m_sceneEditor=true;m_sceneExit=false;m_playing=true;
+        m_sceneEscapeKey=s.input->raw().keys[static_cast<size_t>(Key::Escape)];
+        m_sceneEnterKey=s.input->raw().keys[static_cast<size_t>(Key::Enter)];
         m_left=s.input->raw().mouseButtons[0];
         m_status="Scene editor: Save your scene, then Escape to return.";
         NX_INFO("Blueprint Studio: native scene editor opened: %s",screen.c_str());
@@ -7629,19 +7631,28 @@ namespace nx
         {
             auto& input=*s.input;const auto& raw=input.raw();
             const bool left=raw.mouseButtons[0],click=left&&!m_left;m_left=left;
+            // These are Studio-owned shortcuts, even when the embedded tool is typing.
+            const bool escape=raw.keys[static_cast<size_t>(Key::Escape)],enter=raw.keys[static_cast<size_t>(Key::Enter)];
+            const bool escapePressed=escape&&!m_sceneEscapeKey,enterPressed=enter&&!m_sceneEnterKey;
+            m_sceneEscapeKey=escape;m_sceneEnterKey=enter;
             if(m_sceneExit)
             {
                 const auto& canvas=*s.canvas;
                 const float scale=std::min(canvas.pixelWidth()/kBaseWidth,canvas.pixelHeight()/kBaseHeight);
                 const float x=scale>0?(raw.mouseX-(canvas.pixelWidth()-kBaseWidth*scale)*0.5f)/scale:0;
                 const float y=scale>0?(raw.mouseY-(canvas.pixelHeight()-kBaseHeight*scale)*0.5f)/scale:0;
-                if(input.pressed(Action::Accept)||(click&&in(x,y,650,392,960,442)))
+                if(enterPressed||input.pressed(Action::Accept)||(click&&in(x,y,650,392,960,442)))
                 {stopPreview(s);return;}
-                if(input.pressed(Action::Menu)||input.pressed(Action::Cancel)||(click&&in(x,y,320,392,630,442)))
+                if(escapePressed||input.pressed(Action::Menu)||input.pressed(Action::Cancel)||(click&&in(x,y,320,392,630,442)))
                 {m_sceneExit=false;input.consume();}
                 return;
             }
-            if(input.pressed(Action::Menu)){m_sceneExit=true;input.consume();return;}
+            if(escapePressed||input.pressed(Action::Menu))
+            {
+                m_sceneExit=true;input.consume();
+                NX_INFO("Blueprint Studio: native scene return confirmation opened");
+                return;
+            }
         }
         else if(s.input->pressed(Action::Menu)||s.input->raw().keys[static_cast<size_t>(Key::Escape)])
         {stopPreview(s);return;}

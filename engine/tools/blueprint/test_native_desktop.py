@@ -254,7 +254,7 @@ with menu_log.open("wb") as out:
     try:
         def menu_window():
             try:
-                return int(xdo("search", "--onlyvisible", "--name", "^Nexgen$").splitlines()[0])
+                return int(xdo("search", "--onlyvisible", "--name", "^Nexgen( Redux)?$").splitlines()[0])
             except (subprocess.CalledProcessError, IndexError, ValueError):
                 return None
 

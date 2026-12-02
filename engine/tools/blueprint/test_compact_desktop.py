@@ -54,9 +54,9 @@ with log.open("wb") as output:
             time.sleep(0.15)
             xdo("mouseup",1)
             time.sleep(0.3)
-        def key(name):
+        def key(name, duration=0.18):
             xdo("keydown",name)
-            time.sleep(0.18)
+            time.sleep(duration)
             xdo("keyup",name)
             time.sleep(0.3)
         def drag(x1,y1,x2,y2,button=1):
@@ -289,8 +289,13 @@ with log.open("wb") as output:
         click(525,25)
         wait_for(lambda:"native scene editor opened: Screen" in log.read_text(errors="replace"),"native scene tool")
         shot("native-scene-editor-1920.png")
-        key("Escape")
-        key("Return")
+        # Native chrome switches while entering the embedded editor; refocus the
+        # same window and verify the actual confirmation before accepting it.
+        xdo("windowfocus","--sync",window)
+        key("Escape",0.6)
+        wait_for(lambda:"native scene return confirmation opened" in log.read_text(errors="replace"),"open native scene return confirmation")
+        shot("native-scene-return-confirmation-1920.png")
+        key("Return",0.6)
         wait_for(lambda:"restored scene placement tab" in log.read_text(errors="replace"),"return to placement")
         shot("scene-returned-tab-1920.png")
         # A close request exercises normal release of the isolated world.

@@ -31,7 +31,7 @@ def wait_for(predicate, label, timeout=45):
 def find_window():
     global window
     try:
-        window = int(xdo("search","--onlyvisible","--name","^Nexgen$").splitlines()[0])
+        window = int(xdo("search","--onlyvisible","--name","^Nexgen( Redux)?$").splitlines()[0])
         return True
     except (subprocess.CalledProcessError, IndexError, ValueError):
         return False

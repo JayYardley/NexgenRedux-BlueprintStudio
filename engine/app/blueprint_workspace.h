@@ -230,6 +230,7 @@ namespace nx
         void browseAssets(Services& services);
         void launchSceneEditor(Services& services);
         bool m_sceneEditor=false,m_sceneExit=false,m_sceneReturnToPlacement=false;
+        bool m_sceneEscapeKey=false,m_sceneEnterKey=false;
         void importAsset(Services& services,const std::string& file);
         std::string assetScreen() const;
         bool m_assetBrowser=false,m_assetLibrary=false,m_actorEditor=false,m_sharedMedia=false;
