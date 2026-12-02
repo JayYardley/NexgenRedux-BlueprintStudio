@@ -7,6 +7,7 @@
 #include "studio_deploy_embedded.h"
 #include "tools/blueprint/graph_geometry.h"
 #include "tools/blueprint/native_import.h"
+#include "tools/blueprint/studio_script_objects.h"
 #include "script/script_host.h"
 #include "script/debugger.h"
 #include "script/breakpoint_value.h"
@@ -562,7 +563,7 @@ namespace nx
     void BlueprintWorkspace::resetGraphTabs()
     {
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
-        m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
+        m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneScriptView=false;m_sceneScriptFirst=0;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
     }
     size_t BlueprintWorkspace::graphTabIndex(const GraphTab& tab) const
     {
@@ -1583,7 +1584,7 @@ namespace nx
         const auto entry=m_references[index];
         BlueprintDocument candidate;std::string original,expanded;bool adapted=false;
         if(!blueprintReferenceDocument(*s.platform,entry.id,candidate,original,expanded,adapted,m_status))
-        {m_referenceStates[index]="Needs importer work";m_status=entry.title+": "+m_status;NX_INFO("Redux reference %s: %s",entry.id.c_str(),m_status.c_str());return false;}
+        {m_referenceStates[index]="Needs importer work";m_status=entry.title+": "+m_status+" | Not actorised; original reference retained.";NX_INFO("Redux reference %s: %s",entry.id.c_str(),m_status.c_str());return false;}
         if(!s.screens->validateBlueprintSource(expanded,m_status))
         {m_referenceStates[index]="Original compile failed";m_status=entry.title+": "+m_status;NX_INFO("Redux reference %s: %s",entry.id.c_str(),m_status.c_str());return false;}
         std::vector<BlueprintScreenOutput> outputs;
@@ -2039,6 +2040,14 @@ namespace nx
         auto& space=m_placementWorld->space();space.init(s.solids);
         const auto folder="own/"+m_document.assetRoot+"/"+owner;
         unsigned shown=0,failed=0;
+        m_sceneScriptTerrain=false;
+        if(!classPreview&&m_visualWorkspace)
+        {
+            const auto sites=studioScriptObjects(m_document,owner);
+            const StudioScriptObject* terrain=nullptr;unsigned count=0;
+            for(const auto& site:sites)if(site.terrain){terrain=&site;++count;}
+            if(count==1&&terrain)m_sceneScriptTerrain=space.makeLand(terrain->seed,terrain->squares,terrain->spacing,terrain->height,terrain->roughness,terrain->island);
+        }
         if(classPreview)
         {
             std::string json,why;JsonValue root;
@@ -2832,6 +2841,17 @@ namespace nx
             for(int i=-lines;i<=lines;++i){c.rect(baseX+static_cast<float>(i)*grid,planTop,1,planBottom-planTop,gridInk);c.rect(planLeft,baseY+static_cast<float>(i)*grid,planRight-planLeft,1,gridInk);}
         }
         const auto authoredMarkers=actorMarkers(m_document,assetScreen());
+        if(m_visualWorkspace)
+        {
+            const Color scriptInk{0.78f,0.56f,1.f,1.f};
+            for(const auto& site:studioScriptObjects(m_document,assetScreen()))if(site.marker)
+            {
+                float sx=0,sy=0;
+                if(!placementProject(site.xyz[0],site.xyz[1],site.xyz[2],sx,sy)||!in(sx,sy,planLeft,planTop,planRight,planBottom))continue;
+                c.roundLine(sx-7,sy-7,14,14,3,2,scriptInk);
+                c.text(*m_font,"Script site",sx+10,sy-8,scriptInk);
+            }
+        }
         const auto& target=m_document.target();
         const auto sceneBudget=std::to_string(authoredMarkers.size())+" authored placements | "+(target.xbox()?std::to_string(target.ram)+" MiB unified RAM":"Target selected")+" | actual runtime fit unknown";
         if(!m_visualWorkspace)
@@ -3067,7 +3087,34 @@ namespace nx
         const auto beginDrag=[&](const std::string& id,const std::string& primitive){cancelVisualPlacement();m_placementAsset=id;m_placementPrimitive=primitive;m_placementDragging=true;m_placementDragRevision=m_document.revision();m_status="Drag into the viewport and release to place.";};
         const auto& raw=s.input->raw();
         auto& assignments=m_sceneLayerView?m_sceneLayers:m_sceneFolders;
-        if(click&&in(gx,gy,kWidth-82,77,kWidth-6,106)){m_sceneLayerView=!m_sceneLayerView;m_placementFirst=0;NX_INFO("Blueprint Studio: Outliner %s",m_sceneLayerView?"Layers":"Folders");return;}
+        if(click&&in(gx,gy,kWidth-82,77,kWidth-6,106))
+        {
+            if(m_sceneScriptView){m_sceneScriptView=false;m_sceneLayerView=false;}
+            else if(m_sceneLayerView){m_sceneLayerView=false;m_sceneScriptView=true;m_sceneScriptFirst=0;}
+            else m_sceneLayerView=true;
+            m_placementFirst=0;return;
+        }
+        if(click&&in(gx,gy,8,420,m_sceneLeftWidth-4,450))
+        {m_sceneScriptView=!m_sceneScriptView;m_sceneScriptFirst=0;return;}
+        if(m_sceneScriptView&&gx>=right&&gy>=108&&gy<kBottom)
+        {
+            const auto sites=studioScriptObjects(m_document,owner);
+            const size_t capacity=static_cast<size_t>(std::max(1.f,(kBottom-210)/42));
+            m_sceneScriptFirst=std::min(m_sceneScriptFirst,sites.size()>capacity?sites.size()-capacity:0);
+            if(s.input->wheel()<0&&m_sceneScriptFirst+capacity<sites.size())++m_sceneScriptFirst;
+            if(s.input->wheel()>0&&m_sceneScriptFirst)--m_sceneScriptFirst;
+            if(click&&gy>=160&&gy<160+42.f*static_cast<float>(capacity))
+            {
+                const size_t index=m_sceneScriptFirst+static_cast<size_t>((gy-160)/42);
+                if(index<sites.size())
+                {
+                    const auto site=sites[index];leaveVisualTab();selectGraph(site.graph);
+                    m_selection=site.node;m_selectedNodes={site.node};
+                    m_status="Script object: "+site.reason+". Edit original graph; runtime generation retained.";
+                }
+            }
+            return;
+        }
         if(!m_sceneFolderDrag.empty())
         {
             const auto capacity=static_cast<size_t>(std::max(1.f,(detailsTop-38-144)/28));
@@ -3295,10 +3342,11 @@ namespace nx
         c.rect(8,258,m_sceneLeftWidth-12,20,studioAction);c.text(*m_font,(std::string(scenePaletteCategories[m_scenePaletteCategory])+"  v / "+std::to_string(palette.size())).c_str(),12,258,text);
         button(8,280,m_sceneLeftWidth-12,"New actor class");button(8,314,m_sceneLeftWidth-12,"New UI widget");button(8,346,m_sceneLeftWidth-12,"+ Launch pad example");
         c.paragraph(*m_font,"Drag actors into the viewport. Select an instance to edit its class or graph.",12,388,m_sceneLeftWidth-24,muted);
+        button(8,420,m_sceneLeftWidth-12,m_sceneScriptView?"Show placed actors":"Script objects / audit");
         button(8,456,m_sceneLeftWidth-12,"Edit native scene file");
         c.paragraph(*m_font,"Save in Redux's scene editor, then Escape to return.",12,494,m_sceneLeftWidth-24,muted);
         button(8,548,m_sceneLeftWidth-12,"Paint native tile map");
-        c.rect(right,76,m_sceneRightWidth,kBottom-76,studioPanel);studioSection(c,right+1,76,m_sceneRightWidth-1,30);c.clip(right+8,76,m_sceneRightWidth-94,30);c.text(*m_font,m_sceneLayerView?"LAYERS":"WORLD OUTLINER",right+8,84,accent);c.noClip();button(kWidth-82,77,76,m_sceneLayerView?"Folders":"Layers");button(right+6,108,m_sceneRightWidth-12,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
+        c.rect(right,76,m_sceneRightWidth,kBottom-76,studioPanel);studioSection(c,right+1,76,m_sceneRightWidth-1,30);c.clip(right+8,76,m_sceneRightWidth-94,30);c.text(*m_font,m_sceneScriptView?"SCRIPT OBJECTS":m_sceneLayerView?"LAYERS":"WORLD OUTLINER",right+8,84,accent);c.noClip();button(kWidth-82,77,76,m_sceneScriptView?"Folders":m_sceneLayerView?"Script":"Layers");button(right+6,108,m_sceneRightWidth-12,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
         const auto allMarkers=actorMarkers(m_document,assetScreen());
         const auto rows=sceneOutlinerRows(allMarkers,assetScreen(),m_sceneLayerView?m_sceneLayers:m_sceneFolders,m_sceneCollapsed,m_outlinerQuery,m_sceneLayerView?m_sceneLayerOrder:m_sceneFolderOrder,m_sceneLayerView);
         const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-38-144)/28)),rowFirst=std::min(m_placementFirst,rows.size()>count?rows.size()-count:0);
@@ -3373,6 +3421,24 @@ namespace nx
             button(right+6,top+194,m_sceneRightWidth-12,"Edit class / components");
             button(right+6,top+224,m_sceneRightWidth-12,"Open spawn graph");
         }
+        if(m_sceneScriptView)
+        {
+            const auto sites=studioScriptObjects(m_document,assetScreen());
+            const size_t capacity=static_cast<size_t>(std::max(1.f,(kBottom-210)/42));
+            const auto first=std::min(m_sceneScriptFirst,sites.size()>capacity?sites.size()-capacity:0);
+            c.rect(right,108,m_sceneRightWidth,kBottom-108,studioPanel);
+            c.paragraph(*m_font,"Source sites, not instance counts. Click to edit the original graph.",right+9,112,m_sceneRightWidth-18,muted);
+            for(size_t i=0;i<capacity&&first+i<sites.size();++i)
+            {
+                const auto& site=sites[first+i];const float yy=160+42.f*static_cast<float>(i);
+                c.rect(right+6,yy,m_sceneRightWidth-12,40,studioRaised);
+                c.clip(right+10,yy,m_sceneRightWidth-20,40);
+                c.text(*m_font,(site.label+" / "+m_document.graphs[site.graph].name).c_str(),right+12,yy+2,text);
+                c.text(*m_font,site.reason.c_str(),right+12,yy+21,site.marker||(site.terrain&&m_sceneScriptTerrain)?accent:Color{1.f,0.72f,0.32f,1.f});c.noClip();
+            }
+            if(sites.empty())c.paragraph(*m_font,"No recognized script object sites. Unsupported script may still draw or spawn objects.",right+12,166,m_sceneRightWidth-24,muted);
+            c.paragraph(*m_font,"Preview only: no script execution, no baked actors. Unresolved sites retain runtime code.",right+9,kBottom-48,m_sceneRightWidth-18,muted);
+        }
         const char* viewNames[]={"Perspective","Top","Front","Right"};
         const char* tools[]={m_sceneFourViews?"Four views":viewNames[m_placement3D?0u:std::max(1u,m_sceneView)],"Focus Actor",m_gizmoMode==0?"Move (E)":m_gizmoMode==1?"Rotate (E)":"Scale (E)",sceneSnapLabels[m_gizmoMode][m_sceneSnap[m_gizmoMode]],m_sceneActorSnap?"Actor snap on":"Actor snap off"};
         const float toolWidth=(sceneLayout(true).right+ox-(m_sceneLeftWidth+4))/7.f;
@@ -3415,7 +3481,9 @@ namespace nx
         else drawVisualPlacement(c);
         {
             const auto viewport=sceneLayout(true);const auto& target=m_document.target();
-            const auto budget=std::to_string(allMarkers.size())+" authored placements | "+(target.xbox()?std::to_string(target.ram)+" MiB unified RAM":"Target selected")+" | actual runtime fit unknown";
+            const auto sites=studioScriptObjects(m_document,assetScreen());
+            const auto budget=std::to_string(allMarkers.size())+" placed | "+std::to_string(sites.size())+" script sites"+(m_sceneScriptTerrain?" | terrain preview":"")+
+                (sites.empty()?"":" | inspect Script objects")+(target.xbox()?" | "+std::to_string(target.ram)+" MiB":"");
             c.rect(viewport.left,viewport.bottom-22,viewport.right-viewport.left,22,{0.11f,0.15f,0.20f,0.92f});
             c.clip(viewport.left+6,viewport.bottom-22,std::max(1.f,viewport.right-viewport.left-12),22);c.text(*m_font,budget.c_str(),viewport.left+6,viewport.bottom-20,muted);c.noClip();
         }

@@ -9,6 +9,7 @@
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_tile_edit.h"
+#include "tools/blueprint/studio_script_objects.h"
 #include "tools/blueprint/studio_sequence_curve.h"
 #include <cstring>
 #include <algorithm>
@@ -3058,4 +3059,25 @@ NX_TEST(studioGroupWidgetResizeIsAtomic)
     NX_EXPECT(tree.root()[0u]["width"].number()==40&&tree.root()[1u]["height"].number()==90);
     NX_EXPECT(doc.undo()&&doc.visualAsset(id)->source==before);
     NX_EXPECT(doc.redo()&&doc.visualAsset(id)->source!=before);
+}
+
+NX_TEST(nativeStudioScriptObjectSites)
+{
+    BlueprintDocument doc;doc.create();std::string error;
+    const auto owner=doc.graphs[0].owner;
+    NX_EXPECT(doc.addNode(0,"api:Space:Space::spawn:Vec3",100,100,error));
+    NX_EXPECT(doc.setInputValue(0,1,"place","1,2,3",error));
+    NX_EXPECT(doc.connect(0,0,"then",1,"in",error));
+    auto rows=studioScriptObjects(doc,owner);
+    NX_EXPECT(rows.size()==1);
+    if(rows.size()==1){NX_EXPECT(rows[0].marker);NX_EXPECT(rows[0].xyz[0]==1&&rows[0].xyz[1]==2&&rows[0].xyz[2]==3);}
+    NX_EXPECT(doc.addNode(0,"api:Space:Space::spawn:Vec3",200,100,error));
+    rows=studioScriptObjects(doc,owner);
+    NX_EXPECT(rows.size()==2);
+    if(rows.size()==2)NX_EXPECT(!rows[1].marker);
+    NX_EXPECT(doc.addNode(0,"make:Vec3",300,100,error));
+    NX_EXPECT(doc.setInputValue(0,3,"x","4",error)&&doc.setInputValue(0,3,"y","5",error)&&doc.setInputValue(0,3,"z","6",error));
+    NX_EXPECT(doc.connect(0,3,"result",1,"place",error));
+    rows=studioScriptObjects(doc,owner);
+    if(rows.size()==2)NX_EXPECT(rows[0].marker&&rows[0].xyz[2]==6);
 }

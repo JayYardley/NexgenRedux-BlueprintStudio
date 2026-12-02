@@ -1,7 +1,7 @@
 name: Blueprint Studio Development
 on:
   push:
-    branches: ["blueprint/beta-*-development"]
+    branches: ["blueprint/beta-*-development", "blueprint/procedural-scene-development"]
     paths:
       - "engine/**"
       - "!engine/**/*.md"

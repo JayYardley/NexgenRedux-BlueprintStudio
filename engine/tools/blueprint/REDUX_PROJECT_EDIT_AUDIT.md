@@ -36,3 +36,8 @@ Named colour constant pass: the native node catalogue and importer now retain th
 
 
 Construction default pass: literal Font/Texture/Sound factories now round-trip as typed editable instance defaults and retain native initialization timing, addressing the Tiles font pattern. Sized and literal-list arrays use native AngelScript arrays. The adapted Tiles fixture stays until the complete original script passes import, compile and behavior comparisons.
+
+### Procedural Scene Authoring — first Windows development pass
+- Scene workspace: Script objects outliner mode inventories recognized AngelScript-derived native graph spawn, terrain, scene-load and draw sites. Click a row to open the original node; unresolved positions, conditional/runtime sites and draw-only objects are explicitly labeled rather than fabricated as placed actors. Literal startup spawn sites appear as purple position markers; they are not material/mesh previews. One bounded, literal native terrain generator can be previewed through Space's native makeLand in the editor world, with no script execution. No export/compiler changes or runtime metadata.
+- The pinned forest demo uses Space::land(5,256,1.6,30,0.4) and random tree transforms with platform-dependent 500/2000 counts, models and impostors. Full forest import, safe bounded generator evaluation, instance overrides, procedural baking and 2D actorisation remain outstanding. Preserve original source and target-specific counts; never flatten into thousands of permanent Xbox actors.
+- Windows development only, not a numbered beta release. Verify exact revision in CI; no physical hardware claim.

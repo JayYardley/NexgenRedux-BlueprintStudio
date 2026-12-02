@@ -131,6 +131,8 @@ namespace nx
         unsigned m_scenePaletteCategory=0,m_sceneDetailsCategory=0;
         bool m_sceneClassDetails=false,m_sceneDeleteConfirm=false,m_sceneFourViews=false,m_sceneTransformCollapsed=false;
         unsigned m_sceneDetailsCollapsed=0;
+        bool m_sceneScriptView=false,m_sceneScriptTerrain=false;
+        size_t m_sceneScriptFirst=0;
         bool m_sceneLayerView=false,m_sceneLocalAxes=false,m_sceneContinuousSnap=false,m_sceneSurfaceSnap=false;
         float m_sceneAngleDelta=0,m_scenePreviewAngle=0;
         std::vector<std::pair<std::string,std::string>> m_sceneLayers;
