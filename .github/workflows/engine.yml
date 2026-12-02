@@ -11,6 +11,12 @@ on:
     paths: [ "engine/**", "NexgenRedux-Media", "VERSION", ".github/workflows/engine.yml" ]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      apple_silicon_in_native:
+        description: Apple Silicon packages produced by the required native verification workflow
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -24,13 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: windows-x64, os: windows-latest }
-          - { name: windows-arm64, os: windows-11-arm }
-          - { name: linux-x64, os: ubuntu-22.04, options: "'-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc'" }
-          # One Apple Silicon runner handles desktop, native verification and Cook.
-          - { name: macos-arm64, os: macos-latest }
-          - { name: macos-x64, os: macos-15-intel }
+        include: ${{ fromJSON(inputs.apple_silicon_in_native && '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"},{"name":"linux-x64","os":"ubuntu-22.04","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel"}]' || '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"},{"name":"linux-x64","os":"ubuntu-22.04","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel"},{"name":"macos-arm64","os":"macos-latest"}]') }}
 
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}

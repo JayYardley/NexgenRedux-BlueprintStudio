@@ -17,3 +17,6 @@ The desktop and Cook ARM64 packaging jobs use explicit supported macOS 15 and ma
 
 ### Consolidated Apple Silicon release job
 Numbered beta releases acquire one native Apple Silicon runner (`macos-latest`) for full desktop build/tests/package, native process contention and crash-release verification, then Cook build/tests/package using the same checkout/build. Both ARM64 artifacts and native lease evidence retain their established names. The standalone native verification workflow still tests Apple Silicon separately. This replaces the unsuccessful separate pinned-image approach, without reducing release coverage or bypassing publication requirements.
+
+### Prioritize Apple Silicon release provisioning
+If the consolidated engine ARM64 job is not assigned, the numbered beta uses the previously successful `Native Studio (macos-arm64)` verification runner for both Apple Silicon packages. Native verification must finish before the remaining package matrix starts. Standalone native and engine workflows preserve their platform coverage. This deliberately trades some parallelism for avoiding repeated unnecessary rebuilds during runner outages; exact-commit package and checksum requirements are unchanged.

@@ -12,8 +12,8 @@ on:
         type: string
         required: false
         default: ''
-      apple_silicon_in_packages:
-        description: Apple Silicon native tests run inside the engine packaging job
+      package_apple_silicon:
+        description: Build and verify both Apple Silicon distribution packages on the native Studio runner
         type: boolean
         required: false
         default: false
@@ -231,9 +231,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.apple_silicon_in_packages && '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"}]' || '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"},{"name":"macos-arm64","os":"macos-latest","binary":"build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio"}]') }}
+        include:
+          - { name: windows-x64, os: windows-latest, binary: build/showcase/Release/nexgen-blueprint-studio.exe }
+          - { name: macos-arm64, os: macos-latest, binary: build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: ${{ inputs.package_apple_silicon && matrix.name == 'macos-arm64' && 50 || 25 }}
     defaults:
       run:
         shell: bash
@@ -258,3 +260,147 @@ jobs:
           name: native-lease-${{ matrix.name }}
           path: ${{ runner.temp }}/bp-portable-lease/*.log
           if-no-files-found: ignore
+          overwrite: true
+
+      - name: Confirm Apple Silicon release architecture
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: test "$(uname -m)" = arm64
+
+      - name: Build complete Apple Silicon desktop
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Full Apple Silicon engine test suite
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+
+      - name: Test Blueprint graph compiler
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: |
+          python3 engine/tools/blueprint/generate_catalog.py --check
+          python3 engine/tools/blueprint/generate_native_catalog.py --check
+          node engine/tools/blueprint/make_examples.js --check
+          node engine/tools/blueprint/test_compiler.js
+          node engine/tools/blueprint/test_scene_editor.js
+          node engine/tools/blueprint/test_layout.js
+          node engine/tools/blueprint/test_workspace.js
+          node engine/tools/blueprint/test_polish.js
+          node engine/tools/blueprint/test_organise.js
+          node engine/tools/blueprint/test_game_tools.js
+          node engine/tools/blueprint/test_playtest.js
+          node engine/tools/blueprint/test_ui_design.js
+          node engine/tools/blueprint/test_shared_behaviours.js
+          node engine/tools/blueprint/test_shared_media.js
+          node engine/tools/blueprint/test_scene_viewport.js
+          node engine/tools/blueprint/test_native_scene.js
+          node engine/tools/blueprint/test_node_library.js
+          if [ "$RUNNER_OS" = Windows ]; then
+            export NEXGEN_NATIVE_VALIDATE="$PWD/build/Release/nx_blueprint_validate.exe"
+          else
+            export NEXGEN_NATIVE_VALIDATE="$PWD/build/nx_blueprint_validate"
+          fi
+          node engine/tools/blueprint/test_script_import.js
+          node engine/tools/blueprint/test_mixed_script.js
+          node engine/tools/blueprint/test_folder_import.js
+
+      - name: Package
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: |
+          package="Nexgen-${{ matrix.name }}"
+          mkdir -p "dist/$package"
+          case "$RUNNER_OS" in
+            Windows) cp -r build/showcase/Release/nexgen.exe build/showcase/Release/nexgen-blueprint-studio.exe build/showcase/Release/media "dist/$package/" ;;
+            Linux)   cp -r build/showcase/nexgen build/showcase/nexgen-blueprint-studio build/showcase/media "dist/$package/" ;;
+            macOS)   cp -R build/showcase/nexgen.app "dist/$package/Nexgen.app"
+                     codesign --force --deep --sign - "dist/$package/Nexgen.app" ;;
+          esac
+          # A separate Studio executable shares the single packaged media tree.
+          case "$RUNNER_OS" in
+            Windows) test -f "dist/$package/nexgen-blueprint-studio.exe" ;;
+            Linux) test -x "dist/$package/nexgen-blueprint-studio" ;;
+            macOS) test -x "dist/$package/Nexgen.app/Contents/MacOS/nexgen-blueprint-studio" ;;
+          esac
+          test "$(find "dist/$package" -name deploy_xbox.py -type f | wc -l)" -eq 0
+          test ! -e "dist/$package/NexgenBlueprintStudio.html"
+          test ! -d "dist/$package/BlueprintTools"
+          # The demos have to be there, not just the program.
+          test "$(find "dist/$package" -path '*media/showcase/*/main.as' | wc -l)" -ge 20
+          cd dist
+          case "$RUNNER_OS" in
+            Windows) 7z a -bso0 "$package.zip" "$package" ;;
+            Linux)   tar czf "$package.tar.gz" "$package" ;;
+            macOS)   ditto -c -k --keepParent "$package" "$package.zip" ;;
+          esac
+
+      - uses: actions/upload-artifact@v6
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        with:
+          name: Nexgen-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+          overwrite: true
+
+      # Reuse this checkout and CMake build for the other Apple Silicon package.
+      - uses: actions/setup-dotnet@v5
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build Apple Silicon Cook CLI
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: |
+          cmake --build build --config Release --target cook --parallel 4
+
+      - name: Build Apple Silicon Cook window
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: dotnet publish engine/tools/cook-ui -c Release -r osx-arm64 -o build-ui
+
+      - name: Test Apple Silicon Cook
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: |
+          cook="$(find build -name cook.exe -o -name cook -type f -perm -u+x | head -1)"
+          "$cook" --version
+          printf 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n' > one.obj
+          "$cook" one.obj
+          test "$(head -c 4 one.glb)" = glTF
+          "$cook" --quiet --platform xboxog NexgenRedux-Media/media cooked
+          "$cook" --quiet --platform xboxog NexgenRedux-Media/media cooked | grep "^0 cooked, 0 copied"
+          echo "COOK=$cook" >> "$GITHUB_ENV"
+          NEXGEN_COOK="$PWD/$cook" node engine/tools/blueprint/test_cook_package.js
+
+      - name: Package Apple Silicon Cook
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: |
+          package="Nexgen-cook-macos-arm64"
+          mkdir -p "dist/$package"
+          cp "$COOK" "dist/$package/"
+          case "$RUNNER_OS" in
+            Windows) cp build-ui/nexgen-cook.exe "dist/$package/" ;;
+            Linux)   cp build-ui/nexgen-cook "dist/$package/" ;;
+            macOS)   app="dist/$package/Nexgen Cook.app"
+                     mkdir -p "$app/Contents/MacOS"
+                     cp build-ui/nexgen-cook "$COOK" "$app/Contents/MacOS/"
+                     cp engine/tools/cook-ui/Info.plist "$app/Contents/"
+                     version="$(head -n1 VERSION | tr -d '\r')"
+                     plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+                     plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+                     codesign --force --deep --sign - "$app" ;;
+          esac
+          cp engine/tools/cook-ui/README.md "dist/$package/README.md"
+          if [[ "$RUNNER_OS" == Windows ]]; then cp cook-build-info.txt "dist/$package/BUILDINFO.txt"; fi
+          cd dist
+          case "$RUNNER_OS" in
+            Windows) 7z a -bso0 "$package.zip" "$package" ;;
+            Linux)   tar czf "$package.tar.gz" "$package" ;;
+            macOS)   ditto -c -k --keepParent "$package" "$package.zip" ;;
+          esac
+
+      - uses: actions/upload-artifact@v6
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        with:
+          name: Nexgen-cook-macos-arm64
+          path: dist/Nexgen-cook-macos-arm64.zip
+          if-no-files-found: error
+          overwrite: true

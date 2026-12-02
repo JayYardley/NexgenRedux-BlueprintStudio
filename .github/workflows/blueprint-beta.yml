@@ -37,14 +37,18 @@ jobs:
     if: needs.validate-branch.outputs.valid == 'true'
     uses: ./.github/workflows/blueprint-native.yml
     with:
-      apple_silicon_in_packages: true
+      package_apple_silicon: true
     permissions:
       contents: read
 
   platform-packages:
-    needs: validate-branch
+    # Reserve Apple Silicon first; do not spend another full package matrix
+    # while the sole required ARM64 runner is unavailable.
+    needs: [validate-branch, native-verification]
     if: needs.validate-branch.outputs.valid == 'true'
     uses: ./.github/workflows/engine.yml
+    with:
+      apple_silicon_in_native: true
     permissions:
       contents: write
 
