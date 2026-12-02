@@ -271,6 +271,8 @@ jobs:
           - Integrates Nexgen Redux through e1d3c6b and expands the permanent reference library to 100 demos.
           - Forest, Melt and Tiles open as editable graphs from their original scripts. The other 97 entries remain available in the library with import diagnostics. Forest also has a temporary procedural preview.
           - Placed actors gain per-instance box, sphere, capsule and auto-convex collision, with three hull resolution presets.
+          - Selected actor and component collision previews use green engine debug geometry, with editor-only visibility controls.
+          - Compact shared dropdown fields and flat popup rows replace button-like selectors in actor collision, widget properties and graph enum controls.
           EOF
           fi
           printf '\nBuilt from commit %s.\n' "$GITHUB_SHA" >> notes.md

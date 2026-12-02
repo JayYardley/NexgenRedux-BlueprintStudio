@@ -391,14 +391,32 @@ with log.open("wb") as out:
         click(1100,123)
         xdo("type","--delay",40,"Gameplay")
         key("Return")
+        # A visibility edit rebuilds the native preview synchronously. A saved
+        # JSON flag is not evidence that the next input frame has been presented.
+        # Wait for the actual eye/lock icon to repaint as well as the saved flag.
+        def layer_icon(x):
+            conn.sync()
+            win=conn.create_resource_object("window",window)
+            return win.get_image(x-9,148,18,18,X.ZPixmap,0xffffffff).data
+        eye_before=layer_icon(1238)
         click(1238,157)
         wait_for(lambda:any(v.endswith("/layer/Gameplay") for v in json.loads(organization.read_text()).get("hiddenLayers",[])),"hide entire layer")
+        wait_for(lambda:layer_icon(1238)!=eye_before,"present hidden layer icon")
+        lock_before=layer_icon(1263)
         click(1263,157)
         wait_for(lambda:any(v.endswith("/layer/Gameplay") for v in json.loads(organization.read_text()).get("lockedLayers",[])),"lock entire layer")
+        wait_for(lambda:layer_icon(1263)!=lock_before,"present locked layer icon")
         assert json.loads(path.read_text())==saved_scene,"Layer flags modified project runtime graph"
         capture("08a-scene-layer-flags")
-        click(1238,157); click(1263,157)
-        wait_for(lambda:not json.loads(organization.read_text()).get("hiddenLayers") and not json.loads(organization.read_text()).get("lockedLayers"),"restore layer visibility and lock")
+        hidden_icon=layer_icon(1238)
+        click(1238,157)
+        wait_for(lambda:not json.loads(organization.read_text()).get("hiddenLayers"),"restore layer visibility")
+        wait_for(lambda:layer_icon(1238)!=hidden_icon,"present restored layer icon")
+        locked_icon=layer_icon(1263)
+        click(1263,157)
+        wait_for(lambda:not json.loads(organization.read_text()).get("lockedLayers"),"restore layer lock")
+        wait_for(lambda:layer_icon(1263)!=locked_icon,"present unlocked layer icon")
+        assert json.loads(path.read_text())==saved_scene,"Restoring layer flags modified project runtime graph"
         click(1100,123)
         for _ in "Gameplay": key("BackSpace")
         key("Return")

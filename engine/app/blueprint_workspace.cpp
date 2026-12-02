@@ -2411,9 +2411,10 @@ namespace nx
             for(u32 i=0;i<entities->count();++i)
             {
                 auto* entity=entities->at(i);
-                // Native render-only copy: never run a project's callbacks,
-                // activate its camera or play sounds in the editor.
-                for(const char* field:{"behaviour","sound","camera","group","hits","onLand","collider","mass","friction","bounce","gravity","drag"})
+                // The isolated editor world retains native collider geometry for
+                // selection overlays, but never runs callbacks, physics bodies,
+                // gameplay cameras or sounds from the authored project.
+                for(const char* field:{"behaviour","sound","camera","group","hits","onLand","mass","friction","bounce","gravity","drag"})
                     entity->remove(field);
             }
             json=root.write(true);JsonTree tree;
