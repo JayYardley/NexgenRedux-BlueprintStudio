@@ -81,11 +81,14 @@ class ForestScreen : Screen
 )BP_FOREST";
     inline bool studioForestPreviewSource(const std::string& original,bool xbox,std::string& preview)
     {
-        if(original!=studioReviewedForestSource)return false;
+        std::string normalized;normalized.reserve(original.size());
+        for(size_t i=0;i<original.size();++i)
+            if(original[i]!=13||i+1==original.size()||original[i+1]!=10)normalized+=original[i];
+        if(normalized!=studioReviewedForestSource)return false;
         const std::string expression="App::platform == \"Original Xbox\" ? 500 : 2000";
-        const auto at=original.find(expression);
-        if(at==std::string::npos||original.find(expression,at+expression.size())!=std::string::npos)return false;
-        preview=original;preview.replace(at,expression.size(),xbox?"500":"2000");
+        const auto at=normalized.find(expression);
+        if(at==std::string::npos||normalized.find(expression,at+expression.size())!=std::string::npos)return false;
+        preview=normalized;preview.replace(at,expression.size(),xbox?"500":"2000");
         return true;
     }
 }

@@ -14,6 +14,8 @@
 #include "app/blueprint_workspace.h"
 #include "script/debugger.h"
 #include "tools/blueprint/native_assets.h"
+#include "tools/blueprint/studio_forest_preview.h"
+#include "tools/blueprint/studio_procedural_preview.h"
 #include "assets/decode.h"
 #endif
 
@@ -4300,6 +4302,31 @@ NX_TEST(nativeReduxCustomConstructorsMethodsAndIndependentInstances)
         if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
         r.step(3);NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("enemy","missing"),"ok")==0);
     }
+}
+
+NX_TEST(nativeReviewedForestConstructionRuntime)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    FileData raw;std::string preview;
+    if(!r.platform.readFile("showcase/forest/main.as",raw,MemTag::General)||!raw.size||
+       !studioForestPreviewSource(std::string(reinterpret_cast<const char*>(raw.data),raw.size),true,preview))
+    {NX_EXPECT(false);return;}
+    World world(r.assets,r.host,"forest-preview-test",1024,0);
+    world.space().init(&r.solids);r.services.world=&world;
+    snprintf(r.services.folder,sizeof(r.services.folder),"%s","showcase/forest");
+    r.services.random=2463534242u;
+    if(!r.host.compile("forest-preview-test","forest-preview.as",preview.data(),preview.size()))
+    {NX_EXPECT(false);r.services.world=nullptr;return;}
+    auto* type=r.host.findType("forest-preview-test","ForestScreen");
+    auto* object=type?r.host.create(type):nullptr;
+    if(object)
+    {
+        NX_EXPECT(r.host.callMethod(object,type->GetMethodByDecl("void onEnter()")));
+        NX_EXPECT(world.count()==500&&world.space().hasLand());
+        r.host.release(object);
+    }
+    else NX_EXPECT(false);
+    r.host.discard("forest-preview-test");r.services.world=nullptr;
 }
 
 NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)

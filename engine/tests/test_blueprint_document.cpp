@@ -11,6 +11,7 @@
 #include "tools/blueprint/studio_tile_edit.h"
 #include "tools/blueprint/studio_script_objects.h"
 #include "tools/blueprint/studio_forest_preview.h"
+#include "tools/blueprint/studio_procedural_preview.h"
 #include "tools/blueprint/studio_sequence_curve.h"
 #include <cstring>
 #include <algorithm>
@@ -3091,4 +3092,16 @@ NX_TEST(nativeReviewedForestPreviewSource)
     NX_EXPECT(studioForestPreviewSource(original,false,preview)&&preview.find("trees = 2000;")!=std::string::npos);
     NX_EXPECT(!studioForestPreviewSource(original+"// changed",true,preview));
     NX_EXPECT(original.find("App::platform == \"Original Xbox\" ? 500 : 2000")!=std::string::npos);
+}
+
+NX_TEST(nativeBoundedScriptConstructionPreview)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    NX_EXPECT(doc.addNode(0,"api:Space:Space::spawn:Vec3",100,100,error));
+    NX_EXPECT(doc.setInputValue(0,1,"place","1,2,3",error)&&doc.connect(0,0,"then",1,"in",error));
+    NX_EXPECT(studioProceduralPreviewSource(doc,"Screen",source,error));
+    NX_EXPECT(source.find("Space::spawn")!=std::string::npos);
+    NX_EXPECT(doc.addNode(0,"api:Save:Save::set:string,string",300,100,error));
+    NX_EXPECT(!studioProceduralPreviewSource(doc,"Screen",source,error));
+    NX_EXPECT(studioProceduralAssetPath("shared:model/pine.glb")&&!studioProceduralAssetPath("https://example.com/a.glb")&&!studioProceduralAssetPath("asset:../private"));
 }

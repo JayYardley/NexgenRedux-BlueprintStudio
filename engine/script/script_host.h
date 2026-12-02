@@ -107,6 +107,7 @@ namespace nx
 
         // Statements a single call may run before it is treated as stuck.
         void setStatementLimit(u32 statements) { m_statementLimit = statements; }
+        u32 statementLimit() const { return m_statementLimit; }
         // No limit, for a thread's script: it runs until it is done, or this is set, at its next statement.
         void setStop(const std::atomic<bool>* stop) { m_stop = stop; }
 

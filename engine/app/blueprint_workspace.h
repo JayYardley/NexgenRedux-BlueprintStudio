@@ -700,13 +700,16 @@ namespace nx
         std::vector<BlueprintReferenceEntry> m_references;
         std::vector<std::string> m_referenceStates;
         World* m_forestWorld=nullptr;
-        std::vector<u32> m_forestIds;
+        std::vector<u32> m_forestIds,m_forestExcluded;
+        std::string m_forestOwner;
+        bool m_forestReference=true;
         u32 m_forestSelected=0,m_forestSeed=2463534242u;
         bool m_forestXbox=true,m_forestOrbit=false;
         float m_forestYaw=0.65f,m_forestPitch=0.85f,m_forestDistance=260.f,m_forestPointerX=0,m_forestPointerY=0;
         Vec3 m_forestFocus{};
         std::string m_forestStatus;
         void openForestPreview(Services& s);
+        void openScriptConstructionPreview(Services& s);
         void closeForestPreview();
         bool regenerateForestPreview(Services& s);
         void updateForestPreview(Services& s);
