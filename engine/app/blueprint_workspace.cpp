@@ -3364,10 +3364,16 @@ namespace nx
             if(m_sceneScriptView){m_sceneScriptView=false;m_sceneLayerView=false;}
             else if(m_sceneLayerView){m_sceneLayerView=false;m_sceneScriptView=true;m_sceneScriptFirst=0;}
             else m_sceneLayerView=true;
-            m_placementFirst=0;return;
+            m_placementFirst=0;
+            NX_INFO("Blueprint Studio: Outliner %s",m_sceneScriptView?"Script objects":m_sceneLayerView?"Layers":"Folders");
+            return;
         }
         if(click&&in(gx,gy,8,420,m_sceneLeftWidth-4,450))
-        {m_sceneScriptView=!m_sceneScriptView;m_sceneScriptFirst=0;return;}
+        {
+            m_sceneScriptView=!m_sceneScriptView;m_sceneScriptFirst=0;m_placementFirst=0;
+            NX_INFO("Blueprint Studio: Outliner %s",m_sceneScriptView?"Script objects":m_sceneLayerView?"Layers":"Folders");
+            return;
+        }
         if(m_sceneScriptView&&gx>=right&&gy>=108&&gy<kBottom)
         {
             if(click&&gy<140){openScriptConstructionPreview(s);return;}

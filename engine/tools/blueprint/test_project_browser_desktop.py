@@ -374,8 +374,9 @@ with log.open("wb") as out:
         wait_for(lambda:organization.is_file() and any(v["path"]=="Environment/Props" for v in json.loads(organization.read_text()).get("folders",[])),"persist nested Outliner folder")
         assert json.loads(path.read_text())==saved_scene,"Editor folder changed runtime graph data"
         capture("08a-scene-outliner-folder")
+        layer_count=log.read_text(errors="replace").count("Outliner Layers")
         click(1235,90)
-        wait_for(lambda:logged("Outliner Layers"),"switch independent layer organization")
+        wait_for(lambda:log.read_text(errors="replace").count("Outliner Layers")>layer_count,"switch independent layer organization")
         click(1020,372)
         xdo("type","--delay",40,"Gameplay")
         key("Return")
@@ -398,7 +399,15 @@ with log.open("wb") as out:
         click(1100,123)
         for _ in "Gameplay": key("BackSpace")
         key("Return")
+        # The procedural authoring update adds Script objects between Layers and Folders.
+        script_count=log.read_text(errors="replace").count("Outliner Script objects")
         click(1235,90)
+        wait_for(lambda:log.read_text(errors="replace").count("Outliner Script objects")>script_count,"switch to procedural Script objects")
+        capture("08a-scene-script-objects")
+        folder_count=log.read_text(errors="replace").count("Outliner Folders")
+        click(1235,90)
+        wait_for(lambda:log.read_text(errors="replace").count("Outliner Folders")>folder_count,"return to placed actor folders")
+        assert json.loads(path.read_text())==saved_scene,"Script objects view changed runtime graph data"
         # Drag an actor below the next sibling, then move it back above that sibling.
         # Both operations must preserve runtime graph bytes and persist editor-only ordering.
         assigned={v["id"] for v in json.loads(organization.read_text()).get("folders",[]) if v["path"]}
