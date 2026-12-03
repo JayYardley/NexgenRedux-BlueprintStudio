@@ -1422,6 +1422,45 @@ NX_TEST(nativeIntrinsicCurvedLightmapIsland)
     ModelBake::growIsland(mesh,world,0,2,steep,true);
     NX_EXPECT(steep[0].next==~0u);
 }
+NX_TEST(nativeRectangularLightmapPacking)
+{
+    ModelBake::Chart charts[8]={};
+    for(auto& chart:charts){chart.tile=16;chart.area=1;chart.extentY=.25f;}
+    NX_EXPECT(ModelBake::chartWidth(charts[0])==16&&ModelBake::chartHeight(charts[0])==8);
+    NX_EXPECT(ModelBake::chartDimension(16,.5f)==16);
+    NX_EXPECT(ModelBake::packCharts(charts,8,32));
+    for(u32 i=0;i<8;++i)
+    {
+        const auto& a=charts[i];
+        NX_EXPECT(a.x+16<=32&&a.y+8<=32);
+        for(u32 j=i+1;j<8;++j)
+        {
+            const auto& b=charts[j];
+            NX_EXPECT(a.x+16<=b.x||b.x+16<=a.x||a.y+8<=b.y||b.y+8<=a.y);
+        }
+    }
+    NX_EXPECT(ModelBake::fitChartBudget(charts,8,32));
+    for(const auto& chart:charts)NX_EXPECT(chart.tile==16);
+    ModelBake::Chart mixed[]={{0,0,32,1,1,.1f},{0,0,32,1,.1f,1},{0,0,16,1}};
+    NX_EXPECT(ModelBake::fitChartBudget(mixed,3,32));
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    mesh.vertex({4,0,1},{0,1,0},white,1,1);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const Mat4 world=Mat4::scale({1,1,1});
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v);
+    NX_EXPECT(fabsf((uv[2].v-uv[0].v)/(uv[1].u-uv[0].u)-.25f)<.0001f);
+    for(u32 y=0;y<16;++y)for(u32 x=0;x<16;++x)
+        NX_EXPECT(pixels[(y*16+x)*4+3]==(y<8?255:0));
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model)&&side==8);
+}
 NX_TEST(nativeLightmapChartBudget)
 {
     // Two large charts cannot both fit in a 32-square atlas with

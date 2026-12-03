@@ -285,68 +285,73 @@ namespace nx
         // diffuse models. The original asset and its material UVs remain intact.
         // On UV2-capable backends keep material UVs and emit a separate stream.
         static constexpr u32 atlasTile=8,maxAtlasTriangles=1024,maxAtlasSide=256;
-        struct Chart {u32 x,y,tile;float area;};
-        // Pack power-of-two padded charts largest first on an 8-pixel grid.
-        // The atlas budget is shared by all charts; larger ones are placed first.
+        struct Chart {u32 x,y,tile;float area;float extentX=1,extentY=1;};
+        // Keep the same uniform texel scale on both axes; crop only unused
+        // space beyond the island bounds and its bilinear sampling gutter.
+        static u32 chartDimension(u32 tile,float extent)
+        {
+            const float needed=3.f+static_cast<float>(tile-3)*clamp(extent,0,1);
+            u32 dimension=atlasTile;
+            while(dimension<tile&&static_cast<float>(dimension)<needed)dimension*=2;
+            return dimension;
+        }
+        static u32 chartWidth(const Chart& chart){return chartDimension(chart.tile,chart.extentX);}
+        static u32 chartHeight(const Chart& chart){return chartDimension(chart.tile,chart.extentY);}
+        // Pack aligned padded rectangles, longest side then shortest side.
+        // Square-only legacy charts retain their original placement order.
         static bool packCharts(Chart* charts,u32 count,u32 side)
         {
             if(!charts||!count||count>maxAtlasTriangles||side<atlasTile||side>maxAtlasSide||side%atlasTile)return false;
+            for(u32 i=0;i<count;++i)if(charts[i].tile!=8&&charts[i].tile!=16&&charts[i].tile!=32)return false;
             bool occupied[(maxAtlasSide/atlasTile)*(maxAtlasSide/atlasTile)]={};
             const u32 cells=side/atlasTile;
-            for(u32 tile=32;tile>=atlasTile;tile/=2)
-                for(u32 i=0;i<count;++i)if(charts[i].tile==tile)
-                {
-                    const u32 span=tile/atlasTile;bool placed=false;
-                    for(u32 y=0;y+span<=cells&&!placed;y+=span)for(u32 x=0;x+span<=cells&&!placed;x+=span)
+            for(u32 major=32;major>=atlasTile;major/=2)
+                for(u32 minor=major;minor>=atlasTile;minor/=2)
+                    for(u32 i=0;i<count;++i)
                     {
-                        bool free=true;
-                        for(u32 j=0;j<span&&free;++j)for(u32 k=0;k<span;++k)
-                            if(occupied[(y+j)*cells+x+k]){free=false;break;}
-                        if(!free)continue;
-                        for(u32 j=0;j<span;++j)for(u32 k=0;k<span;++k)occupied[(y+j)*cells+x+k]=true;
-                        charts[i].x=x*atlasTile;charts[i].y=y*atlasTile;placed=true;
+                        const u32 width=chartWidth(charts[i]),height=chartHeight(charts[i]);
+                        if((width>height?width:height)!=major||(width<height?width:height)!=minor)continue;
+                        const u32 sx=width/atlasTile,sy=height/atlasTile;bool placed=false;
+                        for(u32 y=0;y+sy<=cells&&!placed;y+=sy)for(u32 x=0;x+sx<=cells&&!placed;x+=sx)
+                        {
+                            bool free=true;
+                            for(u32 j=0;j<sy&&free;++j)for(u32 k=0;k<sx;++k)
+                                if(occupied[(y+j)*cells+x+k]){free=false;break;}
+                            if(!free)continue;
+                            for(u32 j=0;j<sy;++j)for(u32 k=0;k<sx;++k)occupied[(y+j)*cells+x+k]=true;
+                            charts[i].x=x*atlasTile;charts[i].y=y*atlasTile;placed=true;
+                        }
+                        if(!placed)return false;
                     }
-                    if(!placed)return false;
-                }
             return true;
         }
-        // Keep the most useful adaptive resolution under a fixed atlas cap.
-        // Power-of-two square charts share an aligned quadtree grid, so the
-        // sum of their cell areas is sufficient for largest-first packing.
+        // Rectangular packing may fragment even when its total area fits.
+        // Retry after bounded resolution reductions; all-minimum tiles fit
+        // whenever the chart count fits the grid.
         static bool fitChartBudget(Chart* charts,u32 count,u32 side)
         {
             if(!charts||!count||count>maxAtlasTriangles||side<atlasTile||side>maxAtlasSide||side%atlasTile)return false;
             const u32 cells=side/atlasTile,capacity=cells*cells;
             if(count>capacity)return false;
-            u32 used=0;
-            for(u32 i=0;i<count;++i)
+            for(u32 i=0;i<count;++i)if(charts[i].tile!=8&&charts[i].tile!=16&&charts[i].tile!=32)return false;
+            while(true)
             {
-                const u32 tile=charts[i].tile;
-                if(tile!=8&&tile!=16&&tile!=32)return false;
-                const u32 span=tile/atlasTile;
-                used+=span*span;
-            }
-            while(used>capacity)
-            {
-                u32 candidate=~0u;
-                float best=0;
+                u32 used=0;
+                for(u32 i=0;i<count;++i)used+=(chartWidth(charts[i])/atlasTile)*(chartHeight(charts[i])/atlasTile);
+                if(used<=capacity&&packCharts(charts,count,side))return true;
+                u32 candidate=~0u;float best=0;
                 for(u32 i=0;i<count;++i)
                 {
                     const auto& chart=charts[i];
                     if(chart.tile<=atlasTile)continue;
-                    // Downsize the chart with the smallest world area per
-                    // useful texel at its current resolution first.
                     const float span=static_cast<float>(chart.tile-3);
-                    const float density=fmaxf(0,chart.area)/(span*span);
+                    const float useful=span*span*fmaxf(.01f,chart.extentX*chart.extentY);
+                    const float density=fmaxf(0,chart.area)/useful;
                     if(candidate==~0u||density<best){candidate=i;best=density;}
                 }
                 if(candidate==~0u)return false;
-                auto& chart=charts[candidate];
-                const u32 span=chart.tile/atlasTile;
-                used-=span*span-(span/2)*(span/2);
-                chart.tile/=2;
+                charts[candidate].tile/=2;
             }
-            return packCharts(charts,count,side);
         }
 
         // Grow small islands only within one material/LOD range.
@@ -622,6 +627,18 @@ namespace nx
                     total+=area;
                 }
                 const u32 chartCount=charts.count();
+                if(uv2)for(u32 tri=0;tri<triangles;++tri)
+                {
+                    if(islands[tri].leader!=tri||islands[tri].next==~0u)continue;
+                    auto& chart=charts[islands[tri].chart];
+                    chart.extentX=chart.extentY=0;
+                    for(u32 member=tri;member!=~0u;member=islands[member].next)
+                        for(const auto& uv:islands[member].uv)
+                        {
+                            chart.extentX=fmaxf(chart.extentX,uv.x);
+                            chart.extentY=fmaxf(chart.extentY,uv.y);
+                        }
+                }
                 tiles=1;while(tiles*tiles<chartCount)tiles*=2;size=tiles*atlasTile;
                 // UV2 desktop receivers keep a per-triangle density baseline
                 // even after planar islands merge. Legacy base-texture bakes
@@ -659,6 +676,7 @@ namespace nx
                 const bool joined=model&&(leader!=tri||islands[tri].next!=~0u);
                 const u32 tile=model?charts[chart].tile:atlasTile;
                 const float span=static_cast<float>(tile-3);
+                const u32 chartW=model?chartWidth(charts[chart]):tile,chartH=model?chartHeight(charts[chart]):tile;
                 const u32 ox=model?charts[chart].x:(tri%tiles)*atlasTile,oy=model?charts[chart].y:(tri/tiles)*atlasTile;
                 Vec3 position[3],normal[3];
                 for(u32 corner=0;corner<3;++corner)
@@ -696,7 +714,7 @@ namespace nx
                             inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz};
                     }
                 }
-                for(u32 y=0;y<tile;++y)for(u32 x=0;x<tile;++x)
+                for(u32 y=0;y<chartH;++y)for(u32 x=0;x<chartW;++x)
                 {
                     // Fill the whole chart, including its one-texel gutter,
                     // by projecting outside samples to the nearest chart edge.
