@@ -1814,7 +1814,8 @@ float4 effect(float2 uv, float4 color)
                     const bool decoded=haveCache&&OfflineModelBake::decode(cached.data,cached.size,*model,a.bakedAt,*recipe,true,separate,mesh,pixels,uv2,side)&&side;
                     if(decoded||recipe->atlas(model->mesh,a.bakedAt,mesh,pixels,side,separate?&uv2:nullptr,model))
                     {
-                        Asset* atlas=m_assets.generatedTexture(pixels.begin(),side,side);
+                        const u32 height=pixels.count()==side*side*16?side*4:side;
+                        Asset* atlas=m_assets.generatedTexture(pixels.begin(),side,height);
                         if(atlas)
                         {
                             a.bakedSurface=separate?device.createLightmapMesh(mesh.vertices.begin(),uv2.begin(),mesh.vertices.count(),mesh.indices.begin(),mesh.indices.count()):

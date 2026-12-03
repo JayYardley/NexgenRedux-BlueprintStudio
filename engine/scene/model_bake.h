@@ -209,7 +209,7 @@ namespace nx
             }
             return false;
         }
-        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr,float* sunStrength=nullptr)const
+        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr,float* sunStrength=nullptr,Vec3* gradient=nullptr)const
         {
             const Vec3 direction=Vec3(.4f,.8f,.45f).normalized();
             const float sky=clamp(normal.y*.5f+.5f,0,1);
@@ -220,23 +220,46 @@ namespace nx
             const float direct=facing*strength;
             if(sunStrength)*sunStrength=strength;
             Vec3 rgb=(Vec3(.38f,.44f,.55f)*sky+Vec3(.12f,.14f,.18f)*(1-sky))*ambient+Vec3(.9f,.86f,.78f)*direct;
+            if(gradient)
+            {
+                gradient[0]=direction*(.9f*strength)+Vec3(0,.13f*ambient,0);
+                gradient[1]=direction*(.86f*strength)+Vec3(0,.15f*ambient,0);
+                gradient[2]=direction*(.78f*strength)+Vec3(0,.185f*ambient,0);
+            }
             for(u32 i=0;i<lightCount;++i)
             {
                 const auto& a=lights[i];const auto delta=a.place-point;const float distance=delta.length();
                 if(distance<.001f||distance>=a.radius)continue;
                 const Vec3 way=delta/distance;const float falloff=1-distance/a.radius;
-                float power=fmaxf(0,normal.dot(way))*falloff*falloff;
-                if(a.outer>-1.5f)power*=clamp((-way.dot(a.forward)-a.outer)/fmaxf(.0001f,a.inner-a.outer),0,1);
-                if(power>0&&a.shadows&&hidden(way,distance-.005f))power=0;
-                rgb=rgb+a.colour*power;
+                const float cosine=fmaxf(0,normal.dot(way));
+                float coefficient=falloff*falloff;
+                if(a.outer>-1.5f)coefficient*=clamp((-way.dot(a.forward)-a.outer)/fmaxf(.0001f,a.inner-a.outer),0,1);
+                if(cosine<=0||(coefficient>0&&a.shadows&&hidden(way,distance-.005f)))coefficient=0;
+                rgb=rgb+a.colour*(cosine*coefficient);
+                if(gradient)
+                {
+                    gradient[0]=gradient[0]+way*(a.colour.x*coefficient);
+                    gradient[1]=gradient[1]+way*(a.colour.y*coefficient);
+                    gradient[2]=gradient[2]+way*(a.colour.z*coefficient);
+                }
             }
-            if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(way,distance-.005f);});
+            if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(way,distance-.005f);},gradient);
             return {clamp(rgb.x,0,1),clamp(rgb.y,0,1),clamp(rgb.z,0,1)};
         }
         // Alpha 255 means no directional correction, including old RGB-only
         // atlases. Store the visible sun coefficient in the remaining range.
         static u8 encodeSunStrength(float strength)
         {return static_cast<u8>(255-static_cast<u32>(clamp(strength,0,4)*63.75f+.5f));}
+        // Signed first-order RGB irradiance gradients, world-space axes.
+        // Constant linear encoding allows bilinear filtering without a
+        // direction/scale interpolation mismatch. Extreme values saturate.
+        static u8 encodeGradient(float value)
+        {return static_cast<u8>(128+static_cast<int>(roundf(clamp(value,-4,4)*31.75f)));}
+        static bool directionalAtlas(const ModelData* model)
+        {
+            if(model)for(const auto& part:model->parts)if(part.normalMap>=0)return true;
+            return false;
+        }
         static bool diffusePart(const ModelPart& part)
         {
             return part.metal<=.05f&&part.rough>=.5f&&part.emissive.r<=0&&part.emissive.g<=0&&part.emissive.b<=0&&
@@ -461,10 +484,11 @@ namespace nx
                 }
                 selfShadow=occlusion.build(source,model->parts.begin(),model->parts.count(),world);
             }
-            const u32 bytes=size*size*4;
+            const bool directional=uv2&&directionalAtlas(model);
+            const u32 bandBytes=size*size*4,bytes=bandBytes*(directional?4u:1u);
             if(!out.vertices.reserve(count)||!out.indices.reserve(count)||!pixels.reserve(bytes)||(uv2&&!uv2->reserve(count)))return false;
             pixels.resize(bytes);
-            for(u32 i=0;i<bytes;++i)pixels[i]=0;
+            for(u32 i=0;i<bytes;++i)pixels[i]=i<bandBytes?0:128;
             const Mat4 inverse=world.inverse();
             for(u32 tri=0;tri<triangles;++tri)
             {
@@ -536,13 +560,21 @@ namespace nx
                     Vec3 n=norm[0]*weights[0]+norm[1]*weights[1]+norm[2]*weights[2];
                     if(n.dot(n)<1e-10f)n=(pos[1]-pos[0]).cross(pos[2]-pos[0]);
                     if(n.dot(n)<1e-10f)n={0,1,0};
-                    float sunStrength=0;
-                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&sunStrength:nullptr);
+                    float sunStrength=0;Vec3 gradient[3]={};
+                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&sunStrength:nullptr,directional?gradient:nullptr);
                     const u32 at=((oy+y)*size+ox+x)*4;
                     pixels[at]=static_cast<u8>(rgb.x*255+.5f);
                     pixels[at+1]=static_cast<u8>(rgb.y*255+.5f);
                     pixels[at+2]=static_cast<u8>(rgb.z*255+.5f);
                     pixels[at+3]=uv2?encodeSunStrength(sunStrength):255;
+                    if(directional)for(u32 channel=0;channel<3;++channel)
+                    {
+                        const u32 offset=at+(channel+1)*bandBytes;
+                        pixels[offset]=encodeGradient(gradient[channel].x);
+                        pixels[offset+1]=encodeGradient(gradient[channel].y);
+                        pixels[offset+2]=encodeGradient(gradient[channel].z);
+                        pixels[offset+3]=255;
+                    }
                 }
             }
             side=size;return true;

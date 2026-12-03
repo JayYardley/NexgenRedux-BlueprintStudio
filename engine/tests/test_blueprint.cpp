@@ -1415,6 +1415,40 @@ NX_TEST(nativeDirectionalSunLightmap)
     NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,out,pixels,uv,side)&&pixels[3]==191);
     NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,false,out,pixels,uv,side)&&pixels[3]==255);
 }
+NX_TEST(nativeDirectionalLocalLightmap)
+{
+    ModelBake recipe;recipe.sun=recipe.ambient=0;
+    recipe.lightCount=1;recipe.lights[0]={{1,1,0},{1,0,0},{0,-1,0},4,-2,-2,true};
+    Vec3 slope[3]={};
+    const auto rgb=recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,slope);
+    NX_EXPECT(rgb.x>0&&slope[0].x>0&&slope[0].y>0&&slope[1].dot(slope[1])==0);
+    recipe.boxCount=1;recipe.boxes[0]={{.5f,.5f,0},{.2f,.2f,.2f},{0,0,0,1}};
+    recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,slope);
+    NX_EXPECT(slope[0].dot(slope[0])==0);
+    recipe.boxCount=0;recipe.lightCount=0;recipe.patchCount=1;
+    recipe.patches[0]={{1,1,0},{0,-1,0},{0,1,0},1};
+    recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,slope);
+    NX_EXPECT(slope[1].x>0&&slope[1].y>0);
+    NX_EXPECT(ModelBake::encodeGradient(0)==128&&ModelBake::encodeGradient(-4)==1&&ModelBake::encodeGradient(4)==255);
+    ModelData model;const gpu::Color white{1,1,1,1};
+    model.mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    model.mesh.vertex({1,0,0},{0,1,0},white,1,0);
+    model.mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    model.mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;part.color=white;part.rough=1;
+    part.texture=part.materialMap=part.emissiveMap=part.occlusionMap=-1;part.normalMap=0;
+    model.parts.push(part);
+    const Mat4 world;MeshData out;GrowArray<u8,MemTag::General> pixels;
+    GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    std::string blob;
+    if(!OfflineModelBake::encode(recipe,model,world,blob)){NX_EXPECT(false);return;}
+    const auto* bytes=reinterpret_cast<const u8*>(blob.data());
+    NX_EXPECT(OfflineModelBake::get(bytes+4)==OfflineModelBake::directionalVersion);
+    if(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,out,pixels,uv,side)){NX_EXPECT(false);return;}
+    NX_EXPECT(side==8&&pixels.count()==8*8*16&&pixels[8*8*8]>128);
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size()-1,model,world,recipe,true,true,out,pixels,uv,side));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,false,false,out,pixels,uv,side));
+}
 NX_TEST(nativePhysicalLightmapEligibility)
 {
     ModelData model;ModelBake recipe;

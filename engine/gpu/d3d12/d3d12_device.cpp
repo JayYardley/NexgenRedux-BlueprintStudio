@@ -935,16 +935,27 @@ SamplerState bakedSampler : register(s5);
 // RGB stores the original diffuse result. Alpha encodes the visible
 // baked sun coefficient; old atlases use alpha=1 (no correction).
 // Correct only the baked sun's cosine when a normal map is present.
-float3 bakedPhysical(float3 albedo,float3 normal,float3 place,float2 uv,float4 bakedSample)
+float3 bakedPhysical(float3 albedo,float3 normal,float3 place,float2 uv,float4 bakedSample,float2 bakedUv,bool directional)
 {
     float3 irradiance=bakedSample.rgb;
     if(maps.x>0.5)
     {
         float3 geometric=normal;
         normal=mapped(normal,place,uv);
-        float3 bakedSun=normalize(float3(0.4,0.8,0.45));
-        float delta=saturate(dot(normal,bakedSun))-saturate(dot(geometric,bakedSun));
-        irradiance=saturate(irradiance+float3(0.9,0.86,0.78)*(4.0*(1.0-bakedSample.a)*delta));
+        if(directional)
+        {
+            float3 change=normal-geometric;
+            float3 r=(bakedImage.SampleLevel(bakedSampler,bakedUv+float2(0,0.25),0).rgb*255.0-128.0)/31.75;
+            float3 g=(bakedImage.SampleLevel(bakedSampler,bakedUv+float2(0,0.5),0).rgb*255.0-128.0)/31.75;
+            float3 b=(bakedImage.SampleLevel(bakedSampler,bakedUv+float2(0,0.75),0).rgb*255.0-128.0)/31.75;
+            irradiance=saturate(irradiance+float3(dot(r,change),dot(g,change),dot(b,change)));
+        }
+        else
+        {
+            float3 bakedSun=normalize(float3(0.4,0.8,0.45));
+            float delta=saturate(dot(normal,bakedSun))-saturate(dot(geometric,bakedSun));
+            irradiance=saturate(irradiance+float3(0.9,0.86,0.78)*(4.0*(1.0-bakedSample.a)*delta));
+        }
     }
     float metal=material.x;
     float rough=material.y;
@@ -972,8 +983,12 @@ float4 effectMain(LightmapOut input) : SV_Target
 {
     float4 base=image.Sample(imageSampler,input.uv)*input.color;
     if(base.a<wind.z)discard;
-    float4 bakedSample=bakedImage.SampleLevel(bakedSampler,input.baked,0);
-    float3 lit=material.w>0.5?bakedPhysical(base.rgb,normalize(input.normal),input.place,input.uv,bakedSample):base.rgb*bakedSample.rgb;
+    uint atlasWidth,atlasHeight;
+    bakedImage.GetDimensions(atlasWidth,atlasHeight);
+    bool directional=atlasHeight==atlasWidth*4;
+    float2 bakedUv=float2(input.baked.x,input.baked.y*(directional?0.25:1.0));
+    float4 bakedSample=bakedImage.SampleLevel(bakedSampler,bakedUv,0);
+    float3 lit=material.w>0.5?bakedPhysical(base.rgb,normalize(input.normal),input.place,input.uv,bakedSample,bakedUv,directional):base.rgb*bakedSample.rgb;
     if(surface.w>0.5)
     {
         float fog=saturate((distance(eye.xyz,input.place)-fogRange.x)*fogRange.y);

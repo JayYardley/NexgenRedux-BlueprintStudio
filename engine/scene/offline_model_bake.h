@@ -9,9 +9,9 @@ namespace nx
     // All supported targets are little endian; encode scalar words explicitly.
     struct OfflineModelBake
     {
-        static constexpr u32 magic=0x314c4d42u,version=2,legacyVersion=1,headerBytes=4*8+16*4+8;
+        static constexpr u32 magic=0x314c4d42u,version=2,directionalVersion=3,legacyVersion=1,headerBytes=4*8+16*4+8;
         static constexpr size_t maxBytes=headerBytes+ModelBake::maxVertices*3+
-            ModelBake::maxAtlasTriangles*3*8+ModelBake::maxAtlasSide*ModelBake::maxAtlasSide*4;
+            ModelBake::maxAtlasTriangles*3*8+ModelBake::maxAtlasSide*ModelBake::maxAtlasSide*16;
         static u64 hash(const void* data,size_t bytes,u64 h=14695981039346656037ull)
         {
             const auto* p=static_cast<const u8*>(data);
@@ -99,7 +99,7 @@ namespace nx
             if(pixels.count())payload.append(reinterpret_cast<const char*>(pixels.begin()),pixels.count());
             const u64 inputHash=fingerprint(recipe,model),checksum=hash(payload.data(),payload.size());
             std::string bytes;
-            put(bytes,magic);put(bytes,version);put(bytes,model.mesh.vertices.count());put(bytes,model.mesh.indices.count());
+            put(bytes,magic);put(bytes,side&&pixels.count()==side*side*16?directionalVersion:version);put(bytes,model.mesh.vertices.count());put(bytes,model.mesh.indices.count());
             put(bytes,side);put(bytes,uv.count());put(bytes,static_cast<u32>(inputHash));put(bytes,static_cast<u32>(inputHash>>32));
             for(float v:world.m)putFloat(bytes,v);
             put(bytes,static_cast<u32>(checksum));put(bytes,static_cast<u32>(checksum>>32));
@@ -114,12 +114,14 @@ namespace nx
             side=0;out.clear();pixels.clear();uv.clear();
             if(!bytes||length<headerBytes||length>maxBytes||get(bytes)!=magic||!boundedRecipe(recipe))return false;
             const u32 format=get(bytes+4);
-            if(format!=version&&format!=legacyVersion)return false;
+            if(format!=version&&format!=legacyVersion&&format!=directionalVersion)return false;
             const auto& source=model.mesh;
             const u32 vc=get(bytes+8),ic=get(bytes+12),size=get(bytes+16),uc=get(bytes+20);
             if(!vc||vc>ModelBake::maxVertices||vc!=source.vertices.count()||!ic||ic>ModelBake::maxIndices||ic!=source.indices.count())return false;
             if(size?(size<8||size>ModelBake::maxAtlasSide||(size&(size-1))||uc!=ic||ic%3||ic/3>ModelBake::maxAtlasTriangles):uc!=0)return false;
-            const size_t payloadBytes=static_cast<size_t>(vc)*3+static_cast<size_t>(uc)*8+static_cast<size_t>(size)*size*4;
+            const bool directional=format==directionalVersion;
+            if(directional&&(!size||!ModelBake::directionalAtlas(&model)))return false;
+            const size_t payloadBytes=static_cast<size_t>(vc)*3+static_cast<size_t>(uc)*8+static_cast<size_t>(size)*size*(directional?16u:4u);
             if(length!=headerBytes+payloadBytes)return false;
             const u64 inputHash=static_cast<u64>(get(bytes+24))|(static_cast<u64>(get(bytes+28))<<32);
             if(inputHash!=(format==legacyVersion?geometry(model):fingerprint(recipe,model)))return false;
@@ -142,7 +144,8 @@ namespace nx
             if(atlas)
             {
                 const auto* coords=body+vc*3;
-                if((separate&&!uv.reserve(ic))||!pixels.reserve(size*size*4))return false;
+                const u32 pixelBytes=size*size*(directional&&separate?16u:4u);
+                if((separate&&!uv.reserve(ic))||!pixels.reserve(pixelBytes))return false;
                 for(u32 i=0;i<ic;++i)
                 {
                     auto v=source.vertices[source.indices[i]];
@@ -151,7 +154,7 @@ namespace nx
                     if(separate){if(!uv.push(t))return false;}else{v.u=t.u;v.v=t.v;}
                     if(!out.vertices.push(v)||!out.indices.push(static_cast<u16>(i)))return false;
                 }
-                pixels.resize(size*size*4);memcpy(pixels.begin(),coords+uc*8,pixels.count());
+                pixels.resize(pixelBytes);memcpy(pixels.begin(),coords+uc*8,pixels.count());
                 // The ordinary texture fallback needs opaque alpha. Only
                 // the dedicated UV2 shader interprets directional data.
                 if(!separate)for(u32 i=3;i<pixels.count();i+=4)pixels[i]=255;
