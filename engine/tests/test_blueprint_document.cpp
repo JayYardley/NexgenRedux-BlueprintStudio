@@ -103,6 +103,21 @@ NX_TEST(nativeStaticModelBakeRecipe)
         const auto recipe=tree.root()["entities"][0u]["bakedModel"];
         NX_EXPECT(recipe.count()==31&&recipe[0u].number()==3&&recipe[30u].number()==3);
     }
+    NX_EXPECT(!doc.setVisualActorProperty(light,0,"bakeSourceRadius","101",error));
+    NX_EXPECT(doc.setVisualActorProperty(light,0,"bakeSourceRadius","1.5",error));
+    NX_EXPECT(doc.setVisualActorProperty(light,0,"lightShadows","true",error));
+    std::string saved;NX_EXPECT(doc.serialize(saved,error));
+    BlueprintDocument restored;
+    NX_EXPECT(restored.load(saved.data(),saved.size(),error));
+    for(size_t i=0;i<restored.graphs[0].nodes.size();++i)for(const auto& pin:restored.graphs[0].nodes[i].values)if(pin.pin=="id"&&pin.value==id)
+    {
+        const auto& g=restored.graphs[0];std::string actor;JsonTree tree;
+        const bool ok=restored.visualActorInstance(id,"Screen",g.nodes[i].values,actor,error)&&
+            restored.bakeActorLightmap(g,i,actor,error)&&tree.parse(actor.data(),actor.size());
+        NX_EXPECT(ok);if(!ok)return;
+        const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+        NX_EXPECT(recipe.count()==33&&recipe[0u].number()==7&&recipe[30u].number()==1.5f&&recipe[31u].number()==3&&recipe[32u].number()==0);
+    }
     NX_EXPECT(doc.setSceneLighting("Screen","bakeResolution","0",error)&&compileBlueprint(doc,source,error)&&source.find("bakedModel")==std::string::npos);
 }
 NX_TEST(nativeBakedDiffuseBounce)

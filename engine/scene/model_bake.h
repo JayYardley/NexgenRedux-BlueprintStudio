@@ -130,7 +130,7 @@ namespace nx
     {
         static constexpr u32 maxBoxes=8,maxLights=8,maxVertices=4096,maxIndices=24576;
         struct Box {Vec3 place,half;Quat inverse;};
-        struct Light {Vec3 place,colour,forward;float radius,outer,inner;bool shadows;};
+        struct Light {Vec3 place,colour,forward;float radius,outer,inner;bool shadows;float sourceRadius=0;};
         float sun=1,ambient=1,shadow=.75f,reach=40;
         u32 quality=1; // Fast, Balanced, High, Ultra
         float sunRadius=0; // baked angular radius in degrees
@@ -146,8 +146,8 @@ namespace nx
         {
             if(!value.isArray()||value.count()<7)return false;
             const float version=value[0u].number();
-            if(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6)return false;
-            const bool indirect=version==2||version==4||version==6,hasQuality=version>=3,hasSunRadius=version>=5;
+            if(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8)return false;
+            const bool indirect=version==2||version==4||version==6||version==8,hasQuality=version>=3,hasSunRadius=version>=5,hasLocalRadius=version>=7;
             patchCount=0;quality=1;sunRadius=0;
             u32 cursor=1;
             const auto readNumber=[&](float& out,float low,float high)
@@ -162,7 +162,7 @@ namespace nx
                 !readNumber(boxesCount,0,static_cast<float>(maxBoxes))||!readNumber(lightsCount,0,static_cast<float>(maxLights))||
                 floorf(boxesCount)!=boxesCount||floorf(lightsCount)!=lightsCount)return false;
             boxCount=static_cast<u32>(boxesCount);lightCount=static_cast<u32>(lightsCount);
-            const u32 baseCount=7+boxCount*10+lightCount*13+(hasQuality?1u:0u)+(hasSunRadius?1u:0u);
+            const u32 baseCount=7+boxCount*10+lightCount*(hasLocalRadius?14u:13u)+(hasQuality?1u:0u)+(hasSunRadius?1u:0u);
             if(indirect?value.count()<=baseCount:value.count()!=baseCount)return false;
             for(u32 i=0;i<boxCount;++i)
             {
@@ -178,7 +178,8 @@ namespace nx
                 if(!readVec(a.place,-2000000,2000000)||!readVec(a.colour,0,16)||!readVec(a.forward,-1,1)||
                     !readNumber(a.radius,.000001f,1000)||!readNumber(a.outer,-2,1)||!readNumber(a.inner,-2,1)||
                     !readNumber(cast,0,1)||(cast!=0&&cast!=1)||a.inner<a.outer)return false;
-                a.shadows=cast==1;
+                a.shadows=cast==1;a.sourceRadius=0;
+                if(hasLocalRadius&&!readNumber(a.sourceRadius,0,100))return false;
             }
             if(indirect)
             {
@@ -222,7 +223,7 @@ namespace nx
             }
             return false;
         }
-        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr,float* sunStrength=nullptr,Vec3* gradient=nullptr,bool softSun=true)const
+        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr,float* sunStrength=nullptr,Vec3* gradient=nullptr,bool softShadows=true)const
         {
             const Vec3 direction=Vec3(.4f,.8f,.45f).normalized();
             const float sky=clamp(normal.y*.5f+.5f,0,1);
@@ -230,7 +231,7 @@ namespace nx
             const auto hidden=[&](Vec3 way,float distance){return blocked(point,way,distance)||(mesh&&mesh->blocked(point,way,distance,skip))||(neighbours&&neighbours->blocked(point,way,distance));};
             const float facing=fmaxf(0,normal.dot(direction));
             const float visibility=facing>0&&sun>0&&shadow>0?
-                bakedShadow::visibility(direction,softSun?sunRadius:0.f,quality,reach,hidden):1.f;
+                bakedShadow::visibility(direction,softShadows?sunRadius:0.f,quality,reach,hidden):1.f;
             const float strength=facing>0?sun*(1-shadow*(1-visibility)):0;
             const float direct=facing*strength;
             if(sunStrength)*sunStrength=strength;
@@ -249,7 +250,8 @@ namespace nx
                 const float cosine=fmaxf(0,normal.dot(way));
                 float coefficient=falloff*falloff;
                 if(a.outer>-1.5f)coefficient*=clamp((-way.dot(a.forward)-a.outer)/fmaxf(.0001f,a.inner-a.outer),0,1);
-                if(cosine<=0||(coefficient>0&&a.shadows&&hidden(way,distance-.005f)))coefficient=0;
+                if(cosine<=0)coefficient=0;
+                else if(coefficient>0&&a.shadows)coefficient*=bakedShadow::localVisibility(way,distance,softShadows?a.sourceRadius:0.f,quality,hidden);
                 rgb=rgb+a.colour*(cosine*coefficient);
                 if(gradient)
                 {

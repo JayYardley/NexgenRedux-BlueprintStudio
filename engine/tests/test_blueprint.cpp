@@ -1622,6 +1622,35 @@ NX_TEST(nativeLightingAwareChartResolution)
     NX_EXPECT(ModelBake::promoteLitCharts(tight,4,16)&&tight[0].tile==8);
     NX_EXPECT(tight[0].x!=tight[1].x||tight[0].y!=tight[1].y);
 }
+NX_TEST(nativeFiniteLocalShadowDisk)
+{
+    const Vec3 direction{0,1,0};
+    u32 calls=0;
+    const auto half=[&](Vec3 ray,float limit)
+    {
+        ++calls;
+        NX_EXPECT(fabsf(ray.dot(ray)-1)<.0001f&&limit>=1.995f);
+        return ray.x+ray.z*.37f>0;
+    };
+    NX_EXPECT(bakedShadow::localVisibility(direction,2,0,3,half)==1&&calls==1);
+    for(u32 quality=1;quality<4;++quality)
+    {
+        calls=0;NX_EXPECT(bakedShadow::localVisibility(direction,2,1,quality,half)==.5f&&calls==(2u<<quality));
+    }
+    ModelBake recipe;recipe.sun=recipe.ambient=0;recipe.quality=3;
+    recipe.lightCount=1;recipe.lights[0]={{0,2,0},{1,1,1},{0,-1,0},8,-2,-2,true};
+    recipe.boxCount=1;recipe.boxes[0]={{.5f,1,0},{.5f,.01f,2},{0,0,0,1}};
+    const auto hard=recipe.lightAt({.001f,0,0},{0,1,0});
+    ModelData model;const auto hash=OfflineModelBake::fingerprint(recipe,model);
+    recipe.lights[0].sourceRadius=1;
+    const auto soft=recipe.lightAt({.001f,0,0},{0,1,0});
+    NX_EXPECT(hard.x==0&&soft.x>0&&soft.x<.57f);
+    NX_EXPECT(recipe.lightAt({.001f,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,nullptr,false).x==hard.x);
+    NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)!=hash);
+    const char* data="[7,1,1,0.75,40,0,1,0,2,0,1,1,1,0,-1,0,8,-2,-2,1,1.5,3,0]";
+    JsonTree tree;
+    NX_EXPECT(tree.parse(data,strlen(data))&&recipe.read(tree.root())&&recipe.lights[0].sourceRadius==1.5f&&recipe.quality==3);
+}
 NX_TEST(nativeFiniteSunShadowDisk)
 {
     const Vec3 direction{0,1,0};

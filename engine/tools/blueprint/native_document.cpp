@@ -2844,7 +2844,7 @@ namespace nx
             return path.size()<192?path:std::string{};
         }
         struct BakeBox {BakeVector place,half;Quat inverse;size_t node;BakeVector colour;};
-        struct BakeLight {BakeVector place,colour,forward;float radius,outer,inner;bool shadows;};
+        struct BakeLight {BakeVector place,colour,forward;float radius,outer,inner;bool shadows;float sourceRadius=0;};
         bool bakeBlocked(BakeVector at,BakeVector direction,float reach,const std::vector<BakeBox>& boxes,size_t receiver)
         {
             for(const auto& box:boxes)
@@ -2953,7 +2953,7 @@ namespace nx
                 const float angle=std::clamp(item["spotAngle"].number(),0.f,179.f)*0.00872664626f;
                 const float softness=std::clamp(item["spotSoftness"].number(0.3f),0.f,1.f);
                 lights.push_back({place,{colour[0u].number()*intensity,colour[1u].number()*intensity,colour[2u].number()*intensity},turn.rotate({0,0,1}),
-                    item["range"].number(8),angle>0?std::cos(angle):-2.f,angle>0?std::cos(angle*(1-softness)):-2.f,item["lightShadows"].flag()});
+                    item["range"].number(8),angle>0?std::cos(angle):-2.f,angle>0?std::cos(angle*(1-softness)):-2.f,item["lightShadows"].flag(),std::clamp(item["bakeSourceRadius"].number(),0.f,100.f)});
             }
         }
         if((!faces&&!modelReceiver)||receiverFaces>32)return true;
@@ -2983,7 +2983,8 @@ namespace nx
                 float power=std::max(0.f,normal.dot(way))*falloff*falloff;
                 if(power<=0)continue;
                 if(light.outer>-1.5f)power*=std::clamp((-way.dot(light.forward)-light.outer)/std::max(0.0001f,light.inner-light.outer),0.f,1.f);
-                if(light.shadows&&hidden(point,way,distance-0.005f,skip))power=0;
+                if(light.shadows&&power>0)power*=bakedShadow::localVisibility(way,distance,light.sourceRadius,static_cast<unsigned>(settings.bakeQuality),
+                    [&](Vec3 ray,float limit){return hidden(point,ray,limit,skip);});
                 rgb=rgb+light.colour*power;
             }
             return rgb;
@@ -3022,19 +3023,20 @@ namespace nx
             recipe->setArray();
             const auto append=[&](double value){auto* field=recipe->add();if(!field)return false;field->setNumber(value);return true;};
             const auto vec=[&](Vec3 value){return append(value.x)&&append(value.y)&&append(value.z);};
-            if(!append((patchCount?2:1)+(settings.bakeSunRadius>0?4:settings.bakeQuality!=1?2:0))||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
+            const bool localRadius=std::any_of(lights.begin(),lights.end(),[](const BakeLight& light){return light.sourceRadius>0;});
+            if(!append((patchCount?2:1)+(localRadius?6:settings.bakeSunRadius>0?4:settings.bakeQuality!=1?2:0))||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
                 !append(static_cast<double>(boxes.size()))||!append(static_cast<double>(lights.size())))return false;
             for(const auto& box:boxes)if(!vec(box.place)||!vec(box.half)||!append(box.inverse.x)||!append(box.inverse.y)||
                 !append(box.inverse.z)||!append(box.inverse.w))return false;
             for(const auto& light:lights)if(!vec(light.place)||!vec(light.colour)||!vec(light.forward)||!append(light.radius)||
-                !append(light.outer)||!append(light.inner)||!append(light.shadows?1:0))return false;
+                !append(light.outer)||!append(light.inner)||!append(light.shadows?1:0)||(localRadius&&!append(light.sourceRadius)))return false;
             if(patchCount)
             {
                 if(!append(patchCount))return false;
                 for(unsigned i=0;i<patchCount;++i){const auto& patch=patches[i];if(!vec(patch.place)||!vec(patch.normal)||!vec(patch.colour)||!append(patch.area))return false;}
             }
-            if((settings.bakeQuality!=1||settings.bakeSunRadius>0)&&!append(settings.bakeQuality))return false;
-            if(settings.bakeSunRadius>0&&!append(settings.bakeSunRadius))return false;
+            if((localRadius||settings.bakeQuality!=1||settings.bakeSunRadius>0)&&!append(settings.bakeQuality))return false;
+            if((localRadius||settings.bakeSunRadius>0)&&!append(settings.bakeSunRadius))return false;
             json=root.write(true);
             // Staged local/shared models use the application's native importer.
             // Missing or unsupported assets keep the existing runtime recipe.
@@ -3170,14 +3172,14 @@ namespace nx
                     if(!actorTransform(*item,property,value,error))return false;
                 }
             }
-            else if(property=="range"||property=="lightIntensity"||property=="spotAngle"||property=="spotSoftness"||property=="probeRadius"||property=="probeAmbient"||property=="probeRefresh")
+            else if(property=="range"||property=="lightIntensity"||property=="spotAngle"||property=="spotSoftness"||property=="bakeSourceRadius"||property=="probeRadius"||property=="probeAmbient"||property=="probeRefresh")
             {
                 if(value.empty())item->remove(property.c_str());
                 else
                 {
                     if(!literal("literal:float",value)){error="Enter a finite light value.";return false;}
                     const double n=std::strtod(value.c_str(),nullptr);
-                    const double max=(property=="range"||property=="probeRadius")?1000:property=="lightIntensity"?16:property=="spotAngle"?179:property=="probeRefresh"?60:1;
+                    const double max=(property=="range"||property=="probeRadius")?1000:property=="lightIntensity"?16:property=="spotAngle"?179:property=="bakeSourceRadius"?100:property=="probeRefresh"?60:1;
                     if(n<0||n>max||(property=="probeRefresh"&&n>0&&n<1)){error="Light value outside supported range.";return false;}
                     if(!number(*item,property.c_str(),n))return false;
                 }
