@@ -2865,11 +2865,11 @@ namespace nx
                 ++modelReceivers;if(index==node){modelReceiver=true;receiver=place;size=extent;rotation=turn;}
                 if(offline&&offline->prepare&&blueprintAssetRoot(assetRoot)&&item["shadow"].flag(true)&&casters.size()<4)
                 {
-                    const std::string name=item["model"].text();
-                    if(name.rfind("asset:",0)==0&&name.size()>10&&name.ends_with(".glb")&&
-                        name.find("..")==std::string::npos&&name.find_first_of("\\:",6)==std::string::npos&&name[6]!='/')
+                    const std::string modelName=item["model"].text();
+                    if(modelName.rfind("asset:",0)==0&&modelName.size()>10&&modelName.ends_with(".glb")&&
+                        modelName.find("..")==std::string::npos&&modelName.find_first_of("\\:",6)==std::string::npos&&modelName[6]!='/')
                     {
-                        BlueprintBakeCaster caster{"own/"+assetRoot+"/"+graph.owner+"/asset/"+name.substr(6),index,{}};
+                        BlueprintBakeCaster caster{"own/"+assetRoot+"/"+graph.owner+"/asset/"+modelName.substr(6),index,{}};
                         const auto world=compose(place,turn,extent);
                         for(unsigned k=0;k<16;++k)caster.world[k]=world.m[k];
                         casters.push_back(std::move(caster));
@@ -2972,11 +2972,11 @@ namespace nx
                 if(tree.parse(json.data(),json.size()))
                 {
                     const auto item=tree.root()["entities"][0u];
-                    const std::string name=item["model"].text();
-                    if(name.rfind("asset:",0)==0&&name.size()>10&&name.ends_with(".glb")&&
-                        name.find("..")==std::string::npos&&name.find_first_of("\\:",6)==std::string::npos&&name[6]!='/')
+                    const std::string modelName=item["model"].text();
+                    if(modelName.rfind("asset:",0)==0&&modelName.size()>10&&modelName.ends_with(".glb")&&
+                        modelName.find("..")==std::string::npos&&modelName.find_first_of("\\:",6)==std::string::npos&&modelName[6]!='/')
                     {
-                        const auto path="own/"+assetRoot+"/"+graph.owner+"/asset/"+name.substr(6);
+                        const auto path="own/"+assetRoot+"/"+graph.owner+"/asset/"+modelName.substr(6);
                         std::string bytes;
                         if(offline->bake(offline->user,path,json,compose(receiver,rotation,size),node,bytes))
                         {
