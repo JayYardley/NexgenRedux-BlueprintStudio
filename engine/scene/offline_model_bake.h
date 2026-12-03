@@ -35,6 +35,7 @@ namespace nx
         {
             if(!(recipe.boxCount<=ModelBake::maxBoxes&&recipe.lightCount<=ModelBake::maxLights&&recipe.patchCount<=bakedIndirect::maxPatches&&recipe.quality<=3&&recipe.sunRadius>=0&&recipe.sunRadius<=10))return false;
             for(u32 i=0;i<recipe.lightCount;++i)if(!(recipe.lights[i].sourceRadius>=0&&recipe.lights[i].sourceRadius<=100))return false;
+            for(u32 i=0;i<recipe.patchCount;++i)if(recipe.selfPatchSource[i]>ModelBake::maxIndices/3)return false;
             return true;
         }
         static u64 fingerprint(const ModelBake& recipe,const ModelData& model)
@@ -64,6 +65,11 @@ namespace nx
             {
                 const auto& patch=recipe.patches[i];triple(patch.place);triple(patch.normal);
                 triple(patch.colour);scalar(patch.area);
+                if(recipe.selfPatchSource[i])
+                {
+                    const u32 tag=0x53454c46u;h=hash(&tag,sizeof(tag),h);
+                    h=hash(&i,sizeof(i),h);h=hash(&recipe.selfPatchSource[i],sizeof(u32),h);
+                }
             }
             return h;
         }

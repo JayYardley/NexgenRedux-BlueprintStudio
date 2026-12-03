@@ -3009,7 +3009,8 @@ namespace nx
         size_t owners[bakedIndirect::maxPatches]={};
         unsigned patchSources[bakedIndirect::maxPatches]={};
         // All eligible box faces and the bounded imported shortlist compete
-        // for one fixed runtime budget. Never bounce a receiver from itself.
+        // for one fixed runtime budget. Imported receivers may also use
+        // tagged own-model patches where native self-visibility is available.
         if(settings.bakeBounce>0)
         {
             bakedIndirect::Patch candidates[bakedIndirect::maxSceneCandidates]={};
@@ -3043,11 +3044,21 @@ namespace nx
             if(offline&&offline->emitters)
             {
                 Vec3 emission[bakedIndirect::maxCandidates]={};
+                const bool includeOwn=modelReceiver&&offline->emitterBlocked&&offline->receiverBlocked;
                 const unsigned added=std::min(bakedIndirect::maxCandidates,
-                    offline->emitters(offline->user,node,candidates+count,emission,candidateOwners+count,candidateSources+count,bakedIndirect::maxCandidates));
+                    offline->emitters(offline->user,includeOwn?~size_t(0):node,candidates+count,emission,candidateOwners+count,candidateSources+count,bakedIndirect::maxCandidates));
+                unsigned retained=0;
                 for(unsigned i=0;i<added;++i)
                 {
-                    const unsigned candidateIndex=count+i;
+                    const unsigned inputIndex=count+i;
+                    if(candidateOwners[inputIndex]==node&&(!includeOwn||candidateSources[inputIndex]==~0u))continue;
+                    const unsigned candidateIndex=count+retained++;
+                    if(inputIndex!=candidateIndex)
+                    {
+                        candidates[candidateIndex]=candidates[inputIndex];
+                        candidateOwners[candidateIndex]=candidateOwners[inputIndex];
+                        candidateSources[candidateIndex]=candidateSources[inputIndex];
+                    }
                     auto& patch=candidates[candidateIndex];
                     const Vec3 albedo=patch.colour;
                     const Vec3 light=directAt(patch.place,patch.normal,candidateOwners[candidateIndex],candidateSources[candidateIndex]);
@@ -3056,7 +3067,7 @@ namespace nx
                     patch.colour={std::clamp(light.x*albedo.x+glow.x,0.f,1.f)*gain,
                         std::clamp(light.y*albedo.y+glow.y,0.f,1.f)*gain,std::clamp(light.z*albedo.z+glow.z,0.f,1.f)*gain};
                 }
-                count+=added;
+                count+=retained;
             }
             // Preserve old pure-box ordering when all faces fit. Mixed or
             // oversubscribed scenes use a common energy ranking and owner cap.
@@ -3098,6 +3109,7 @@ namespace nx
                     scores[candidate]=bakedIndirect::receiverPriority(candidates[candidate],candidateReflectance[candidate],
                         probes,probeCount,[&](const bakedIndirect::ReceiverProbe& probe,Vec3 way,float distance)
                         {
+                            if(candidateOwners[candidate]==node&&candidateSources[candidate]==probe.source)return false;
                             const float limit=distance-.005f;
                             return !hidden(probe.place,way,limit,node)&&
                                 !(modelReceiver&&probe.source!=~0u&&offline&&offline->receiverBlocked&&
@@ -3132,8 +3144,10 @@ namespace nx
             recipe->setArray();
             const auto append=[&](double value){auto* field=recipe->add();if(!field)return false;field->setNumber(value);return true;};
             const auto vec=[&](Vec3 value){return append(value.x)&&append(value.y)&&append(value.z);};
-            const bool localRadius=std::any_of(lights.begin(),lights.end(),[](const BakeLight& light){return light.sourceRadius>0;});
-            if(!append((patchCount?2:1)+(localRadius?6:settings.bakeSunRadius>0?4:settings.bakeQuality!=1?2:0))||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
+            bool ownPatches=false;
+            for(unsigned i=0;i<patchCount;++i)if(owners[i]==node&&patchSources[i]!=~0u)ownPatches=true;
+            const bool localRadius=ownPatches||std::any_of(lights.begin(),lights.end(),[](const BakeLight& light){return light.sourceRadius>0;});
+            if(!append(ownPatches?9:(patchCount?2:1)+(localRadius?6:settings.bakeSunRadius>0?4:settings.bakeQuality!=1?2:0))||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
                 !append(static_cast<double>(boxes.size()))||!append(static_cast<double>(lights.size())))return false;
             for(const auto& box:boxes)if(!vec(box.place)||!vec(box.half)||!append(box.inverse.x)||!append(box.inverse.y)||
                 !append(box.inverse.z)||!append(box.inverse.w))return false;
@@ -3142,7 +3156,12 @@ namespace nx
             if(patchCount)
             {
                 if(!append(patchCount))return false;
-                for(unsigned i=0;i<patchCount;++i){const auto& patch=patches[i];if(!vec(patch.place)||!vec(patch.normal)||!vec(patch.colour)||!append(patch.area))return false;}
+                for(unsigned i=0;i<patchCount;++i)
+                {
+                    const auto& patch=patches[i];
+                    if(!vec(patch.place)||!vec(patch.normal)||!vec(patch.colour)||!append(patch.area))return false;
+                    if(ownPatches&&!append(owners[i]==node&&patchSources[i]!=~0u?patchSources[i]+1u:0u))return false;
+                }
             }
             if((localRadius||settings.bakeQuality!=1||settings.bakeSunRadius>0)&&!append(settings.bakeQuality))return false;
             if((localRadius||settings.bakeSunRadius>0)&&!append(settings.bakeSunRadius))return false;

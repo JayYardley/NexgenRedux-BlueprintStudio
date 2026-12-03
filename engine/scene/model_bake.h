@@ -140,15 +140,19 @@ namespace nx
         Light lights[maxLights];
         u32 patchCount=0;
         bakedIndirect::Patch patches[bakedIndirect::maxPatches];
+        // Zero denotes an external patch; otherwise highest-LOD triangle+1.
+        u32 selfPatchSource[bakedIndirect::maxPatches]={};
 
         static float clamp(float v,float low,float high){return fminf(high,fmaxf(low,v));}
         bool read(JsonTree::Value value)
         {
             if(!value.isArray()||value.count()<7)return false;
             const float version=value[0u].number();
-            if(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8)return false;
-            const bool indirect=version==2||version==4||version==6||version==8,hasQuality=version>=3,hasSunRadius=version>=5,hasLocalRadius=version>=7;
+            if(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6&&version!=7&&version!=8&&version!=9)return false;
+            const bool hasSelf=version==9;
+            const bool indirect=version==2||version==4||version==6||version==8||hasSelf,hasQuality=version>=3,hasSunRadius=version>=5,hasLocalRadius=version>=7;
             patchCount=0;quality=1;sunRadius=0;
+            for(auto& tag:selfPatchSource)tag=0;
             u32 cursor=1;
             const auto readNumber=[&](float& out,float low,float high)
             {
@@ -186,12 +190,18 @@ namespace nx
                 float count=0;
                 if(!readNumber(count,1,static_cast<float>(bakedIndirect::maxPatches))||floorf(count)!=count)return false;
                 patchCount=static_cast<u32>(count);
-                if(value.count()!=baseCount+1+patchCount*10)return false;
+                if(value.count()!=baseCount+1+patchCount*(hasSelf?11u:10u))return false;
                 for(u32 i=0;i<patchCount;++i)
                 {
                     auto& patch=patches[i];
                     if(!readVec(patch.place,-2000000,2000000)||!readVec(patch.normal,-1,1)||!readVec(patch.colour,0,.5f)||!readNumber(patch.area,0,1e12f))return false;
                     const float norm=patch.normal.dot(patch.normal);if(norm<.99f||norm>1.01f)return false;
+                    if(hasSelf)
+                    {
+                        float tag=0;
+                        if(!readNumber(tag,0,static_cast<float>(maxIndices/3))||floorf(tag)!=tag)return false;
+                        selfPatchSource[i]=static_cast<u32>(tag);
+                    }
                 }
             }
             if(hasQuality)
@@ -260,7 +270,15 @@ namespace nx
                     gradient[2]=gradient[2]+way*(a.colour.z*coefficient);
                 }
             }
-            if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(way,distance-.005f);},gradient);
+            if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,
+                [&](unsigned patchIndex,Vec3 way,float distance)
+                {
+                    const u32 tag=selfPatchSource[patchIndex];
+                    // Never apply internal patches on a vertex/no-tree
+                    // fallback or back onto their originating triangle.
+                    return (!tag||(mesh&&mesh->nodes.count()&&skip!=~0u&&tag-1!=skip))&&
+                        !hidden(way,distance-.005f);
+                },gradient);
             return {clamp(rgb.x,0,1),clamp(rgb.y,0,1),clamp(rgb.z,0,1)};
         }
         // Alpha 255 means no directional correction, including old RGB-only

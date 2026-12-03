@@ -295,6 +295,47 @@ NX_TEST(nativeSameModelBounceExchange)
     state.blocked=false;state.secondSource=3;NX_EXPECT(bake()==0);
     state.secondSource=7;offline.emitterBlocked=nullptr;NX_EXPECT(bake()==0);
 }
+NX_TEST(nativeOwnModelBounceRecipe)
+{
+    BlueprintDocument doc;doc.create();std::string error,receiver;
+    const bool made=doc.createPlacedPrimitive("Screen","box","0,0,0",receiver,error)&&
+        doc.setVisualActorProperty(receiver,0,"model","asset:model/room.glb",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&
+        doc.setSceneLighting("Screen","mode","raster",error)&&
+        doc.setSceneLighting("Screen","sun","0",error)&&
+        doc.setSceneLighting("Screen","bakeBounce","1",error);
+    NX_EXPECT(made);if(!made)return;
+    size_t owner=~size_t(0);
+    BlueprintBakeExport offline;offline.user=&owner;
+    offline.emitters=[](void* user,size_t skip,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned* sources,unsigned capacity)->unsigned
+    {
+        const size_t receiverOwner=*static_cast<size_t*>(user);
+        if(skip==receiverOwner||!capacity)return 0;
+        patches[0]={{0,1,0},{0,-1,0},{0,0,0},4};emission[0]={1,0,0};
+        owners[0]=receiverOwner;sources[0]=1;return 1;
+    };
+    offline.emitterBlocked=[](void*,size_t,unsigned,const Vec3&,const Vec3&,float){return false;};
+    offline.receiverBlocked=[](void*,const bakedIndirect::ReceiverProbe&,const Vec3&,float){return false;};
+    const auto& graph=doc.graphs[0];
+    for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)
+        if(pin.pin=="id"&&pin.value==receiver)
+        {
+            owner=i;
+            const auto bake=[&](bool self)
+            {
+                if(!self)offline.receiverBlocked=nullptr;
+                std::string json;JsonTree tree;
+                const bool ok=doc.visualActorInstance(receiver,"Screen",graph.nodes[i].values,json,error)&&
+                    doc.bakeActorLightmap(graph,i,json,error,&offline)&&tree.parse(json.data(),json.size());
+                NX_EXPECT(ok);if(!ok)return;
+                const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+                if(self)NX_EXPECT(recipe.count()==21&&recipe[0u].number()==9&&recipe[7u].number()==1&&recipe[18u].number()==2);
+                else NX_EXPECT(recipe.count()==7&&recipe[0u].number()==1);
+            };
+            bake(true);bake(false);return;
+        }
+    NX_EXPECT(false);
+}
 NX_TEST(nativeDiffuseBounceCountPersistence)
 {
     BlueprintDocument doc;doc.create();std::string error,bytes;

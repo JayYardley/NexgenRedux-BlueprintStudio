@@ -1491,6 +1491,41 @@ NX_TEST(nativeBakedIndirectPatch)
     NX_EXPECT(tree.parse(versionTwo,sizeof(versionTwo)-1)&&recipe.read(tree.root())&&recipe.patchCount==1);
     NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0}).x>0.2f);
 }
+NX_TEST(nativeInternalBounceRecipe)
+{
+    ModelBake recipe;JsonTree tree;
+    const char tagged[]="[9,0,0,0,40,0,0,1,0,1,0,0,-1,0,0.5,0,0,4,2,1,0]";
+    NX_EXPECT(tree.parse(tagged,sizeof(tagged)-1)&&recipe.read(tree.root())&&recipe.patchCount==1&&recipe.selfPatchSource[0]==2);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0})==Vec3());
+    ModelData model;const gpu::Color white{1,1,1,1};
+    model.mesh.vertex({-1,0,-1},{0,1,0},white,0,0);
+    model.mesh.vertex({1,0,-1},{0,1,0},white,1,0);
+    model.mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    model.mesh.vertex({-1,1,-1},{0,-1,0},white,0,0);
+    model.mesh.vertex({1,1,-1},{0,-1,0},white,1,0);
+    model.mesh.vertex({0,1,2},{0,-1,0},white,0,1);
+    model.mesh.triangle(0,1,2);model.mesh.triangle(3,4,5);
+    ModelPart part{};part.count[0]=6;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    const Mat4 world=Mat4::scale({1,1,1});
+    MeshBakeOcclusion self;
+    const bool built=self.build(model.mesh,model.parts.begin(),model.parts.count(),world);
+    NX_EXPECT(built);if(!built)return;
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},&self,0).x>.2f);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},&self,1)==Vec3());
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},&self,~0u)==Vec3());
+    MeshData fallback;
+    NX_EXPECT(recipe.mesh(model.mesh,world,fallback)&&fallback.vertices[0].r==0);
+    const auto fingerprint=OfflineModelBake::fingerprint(recipe,model);
+    recipe.selfPatchSource[0]=0;
+    NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)!=fingerprint);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0}).x>.2f);
+    const char legacy[]="[2,0,0,0,40,0,0,1,0,1,0,0,-1,0,0.5,0,0,4]";
+    NX_EXPECT(tree.parse(legacy,sizeof(legacy)-1)&&recipe.read(tree.root())&&recipe.selfPatchSource[0]==0);
+    const char bad[]="[9,0,0,0,40,0,0,1,0,1,0,0,-1,0,0.5,0,0,4,8193,1,0]";
+    NX_EXPECT(tree.parse(bad,sizeof(bad)-1)&&!recipe.read(tree.root()));
+}
 NX_TEST(nativeStaticModelVertexBake)
 {
     ModelBake recipe;JsonTree tree;
