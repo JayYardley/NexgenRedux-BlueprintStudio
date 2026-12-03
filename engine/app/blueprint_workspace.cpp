@@ -456,7 +456,7 @@ namespace nx
         if(group==0)return {"Projects / new / open","Save    Ctrl+S","Save as...","Export project","Return to Nexgen Redux"};
         if(group==1)return {"Undo    Ctrl+Z","Redo    Ctrl+Y",graph?"Graph layout and commands":"Graph commands (Graph tab)","Function signature / level events","Toggle public / private","Editor settings..."};
         if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight)),"Hide Unrelated: "+std::string(on(m_hideUnrelated)),"Output Log..."};
-        if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint"};
+        if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint",std::string("Desktop trace: ")+on(m_traceEnabled),"Inspect Xbox runtime actors..."};
         return {"Editor controls","About Blueprint Studio (Beta)"};
     }
     bool BlueprintWorkspace::updateStudioMenu(Services& s,float x,float y,bool click)
@@ -576,6 +576,12 @@ namespace nx
             else if(row==10)toggleClassDock(s,static_cast<unsigned>(StudioPanel::Events));
             else if(row==11)openClassGraph("Construction",true);
             else if(row==12&&graphOnly())compileOnly(s);
+            else if(row==13){m_traceEnabled=!m_traceEnabled;m_status=m_traceEnabled?"Desktop preview trace enabled for next play test.":"Desktop preview trace disabled for next play test.";}
+            else if(row==14)
+            {
+                if(!m_device.ready()||!m_device.actorsSupported()){m_status="Connect to an Xbox runtime that supports actor inspection.";return true;}
+                leave();m_focus=29;m_actorFirst=m_actorPropertyFirst=0;m_actorEditName.clear();m_device.requestActors(0,s.platform->seconds());
+            }
         }
         else if(row==0)m_notice="Scene: WASD flies in view direction; Shift accelerates; wheel while flying changes speed; wheel at rest zooms. Right drag looks/orbits; middle drag pans; Space focuses actor; E cycles gizmos. Drag gizmo handles to transform; Shift snaps. Ctrl+S saves, Ctrl+Z/Y undoes/redoes, Ctrl+Shift+P opens floating panels.";
         else m_notice="Nexgen Redux Blueprint Studio — Beta. Native graph, scene and widget authoring. Keep project backups and test exported projects on the target hardware.";
@@ -725,6 +731,7 @@ namespace nx
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
         m_outputEntries.clear();m_outputOpen=false;m_outputQuery.clear();m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);
         m_locationBack.clear();m_locationForward.clear();m_graphBookmarks.clear();m_restoringLocation=false;
+        m_traceRunFiltered=false;m_traceRunFilter=0;
         m_nextBookmark=1;m_bookmarkBaseline.clear();m_bookmarkProtected=false;
         m_dockedClass=0;m_classFirst=0;m_classFilter.clear();m_classEditKey.clear();m_classSearch=false;m_classAxes.clear();m_classCollapsed.clear();
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
@@ -8263,6 +8270,7 @@ namespace nx
     bool BlueprintWorkspace::startTrace(Services& s)
     {
         stopTrace();m_liveTraceClock=0;m_traceHits.clear();m_traceValues.clear();m_traceLocation={};m_traceBudget=128;m_traceSelected=m_traceFirst=m_traceDetailFirst=0;m_traceShowStack=false;
+        m_traceRunFiltered=false;m_traceRunFilter=0;
         if(!m_traceEnabled)return true;
         if(!s.debugger||!s.debugger->startLocalTrace(*s.host,[](void* user,const char* section,int line,u32 run,asIScriptContext* context)
         {static_cast<BlueprintWorkspace*>(user)->traceLine(section,line,run,context);},this))
@@ -8312,9 +8320,42 @@ namespace nx
             m_y=80.f-m_document.graphs[m_graph].nodes[m_traceLocation.node].y*m_zoom;
     }
 
+    std::vector<size_t> BlueprintWorkspace::traceDisplayRows() const
+    {
+        std::vector<size_t> rows;
+        for(size_t i=0;i<m_traceHits.size();++i)
+            if(!m_traceRunFiltered||m_traceHits[i].run==m_traceRunFilter)rows.push_back(i);
+        return rows;
+    }
+    void BlueprintWorkspace::cycleTraceRun()
+    {
+        std::vector<unsigned> runs;
+        for(const auto& hit:m_traceHits)
+            if(std::find(runs.begin(),runs.end(),hit.run)==runs.end())runs.push_back(hit.run);
+        if(runs.empty()){m_traceRunFiltered=false;return;}
+        if(!m_traceRunFiltered){m_traceRunFiltered=true;m_traceRunFilter=runs.front();}
+        else
+        {
+            const auto at=std::find(runs.begin(),runs.end(),m_traceRunFilter);
+            if(at==runs.end()||at+1==runs.end())m_traceRunFiltered=false;
+            else m_traceRunFilter=*(at+1);
+        }
+        const auto rows=traceDisplayRows();
+        m_traceFirst=rows.size()>8?rows.size()-8:0;m_traceDetailFirst=0;
+        if(!rows.empty()){m_traceSelected=rows.back();m_traceLocation=m_traceHits[m_traceSelected].location;focusTraceNode();}
+    }
+    std::string BlueprintWorkspace::debugTargetSummary() const
+    {
+        if(m_playing&&!m_sceneEditor)return m_traceDebugger?"Desktop preview / sampled execution":"Desktop preview / trace inactive";
+        if(m_device.ready())return "Xbox "+m_device.address()+(m_device.paused()?" / paused":m_device.tracing()?" / tracing":" / connected");
+        if(m_device.active())return "Xbox / connecting";
+        return m_traceEnabled?"Desktop preview / trace armed":"No live target / desktop preview available";
+    }
     void BlueprintWorkspace::pauseTrace(Services& s)
     {
         m_tracePaused=true;m_tracePending=false;m_traceStep=false;
+        // Every new pause initially shows all real sampled runs, including a breakpoint hit.
+        m_traceRunFiltered=false;
         m_traceSelected=m_traceHits.empty()?0:m_traceHits.size()-1;m_traceFirst=m_traceHits.size()>8?m_traceHits.size()-8:0;m_traceDetailFirst=0;
         m_tracePointer=s.input->wantsPointer();m_traceTyping=s.input->typing();
         s.screens->setDevelopmentPaused(true);
@@ -8474,14 +8515,16 @@ namespace nx
                 const float x=scale>0?(raw.mouseX-(canvas.pixelWidth()-kBaseWidth*scale)*0.5f)/scale:0;
                 const float y=scale>0?(raw.mouseY-(canvas.pixelHeight()-kBaseHeight*scale)*0.5f)/scale:0;
                 const float wheel=s.input->wheel();
+                if(click&&in(x,y,620,352,1256,379))cycleTraceRun();
+                const auto traceRows=traceDisplayRows();
                 if(in(x,y,24,415,604,600))
                 {
-                    if(wheel<0&&m_traceFirst+8<m_traceHits.size())++m_traceFirst;
+                    if(wheel<0&&m_traceFirst+8<traceRows.size())++m_traceFirst;
                     if(wheel>0&&m_traceFirst)--m_traceFirst;
                     if(click&&y>=424)
                     {
                         const auto i=m_traceFirst+static_cast<size_t>((y-424)/22);
-                        if(i<m_traceHits.size()){m_traceSelected=i;m_traceDetailFirst=0;m_traceLocation=m_traceHits[i].location;focusTraceNode();}
+                        if(i<traceRows.size()){m_traceSelected=traceRows[i];m_traceDetailFirst=0;m_traceLocation=m_traceHits[m_traceSelected].location;focusTraceNode();}
                     }
                 }
                 if(click&&in(x,y,620,382,825,414)){m_traceShowStack=false;m_traceDetailFirst=0;}
@@ -8548,14 +8591,20 @@ namespace nx
             c.text(*m_font,"EXECUTION TRACE / FRAME-BOUNDARY PAUSE",24,358,accent);
             c.text(*m_font,"Historical samples, not live VM state",24,386,muted);
             c.text(*m_font,"Recent statements (scroll and select)",24,407,muted);
+            const auto runLabel=m_traceRunFiltered?"Execution run "+std::to_string(m_traceRunFilter)+" (click to cycle)":"All execution runs (click to filter)";
+            studioButton(c,620,352,636,27,studioRaised,m_traceRunFiltered?accent:studioBorder);
+            c.text(*m_font,runLabel.c_str(),938,355,text,Align::Center);
             auto tab=[&](float x,float w,const char* label,bool selected){c.roundRect(x,382,w,32,4,selected?studioAction:studioField);c.text(*m_font,label,x+w*0.5f,388,text,Align::Center);};
             tab(620,205,"Sampled values",!m_traceShowStack);tab(832,205,"Call stack",m_traceShowStack);tab(1044,212,"Focus node",false);
             c.clip(24,424,580,176);
-            for(size_t i=m_traceFirst;i<std::min(m_traceFirst+8,m_traceHits.size());++i)
+            const auto traceRows=traceDisplayRows();
+            for(size_t i=m_traceFirst;i<std::min(m_traceFirst+8,traceRows.size());++i)
             {
-                const auto& hit=m_traceHits[i];const auto& graph=m_document.graphs[hit.location.graph];const float y=424+22*static_cast<float>(i-m_traceFirst);
-                if(i==m_traceSelected)c.rect(24,y,580,22,studioAction);
-                c.text(*m_font,shorten(graph.name+" / "+title(graph.nodes[hit.location.node])+" : "+std::to_string(hit.line),64).c_str(),30,y+2,text);
+                const auto at=traceRows[i];const auto& hit=m_traceHits[at];
+                if(hit.location.graph>=m_document.graphs.size()||hit.location.node>=m_document.graphs[hit.location.graph].nodes.size())continue;
+                const auto& graph=m_document.graphs[hit.location.graph];const float y=424+22*static_cast<float>(i-m_traceFirst);
+                if(at==m_traceSelected)c.rect(24,y,580,22,studioAction);
+                c.text(*m_font,shorten("Run "+std::to_string(hit.run)+" / "+graph.name+" / "+title(graph.nodes[hit.location.node])+" : "+std::to_string(hit.line),64).c_str(),30,y+2,text);
             }
             c.noClip();c.clip(620,424,636,176);
             if(m_traceSelected<m_traceHits.size())
@@ -9244,7 +9293,7 @@ namespace nx
         {
             const auto location=mapRemoteLocation(hit.file,hit.fingerprint,hit.line);
             if(location.graph>=m_document.graphs.size()||location.node>=m_document.graphs[location.graph].nodes.size())continue;
-            m_remoteGraphHits.push_back({location,now});
+            m_remoteGraphHits.push_back({location,now,hit.run});
             if(m_remoteGraphHits.size()>64)m_remoteGraphHits.erase(m_remoteGraphHits.begin());
         }
         while(!m_remoteGraphHits.empty()&&now-m_remoteGraphHits.front().time>0.8)m_remoteGraphHits.erase(m_remoteGraphHits.begin());
@@ -9330,6 +9379,7 @@ namespace nx
         auto& info=view.summary;
         info=view.ready?(view.paused?"PAUSED - game is waiting for you.":"CONNECTED - game is running."):view.active?"CONNECTING...":"NOT CONNECTED";
         info+="\r\n"+m_device.status()+"\r\n";
+        info+="Trace run IDs identify execution runs, not actor instances. Actor inspection uses separate runtime entity IDs.\r\n";
         if(!view.scanStatus.empty())info+=view.scanStatus+"\r\n";
         if(!view.ready)info+="Launch the exported game on your Xbox (not the dashboard). It needs a media/debug folder. Auto-scan or enter its IPv4 address.\r\n";
         else if(view.paused)
@@ -9356,7 +9406,7 @@ namespace nx
                 {
                     const auto& location=m_remoteGraphHits[i].location;
                     if(location.graph<m_document.graphs.size()&&location.node<m_document.graphs[location.graph].nodes.size())
-                        info+=m_document.graphs[location.graph].name+" / "+title(m_document.graphs[location.graph].nodes[location.node])+"\r\n";
+                        info+="Run "+std::to_string(m_remoteGraphHits[i].run)+" / "+m_document.graphs[location.graph].name+" / "+title(m_document.graphs[location.graph].nodes[location.node])+"\r\n";
                 }
             }
         }
@@ -12906,7 +12956,7 @@ namespace nx
                     for(size_t i=1;i<m_traceHits.size()&&i<=m_traceSelected;++i)
                     {
                         const auto& a=m_traceHits[i-1];const auto& b=m_traceHits[i];
-                        if(a.run==b.run&&a.location.graph==m_graph&&b.location.graph==m_graph&&a.location.node==l.from&&b.location.node==l.to){color={1.f,0.72f,0.22f,1.f};break;}
+                        if((!m_traceRunFiltered||b.run==m_traceRunFilter)&&a.run==b.run&&a.location.graph==m_graph&&b.location.graph==m_graph&&a.location.node==l.from&&b.location.node==l.to){color={1.f,0.72f,0.22f,1.f};break;}
                     }
                 for(size_t j=1;j<points.size();++j)
                 {
@@ -13196,7 +13246,7 @@ namespace nx
         c.rect(0,kBottom,kWidth,kHeight-kBottom,studioChrome);c.rect(0,kBottom,kWidth,1,studioBorder);
         c.circle(13,kBottom+14,4,m_document.dirty()?Color{1,0.72f,0.22f,1}:Color{0.24f,0.85f,0.48f,1});
         c.clip(23,kBottom+2,kWidth*0.55f,24);c.text(*m_font,shorten(m_status,110).c_str(),23,kBottom+6,text);c.noClip();
-        c.clip(kWidth*0.56f,kBottom+2,kWidth*0.43f,24);c.text(*m_font,((m_device.ready()?"Device connected / ":"Device / ")+m_document.target().label()).c_str(),kWidth-12,kBottom+6,m_document.target().highResolutionWarning()||m_document.target().ram==256?Color{1.f,0.72f,0.22f,1.f}:muted,Align::Right);c.noClip();
+        c.clip(kWidth*0.56f,kBottom+2,kWidth*0.43f,24);c.text(*m_font,(debugTargetSummary()+" / "+m_document.target().label()).c_str(),kWidth-12,kBottom+6,m_document.target().highResolutionWarning()||m_document.target().ram==256?Color{1.f,0.72f,0.22f,1.f}:muted,Align::Right);c.noClip();
         if(!m_recoveryWarning.empty())
             c.text(*m_font,shorten(m_recoveryWarning,105).c_str(),12,kBottom+26,{1.f,0.72f,0.22f,1.f});
         else

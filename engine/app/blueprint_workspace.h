@@ -518,7 +518,11 @@ namespace nx
         unsigned m_traceBudget=0;
         std::vector<TraceHit> m_traceHits;
         size_t m_traceSelected=0,m_traceFirst=0,m_traceDetailFirst=0;
-        bool m_traceShowStack=false;
+        bool m_traceShowStack=false,m_traceRunFiltered=false;
+        unsigned m_traceRunFilter=0;
+        std::vector<size_t> traceDisplayRows() const;
+        void cycleTraceRun();
+        std::string debugTargetSummary() const;
         void focusTraceNode();
         BlueprintLocation m_traceLocation;
         std::vector<std::string> m_traceValues;
@@ -656,7 +660,7 @@ namespace nx
         void drawEntryText(Canvas& c,const char* value,float x,float y,Color ink,bool focused,const char* placeholder=nullptr,Align align=Align::Left,float available=0);
         bool m_caretVisible=true;
         BlueprintLocation mapRemoteLocation(const std::string& file,const std::string& fingerprint,unsigned line) const;
-        struct RemoteGraphHit {BlueprintLocation location;double time;};
+        struct RemoteGraphHit {BlueprintLocation location;double time;unsigned run=0;};
         std::vector<RemoteGraphHit> m_remoteGraphHits;
         std::vector<BlueprintScreenOutput> m_remoteMaps;
         std::vector<std::string> m_remoteFingerprints;
