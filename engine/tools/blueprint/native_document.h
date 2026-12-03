@@ -6,9 +6,15 @@
 
 namespace nx
 {
-    class Platform;
+    struct Mat4;
     struct BlueprintBakeFile {std::string screen,name,bytes;};
-    struct BlueprintBakeExport {Platform* platform=nullptr;std::vector<BlueprintBakeFile> files;};
+    // The application supplies the model importer; standalone document tools do not link it.
+    struct BlueprintBakeExport
+    {
+        void* user=nullptr;
+        bool (*bake)(void*,const std::string&,const std::string&,const Mat4&,std::string&)=nullptr;
+        std::vector<BlueprintBakeFile> files;
+    };
     struct BlueprintPin { std::string name, type; };
     struct BlueprintNodeSpec
     {

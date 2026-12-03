@@ -1252,7 +1252,7 @@ NX_TEST(nativeMeshBakeOcclusion)
 }
 NX_TEST(nativeOfflineModelBake)
 {
-    ModelData model;ModelBake recipe;
+    ModelData model;ModelBake recipe;recipe.sun=0;
     const gpu::Color white{1,1,1,1};
     model.mesh.vertex({0,0,0},{0,1,0},white,.25f,.5f);
     model.mesh.vertex({1,0,0},{0,1,0},white,.75f,.5f);
@@ -1270,7 +1270,7 @@ NX_TEST(nativeOfflineModelBake)
     if(side!=8||mesh.vertices.count()!=3||uv.count()!=3){NX_EXPECT(false);return;}
     NX_EXPECT(mesh.vertices[0].u==.25f&&uv[0].u==1.5f/8&&pixels.count()==8*8*4);
     NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,false,false,mesh,pixels,uv,side));
-    NX_EXPECT(side==0&&mesh.vertices.count()==3&&mesh.vertices[0].u==.25f&&mesh.vertices[0].r<=255);
+    NX_EXPECT(side==0&&mesh.vertices.count()==3&&mesh.vertices[0].u==.25f&&mesh.vertices[0].r==static_cast<u8>(recipe.lightAt({0,0,0},{0,1,0}).x*255+.5f));
     NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size()-1,model,world,true,true,mesh,pixels,uv,side));
     NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,Mat4::scale({3,1,3}),true,true,mesh,pixels,uv,side));
     blob.back()^=1;

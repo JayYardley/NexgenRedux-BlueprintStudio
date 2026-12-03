@@ -6,8 +6,6 @@
 #include "base/json_tree.h"
 #include "base/baked_geometry.h"
 #include "base/baked_indirect.h"
-#include "scene/offline_model_bake.h"
-#include "platform/platform.h"
 #include "base/json_value.h"
 #include <algorithm>
 #include <cmath>
@@ -2949,7 +2947,7 @@ namespace nx
             json=root.write(true);
             // Only self-contained GLB sources are resolved here. Other model
             // import formats and missing assets keep the existing runtime recipe.
-            if(offline&&offline->platform&&blueprintAssetRoot(assetRoot))
+            if(offline&&offline->bake&&blueprintAssetRoot(assetRoot))
             {
                 JsonTree tree;
                 if(tree.parse(json.data(),json.size()))
@@ -2960,23 +2958,14 @@ namespace nx
                         name.find("..")==std::string::npos&&name.find_first_of("\\:",6)==std::string::npos&&name[6]!='/')
                     {
                         const auto path="own/"+assetRoot+"/"+graph.owner+"/asset/"+name.substr(6);
-                        FileData data;ModelBake parsed;
-                        if(parsed.read(item["bakedModel"])&&offline->platform->readFile(path.c_str(),data,MemTag::General)&&data.size<=32*1024*1024)
+                        std::string bytes;
+                        if(offline->bake(offline->user,path,json,compose(receiver,rotation,size),bytes))
                         {
-                            auto* model=loadModel(data.data,data.size,path.c_str());
-                            if(model)
+                            const auto filename="bp-lightmap-"+std::to_string(node)+".bin";
+                            if(text(*root.find("entities")->at(0),"bakedModelCache",filename))
                             {
-                                std::string bytes;
-                                if(OfflineModelBake::encode(parsed,*model,compose(receiver,rotation,size),bytes))
-                                {
-                                    const auto filename="bp-lightmap-"+std::to_string(node)+".bin";
-                                    if(text(*root.find("entities")->at(0),"bakedModelCache",filename))
-                                    {
-                                        offline->files.push_back({graph.owner,filename,std::move(bytes)});
-                                        json=root.write(true);
-                                    }
-                                }
-                                destroy(model);
+                                offline->files.push_back({graph.owner,filename,std::move(bytes)});
+                                json=root.write(true);
                             }
                         }
                     }

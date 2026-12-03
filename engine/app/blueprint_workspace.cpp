@@ -1,3 +1,4 @@
+#include "scene/offline_model_bake.h"
 #include "assets/asset_scope.h"
 #include <cstdlib>
 #include <angelscript.h>
@@ -7703,7 +7704,18 @@ namespace nx
     bool BlueprintWorkspace::compileAndExport(Services& s)
     {
         std::vector<BlueprintScreenOutput> screens;BlueprintLocation location;m_diagnostic={};
-        BlueprintBakeExport offline;offline.platform=s.platform;
+        BlueprintBakeExport offline;offline.user=s.platform;
+        offline.bake=[](void* user,const std::string& path,const std::string& json,const Mat4& world,std::string& bytes)
+        {
+            auto& platform=*static_cast<Platform*>(user);
+            FileData data;JsonTree tree;ModelBake recipe;
+            if(!tree.parse(json.data(),json.size())||!recipe.read(tree.root()["entities"][0u]["bakedModel"])||
+                !platform.readFile(path.c_str(),data,MemTag::General)||data.size>32*1024*1024)return false;
+            auto* model=loadModel(data.data,data.size,path.c_str());
+            if(!model)return false;
+            const bool success=OfflineModelBake::encode(recipe,*model,world,bytes);
+            destroy(model);return success;
+        };
         if(!compileBlueprintProject(m_document,screens,m_status,&location,&offline)){focusDiagnostic(location);return false;}
         if(!validateProject(s,screens))return false;
         static unsigned sequence=0;
