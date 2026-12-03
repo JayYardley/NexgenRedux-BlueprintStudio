@@ -1088,7 +1088,7 @@ namespace nx
             GrowArray<u8,MemTag::General> pixels;
             GrowArray<float,MemTag::General> hdrPixels;
             gpu::Color sky,ground;
-            float weight=0,ambient=0,refresh=0,lastAttempt=0;
+            float weight=0,ambient=0,refresh=0,lastAttempt=0,radius=0;
             bool attempted=false;
         };
         ProbeCache m_probes[2];

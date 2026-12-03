@@ -2169,7 +2169,7 @@ float4 effect(float2 uv, float4 color)
             if(m_probeBlend)m_solids->device()->destroyTexture(m_probeBlend);
         }
         m_probeBlend={};m_probeBlendStep=kNone;m_probeBlendRetry=0;
-        probe.picture={};probe.pixels.free();probe.hdrPixels.free();probe.owner=0;probe.weight=0;probe.attempted=false;probe.lastAttempt=0;
+        probe.picture={};probe.pixels.free();probe.hdrPixels.free();probe.owner=0;probe.weight=0;probe.radius=0;probe.attempted=false;probe.lastAttempt=0;
     }
 
     void Space::resetReflectionProbe()
@@ -2184,7 +2184,7 @@ float4 effect(float2 uv, float4 color)
         // Never allocate capture memory on original Xbox or nested target draws.
         if(m_probeCapturing||canvas.inTarget()||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
         using namespace reflectionProbe;
-        struct Candidate {u32 owner=0;Vec3 position,half;float weight=0,ambient=0,refresh=0;};
+        struct Candidate {u32 owner=0;Vec3 position,half;float weight=0,ambient=0,refresh=0,radius=0;};
         Candidate selected[2];
         for(const auto& spatial:m_spatials)
         {
@@ -2195,7 +2195,7 @@ float4 effect(float2 uv, float4 color)
             const Vec3 delta=at-m_from;
             const float weight=influence(delta.dot(delta),spatial.probeRadius);
             if(weight<=0||weight<=selected[1].weight)continue;
-            const Candidate next{m_world.idOf(spatial.owner),at,spatial.probeHalf,weight,spatial.probeAmbient,spatial.probeRefresh};
+            const Candidate next{m_world.idOf(spatial.owner),at,spatial.probeHalf,weight,spatial.probeAmbient,spatial.probeRefresh,spatial.probeRadius};
             if(weight>selected[0].weight){selected[1]=selected[0];selected[0]=next;}
             else selected[1]=next;
         }
@@ -2219,7 +2219,7 @@ float4 effect(float2 uv, float4 color)
             {
                 clearReflectionSlot(slot);probe.owner=candidate.owner;probe.position=candidate.position;
             }
-            probe.half=candidate.half;probe.weight=candidate.weight;probe.ambient=candidate.ambient;probe.refresh=candidate.refresh;
+            probe.half=candidate.half;probe.weight=candidate.weight;probe.ambient=candidate.ambient;probe.refresh=candidate.refresh;probe.radius=candidate.radius;
         }
         if(m_probeWarmup<12){++m_probeWarmup;return;}
         if(m_probeSlot==kNone)
@@ -2313,14 +2313,17 @@ float4 effect(float2 uv, float4 color)
         const bool overlap=first.picture&&second.picture&&sameFormat&&step>0&&step<blendSteps;
         const auto mix=[](gpu::Color a,gpu::Color b,float t)
         {return gpu::Color{a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};};
-        if(overlap&&!(m_rays&&device.rayTracing())&&device.supportsProjectedProbeBlend())
+        // Keep both available captures even at quantized camera endpoints:
+        // a distant visible surface can still lie inside the weaker probe.
+        if(first.picture&&second.picture&&sameFormat&&!(m_rays&&device.rayTracing())&&device.supportsProjectedProbeBlend())
         {
             if(m_probeBlend)device.destroyTexture(m_probeBlend);
             m_probeBlend={};m_probeBlendStep=kNone;m_probeBlendRetry=0;
-            const float fraction=static_cast<float>(step)/static_cast<float>(blendSteps);
+            const float sum=first.weight+second.weight;
+            const float fraction=sum>0?second.weight/sum:0.f;
             view.skyPicture=first.picture;view.probeCenter=first.position;view.probeHalf=first.half;
             view.secondProbePicture=second.picture;view.secondProbeCenter=second.position;view.secondProbeHalf=second.half;
-            view.secondProbeWeight=fraction;
+            view.secondProbeWeight=fraction;view.probeRadius=first.radius;view.secondProbeRadius=second.radius;
             view.ambientSky=mix(mix(view.ambientSky,first.sky,first.ambient),mix(view.ambientSky,second.sky,second.ambient),fraction);
             view.ambientGround=mix(mix(view.ambientGround,first.ground,first.ambient),mix(view.ambientGround,second.ground,second.ambient),fraction);
             return;

@@ -16,6 +16,18 @@ namespace nx::reflectionProbe
         const float linear=1.f-sqrtf(fmaxf(0,distanceSquared))/radius;
         return linear*linear;
     }
+    // CPU reference for the raster shader. Fade to the continuous camera
+    // ratio at the edge of both spheres rather than divide by tiny weights.
+    inline float surfaceBlend(Vec3 place,Vec3 first,float firstRadius,Vec3 second,float secondRadius,float fallback)
+    {
+        const Vec3 a=place-first,b=place-second;
+        const float wa=influence(a.dot(a),firstRadius),wb=influence(b.dot(b),secondRadius);
+        const float sum=wa+wb;
+        fallback=fminf(1,fmaxf(0,fallback));
+        if(sum<=0)return fallback;
+        const float coverage=fminf(1,sum*1000.f);
+        return fallback+(wb/sum-fallback)*coverage;
+    }
     inline u32 blendStep(float first,float second)
     {
         const float sum=first+second;

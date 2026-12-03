@@ -923,12 +923,23 @@ float3 secondProbeWay(float3 place,float3 way)
     float3 projected=local+way*distanceToWall;
     return distanceToWall>=0.0&&distanceToWall<1e19&&dot(projected,projected)>1e-10?normalize(projected):way;
 }
+float probeInfluence(float3 place,float3 center,float radius)
+{
+    float linear=radius>0.0?saturate(1.0-length(place-center)/max(radius,1e-6)):0.0;
+    return linear*linear;
+}
 float3 projectedEnvironment(float3 place,float3 way,float rough)
 {
     float3 first=skyAt(probeWay(place,way),rough);
-    if(secondProbeCenter.w<=0.0)return first;
+    if(secondProbeInfo.w<0.5)return first;
+    float wa=probeInfluence(place,probeCenter.xyz,secondProbeInfo.y);
+    float wb=probeInfluence(place,secondProbeCenter.xyz,secondProbeInfo.z);
+    float sum=wa+wb;
+    float fallback=saturate(secondProbeCenter.w);
+    float weight=sum>0.0?lerp(fallback,wb/max(sum,1e-20),saturate(sum*1000.0)):fallback;
+    if(weight<=0.0)return first;
     float3 second=secondProbeImage.SampleLevel(skySampler,skyPlace(secondProbeWay(place,way)),rough*secondProbeInfo.x).rgb;
-    return lerp(first,second,saturate(secondProbeCenter.w));
+    return lerp(first,second,weight);
 }
 )");
                 source.insert(declaration+fields.size(),"\n    float4 secondProbeCenter, secondProbeHalf, secondProbeInfo;");
@@ -1153,7 +1164,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                     m_samplerDirty = true;
                 }
                 TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
-                m_dualProbeActive=sky&&second&&view.secondProbeWeight>0&&m_dualProbeCode;
+                m_dualProbeActive=sky&&second&&m_dualProbeCode;
                 if(m_dualProbeActive)bind(kSecondProbeSlot,*second);
                 else unbind(kSecondProbeSlot);
                 m_probeMeshActive=sky&&u.probeHalf[3]>0;
@@ -1172,6 +1183,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                     const auto half=view.secondProbeHalf;
                     put(extended.half,half,half.x>0&&half.y>0&&half.z>0?1.f:0.f);
                     extended.info[0]=mipsOf(second->info.width,second->info.height);
+                    extended.info[1]=view.probeRadius;extended.info[2]=view.secondProbeRadius;extended.info[3]=1.f;
                 }
                 m_viewCb = constants(&extended, sizeof(extended));
                 m_cbDirty = true;

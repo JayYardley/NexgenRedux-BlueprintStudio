@@ -217,7 +217,7 @@ namespace nx::gpu
         // Optional independently projected second raster environment.
         Texture secondProbePicture;
         Vec3 secondProbeCenter,secondProbeHalf;
-        float secondProbeWeight=0;
+        float secondProbeWeight=0,probeRadius=0,secondProbeRadius=0;
         // Traced by rays, where the GPU can (Device::rayTracing) and the scene was given it this frame (traceScene):
         // shadows from the sun and every light; with reflections, what shiny things lit physically show is what is
         // there, not only the sky. As far as rays go, in metres.

@@ -1557,6 +1557,19 @@ NX_TEST(nativeReflectionProbeOverlap)
     blendPanorama(first.begin(),second.begin(),out.begin(),blendSteps);
     NX_EXPECT(out[0]==200&&out[3]==255);
 }
+NX_TEST(nativeReflectionProbeSurfaceInfluence)
+{
+    using namespace reflectionProbe;
+    const Vec3 first{0,0,0},second{8,0,0};
+    NX_EXPECT(surfaceBlend(first,first,6,second,6,.9f)==0.f);
+    NX_EXPECT(surfaceBlend(second,first,6,second,6,.1f)==1.f);
+    NX_EXPECT(fabsf(surfaceBlend({4,0,0},first,6,second,6,.1f)-.5f)<.00001f);
+    NX_EXPECT(surfaceBlend({20,0,0},first,6,second,6,.25f)==.25f);
+    NX_EXPECT(surfaceBlend({4,0,0},first,0,second,0,.75f)==.75f);
+    const float nearEdge=surfaceBlend({0,5.999f,0},first,6,second,6,.25f);
+    NX_EXPECT(fabsf(nearEdge-.25f)<.001f);
+    NX_EXPECT(surfaceBlend({4,0,0},first,10,second,5,.5f)<.2f);
+}
 NX_TEST(nativeHdrReflectionProbe)
 {
     using namespace reflectionProbe;
