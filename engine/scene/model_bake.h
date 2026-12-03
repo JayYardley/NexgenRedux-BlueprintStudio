@@ -287,7 +287,7 @@ namespace nx
         static constexpr u32 atlasTile=8,maxAtlasTriangles=1024,maxAtlasSide=256;
         struct Chart {u32 x,y,tile;float area;};
         // Pack power-of-two padded charts largest first on an 8-pixel grid.
-        // Fall back to the uniform budget if adaptive sizes cannot fit.
+        // The atlas budget is shared by all charts; larger ones are placed first.
         static bool packCharts(Chart* charts,u32 count,u32 side)
         {
             if(!charts||!count||count>maxAtlasTriangles||side<atlasTile||side>maxAtlasSide||side%atlasTile)return false;
@@ -310,6 +310,45 @@ namespace nx
                 }
             return true;
         }
+        // Keep the most useful adaptive resolution under a fixed atlas cap.
+        // Power-of-two square charts share an aligned quadtree grid, so the
+        // sum of their cell areas is sufficient for largest-first packing.
+        static bool fitChartBudget(Chart* charts,u32 count,u32 side)
+        {
+            if(!charts||!count||count>maxAtlasTriangles||side<atlasTile||side>maxAtlasSide||side%atlasTile)return false;
+            const u32 cells=side/atlasTile,capacity=cells*cells;
+            if(count>capacity)return false;
+            u32 used=0;
+            for(u32 i=0;i<count;++i)
+            {
+                const u32 tile=charts[i].tile;
+                if(tile!=8&&tile!=16&&tile!=32)return false;
+                const u32 span=tile/atlasTile;
+                used+=span*span;
+            }
+            while(used>capacity)
+            {
+                u32 candidate=~0u;
+                float best=0;
+                for(u32 i=0;i<count;++i)
+                {
+                    const auto& chart=charts[i];
+                    if(chart.tile<=atlasTile)continue;
+                    // Downsize the chart with the smallest world area per
+                    // useful texel at its current resolution first.
+                    const float span=static_cast<float>(chart.tile-3);
+                    const float density=fmaxf(0,chart.area)/(span*span);
+                    if(candidate==~0u||density<best){candidate=i;best=density;}
+                }
+                if(candidate==~0u)return false;
+                auto& chart=charts[candidate];
+                const u32 span=chart.tile/atlasTile;
+                used-=span*span-(span/2)*(span/2);
+                chart.tile/=2;
+            }
+            return packCharts(charts,count,side);
+        }
+
         // Grow small planar islands only within one material/LOD range.
         // Exact shared indices and a common metric plane preserve seams.
         static constexpr u32 maxIslandTriangles=8;
@@ -471,15 +510,25 @@ namespace nx
                 }
                 const u32 chartCount=charts.count();
                 tiles=1;while(tiles*tiles<chartCount)tiles*=2;size=tiles*atlasTile;
-                const float average=total/static_cast<float>(chartCount);
+                // UV2 desktop receivers keep a per-triangle density baseline
+                // even after planar islands merge. Legacy base-texture bakes
+                // retain the previous lower memory policy.
+                const float average=total/static_cast<float>(uv2?triangles:chartCount);
                 for(auto& chart:charts)
                     chart.tile=chart.area>average*4&&average>0?32u:chart.area>average*1.5f&&average>0?16u:atlasTile;
                 // Try a larger power-of-two atlas without exceeding the old maximum.
                 while(!packCharts(charts.begin(),chartCount,size))
                 {
                     if(size<maxAtlasSide){size*=2;continue;}
-                    for(auto& chart:charts)chart.tile=atlasTile;
-                    if(!packCharts(charts.begin(),chartCount,size))return false;
+                    if(uv2)
+                    {
+                        if(!fitChartBudget(charts.begin(),chartCount,size))return false;
+                    }
+                    else
+                    {
+                        for(auto& chart:charts)chart.tile=atlasTile;
+                        if(!packCharts(charts.begin(),chartCount,size))return false;
+                    }
                     break;
                 }
                 selfShadow=occlusion.build(source,model->parts.begin(),model->parts.count(),world);

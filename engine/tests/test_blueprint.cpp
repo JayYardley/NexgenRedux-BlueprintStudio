@@ -1281,7 +1281,7 @@ NX_TEST(nativeConnectedLightmapChart)
     const Mat4 world=Mat4::scale({2,1,3});
     MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
     NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model));
-    if(side!=8||uv.count()!=6||out.vertices.count()!=6){NX_EXPECT(false);return;}
+    if(side!=16||uv.count()!=6||out.vertices.count()!=6){NX_EXPECT(false);return;}
     NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v&&uv[2].u==uv[5].u&&uv[2].v==uv[5].v);
     NX_EXPECT(out.vertices[1].u==.75f&&out.vertices[3].u==.75f&&out.indices[5]==5);
     for(u32 i=0;i<side*side;++i)NX_EXPECT(pixels[i*4+3]==255);
@@ -1305,7 +1305,7 @@ NX_TEST(nativeConnectedLightmapIsland)
     ModelPart part{};part.count[0]=12;model.parts.push(part);
     MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
     const Mat4 world=Mat4::scale({1,1,1});
-    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=8||uv.count()!=12)
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16||uv.count()!=12)
     {NX_EXPECT(false);return;}
     // Shared vertices agree across every triangle, including beyond pairs.
     for(u32 i=0;i<12;++i)for(u32 j=i+1;j<12;++j)
@@ -1315,7 +1315,31 @@ NX_TEST(nativeConnectedLightmapIsland)
     NX_EXPECT(!ModelBake::interiorsOverlap(a,b)&&ModelBake::interiorsOverlap(a,overlap));
     // Separating by material must not merge the two rectangles.
     model.parts[0].count[0]=6;part.first[0]=6;part.count[0]=6;model.parts.push(part);
-    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model)&&side==16);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model)&&side==32);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model)&&side==16);
+}
+NX_TEST(nativeLightmapChartBudget)
+{
+    // Two large charts cannot both fit in a 32-square atlas with
+    // three small charts. Retain the largest-area chart's detail
+    // and only reduce resolution as far as the budget requires.
+    ModelBake::Chart charts[]={{0,0,32,20},{0,0,32,1},{0,0,8,1},{0,0,8,1},{0,0,8,1}};
+    NX_EXPECT(ModelBake::fitChartBudget(charts,5,32));
+    NX_EXPECT(charts[0].tile==16&&charts[1].tile==8);
+    for(u32 i=0;i<5;++i)
+    {
+        const auto& a=charts[i];
+        NX_EXPECT(a.x+a.tile<=32&&a.y+a.tile<=32);
+        for(u32 j=i+1;j<5;++j)
+        {
+            const auto& b=charts[j];
+            NX_EXPECT(a.x+a.tile<=b.x||b.x+b.tile<=a.x||a.y+a.tile<=b.y||b.y+b.tile<=a.y);
+        }
+    }
+    ModelBake::Chart uneven[]={{0,0,32,40},{0,0,32,2},{0,0,8,1}};
+    NX_EXPECT(ModelBake::fitChartBudget(uneven,3,32));
+    NX_EXPECT(uneven[0].tile==16&&uneven[1].tile==8);
+    NX_EXPECT(!ModelBake::fitChartBudget(uneven,3,8));
 }
 NX_TEST(nativeMeshBakeOcclusion)
 {
