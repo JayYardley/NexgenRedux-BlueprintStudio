@@ -51,7 +51,7 @@ namespace nx
             {StudioPanel::ClassSettings,"Class Settings",470,124},
             {StudioPanel::Events,"Events",600,80}
         };
-        constexpr float classFindX=686,classFindWidth=80,classContextX=776;
+        constexpr float classFindX=686,classFindWidth=80,classContextX=776,graphBackX=776,graphForwardX=818,graphHistoryWidth=38,graphContextX=866;
         constexpr float kBaseWidth=1280,kBaseHeight=720;
         constexpr float kNodeWidth = 196, kNodeHeight = 72;
         // Each native pin is provided by the generated catalogue.
@@ -486,6 +486,10 @@ namespace nx
                 }
                 if(graph&&in(x,y,classFindX,4,classFindX+classFindWidth,34))
                 {m_focus=20;m_findText.clear();m_findFirst=0;s.input->setTyping(true);return true;}
+                if(graph&&in(x,y,graphBackX,4,graphBackX+graphHistoryWidth,34))
+                {navigateGraphLocation(false);return true;}
+                if(graph&&in(x,y,graphForwardX,4,graphForwardX+graphHistoryWidth,34))
+                {navigateGraphLocation(true);return true;}
             }
             // Prevent invisible legacy graph toolbar hit targets from receiving clicks.
             return click&&!m_actorEditor&&!visualTabOpen()&&y<35;
@@ -602,7 +606,12 @@ namespace nx
                     widget.empty()&&(asset!=nullptr||behaviour||screen);
                 shortcut(tool.x,tool.width,tool.label,enabled,(m_floatPanels&(1u<<static_cast<unsigned>(tool.panel)))!=0);
             }
-            if(graph)shortcut(classFindX,classFindWidth,"Find",true,false);
+            if(graph)
+            {
+                shortcut(classFindX,classFindWidth,"Find",true,false);
+                shortcut(graphBackX,graphHistoryWidth,"<",hasGraphLocation(m_locationBack),false);
+                shortcut(graphForwardX,graphHistoryWidth,">",hasGraphLocation(m_locationForward),false);
+            }
             std::string context;
             if(asset)
             {
@@ -617,8 +626,9 @@ namespace nx
             }
             if(graph){if(!context.empty())context+=" / ";context+=m_document.graphs[m_graph].name;}
             const float end=m_actorEditor?kWidth-250:kWidth-12;
-            c.clip(classContextX,4,std::max(1.f,end-classContextX),28);
-            c.text(*m_font,context.c_str(),classContextX+4,9,muted);c.noClip();
+            const float contextX=graph?graphContextX:classContextX;
+            c.clip(contextX,4,std::max(1.f,end-contextX),28);
+            c.text(*m_font,context.c_str(),contextX+4,9,muted);c.noClip();
             if(m_actorEditor)
                 shortcut(kWidth-244,236,m_actorConstructionPreview?"Construction preview: ON":"Construction preview: OFF",true,m_actorConstructionPreview);
         }
@@ -695,6 +705,7 @@ namespace nx
     void BlueprintWorkspace::resetGraphTabs()
     {
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
+        m_locationBack.clear();m_locationForward.clear();m_restoringLocation=false;
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
         m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneScriptView=false;m_sceneScriptFirst=0;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
     }
@@ -801,9 +812,59 @@ namespace nx
         if(row<m_navigationFirst)m_navigationFirst=row;
         if(row>=m_navigationFirst+kRows)m_navigationFirst=row-kRows+1;
     }
+    BlueprintWorkspace::GraphLocation BlueprintWorkspace::graphLocation() const
+    {
+        GraphLocation location;
+        location.view={m_activeTab.first,m_activeTab.second,m_x,m_y,m_zoom,true};
+        const auto index=graphTabIndex(location.view);
+        if(index!=m_graph||index>=m_document.graphs.size())return location;
+        const auto& nodes=m_document.graphs[index].nodes;
+        for(const auto node:m_selectedNodes)if(node<nodes.size())location.selected.push_back(nodes[node].id);
+        if(m_selection<nodes.size())location.primary=nodes[m_selection].id;
+        return location;
+    }
+    bool BlueprintWorkspace::hasGraphLocation(const std::vector<GraphLocation>& history) const
+    {
+        return std::any_of(history.begin(),history.end(),[&](const GraphLocation& location)
+        {return graphTabIndex(location.view)<m_document.graphs.size();});
+    }
+    void BlueprintWorkspace::rememberGraphLocation(std::vector<GraphLocation>& history)
+    {
+        auto location=graphLocation();
+        if(graphTabIndex(location.view)>=m_document.graphs.size())return;
+        if(history.size()>=64)history.erase(history.begin());
+        history.push_back(std::move(location));
+    }
+    void BlueprintWorkspace::navigateGraphLocation(bool forward)
+    {
+        auto& source=forward?m_locationForward:m_locationBack;
+        auto& destination=forward?m_locationBack:m_locationForward;
+        while(!source.empty())
+        {
+            auto location=std::move(source.back());source.pop_back();
+            const auto index=graphTabIndex(location.view);
+            if(index>=m_document.graphs.size())continue;
+            rememberGraphLocation(destination);
+            m_restoringLocation=true;selectGraph(index);m_restoringLocation=false;
+            m_x=location.view.x;m_y=location.view.y;m_zoom=location.view.zoom;
+            const auto& nodes=m_document.graphs[index].nodes;
+            for(size_t i=0;i<nodes.size();++i)
+            {
+                if(std::find(location.selected.begin(),location.selected.end(),nodes[i].id)!=location.selected.end())m_selectedNodes.push_back(i);
+                if(nodes[i].id==location.primary)m_selection=i;
+            }
+            m_status=forward?"Graph history: forward.":"Graph history: back.";return;
+        }
+        m_status=forward?"No later graph location.":"No earlier graph location.";
+    }
     void BlueprintWorkspace::selectGraph(size_t index)
     {
         if (index >= m_document.graphs.size()) return;
+        const auto& next=m_document.graphs[index];
+        if(!m_restoringLocation&&!m_playing&&m_activeTab!=std::make_pair(next.owner,next.name))
+        {
+            rememberGraphLocation(m_locationBack);m_locationForward.clear();
+        }
         pruneGraphTabs();
         for(auto& tab:m_graphTabs)if(tab.owner==m_activeTab.first&&tab.name==m_activeTab.second)
         {tab.x=m_x;tab.y=m_y;tab.zoom=m_zoom;tab.viewed=true;}
@@ -11616,6 +11677,10 @@ namespace nx
                         const auto owner=m_document.graphs[m_graph].owner,old=m_document.graphs[m_graph].name;
                         if(!m_document.renameFunction(m_graph,m_edit,m_status))break;
                         for(auto& key:m_graphBack)if(key.first==owner&&key.second==old)key.second=m_edit;
+                        for(auto* history:{&m_locationBack,&m_locationForward})for(auto& location:*history)
+                            if(location.view.owner==owner&&location.view.name==old)location.view.name=m_edit;
+                        if(m_activeTab==std::make_pair(owner,old))m_activeTab.second=m_edit;
+                        for(auto& tab:m_graphTabs)if(tab.owner==owner&&tab.name==old)tab.name=m_edit;
                         selectGraph(m_graph);
                     }
                     if(focus==14)

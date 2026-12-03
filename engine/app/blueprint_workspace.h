@@ -104,6 +104,13 @@ namespace nx
         std::string m_layoutBaseline;
         struct GraphTab {std::string owner,name;float x=0,y=0,zoom=1;bool viewed=false;};
         std::vector<GraphTab> m_graphTabs;
+        struct GraphLocation {GraphTab view;std::vector<std::string> selected;std::string primary;};
+        std::vector<GraphLocation> m_locationBack,m_locationForward;
+        bool m_restoringLocation=false;
+        GraphLocation graphLocation() const;
+        bool hasGraphLocation(const std::vector<GraphLocation>& history) const;
+        void rememberGraphLocation(std::vector<GraphLocation>& history);
+        void navigateGraphLocation(bool forward);
         struct ActorTab {std::string id,screen;std::pair<std::string,std::string> returnGraph;size_t component=0,first=0;float yaw=0.65f,pitch=0.576375f,distance=8,focus[3]={},detailsScroll=0;unsigned mode=0;};
         std::vector<ActorTab> m_actorTabs;
         struct SceneCamera {float yaw=0.65f,pitch=0.576375f,distance=25,focusX=0,focusY=0,focusZ=0,orthoScale=14,orthoX=0,orthoY=0;bool initialized=false;};
