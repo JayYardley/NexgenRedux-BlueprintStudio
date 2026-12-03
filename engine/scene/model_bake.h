@@ -122,6 +122,77 @@ namespace nx
                     part.normalMap>=0||part.materialMap>=0||part.emissiveMap>=0||part.occlusionMap>=0)return false;
             return true;
         }
+        // An independent triangle chart for every index triplet, including LODs.
+        // The atlas mesh can use the ordinary base texture slot for untextured
+        // diffuse models. The original asset and its material UVs remain intact.
+        // Textured models need separate material/lightmap coordinates and
+        // deliberately stay on the vertex-bake fallback for now.
+        static constexpr u32 atlasTile=8,maxAtlasTriangles=1024;
+        bool atlasEligible(const ModelData& model)const
+        {
+            if(!eligible(model)||model.mesh.indices.count()%3||model.mesh.indices.count()/3>maxAtlasTriangles)return false;
+            for(const auto& part:model.parts)if(part.texture>=0)return false;
+            return true;
+        }
+
+        bool atlas(const MeshData& source,const Mat4& world,MeshData& out,
+            GrowArray<u8,MemTag::General>& pixels,u32& side)const
+        {
+            side=0;out.clear();pixels.clear();
+            const u32 count=source.indices.count();
+            if(!count||count%3||count/3>maxAtlasTriangles||!source.vertices.count()||
+                source.vertices.count()>maxVertices)return false;
+            for(u16 index:source.indices)if(index>=source.vertices.count())return false;
+            const u32 triangles=count/3;
+            u32 tiles=1;
+            while(tiles*tiles<triangles)tiles*=2;
+            const u32 size=tiles*atlasTile,bytes=size*size*4;
+            if(!out.vertices.reserve(count)||!out.indices.reserve(count)||!pixels.reserve(bytes))return false;
+            pixels.resize(bytes);
+            for(u32 i=0;i<bytes;++i)pixels[i]=0;
+            const Mat4 inverse=world.inverse();
+            constexpr float span=static_cast<float>(atlasTile-3);
+            for(u32 tri=0;tri<triangles;++tri)
+            {
+                const u32 ox=(tri%tiles)*atlasTile,oy=(tri/tiles)*atlasTile;
+                Vec3 position[3],normal[3];
+                for(u32 corner=0;corner<3;++corner)
+                {
+                    const u32 index=tri*3+corner;
+                    auto v=source.vertices[source.indices[index]];
+                    position[corner]=world.transformPoint({v.x,v.y,v.z});
+                    normal[corner]=Vec3(inverse.m[0]*v.nx+inverse.m[1]*v.ny+inverse.m[2]*v.nz,
+                        inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
+                        inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz);
+                    // Keep every part and LOD index range unchanged.
+                    v.u=(static_cast<float>(ox)+1.5f+(corner==1?span:0))/size;
+                    v.v=(static_cast<float>(oy)+1.5f+(corner==2?span:0))/size;
+                    if(!out.vertices.push(v)||!out.indices.push(static_cast<u16>(index)))return false;
+                }
+                const Vec3 geometric=(position[1]-position[0]).cross(position[2]-position[0]);
+                for(u32 y=0;y<atlasTile;++y)for(u32 x=0;x<atlasTile;++x)
+                {
+                    // Fill the whole chart, including its one-texel gutter,
+                    // by projecting outside samples to the nearest chart edge.
+                    float b=clamp((static_cast<float>(x)-1)/span,0,1);
+                    float c=clamp((static_cast<float>(y)-1)/span,0,1);
+                    if(b+c>1){const float excess=(b+c-1)*.5f;b-=excess;c-=excess;}
+                    const float a=1-b-c;
+                    const Vec3 place=position[0]*a+position[1]*b+position[2]*c;
+                    Vec3 n=normal[0]*a+normal[1]*b+normal[2]*c;
+                    if(n.dot(n)<1e-10f)n=geometric;
+                    if(n.dot(n)<1e-10f)n={0,1,0};
+                    const Vec3 rgb=lightAt(place,n.normalized());
+                    const u32 at=((oy+y)*size+ox+x)*4;
+                    pixels[at]=static_cast<u8>(rgb.x*255+.5f);
+                    pixels[at+1]=static_cast<u8>(rgb.y*255+.5f);
+                    pixels[at+2]=static_cast<u8>(rgb.z*255+.5f);
+                    pixels[at+3]=255;
+                }
+            }
+            side=size;return true;
+        }
+
         bool mesh(const MeshData& source,const Mat4& world,MeshData& out)const
         {
             if(!source.vertices.count()||source.vertices.count()>maxVertices||!source.indices.count()||source.indices.count()>maxIndices)return false;

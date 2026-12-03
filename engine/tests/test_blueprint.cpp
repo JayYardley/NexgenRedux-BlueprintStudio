@@ -1200,6 +1200,27 @@ NX_TEST(nativeStaticModelVertexBake)
     NX_EXPECT(output.indices.count()==3&&output.indices[2]==2&&source.vertices[0].r==255);
     ModelData model;NX_EXPECT(!recipe.eligible(model));
 }
+NX_TEST(nativeStaticModelLightmapAtlas)
+{
+    ModelBake recipe;recipe.sun=0;recipe.ambient=1;
+    MeshData source,output;const gpu::Color white{1,1,1,1};
+    source.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    source.vertex({1,0,0},{0,1,0},white,.75f,.5f);
+    source.vertex({0,0,1},{0,1,0},white,.25f,.75f);
+    source.vertex({1,0,1},{0,-1,0},white,.8f,.8f);
+    source.triangle(0,1,2);source.triangle(1,3,2);
+    GrowArray<u8,MemTag::General> pixels;u32 side=0;
+    NX_EXPECT(recipe.atlas(source,Mat4::scale({2,1,3}),output,pixels,side));
+    if(side!=16||output.vertices.count()!=6||output.indices.count()!=6){NX_EXPECT(false);return;}
+    NX_EXPECT(output.vertices[0].u==1.5f/16&&output.vertices[3].u==9.5f/16);
+    NX_EXPECT(output.indices[3]==3&&source.indices[3]==1&&source.vertices[0].u==.25f);
+    const u32 upper=(1*side+1)*4,lower=(1*side+14)*4;
+    NX_EXPECT(pixels[upper]>pixels[lower]&&pixels[upper+3]==255&&pixels[lower+3]==255);
+    NX_EXPECT(pixels[0]==pixels[upper]&&pixels[(7*side+7)*4+3]==255);
+    NX_EXPECT(output.vertices[0].r==255);
+    source.indices[0]=100;
+    NX_EXPECT(!recipe.atlas(source,Mat4::scale({1,1,1}),output,pixels,side)&&side==0);
+}
 NX_TEST(nativeBakedBoxMesh)
 {
     u8 pixels[16*16*4];
