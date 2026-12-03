@@ -2154,7 +2154,7 @@ float4 effect(float2 uv, float4 color)
     void Space::finishReflectionCapture()
     {
         if(m_probeTarget){m_assets.release(m_probeTarget);m_probeTarget=nullptr;}
-        m_probeFaces.free();m_probeHdrFaces.free();m_probeHdr=false;m_probeFace=0;
+        m_probeFaces.free();m_probeHdrFaces.free();m_probeHdr=false;m_probeSchedule.reset();
         if(m_probeSlot<2){auto& probe=m_probes[m_probeSlot];probe.attempted=true;probe.lastAttempt=m_time;}
         m_probeSlot=kNone;
     }
@@ -2250,56 +2250,75 @@ float4 effect(float2 uv, float4 color)
             }
         }
         auto& probe=m_probes[m_probeSlot];
+        // Do not render a new face until the previous one has been read.
+        // Keeping the target across views lets the GPU finish earlier work.
+        if(m_probeSchedule.phase==CapturePhase::Read)
+        {
+            const u32 face=m_probeSchedule.face;
+            if(!m_probeTarget){finishReflectionCapture();return;}
+            const bool read=m_probeHdr?device.readHdrProbe(m_probeTarget->texture,m_probeHdrFaces.begin()+face*faceBytes,faceBytes*sizeof(float)):
+                device.readTarget(m_probeTarget->texture,m_probeFaces.begin()+face*faceBytes,faceBytes);
+            if(!read){finishReflectionCapture();return;}
+            m_probeSchedule.advance();
+            if(m_probeSchedule.phase==CapturePhase::Assemble)
+            {
+                m_assets.release(m_probeTarget);m_probeTarget=nullptr;
+            }
+            return;
+        }
+        if(m_probeSchedule.phase==CapturePhase::Assemble)
+        {
+            // Reuse the face array's ownership for the completed panorama.
+            // Free faces before the subsequent upload; no extra persistent
+            // scratch allocation and no partial update of the live probe.
+            if(m_probeHdr)
+            {
+                GrowArray<float,MemTag::General> pixels;
+                if(!pixels.reserve(panoramaBytes)){finishReflectionCapture();return;}
+                pixels.resize(panoramaBytes);
+                assembleHdr(m_probeHdrFaces.begin(),pixels.begin(),m_probePendingSky,m_probePendingGround);
+                m_probeHdrFaces.swap(pixels);
+            }
+            else
+            {
+                GrowArray<u8,MemTag::General> pixels;
+                if(!pixels.reserve(panoramaBytes)){finishReflectionCapture();return;}
+                pixels.resize(panoramaBytes);
+                assemble(m_probeFaces.begin(),pixels.begin(),m_probePendingSky,m_probePendingGround);
+                m_probeFaces.swap(pixels);
+            }
+            m_probeSchedule.advance();return;
+        }
+        if(m_probeSchedule.phase==CapturePhase::Upload)
+        {
+            const auto picture=m_probeHdr?device.createHdrProbeTexture(m_probeHdrFaces.begin(),width,height):
+                device.createProbeTexture(m_probeFaces.begin(),width,height);
+            if(picture)
+            {
+                if(probe.picture)device.destroyTexture(probe.picture);
+                probe.picture=picture;probe.sky=m_probePendingSky;probe.ground=m_probePendingGround;
+                if(m_probeHdr){probe.pixels.free();probe.hdrPixels.swap(m_probeHdrFaces);}
+                else{probe.hdrPixels.free();probe.pixels.swap(m_probeFaces);}
+                m_probeBlendStep=kNone;m_probeBlendRetry=0;
+            }
+            finishReflectionCapture();return;
+        }
+        if(m_probeSchedule.phase!=CapturePhase::Draw||!m_probeTarget){finishReflectionCapture();return;}
         if(!canvas.beginTarget(*m_probeTarget,m_ambientSky))
         {finishReflectionCapture();return;}
-        // One face per view across both probes, with no recursive captures.
+        // One draw or read per eligible view, with no recursive captures.
         const Vec3 from=m_from,to=m_to,oldUp=m_cameraUp;
         const float angle=m_angle,roll=m_roll,ortho=m_ortho,editorOrtho=m_editorOrthoHalfHeight,shadows=m_shadowStrength;
         const u32 camera=m_cameraEntity;
-        m_probeCapturing=true;m_cameraEntity=0;m_from=probe.position;m_to=probe.position+forward(m_probeFace);
-        m_cameraUp=up(m_probeFace);m_angle=90;m_roll=m_ortho=m_editorOrthoHalfHeight=m_shadowStrength=0;
+        m_probeCapturing=true;m_cameraEntity=0;m_from=probe.position;m_to=probe.position+forward(m_probeSchedule.face);
+        m_cameraUp=up(m_probeSchedule.face);m_angle=90;m_roll=m_ortho=m_editorOrthoHalfHeight=m_shadowStrength=0;
         draw(canvas,0,0,static_cast<float>(side),static_cast<float>(side));
         canvas.endTarget();
         m_probeCapturing=false;m_cameraEntity=camera;m_from=from;m_to=to;m_cameraUp=oldUp;
         m_angle=angle;m_roll=roll;m_ortho=ortho;m_editorOrthoHalfHeight=editorOrtho;m_shadowStrength=shadows;
-        const bool read=m_probeHdr?device.readHdrProbe(m_probeTarget->texture,m_probeHdrFaces.begin()+m_probeFace*faceBytes,faceBytes*sizeof(float)):
-            device.readTarget(m_probeTarget->texture,m_probeFaces.begin()+m_probeFace*faceBytes,faceBytes);
-        if(!read){finishReflectionCapture();return;}
-        if(++m_probeFace<6)return;
-        if(m_probeHdr)
-        {
-            GrowArray<float,MemTag::General> pixels;
-            if(pixels.reserve(panoramaBytes))
-            {
-                pixels.resize(panoramaBytes);
-                gpu::Color sky{},ground{};
-                assembleHdr(m_probeHdrFaces.begin(),pixels.begin(),sky,ground);
-                const auto picture=device.createHdrProbeTexture(pixels.begin(),width,height);
-                if(picture)
-                {
-                    if(probe.picture)device.destroyTexture(probe.picture);
-                    probe.picture=picture;probe.sky=sky;probe.ground=ground;
-                    probe.pixels.free();probe.hdrPixels.swap(pixels);m_probeBlendStep=kNone;m_probeBlendRetry=0;
-                }
-            }
-            finishReflectionCapture();return;
-        }
-        GrowArray<u8,MemTag::General> pixels;
-        if(pixels.reserve(panoramaBytes))
-        {
-            pixels.resize(panoramaBytes);
-            gpu::Color sky{},ground{};
-            assemble(m_probeFaces.begin(),pixels.begin(),sky,ground);
-            const auto nextPicture=device.createProbeTexture(pixels.begin(),width,height);
-            if(nextPicture)
-            {
-                if(probe.picture)device.destroyTexture(probe.picture);
-                probe.picture=nextPicture;probe.sky=sky;probe.ground=ground;
-                probe.hdrPixels.free();probe.pixels.swap(pixels);m_probeBlendStep=kNone;m_probeBlendRetry=0;
-            }
-        }
-        finishReflectionCapture();
+        m_probeSchedule.advance();
     }
+
 
     void Space::applyReflectionProbes(gpu::View& view,gpu::Device& device)
     {

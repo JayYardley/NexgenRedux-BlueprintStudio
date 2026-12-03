@@ -8,6 +8,7 @@
 #include "blueprint_fixtures.h"
 #include "scene/world.h"
 #include "scene/reflection_probe.h"
+#include "scene/probe_capture_schedule.h"
 #include "gpu/mesh_uniforms.h"
 #include "gpu/probe_shaders.h"
 #include "gpu/d3d11/shaders/mesh_source.h"
@@ -1689,6 +1690,25 @@ NX_TEST(nativeGgxLongitudeReuse)
         mw=mipDimension(mw);mh=mipDimension(mh);
         for(u32 i=0;i<mw*mh*4;++i)NX_EXPECT(fabsf(fast[i]-reference[i])<.005f);
     }
+}
+NX_TEST(nativeReflectionCapturePhases)
+{
+    using namespace reflectionProbe;
+    CaptureSchedule capture;
+    for(u32 face=0;face<6;++face)
+    {
+        NX_EXPECT(capture.phase==CapturePhase::Draw&&capture.face==face);
+        capture.advance();
+        NX_EXPECT(capture.phase==CapturePhase::Read&&capture.face==face);
+        capture.advance();
+    }
+    NX_EXPECT(capture.phase==CapturePhase::Assemble&&capture.face==6);
+    capture.advance();NX_EXPECT(capture.phase==CapturePhase::Upload);
+    capture.advance();NX_EXPECT(capture.phase==CapturePhase::Complete);
+    capture.advance();NX_EXPECT(capture.phase==CapturePhase::Complete);
+    capture.reset();NX_EXPECT(capture.phase==CapturePhase::Draw&&capture.face==0);
+    capture.advance();capture.reset();
+    NX_EXPECT(capture.phase==CapturePhase::Draw&&capture.face==0);
 }
 NX_TEST(nativeReflectionProbeRefreshSchedule)
 {

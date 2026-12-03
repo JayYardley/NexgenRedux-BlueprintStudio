@@ -6,6 +6,7 @@
 #include "base/grow_array.h"
 #include "base/json_tree.h"
 #include "canvas/canvas.h"
+#include "scene/probe_capture_schedule.h"
 
 #include <string>
 
@@ -1097,7 +1098,9 @@ namespace nx
         GrowArray<u8,MemTag::General> m_probeFaces;
         GrowArray<float,MemTag::General> m_probeHdrFaces;
         bool m_probeHdr=false;
-        u32 m_probeSlot=kNone,m_probeFace=0,m_probeWarmup=0,m_probeBlendStep=kNone;
+        reflectionProbe::CaptureSchedule m_probeSchedule;
+        gpu::Color m_probePendingSky,m_probePendingGround;
+        u32 m_probeSlot=kNone,m_probeWarmup=0,m_probeBlendStep=kNone;
         float m_probeBlendRetry=0;
         bool m_probeCapturing=false;
         void finishReflectionCapture();
