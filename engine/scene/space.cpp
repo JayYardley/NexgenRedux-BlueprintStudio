@@ -2313,6 +2313,18 @@ float4 effect(float2 uv, float4 color)
         const bool overlap=first.picture&&second.picture&&sameFormat&&step>0&&step<blendSteps;
         const auto mix=[](gpu::Color a,gpu::Color b,float t)
         {return gpu::Color{a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};};
+        if(overlap&&device.supportsProjectedProbeBlend())
+        {
+            if(m_probeBlend)device.destroyTexture(m_probeBlend);
+            m_probeBlend={};m_probeBlendStep=kNone;m_probeBlendRetry=0;
+            const float fraction=static_cast<float>(step)/static_cast<float>(blendSteps);
+            view.skyPicture=first.picture;view.probeCenter=first.position;view.probeHalf=first.half;
+            view.secondProbePicture=second.picture;view.secondProbeCenter=second.position;view.secondProbeHalf=second.half;
+            view.secondProbeWeight=fraction;
+            view.ambientSky=mix(mix(view.ambientSky,first.sky,first.ambient),mix(view.ambientSky,second.sky,second.ambient),fraction);
+            view.ambientGround=mix(mix(view.ambientGround,first.ground,first.ambient),mix(view.ambientGround,second.ground,second.ambient),fraction);
+            return;
+        }
         if(overlap)
         {
             if(m_probeBlendStep!=step&&m_time>=m_probeBlendRetry)

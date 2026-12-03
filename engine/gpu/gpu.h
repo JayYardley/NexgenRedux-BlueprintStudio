@@ -214,6 +214,10 @@ namespace nx::gpu
         bool skyDrawn = false;
         // Optional box-projected local environment; zero extent disables it.
         Vec3 probeCenter, probeHalf;
+        // Optional independently projected second raster environment.
+        Texture secondProbePicture;
+        Vec3 secondProbeCenter,secondProbeHalf;
+        float secondProbeWeight=0;
         // Traced by rays, where the GPU can (Device::rayTracing) and the scene was given it this frame (traceScene):
         // shadows from the sun and every light; with reflections, what shiny things lit physically show is what is
         // there, not only the sky. As far as rays go, in metres.
@@ -436,6 +440,7 @@ namespace nx::gpu
         // None where there are none.
         // Optional raster reflection capture: linear RGBA32F from target to mipmapped environment.
         virtual bool supportsHdrProbe() const { return false; }
+        virtual bool supportsProjectedProbeBlend() { return false; }
         virtual Texture createHdrProbeTarget(u32 width, u32 height) { (void)width; (void)height; return {}; }
         virtual bool readHdrProbe(Texture target, float* pixels, size_t bytes) { (void)target; (void)pixels; (void)bytes; return false; }
         virtual Texture createProbeTexture(const u8* pixels,u32 width,u32 height)

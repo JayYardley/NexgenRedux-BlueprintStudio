@@ -249,7 +249,7 @@ namespace nx::gpu
                 release(m_meter.target);
                 release(m_meter.texture);
                 release(m_meshVs);
-                release(m_probeMeshPs);
+                release(m_probeMeshPs);release(m_dualProbePs);
                 release(m_lightmapVs);release(m_lightmapPs);release(m_lightmapLayout);
                 release(m_meshPs);
                 release(m_shadowVs);
@@ -833,11 +833,67 @@ namespace nx::gpu
                 return handle;
             }
 
+            // Runtime shader specialization: keep checked-in generated
+            // shader source and existing binaries unchanged for other paths.
+            static std::string dualProbeSource()
+            {
+                std::string source=shaders::kMeshSource;
+                const std::string fields="float4 probeCenter, probeHalf;";
+                const auto declaration=source.find(fields);
+                const auto helper=source.find("// One light, from a way:");
+                const std::string oldCall="skyAt(probeWay(place, reflect(-toEye, normal)), rough)";
+                if(declaration==std::string::npos||helper==std::string::npos||source.find(oldCall)==std::string::npos)return {};
+                source.insert(helper,R"(
+Texture2D secondProbeImage : register(t12);
+float3 secondProbeWay(float3 place,float3 way)
+{
+    if(secondProbeHalf.w<0.5)return way;
+    float3 local=place-secondProbeCenter.xyz;
+    float3 halfSize=secondProbeHalf.xyz;
+    if(any(abs(local)>halfSize))return way;
+    float3 hit=float3(1e20,1e20,1e20);
+    [unroll] for(int axis=0;axis<3;++axis)
+        if(abs(way[axis])>1e-6)
+            hit[axis]=((way[axis]>0.0?halfSize[axis]:-halfSize[axis])-local[axis])/way[axis];
+    float distanceToWall=min(hit.x,min(hit.y,hit.z));
+    float3 projected=local+way*distanceToWall;
+    return distanceToWall>=0.0&&distanceToWall<1e19&&dot(projected,projected)>1e-10?normalize(projected):way;
+}
+float3 projectedEnvironment(float3 place,float3 way,float rough)
+{
+    float3 first=skyAt(probeWay(place,way),rough);
+    if(secondProbeCenter.w<=0.0)return first;
+    float3 second=secondProbeImage.SampleLevel(skySampler,skyPlace(secondProbeWay(place,way)),rough*secondProbeInfo.x).rgb;
+    return lerp(first,second,saturate(secondProbeCenter.w));
+}
+)");
+                source.insert(declaration+fields.size(),"\n    float4 secondProbeCenter, secondProbeHalf, secondProbeInfo;");
+                source.replace(source.find(oldCall),oldCall.size(),"projectedEnvironment(place, reflect(-toEye, normal), rough)");
+                return source;
+            }
+            bool supportsProjectedProbeBlend() override
+            {
+                if(!m_dualProbeTried)
+                {
+                    m_dualProbeTried=true;
+                    const auto source=dualProbeSource();
+                    char error[1024]={};
+                    auto* code=source.empty()?nullptr:compile(std::string("#define meshPs effectMain\n")+source,"ps_4_0",error,sizeof(error));
+                    if(code)
+                    {
+                        ok(m_device->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&m_dualProbePs),"dual probe mesh shader");
+                        release(code);
+                    }
+                    if(!m_dualProbePs)NX_WARN("d3d11: dual probe projection unavailable: %s",error);
+                }
+                return m_dualProbePs!=nullptr;
+            }
             bool supportsLightmapUv() override
             {
                 if(m_lightmapTried)return m_lightmapVs&&m_lightmapPs&&m_lightmapLayout;
                 m_lightmapTried=true;
-                const std::string shared=std::string(shaders::kMeshSource)+R"(
+                const bool dual=supportsProjectedProbeBlend();
+                const std::string shared=(dual?dualProbeSource():std::string(shaders::kMeshSource))+R"(
 struct LightmapOut
 {
     float4 color : COLOR;
@@ -864,7 +920,7 @@ LightmapOut effectMain(MeshIn input,float2 baked : TEXCOORD1)
     return o;
 }
 )";
-                const std::string pixel=shared+R"(
+                std::string pixel=shared+R"(
 Texture2D bakedImage : register(t11);
 SamplerState bakedSampler : register(s7);
 // Baked irradiance already includes diffuse sun, ambient, point lights and
@@ -934,6 +990,12 @@ float4 effectMain(LightmapOut input) : SV_Target
     return float4(lit,base.a);
 }
 )";
+                if(dual)
+                {
+                    const std::string oldCall="skyAt(probeWay(place,reflect(-toEye,normal)),rough)";
+                    const auto at=pixel.find(oldCall);
+                    if(at!=std::string::npos)pixel.replace(at,oldCall.size(),"projectedEnvironment(place,reflect(-toEye,normal),rough)");
+                }
                 char error[1024]={};
                 ID3DBlob* vs=compile(vertex,"vs_4_0",error,sizeof(error));
                 const D3D11_INPUT_ELEMENT_DESC layout[]={
@@ -1004,6 +1066,10 @@ float4 effectMain(LightmapOut input) : SV_Target
                     m_context->PSSetShaderResources(9, 1, &sky->view);
                     m_context->PSSetSamplers(6, 1, &m_wrap);
                 }
+                const TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
+                m_dualProbeActive=sky&&second&&view.secondProbeWeight>0&&m_dualProbePs;
+                ID3D11ShaderResourceView* secondView=m_dualProbeActive?second->view:nullptr;
+                m_context->PSSetShaderResources(12,1,&secondView);
                 m_probeMeshActive=sky&&u.probeHalf[3]>0;
                 if(m_probeMeshActive&&!m_probeMeshTried)
                 {
@@ -1017,7 +1083,19 @@ float4 effectMain(LightmapOut input) : SV_Target
                     }
                     else NX_WARN("d3d11: probe projection unavailable: %s",error);
                 }
-                upload(m_viewUniforms, &u, sizeof(u));
+                // Append extra fields only in the D3D11 buffer. Existing
+                // compiled shaders continue to see exactly their old layout.
+                struct ExtendedView {ViewUniforms base;float center[4],half[4],info[4];};
+                ExtendedView extended{};extended.base=u;
+                if(m_dualProbeActive)
+                {
+                    extended.center[0]=view.secondProbeCenter.x;extended.center[1]=view.secondProbeCenter.y;extended.center[2]=view.secondProbeCenter.z;
+                    extended.center[3]=view.secondProbeWeight;
+                    extended.half[0]=view.secondProbeHalf.x;extended.half[1]=view.secondProbeHalf.y;extended.half[2]=view.secondProbeHalf.z;
+                    extended.half[3]=view.secondProbeHalf.x>0&&view.secondProbeHalf.y>0&&view.secondProbeHalf.z>0?1.f:0.f;
+                    extended.info[0]=mipsOf(second->info.width,second->info.height);
+                }
+                upload(m_viewUniforms, &extended, sizeof(extended));
                 m_viewTime = view.time;
                 sceneOf(view, m_scene);
                 m_swarmViewProjection = view.projection * view.view;
@@ -1108,7 +1186,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                     m_context->PSSetShaderResources(11,1,&none);
                     m_context->IASetInputLayout(m_meshLayout);
                     m_context->VSSetShader(m_meshVs,nullptr,0);
-                    m_context->PSSetShader(m_probeMeshActive&&m_probeMeshPs?m_probeMeshPs:m_meshPs,nullptr,0);
+                    m_context->PSSetShader(m_dualProbeActive?m_dualProbePs:(m_probeMeshActive&&m_probeMeshPs?m_probeMeshPs:m_meshPs),nullptr,0);
                     m_current.draws++;m_current.triangles+=count/3;return;
                 }
                 if (m_copies && !effect && copyRoom(m_copyCount))
@@ -1138,7 +1216,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 if (effect)
                 {
                     m_context->VSSetShader(m_meshVs, nullptr, 0);
-                    m_context->PSSetShader(m_probeMeshActive&&m_probeMeshPs?m_probeMeshPs:m_meshPs, nullptr, 0);
+                    m_context->PSSetShader(m_dualProbeActive?m_dualProbePs:(m_probeMeshActive&&m_probeMeshPs?m_probeMeshPs:m_meshPs), nullptr, 0);
                 }
                 m_current.draws++;
                 m_current.triangles += count / 3;
@@ -2274,7 +2352,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                 m_context->IASetInputLayout(mode == Mode::Screen ? nullptr : m_meshLayout);
                 m_context->VSSetShader(mode == Mode::Shadow ? m_shadowVs : mode == Mode::Screen ? m_screenVs : m_meshVs, nullptr, 0);
-                m_context->PSSetShader(mode == Mode::Mesh ? (m_probeMeshActive&&m_probeMeshPs?m_probeMeshPs:m_meshPs) : nullptr, nullptr, 0);
+                m_context->PSSetShader(mode == Mode::Mesh ? (m_dualProbeActive?m_dualProbePs:(m_probeMeshActive&&m_probeMeshPs?m_probeMeshPs:m_meshPs)) : nullptr, nullptr, 0);
                 if (mode == Mode::Shadow)
                 {
                     m_context->RSSetState(m_shadowRaster);
@@ -2332,7 +2410,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                     desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
                     fine = fine && ok(m_device->CreateBuffer(&desc, nullptr, buffer), "uniform buffer");
                 };
-                uniforms(sizeof(ViewUniforms), &m_viewUniforms);
+                uniforms(sizeof(ViewUniforms)+48, &m_viewUniforms);
                 uniforms(sizeof(ObjectUniforms), &m_objectUniforms);
                 uniforms(sizeof(FieldUniforms), &m_fieldUniforms);
                 uniforms(sizeof(EffectUniforms), &m_effectUniforms);
@@ -2683,6 +2761,8 @@ float4 effectMain(LightmapOut input) : SV_Target
             ID3D11VertexShader* m_meshVs = nullptr;
             ID3D11PixelShader* m_meshPs = nullptr;
             ID3D11PixelShader* m_probeMeshPs = nullptr;
+            ID3D11PixelShader* m_dualProbePs = nullptr;
+            bool m_dualProbeActive=false,m_dualProbeTried=false;
             ID3D11VertexShader* m_lightmapVs=nullptr;
             ID3D11PixelShader* m_lightmapPs=nullptr;
             ID3D11InputLayout* m_lightmapLayout=nullptr;
