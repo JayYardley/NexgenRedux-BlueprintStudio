@@ -2946,7 +2946,7 @@ namespace nx
                         const auto place=std::to_string(point[0])+","+std::to_string(point[1])+","+std::to_string(point[2]);
                         if(m_placementPrimitive.empty())ok=m_document.placeVisualActor(assetScreen(),m_placementAsset,place,m_status);
                         else ok=m_document.createPlacedPrimitive(assetScreen(),m_placementPrimitive,place,m_visualSelection,m_status);
-                        if(ok&&m_visualWorkspace){const auto markers=actorMarkers(m_document,assetScreen());if(!markers.empty()){selectSceneActor(markers.back().id,markers.back().asset,false);}}
+                        if(ok&&m_visualWorkspace){const auto markers=actorMarkers(m_document,assetScreen());if(!markers.empty()){selectSceneActor(markers.back().id,markers.back().asset,false);}NX_INFO("Blueprint Studio: scene palette placement committed");}
                     }
                     else m_status="No forward intersection with placement plane.";
                 }
@@ -3497,7 +3497,7 @@ namespace nx
         const auto palette=scenePalette(m_document,m_scenePaletteCategory,m_scenePaletteQuery);
         const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
         const auto& assets=m_document.visualAssets();
-        const auto beginDrag=[&](const std::string& id,const std::string& primitive){cancelVisualPlacement();m_placementAsset=id;m_placementPrimitive=primitive;m_placementDragging=true;m_placementDragRevision=m_document.revision();m_status="Drag into the viewport and release to place.";};
+        const auto beginDrag=[&](const std::string& id,const std::string& primitive){cancelVisualPlacement();m_placementAsset=id;m_placementPrimitive=primitive;m_placementDragging=true;m_placementDragRevision=m_document.revision();m_status="Drag into the viewport and release to place.";NX_INFO("Blueprint Studio: scene palette drag started");};
         const auto& raw=s.input->raw();
         auto& assignments=m_sceneLayerView?m_sceneLayers:m_sceneFolders;
         if(click&&in(gx,gy,kWidth-82,77,kWidth-6,106))

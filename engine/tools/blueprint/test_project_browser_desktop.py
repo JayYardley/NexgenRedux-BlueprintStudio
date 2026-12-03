@@ -235,15 +235,41 @@ with log.open("wb") as out:
         click(373,53)
         wait_for(lambda:logged("Framed scene actors."),"integrated scene viewport")
         capture("08-integrated-scene")
-        click(270,90)
-        drag(100,135,660,375)
-        key("ctrl+s")
-        wait_for(lambda:placed_count()==9,"primitive placement saved from scene")
+        # Top view reconstruction can block several software-rendered frames.
+        # Wait for the view transition and for the actual palette press to be
+        # consumed before moving the pointer. Never replay a successful drop.
+        view_before=region_pixels(230,78,82,26)
+        top_count=log.read_text(errors="replace").count("scene viewport Top")
+        confirmed_click(270,90,lambda:log.read_text(errors="replace").count("scene viewport Top")>top_count,"switch to Top before placement")
+        wait_for(lambda:region_pixels(230,78,82,26)!=view_before,"present Top viewport button")
+        start_count=log.read_text(errors="replace").count("scene palette drag started")
+        commit_count=log.read_text(errors="replace").count("scene palette placement committed")
+        xdo("mousemove","--window",window,100,135)
+        time.sleep(0.15)
+        xdo("mousedown",1)
+        try:
+            wait_for(lambda:log.read_text(errors="replace").count("scene palette drag started")>start_count,"native primitive palette drag begins")
+            xdo("mousemove","--window",window,660,375)
+            time.sleep(0.5)
+        finally:
+            xdo("mouseup",1)
+        wait_for(lambda:log.read_text(errors="replace").count("scene palette placement committed")>commit_count,"native primitive drop committed")
+        # Save only after the editor confirms the document mutation.
+        xdo("keydown","ctrl+s")
+        try:
+            wait_for(lambda:placed_count()==9,"primitive placement saved from scene")
+        finally:
+            xdo("keyup","ctrl+s")
+        time.sleep(0.5)
         # The new primitive is selected. Switch back to perspective and frame it.
         # The default 1280x720 viewport is [228,112]..[972,520];
         # a framed cube has its pivot at (600,316), Y arrow at (600,260).
-        click(270,90)
-        click(385,90)
+        view_before=region_pixels(230,78,82,26)
+        perspective_count=log.read_text(errors="replace").count("scene viewport Perspective")
+        confirmed_click(270,90,lambda:log.read_text(errors="replace").count("scene viewport Perspective")>perspective_count,"restore perspective after placement")
+        wait_for(lambda:region_pixels(230,78,82,26)!=view_before,"present Perspective viewport button")
+        framed=log.read_text(errors="replace").count("Framed scene actors.")
+        confirmed_click(385,90,lambda:log.read_text(errors="replace").count("Framed scene actors.")>framed,"frame new primitive")
         time.sleep(0.5)
         capture("08a-scene-move-gizmo")
         before_transform=json.loads(path.read_text())
