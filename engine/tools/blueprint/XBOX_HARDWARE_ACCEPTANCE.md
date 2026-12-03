@@ -63,3 +63,5 @@ Record exact commit, export checksum, resolution, console details, baseline/bake
 - PBR UV2 (NOT RUN): D3D11 GLB with roughness/metallic and normal/AO/emissive maps, point highlights and raster probe reflections; compare normal-map response, diffuse shadow and indirect bounce, metallic reflection, independent emissive and no double diffuse. Verify fallback on Xbox or unavailable UV2 is dynamically lit rather than flattened. Non-directional diffuse bake limitation intentional.
 
 - Reflection mips (NOT RUN): inspect captured LDR/HDR and blended probes at low/high roughness, near longitude seam and poles, bright source energy, refresh/blend CPU cost and D3D11 texture accounting. Xbox still skips raster capture.
+
+- D3D12 HDR probe (NOT RUN): force D3D12 without DXR, capture bright emissive source, compare float radiance above one, mip roughness and blend, readback orientation and standard LDR targets, check resource barriers/descriptor lifecycle with debug layer. Original Xbox remains unchanged.

@@ -17,6 +17,8 @@
 #include "gpu/effect_source.h"
 #include "gpu/mesh_uniforms.h"
 #include "base/log.h"
+#include "base/grow_array.h"
+#include "scene/reflection_probe.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -547,9 +549,64 @@ namespace nx::gpu
                 return t ? t->info : TextureInfo();
             }
 
+            bool supportsHdrProbe() const override
+            {
+                D3D12_FEATURE_DATA_FORMAT_SUPPORT support={};
+                support.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;
+                constexpr UINT needed=D3D12_FORMAT_SUPPORT1_TEXTURE2D|D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE|
+                    D3D12_FORMAT_SUPPORT1_RENDER_TARGET|D3D12_FORMAT_SUPPORT1_BLENDABLE|D3D12_FORMAT_SUPPORT1_MIP;
+                return SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)))&&
+                    (static_cast<UINT>(support.Support1)&needed)==needed;
+            }
+
+            template<class T> Texture createFilteredProbe(const T* pixels,u32 width,u32 height,DXGI_FORMAT format)
+            {
+                using namespace reflectionProbe;
+                if(!pixels||!width||!height||width>256||height>128||(width&(width-1))||(height&(height-1)))return {};
+                const u32 levels=mipCount(width,height);
+                const auto components=mipComponents(width,height);
+                GrowArray<T,MemTag::General> chain;
+                if(!chain.reserve(static_cast<u32>(components)))return {};
+                chain.resize(static_cast<u32>(components));
+                memcpy(chain.begin(),pixels,static_cast<size_t>(width)*height*4*sizeof(T));
+                const u8* images[10]={};
+                u32 w=width,h=height;size_t offset=0;
+                for(u32 level=0;level<levels;++level)
+                {
+                    images[level]=reinterpret_cast<const u8*>(chain.begin()+offset);
+                    const size_t next=offset+static_cast<size_t>(w)*h*4;
+                    if(level+1<levels)filterMip(chain.begin()+offset,w,h,chain.begin()+next);
+                    offset=next;w=mipDimension(w);h=mipDimension(h);
+                }
+                TextureSlot t;
+                t.format=format;t.mips=levels;t.fullWidth=width;t.fullHeight=height;
+                t.info.width=width;t.info.height=height;t.info.bytes=components*sizeof(T);
+                const auto desc=textureDesc(D3D12_RESOURCE_DIMENSION_TEXTURE2D,format,width,height,levels);
+                if(!makeImage(t.image,desc,D3D12_RESOURCE_STATE_COPY_DEST)||!fill(t.image,images,levels)||!makeSrv(t))
+                {freeTexture(t);return {};}
+                return addTexture(t);
+            }
+
+            Texture createProbeTexture(const u8* pixels,u32 width,u32 height) override
+            {
+                const auto picture=createFilteredProbe(pixels,width,height,DXGI_FORMAT_R8G8B8A8_UNORM);
+                return picture?picture:Device::createProbeTexture(pixels,width,height);
+            }
+
+            Texture createHdrProbeTexture(const float* pixels,u32 width,u32 height) override
+            {
+                return supportsHdrProbe()?createFilteredProbe(pixels,width,height,DXGI_FORMAT_R32G32B32A32_FLOAT):Texture{};
+            }
+
             // --- Pictures drawn into ---
 
-            Texture createTarget(u32 width, u32 height) override
+            Texture createTarget(u32 width,u32 height) override
+            {return createProbeTarget(width,height,false);}
+
+            Texture createHdrProbeTarget(u32 width,u32 height) override
+            {return supportsHdrProbe()?createProbeTarget(width,height,true):Texture{};}
+
+            Texture createProbeTarget(u32 width,u32 height,bool hdr)
             {
                 if (width == 0 || height == 0 || width > 4096 || height > 4096)
                 {
@@ -560,8 +617,9 @@ namespace nx::gpu
                 t.fullHeight = height;
                 t.info.width = width;
                 t.info.height = height;
-                t.info.bytes = static_cast<size_t>(width) * height * 8;
-                D3D12_RESOURCE_DESC desc = textureDesc(D3D12_RESOURCE_DIMENSION_TEXTURE2D, DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1);
+                t.format=hdr?DXGI_FORMAT_R32G32B32A32_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM;
+                t.info.bytes = static_cast<size_t>(width) * height * (hdr?20:8);
+                D3D12_RESOURCE_DESC desc = textureDesc(D3D12_RESOURCE_DIMENSION_TEXTURE2D, t.format, width, height, 1);
                 desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
                 D3D12_RESOURCE_DESC depth = desc;
                 depth.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
@@ -608,7 +666,7 @@ namespace nx::gpu
                 unbind(1);
                 m_width = t->info.width;
                 m_height = t->info.height;
-                setTarget(&t->image, m_rtvHeap.cpu(t->rtv), DXGI_FORMAT_R8G8B8A8_UNORM, 1, &t->depth, m_dsvHeap.cpu(t->dsv));
+                setTarget(&t->image, m_rtvHeap.cpu(t->rtv), t->format, 1, &t->depth, m_dsvHeap.cpu(t->dsv));
                 prepareTargets();
                 const float color[4] = { clear.r, clear.g, clear.b, clear.a };
                 if (!keep)
@@ -639,11 +697,19 @@ namespace nx::gpu
             bool readTarget(Texture handle, u8* pixels, size_t bytes) override
             {
                 TextureSlot* t = m_textures.get(handle);
-                if (t == nullptr || t->rtv == kNone || pixels == nullptr || handle == m_picture || bytes < static_cast<size_t>(t->info.width) * t->info.height * 4)
+                if (t == nullptr || t->format!=DXGI_FORMAT_R8G8B8A8_UNORM || t->rtv == kNone || pixels == nullptr || handle == m_picture || bytes < static_cast<size_t>(t->info.width) * t->info.height * 4)
                 {
                     return false;
                 }
                 return readBack(t->image, t->info.width, t->info.height, pixels);
+            }
+
+            bool readHdrProbe(Texture handle,float* pixels,size_t bytes) override
+            {
+                TextureSlot* t=m_textures.get(handle);
+                if(!t||t->format!=DXGI_FORMAT_R32G32B32A32_FLOAT||t->rtv==kNone||!pixels||handle==m_picture||
+                    bytes<static_cast<size_t>(t->info.width)*t->info.height*16)return false;
+                return readBack(t->image,t->info.width,t->info.height,reinterpret_cast<u8*>(pixels),16);
             }
 
             // --- A frame ---
@@ -1534,7 +1600,7 @@ namespace nx::gpu
                     return false;
                 }
                 Smooth& m = m_smooths[inPicture ? 1 : 0];
-                const DXGI_FORMAT format = !inPicture && m_hdrOn ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+                const DXGI_FORMAT format = picture?picture->format:m_hdrOn?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM;
                 if (m.color.resource && (m.width != m_width || m.height != m_height || m.samples != samples || m.format != format))
                 {
                     freeSmooth(m, true);
@@ -2355,7 +2421,7 @@ namespace nx::gpu
             }
 
             // A picture's pixels, top row first, read back after what has been drawn so far.
-            bool readBack(Image& image, u32 width, u32 height, u8* pixels)
+            bool readBack(Image& image, u32 width, u32 height, u8* pixels,u32 pixelSize=4)
             {
                 const D3D12_RESOURCE_DESC desc = image.resource->GetDesc();
                 D3D12_PLACED_SUBRESOURCE_FOOTPRINT place = {};
@@ -2396,7 +2462,7 @@ namespace nx::gpu
                 {
                     for (u32 y = 0; y < height; y++)
                     {
-                        memcpy(pixels + static_cast<size_t>(y) * width * 4, mapped + place.Offset + static_cast<size_t>(y) * place.Footprint.RowPitch, static_cast<size_t>(width) * 4);
+                        memcpy(pixels + static_cast<size_t>(y) * width * pixelSize, mapped + place.Offset + static_cast<size_t>(y) * place.Footprint.RowPitch, static_cast<size_t>(width) * pixelSize);
                     }
                     read->Unmap(0, nullptr);
                 }
