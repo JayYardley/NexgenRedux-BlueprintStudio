@@ -128,6 +128,7 @@ namespace nx
             if(!m_list)return;
             const auto oldTop=SendMessageW(m_list,LB_GETTOPINDEX,0,0);
             const auto query=lower(read(m_search));
+            const bool queryChanged=m_lastQuery!=query;m_lastQuery=query;
             SendMessageW(m_list,WM_SETREDRAW,FALSE,0);SendMessageW(m_list,LB_RESETCONTENT,0,0);
             m_visible.clear();int selected=-1;
             for(size_t i=0;i<m_view.rows.size();++i)
@@ -141,7 +142,7 @@ namespace nx
                 if(row.key==m_selectedKey)selected=static_cast<int>(at);
             }
             if(!m_settings)SendMessageW(m_list,LB_SETHORIZONTALEXTENT,1600,0);
-            else if(oldTop>=0&&static_cast<size_t>(oldTop)<m_visible.size())SendMessageW(m_list,LB_SETTOPINDEX,static_cast<WPARAM>(oldTop),0);
+            else if(!queryChanged&&oldTop>=0&&static_cast<size_t>(oldTop)<m_visible.size())SendMessageW(m_list,LB_SETTOPINDEX,static_cast<WPARAM>(oldTop),0);
             SendMessageW(m_list,LB_SETCURSEL,static_cast<WPARAM>(selected),0);
             SendMessageW(m_list,WM_SETREDRAW,TRUE,0);InvalidateRect(m_list,nullptr,TRUE);
             if(GetFocus()!=m_value||!selection())select();
@@ -168,16 +169,34 @@ namespace nx
             DrawTextW(item.hDC,category.c_str(),-1,&group,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             RECT label={r.left+12,r.top+16,split-8,r.bottom-2};
             SetTextColor(item.hDC,RGB(229,236,245));
-            auto title=wide(row.label);
+            const std::string& key=row.key;
+            const auto concise=key=="appearanceTheme"?"Theme":key=="appearanceVision"?"Graph colour accessibility":
+                key=="appearanceShapes"?"Extra graph pin shapes":key=="appearanceAccent"?"Custom accent (#RRGGBB)":
+                key=="appearanceWireWidth"?"Graph wire weight":key=="projectAutosave"?"Autosave named projects":
+                key=="interval"?"Autosave interval (seconds)":key=="density"?"UI density":key=="wires"?"Graph wire style":
+                key=="freeLook"?"First-person camera":key=="fov"?"Camera field of view":key=="speed"?"Camera speed (units/s)":row.label.c_str();
+            auto title=wide(concise);
             DrawTextW(item.hDC,title.c_str(),-1,&label,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             RECT field={split,r.top+7,reset-6,r.bottom-7};
             const bool toggle=row.value=="On"||row.value=="Off";
             const auto choices=studioSettingChoices(row.key);
             brush=CreateSolidBrush(toggle&&row.value=="On"?RGB(38,79,128):RGB(15,23,35));FillRect(item.hDC,&field,brush);DeleteObject(brush);
-            FrameRect(item.hDC,&field,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+            brush=CreateSolidBrush(RGB(56,74,98));FrameRect(item.hDC,&field,brush);DeleteObject(brush);
             SetTextColor(item.hDC,m_view.enabled?RGB(229,236,245):RGB(130,136,148));
             auto value=wide(row.value.empty()?"Run":studioSettingDisplay(row));
-            RECT valueRect={field.left+8,field.top,field.right-(!choices.empty()?20:4),field.bottom};
+            RECT valueRect={field.left+(toggle?30:8),field.top,field.right-(!choices.empty()?20:4),field.bottom};
+            if(toggle)
+            {
+                RECT check={field.left+8,field.top+5,field.left+22,field.bottom-5};
+                brush=CreateSolidBrush(RGB(91,117,148));FrameRect(item.hDC,&check,brush);DeleteObject(brush);
+                if(row.value=="On")
+                {
+                    HPEN pen=CreatePen(PS_SOLID,2,RGB(229,236,245));HGDIOBJ old=SelectObject(item.hDC,pen);
+                    const LONG mid=(check.top+check.bottom)/2;
+                    MoveToEx(item.hDC,check.left+3,mid,nullptr);LineTo(item.hDC,check.left+6,mid+3);LineTo(item.hDC,check.right-2,mid-4);
+                    SelectObject(item.hDC,old);DeleteObject(pen);
+                }
+            }
             DrawTextW(item.hDC,value.c_str(),-1,&valueRect,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
             if(!choices.empty())
             {
@@ -221,14 +240,12 @@ namespace nx
                             HMENU menu=CreatePopupMenu();
                             if(menu)
                             {
+                                self->m_popupChoices=choices;self->m_popupSelected=studioSettingDisplay(row);
                                 for(size_t j=0;j<choices.size();++j)
-                                {
-                                    const auto label=wide(choices[j]);
-                                    AppendMenuW(menu,MF_STRING|(choices[j]==studioSettingDisplay(row)?MF_CHECKED:0),static_cast<UINT_PTR>(j+1),label.c_str());
-                                }
+                                    AppendMenuW(menu,MF_OWNERDRAW,static_cast<UINT_PTR>(j+1),reinterpret_cast<LPCWSTR>(static_cast<UINT_PTR>(j+1)));
                                 POINT at={r.left+(r.right-r.left)*53/100,r.bottom};ClientToScreen(window,&at);
                                 const UINT choice=static_cast<UINT>(TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,at.x,at.y,0,self->m_window,nullptr));
-                                DestroyMenu(menu);
+                                DestroyMenu(menu);self->m_popupChoices.clear();self->m_popupSelected.clear();
                                 if(choice&&choice<=choices.size())self->m_pending={StudioPanelAction::Apply,self->m_view.context,row.key,std::to_string(choice-1+(row.key=="appearanceWireWidth"?1u:0u))};
                             }
                         }
@@ -312,9 +329,32 @@ namespace nx
                     SetTextColor(dc,RGB(225,230,240));SetBkColor(dc,field?RGB(25,36,52):RGB(19,27,40));
                     if(self->m_background&&self->m_fieldBrush)return reinterpret_cast<LRESULT>(field?self->m_fieldBrush:self->m_background);
                 }
+                if(message==WM_MEASUREITEM&&self->m_settings)
+                {
+                    auto* item=reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
+                    if(item->CtlType==ODT_MENU){item->itemWidth=210;item->itemHeight=26;return TRUE;}
+                }
                 if(message==WM_DRAWITEM)
                 {
                     const auto* item=reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+                    if(item->CtlType==ODT_MENU&&item->itemData>0&&item->itemData<=self->m_popupChoices.size())
+                    {
+                        const auto& value=self->m_popupChoices[static_cast<size_t>(item->itemData-1)];
+                        const bool selected=(item->itemState&ODS_SELECTED)!=0;
+                        HBRUSH brush=CreateSolidBrush(selected?RGB(38,79,128):RGB(22,31,44));FillRect(item->hDC,&item->rcItem,brush);DeleteObject(brush);
+                        SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,RGB(229,236,245));
+                        HGDIOBJ old=SelectObject(item->hDC,GetStockObject(DEFAULT_GUI_FONT));
+                        RECT r=item->rcItem;r.left+=10;r.right-=20;
+                        const auto label=wide(value);DrawTextW(item->hDC,label.c_str(),-1,&r,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+                        if(value==self->m_popupSelected)
+                        {
+                            const LONG x=item->rcItem.right-12,y=(r.top+r.bottom)/2;
+                            HPEN pen=CreatePen(PS_SOLID,2,RGB(105,180,245));HGDIOBJ oldPen=SelectObject(item->hDC,pen);
+                            MoveToEx(item->hDC,x-5,y,nullptr);LineTo(item->hDC,x-2,y+3);LineTo(item->hDC,x+4,y-4);
+                            SelectObject(item->hDC,oldPen);DeleteObject(pen);
+                        }
+                        SelectObject(item->hDC,old);return TRUE;
+                    }
                     if(item->CtlType==ODT_LISTBOX&&self->m_settings){self->drawSetting(*item);return TRUE;}
                     if(item->CtlType==ODT_BUTTON)
                     {
@@ -360,7 +400,8 @@ namespace nx
         StudioPanelView m_view;
         StudioPanelCommand m_pending;
         std::vector<size_t> m_visible;
-        std::string m_selectedKey;
+        std::string m_selectedKey,m_lastQuery,m_popupSelected;
+        std::vector<std::string> m_popupChoices;
         WNDPROC m_listProc=nullptr;
         bool m_settings=false,m_sliderDragging=false;
     };
