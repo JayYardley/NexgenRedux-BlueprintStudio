@@ -79,7 +79,7 @@ namespace nx
         double m_panelRefresh=0;
         std::vector<const BlueprintNodeSpec*> compatibleCatalogue() const;
         bool graphLeftHidden() const{return m_graphHideLeft||m_detachLeft;}
-        bool graphRightHidden() const{return m_graphHideRight||m_detachRight;}
+        bool graphRightHidden() const{return (m_graphHideRight||m_detachRight)&&!classDockVisible();}
         StudioPanelView floatingPanelView(unsigned panel) const;
         void openFloatingPanel(Services& s,unsigned panel);
         void updateFloatingPanels(Services& s);
@@ -87,6 +87,19 @@ namespace nx
         unsigned m_appearanceTheme=0,m_appearanceVision=0,m_appearanceAccent=0,m_appearanceWireWidth=1;
         bool m_appearanceShapes=false;
         void openActorGraph(bool construction);
+        unsigned m_dockedClass=0;
+        size_t m_classFirst=0;
+        std::string m_classFilter,m_classEditKey,m_classEditLabel,m_classEditValue,m_classEditContext;
+        bool m_classSearch=false,m_classReplace=false;
+        bool classDockVisible() const;
+        void toggleClassDock(Services& s,unsigned panel);
+        bool updateClassDock(Services& s,float x,float y,bool click);
+        bool updateClassEdit(Services& s,float x,float y,bool click);
+        void drawClassDock(Canvas& c);
+        void drawClassEdit(Canvas& c);
+        void cancelClassEdit(Input& input);
+        void applyClassCommand(StudioPanel kind,const StudioPanelCommand& command);
+        std::vector<StudioPanelRow> classDockRows(const StudioPanelView& view) const;
         std::string classPanelActor() const;
         std::string classPanelOwner() const;
         void openClassGraph(const std::string& name,bool construction);

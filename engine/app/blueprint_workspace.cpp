@@ -345,6 +345,7 @@ namespace nx
         stopTone(s);m_audioEditor=false;m_toneWav.clear();m_clipSource.clear();m_audioClip=BlueprintAudioClip{};
         s.platform->setEditorChrome(false);
         saveActorTab();cancelActorDrag();m_actorOrbit=false;m_splitter=0;m_actorEditor=false;m_contentDrag.clear();m_contentPanelDrag=false;releaseContentPreviews();
+        m_dockedClass=0;m_classEditKey.clear();m_classSearch=false;m_classFilter.clear();m_classFirst=0;
         releaseWidgetPreview();releasePlacementPreview();m_widgetDesigner=m_visualPlacement=false;
         checkpoint(s,true);saveLayout(s);
         cancelDrag();clearWire();m_quickDrag=m_quickMenu=m_pinMenu=m_rightDown=m_pinContext=false;m_layoutMenu=m_layoutDragging=false;m_graphBack.clear();m_focus=0;m_browsing=false;m_assetBrowser=false;s.input->setTyping(m_previousTyping);
@@ -480,7 +481,7 @@ namespace nx
                 {
                     const auto panel=static_cast<unsigned>(tool.panel);
                     const auto view=floatingPanelView(panel);
-                    if(view.enabled)openFloatingPanel(s,panel);
+                    if(view.enabled||m_dockedClass==panel)toggleClassDock(s,panel);
                     else m_status=view.help.empty()?"This class tool is unavailable in the current context.":view.help;
                     return true;
                 }
@@ -569,9 +570,9 @@ namespace nx
             else if(row==5&&graphOnly()){if(m_document.toggleWatch(m_graph,m_selection)){m_traceEnabled=true;m_status="Toggled node watch.";}else m_status="Select an execution node to watch.";}
             else if(row==6){if(m_device.ready())toggleRemoteTrace();else{m_traceEnabled=!m_traceEnabled;m_status=m_traceEnabled?"Trace enabled.":"Trace disabled.";}}
             else if(row==7&&graphOnly())openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Graphs));
-            else if(row==8)openFloatingPanel(s,static_cast<unsigned>(StudioPanel::ClassDefaults));
-            else if(row==9)openFloatingPanel(s,static_cast<unsigned>(StudioPanel::ClassSettings));
-            else if(row==10)openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Events));
+            else if(row==8)toggleClassDock(s,static_cast<unsigned>(StudioPanel::ClassDefaults));
+            else if(row==9)toggleClassDock(s,static_cast<unsigned>(StudioPanel::ClassSettings));
+            else if(row==10)toggleClassDock(s,static_cast<unsigned>(StudioPanel::Events));
             else if(row==11)openClassGraph("Construction",true);
             else if(row==12&&graphOnly())compileOnly(s);
         }
@@ -616,7 +617,7 @@ namespace nx
                 const bool enabled=tool.panel==StudioPanel::ClassDefaults?asset!=nullptr:
                     tool.panel==StudioPanel::ClassSettings?(asset!=nullptr||behaviour):
                     widget.empty()&&(asset!=nullptr||behaviour||screen);
-                shortcut(tool.x,tool.width,tool.label,enabled,(m_floatPanels&(1u<<static_cast<unsigned>(tool.panel)))!=0);
+                shortcut(tool.x,tool.width,tool.label,enabled,m_dockedClass==static_cast<unsigned>(tool.panel)||(m_floatPanels&(1u<<static_cast<unsigned>(tool.panel)))!=0);
             }
             if(graph)
             {
@@ -722,6 +723,7 @@ namespace nx
     {
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
         m_locationBack.clear();m_locationForward.clear();m_graphBookmarks.clear();m_restoringLocation=false;
+        m_dockedClass=0;m_classFirst=0;m_classFilter.clear();m_classEditKey.clear();m_classSearch=false;
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
         m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneScriptView=false;m_sceneScriptFirst=0;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
     }
@@ -10426,9 +10428,189 @@ namespace nx
         {m_floatPanels|=1u<<panel;m_status="Opened floating tool. Drag its title bar to another monitor.";saveLayout(s);}
         else m_status="Could not open the native floating panel on this platform.";
     }
+    bool BlueprintWorkspace::classDockVisible() const
+    {
+        return m_dockedClass!=0&&!m_browsing&&!m_tileActive&&!m_forestWorld&&!m_playing&&
+            (m_actorEditor||(!m_assetBrowser&&m_graph<m_document.graphs.size()));
+    }
+    void BlueprintWorkspace::toggleClassDock(Services& s,unsigned panel)
+    {
+        if(m_dockedClass==panel){m_dockedClass=0;return;}
+        const auto view=floatingPanelView(panel);
+        if(!view.enabled){m_status=view.help;return;}
+        if(m_floatPanels&(1u<<panel))
+        {
+            s.platform->closeStudioPanel(static_cast<StudioPanel>(panel));
+            m_floatPanels&=~(1u<<panel);saveLayout(s);
+        }
+        m_dockedClass=panel;m_classFirst=0;m_classFilter.clear();m_paletteDragging=false;
+        m_status="Class inspector docked. Float or close it from its header.";
+    }
+    std::vector<StudioPanelRow> BlueprintWorkspace::classDockRows(const StudioPanelView& view) const
+    {
+        if(m_classFilter.empty())return view.rows;
+        const auto lower=[](std::string value){for(char& ch:value)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));return value;};
+        const auto query=lower(m_classFilter);
+        std::vector<StudioPanelRow> rows;
+        for(const auto& row:view.rows)if(lower(row.label+" "+row.value).find(query)!=std::string::npos)rows.push_back(row);
+        return rows;
+    }
+    void BlueprintWorkspace::cancelClassEdit(Input& input)
+    {
+        m_classEditKey.clear();m_classSearch=false;m_classReplace=false;input.setTyping(false);
+    }
+    void BlueprintWorkspace::applyClassCommand(StudioPanel kind,const StudioPanelCommand& command)
+    {
+        const auto actor=classPanelActor(),owner=classPanelOwner();
+        if(kind==StudioPanel::ClassDefaults)
+        {
+            bool ok=false;
+            if(command.action==StudioPanelAction::Apply)ok=m_document.setVisualActorProperty(actor,0,command.key,command.value,m_status);
+            else if(command.key=="resetInherited")ok=m_document.resetVisualActorOverrides(actor,m_status,0);
+            if(ok){releasePlacementPreview();rebuildPins();filterCatalogue();}
+        }
+        else if(kind==StudioPanel::ClassSettings)
+        {
+            if(command.key=="derive"){std::string child;if(m_document.createVisualActorChild(actor,child,m_status))openActorViewport(child);}
+            else if(command.key=="parentActor"){const auto* asset=m_document.visualAsset(actor);if(asset&&!asset->dependencies.empty())openActorViewport(asset->dependencies.front());}
+            else if(command.key=="construction")openClassGraph("Construction",true);
+            else if(command.key=="parentBehaviour"&&command.action==StudioPanelAction::Apply)
+            {if(m_document.setBehaviourParent(owner,command.value,m_status)){rebuildPins();filterCatalogue();}}
+            else if(command.key.rfind("base:",0)==0&&actor.empty())
+            {if(m_document.setBehaviourParent(owner,command.key.substr(5),m_status)){rebuildPins();filterCatalogue();}}
+        }
+        else if(kind==StudioPanel::Events&&command.action==StudioPanelAction::Activate)openClassGraph(command.key,false);
+    }
+    bool BlueprintWorkspace::updateClassDock(Services& s,float x,float y,bool click)
+    {
+        if(!classDockVisible()||m_classSearch||!m_classEditKey.empty())return false;
+        const float right=m_actorEditor?kWidth-m_actorRightPanel:kRight;
+        if(!in(x,y,right+5,kTop,kWidth,kBottom))return false;
+        const auto view=floatingPanelView(m_dockedClass);
+        if(!view.enabled||m_splitter||m_actorOrbit||m_pinDrag||m_pan||m_quickDrag||m_minimapDragging||m_moveWire!=static_cast<size_t>(-1))return false;
+        if(click&&in(x,y,kWidth-34,kTop+3,kWidth-5,kTop+31)){m_dockedClass=0;return true;}
+        if(click&&in(x,y,kWidth-101,kTop+3,kWidth-39,kTop+31))
+        {
+            const auto panel=m_dockedClass;
+            openFloatingPanel(s,panel);
+            if(m_floatPanels&(1u<<panel))m_dockedClass=0;
+            return true;
+        }
+        if(click&&in(x,y,right+8,kTop+39,kWidth-8,kTop+69))
+        {m_classSearch=true;s.input->setTyping(true);return true;}
+        const auto rows=classDockRows(view);
+        const float top=kTop+80;
+        const size_t visible=static_cast<size_t>(std::max(1.f,std::floor((kBottom-top-6)/46.f)));
+        const size_t maxFirst=rows.size()>visible?rows.size()-visible:0;
+        m_classFirst=std::min(m_classFirst,maxFirst);
+        if(s.input->wheel()<0&&m_classFirst<maxFirst)++m_classFirst;
+        else if(s.input->wheel()>0&&m_classFirst)--m_classFirst;
+        if(click&&y>=top&&y<top+46.f*static_cast<float>(visible))
+        {
+            const size_t i=m_classFirst+static_cast<size_t>((y-top)/46.f);
+            if(i<rows.size())
+            {
+                const auto& row=rows[i];
+                if(row.editable)
+                {
+                    m_classEditKey=row.key;m_classEditLabel=row.label;m_classEditValue=row.value;m_classEditContext=view.context;
+                    m_classReplace=true;s.input->setTyping(true);
+                }
+                else if(row.key!="identity"&&row.key!="parentBehaviour")
+                {
+                    const StudioPanelCommand command{StudioPanelAction::Activate,view.context,row.key,{}};
+                    if(studioPanelCommandMatches(command,view))applyClassCommand(static_cast<StudioPanel>(m_dockedClass),command);
+                }
+            }
+        }
+        return true;
+    }
+    bool BlueprintWorkspace::updateClassEdit(Services& s,float x,float y,bool click)
+    {
+        if(!m_classSearch&&m_classEditKey.empty())return false;
+        auto& input=*s.input;
+        if(!classDockVisible()){cancelClassEdit(input);return true;}
+        const auto eraseLast=[](std::string& value)
+        {if(!value.empty()){size_t end=value.size()-1;while(end&&(static_cast<unsigned char>(value[end])&0xc0)==0x80)--end;value.resize(end);}};
+        if(m_classSearch)
+        {
+            const float right=m_actorEditor?kWidth-m_actorRightPanel:kRight;
+            if(click&&!in(x,y,right+8,kTop+39,kWidth-8,kTop+69))
+            {cancelClassEdit(input);return true;}
+            for(u32 i=0;i<input.typedCount();++i)
+            {
+                const auto ch=input.typed(i);
+                if(ch==13){cancelClassEdit(input);break;}
+                if(ch==8)eraseLast(m_classFilter);else if(ch>=32)appendCharacter(m_classFilter,ch,128);
+                m_classFirst=0;
+            }
+            return true;
+        }
+        const float dx=(kWidth-560)*.5f,dy=(kHeight-190)*.5f;
+        bool apply=click&&in(x,y,dx+324,dy+137,dx+424,dy+173);
+        if(click&&in(x,y,dx+434,dy+137,dx+544,dy+173)){cancelClassEdit(input);return true;}
+        for(u32 i=0;i<input.typedCount();++i)
+        {
+            const auto ch=input.typed(i);
+            if(ch==13){apply=true;break;}
+            if(ch==8){if(m_classReplace)m_classEditValue.clear();else eraseLast(m_classEditValue);m_classReplace=false;}
+            else if(ch>=32){if(m_classReplace){m_classEditValue.clear();m_classReplace=false;}appendCharacter(m_classEditValue,ch,4096);}
+        }
+        if(apply)
+        {
+            const auto view=floatingPanelView(m_dockedClass);
+            const StudioPanelCommand command{StudioPanelAction::Apply,m_classEditContext,m_classEditKey,m_classEditValue};
+            cancelClassEdit(input);
+            if(studioPanelCommandMatches(command,view))applyClassCommand(static_cast<StudioPanel>(m_dockedClass),command);
+            else m_status="Class selection changed. Reopen the property to edit it.";
+        }
+        return true;
+    }
+    void BlueprintWorkspace::drawClassDock(Canvas& c)
+    {
+        if(!classDockVisible())return;
+        const float right=m_actorEditor?kWidth-m_actorRightPanel:kRight,width=kWidth-right;
+        const auto view=floatingPanelView(m_dockedClass);
+        c.rect(right+2,kTop,width-2,kBottom-kTop,studioPanel);
+        studioSection(c,right+2,kTop,width-2,34);
+        c.clip(right+8,kTop+4,std::max(1.f,width-112),28);c.text(*m_font,view.title.c_str(),right+10,kTop+8,accent);c.noClip();
+        studioButton(c,kWidth-101,kTop+3,62,28,studioRaised);c.text(*m_font,"Float",kWidth-70,kTop+8,text,Align::Center);
+        studioButton(c,kWidth-34,kTop+3,29,28,studioRaised);c.text(*m_font,"X",kWidth-19.5f,kTop+8,text,Align::Center);
+        studioButton(c,right+8,kTop+39,width-16,30,studioField,m_classSearch?accent:studioBorder);
+        c.clip(right+12,kTop+39,width-24,30);drawEntryText(c,m_classFilter.c_str(),right+14,kTop+44,text,m_classSearch,"Search properties...",Align::Left,width-28);c.noClip();
+        const auto rows=classDockRows(view);
+        const float top=kTop+80;
+        const size_t visible=static_cast<size_t>(std::max(1.f,std::floor((kBottom-top-6)/46.f)));
+        const size_t maxFirst=rows.size()>visible?rows.size()-visible:0,first=std::min(m_classFirst,maxFirst);
+        for(size_t i=0;i<visible&&first+i<rows.size();++i)
+        {
+            const auto& row=rows[first+i];const float yy=top+46.f*static_cast<float>(i);
+            const bool actionable=row.editable||(row.key!="identity"&&row.key!="parentBehaviour");
+            const bool hover=view.enabled&&actionable&&in(m_studioPointerX,m_studioPointerY,right+7,yy,kWidth-7,yy+44);
+            c.rect(right+8,yy,width-16,44,hover?studioSelected:studioRaised);
+            c.clip(right+12,yy,width-28,22);c.text(*m_font,row.label.c_str(),right+13,yy+2,view.enabled?text:muted);c.noClip();
+            const std::string value=row.editable?(row.value.empty()?"Default / empty":row.value):row.value.empty()?(actionable?"Open / apply":""):row.value;
+            if(row.editable)studioButton(c,right+12,yy+22,width-24,20,studioField);
+            c.clip(right+15,yy+21,width-34,22);c.text(*m_font,value.c_str(),right+16,yy+22,row.editable?text:muted);c.noClip();
+        }
+        if(rows.empty())c.paragraph(*m_font,(m_classFilter.empty()?view.help:"No matching properties.").c_str(),right+12,top,width-24,muted);
+        if(maxFirst){const float track=std::max(1.f,kBottom-top-6),thumb=std::max(14.f,track*static_cast<float>(visible)/static_cast<float>(rows.size()));c.rect(kWidth-5,top+(track-thumb)*static_cast<float>(first)/static_cast<float>(maxFirst),3,thumb,accent);}
+    }
+    void BlueprintWorkspace::drawClassEdit(Canvas& c)
+    {
+        if(m_classEditKey.empty())return;
+        const float x=(kWidth-560)*.5f,y=(kHeight-190)*.5f;
+        c.rect(0,0,kWidth,kHeight,{0,0,0,0.65f});c.roundRect(x,y,560,190,6,studioChrome);
+        c.clip(x+16,y+12,528,30);c.text(*m_font,m_classEditLabel.c_str(),x+16,y+15,accent);c.noClip();
+        studioButton(c,x+16,y+50,528,38,studioField,accent);
+        c.clip(x+22,y+50,516,38);drawEntryText(c,m_classEditValue.c_str(),x+24,y+59,text,true,nullptr,Align::Left,512);c.noClip();
+        c.text(*m_font,"Enter = Apply | Escape = Cancel",x+16,y+105,muted);
+        studioButton(c,x+324,y+137,100,36,studioAction);c.text(*m_font,"Apply",x+374,y+145,text,Align::Center);
+        studioButton(c,x+434,y+137,110,36,studioRaised);c.text(*m_font,"Cancel",x+489,y+145,text,Align::Center);
+    }
     void BlueprintWorkspace::updateFloatingPanels(Services& s)
     {
-        if(!m_floatPanels)return;
+        if(!m_floatPanels||!m_classEditKey.empty()||m_classSearch)return;
         const double panelNow=s.platform->seconds();
         if(panelNow<m_panelRefresh)return;
         m_panelRefresh=panelNow+0.10;
@@ -10450,25 +10632,7 @@ namespace nx
             {m_status="Panel selection changed or editor is busy. Select the item again.";continue;}
             if(kind==StudioPanel::ClassDefaults||kind==StudioPanel::ClassSettings||kind==StudioPanel::Events)
             {
-                const auto actor=classPanelActor(),owner=classPanelOwner();
-                if(kind==StudioPanel::ClassDefaults)
-                {
-                    bool ok=false;
-                    if(command.action==StudioPanelAction::Apply)ok=m_document.setVisualActorProperty(actor,0,command.key,command.value,m_status);
-                    else if(command.key=="resetInherited")ok=m_document.resetVisualActorOverrides(actor,m_status,0);
-                    if(ok){releasePlacementPreview();rebuildPins();filterCatalogue();}
-                }
-                else if(kind==StudioPanel::ClassSettings)
-                {
-                    if(command.key=="derive"){std::string child;if(m_document.createVisualActorChild(actor,child,m_status))openActorViewport(child);}
-                    else if(command.key=="parentActor"){const auto* asset=m_document.visualAsset(actor);if(asset&&!asset->dependencies.empty())openActorViewport(asset->dependencies.front());}
-                    else if(command.key=="construction")openClassGraph("Construction",true);
-                    else if(command.key=="parentBehaviour"&&command.action==StudioPanelAction::Apply)
-                    {if(m_document.setBehaviourParent(owner,command.value,m_status)){rebuildPins();filterCatalogue();}}
-                    else if(command.key.rfind("base:",0)==0&&actor.empty())
-                    {if(m_document.setBehaviourParent(owner,command.key.substr(5),m_status)){rebuildPins();filterCatalogue();}}
-                }
-                else if(command.action==StudioPanelAction::Activate)openClassGraph(command.key,false);
+                applyClassCommand(kind,command);
                 continue;
             }
             if(kind==StudioPanel::Lighting)
@@ -10796,6 +10960,7 @@ namespace nx
         if (input.pressed(Action::Menu))
         {
             if(m_studioMenu>=0){m_studioMenu=-1;return;}
+            if(m_classSearch||!m_classEditKey.empty()){cancelClassEdit(input);m_left=input.raw().mouseButtons[0];return;}
             if(m_tileActive){if(m_tileDraft==m_tileBase||s.platform->showMessage("Discard tile changes","Close without saving the native scene draft?",true)){m_tileActive=false;m_tileUndo.clear();m_tileLayers.clear();m_placementReady=false;}return;}
             if(!m_notice.empty()){m_notice.clear();m_left=input.raw().mouseButtons[0];return;}
             if(m_audioEditor){stopTone(s);m_audioEditor=false;m_status="Audio editor closed.";return;}
@@ -10826,7 +10991,7 @@ namespace nx
             returnToRedux(s);return;
         }
         std::string dropped;
-        if (!m_tileActive && !m_marquee && !m_drag && !m_layoutDragging && !m_layoutMenu && !m_pinMenu && !m_pinDrag && !m_quickDrag && !m_quickMenu && !m_focus && !m_browsing && s.platform->takeDropped(dropped))
+        if (!m_classSearch && m_classEditKey.empty() && !m_tileActive && !m_marquee && !m_drag && !m_layoutDragging && !m_layoutMenu && !m_pinMenu && !m_pinDrag && !m_quickDrag && !m_quickMenu && !m_focus && !m_browsing && s.platform->takeDropped(dropped))
         {
             if(m_audioEditor)m_status="Close audio synthesis before importing files.";
             else if(m_assetBrowser&&m_assetLibrary)m_status="Switch to Media before importing files.";
@@ -10858,7 +11023,9 @@ namespace nx
         if(!left)m_paletteDragging=false;
         const bool right=raw.mouseButtons[1];
         if(kWidth>1500&&click&&!modalOpen()&&!m_actorEditor&&!m_tileActive&&in(x,y,1400,39,1500,69)){openFloatingPanel(s,0);m_left=left;return;}
+        if(updateClassEdit(s,x,y,click)){m_left=left;return;}
         if(updateStudioMenu(s,x,y,click)){m_left=left;return;}
+        if(updateClassDock(s,x,y,click)){m_left=left;return;}
         if(updateWorkspaceModes(s,x,y,click)){m_left=left;return;}
         if(m_visualWorkspace&&visualTabOpen()&&!m_sceneDeleteConfirm&&!m_visualInput&&!m_placementDragging&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&!m_widgetPreviewDrag&&click&&in(x,y,504,39,742,69))
         {if(x<604)playWorkspace(s);else if(x>=610)compileAndExport(s);m_left=left;return;}
@@ -11911,7 +12078,7 @@ namespace nx
             else{m_actorTabId.clear();m_actorTabScreen.clear();m_contentFirst=0;m_contentDrag.clear();resetGraphTabs();m_document.create();m_filePath.clear();m_fileBaseline.clear();m_checkpointRevision=static_cast<size_t>(-1);m_graphBack.clear();m_first=0;selectGraph(0);m_status="New Blueprint.";}
             m_left=left;return;
         }
-        if(!graphRightHidden()&&!m_drag&&(m_paletteDragging||in(x,y,kRight,kTop,kWidth,kBottom)))
+        if(!classDockVisible()&&!graphRightHidden()&&!m_drag&&(m_paletteDragging||in(x,y,kRight,kTop,kWidth,kBottom)))
         {
             const bool back=m_query.empty()&&!m_paletteGroup.empty();
             const size_t visible=kPaletteRows-(back?1u:0u);
@@ -12277,7 +12444,7 @@ namespace nx
         c.design(kWidth,kHeight);
         if(m_forestWorld){drawForestPreview(c);return;}
         if(m_tileActive){drawTileEditor(c);return;}
-        if(m_actorEditor){drawActorEditor(c);drawStudioMenu(c);return;}
+        if(m_actorEditor){drawActorEditor(c);if(!m_visualInput&&!m_actorCollisionMenu)drawClassDock(c);drawStudioMenu(c);drawClassEdit(c);return;}
         c.rect(0,0,kWidth,kHeight,studioCanvas);
         c.gradient(0,0,kWidth,kTop,studioChrome,studioPanel);
         c.rect(0,34,kWidth,1,studioBorder);
@@ -12634,7 +12801,8 @@ namespace nx
         const char* actions[]={"Variables","+ Screen","- Screen","+ Function","- Function","New BP"};
         for(unsigned i=0;i<6;++i){const float cell=kLeft/3.f,xx=cell*static_cast<float>(i%3),yy=kBottom-(i<3?66.f:34.f);c.roundRect(xx+2,yy,cell-4,30,4,i==2||i==4?Color{0.32f,0.19f,0.23f,1}:studioAction);c.clip(xx+3,yy,cell-6,30);c.text(*m_font,actions[i],xx+cell/2,yy+6,text,Align::Center);c.noClip();}
         }
-        if(!graphRightHidden())
+        if(classDockVisible())drawClassDock(c);
+        else if(!graphRightHidden())
         {
         studioSection(c,kRight+2,kTop,kWidth-kRight-2,32);c.text(*m_font,"NODE LIBRARY",kRight+12,kTop+10,accent);
         c.roundRect(kRight+8,kTop+38,kWidth-kRight-16,30,4,m_focus==1?Color{0.24f,0.35f,0.48f,1}:studioField);
@@ -13119,6 +13287,7 @@ namespace nx
             if(visualTabOpen()){drawGraphTabs(c);if(m_visualWorkspace){c.rect(0,38,kWidth,32,studioChrome);drawWorkspaceModes(c);drawWorkspaceAction(c,504,100,"Play test",true);drawWorkspaceAction(c,610,132,"Export project",false);if(m_widgetDesigner){drawWorkspaceAction(c,8,116,"Link to screen",false);drawWorkspaceAction(c,130,116,"New widget",false);}}}
         }
         drawStudioMenu(c);
+        drawClassEdit(c);
         if(!m_notice.empty())
         {
             c.rect(0,0,kWidth,kHeight,{0,0,0,0.62f});c.push();c.translate(modalX(),modalY());
