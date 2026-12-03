@@ -5,6 +5,7 @@
 #include "script/studio_launch.h"
 #include "script/source_fingerprint.h"
 #include "base/json_tree.h"
+#include "base/baked_indirect.h"
 #include "tools/blueprint/native_document.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
@@ -119,6 +120,52 @@ NX_TEST(nativeStaticModelBakeRecipe)
         NX_EXPECT(recipe.count()==33&&recipe[0u].number()==7&&recipe[30u].number()==1.5f&&recipe[31u].number()==3&&recipe[32u].number()==0);
     }
     NX_EXPECT(doc.setSceneLighting("Screen","bakeResolution","0",error)&&compileBlueprint(doc,source,error)&&source.find("bakedModel")==std::string::npos);
+}
+NX_TEST(nativeMixedGeometryBounceBudget)
+{
+    BlueprintDocument doc;doc.create();std::string error,receiver,box;
+    const bool made=doc.createPlacedPrimitive("Screen","box","0,0,0",receiver,error)&&
+        doc.setVisualActorProperty(receiver,0,"model","asset:model/room.glb",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&
+        doc.setSceneLighting("Screen","mode","raster",error)&&
+        doc.setSceneLighting("Screen","sun","0",error)&&
+        doc.setSceneLighting("Screen","bakeBounce","1",error);
+    NX_EXPECT(made);if(!made)return;
+    for(const char* position:{"3,0,0","6,0,0","9,0,0","12,0,0"})
+    {
+        const bool ok=doc.createPlacedPrimitive("Screen","box",position,box,error)&&
+            doc.setVisualActorProperty(box,0,"size","1,1,1",error);
+        NX_EXPECT(ok);if(!ok)return;
+    }
+    BlueprintBakeExport offline;
+    offline.emitters=[](void*,size_t,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned capacity)->unsigned
+    {
+        if(!capacity)return 0;
+        patches[0]={{42,1,0},{0,1,0},{0,0,0},1};emission[0]={1,0,0};owners[0]=999;
+        return 1;
+    };
+    const auto& graph=doc.graphs[0];
+    for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)
+        if(pin.pin=="id"&&pin.value==receiver)
+        {
+            std::string actor;
+            NX_EXPECT(doc.visualActorInstance(receiver,"Screen",graph.nodes[i].values,actor,error));
+            const auto bake=[&](BlueprintBakeExport* exporter)
+            {
+                std::string json=actor;JsonTree tree;
+                const bool ok=doc.bakeActorLightmap(graph,i,json,error,exporter)&&tree.parse(json.data(),json.size());
+                NX_EXPECT(ok);if(!ok)return false;
+                const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+                constexpr unsigned patchStart=7+4*10+1;
+                NX_EXPECT(recipe.count()==patchStart+24*10&&recipe[patchStart-1].number()==24);
+                bool found=false;
+                for(unsigned at=patchStart;at+9<recipe.count();at+=10)
+                    if(recipe[at].number()==42&&recipe[at+6].number()==.5f)found=true;
+                return found;
+            };
+            NX_EXPECT(!bake(nullptr));NX_EXPECT(bake(&offline));return;
+        }
+    NX_EXPECT(false);
 }
 NX_TEST(nativeDiffuseBounceCountPersistence)
 {

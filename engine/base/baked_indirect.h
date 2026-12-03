@@ -8,6 +8,9 @@ namespace nx::bakedIndirect
     struct Patch {Vec3 place,normal,colour;float area=0;};
     // Authoring-only shortlist limits. Exported/runtime patches stay at 24.
     constexpr unsigned maxPerModel=6,maxCandidatesPerModel=12,maxCandidates=48;
+    // The native document bake accepts at most 48 placed actors. All box
+    // faces may compete with the bounded imported model shortlist.
+    constexpr unsigned maxBoxCandidates=48*6,maxSceneCandidates=maxBoxCandidates+maxCandidates;
     inline float peak(Vec3 rgb){return fmaxf(0,fmaxf(rgb.x,fmaxf(rgb.y,rgb.z)));}
     inline float materialPriority(float area,Vec3 albedo,Vec3 emission)
     {return area*(.1f+peak(albedo)+2.f*peak(emission));}
@@ -20,9 +23,9 @@ namespace nx::bakedIndirect
     template<class Owner>
     unsigned selectCandidates(const float* scores,const Owner* owners,unsigned count,unsigned capacity,unsigned* selected)
     {
-        if(!scores||!owners||!selected||count>maxCandidates)return 0;
+        if(!scores||!owners||!selected||count>maxSceneCandidates)return 0;
         if(capacity>maxPatches)capacity=maxPatches;
-        bool used[maxCandidates]={};
+        bool used[maxSceneCandidates]={};
         unsigned n=0;
         while(n<capacity)
         {
