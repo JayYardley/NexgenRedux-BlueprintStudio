@@ -9774,13 +9774,14 @@ namespace nx
                     add("scene:bakeOff","Static lightmap bake: off",authored->bakeResolution==0?"Selected":"");
                     add("scene:bake16","Static lightmap bake: 16 x 16",authored->bakeResolution==16?"Selected":"");
                     add("scene:bake32","Static lightmap bake: 32 x 32",authored->bakeResolution==32?"Selected":"");
+                    add("scene:bakeBounce","Baked diffuse bounce strength (0 = off)",sceneNumber(authored->bakeBounce),true);
                     add("scene:reflections","Scene SSR strength",sceneNumber(authored->reflections),true);
                     add("scene:ao","Scene AO strength",sceneNumber(authored->ao),true);
                     add("scene:aoRadius","Scene AO radius",sceneNumber(authored->aoRadius),true);
                     add("scene:exposure","Scene exposure target",sceneNumber(authored->exposure),true);
                     add("scene:exposureRange","Scene exposure range",sceneNumber(authored->exposureRange),true);
                     view.context+="/"+m_document.assetRoot+"/"+assetScreen();
-                    view.help+=" Scene rows save with the project and compile before On Enter graph actions. Static lightmap bake supports rotated planes and boxes (including textured surfaces), and oriented box blockers in a simple constant actor-only On Enter scene; other scenes keep dynamic lighting. Place a Reflection Probe from Lights for cached off-screen reflections.";
+                    view.help+=" Scene rows save with the project and compile before On Enter graph actions. Static lightmap bake supports rotated planes, boxes and bounded diffuse imported models in simple constant actor-only On Enter scenes. Optional baked bounce transfers direct light from coloured box faces; other scenes keep dynamic lighting. Place a Reflection Probe from Lights for cached off-screen reflections.";
                 }
             }
             add("infoRays","GPU ray capability",m_previewRayAvailable?"Available":"Unavailable");

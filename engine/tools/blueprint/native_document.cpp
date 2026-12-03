@@ -5,6 +5,7 @@
 #include "ui/scale_box.h"
 #include "base/json_tree.h"
 #include "base/baked_geometry.h"
+#include "base/baked_indirect.h"
 #include "base/json_value.h"
 #include <algorithm>
 #include <cmath>
@@ -742,7 +743,8 @@ namespace nx
             {"aoRadius",&BlueprintSceneLighting::aoRadius,0.05f,10},{"exposure",&BlueprintSceneLighting::exposure,0,1},
             {"exposureRange",&BlueprintSceneLighting::exposureRange,1,8},{"sun",&BlueprintSceneLighting::sun,0,4},
             {"ambient",&BlueprintSceneLighting::ambient,0,4},{"shadows",&BlueprintSceneLighting::shadows,0,1},
-            {"shadowDistance",&BlueprintSceneLighting::shadowDistance,1,500},{"bakeResolution",&BlueprintSceneLighting::bakeResolution,0,32}
+            {"shadowDistance",&BlueprintSceneLighting::shadowDistance,1,500},{"bakeResolution",&BlueprintSceneLighting::bakeResolution,0,32},
+            {"bakeBounce",&BlueprintSceneLighting::bakeBounce,0,1}
         };
     }
     bool BlueprintSceneLighting::valid() const
@@ -2774,7 +2776,7 @@ namespace nx
             if(!value.isArray()||value.count()!=3)return fallback;
             return {value[0u].number(),value[1u].number(),value[2u].number()};
         }
-        struct BakeBox {BakeVector place,half;Quat inverse;size_t node;};
+        struct BakeBox {BakeVector place,half;Quat inverse;size_t node;BakeVector colour;};
         struct BakeLight {BakeVector place,colour,forward;float radius,outer,inner;bool shadows;};
         bool bakeBlocked(BakeVector at,BakeVector direction,float reach,const std::vector<BakeBox>& boxes,size_t receiver)
         {
@@ -2862,7 +2864,8 @@ namespace nx
                 ++modelReceivers;if(index==node)modelReceiver=true;
             }
             if(box&&solid&&item["shadow"].flag(true))
-                boxes.push_back({place,extent*0.5f,turn.conjugate(),index});
+                boxes.push_back({place,extent*0.5f,turn.conjugate(),index,
+                    {std::clamp(item["color"][0u].number(1),0.f,1.f),std::clamp(item["color"][1u].number(1),0.f,1.f),std::clamp(item["color"][2u].number(1),0.f,1.f)}});
             if(item["light"].exists()&&item["range"].number(8)>0&&lights.size()<16)
             {
                 const auto colour=item["light"];
@@ -2879,6 +2882,46 @@ namespace nx
         const BakeVector sun=BakeVector{0.4f,0.8f,0.45f}*(1.f/std::sqrt(0.4f*0.4f+0.8f*0.8f+0.45f*0.45f));
         const float sunStrength=settings.mode=="inherit"?1.f:settings.sun,ambient=settings.mode=="inherit"?1.f:settings.ambient;
         const float shadow=settings.mode=="inherit"?0.75f:settings.shadows,reach=settings.mode=="inherit"?40.f:settings.shadowDistance;
+        const auto directAt=[&](Vec3 point,Vec3 normal,size_t skip)
+        {
+            const float direct=std::max(0.f,normal.dot(sun))*sunStrength*(bakeBlocked(point,sun,reach,boxes,skip)?1.f-shadow:1.f);
+            Vec3 rgb=Vec3{0.9f,0.86f,0.78f}*direct;
+            for(const auto& light:lights)
+            {
+                const auto delta=light.place-point;const float distance=delta.length();
+                if(distance<0.001f||distance>=light.radius)continue;
+                const auto way=delta/distance;const float falloff=1-distance/light.radius;
+                float power=std::max(0.f,normal.dot(way))*falloff*falloff;
+                if(power<=0)continue;
+                if(light.outer>-1.5f)power*=std::clamp((-way.dot(light.forward)-light.outer)/std::max(0.0001f,light.inner-light.outer),0.f,1.f);
+                if(light.shadows&&bakeBlocked(point,way,distance-0.005f,boxes,skip))power=0;
+                rgb=rgb+light.colour*power;
+            }
+            return rgb;
+        };
+        bakedIndirect::Patch patches[bakedIndirect::maxPatches];unsigned patchCount=0;
+        // At most four source boxes, in stable authored order. Never bounce
+        // a receiver from its own faces, and use direct light only.
+        if(settings.bakeBounce>0)
+        {
+            for(const auto& box:boxes)
+            {
+                if(box.node==node)continue;
+                if(patchCount+6>bakedIndirect::maxPatches)break;
+                const Quat turn=box.inverse.conjugate();const Vec3 extent=box.half*2.f;
+                for(unsigned face=0;face<6;++face)
+                {
+                    const auto local=bakedGeometry::point(face,.5f,.5f);
+                    const auto normal=turn.rotate(bakedGeometry::normal(face));
+                    const auto point=box.place+turn.rotate({local.x*extent.x,local.y*extent.y,local.z*extent.z})+normal*.01f;
+                    const auto light=directAt(point,normal,box.node);
+                    const float area=face<2?extent.x*extent.y:face<4?extent.z*extent.y:extent.x*extent.z;
+                    const float gain=settings.bakeBounce*.5f;
+                    patches[patchCount++]={point,normal,{std::clamp(light.x*box.colour.x,0.f,1.f)*gain,
+                        std::clamp(light.y*box.colour.y,0.f,1.f)*gain,std::clamp(light.z*box.colour.z,0.f,1.f)*gain},area};
+                }
+            }
+        }
         if(modelReceiver)
         {
             // The native model loader owns actual vertex/LOD geometry. Export
@@ -2890,12 +2933,17 @@ namespace nx
             recipe->setArray();
             const auto append=[&](double value){auto* field=recipe->add();if(!field)return false;field->setNumber(value);return true;};
             const auto vec=[&](Vec3 value){return append(value.x)&&append(value.y)&&append(value.z);};
-            if(!append(1)||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
+            if(!append(patchCount?2:1)||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
                 !append(static_cast<double>(boxes.size()))||!append(static_cast<double>(lights.size())))return false;
             for(const auto& box:boxes)if(!vec(box.place)||!vec(box.half)||!append(box.inverse.x)||!append(box.inverse.y)||
                 !append(box.inverse.z)||!append(box.inverse.w))return false;
             for(const auto& light:lights)if(!vec(light.place)||!vec(light.colour)||!vec(light.forward)||!append(light.radius)||
                 !append(light.outer)||!append(light.inner)||!append(light.shadows?1:0))return false;
+            if(patchCount)
+            {
+                if(!append(patchCount))return false;
+                for(unsigned i=0;i<patchCount;++i){const auto& patch=patches[i];if(!vec(patch.place)||!vec(patch.normal)||!vec(patch.colour)||!append(patch.area))return false;}
+            }
             json=root.write(true);error.clear();return true;
         }
         static constexpr char hex[]="0123456789abcdef";
@@ -2915,24 +2963,14 @@ namespace nx
                 const float v=(static_cast<float>(y)+(static_cast<float>(sy)+0.5f)*0.5f)/static_cast<float>(resolution);
                 const auto local=bakedGeometry::point(surface,u,v);
                 const BakeVector p=receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*0.005f;
-                const float direct=std::max(0.f,normal.dot(sun))*sunStrength*(bakeBlocked(p,sun,reach,boxes,node)?1.f-shadow:1.f);
-                BakeVector rgb=fill+BakeVector{0.9f,0.86f,0.78f}*direct;
-                for(const auto& l:lights)
-                {
-                    const auto delta=l.place-p;const float distance=std::sqrt(delta.dot(delta));
-                    if(distance<0.001f||distance>=l.radius)continue;
-                    const auto direction=delta*(1.f/distance);const float relative=distance/l.radius;
-                    float power=std::max(0.f,normal.dot(direction))*(1-relative)*(1-relative);
-                    if(power<=0)continue;
-                    if(l.outer>-1.5f)
-                    {
-                        const float cosine=-direction.dot(l.forward);
-                        power*=std::clamp((cosine-l.outer)/std::max(0.0001f,l.inner-l.outer),0.f,1.f);
-                    }
-                    if(l.shadows&&bakeBlocked(p,direction,distance-0.005f,boxes,node))power=0;
-                    rgb=rgb+l.colour*power;
-                }
+                const auto rgb=fill+directAt(p,normal,node);
                 sum=sum+rgb;
+            }
+            if(patchCount)
+            {
+                const auto local=bakedGeometry::point(surface,(static_cast<float>(x)+.5f)/static_cast<float>(resolution),(static_cast<float>(y)+.5f)/static_cast<float>(resolution));
+                const Vec3 point=receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*.005f;
+                sum=sum+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !bakeBlocked(point,way,distance-.005f,boxes,node);})*4.f;
             }
             for(float channel:{sum.x,sum.y,sum.z})
             {

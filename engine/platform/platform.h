@@ -295,7 +295,7 @@ namespace nx
             if(row->key=="aoRadius")return {0.05,10,false};
             if(row->key=="ssrStrength"||row->key=="aoStrength"||row->key=="exposure")return {0,1,false};
             if(row->key=="exposureRange"||row->key=="scene:exposureRange")return {1,8,false};
-            if(row->key=="scene:reflections"||row->key=="scene:ao"||row->key=="scene:exposure"||row->key=="scene:shadows")return {0,1,false};
+            if(row->key=="scene:reflections"||row->key=="scene:ao"||row->key=="scene:exposure"||row->key=="scene:shadows"||row->key=="scene:bakeBounce")return {0,1,false};
             if(row->key=="scene:aoRadius")return {0.05,10,false};
             if(row->key=="scene:sun"||row->key=="scene:ambient")return {0,4,false};
             if(row->key=="scene:shadowDistance")return {1,500,false};

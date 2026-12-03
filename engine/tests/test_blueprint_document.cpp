@@ -84,6 +84,36 @@ NX_TEST(nativeStaticModelBakeRecipe)
     }
     NX_EXPECT(doc.setSceneLighting("Screen","bakeResolution","0",error)&&compileBlueprint(doc,source,error)&&source.find("bakedModel")==std::string::npos);
 }
+NX_TEST(nativeBakedDiffuseBounce)
+{
+    BlueprintDocument doc;doc.create();std::string error,plane,box,bytes;
+    const bool made=doc.createPlacedPrimitive("Screen","plane","0,0,0",plane,error)&&
+        doc.setVisualActorProperty(plane,0,"size","8,1,8",error)&&
+        doc.createPlacedPrimitive("Screen","box","0,1,2",box,error)&&
+        doc.setVisualActorProperty(box,0,"color","1,0,0,1",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&
+        doc.setSceneLighting("Screen","mode","raster",error)&&doc.setSceneLighting("Screen","ambient","0.1",error)&&
+        doc.setSceneLighting("Screen","sun","0.3",error);
+    NX_EXPECT(made);if(!made)return;
+    const auto bake=[&](std::string& pixels)
+    {
+        const auto& graph=doc.graphs[0];
+        for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)if(pin.pin=="id"&&pin.value==plane)
+        {
+            std::string actor;JsonTree tree;
+            if(!doc.visualActorInstance(plane,"Screen",graph.nodes[i].values,actor,error)||!doc.bakeActorLightmap(graph,i,actor,error)||!tree.parse(actor.data(),actor.size()))return false;
+            pixels=tree.root()["entities"][0u]["bakedLightmap"].text();return true;
+        }
+        return false;
+    };
+    std::string first,second;
+    NX_EXPECT(bake(first)&&first.size()==16*16*6);
+    NX_EXPECT(!doc.setSceneLighting("Screen","bakeBounce","1.1",error));
+    NX_EXPECT(doc.setSceneLighting("Screen","bakeBounce","1",error)&&bake(second)&&second.size()==first.size()&&second!=first);
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.sceneLighting("Screen")->bakeBounce==1);
+    NX_EXPECT(doc.undo()&&bake(second)&&second==first);
+}
 NX_TEST(nativeReflectionProbeActorRoundTrip)
 {
     BlueprintDocument doc;doc.create();std::string error,id,bytes,source;

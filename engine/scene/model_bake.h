@@ -1,6 +1,7 @@
 #pragma once
 #include "assets/model.h"
 #include "base/json_tree.h"
+#include "base/baked_indirect.h"
 #include <math.h>
 
 namespace nx
@@ -16,11 +17,14 @@ namespace nx
         u32 boxCount=0,lightCount=0;
         Box boxes[maxBoxes];
         Light lights[maxLights];
+        u32 patchCount=0;
+        bakedIndirect::Patch patches[bakedIndirect::maxPatches];
 
         static float clamp(float v,float low,float high){return fminf(high,fmaxf(low,v));}
         bool read(JsonTree::Value value)
         {
-            if(!value.isArray()||value.count()<7||value[0u].number()!=1)return false;
+            if(!value.isArray()||value.count()<7||(value[0u].number()!=1&&value[0u].number()!=2))return false;
+            const bool indirect=value[0u].number()==2;patchCount=0;
             u32 cursor=1;
             const auto readNumber=[&](float& out,float low,float high)
             {
@@ -34,7 +38,8 @@ namespace nx
                 !readNumber(boxesCount,0,static_cast<float>(maxBoxes))||!readNumber(lightsCount,0,static_cast<float>(maxLights))||
                 floorf(boxesCount)!=boxesCount||floorf(lightsCount)!=lightsCount)return false;
             boxCount=static_cast<u32>(boxesCount);lightCount=static_cast<u32>(lightsCount);
-            if(value.count()!=7+boxCount*10+lightCount*13)return false;
+            const u32 baseCount=7+boxCount*10+lightCount*13;
+            if(indirect?value.count()<=baseCount:value.count()!=baseCount)return false;
             for(u32 i=0;i<boxCount;++i)
             {
                 auto& b=boxes[i];
@@ -50,6 +55,19 @@ namespace nx
                     !readNumber(a.radius,.000001f,1000)||!readNumber(a.outer,-2,1)||!readNumber(a.inner,-2,1)||
                     !readNumber(cast,0,1)||(cast!=0&&cast!=1)||a.inner<a.outer)return false;
                 a.shadows=cast==1;
+            }
+            if(indirect)
+            {
+                float count=0;
+                if(!readNumber(count,1,static_cast<float>(bakedIndirect::maxPatches))||floorf(count)!=count)return false;
+                patchCount=static_cast<u32>(count);
+                if(value.count()!=baseCount+1+patchCount*10)return false;
+                for(u32 i=0;i<patchCount;++i)
+                {
+                    auto& patch=patches[i];
+                    if(!readVec(patch.place,-2000000,2000000)||!readVec(patch.normal,-1,1)||!readVec(patch.colour,0,.5f)||!readNumber(patch.area,0,1e12f))return false;
+                    const float norm=patch.normal.dot(patch.normal);if(norm<.99f||norm>1.01f)return false;
+                }
             }
             return true;
         }
@@ -90,6 +108,7 @@ namespace nx
                 if(power>0&&a.shadows&&blocked(point,way,distance-.005f))power=0;
                 rgb=rgb+a.colour*power;
             }
+            if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !blocked(point,way,distance-.005f);});
             return {clamp(rgb.x,0,1),clamp(rgb.y,0,1),clamp(rgb.z,0,1)};
         }
         bool eligible(const ModelData& model)const

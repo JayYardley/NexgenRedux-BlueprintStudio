@@ -1166,6 +1166,20 @@ NX_TEST(nativeTexturedLightmapMesh)
     NX_EXPECT(last.u==1&&last.v==1&&last.x==0.5f&&last.z==0.5f&&last.r==240&&last.g==240);
     NX_EXPECT(mesh.indices[0]==0&&mesh.indices[1]==9&&mesh.indices[2]==10);
 }
+NX_TEST(nativeBakedIndirectPatch)
+{
+    const bakedIndirect::Patch patch{{0,1,0},{0,-1,0},{.5f,0,0},4};
+    const auto visible=[](unsigned,Vec3,float){return true;};
+    const auto blocked=[](unsigned,Vec3,float){return false;};
+    const auto lit=bakedIndirect::sample({0,0,0},{0,1,0},&patch,1,visible);
+    NX_EXPECT(lit.x>0.2f&&lit.x<=.35f&&lit.y==0&&lit.z==0);
+    NX_EXPECT(bakedIndirect::sample({0,0,0},{0,1,0},&patch,1,blocked)==Vec3());
+    NX_EXPECT(bakedIndirect::sample({0,0,0},{0,-1,0},&patch,1,visible)==Vec3());
+    ModelBake recipe;JsonTree tree;
+    const char versionTwo[]="[2,0,0,0,40,0,0,1,0,1,0,0,-1,0,0.5,0,0,4]";
+    NX_EXPECT(tree.parse(versionTwo,sizeof(versionTwo)-1)&&recipe.read(tree.root())&&recipe.patchCount==1);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0}).x>0.2f);
+}
 NX_TEST(nativeStaticModelVertexBake)
 {
     ModelBake recipe;JsonTree tree;
