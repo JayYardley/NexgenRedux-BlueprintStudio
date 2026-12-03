@@ -544,3 +544,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Post-Beta 8.9 graph/class workspace design reference (planned)
 - Recorded [screenshot-derived workspace requirements](BLUEPRINT_WORKSPACE_REFERENCE.md) with prioritized native editor tasks and acceptance tests. Audit existing implementation first: Components/My Blueprint tree, Class Settings/Defaults, context-valid event creation, compiler status/diagnostics, graph navigation and optional dependency highlighting. Debug-instance and override actions depend on verified native support. Documentation only; no code, in-flight release branch or tag changes.
+
+### Post-8.9 Settings scroll and custom window chrome (development)
+- Windows screenshot showed copied/overlapping owner-drawn rows after scrolling. Replace incremental native list painting with a clipped, full-client double-buffered row repaint, constant value/reset alignment and a thin draggable scroll indicator; retain keyboard and wheel navigation, filter, reset and exact inputs. Skip redundant child MoveWindow calls and use a frameless Settings-only client titlebar with native hit-test move/resize and close; other floating tools keep existing frames. Actual Windows scroll/resize/DPI visual acceptance and strict build remain required. No release branch changed.

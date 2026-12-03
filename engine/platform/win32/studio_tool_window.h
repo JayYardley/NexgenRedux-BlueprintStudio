@@ -23,20 +23,20 @@ namespace nx
                 wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);
                 if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
                 m_window=CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,wide(view.title).c_str(),
-                    WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,m_settings?760:460,m_settings?720:550,owner,nullptr,wc.hInstance,this);
+                    (m_settings?(WS_POPUP|WS_THICKFRAME|WS_SYSMENU):(WS_OVERLAPPEDWINDOW))|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,m_settings?760:460,m_settings?720:550,owner,nullptr,wc.hInstance,this);
                 if(!m_window)return false;
                 m_background=CreateSolidBrush(RGB(19,27,40));m_fieldBrush=CreateSolidBrush(RGB(25,36,52));
                 m_help=child(L"STATIC",L"",0,1);
-                m_search=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,2,WS_EX_CLIENTEDGE);
+                m_search=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,2,m_settings?0:WS_EX_CLIENTEDGE);
                 SendMessageW(m_search,0x1501,TRUE,reinterpret_cast<LPARAM>(L"Search this panel...")); // EM_SETCUEBANNER (not declared by older SDKs)
-                m_list=child(L"LISTBOX",L"",WS_TABSTOP|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|
-                    (m_settings?LBS_OWNERDRAWFIXED|LBS_HASSTRINGS:WS_HSCROLL),3,m_settings?0:WS_EX_CLIENTEDGE);
+                m_list=child(L"LISTBOX",L"",WS_TABSTOP|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|
+                    (m_settings?LBS_OWNERDRAWFIXED|LBS_HASSTRINGS:WS_VSCROLL|WS_HSCROLL),3,m_settings?0:WS_EX_CLIENTEDGE);
                 if(m_settings&&m_list)
                 {
                     SendMessageW(m_list,LB_SETITEMHEIGHT,0,38);
                     m_listProc=reinterpret_cast<WNDPROC>(SetWindowLongPtrW(m_list,GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(settingsListProcedure)));
                 }
-                m_value=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,4,WS_EX_CLIENTEDGE);
+                m_value=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,4,m_settings?0:WS_EX_CLIENTEDGE);
                 SendMessageW(m_value,EM_SETLIMITTEXT,4096,0);
                 m_activate=child(L"BUTTON",L"Open",WS_TABSTOP|BS_OWNERDRAW,5);
                 m_apply=child(L"BUTTON",L"Apply value",WS_TABSTOP|BS_OWNERDRAW,6);
@@ -73,7 +73,7 @@ namespace nx
             m_window=m_help=m_search=m_list=m_value=m_activate=m_apply=m_dock=nullptr;
             if(m_background)DeleteObject(m_background);if(m_fieldBrush)DeleteObject(m_fieldBrush);
             m_background=m_fieldBrush=nullptr;
-            m_pending={};m_view={};m_visible.clear();m_selectedKey.clear();m_sliderDragging=false;
+            m_pending={};m_view={};m_visible.clear();m_selectedKey.clear();m_lastQuery.clear();m_sliderDragging=false;m_listProc=nullptr;m_scrollDragging=false;m_wheel=0;
         }
     private:
         static std::wstring wide(const std::string& value)
@@ -122,6 +122,7 @@ namespace nx
         {
             const auto* row=selection();m_selectedKey=row?row->key:std::string{};
             SetWindowTextW(m_value,row?wide(row->value).c_str():L"");refreshButtons();layout();
+            if(m_settings)InvalidateRect(m_list,nullptr,FALSE);
         }
         void rebuild()
         {
@@ -159,6 +160,8 @@ namespace nx
             if(item.itemID>=m_visible.size())return;
             const auto& row=m_view.rows[m_visible[item.itemID]];
             RECT r=item.rcItem;
+            const int clip=SaveDC(item.hDC);
+            IntersectClipRect(item.hDC,r.left,r.top,r.right,r.bottom);
             HBRUSH brush=CreateSolidBrush((item.itemState&ODS_SELECTED)?RGB(35,49,70):RGB(22,31,44));
             FillRect(item.hDC,&r,brush);DeleteObject(brush);
             SetBkMode(item.hDC,TRANSPARENT);
@@ -212,18 +215,83 @@ namespace nx
                 DrawTextW(item.hDC,L"Reset",-1,&button,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
             }
             if(item.itemState&ODS_FOCUS)DrawFocusRect(item.hDC,&r);
+            RestoreDC(item.hDC,clip);
+        }
+        int scrollLimit() const
+        {
+            RECT area={};GetClientRect(m_list,&area);
+            const int rows=std::max(1,static_cast<int>(area.bottom)/38);
+            return std::max(0,static_cast<int>(m_visible.size())-rows);
+        }
+        void scrollTo(int top)
+        {
+            SendMessageW(m_list,LB_SETTOPINDEX,static_cast<WPARAM>(std::clamp(top,0,scrollLimit())),0);
+            InvalidateRect(m_list,nullptr,FALSE);
+        }
+        void scrollAt(int y)
+        {
+            RECT area={};GetClientRect(m_list,&area);
+            scrollTo(static_cast<int>(std::clamp(static_cast<double>(y)/std::max(1L,area.bottom),0.0,1.0)*scrollLimit()+.5));
+        }
+        void paintSettingsList(HDC output)
+        {
+            RECT area={};GetClientRect(m_list,&area);
+            if(area.right<=0||area.bottom<=0)return;
+            HDC memory=CreateCompatibleDC(output);
+            HBITMAP bitmap=memory?CreateCompatibleBitmap(output,area.right,area.bottom):nullptr;
+            HDC dc=bitmap?memory:output;
+            HGDIOBJ oldBitmap=bitmap?SelectObject(memory,bitmap):nullptr;
+            HGDIOBJ oldFont=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
+            HBRUSH bg=CreateSolidBrush(RGB(22,31,44));FillRect(dc,&area,bg);DeleteObject(bg);
+            const int top=std::max(0,static_cast<int>(SendMessageW(m_list,LB_GETTOPINDEX,0,0)));
+            const auto current=SendMessageW(m_list,LB_GETCURSEL,0,0);
+            const LONG right=area.right-9; // constant inset; never changes with scroll visibility
+            for(int i=top,y=0;i<static_cast<int>(m_visible.size())&&y<area.bottom;++i,y+=38)
+            {
+                DRAWITEMSTRUCT item={};item.CtlType=ODT_LISTBOX;item.itemID=static_cast<UINT>(i);
+                item.hDC=dc;item.hwndItem=m_list;item.rcItem={0,y,right,y+38};
+                if(current==i)item.itemState=ODS_SELECTED|(GetFocus()==m_list?ODS_FOCUS:0);
+                drawSetting(item);
+            }
+            const int limit=scrollLimit();
+            if(limit)
+            {
+                const LONG thumb=std::max(18L,area.bottom*std::max(1L,area.bottom/38)/static_cast<LONG>(m_visible.size()));
+                const LONG y=(area.bottom-thumb)*std::min(top,limit)/limit;
+                RECT grip={area.right-5,y,area.right-2,y+thumb};
+                HBRUSH brush=CreateSolidBrush(RGB(83,106,134));FillRect(dc,&grip,brush);DeleteObject(brush);
+            }
+            SelectObject(dc,oldFont);
+            if(bitmap){BitBlt(output,0,0,area.right,area.bottom,memory,0,0,SRCCOPY);SelectObject(memory,oldBitmap);DeleteObject(bitmap);}
+            if(memory)DeleteDC(memory);
         }
         static LRESULT CALLBACK settingsListProcedure(HWND window,UINT message,WPARAM wParam,LPARAM lParam)
         {
             auto* self=reinterpret_cast<StudioToolWindow*>(GetWindowLongPtrW(GetParent(window),GWLP_USERDATA));
             if(!self||!self->m_listProc)return DefWindowProcW(window,message,wParam,lParam);
+            if(message==WM_ERASEBKGND)return 1;
+            if(message==WM_PAINT){PAINTSTRUCT paint={};HDC dc=BeginPaint(window,&paint);self->paintSettingsList(dc);EndPaint(window,&paint);return 0;}
+            if(message==WM_PRINTCLIENT){self->paintSettingsList(reinterpret_cast<HDC>(wParam));return 0;}
+            if(message==WM_MOUSEWHEEL)
+            {
+                self->m_wheel+=static_cast<short>(HIWORD(wParam));
+                const int steps=self->m_wheel/WHEEL_DELTA;self->m_wheel%=WHEEL_DELTA;
+                if(steps)self->scrollTo(static_cast<int>(SendMessageW(window,LB_GETTOPINDEX,0,0))-steps*3);
+                return 0;
+            }
+            if(message==WM_MOUSEMOVE&&self->m_scrollDragging){self->scrollAt(static_cast<short>(HIWORD(lParam)));return 0;}
+            if(message==WM_LBUTTONUP&&self->m_scrollDragging){self->m_scrollDragging=false;ReleaseCapture();return 0;}
+            if(message==WM_CAPTURECHANGED)self->m_scrollDragging=false;
             if(message==WM_LBUTTONDOWN&&self->m_view.enabled)
             {
+                RECT area={};GetClientRect(window,&area);
+                if(static_cast<short>(LOWORD(lParam))>=area.right-9&&self->scrollLimit())
+                {self->m_scrollDragging=true;SetCapture(window);self->scrollAt(static_cast<short>(HIWORD(lParam)));return 0;}
                 const LRESULT hit=SendMessageW(window,LB_ITEMFROMPOINT,0,lParam);
                 const size_t i=LOWORD(hit);
                 if(!HIWORD(hit)&&i<self->m_visible.size())
                 {
-                    RECT r={};SendMessageW(window,LB_GETITEMRECT,static_cast<WPARAM>(i),reinterpret_cast<LPARAM>(&r));
+                    RECT r={};SendMessageW(window,LB_GETITEMRECT,static_cast<WPARAM>(i),reinterpret_cast<LPARAM>(&r));r.right=area.right-9;
                     const int x=static_cast<short>(LOWORD(lParam));
                     const auto& row=self->m_view.rows[self->m_visible[i]];
                     if(x>=r.left+(r.right-r.left)*53/100)
@@ -255,21 +323,33 @@ namespace nx
                     }
                 }
             }
-            return CallWindowProcW(self->m_listProc,window,message,wParam,lParam);
+            const auto result=CallWindowProcW(self->m_listProc,window,message,wParam,lParam);
+            if(message==WM_KEYDOWN||message==WM_LBUTTONDOWN||message==WM_LBUTTONUP||message==WM_SIZE||
+               message==WM_SETFOCUS||message==WM_KILLFOCUS||message==LB_SETTOPINDEX||message==LB_SETCURSEL||message==WM_VSCROLL)
+                InvalidateRect(window,nullptr,FALSE);
+            return result;
         }
         void layout()
         {
             if(!m_dock)return;
             RECT r={};GetClientRect(m_window,&r);
             const int width=static_cast<int>(r.right),height=static_cast<int>(r.bottom),space=width-24,third=space/3;
-            MoveWindow(m_help,12,10,space,43,TRUE);MoveWindow(m_search,12,55,space,26,TRUE);
-            MoveWindow(m_list,12,89,space,std::max(20,height-180),TRUE);
+            const auto move=[](HWND control,int x,int y,int w,int h)
+            {
+                RECT current={};GetWindowRect(control,&current);
+                POINT origin={current.left,current.top};ScreenToClient(GetParent(control),&origin);
+                if(origin.x!=x||origin.y!=y||current.right-current.left!=w||current.bottom-current.top!=h)
+                    MoveWindow(control,x,y,w,h,TRUE);
+            };
+            const int header=m_settings?30:0;
+            move(m_help,12,10+header,space,43);move(m_search,12,55+header,space,26);
+            move(m_list,12,89+header,space,std::max(20,height-180-header));
             const bool slider=studioPanelRange(m_view,selection()).enabled();
-            MoveWindow(m_value,12,height-83,slider?space/2-8:space,28,TRUE);
+            move(m_value,12,height-83,slider?space/2-8:space,28);
             RECT track={width/2,height-85,width-12,height-52};InvalidateRect(m_window,&track,TRUE);
-            MoveWindow(m_activate,12,height-45,third-4,32,TRUE);
-            MoveWindow(m_apply,12+third,height-45,third-4,32,TRUE);
-            MoveWindow(m_dock,12+2*third,height-45,space-2*third,32,TRUE);
+            move(m_activate,12,height-45,third-4,32);
+            move(m_apply,12+third,height-45,third-4,32);
+            move(m_dock,12+2*third,height-45,space-2*third,32);
         }
         RECT sliderRect() const
         {
@@ -320,6 +400,25 @@ namespace nx
             if(self)
             {
                 if(message==WM_CLOSE){self->hide();return 0;}
+                if(self->m_settings)
+                {
+                    if(message==WM_NCCALCSIZE)return 0;
+                    if(message==WM_NCHITTEST)
+                    {
+                        POINT point={static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};ScreenToClient(window,&point);
+                        RECT r={};GetClientRect(window,&r);
+                        const bool l=point.x<6,t=point.y<6,right=point.x>=r.right-6,b=point.y>=r.bottom-6;
+                        if(t&&l)return HTTOPLEFT;if(t&&right)return HTTOPRIGHT;if(b&&l)return HTBOTTOMLEFT;if(b&&right)return HTBOTTOMRIGHT;
+                        if(l)return HTLEFT;if(right)return HTRIGHT;if(t)return HTTOP;if(b)return HTBOTTOM;
+                        if(point.y<30&&point.x<r.right-42)return HTCAPTION;
+                        return HTCLIENT;
+                    }
+                    if(message==WM_LBUTTONDOWN)
+                    {
+                        RECT r={};GetClientRect(window,&r);
+                        if(static_cast<short>(HIWORD(lParam))<30&&static_cast<short>(LOWORD(lParam))>=r.right-42){self->hide();return 0;}
+                    }
+                }
                 if(message==WM_ERASEBKGND&&self->m_background)
                 {RECT rect={};GetClientRect(window,&rect);FillRect(reinterpret_cast<HDC>(wParam),&rect,self->m_background);return 1;}
                 if(message==WM_CTLCOLORSTATIC||message==WM_CTLCOLOREDIT||message==WM_CTLCOLORLISTBOX)
@@ -355,7 +454,7 @@ namespace nx
                         }
                         SelectObject(item->hDC,old);return TRUE;
                     }
-                    if(item->CtlType==ODT_LISTBOX&&self->m_settings){self->drawSetting(*item);return TRUE;}
+                    if(item->CtlType==ODT_LISTBOX&&self->m_settings){InvalidateRect(self->m_list,nullptr,FALSE);return TRUE;}
                     if(item->CtlType==ODT_BUTTON)
                     {
                         const bool disabled=(item->itemState&ODS_DISABLED)!=0,pressed=(item->itemState&ODS_SELECTED)!=0;
@@ -368,7 +467,20 @@ namespace nx
                         return TRUE;
                     }
                 }
-                if(message==WM_PAINT){PAINTSTRUCT paint={};HDC dc=BeginPaint(window,&paint);self->paintSlider(dc);EndPaint(window,&paint);return 0;}
+                if(message==WM_PAINT)
+                {
+                    PAINTSTRUCT paint={};HDC dc=BeginPaint(window,&paint);
+                    if(self->m_settings)
+                    {
+                        RECT r={};GetClientRect(window,&r);RECT header={0,0,r.right,30};
+                        HBRUSH brush=CreateSolidBrush(RGB(28,39,54));FillRect(dc,&header,brush);DeleteObject(brush);
+                        HGDIOBJ old=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(229,236,245));
+                        RECT label={14,0,r.right-48,30};DrawTextW(dc,L"Editor Settings",-1,&label,DT_SINGLELINE|DT_VCENTER);
+                        RECT close={r.right-42,0,r.right,30};DrawTextW(dc,L"\x00d7",-1,&close,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
+                        SelectObject(dc,old);
+                    }
+                    self->paintSlider(dc);EndPaint(window,&paint);return 0;
+                }
                 if(message==WM_LBUTTONDOWN&&studioPanelRange(self->m_view,self->selection()).enabled())
                 {
                     const POINT point={static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};const auto track=self->sliderRect();
@@ -403,6 +515,7 @@ namespace nx
         std::string m_selectedKey,m_lastQuery,m_popupSelected;
         std::vector<std::string> m_popupChoices;
         WNDPROC m_listProc=nullptr;
-        bool m_settings=false,m_sliderDragging=false;
+        bool m_settings=false,m_sliderDragging=false,m_scrollDragging=false;
+        int m_wheel=0;
     };
 }
