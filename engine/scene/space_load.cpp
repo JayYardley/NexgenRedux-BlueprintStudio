@@ -431,34 +431,40 @@ namespace nx
         {
             if(!baked.isString())return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap");
             const char* text=baked.text();const size_t length=strlen(text);
-            const u32 side=length==16*16*6?16u:length==32*32*6?32u:0u;
+            const bool box=length==6*16*16*6||length==6*32*32*6;
+            const u32 faces=box?6u:1u;
+            const u32 side=length==faces*16*16*6?16u:length==faces*32*32*6?32u:0u;
             if(!side)return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap dimensions");
             const auto digit=[](char c)->int {return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1;};
+            auto* a=getAppearance(id);
+            const bool supported=a&&!a->model&&a->solid==(box?Solid::Box:Solid::Plane);
+            const bool vertices=supported&&(box||a->texture);
+            MeshData mesh;bool meshOk=true;
             u8 pixels[32*32*4];
-            for(u32 i=0;i<side*side;++i)
+            for(u32 face=0;face<faces;++face)
             {
-                for(u32 k=0;k<3;++k)
+                for(u32 i=0;i<side*side;++i)
                 {
-                    const int hi=digit(text[i*6+k*2]),lo=digit(text[i*6+k*2+1]);
-                    if(hi<0||lo<0)return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap RGB");
-                    pixels[i*4+k]=static_cast<u8>(hi*16+lo);
-                }
-                pixels[i*4+3]=255;
-            }
-            if(auto* a=getAppearance(id);a&&a->solid==Solid::Plane&&!a->model)
-            {
-                if(a->texture)
-                {
-                    if(m_solids&&m_solids->device())
+                    for(u32 k=0;k<3;++k)
                     {
-                        MeshData mesh;
-                        if(bakedSurfaceMesh(pixels,side,mesh))
-                            a->bakedSurface=m_solids->device()->createMesh(mesh.vertices.begin(),mesh.vertices.count(),
-                                mesh.indices.begin(),mesh.indices.count(),false);
+                        const u32 at=(face*side*side+i)*6+k*2;
+                        const int hi=digit(text[at]),lo=digit(text[at+1]);
+                        if(hi<0||lo<0)return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap RGB");
+                        pixels[i*4+k]=static_cast<u8>(hi*16+lo);
                     }
+                    pixels[i*4+3]=255;
                 }
-                else
-                    a->bakedLightmap=m_assets.generatedTexture(pixels,side,side);
+                if(vertices&&meshOk)meshOk=appendBakedSurface(pixels,side,box?face:6u,mesh);
+            }
+            if(supported)
+            {
+                if(vertices)
+                {
+                    if(meshOk&&m_solids&&m_solids->device())
+                        a->bakedSurface=m_solids->device()->createMesh(mesh.vertices.begin(),mesh.vertices.count(),
+                            mesh.indices.begin(),mesh.indices.count(),false);
+                }
+                else a->bakedLightmap=m_assets.generatedTexture(pixels,side,side);
                 a->bakedAt=getSpatial(id)->world;
             }
         }

@@ -1835,12 +1835,12 @@ float4 effect(float2 uv, float4 color)
             pickLights(view, middle, radius, draw);
         }
         // Baked untextured planes use a small light texture; textured
-        // planes multiply their original skin by prelit vertex colours.
+        // planes and boxes use prelit vertices, preserving original skin UVs.
         // Neither needs an extra pass or a new shader on low-memory targets.
-        const bool bakeValid=!shadow&&a.solid==Solid::Plane&&!a.model&&!a.custom&&!a.sprite&&!a.effect&&!a.copies&&
+        const bool bakeValid=!shadow&&(a.solid==Solid::Plane||a.solid==Solid::Box)&&!a.model&&!a.custom&&!a.sprite&&!a.effect&&!a.copies&&
             a.blend==gpu::Blend::None&&a.glow==0&&a.sway==0&&!a.impostor&&
             memcmp(a.bakedAt.m,world.m,sizeof(world.m))==0;
-        const bool bakedSkin=bakeValid&&ownTexture&&a.bakedSurface;
+        const bool bakedSkin=bakeValid&&(!a.texture||ownTexture)&&a.bakedSurface;
         const bool bakedPlain=bakeValid&&!a.texture&&a.bakedLightmap&&a.bakedLightmap->ready&&!a.bakedLightmap->failed;
         if(bakedSkin||bakedPlain)
         {

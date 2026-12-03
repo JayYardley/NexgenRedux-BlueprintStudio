@@ -177,7 +177,7 @@ namespace nx
         Asset* model;          // held
         Asset* texture;        // held; instead of the model's own
         Asset* bakedLightmap;  // held; optional static untextured plane lighting
-        gpu::Mesh bakedSurface; // textured plane with prelit vertex colours, owned
+        gpu::Mesh bakedSurface; // plane or box with prelit vertex colours, owned
         Mat4 bakedAt;          // world transform the offline bake belongs to
         CustomMesh* custom;    // held
         EffectUse* effect;     // held

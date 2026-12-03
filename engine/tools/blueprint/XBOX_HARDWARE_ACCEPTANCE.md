@@ -41,3 +41,4 @@ Beta 8.2.1 additional cases (NOT RUN): Browse Python/helper/cooker files and ext
 
 Record exact commit, export checksum, resolution, console details, baseline/baked measurements and images. Desktop or emulator results cannot close these hardware cases.
 - Textured planar bake (NOT RUN): compare the same patterned skin with bake off/16/32. Confirm texture detail and UV orientation are retained, lighting varies across it, and moving the plane restores dynamic lighting. Record the memory and frame-time delta for multiple textured planes on stock hardware.
+- Oriented plane and box bake (NOT RUN): compare rotated receivers, rotated blockers, textured six-face UVs and runtime movement fallback; measure 16/32 box grid memory and load time against bake-off, including multiple boxes.

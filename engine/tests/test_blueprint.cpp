@@ -1164,6 +1164,37 @@ NX_TEST(nativeTexturedLightmapMesh)
     NX_EXPECT(last.u==1&&last.v==1&&last.x==0.5f&&last.z==0.5f&&last.r==240&&last.g==240);
     NX_EXPECT(mesh.indices[0]==0&&mesh.indices[1]==9&&mesh.indices[2]==10);
 }
+NX_TEST(nativeBakedBoxMesh)
+{
+    u8 pixels[16*16*4];
+    memset(pixels,255,sizeof(pixels));
+    MeshData mesh;
+    for(unsigned face=0;face<6;++face)if(!appendBakedSurface(pixels,16,face,mesh)){NX_EXPECT(false);return;}
+    NX_EXPECT(mesh.vertices.count()==6*81&&mesh.indices.count()==6*384);
+    for(unsigned face=0;face<6;++face)
+    {
+        const auto& first=mesh.vertices[face*81];
+        const auto& a=mesh.vertices[mesh.indices[face*384]],&b=mesh.vertices[mesh.indices[face*384+1]],&c=mesh.vertices[mesh.indices[face*384+2]];
+        const auto normal=Vec3(b.x-a.x,b.y-a.y,b.z-a.z).cross(Vec3(c.x-a.x,c.y-a.y,c.z-a.z));
+        NX_EXPECT(first.u==0&&first.v==0&&normal.dot(bakedGeometry::normal(face))>0);
+    }
+}
+NX_TEST(nativeBakedBoxRuntime)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool built=doc.createPlacedPrimitive("Screen","box","0,0,0",id,error)&&
+        doc.setVisualActorProperty(id,0,"angles","0,35,0",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built)return;
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Baked box\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(10);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto entity=world.findNamed("Cube");NX_EXPECT(entity);if(!entity)return;
+    const auto* a=world.space().getAppearance(entity);
+    NX_EXPECT(a&&a->bakedSurface&&!a->bakedLightmap);
+}
 NX_TEST(nativeTexturedLightmapRuntime)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;

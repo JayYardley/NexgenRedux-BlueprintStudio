@@ -9778,7 +9778,7 @@ namespace nx
                     add("scene:exposure","Scene exposure target",sceneNumber(authored->exposure),true);
                     add("scene:exposureRange","Scene exposure range",sceneNumber(authored->exposureRange),true);
                     view.context+="/"+m_document.assetRoot+"/"+assetScreen();
-                    view.help+=" Scene rows save with the project and compile before On Enter graph actions. Static lightmap bake supports textured or untextured, unrotated planes and box blockers in a simple constant actor-only On Enter scene; other scenes keep dynamic lighting. Place a Reflection Probe from Lights for cached off-screen reflections.";
+                    view.help+=" Scene rows save with the project and compile before On Enter graph actions. Static lightmap bake supports rotated planes and boxes (including textured surfaces), and oriented box blockers in a simple constant actor-only On Enter scene; other scenes keep dynamic lighting. Place a Reflection Probe from Lights for cached off-screen reflections.";
                 }
             }
             add("infoRays","GPU ray capability",m_previewRayAvailable?"Available":"Unavailable");

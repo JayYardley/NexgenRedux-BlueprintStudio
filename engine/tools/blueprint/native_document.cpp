@@ -4,6 +4,7 @@
 #include "ui/navigation_rule.h"
 #include "ui/scale_box.h"
 #include "base/json_tree.h"
+#include "base/baked_geometry.h"
 #include "base/json_value.h"
 #include <algorithm>
 #include <cmath>
@@ -2766,29 +2767,23 @@ namespace nx
     }
     namespace
     {
-        struct BakeVector
-        {
-            float x=0,y=0,z=0;
-            BakeVector operator+(BakeVector b)const{return {x+b.x,y+b.y,z+b.z};}
-            BakeVector operator-(BakeVector b)const{return {x-b.x,y-b.y,z-b.z};}
-            BakeVector operator*(float s)const{return {x*s,y*s,z*s};}
-            float dot(BakeVector b)const{return x*b.x+y*b.y+z*b.z;}
-        };
+        using BakeVector=Vec3;
         BakeVector bakeVector(JsonTree::Value value,BakeVector fallback={})
         {
             if(value.isNumber())return {value.number(),value.number(),value.number()};
             if(!value.isArray()||value.count()!=3)return fallback;
             return {value[0u].number(),value[1u].number(),value[2u].number()};
         }
-        bool bakeZero(BakeVector v){return v.x==0&&v.y==0&&v.z==0;}
-        struct BakeBox {BakeVector low,high;};
-        struct BakeLight {BakeVector place,colour;float radius,outer,inner;bool shadows;};
-        bool bakeBlocked(BakeVector at,BakeVector direction,float reach,const std::vector<BakeBox>& boxes)
+        struct BakeBox {BakeVector place,half;Quat inverse;size_t node;};
+        struct BakeLight {BakeVector place,colour,forward;float radius,outer,inner;bool shadows;};
+        bool bakeBlocked(BakeVector at,BakeVector direction,float reach,const std::vector<BakeBox>& boxes,size_t receiver)
         {
-            const float p[]={at.x,at.y,at.z},d[]={direction.x,direction.y,direction.z};
             for(const auto& box:boxes)
             {
-                const float lo[]={box.low.x,box.low.y,box.low.z},hi[]={box.high.x,box.high.y,box.high.z};
+                if(box.node==receiver)continue;
+                const auto local=box.inverse.rotate(at-box.place),ray=box.inverse.rotate(direction);
+                const float p[]={local.x,local.y,local.z},d[]={ray.x,ray.y,ray.z};
+                const float lo[]={-box.half.x,-box.half.y,-box.half.z},hi[]={box.half.x,box.half.y,box.half.z};
                 float enter=0.001f,exit=reach;
                 for(unsigned axis=0;axis<3&&exit>=enter;++axis)
                 {
@@ -2829,7 +2824,7 @@ namespace nx
         }
         if(chain.size()+1!=graph.nodes.size()||std::find(chain.begin(),chain.end(),node)==chain.end())return true;
         std::vector<BakeBox> boxes;std::vector<BakeLight> lights;
-        BakeVector receiver{},size{};bool eligible=false;unsigned receivers=0;
+        BakeVector receiver{},size{};Quat rotation;unsigned receiverFaces=0,faces=0;
         for(size_t index:chain)
         {
             const auto& n=graph.nodes[index];
@@ -2849,35 +2844,44 @@ namespace nx
             if(!blueprintInputComponents("Vec3",position,xyz))return true;
             const BakeVector base{std::strtof(xyz[0].c_str(),nullptr),std::strtof(xyz[1].c_str(),nullptr),std::strtof(xyz[2].c_str(),nullptr)};
             const BakeVector place=base+bakeVector(item["place"]),extent=bakeVector(item["size"],{1,1,1});
-            const bool aligned=item["angles"].isNumber()?item["angles"].number()==0:bakeZero(bakeVector(item["angles"]));
+            const auto angles=item["angles"];
+            const Quat turn=Quat::fromAngles(angles.isNumber()?Vec3(0,angles.number(),0):bakeVector(angles));
             const std::string shape=item["shape"].text();
             const bool opaque=item["color"][3u].number(1)>=1;
-            if(shape=="plane"&&aligned&&opaque&&!item["model"].exists()&&!item["sprite"].exists()&&
-                item["glowing"].number()==0&&item["sway"].number()==0&&!item["impostor"].flag()&&extent.x>0&&extent.z>0)
+            const bool box=shape=="box",plane=shape=="plane";
+            const bool solid=opaque&&!item["model"].exists()&&!item["sprite"].exists()&&extent.x>0&&extent.y>0&&extent.z>0;
+            if((plane||box)&&solid&&item["glowing"].number()==0&&item["sway"].number()==0&&!item["impostor"].flag())
             {
-                ++receivers;
-                if(index==node){receiver=place;size=extent;eligible=true;}
+                const unsigned count=box?6u:1u;
+                receiverFaces+=count;
+                if(index==node){receiver=place;size=extent;rotation=turn;faces=count;}
             }
-            if(shape=="box"&&aligned&&opaque&&item["shadow"].flag(true)&&extent.x>0&&extent.y>0&&extent.z>0)
-                boxes.push_back({place-extent*0.5f,place+extent*0.5f});
-            if(item["light"].exists()&&aligned&&item["range"].number(8)>0&&lights.size()<16)
+            if(box&&solid&&item["shadow"].flag(true))
+                boxes.push_back({place,extent*0.5f,turn.conjugate(),index});
+            if(item["light"].exists()&&item["range"].number(8)>0&&lights.size()<16)
             {
                 const auto colour=item["light"];
                 if(!colour.isArray()||colour.count()<3)continue;
                 const float intensity=std::clamp(item["lightIntensity"].number(1),0.f,16.f);
                 const float angle=std::clamp(item["spotAngle"].number(),0.f,179.f)*0.00872664626f;
                 const float softness=std::clamp(item["spotSoftness"].number(0.3f),0.f,1.f);
-                lights.push_back({place,{colour[0u].number()*intensity,colour[1u].number()*intensity,colour[2u].number()*intensity},
+                lights.push_back({place,{colour[0u].number()*intensity,colour[1u].number()*intensity,colour[2u].number()*intensity},turn.rotate({0,0,1}),
                     item["range"].number(8),angle>0?std::cos(angle):-2.f,angle>0?std::cos(angle*(1-softness)):-2.f,item["lightShadows"].flag()});
             }
         }
-        if(!eligible||receivers>32)return true;
+        if(!faces||receiverFaces>32)return true;
         const unsigned resolution=static_cast<unsigned>(settings.bakeResolution);
         const BakeVector sun=BakeVector{0.4f,0.8f,0.45f}*(1.f/std::sqrt(0.4f*0.4f+0.8f*0.8f+0.45f*0.45f));
         const float sunStrength=settings.mode=="inherit"?1.f:settings.sun,ambient=settings.mode=="inherit"?1.f:settings.ambient;
         const float shadow=settings.mode=="inherit"?0.75f:settings.shadows,reach=settings.mode=="inherit"?40.f:settings.shadowDistance;
         static constexpr char hex[]="0123456789abcdef";
-        std::string pixels;pixels.reserve(static_cast<size_t>(resolution)*resolution*6);
+        std::string pixels;pixels.reserve(static_cast<size_t>(resolution)*resolution*6*faces);
+        for(unsigned face=0;face<faces;++face)
+        {
+        const unsigned surface=faces==1?6u:face;
+        const auto normal=rotation.rotate(bakedGeometry::normal(surface));
+        const float sky=std::clamp(normal.y*0.5f+0.5f,0.f,1.f);
+        const BakeVector fill=(BakeVector{0.38f,0.44f,0.55f}*sky+BakeVector{0.12f,0.14f,0.18f}*(1.f-sky))*ambient;
         for(unsigned y=0;y<resolution;++y)for(unsigned x=0;x<resolution;++x)
         {
             BakeVector sum{};
@@ -2885,21 +2889,23 @@ namespace nx
             {
                 const float u=(static_cast<float>(x)+(static_cast<float>(sx)+0.5f)*0.5f)/static_cast<float>(resolution);
                 const float v=(static_cast<float>(y)+(static_cast<float>(sy)+0.5f)*0.5f)/static_cast<float>(resolution);
-                const BakeVector p=receiver+BakeVector{(u-0.5f)*size.x,0.005f,(v-0.5f)*size.z};
-                const float direct=sun.y*sunStrength*(bakeBlocked(p,sun,reach,boxes)?1.f-shadow:1.f);
-                BakeVector rgb=BakeVector{0.38f,0.44f,0.55f}*ambient+BakeVector{0.9f,0.86f,0.78f}*direct;
+                const auto local=bakedGeometry::point(surface,u,v);
+                const BakeVector p=receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*0.005f;
+                const float direct=std::max(0.f,normal.dot(sun))*sunStrength*(bakeBlocked(p,sun,reach,boxes,node)?1.f-shadow:1.f);
+                BakeVector rgb=fill+BakeVector{0.9f,0.86f,0.78f}*direct;
                 for(const auto& l:lights)
                 {
                     const auto delta=l.place-p;const float distance=std::sqrt(delta.dot(delta));
-                    if(distance<0.001f||distance>=l.radius||delta.y<=0)continue;
+                    if(distance<0.001f||distance>=l.radius)continue;
                     const auto direction=delta*(1.f/distance);const float relative=distance/l.radius;
-                    float power=direction.y*(1-relative)*(1-relative);
+                    float power=std::max(0.f,normal.dot(direction))*(1-relative)*(1-relative);
+                    if(power<=0)continue;
                     if(l.outer>-1.5f)
                     {
-                        const float cosine=-direction.z;
+                        const float cosine=-direction.dot(l.forward);
                         power*=std::clamp((cosine-l.outer)/std::max(0.0001f,l.inner-l.outer),0.f,1.f);
                     }
-                    if(l.shadows&&bakeBlocked(p,direction,distance-0.005f,boxes))power=0;
+                    if(l.shadows&&bakeBlocked(p,direction,distance-0.005f,boxes,node))power=0;
                     rgb=rgb+l.colour*power;
                 }
                 sum=sum+rgb;
@@ -2909,6 +2915,7 @@ namespace nx
                 const unsigned byte=static_cast<unsigned>(std::clamp(channel*0.25f,0.f,1.f)*255.f+0.5f);
                 pixels+=hex[byte>>4];pixels+=hex[byte&15];
             }
+        }
         }
         JsonValue root;if(!root.parse(json.data(),json.size(),error))return false;
         if(!text(*root.find("entities")->at(0),"bakedLightmap",pixels)){error="Cannot store baked lightmap.";return false;}

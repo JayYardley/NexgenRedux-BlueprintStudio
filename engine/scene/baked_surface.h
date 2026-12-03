@@ -1,6 +1,7 @@
 #pragma once
 
 #include "assets/geometry.h"
+#include "base/baked_geometry.h"
 #include <math.h>
 
 namespace nx
@@ -8,12 +9,12 @@ namespace nx
     // Low-memory, single-pass textured plane lighting. The skin's original
     // UVs stay intact; interpolate the offline bake at a bounded grid of
     // vertices, using the same winding and UV convention as MeshData::plane.
-    inline bool bakedSurfaceMesh(const u8* rgba,u32 side,MeshData& mesh)
+    inline bool appendBakedSurface(const u8* rgba,u32 side,unsigned face,MeshData& mesh)
     {
         if(!rgba||(side!=16&&side!=32))return false;
-        mesh.clear();
-        const u32 squares=side/2, stride=squares+1;
-        if(!mesh.vertices.reserve(stride*stride)||!mesh.indices.reserve(squares*squares*6))return false;
+        if(face>6)return false;
+        const u32 squares=side/2, stride=squares+1,first=mesh.vertices.count();
+        if(!mesh.vertices.reserve(first+stride*stride)||!mesh.indices.reserve(mesh.indices.count()+squares*squares*6))return false;
         const auto sample=[&](float u,float v,u32 channel)
         {
             const float x=fminf(static_cast<float>(side-1),fmaxf(0.f,u*static_cast<float>(side)-0.5f));
@@ -28,13 +29,17 @@ namespace nx
         for(u32 y=0;y<=squares;++y)for(u32 x=0;x<=squares;++x)
         {
             const float u=static_cast<float>(x)/static_cast<float>(squares),v=static_cast<float>(y)/static_cast<float>(squares);
-            if(!mesh.vertex({u-0.5f,0,v-0.5f},{0,1,0},{sample(u,v,0),sample(u,v,1),sample(u,v,2),1},u,v))return false;
+            if(!mesh.vertex(bakedGeometry::point(face,u,v),bakedGeometry::normal(face),{sample(u,v,0),sample(u,v,1),sample(u,v,2),1},u,v))return false;
         }
         for(u32 y=0;y<squares;++y)for(u32 x=0;x<squares;++x)
         {
-            const u32 a=y*stride+x,b=a+stride;
+            const u32 a=first+y*stride+x,b=a+stride;
             if(!mesh.triangle(a,b,b+1)||!mesh.triangle(a,b+1,a+1))return false;
         }
         return true;
+    }
+    inline bool bakedSurfaceMesh(const u8* rgba,u32 side,MeshData& mesh)
+    {
+        mesh.clear();return appendBakedSurface(rgba,side,6,mesh);
     }
 }

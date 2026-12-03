@@ -47,7 +47,20 @@ NX_TEST(nativeStaticPlaneLightmapBake)
     NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
     NX_EXPECT(copy.setVisualActorProperty(plane,0,"skin","asset:picture/ground.png",error)&&bake(copy,second)&&first==second);
     NX_EXPECT(compileBlueprint(copy,source,error)&&source.find("bakedLightmap")!=std::string::npos&&source.find("ground.png")!=std::string::npos);
-    NX_EXPECT(copy.setVisualActorProperty(plane,0,"angles","0,45,0",error)&&bake(copy,second)&&second.empty());
+    NX_EXPECT(copy.setVisualActorProperty(plane,0,"angles","0,45,0",error)&&bake(copy,second)&&second.size()==first.size()&&second!=first);
+    NX_EXPECT(copy.setVisualActorProperty(plane,0,"angles","90,0,0",error)&&bake(copy,second)&&second.size()==first.size()&&second!=first);
+    NX_EXPECT(copy.setVisualActorProperty(box,0,"angles","0,35,0",error)&&compileBlueprint(copy,source,error));
+    const auto& graph=copy.graphs[0];
+    for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)if(pin.pin=="id"&&pin.value==box)
+    {
+        std::string actor;JsonTree tree;
+        const bool ok=copy.visualActorInstance(box,"Screen",graph.nodes[i].values,actor,error)&&
+            copy.bakeActorLightmap(graph,i,actor,error)&&tree.parse(actor.data(),actor.size());
+        NX_EXPECT(ok);if(!ok)return;
+        const std::string pixels=tree.root()["entities"][0u]["bakedLightmap"].text();
+        NX_EXPECT(pixels.size()==6*16*16*6);
+        if(pixels.size()==6*16*16*6)NX_EXPECT(pixels.substr(4*16*16*6,6)!=pixels.substr(5*16*16*6,6));
+    }
 }
 NX_TEST(nativeReflectionProbeActorRoundTrip)
 {
