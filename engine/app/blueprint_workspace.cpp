@@ -3144,7 +3144,13 @@ namespace nx
                 [&](const auto& entry){return entry.second==m_placementSelectedId;});
             space.m_editorColliderEntity=!m_sceneSelectedCollision||selectedRoot==m_placementRoots.end()?0:selectedRoot->first;
             space.m_editorColliderChildren=true;
+            // Only this private placement world is affected. Orthographic views stay rasterized.
+            space.setRays(m_placement3D&&m_sceneRayPreview);
+            space.setRayReflections(m_sceneRayReflections);
+            space.setRaySamples(m_sceneRaySamples);
+            space.setRayOcclusion(m_sceneRayOcclusion?0.8f:0.f);
             space.draw(c,planLeft+modalX(),planTop+modalY(),planRight-planLeft,planBottom-planTop);
+            if(m_placement3D)m_sceneRayTraced=space.traced();
             m_placementReady=true;
         }
         c.clip(planLeft,planTop,planRight-planLeft,planBottom-planTop);
@@ -3376,7 +3382,12 @@ namespace nx
             }
             return;
         }
-        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,360)){const auto choice=std::min(8u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7){if(!m_sceneSurfaceSnap){m_sceneSurfaceSnap=true;m_sceneSnapGeometry=0;}else if(m_sceneSnapGeometry<3)++m_sceneSnapGeometry;else m_sceneSurfaceSnap=false;}else if(choice==8)m_sceneSharedPivot=!m_sceneSharedPivot;else{m_sceneFourViews=false;setSceneView(choice);}return;}}
+        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,472)){const auto choice=std::min(12u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7){if(!m_sceneSurfaceSnap){m_sceneSurfaceSnap=true;m_sceneSnapGeometry=0;}else if(m_sceneSnapGeometry<3)++m_sceneSnapGeometry;else m_sceneSurfaceSnap=false;}else if(choice==8)m_sceneSharedPivot=!m_sceneSharedPivot;
+            else if(choice==9){m_sceneRayPreview=!m_sceneRayPreview;m_sceneRayTraced=false;m_status=m_sceneRayPreview?(s.device&&s.device->rayTracing()?"Ray preview requested (perspective only).":"Ray preview requested: GPU unavailable; raster fallback."):"Raster preview restored.";NX_INFO("Blueprint Studio: scene ray preview %s",m_sceneRayPreview?"enabled":"disabled");}
+            else if(choice==10){m_sceneRayReflections=!m_sceneRayReflections;NX_INFO("Blueprint Studio: scene ray reflections %s",m_sceneRayReflections?"enabled":"disabled");}
+            else if(choice==11){m_sceneRaySamples=m_sceneRaySamples==1?4u:m_sceneRaySamples==4?8u:m_sceneRaySamples==8?16u:1u;NX_INFO("Blueprint Studio: scene ray samples %u",m_sceneRaySamples);}
+            else if(choice==12){m_sceneRayOcclusion=!m_sceneRayOcclusion;NX_INFO("Blueprint Studio: scene ray occlusion %s",m_sceneRayOcclusion?"enabled":"disabled");}
+            else{m_sceneFourViews=false;setSceneView(choice);}return;}}
         const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
         if(spaceHeld&&!m_sceneSpaceHeld&&!m_placementDragging&&!m_placementSelectedId.empty()&&!s.input->typing()){frameScenePlacement();NX_INFO("Blueprint Studio: scene Space frame");}
         m_sceneSpaceHeld=spaceHeld;
@@ -3835,7 +3846,8 @@ namespace nx
             const auto viewport=sceneLayout(true);const auto& target=m_document.target();
             const auto sites=studioScriptObjects(m_document,assetScreen());
             const auto budget=std::to_string(allMarkers.size())+" placed | "+std::to_string(sites.size())+" script sites"+(m_sceneScriptTerrain?" | terrain preview":"")+
-                (sites.empty()?"":" | inspect Script objects")+(target.xbox()?" | "+std::to_string(target.ram)+" MiB":"");
+                (sites.empty()?"":" | inspect Script objects")+(target.xbox()?" | "+std::to_string(target.ram)+" MiB":"")+
+                (!m_sceneRayPreview?"":(!m_placement3D&&!m_sceneFourViews)?" | rays: perspective only":m_sceneRayTraced?" | rays: active":" | rays: raster fallback");
             c.rect(viewport.left,viewport.bottom-22,viewport.right-viewport.left,22,{0.11f,0.15f,0.20f,0.92f});
             c.clip(viewport.left+6,viewport.bottom-22,std::max(1.f,viewport.right-viewport.left-12),22);c.text(*m_font,budget.c_str(),viewport.left+6,viewport.bottom-20,muted);c.noClip();
         }
@@ -3863,7 +3875,7 @@ namespace nx
             }
             c.pop();
         }
-        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const char* menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual"};c.rect(m_sceneLeftWidth+4,108,200,252,studioChrome);for(unsigned i=0;i<9;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:m_sceneSharedPivot;c.rect(m_sceneLeftWidth+6,109+28.f*i,196,26,enabled?studioSelected:studioRaised);c.text(*m_font,menuNames[i],m_sceneLeftWidth+12,113+28.f*i,text);}c.pop();}
+        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const std::string menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual",m_sceneRayPreview?"Ray preview: On":"Ray preview: Off",m_sceneRayReflections?"Reflections: On":"Reflections: Off","Ray samples: "+std::to_string(m_sceneRaySamples),m_sceneRayOcclusion?"Ray occlusion: On":"Ray occlusion: Off"};c.rect(m_sceneLeftWidth+4,108,200,364,studioChrome);for(unsigned i=0;i<13;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:i==8?m_sceneSharedPivot:i==9?m_sceneRayPreview:i==10?m_sceneRayReflections:i==11?m_sceneRayPreview:m_sceneRayOcclusion;c.rect(m_sceneLeftWidth+6,109+28.f*i,196,26,enabled?studioSelected:studioRaised);c.clip(m_sceneLeftWidth+8,109+28.f*i,190,26);c.text(*m_font,menuNames[i].c_str(),m_sceneLeftWidth+12,113+28.f*i,text);c.noClip();}c.pop();}
         if(m_visualInput==26){drawRGB(c);return;}
         if(m_visualInput==27)
         {

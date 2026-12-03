@@ -293,6 +293,9 @@ namespace nx
         float m_sceneFlightSpeed=12.f,m_sceneCameraFov=55.f;
         bool m_sceneSky=true,m_sceneGrid=true,m_sceneInvertYaw=true,m_sceneInvertPitch=false;
         bool m_sceneSelectedCollision=true;
+        // Session-only desktop viewport preferences; never written into a game document.
+        bool m_sceneRayPreview=false,m_sceneRayReflections=true,m_sceneRayOcclusion=true,m_sceneRayTraced=false;
+        unsigned m_sceneRaySamples=4;
         int m_sceneEditRow=-1,m_sceneEditAxis=-1;
         std::string m_sceneEditId,m_sceneEditOwner;
         std::vector<std::string> m_sceneEditValues;
