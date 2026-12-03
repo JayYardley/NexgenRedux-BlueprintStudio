@@ -86,6 +86,8 @@ namespace nx::gpu
         float u, v;
     };
     static_assert(sizeof(MeshVertex) == 36);
+    struct LightmapUv {float u,v;};
+    static_assert(sizeof(LightmapUv)==8);
 
     using Mesh = Handle<struct MeshTag>;
     using Effect = Handle<struct EffectTag>;
@@ -284,6 +286,7 @@ namespace nx::gpu
         float normalStrength = 1, occlusionStrength = 1;
         Color emissive = { 0, 0, 0, 0 };
         Texture normalMap, materialMap, emissiveMap, occlusionMap;
+        Texture lightmap; // optional separate UV stream for static diffuse lighting
     };
 
     enum class FieldKind : u8 { Sphere, Box, Torus, Capsule, Plane, Cylinder };
@@ -458,6 +461,9 @@ namespace nx::gpu
 
         // Up to 65536 vertices. A dynamic one's vertices can be replaced, once a frame.
         virtual Mesh createMesh(const MeshVertex* vertices, u32 vertexCount, const u16* indices, u32 indexCount, bool dynamic) = 0;
+        virtual bool supportsLightmapUv() { return false; }
+        virtual Mesh createLightmapMesh(const MeshVertex* vertices,const LightmapUv* uv,u32 vertexCount,const u16* indices,u32 indexCount)
+        { (void)vertices;(void)uv;(void)vertexCount;(void)indices;(void)indexCount;return {}; }
         virtual void updateMesh(Mesh mesh, const MeshVertex* vertices, u32 vertexCount) = 0;
         virtual void destroyMesh(Mesh mesh) = 0;
 

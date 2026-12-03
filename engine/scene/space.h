@@ -182,7 +182,7 @@ namespace nx
         Asset* bakedLightmap;  // held; optional static untextured plane lighting
         gpu::Mesh bakedSurface; // prelit surface/model vertex colours, owned
         ModelBake* modelBake;  // owned until static model upload completes
-        bool bakedModelReady;
+        bool bakedModelReady,bakedModelUv2;
         Mat4 bakedAt;          // world transform the offline bake belongs to
         CustomMesh* custom;    // held
         EffectUse* effect;     // held

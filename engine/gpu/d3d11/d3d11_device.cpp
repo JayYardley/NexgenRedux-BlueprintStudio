@@ -79,6 +79,7 @@ namespace nx::gpu
         {
             ID3D11Buffer* vertices;
             ID3D11Buffer* indices;
+            ID3D11Buffer* lightmapUv;
             u32 vertexCount, indexCount;
             bool dynamic;
         };
@@ -141,6 +142,7 @@ namespace nx::gpu
         {
             release(m.vertices);
             release(m.indices);
+            release(m.lightmapUv);
         }
 
         void releaseTexture(TextureSlot& t)
@@ -246,6 +248,7 @@ namespace nx::gpu
                 release(m_meter.texture);
                 release(m_meshVs);
                 release(m_probeMeshPs);
+                release(m_lightmapVs);release(m_lightmapPs);release(m_lightmapLayout);
                 release(m_meshPs);
                 release(m_shadowVs);
                 release(m_screenVs);
@@ -806,6 +809,78 @@ namespace nx::gpu
                 return handle;
             }
 
+            bool supportsLightmapUv() override
+            {
+                if(m_lightmapTried)return m_lightmapVs&&m_lightmapPs&&m_lightmapLayout;
+                m_lightmapTried=true;
+                const std::string shared=std::string(shaders::kMeshSource)+R"(
+struct LightmapOut
+{
+    float4 color : COLOR;
+    float2 uv : TEXCOORD0;
+    float3 place : TEXCOORD1;
+    float2 baked : TEXCOORD2;
+    float4 position : SV_Position;
+};
+)";
+                const std::string vertex=shared+R"(
+LightmapOut effectMain(MeshIn input,float2 baked : TEXCOORD1)
+{
+    MeshOut m=meshVs(input);
+    LightmapOut o;
+    o.position=m.position;o.place=m.place;o.uv=m.uv;o.color=m.color;o.baked=baked;
+    return o;
+}
+)";
+                const std::string pixel=shared+R"(
+Texture2D bakedImage : register(t11);
+SamplerState bakedSampler : register(s7);
+float4 effectMain(LightmapOut input) : SV_Target
+{
+    float4 base=image.Sample(imageSampler,input.uv)*input.color;
+    if(base.a<wind.z)discard;
+    float3 lit=base.rgb*bakedImage.SampleLevel(bakedSampler,input.baked,0).rgb;
+    if(surface.w>0.5)
+    {
+        float fog=saturate((distance(eye.xyz,input.place)-fogRange.x)*fogRange.y);
+        lit=lerp(lit,fogColor.rgb,fog);
+    }
+    return float4(lit,base.a);
+}
+)";
+                char error[1024]={};
+                ID3DBlob* vs=compile(vertex,"vs_4_0",error,sizeof(error));
+                const D3D11_INPUT_ELEMENT_DESC layout[]={
+                    {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(MeshVertex,x),D3D11_INPUT_PER_VERTEX_DATA,0},
+                    {"COLOR",0,DXGI_FORMAT_R8G8B8A8_UNORM,0,offsetof(MeshVertex,r),D3D11_INPUT_PER_VERTEX_DATA,0},
+                    {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(MeshVertex,u),D3D11_INPUT_PER_VERTEX_DATA,0},
+                    {"TEXCOORD",1,DXGI_FORMAT_R32G32_FLOAT,1,0,D3D11_INPUT_PER_VERTEX_DATA,0}
+                };
+                bool fine=vs&&ok(m_device->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,&m_lightmapVs),"lightmap vertex shader")&&
+                    ok(m_device->CreateInputLayout(layout,ARRAYSIZE(layout),vs->GetBufferPointer(),vs->GetBufferSize(),&m_lightmapLayout),"lightmap layout");
+                release(vs);
+                ID3DBlob* ps=fine?compile(pixel,"ps_4_0",error,sizeof(error)):nullptr;
+                fine=fine&&ps&&ok(m_device->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,&m_lightmapPs),"lightmap pixel shader");
+                release(ps);
+                if(!fine){NX_WARN("d3d11: UV2 lightmaps unavailable: %s",error);release(m_lightmapVs);release(m_lightmapPs);release(m_lightmapLayout);}
+                return fine;
+            }
+
+            Mesh createLightmapMesh(const MeshVertex* vertices,const LightmapUv* uv,u32 vertexCount,const u16* indices,u32 indexCount) override
+            {
+                if(!uv||!supportsLightmapUv())return {};
+                const Mesh handle=createMesh(vertices,vertexCount,indices,indexCount,false);
+                if(!handle)return {};
+                MeshSlot* m=m_meshes.get(handle);
+                D3D11_BUFFER_DESC desc={};
+                desc.ByteWidth=vertexCount*static_cast<UINT>(sizeof(LightmapUv));
+                desc.Usage=D3D11_USAGE_IMMUTABLE;desc.BindFlags=D3D11_BIND_VERTEX_BUFFER;
+                const D3D11_SUBRESOURCE_DATA data={uv,0,0};
+                if(!ok(m_device->CreateBuffer(&desc,&data,&m->lightmapUv),"lightmap coordinates"))
+                {destroyMesh(handle);return {};}
+                m_bufferBytes+=desc.ByteWidth;return handle;
+            }
+
             void updateMesh(Mesh handle, const MeshVertex* vertices, u32 count) override
             {
                 MeshSlot* m = m_meshes.get(handle);
@@ -822,6 +897,7 @@ namespace nx::gpu
                 if (MeshSlot* m = m_meshes.get(handle))
                 {
                     m_bufferBytes -= m->vertexCount * sizeof(MeshVertex) + m->indexCount * sizeof(u16);
+                    if(m->lightmapUv)m_bufferBytes-=m->vertexCount*sizeof(LightmapUv);
                     releaseMesh(*m);
                     m_meshes.remove(handle);
                 }
@@ -929,6 +1005,25 @@ namespace nx::gpu
                 const UINT stride = sizeof(MeshVertex);
                 const UINT offset = 0;
                 m_context->IASetIndexBuffer(m->indices, DXGI_FORMAT_R16_UINT, 0);
+                const TextureSlot* lightmap=draw.lightmap&&draw.lightmap!=m_picture?m_textures.get(draw.lightmap):nullptr;
+                if(lightmap&&m->lightmapUv&&m_lightmapVs&&m_lightmapPs&&m_lightmapLayout&&!m_shadowing&&!effect&&!m_copies)
+                {
+                    ID3D11Buffer* buffers[]={m->vertices,m->lightmapUv};
+                    const UINT strides[]={sizeof(MeshVertex),sizeof(LightmapUv)},offsets[]={0,0};
+                    m_context->IASetVertexBuffers(0,2,buffers,strides,offsets);
+                    m_context->IASetInputLayout(m_lightmapLayout);
+                    m_context->VSSetShader(m_lightmapVs,nullptr,0);
+                    m_context->PSSetShader(m_lightmapPs,nullptr,0);
+                    m_context->PSSetShaderResources(11,1,&lightmap->view);
+                    m_context->PSSetSamplers(7,1,&m_linear);
+                    m_context->DrawIndexed(count,draw.first,0);
+                    ID3D11ShaderResourceView* none=nullptr;
+                    m_context->PSSetShaderResources(11,1,&none);
+                    m_context->IASetInputLayout(m_meshLayout);
+                    m_context->VSSetShader(m_meshVs,nullptr,0);
+                    m_context->PSSetShader(m_probeMeshActive&&m_probeMeshPs?m_probeMeshPs:m_meshPs,nullptr,0);
+                    m_current.draws++;m_current.triangles+=count/3;return;
+                }
                 if (m_copies && !effect && copyRoom(m_copyCount))
                 {
                     // Many at once: each copy's world and tint from a buffer of their own, a step for each.
@@ -2501,6 +2596,10 @@ namespace nx::gpu
             ID3D11VertexShader* m_meshVs = nullptr;
             ID3D11PixelShader* m_meshPs = nullptr;
             ID3D11PixelShader* m_probeMeshPs = nullptr;
+            ID3D11VertexShader* m_lightmapVs=nullptr;
+            ID3D11PixelShader* m_lightmapPs=nullptr;
+            ID3D11InputLayout* m_lightmapLayout=nullptr;
+            bool m_lightmapTried=false;
             bool m_probeMeshActive=false,m_probeMeshTried=false;
             ID3D11VertexShader* m_shadowVs = nullptr;
             ID3D11VertexShader* m_screenVs = nullptr;

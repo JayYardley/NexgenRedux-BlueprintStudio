@@ -430,7 +430,7 @@ float4 effect(float2 uv, float4 color)
         if(a.bakedLightmap){m_assets.release(a.bakedLightmap);a.bakedLightmap=nullptr;}
         if(a.bakedSurface&&m_solids&&m_solids->device())m_solids->device()->destroyMesh(a.bakedSurface);
         a.bakedSurface={};
-        destroy(a.modelBake);a.modelBake=nullptr;a.bakedModelReady=false;
+        destroy(a.modelBake);a.modelBake=nullptr;a.bakedModelReady=a.bakedModelUv2=false;
         if (a.sprite)
         {
             m_assets.release(a.sprite);
@@ -564,7 +564,7 @@ float4 effect(float2 uv, float4 color)
         if (Appearance* a = appearance(id))
         {
             m_assets.addRef(model);
-            destroy(a->modelBake);a->modelBake=nullptr;a->bakedModelReady=false;
+            destroy(a->modelBake);a->modelBake=nullptr;a->bakedModelReady=a->bakedModelUv2=false;
             if(a->bakedLightmap){m_assets.release(a->bakedLightmap);a->bakedLightmap=nullptr;}
             if(a->bakedSurface&&m_solids&&m_solids->device())m_solids->device()->destroyMesh(a->bakedSurface);
             a->bakedSurface={};
@@ -1802,18 +1802,19 @@ float4 effect(float2 uv, float4 color)
                 memcmp(a.bakedAt.m,m_spatials[part].world.m,sizeof(a.bakedAt.m))==0)
             {
                 MeshData mesh;
-                // A bounded atlas is currently for untextured desktop models.
-                // Keep the low-memory console path and textured UVs unchanged.
-                if(device.seesDepth()&&!a.texture&&!a.bakedLightmap&&recipe->atlasEligible(*model))
+                const bool separate=device.seesDepth()&&device.supportsLightmapUv();
+                if(device.seesDepth()&&(separate||!a.texture)&&!a.bakedLightmap&&recipe->atlasEligible(*model,separate))
                 {
                     GrowArray<u8,MemTag::General> pixels;u32 side=0;
-                    if(recipe->atlas(model->mesh,a.bakedAt,mesh,pixels,side))
+                    GrowArray<gpu::LightmapUv,MemTag::General> uv2;
+                    if(recipe->atlas(model->mesh,a.bakedAt,mesh,pixels,side,separate?&uv2:nullptr))
                     {
                         Asset* atlas=m_assets.generatedTexture(pixels.begin(),side,side);
                         if(atlas)
                         {
-                            a.bakedSurface=device.createMesh(mesh.vertices.begin(),mesh.vertices.count(),mesh.indices.begin(),mesh.indices.count(),false);
-                            if(a.bakedSurface){a.bakedLightmap=atlas;a.bakedModelReady=true;}
+                            a.bakedSurface=separate?device.createLightmapMesh(mesh.vertices.begin(),uv2.begin(),mesh.vertices.count(),mesh.indices.begin(),mesh.indices.count()):
+                                device.createMesh(mesh.vertices.begin(),mesh.vertices.count(),mesh.indices.begin(),mesh.indices.count(),false);
+                            if(a.bakedSurface){a.bakedLightmap=atlas;a.bakedModelReady=true;a.bakedModelUv2=separate;}
                             else m_assets.release(atlas);
                         }
                     }
@@ -1903,7 +1904,7 @@ float4 effect(float2 uv, float4 color)
                 return;
             }
             const bool atlas=a.bakedLightmap&&a.bakedModelReady;
-            const bool atlasValid=!atlas||(!a.texture&&a.bakedLightmap->ready&&!a.bakedLightmap->failed);
+            const bool atlasValid=!atlas||((a.bakedModelUv2||!a.texture)&&a.bakedLightmap->ready&&!a.bakedLightmap->failed);
             const bool prelit=!shadow&&a.bakedModelReady&&a.bakedSurface&&atlasValid&&(!a.texture||ownTexture)&&!a.custom&&!a.sprite&&!a.effect&&!a.copies&&
                 !a.impostor&&!a.sway&&!a.glow&&a.blend==gpu::Blend::None&&memcmp(a.bakedAt.m,world.m,sizeof(world.m))==0;
             draw.mesh = prelit?a.bakedSurface:model->weights.count() ? a.bent : model->gpuMesh;
@@ -1948,7 +1949,7 @@ float4 effect(float2 uv, float4 color)
                 d.emissiveMap = map(part.emissiveMap);
                 d.occlusionMap = map(part.occlusionMap);
                 if(prelit){d.lit=false;d.physical=false;d.glow=1;d.shine=0;d.lightCount=0;
-                    if(atlas){d.texture=a.bakedLightmap->texture;d.repeat=false;}}
+                    if(atlas){if(a.bakedModelUv2)d.lightmap=a.bakedLightmap->texture;else{d.texture=a.bakedLightmap->texture;d.repeat=false;}}}
                 drawEach(a, d, shadow);
             }
             return;

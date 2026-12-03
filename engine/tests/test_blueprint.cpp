@@ -1218,6 +1218,11 @@ NX_TEST(nativeStaticModelLightmapAtlas)
     NX_EXPECT(pixels[upper]>pixels[lower]&&pixels[upper+3]==255&&pixels[lower+3]==255);
     NX_EXPECT(pixels[0]==pixels[upper]&&pixels[(7*side+7)*4+3]==255);
     NX_EXPECT(output.vertices[0].r==255);
+    GrowArray<gpu::LightmapUv,MemTag::General> uv2;
+    NX_EXPECT(recipe.atlas(source,Mat4::scale({2,1,3}),output,pixels,side,&uv2));
+    if(uv2.count()!=6||output.vertices.count()!=6){NX_EXPECT(false);return;}
+    NX_EXPECT(output.vertices[0].u==.25f&&output.vertices[0].v==.5f&&output.vertices[3].u==.75f);
+    NX_EXPECT(uv2[0].u==1.5f/16&&uv2[3].u==9.5f/16&&uv2[0].u!=uv2[3].u);
     source.indices[0]=100;
     NX_EXPECT(!recipe.atlas(source,Mat4::scale({1,1,1}),output,pixels,side)&&side==0);
 }

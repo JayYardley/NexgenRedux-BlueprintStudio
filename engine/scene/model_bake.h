@@ -125,20 +125,19 @@ namespace nx
         // An independent triangle chart for every index triplet, including LODs.
         // The atlas mesh can use the ordinary base texture slot for untextured
         // diffuse models. The original asset and its material UVs remain intact.
-        // Textured models need separate material/lightmap coordinates and
-        // deliberately stay on the vertex-bake fallback for now.
+        // On UV2-capable backends keep material UVs and emit a separate stream.
         static constexpr u32 atlasTile=8,maxAtlasTriangles=1024;
-        bool atlasEligible(const ModelData& model)const
+        bool atlasEligible(const ModelData& model,bool separateUv=false)const
         {
             if(!eligible(model)||model.mesh.indices.count()%3||model.mesh.indices.count()/3>maxAtlasTriangles)return false;
-            for(const auto& part:model.parts)if(part.texture>=0)return false;
+            if(!separateUv)for(const auto& part:model.parts)if(part.texture>=0)return false;
             return true;
         }
 
         bool atlas(const MeshData& source,const Mat4& world,MeshData& out,
-            GrowArray<u8,MemTag::General>& pixels,u32& side)const
+            GrowArray<u8,MemTag::General>& pixels,u32& side,GrowArray<gpu::LightmapUv,MemTag::General>* uv2=nullptr)const
         {
-            side=0;out.clear();pixels.clear();
+            side=0;out.clear();pixels.clear();if(uv2)uv2->clear();
             const u32 count=source.indices.count();
             if(!count||count%3||count/3>maxAtlasTriangles||!source.vertices.count()||
                 source.vertices.count()>maxVertices)return false;
@@ -147,7 +146,7 @@ namespace nx
             u32 tiles=1;
             while(tiles*tiles<triangles)tiles*=2;
             const u32 size=tiles*atlasTile,bytes=size*size*4;
-            if(!out.vertices.reserve(count)||!out.indices.reserve(count)||!pixels.reserve(bytes))return false;
+            if(!out.vertices.reserve(count)||!out.indices.reserve(count)||!pixels.reserve(bytes)||(uv2&&!uv2->reserve(count)))return false;
             pixels.resize(bytes);
             for(u32 i=0;i<bytes;++i)pixels[i]=0;
             const Mat4 inverse=world.inverse();
@@ -165,8 +164,10 @@ namespace nx
                         inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
                         inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz);
                     // Keep every part and LOD index range unchanged.
-                    v.u=(static_cast<float>(ox)+1.5f+(corner==1?span:0))/size;
-                    v.v=(static_cast<float>(oy)+1.5f+(corner==2?span:0))/size;
+                    const gpu::LightmapUv uv{(static_cast<float>(ox)+1.5f+(corner==1?span:0))/size,
+                        (static_cast<float>(oy)+1.5f+(corner==2?span:0))/size};
+                    if(uv2){if(!uv2->push(uv))return false;}
+                    else {v.u=uv.u;v.v=uv.v;}
                     if(!out.vertices.push(v)||!out.indices.push(static_cast<u16>(index)))return false;
                 }
                 const Vec3 geometric=(position[1]-position[0]).cross(position[2]-position[0]);
