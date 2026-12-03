@@ -1085,6 +1085,21 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     NX_EXPECT(blueprintImportPackage(r.platform,"first-person.bp.zip",restored,error));
     NX_EXPECT(compileBlueprint(restored,source,error));
 }
+NX_TEST(nativeStaticLightmapRuntime)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool built=doc.createPlacedPrimitive("Screen","plane","0,0,0",id,error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built)return;
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Baked\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(10);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto entity=world.findNamed("Plane");NX_EXPECT(entity);if(!entity)return;
+    const auto* a=world.space().getAppearance(entity);
+    NX_EXPECT(a&&a->bakedLightmap&&a->bakedLightmap->ready&&a->bakedLightmap->width==16&&a->bakedLightmap->height==16);
+}
 NX_TEST(nativeReflectionProbePanorama)
 {
     using namespace reflectionProbe;

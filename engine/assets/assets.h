@@ -123,6 +123,8 @@ namespace nx
         Asset* target(u32 width, u32 height);
         // The same, for pixels that change often, given to the device's updateTexture: a video's. Black to begin with.
         Asset* dynamicTexture(u32 width, u32 height);
+        // Small immutable generated images, accounted and released like render targets.
+        Asset* generatedTexture(const u8* rgba,u32 width,u32 height);
         gpu::Device& device() { return *m_device; }
         Asset* sound(const char* path);
         // glTF. Arrives like a texture; until then there is nothing to draw.

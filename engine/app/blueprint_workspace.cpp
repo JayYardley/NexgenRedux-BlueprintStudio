@@ -2451,6 +2451,7 @@ namespace nx
             if(shown>=120){++failed;continue;}
             std::string json,error;
             if(!m_document.visualActorInstance(marker.asset,owner,m_document.graphs[marker.graph].nodes[marker.node].values,json,error)){++failed;continue;}
+            if(!m_document.bakeActorLightmap(m_document.graphs[marker.graph],marker.node,json,error)){++failed;continue;}
             JsonValue root;if(!root.parse(json.data(),json.size(),error)){++failed;continue;}
             auto* entities=root.find("entities");if(!entities){++failed;continue;}
             for(u32 i=0;i<entities->count();++i)
@@ -9741,13 +9742,16 @@ namespace nx
                     add("scene:ambient","Scene ambient fill (approximate indirect)",sceneNumber(authored->ambient),true);
                     add("scene:shadows","Scene shadow strength",sceneNumber(authored->shadows),true);
                     add("scene:shadowDistance","Scene shadow distance",sceneNumber(authored->shadowDistance),true);
+                    add("scene:bakeOff","Static lightmap bake: off",authored->bakeResolution==0?"Selected":"");
+                    add("scene:bake16","Static lightmap bake: 16 x 16",authored->bakeResolution==16?"Selected":"");
+                    add("scene:bake32","Static lightmap bake: 32 x 32",authored->bakeResolution==32?"Selected":"");
                     add("scene:reflections","Scene SSR strength",sceneNumber(authored->reflections),true);
                     add("scene:ao","Scene AO strength",sceneNumber(authored->ao),true);
                     add("scene:aoRadius","Scene AO radius",sceneNumber(authored->aoRadius),true);
                     add("scene:exposure","Scene exposure target",sceneNumber(authored->exposure),true);
                     add("scene:exposureRange","Scene exposure range",sceneNumber(authored->exposureRange),true);
                     view.context+="/"+m_document.assetRoot+"/"+assetScreen();
-                    view.help+=" Scene rows save with the project and compile before On Enter graph actions. Place a Reflection Probe from Lights for cached off-screen environment reflections and local ambient fill.";
+                    view.help+=" Scene rows save with the project and compile before On Enter graph actions. Static lightmap bake supports untextured, unrotated planes and box blockers in a simple constant actor-only On Enter scene; other scenes keep dynamic lighting. Place a Reflection Probe from Lights for cached off-screen reflections.";
                 }
             }
             add("infoRays","GPU ray capability",m_previewRayAvailable?"Available":"Unavailable");
@@ -9988,7 +9992,10 @@ namespace nx
                     if(command.action==StudioPanelAction::Apply)
                         m_document.setSceneLighting(assetScreen(),field,command.value,m_status);
                     else if(command.action==StudioPanelAction::Activate)
-                        m_document.setSceneLighting(assetScreen(),"mode",field,m_status);
+                    {
+                        if(field=="bakeOff"||field=="bake16"||field=="bake32")m_document.setSceneLighting(assetScreen(),"bakeResolution",field=="bakeOff"?"0":field=="bake16"?"16":"32",m_status);
+                        else m_document.setSceneLighting(assetScreen(),"mode",field,m_status);
+                    }
                     continue;
                 }
                 if(command.action==StudioPanelAction::Apply)

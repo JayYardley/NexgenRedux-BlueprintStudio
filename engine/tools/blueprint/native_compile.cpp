@@ -549,6 +549,7 @@ namespace nx
                     std::string json,why,sourceJson,place;
                     if(it==n.values.end()||!document.visualActorInstance(it->value,graph.owner,n.values,json,why))
                         return fail(to,why.empty()?"Select a linked actor asset.":why);
+                    if(!document.bakeActorLightmap(graph,to,json,why))return fail(to,why);
                     if(!literalValue(to,"string",json,sourceJson)||!value(to,"place",place,0))return false;
                     const auto actor="bp_value_"+std::to_string(to);
                     source+=pad+"Entity@ "+actor+" = Space::makeActor(Json("+sourceJson+"), "+place+");\n";

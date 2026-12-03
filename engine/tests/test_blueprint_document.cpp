@@ -17,6 +17,36 @@
 #include <algorithm>
 
 using namespace nx;
+NX_TEST(nativeStaticPlaneLightmapBake)
+{
+    BlueprintDocument doc;doc.create();std::string error,plane,box,light,bytes,source;
+    const bool made=doc.createPlacedPrimitive("Screen","plane","0,0,0",plane,error)&&
+        doc.setVisualActorProperty(plane,0,"size","8,1,8",error)&&
+        doc.createPlacedPrimitive("Screen","box","0,2,0",box,error)&&doc.setVisualActorProperty(box,0,"size","2,2,2",error)&&
+        doc.createPlacedPrimitive("Screen","light","2,2,0",light,error)&&doc.setSceneLighting("Screen","bakeResolution","16",error);
+    NX_EXPECT(made);if(!made)return;
+    const auto bake=[&](const BlueprintDocument& value,std::string& pixels)
+    {
+        const auto& graph=value.graphs[0];
+        for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)if(pin.pin=="id"&&pin.value==plane)
+        {
+            std::string actor;
+            if(!value.visualActorInstance(plane,"Screen",graph.nodes[i].values,actor,error)||!value.bakeActorLightmap(graph,i,actor,error))return false;
+            JsonTree tree;if(!tree.parse(actor.data(),actor.size()))return false;
+            pixels=tree.root()["entities"][0u]["bakedLightmap"].text();return true;
+        }
+        return false;
+    };
+    std::string first,second;
+    NX_EXPECT(bake(doc,first)&&first.size()==16*16*6);
+    NX_EXPECT(first.substr(0,6)!=first.substr((8*16+8)*6,6));
+    NX_EXPECT(doc.serialize(bytes,error)&&compileBlueprint(doc,source,error)&&source.find("bakedLightmap")!=std::string::npos);
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&bake(copy,second)&&first==second);
+    NX_EXPECT(!copy.setSceneLighting("Screen","bakeResolution","24",error));
+    NX_EXPECT(copy.setSceneLighting("Screen","bakeResolution","0",error)&&bake(copy,second)&&second.empty());
+    NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
+    NX_EXPECT(copy.setVisualActorProperty(plane,0,"angles","0,45,0",error)&&bake(copy,second)&&second.empty());
+}
 NX_TEST(nativeReflectionProbeActorRoundTrip)
 {
     BlueprintDocument doc;doc.create();std::string error,id,bytes,source;

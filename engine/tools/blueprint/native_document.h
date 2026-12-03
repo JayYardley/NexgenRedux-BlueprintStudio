@@ -59,6 +59,7 @@ namespace nx
         std::string mode="inherit"; // inherit, raster, enhanced, automatic
         float reflections=0.6f,ao=0.65f,aoRadius=0.6f,exposure=0.4f,exposureRange=2.5f;
         float sun=1.f,ambient=1.f,shadows=0.75f,shadowDistance=40.f;
+        float bakeResolution=0; // 0, 16 or 32; generated offline, not on target hardware
         bool valid() const;
         bool set(const std::string& key,const std::string& value);
     };
@@ -169,6 +170,8 @@ namespace nx
         // Inspector properties use the native entity loader's names and units.
         bool setVisualActorProperty(const std::string& id,size_t component,const std::string& property,const std::string& value,std::string& error);
         bool visualActorInstance(const std::string& id,const std::string& owner,const std::vector<InputValue>& overrides,std::string& json,std::string& error)const;
+        // Optional offline bake for a constant actor in a simple static scene. Does not mutate assets.
+        bool bakeActorLightmap(const Graph& graph,size_t node,std::string& json,std::string& error)const;
         bool visualActorForOwner(const std::string& id,const std::string& owner,std::string& json,std::string& error)const;
         bool editVisualActorPlacement(const std::string& owner,const std::string& nodeId,const std::string& property,const std::string& value,std::string& error);
         struct SceneActorEdit {std::string id,property,value;};

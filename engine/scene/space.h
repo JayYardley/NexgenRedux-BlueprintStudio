@@ -176,6 +176,8 @@ namespace nx
         u32 owner;
         Asset* model;          // held
         Asset* texture;        // held; instead of the model's own
+        Asset* bakedLightmap;  // held; optional static plane lighting
+        Mat4 bakedAt;          // world transform the offline bake belongs to
         CustomMesh* custom;    // held
         EffectUse* effect;     // held
         Solid solid;

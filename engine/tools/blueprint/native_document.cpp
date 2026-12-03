@@ -741,12 +741,13 @@ namespace nx
             {"aoRadius",&BlueprintSceneLighting::aoRadius,0.05f,10},{"exposure",&BlueprintSceneLighting::exposure,0,1},
             {"exposureRange",&BlueprintSceneLighting::exposureRange,1,8},{"sun",&BlueprintSceneLighting::sun,0,4},
             {"ambient",&BlueprintSceneLighting::ambient,0,4},{"shadows",&BlueprintSceneLighting::shadows,0,1},
-            {"shadowDistance",&BlueprintSceneLighting::shadowDistance,1,500}
+            {"shadowDistance",&BlueprintSceneLighting::shadowDistance,1,500},{"bakeResolution",&BlueprintSceneLighting::bakeResolution,0,32}
         };
     }
     bool BlueprintSceneLighting::valid() const
     {
         if(mode!="inherit"&&mode!="raster"&&mode!="enhanced"&&mode!="automatic")return false;
+        if(bakeResolution!=0&&bakeResolution!=16&&bakeResolution!=32)return false;
         for(const auto& f:lightingFields){const float v=this->*f.member;if(!std::isfinite(v)||v<f.low||v>f.high)return false;}
         return true;
     }
@@ -2762,6 +2763,156 @@ namespace nx
             }
         }
         json=edited?root.write(true):source;error.clear();return true;
+    }
+    namespace
+    {
+        struct BakeVector
+        {
+            float x=0,y=0,z=0;
+            BakeVector operator+(BakeVector b)const{return {x+b.x,y+b.y,z+b.z};}
+            BakeVector operator-(BakeVector b)const{return {x-b.x,y-b.y,z-b.z};}
+            BakeVector operator*(float s)const{return {x*s,y*s,z*s};}
+            float dot(BakeVector b)const{return x*b.x+y*b.y+z*b.z;}
+        };
+        BakeVector bakeVector(JsonTree::Value value,BakeVector fallback={})
+        {
+            if(value.isNumber())return {value.number(),value.number(),value.number()};
+            if(!value.isArray()||value.count()!=3)return fallback;
+            return {value[0u].number(),value[1u].number(),value[2u].number()};
+        }
+        bool bakeZero(BakeVector v){return v.x==0&&v.y==0&&v.z==0;}
+        struct BakeBox {BakeVector low,high;};
+        struct BakeLight {BakeVector place,colour;float radius,outer,inner;bool shadows;};
+        bool bakeBlocked(BakeVector at,BakeVector direction,float reach,const std::vector<BakeBox>& boxes)
+        {
+            const float p[]={at.x,at.y,at.z},d[]={direction.x,direction.y,direction.z};
+            for(const auto& box:boxes)
+            {
+                const float lo[]={box.low.x,box.low.y,box.low.z},hi[]={box.high.x,box.high.y,box.high.z};
+                float enter=0.001f,exit=reach;
+                for(unsigned axis=0;axis<3&&exit>=enter;++axis)
+                {
+                    if(std::abs(d[axis])<0.000001f)
+                    {if(p[axis]<lo[axis]||p[axis]>hi[axis]){exit=-1;break;}}
+                    else
+                    {
+                        float a=(lo[axis]-p[axis])/d[axis],b=(hi[axis]-p[axis])/d[axis];
+                        if(a>b)std::swap(a,b);
+                        enter=std::max(enter,a);exit=std::min(exit,b);
+                    }
+                }
+                if(exit>=enter)return true;
+            }
+            return false;
+        }
+    }
+    bool BlueprintDocument::bakeActorLightmap(const Graph& graph,size_t node,std::string& json,std::string& error)const
+    {
+        const auto& settings=graph.sceneLighting;
+        if(graph.kind!="event"||graph.name!="onEnter"||settings.bakeResolution==0||node>=graph.nodes.size())return true;
+        // Only constant, unconditional actor placements in a short linear
+        // On Enter graph. Do not guess procedural scene or construction code.
+        if(graph.nodes.size()>49)return true;
+        std::vector<size_t> chain;size_t at=0;
+        for(;at<graph.nodes.size()&&graph.nodes[at].kind!="entry";++at){}
+        if(at==graph.nodes.size())return true;
+        while(true)
+        {
+            const Link* next=nullptr;
+            for(const auto& l:graph.links)if(l.from==at&&l.output=="then")
+            {if(next)return true;next=&l;}
+            if(!next)break;
+            at=next->to;
+            if(at>=graph.nodes.size()||graph.nodes[at].kind!="actor:spawn-asset"||
+               std::find(chain.begin(),chain.end(),at)!=chain.end())return true;
+            chain.push_back(at);
+        }
+        if(chain.size()+1!=graph.nodes.size()||std::find(chain.begin(),chain.end(),node)==chain.end())return true;
+        std::vector<BakeBox> boxes;std::vector<BakeLight> lights;
+        BakeVector receiver{},size{};bool eligible=false;unsigned receivers=0;
+        for(size_t index:chain)
+        {
+            const auto& n=graph.nodes[index];
+            for(const auto& link:graph.links)if(link.to==index&&link.input!="in")return true;
+            std::string id,position="0,0,0",actor;
+            for(const auto& value:n.values)
+            {if(value.pin=="id")id=value.value;else if(value.pin=="place")position=value.value;}
+            if(!actorBehaviour(id).empty())return true;
+            if(!visualActorInstance(id,graph.owner,n.values,actor,error))return false;
+            JsonTree tree;
+            if(!tree.parse(actor.data(),actor.size())){error="Invalid actor for lightmap.";return false;}
+            const auto entities=tree.root()["entities"];
+            if(entities.count()!=1)return true;
+            const auto item=entities[0u];
+            if(item["onLand"].flag()||item["mass"].number()>0||item["behaviour"].exists())return true;
+            std::vector<std::string> xyz;
+            if(!blueprintInputComponents("Vec3",position,xyz))return true;
+            const BakeVector base{std::strtof(xyz[0].c_str(),nullptr),std::strtof(xyz[1].c_str(),nullptr),std::strtof(xyz[2].c_str(),nullptr)};
+            const BakeVector place=base+bakeVector(item["place"]),extent=bakeVector(item["size"],{1,1,1});
+            const bool aligned=item["angles"].isNumber()?item["angles"].number()==0:bakeZero(bakeVector(item["angles"]));
+            const std::string shape=item["shape"].text();
+            const bool opaque=item["color"][3u].number(1)>=1;
+            if(shape=="plane"&&aligned&&opaque&&!item["skin"].exists()&&!item["model"].exists()&&!item["sprite"].exists()&&
+                item["glowing"].number()==0&&extent.x>0&&extent.z>0)
+            {
+                ++receivers;
+                if(index==node){receiver=place;size=extent;eligible=true;}
+            }
+            if(shape=="box"&&aligned&&opaque&&item["shadow"].flag(true)&&extent.x>0&&extent.y>0&&extent.z>0)
+                boxes.push_back({place-extent*0.5f,place+extent*0.5f});
+            if(item["light"].exists()&&aligned&&item["range"].number(8)>0&&lights.size()<16)
+            {
+                const auto colour=item["light"];
+                if(!colour.isArray()||colour.count()<3)continue;
+                const float intensity=std::clamp(item["lightIntensity"].number(1),0.f,16.f);
+                const float angle=std::clamp(item["spotAngle"].number(),0.f,179.f)*0.00872664626f;
+                const float softness=std::clamp(item["spotSoftness"].number(0.3f),0.f,1.f);
+                lights.push_back({place,{colour[0u].number()*intensity,colour[1u].number()*intensity,colour[2u].number()*intensity},
+                    item["range"].number(8),angle>0?std::cos(angle):-2.f,angle>0?std::cos(angle*(1-softness)):-2.f,item["lightShadows"].flag()});
+            }
+        }
+        if(!eligible||receivers>32)return true;
+        const unsigned resolution=static_cast<unsigned>(settings.bakeResolution);
+        const BakeVector sun=BakeVector{0.4f,0.8f,0.45f}*(1.f/std::sqrt(0.4f*0.4f+0.8f*0.8f+0.45f*0.45f));
+        const float sunStrength=settings.mode=="inherit"?1.f:settings.sun,ambient=settings.mode=="inherit"?1.f:settings.ambient;
+        const float shadow=settings.mode=="inherit"?0.75f:settings.shadows,reach=settings.mode=="inherit"?40.f:settings.shadowDistance;
+        static constexpr char hex[]="0123456789abcdef";
+        std::string pixels;pixels.reserve(static_cast<size_t>(resolution)*resolution*6);
+        for(unsigned y=0;y<resolution;++y)for(unsigned x=0;x<resolution;++x)
+        {
+            BakeVector sum{};
+            for(unsigned sy=0;sy<2;++sy)for(unsigned sx=0;sx<2;++sx)
+            {
+                const float u=(static_cast<float>(x)+(static_cast<float>(sx)+0.5f)*0.5f)/static_cast<float>(resolution);
+                const float v=(static_cast<float>(y)+(static_cast<float>(sy)+0.5f)*0.5f)/static_cast<float>(resolution);
+                const BakeVector p=receiver+BakeVector{(u-0.5f)*size.x,0.005f,(v-0.5f)*size.z};
+                const float direct=sun.y*sunStrength*(bakeBlocked(p,sun,reach,boxes)?1.f-shadow:1.f);
+                BakeVector rgb=BakeVector{0.38f,0.44f,0.55f}*ambient+BakeVector{0.9f,0.86f,0.78f}*direct;
+                for(const auto& l:lights)
+                {
+                    const auto delta=l.place-p;const float distance=std::sqrt(delta.dot(delta));
+                    if(distance<0.001f||distance>=l.radius||delta.y<=0)continue;
+                    const auto direction=delta*(1.f/distance);const float relative=distance/l.radius;
+                    float power=direction.y*(1-relative)*(1-relative);
+                    if(l.outer>-1.5f)
+                    {
+                        const float cosine=-direction.z;
+                        power*=std::clamp((cosine-l.outer)/std::max(0.0001f,l.inner-l.outer),0.f,1.f);
+                    }
+                    if(l.shadows&&bakeBlocked(p,direction,distance-0.005f,boxes))power=0;
+                    rgb=rgb+l.colour*power;
+                }
+                sum=sum+rgb;
+            }
+            for(float channel:{sum.x,sum.y,sum.z})
+            {
+                const unsigned byte=static_cast<unsigned>(std::clamp(channel*0.25f,0.f,1.f)*255.f+0.5f);
+                pixels+=hex[byte>>4];pixels+=hex[byte&15];
+            }
+        }
+        JsonValue root;if(!root.parse(json.data(),json.size(),error))return false;
+        if(!text(*root.find("entities")->at(0),"bakedLightmap",pixels)){error="Cannot store baked lightmap.";return false;}
+        json=root.write(true);error.clear();return true;
     }
     bool BlueprintDocument::setVisualActorProperty(const std::string& id,size_t component,const std::string& property,const std::string& value,std::string& error)
     {

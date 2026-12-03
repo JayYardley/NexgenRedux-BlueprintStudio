@@ -169,7 +169,7 @@ namespace nx
         {
             const char* key = v.key();
             const auto is = [key](const char* name) { return strcmp(key, name) == 0; };
-            if (is("place") || is("probeRadius") || is("probeAmbient") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
+            if (is("place") || is("bakedLightmap") || is("probeRadius") || is("probeAmbient") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
             {
                 continue;
             }
@@ -422,6 +422,34 @@ namespace nx
             }
         }
         transform(index);
+        // Hex RGB is emitted by the desktop compiler only. Validate the
+        // exact bounded length before allocation; a failed GPU upload
+        // leaves the original dynamically lit surface intact.
+        const auto baked=json["bakedLightmap"];
+        if(baked.exists())
+        {
+            if(!baked.isString())return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap");
+            const char* text=baked.text();const size_t length=strlen(text);
+            const u32 side=length==16*16*6?16u:length==32*32*6?32u:0u;
+            if(!side)return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap dimensions");
+            const auto digit=[](char c)->int {return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1;};
+            u8 pixels[32*32*4];
+            for(u32 i=0;i<side*side;++i)
+            {
+                for(u32 k=0;k<3;++k)
+                {
+                    const int hi=digit(text[i*6+k*2]),lo=digit(text[i*6+k*2+1]);
+                    if(hi<0||lo<0)return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap RGB");
+                    pixels[i*4+k]=static_cast<u8>(hi*16+lo);
+                }
+                pixels[i*4+3]=255;
+            }
+            if(auto* a=getAppearance(id);a&&a->solid==Solid::Plane&&!a->model&&!a->texture)
+            {
+                a->bakedLightmap=m_assets.generatedTexture(pixels,side,side);
+                a->bakedAt=getSpatial(id)->world;
+            }
+        }
         return true;
     }
 }

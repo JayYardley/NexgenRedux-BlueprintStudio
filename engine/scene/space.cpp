@@ -426,6 +426,7 @@ float4 effect(float2 uv, float4 color)
         {
             m_assets.release(a.texture);
         }
+        if(a.bakedLightmap){m_assets.release(a.bakedLightmap);a.bakedLightmap=nullptr;}
         if (a.sprite)
         {
             m_assets.release(a.sprite);
@@ -1830,6 +1831,16 @@ float4 effect(float2 uv, float4 color)
             float radius;
             boundsOf(a, world, middle, radius);
             pickLights(view, middle, radius, draw);
+        }
+        // A baked plane is ordinary tinted texture geometry. No additional
+        // shader, lighting pass or target-side ray cast. Moved/changed surfaces
+        // fall back to dynamic lighting rather than displaying a stale bake.
+        if(!shadow&&a.bakedLightmap&&a.bakedLightmap->ready&&!a.bakedLightmap->failed&&
+            a.solid==Solid::Plane&&!a.model&&!a.custom&&!a.texture&&!a.sprite&&!a.effect&&!a.copies&&
+            a.blend==gpu::Blend::None&&a.glow==0&&memcmp(a.bakedAt.m,world.m,sizeof(world.m))==0)
+        {
+            draw.texture=a.bakedLightmap->texture;draw.lit=false;draw.physical=false;
+            draw.glow=1;draw.shine=0;draw.lightCount=0;draw.repeat=false;
         }
         const bool through = a.blend != gpu::Blend::None;
         if (a.model)

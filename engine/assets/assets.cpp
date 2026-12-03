@@ -251,6 +251,21 @@ namespace nx
         return asset;
     }
 
+    Asset* Assets::generatedTexture(const u8* rgba,u32 width,u32 height)
+    {
+        if(!rgba||!gpu::validTextureSize(width,height))return nullptr;
+        const gpu::Texture texture=m_device->createTexture(gpu::rgbaTexture(rgba,width,height));
+        if(!texture)return nullptr;
+        char key[32];static u32 made=0;
+        snprintf(key,sizeof(key),"target!b%u",++made);
+        Asset* asset=add(key,hashText(key),AssetType::Texture);
+        if(!asset){m_device->destroyTexture(texture);return nullptr;}
+        asset->texture=texture;asset->width=width;asset->height=height;asset->ready=true;
+        asset->bytes=m_device->textureInfo(texture).bytes;
+        m_bytes[budgetIndex(AssetType::Texture)]+=asset->bytes;
+        return asset;
+    }
+
     Asset* Assets::dynamicTexture(u32 width, u32 height)
     {
         if (!gpu::validTextureSize(width, height))
