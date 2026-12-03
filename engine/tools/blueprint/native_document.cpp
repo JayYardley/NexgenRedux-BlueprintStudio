@@ -2977,15 +2977,15 @@ namespace nx
                     if(channels!=4){error="Use four R,G,B,A channels.";return false;}
                 }
             }
-            else if(property=="range"||property=="lightIntensity"||property=="spotAngle"||property=="spotSoftness"||property=="probeRadius"||property=="probeAmbient")
+            else if(property=="range"||property=="lightIntensity"||property=="spotAngle"||property=="spotSoftness"||property=="probeRadius"||property=="probeAmbient"||property=="probeRefresh")
             {
                 if(value.empty())item->remove(property.c_str());
                 else
                 {
                     if(!literal("literal:float",value)){error="Enter a finite light value.";return false;}
                     const double n=std::strtod(value.c_str(),nullptr);
-                    const double max=(property=="range"||property=="probeRadius")?1000:property=="lightIntensity"?16:property=="spotAngle"?179:1;
-                    if(n<0||n>max){error="Light value outside supported range.";return false;}
+                    const double max=(property=="range"||property=="probeRadius")?1000:property=="lightIntensity"?16:property=="spotAngle"?179:property=="probeRefresh"?60:1;
+                    if(n<0||n>max||(property=="probeRefresh"&&n>0&&n<1)){error="Light value outside supported range.";return false;}
                     if(!number(*item,property.c_str(),n))return false;
                 }
             }
@@ -3167,7 +3167,7 @@ namespace nx
         {
             auto assets=staged.m_visualAssets;
             for(auto& asset:assets)if(asset.id==next)
-                asset.source=shape=="light"?R"({"entities":[{"name":"PointLight","light":[1,0.92,0.8,1],"range":8}]})":shape=="spotlight"?R"({"entities":[{"name":"SpotLight","light":[1,0.92,0.8,1],"range":12,"spotAngle":45,"spotSoftness":0.3,"lightShadows":true}]})":shape=="reflectionProbe"?R"({"entities":[{"name":"ReflectionProbe","probeRadius":25,"probeAmbient":0.15}]})":shape=="camera"?R"({"entities":[{"name":"Camera","camera":60}]})":R"({"entities":[{"name":"Trigger","cube":[2,2,2],"group":2,"hits":1,"wall":false}]})";
+                asset.source=shape=="light"?R"({"entities":[{"name":"PointLight","light":[1,0.92,0.8,1],"range":8}]})":shape=="spotlight"?R"({"entities":[{"name":"SpotLight","light":[1,0.92,0.8,1],"range":12,"spotAngle":45,"spotSoftness":0.3,"lightShadows":true}]})":shape=="reflectionProbe"?R"({"entities":[{"name":"ReflectionProbe","probeRadius":25,"probeAmbient":0.15,"probeRefresh":0}]})":shape=="camera"?R"({"entities":[{"name":"Camera","camera":60}]})":R"({"entities":[{"name":"Trigger","cube":[2,2,2],"group":2,"hits":1,"wall":false}]})";
             if(!staged.replaceVisualAssets(assets,error))return false;
         }
         else if(!staged.setVisualActorShape(next,shape,error)||!staged.setVisualActorProperty(next,0,"name",label,error))return false;

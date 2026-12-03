@@ -5,6 +5,10 @@ namespace nx::reflectionProbe
 {
     constexpr u32 side=64, width=256, height=128;
     constexpr u32 faceBytes=side*side*4, panoramaBytes=width*height*4;
+    // Zero is static. Dynamic probes are opt-in and wait until the previous
+    // capture (or failed attempt) has finished before scheduling another.
+    inline bool refreshDue(bool attempted,float seconds,float now,float last)
+    {return !attempted||(seconds>0&&now-last>=seconds);}
     inline Vec3 forward(u32 face)
     {
         const Vec3 axes[]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};

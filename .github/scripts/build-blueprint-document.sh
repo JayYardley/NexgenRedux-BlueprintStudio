@@ -14,7 +14,7 @@ flags=(-std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -Iengine "${ex
 sources=(engine/tests/main.cpp engine/tests/test_blueprint_document.cpp
   engine/tools/blueprint/native_document.cpp engine/tools/blueprint/native_compile.cpp
   engine/tools/blueprint/native_import.cpp engine/base/json_tree.cpp engine/base/json_value.cpp
-  engine/base/memory.cpp engine/base/log.cpp)
+  engine/base/memory.cpp engine/base/log.cpp engine/base/math.cpp)
 objdir="$(mktemp -d)"
 trap 'rm -rf "$objdir"' EXIT
 objects=()

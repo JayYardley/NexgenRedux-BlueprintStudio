@@ -1214,6 +1214,15 @@ NX_TEST(nativeTexturedLightmapRuntime)
     const auto* a=world.space().getAppearance(entity);
     NX_EXPECT(a&&a->texture&&a->bakedSurface&&!a->bakedLightmap);
 }
+NX_TEST(nativeReflectionProbeRefreshSchedule)
+{
+    using namespace reflectionProbe;
+    NX_EXPECT(refreshDue(false,0,0,0));
+    NX_EXPECT(!refreshDue(true,0,100,0));
+    NX_EXPECT(!refreshDue(true,3,7,5));
+    NX_EXPECT(refreshDue(true,3,8,5));
+    NX_EXPECT(refreshDue(true,1,6,5));
+}
 NX_TEST(nativeReflectionProbePanorama)
 {
     using namespace reflectionProbe;
@@ -1244,7 +1253,7 @@ NX_TEST(nativeReflectionProbeLoadsOnBasicRenderer)
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
     BlueprintDocument doc;doc.create();std::string error,id,source;
     const bool built=doc.createPlacedPrimitive("Screen","reflectionProbe","1,2,3",id,error)&&
-        doc.setVisualActorProperty(id,0,"probeRadius","12",error)&&compileBlueprint(doc,source,error);
+        doc.setVisualActorProperty(id,0,"probeRadius","12",error)&&doc.setVisualActorProperty(id,0,"probeRefresh","2",error)&&compileBlueprint(doc,source,error);
     NX_EXPECT(built);if(!built)return;
     r.platform.files["project/main/screen.json"]="{\"title\":\"Probe\"}";
     r.platform.files["project/main/main.as"]=source;
@@ -1252,7 +1261,7 @@ NX_TEST(nativeReflectionProbeLoadsOnBasicRenderer)
     NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
     auto& world=*r.services.world;const auto entity=world.findNamed("ReflectionProbe");NX_EXPECT(entity);
     const auto* probe=world.space().getSpatial(entity);
-    NX_EXPECT(probe&&probe->probeRadius==12.f&&probe->probeAmbient==0.15f);
+    NX_EXPECT(probe&&probe->probeRadius==12.f&&probe->probeAmbient==0.15f&&probe->probeRefresh==2.f);
 }
 NX_TEST(nativeAuthoredLightingAndSpotlightRuntime)
 {

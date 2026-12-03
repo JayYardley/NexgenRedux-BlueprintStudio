@@ -146,7 +146,7 @@ namespace nx
         Vec3 size;
         bool streamed;
         float cameraFov;       // 0: ordinary entity; otherwise a linked actor camera
-        float probeRadius, probeAmbient; // optional cached raster environment capture
+        float probeRadius, probeAmbient, probeRefresh; // optional cached raster environment capture
         Mat4 world;
         float made[10];        // the place, turn and size that it was made from
         u32 version;           // goes up when it moves
@@ -1080,8 +1080,9 @@ namespace nx
         u32 m_probeOwner = kNone, m_probeFace = 0, m_probeWarmup = 0;
         Vec3 m_probePosition;
         gpu::Color m_probeSky, m_probeGround;
-        float m_probeAmbient = 0;
+        float m_probeAmbient = 0, m_probeLastAttempt = 0;
         bool m_probeCapturing = false, m_probeAttempted = false;
+        void finishReflectionCapture();
         void resetReflectionProbe();
         void updateReflectionProbe(Canvas& canvas,gpu::Device& device);
         gpu::Color m_waterColor = { 0.15f, 0.35f, 0.5f, 0.75f };

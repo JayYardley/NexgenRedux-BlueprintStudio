@@ -141,6 +141,8 @@ namespace nx
         s->streamed = streamed;
         s->probeRadius=fminf(1000.f,fmaxf(0.f,json["probeRadius"].number(0)));
         s->probeAmbient=fminf(1.f,fmaxf(0.f,json["probeAmbient"].number(0.15f)));
+        const float refresh=json["probeRefresh"].number(0);
+        s->probeRefresh=refresh>0?fminf(60.f,fmaxf(1.f,refresh)):0.f;
         if (json["onLand"].flag())
         {
             // Up from the ground there.
@@ -170,7 +172,7 @@ namespace nx
         {
             const char* key = v.key();
             const auto is = [key](const char* name) { return strcmp(key, name) == 0; };
-            if (is("place") || is("bakedLightmap") || is("probeRadius") || is("probeAmbient") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
+            if (is("place") || is("bakedLightmap") || is("probeRadius") || is("probeAmbient") || is("probeRefresh") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
             {
                 continue;
             }
@@ -447,8 +449,8 @@ namespace nx
                 {
                     for(u32 k=0;k<3;++k)
                     {
-                        const u32 at=(face*side*side+i)*6+k*2;
-                        const int hi=digit(text[at]),lo=digit(text[at+1]);
+                        const u32 byteOffset=(face*side*side+i)*6+k*2;
+                        const int hi=digit(text[byteOffset]),lo=digit(text[byteOffset+1]);
                         if(hi<0||lo<0)return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap RGB");
                         pixels[i*4+k]=static_cast<u8>(hi*16+lo);
                     }

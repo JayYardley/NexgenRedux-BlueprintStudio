@@ -2082,19 +2082,25 @@ float4 effect(float2 uv, float4 color)
         return m_fieldMeshes[m_fieldLatest];
     }
 
-    void Space::resetReflectionProbe()
+    void Space::finishReflectionCapture()
     {
         if(m_probeTarget){m_assets.release(m_probeTarget);m_probeTarget=nullptr;}
+        m_probeFaces.free();m_probeFace=0;m_probeAttempted=true;m_probeLastAttempt=m_time;
+    }
+
+    void Space::resetReflectionProbe()
+    {
+        finishReflectionCapture();
         if(m_probePicture&&m_solids&&m_solids->device())m_solids->device()->destroyTexture(m_probePicture);
-        m_probePicture={};m_probeFaces.free();m_probeOwner=kNone;m_probeFace=m_probeWarmup=0;
-        m_probeAttempted=false;m_probeCapturing=false;m_probeAmbient=0;
+        m_probePicture={};m_probeOwner=kNone;m_probeWarmup=0;
+        m_probeAttempted=false;m_probeCapturing=false;m_probeAmbient=0;m_probeLastAttempt=0;
     }
 
     void Space::updateReflectionProbe(Canvas& canvas,gpu::Device& device)
     {
         // Never allocate capture memory on original Xbox or nested target draws.
         if(m_probeCapturing||canvas.inTarget()||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
-        u32 owner=kNone;Vec3 position{};float nearest=1e30f,ambient=0;
+        u32 owner=kNone;Vec3 position{};float nearest=1e30f,ambient=0,refreshSeconds=0;
         for(const auto& spatial:m_spatials)
         {
             if(spatial.probeRadius<=0)continue;
@@ -2103,7 +2109,7 @@ float4 effect(float2 uv, float4 color)
             const Vec3 at(spatial.world.m[12],spatial.world.m[13],spatial.world.m[14]);
             const Vec3 delta=at-m_from;const float d=delta.dot(delta);
             if(d<=spatial.probeRadius*spatial.probeRadius&&d<nearest)
-            {owner=spatial.owner;position=at;nearest=d;ambient=spatial.probeAmbient;}
+            {owner=spatial.owner;position=at;nearest=d;ambient=spatial.probeAmbient;refreshSeconds=spatial.probeRefresh;}
         }
         const Vec3 moved=position-m_probePosition;
         if(owner!=m_probeOwner||(owner!=kNone&&moved.dot(moved)>0.0625f))
@@ -2112,18 +2118,18 @@ float4 effect(float2 uv, float4 color)
         }
         if(owner==kNone)return;
         m_probeAmbient=ambient;
-        if(m_probePicture||m_probeAttempted)return;
+        if(!m_probeTarget&&!reflectionProbe::refreshDue(m_probeAttempted,refreshSeconds,m_time,m_probeLastAttempt))return;
         if(m_probeWarmup<12){++m_probeWarmup;return;}
         using namespace reflectionProbe;
         if(!m_probeTarget)
         {
             m_probeTarget=m_assets.target(side,side);
             if(!m_probeTarget||!m_probeFaces.reserve(6*faceBytes))
-            {resetReflectionProbe();m_probeOwner=owner;m_probePosition=position;m_probeAttempted=true;return;}
+            {finishReflectionCapture();return;}
             m_probeFaces.resize(6*faceBytes);
         }
         if(!canvas.beginTarget(*m_probeTarget,m_ambientSky))
-        {resetReflectionProbe();m_probeOwner=owner;m_probePosition=position;m_probeAttempted=true;return;}
+        {finishReflectionCapture();return;}
         // One face per view, no post-processing, particles, editor grid or
         // recursive captures. Preserve the real camera and authored settings.
         const Vec3 from=m_from,to=m_to,oldUp=m_cameraUp;
@@ -2136,17 +2142,23 @@ float4 effect(float2 uv, float4 color)
         m_probeCapturing=false;m_cameraEntity=camera;m_from=from;m_to=to;m_cameraUp=oldUp;
         m_angle=angle;m_roll=roll;m_ortho=ortho;m_editorOrthoHalfHeight=editorOrtho;m_shadowStrength=shadows;
         if(!device.readTarget(m_probeTarget->texture,m_probeFaces.begin()+m_probeFace*faceBytes,faceBytes))
-        {resetReflectionProbe();m_probeOwner=owner;m_probePosition=position;m_probeAttempted=true;return;}
+        {finishReflectionCapture();return;}
         if(++m_probeFace<6)return;
         GrowArray<u8,MemTag::General> pixels;
         if(pixels.reserve(panoramaBytes))
         {
             pixels.resize(panoramaBytes);
-            assemble(m_probeFaces.begin(),pixels.begin(),m_probeSky,m_probeGround);
+            gpu::Color sky{},ground{};
+            assemble(m_probeFaces.begin(),pixels.begin(),sky,ground);
             auto data=gpu::rgbaTexture(pixels.begin(),width,height);data.mips=true;
-            m_probePicture=device.createTexture(data);
+            const auto nextPicture=device.createTexture(data);
+            if(nextPicture)
+            {
+                if(m_probePicture)device.destroyTexture(m_probePicture);
+                m_probePicture=nextPicture;m_probeSky=sky;m_probeGround=ground;
+            }
         }
-        m_assets.release(m_probeTarget);m_probeTarget=nullptr;m_probeFaces.free();m_probeAttempted=true;
+        finishReflectionCapture();
     }
 
     void Space::draw(Canvas& canvas, float x, float y, float w, float h)
