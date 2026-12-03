@@ -1375,7 +1375,7 @@ namespace nx
         if(!blueprintAssetName(file))return "";
         const auto ext=file.substr(file.find_last_of('.')==std::string::npos?file.size():file.find_last_of('.'));
         if(ext==".fnt")return "font/"+file;
-        for(const char* type:{".obj",".glb",".gltf",".stl",".fbx",".dae"})
+        for(const char* type:{".obj",".glb",".gltf",".stl",".ply",".fbx",".dae"})
             if(ext==type)return "model/"+file;
         for(const char* type:{".png",".jpg",".jpeg",".tga",".bmp",".dds"})
             if(ext==type)return "picture/"+file;

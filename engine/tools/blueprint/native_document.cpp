@@ -2776,6 +2776,31 @@ namespace nx
             if(!value.isArray()||value.count()!=3)return fallback;
             return {value[0u].number(),value[1u].number(),value[2u].number()};
         }
+        // Export only staged project assets, never arbitrary own:/engine: paths.
+        std::string bakeModelPath(const std::string& root,const std::string& owner,const std::string& reference)
+        {
+            if(!blueprintAssetRoot(root)||(owner!="Screen"&&!blueprintAssetName(owner,true)))return {};
+            const bool local=reference.rfind("asset:",0)==0,shared=reference.rfind("shared:",0)==0;
+            if(!local&&!shared)return {};
+            const std::string relative=reference.substr(local?6:7);
+            if(relative.empty()||relative.size()>128)return {};
+            size_t at=0;
+            while(true)
+            {
+                const size_t slash=relative.find('/',at);
+                const bool last=slash==std::string::npos;
+                const auto part=relative.substr(at,last?std::string::npos:slash-at);
+                if(!blueprintAssetName(part,!last))return {};
+                if(last)break;
+                at=slash+1;
+            }
+            const size_t dot=relative.find_last_of('.');
+            if(dot==std::string::npos)return {};
+            const auto ext=relative.substr(dot);
+            if(ext!=".glb"&&ext!=".gltf"&&ext!=".obj"&&ext!=".stl"&&ext!=".ply"&&ext!=".fbx")return {};
+            const auto path="own/"+root+(local?"/"+owner+"/asset/":"/_global/")+relative;
+            return path.size()<192?path:std::string{};
+        }
         struct BakeBox {BakeVector place,half;Quat inverse;size_t node;BakeVector colour;};
         struct BakeLight {BakeVector place,colour,forward;float radius,outer,inner;bool shadows;};
         bool bakeBlocked(BakeVector at,BakeVector direction,float reach,const std::vector<BakeBox>& boxes,size_t receiver)
@@ -2865,11 +2890,10 @@ namespace nx
                 ++modelReceivers;if(index==node){modelReceiver=true;receiver=place;size=extent;rotation=turn;}
                 if(offline&&offline->prepare&&blueprintAssetRoot(assetRoot)&&item["shadow"].flag(true)&&casters.size()<4)
                 {
-                    const std::string modelName=item["model"].text();
-                    if(modelName.rfind("asset:",0)==0&&modelName.size()>10&&modelName.ends_with(".glb")&&
-                        modelName.find("..")==std::string::npos&&modelName.find_first_of("\\:",6)==std::string::npos&&modelName[6]!='/')
+                    const auto modelPath=bakeModelPath(assetRoot,graph.owner,item["model"].text());
+                    if(!modelPath.empty())
                     {
-                        BlueprintBakeCaster caster{"own/"+assetRoot+"/"+graph.owner+"/asset/"+modelName.substr(6),index,{}};
+                        BlueprintBakeCaster caster{modelPath,index,{}};
                         const auto world=compose(place,turn,extent);
                         for(unsigned k=0;k<16;++k)caster.world[k]=world.m[k];
                         casters.push_back(std::move(caster));
@@ -2964,19 +2988,17 @@ namespace nx
                 for(unsigned i=0;i<patchCount;++i){const auto& patch=patches[i];if(!vec(patch.place)||!vec(patch.normal)||!vec(patch.colour)||!append(patch.area))return false;}
             }
             json=root.write(true);
-            // Only self-contained GLB sources are resolved here. Other model
-            // import formats and missing assets keep the existing runtime recipe.
+            // Staged local/shared models use the application's native importer.
+            // Missing or unsupported assets keep the existing runtime recipe.
             if(offline&&offline->bake&&blueprintAssetRoot(assetRoot))
             {
                 JsonTree tree;
                 if(tree.parse(json.data(),json.size()))
                 {
                     const auto item=tree.root()["entities"][0u];
-                    const std::string modelName=item["model"].text();
-                    if(modelName.rfind("asset:",0)==0&&modelName.size()>10&&modelName.ends_with(".glb")&&
-                        modelName.find("..")==std::string::npos&&modelName.find_first_of("\\:",6)==std::string::npos&&modelName[6]!='/')
+                    const auto path=bakeModelPath(assetRoot,graph.owner,item["model"].text());
+                    if(!path.empty())
                     {
-                        const auto path="own/"+assetRoot+"/"+graph.owner+"/asset/"+modelName.substr(6);
                         std::string bytes;
                         if(offline->bake(offline->user,path,json,compose(receiver,rotation,size),node,bytes))
                         {

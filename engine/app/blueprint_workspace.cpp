@@ -7712,6 +7712,45 @@ namespace nx
             MeshBakeOcclusion trees[MeshBakeNeighbours::maxMeshes];
             size_t nodes[MeshBakeNeighbours::maxMeshes]={};
             u32 count=0;
+            // Match the runtime model importer, but bound and constrain
+            // companion reads to the source model's own directory tree.
+            static ModelData* load(Platform& platform,const std::string& path)
+            {
+                FileData data;
+                if(!platform.readFile(path.c_str(),data,MemTag::General)||data.size>32*1024*1024)return nullptr;
+                struct Source {Platform* platform;std::string folder;size_t total;bool failed=false;};
+                Source source{&platform,path.substr(0,path.find_last_of('/')+1),data.size};
+                const auto read=[](const char* raw,std::vector<u8>& bytes,void* user)->bool
+                {
+                    auto& context=*static_cast<Source*>(user);
+                    const std::string name=raw?raw:"";
+                    if(name.empty()||name.size()>128||name.front()=='/'||name.find("..")!=std::string::npos||
+                        name.find_first_of("\\:")!=std::string::npos)
+                    {context.failed=true;return false;}
+                    std::string relative=name;
+                    for(auto& ch:relative)if(ch!='/')ch=plainLetter(ch);
+                    size_t at=0;
+                    while(true)
+                    {
+                        const size_t slash=relative.find('/',at);
+                        const bool last=slash==std::string::npos;
+                        if(!blueprintAssetName(relative.substr(at,last?std::string::npos:slash-at),!last))
+                        {context.failed=true;return false;}
+                        if(last)break;
+                        at=slash+1;
+                    }
+                    const auto beside=context.folder+relative;
+                    FileData file;
+                    if(beside.size()>=192||!context.platform->readFile(beside.c_str(),file,MemTag::General)||
+                        file.size>32*1024*1024||file.size>64*1024*1024-context.total)
+                    {context.failed=true;return false;}
+                    context.total+=file.size;
+                    bytes.assign(file.data,file.data+file.size);return true;
+                };
+                auto* model=loadModel(data.data,data.size,path.c_str(),read,&source);
+                if(source.failed){destroy(model);return nullptr;}
+                return model;
+            }
             MeshBakeNeighbours except(size_t node)const
             {
                 MeshBakeNeighbours result;
@@ -7729,9 +7768,7 @@ namespace nx
             for(const auto& caster:casters)
             {
                 if(state.count==MeshBakeNeighbours::maxMeshes)break;
-                FileData data;
-                if(!state.platform->readFile(caster.path.c_str(),data,MemTag::General)||data.size>32*1024*1024)continue;
-                auto* model=loadModel(data.data,data.size,caster.path.c_str());
+                auto* model=ExportLighting::load(*state.platform,caster.path);
                 if(!model)continue;
                 Mat4 world;for(u32 i=0;i<16;++i)world.m[i]=caster.world[i];
                 bool solid=!model->weights.count()&&!model->animations.count()&&model->parts.count()>0;
@@ -7747,10 +7784,9 @@ namespace nx
         {
             auto& state=*static_cast<ExportLighting*>(user);
             auto& platform=*state.platform;
-            FileData data;JsonTree tree;ModelBake recipe;
-            if(!tree.parse(json.data(),json.size())||!recipe.read(tree.root()["entities"][0u]["bakedModel"])||
-                !platform.readFile(path.c_str(),data,MemTag::General)||data.size>32*1024*1024)return false;
-            auto* model=loadModel(data.data,data.size,path.c_str());
+            JsonTree tree;ModelBake recipe;
+            if(!tree.parse(json.data(),json.size())||!recipe.read(tree.root()["entities"][0u]["bakedModel"]))return false;
+            auto* model=ExportLighting::load(platform,path);
             if(!model)return false;
             const auto neighbours=state.except(node);
             const bool success=OfflineModelBake::encode(recipe,*model,world,bytes,&neighbours);

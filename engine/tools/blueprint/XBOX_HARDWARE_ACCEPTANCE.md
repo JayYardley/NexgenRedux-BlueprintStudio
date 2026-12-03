@@ -57,3 +57,5 @@ Record exact commit, export checksum, resolution, console details, baseline/bake
 - Inter-mesh export (NOT RUN): export scene with local opaque GLB overhang above plane/box and second model; compare direct and indirect shadowing, shadow-disabled flag, moving light/caster then re-export, missing/animated/translucent model fallback. Verify Xbox uses precomputed vertex colours and primitive lighting without any neighbouring mesh BVH allocation.
 
 - Connected planar pairs (NOT RUN): export a quad and tiled wall/floor meshes; compare shared-edge UV and lighting seam, folds and material boundaries, atlas size, and precomputed vertex fallback on Xbox.
+
+- Offline formats (NOT RUN): compare local/shared GLB, embedded and external-buffer glTF, OBJ+MTL+texture, STL, PLY and desktop FBX export; verify missing dependencies and invalid references fall back. Check cooked geometry fingerprint and precomputed vertex fallback on Xbox; FBX requires cooking or conversion.
