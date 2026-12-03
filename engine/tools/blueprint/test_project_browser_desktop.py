@@ -235,12 +235,26 @@ with log.open("wb") as out:
         click(373,53)
         wait_for(lambda:logged("Framed scene actors."),"integrated scene viewport")
         capture("08-integrated-scene")
+        # Use a fresh event for each choice; old Perspective logs must not
+        # satisfy a later transition. Wait for the menu itself to be presented
+        # before selecting, since rebuilding a view can delay input frames.
+        def view_menu_pixels():
+            conn.sync()
+            win=conn.create_resource_object("window",window)
+            return win.get_image(250,110,50,22,X.ZPixmap,0xffffffff).data
+        def select_view(y, event, label, opener=322):
+            opened=log.read_text(errors="replace").count("scene viewport menu opened")
+            previous=log.read_text(errors="replace").count(event)
+            before=view_menu_pixels()
+            confirmed_click(opener,90,lambda:log.read_text(errors="replace").count("scene viewport menu opened")>opened,"open viewport menu")
+            wait_for(lambda:view_menu_pixels()!=before,"present viewport menu")
+            confirmed_click(270,y,lambda:log.read_text(errors="replace").count(event)>previous,label)
         # Top view reconstruction can block several software-rendered frames.
         # Wait for the view transition and for the actual palette press to be
         # consumed before moving the pointer. Never replay a successful drop.
         view_before=region_pixels(230,78,82,26)
-        top_count=log.read_text(errors="replace").count("scene viewport Top")
-        confirmed_click(270,90,lambda:log.read_text(errors="replace").count("scene viewport Top")>top_count,"switch to Top before placement")
+        # Clicking the label now opens the same combo as the arrow.
+        select_view(150,"scene viewport Top","switch to Top before placement",opener=270)
         wait_for(lambda:region_pixels(230,78,82,26)!=view_before,"present Top viewport button")
         start_count=log.read_text(errors="replace").count("scene palette drag started")
         commit_count=log.read_text(errors="replace").count("scene palette placement committed")
@@ -265,8 +279,7 @@ with log.open("wb") as out:
         # The default 1280x720 viewport is [228,112]..[972,520];
         # a framed cube has its pivot at (600,316), Y arrow at (600,260).
         view_before=region_pixels(230,78,82,26)
-        perspective_count=log.read_text(errors="replace").count("scene viewport Perspective")
-        confirmed_click(270,90,lambda:log.read_text(errors="replace").count("scene viewport Perspective")>perspective_count,"restore perspective after placement")
+        select_view(122,"scene viewport Perspective","restore perspective after placement")
         wait_for(lambda:region_pixels(230,78,82,26)!=view_before,"present Perspective viewport button")
         framed=log.read_text(errors="replace").count("Framed scene actors.")
         confirmed_click(385,90,lambda:log.read_text(errors="replace").count("Framed scene actors.")>framed,"frame new primitive")
@@ -409,20 +422,6 @@ with log.open("wb") as out:
         wait_for(lambda:abs(float(placement_values()["place"].split(",")[0])-2.5)<0.0001,"inline X location edit")
         new_xyz=[float(v) for v in placement_values()["place"].split(",")]
         assert new_xyz[1:]==old_xyz[1:],"Axis edit changed unrelated coordinates"
-        # Use a fresh event for each choice; old Perspective logs must not
-        # satisfy a later transition. Wait for the menu itself to be presented
-        # before selecting, since rebuilding a view can delay input frames.
-        def view_menu_pixels():
-            conn.sync()
-            win=conn.create_resource_object("window",window)
-            return win.get_image(250,110,50,22,X.ZPixmap,0xffffffff).data
-        def select_view(y, event, label):
-            opened=log.read_text(errors="replace").count("scene viewport menu opened")
-            previous=log.read_text(errors="replace").count(event)
-            before=view_menu_pixels()
-            confirmed_click(322,90,lambda:log.read_text(errors="replace").count("scene viewport menu opened")>opened,"open viewport menu")
-            wait_for(lambda:view_menu_pixels()!=before,"present viewport menu")
-            confirmed_click(270,y,lambda:log.read_text(errors="replace").count(event)>previous,label)
         select_view(178,"scene viewport Front","front orthographic viewport")
         capture("08a-scene-front")
         select_view(206,"scene viewport Right","right orthographic viewport")
