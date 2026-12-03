@@ -51,7 +51,7 @@ namespace nx
             {StudioPanel::ClassSettings,"Class Settings",470,124},
             {StudioPanel::Events,"Events",600,80}
         };
-        constexpr float classFindX=686,classFindWidth=80,classContextX=776,graphBackX=776,graphForwardX=818,graphHistoryWidth=38,graphMarkX=866,graphMarkWidth=96,graphMarksX=968,graphMarksWidth=76,graphContextX=1050;
+        constexpr float classFindX=686,classFindWidth=80,classContextX=776,graphBackX=776,graphForwardX=818,graphHistoryWidth=38,graphMarkX=866,graphMarkWidth=96,graphMarksX=968,graphMarksWidth=76,graphFocusX=1050,graphFocusWidth=76,graphContextX=1132;
         constexpr float kBaseWidth=1280,kBaseHeight=720;
         constexpr float kNodeWidth = 196, kNodeHeight = 72;
         // Each native pin is provided by the generated catalogue.
@@ -454,7 +454,7 @@ namespace nx
         const auto on=[](bool value){return value?"On":"Off";};
         if(group==0)return {"Projects / new / open","Save    Ctrl+S","Save as...","Export project","Return to Nexgen Redux"};
         if(group==1)return {"Undo    Ctrl+Z","Redo    Ctrl+Y",graph?"Graph layout and commands":"Graph commands (Graph tab)","Function signature / level events","Toggle public / private","Editor settings..."};
-        if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight))};
+        if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight)),"Hide Unrelated: "+std::string(on(m_hideUnrelated))};
         if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint"};
         return {"Editor controls","About Blueprint Studio (Beta)"};
     }
@@ -494,6 +494,11 @@ namespace nx
                 {if(graphNavigationAvailable())addGraphBookmark();return true;}
                 if(graph&&in(x,y,graphMarksX,4,graphMarksX+graphMarksWidth,34))
                 {if(graphNavigationAvailable())openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Graphs));return true;}
+                if(graph&&in(x,y,graphFocusX,4,graphFocusX+graphFocusWidth,34))
+                {
+                    if(graphNavigationAvailable()){m_hideUnrelated=!m_hideUnrelated;m_status=m_hideUnrelated?"Hide Unrelated enabled: select nodes to focus their dependencies.":"Hide Unrelated disabled.";}
+                    return true;
+                }
             }
             // Prevent invisible legacy graph toolbar hit targets from receiving clicks.
             return click&&!m_actorEditor&&!visualTabOpen()&&y<35;
@@ -549,7 +554,10 @@ namespace nx
         {
             if(row==0)openFloatingPanel(s,0);
             else if(graphOnly())
-            {if(row==1)m_minimap=!m_minimap;else if(row==2)m_graphHideLeft=!m_graphHideLeft;else if(row==3)m_graphHideRight=!m_graphHideRight;saveLayout(s);}
+            {
+                if(row==4){if(graphNavigationAvailable()){m_hideUnrelated=!m_hideUnrelated;m_status=m_hideUnrelated?"Hide Unrelated enabled: select nodes to focus their dependencies.":"Hide Unrelated disabled.";}}
+                else {if(row==1)m_minimap=!m_minimap;else if(row==2)m_graphHideLeft=!m_graphHideLeft;else if(row==3)m_graphHideRight=!m_graphHideRight;saveLayout(s);}
+            }
         }
         else if(group==3)
         {
@@ -618,6 +626,7 @@ namespace nx
                 shortcut(graphForwardX,graphHistoryWidth,">",ready&&hasGraphLocation(m_locationForward),false);
                 shortcut(graphMarkX,graphMarkWidth,"Mark +",ready,false);
                 shortcut(graphMarksX,graphMarksWidth,"Marks",ready,false);
+                shortcut(graphFocusX,graphFocusWidth,"Focus",ready,m_hideUnrelated);
             }
             std::string context;
             if(asset)
@@ -12345,6 +12354,19 @@ namespace nx
         {
             const auto& graph=m_document.graphs[m_graph];
             const auto& rows=m_rows;
+            std::vector<bool> related;
+            if(m_hideUnrelated&&!m_playing&&!m_device.tracing()&&!m_device.paused()&&!m_pinDrag&&!m_quickDrag&&!m_marquee&&m_moveWire==static_cast<size_t>(-1))
+            {
+                auto seeds=m_selectedNodes;
+                if(m_selection<graph.nodes.size())seeds.push_back(m_selection);
+                if(std::any_of(seeds.begin(),seeds.end(),[&](size_t i){return i<graph.nodes.size();}))
+                    related=blueprintRelatedNodes(graph,seeds);
+            }
+            const auto dimmed=[&](size_t i)
+            {
+                return i<related.size()&&!related[i]&&!graph.nodes[i].watch&&
+                    !(m_diagnostic.graph==m_graph&&m_diagnostic.node==i)&&i!=m_pending;
+            };
             const auto nodeX=[&](size_t i){return nodeLayoutPosition(i).x;};
             const auto nodeY=[&](size_t i){return nodeLayoutPosition(i).y;};
 #if !defined(_WIN32)
@@ -12375,6 +12397,7 @@ namespace nx
                 Color color=pinColor(rows[l.from].outputTypes[pins.output]);
                 if(m_highlightWire<graph.links.size()&&wire!=m_highlightWire)color.a*=0.18f;
                 if(wire==m_moveWire)color.a*=0.20f;
+                if(wire!=m_highlightWire&&(dimmed(l.from)||dimmed(l.to)))color.a*=0.28f;
                 float pulse=0;
                 if(liveTraceView()&&rows[l.from].outputTypes[pins.output]=="exec")for(size_t i=1;i<m_traceHits.size();++i){const auto& a=m_traceHits[i-1];const auto& b=m_traceHits[i];if(a.run==b.run&&a.location.graph==m_graph&&b.location.graph==m_graph&&a.location.node==l.from&&b.location.node==l.to)pulse=std::max(pulse,static_cast<float>(std::clamp(1.0-(m_liveTraceClock-b.time)/0.8,0.0,1.0)));}
                 if(pulse>0)color={color.r+(1-color.r)*pulse,color.g+(0.72f-color.g)*pulse,color.b+(0.22f-color.b)*pulse,1};
@@ -12555,6 +12578,9 @@ namespace nx
                         graphText(label,x+w-pad-width,y+pinY(p)*m_zoom-10*m_zoom,width,20*m_zoom,m_zoom,live?Color{0.20f,0.85f,0.78f,1}:muted,Align::Right);
                     }
                 }
+                // A theme-colored translucent veil retains layout and hit testing.
+                // Diagnostic/watch nodes and live debugging always stay readable.
+                if(dimmed(i))c.roundRect(x,y,w,h,radius,{studioCanvas.r,studioCanvas.g,studioCanvas.b,0.66f});
             }
         }
         if(m_marquee){const float x=std::min(m_marqueeX,m_marqueeEndX),y=std::min(m_marqueeY,m_marqueeEndY),w=std::abs(m_marqueeEndX-m_marqueeX),h=std::abs(m_marqueeEndY-m_marqueeY);c.rect(x,y,w,h,{0.25f,0.55f,0.85f,0.15f});c.roundLine(x,y,w,h,1,1,accent);}
