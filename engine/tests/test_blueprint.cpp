@@ -1227,6 +1227,32 @@ NX_TEST(nativeStaticModelLightmapAtlas)
     source.indices[0]=100;
     NX_EXPECT(!recipe.atlas(source,Mat4::scale({1,1,1}),output,pixels,side)&&side==0);
 }
+NX_TEST(nativeConnectedLightmapChart)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    const gpu::Color white{1,1,1,1};
+    auto& mesh=model.mesh;
+    mesh.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    mesh.vertex({1,0,0},{0,1,0},white,.75f,.5f);
+    mesh.vertex({0,0,1},{0,1,0},white,.25f,.75f);
+    mesh.vertex({1,0,1},{0,1,0},white,.75f,.75f);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    const Mat4 world=Mat4::scale({2,1,3});
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model));
+    if(side!=8||uv.count()!=6||out.vertices.count()!=6){NX_EXPECT(false);return;}
+    NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v&&uv[2].u==uv[5].u&&uv[2].v==uv[5].v);
+    NX_EXPECT(out.vertices[1].u==.75f&&out.vertices[3].u==.75f&&out.indices[5]==5);
+    for(u32 i=0;i<side*side;++i)NX_EXPECT(pixels[i*4+3]==255);
+    // Sharp folds must remain independent.
+    mesh.vertices[3].y=1;
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model)&&side==16);
+    mesh.vertices[3].y=0;
+    // Material boundaries must remain independent.
+    model.parts[0].count[0]=3;part.first[0]=3;part.count[0]=3;model.parts.push(part);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model)&&side==16);
+}
 NX_TEST(nativeMeshBakeOcclusion)
 {
     const gpu::Color white{1,1,1,1};

@@ -272,6 +272,72 @@ namespace nx
                 }
             return true;
         }
+        // Join two coplanar, consistently wound triangles with an actual
+        // common edge. Project onto a shared metric plane without overlap.
+        // Keep unrelated material and LOD ranges in separate charts.
+        struct PairChart {u32 other=~0u,chart=~0u;Vec2 uv[3];};
+        static float cross2(Vec2 a,Vec2 b){return a.x*b.y-a.y*b.x;}
+        static bool pairChart(const MeshData& mesh,const Mat4& world,u32 first,u32 second,Vec2 (&a)[3],Vec2 (&b)[3])
+        {
+            if(first==second||first>=mesh.indices.count()/3||second>=mesh.indices.count()/3)return false;
+            u32 shared[2]={},common=0,uniqueA=0,uniqueB=0;
+            Vec3 positions[2][3];
+            for(u32 k=0;k<3;++k)
+            {
+                const u32 i=mesh.indices[first*3+k],j=mesh.indices[second*3+k];
+                if(i>=mesh.vertices.count()||j>=mesh.vertices.count())return false;
+                const auto& v=mesh.vertices[i];const auto& w=mesh.vertices[j];
+                positions[0][k]=world.transformPoint({v.x,v.y,v.z});positions[1][k]=world.transformPoint({w.x,w.y,w.z});
+                bool found=false;
+                for(u32 q=0;q<3;++q)if(i==mesh.indices[second*3+q])found=true;
+                if(found){if(common==2)return false;shared[common++]=k;}else uniqueA=k;
+                found=false;for(u32 q=0;q<3;++q)if(j==mesh.indices[first*3+q])found=true;
+                if(!found)uniqueB=k;
+            }
+            if(common!=2)return false;
+            const Vec3 edge=positions[0][shared[1]]-positions[0][shared[0]];
+            const Vec3 n0=(positions[0][1]-positions[0][0]).cross(positions[0][2]-positions[0][0]);
+            const Vec3 n1=(positions[1][1]-positions[1][0]).cross(positions[1][2]-positions[1][0]);
+            if(edge.dot(edge)<1e-10f||n0.dot(n0)<1e-12f||n1.dot(n1)<1e-12f)return false;
+            const Vec3 normal=n0.normalized(),x=edge.normalized(),y=normal.cross(x);
+            if(normal.dot(n1.normalized())<.99999f)return false;
+            const Vec3 origin=positions[0][shared[0]];
+            if(fabsf((positions[1][uniqueB]-origin).dot(normal))>edge.length()*.0001f)return false;
+            // Opposite half-planes guarantee the two triangle interiors do not overlap.
+            if((positions[0][uniqueA]-origin).dot(y)*(positions[1][uniqueB]-origin).dot(y)>=0)return false;
+            Vec2 lo{0,0},hi{0,0};
+            for(u32 sideIndex=0;sideIndex<2;++sideIndex)for(u32 k=0;k<3;++k)
+            {
+                const Vec3 d=positions[sideIndex][k]-origin;
+                Vec2& uv=sideIndex?b[k]:a[k];uv={d.dot(x),d.dot(y)};
+                lo={fminf(lo.x,uv.x),fminf(lo.y,uv.y)};hi={fmaxf(hi.x,uv.x),fmaxf(hi.y,uv.y)};
+            }
+            const float span=fmaxf(hi.x-lo.x,hi.y-lo.y);
+            if(!(span>1e-5f))return false;
+            for(u32 k=0;k<3;++k){a[k]=(a[k]-lo)/span;b[k]=(b[k]-lo)/span;}
+            return true;
+        }
+        // Closest point on a projected triangle; exact barycentric weights
+        // inside, nearest edge outside (including the padding texels).
+        static float chartWeights(Vec2 point,const Vec2 (&v)[3],float (&weights)[3])
+        {
+            const Vec2 a=v[1]-v[0],b=v[2]-v[0],p=point-v[0];
+            const float det=cross2(a,b);
+            if(fabsf(det)>1e-10f)
+            {
+                const float u=cross2(p,b)/det,w=cross2(a,p)/det;
+                if(u>=0&&w>=0&&u+w<=1){weights[0]=1-u-w;weights[1]=u;weights[2]=w;return 0;}
+            }
+            float best=1e30f;
+            for(u32 i=0;i<3;++i)
+            {
+                const u32 j=(i+1)%3;const Vec2 edge=v[j]-v[i],d=point-v[i];
+                const float t=clamp(d.dot(edge)/fmaxf(edge.dot(edge),1e-12f),0,1);
+                const Vec2 delta=d-edge*t;const float distance=delta.dot(delta);
+                if(distance<best){best=distance;weights[0]=weights[1]=weights[2]=0;weights[i]=1-t;weights[j]=t;}
+            }
+            return best;
+        }
         bool atlasEligible(const ModelData& model,bool separateUv=false,bool requireGpu=true)const
         {
             if(!eligible(model,requireGpu)||model.mesh.indices.count()%3||model.mesh.indices.count()/3>maxAtlasTriangles)return false;
@@ -292,28 +358,53 @@ namespace nx
             while(tiles*tiles<triangles)tiles*=2;
             u32 size=tiles*atlasTile;
             GrowArray<Chart,MemTag::General> charts;
+            GrowArray<PairChart,MemTag::General> pairs;
             MeshBakeOcclusion occlusion;
             bool selfShadow=false;
             if(model)
             {
-                if(!charts.reserve(triangles))return false;
+                if(!charts.reserve(triangles)||!pairs.reserve(triangles))return false;
+                for(u32 tri=0;tri<triangles;++tri)pairs.push(PairChart{});
+                // Search only within the same material/LOD range. At most
+                // 1024 triangles, so the bounded quadratic search is offline.
+                for(const auto& part:model->parts)for(u32 lod=0;lod<kModelDetails;++lod)
+                {
+                    const u32 first=part.first[lod],length=part.count[lod];
+                    if(first%3||length%3||first>count||length>count-first)continue;
+                    const u32 end=(first+length)/3;
+                    for(u32 i=first/3;i<end;++i)
+                    {
+                        if(pairs[i].other!=~0u)continue;
+                        for(u32 j=i+1;j<end;++j)
+                        {
+                            if(pairs[j].other!=~0u)continue;
+                            if(pairChart(source,world,i,j,pairs[i].uv,pairs[j].uv))
+                            {pairs[i].other=j;pairs[j].other=i;break;}
+                        }
+                    }
+                }
                 float total=0;
                 for(u32 tri=0;tri<triangles;++tri)
                 {
                     Vec3 v[3];
                     for(u32 k=0;k<3;++k){const auto& src=source.vertices[source.indices[tri*3+k]];v[k]=world.transformPoint({src.x,src.y,src.z});}
                     const float area=(v[1]-v[0]).cross(v[2]-v[0]).length()*.5f;
-                    charts.push({0,0,atlasTile,area});total+=area;
+                    const u32 other=pairs[tri].other;
+                    if(other<tri){pairs[tri].chart=pairs[other].chart;charts[pairs[tri].chart].area+=area;}
+                    else {pairs[tri].chart=charts.count();charts.push({0,0,atlasTile,area});}
+                    total+=area;
                 }
-                const float average=total/static_cast<float>(triangles);
+                const u32 chartCount=charts.count();
+                tiles=1;while(tiles*tiles<chartCount)tiles*=2;size=tiles*atlasTile;
+                const float average=total/static_cast<float>(chartCount);
                 for(auto& chart:charts)
                     chart.tile=chart.area>average*4&&average>0?32u:chart.area>average*1.5f&&average>0?16u:atlasTile;
                 // Try a larger power-of-two atlas without exceeding the old maximum.
-                while(!packCharts(charts.begin(),triangles,size))
+                while(!packCharts(charts.begin(),chartCount,size))
                 {
                     if(size<maxAtlasSide){size*=2;continue;}
                     for(auto& chart:charts)chart.tile=atlasTile;
-                    if(!packCharts(charts.begin(),triangles,size))return false;
+                    if(!packCharts(charts.begin(),chartCount,size))return false;
                     break;
                 }
                 selfShadow=occlusion.build(source,model->parts.begin(),model->parts.count(),world);
@@ -325,9 +416,12 @@ namespace nx
             const Mat4 inverse=world.inverse();
             for(u32 tri=0;tri<triangles;++tri)
             {
-                const u32 tile=model?charts[tri].tile:atlasTile;
+                const u32 chart=model?pairs[tri].chart:tri;
+                const u32 other=model?pairs[tri].other:~0u;
+                const bool joined=other!=~0u;
+                const u32 tile=model?charts[chart].tile:atlasTile;
                 const float span=static_cast<float>(tile-3);
-                const u32 ox=model?charts[tri].x:(tri%tiles)*atlasTile,oy=model?charts[tri].y:(tri/tiles)*atlasTile;
+                const u32 ox=model?charts[chart].x:(tri%tiles)*atlasTile,oy=model?charts[chart].y:(tri/tiles)*atlasTile;
                 Vec3 position[3],normal[3];
                 for(u32 corner=0;corner<3;++corner)
                 {
@@ -338,13 +432,23 @@ namespace nx
                         inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
                         inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz);
                     // Keep every part and LOD index range unchanged.
-                    const gpu::LightmapUv uv{(static_cast<float>(ox)+1.5f+(corner==1?span:0))/size,
-                        (static_cast<float>(oy)+1.5f+(corner==2?span:0))/size};
+                    const Vec2 local=joined?pairs[tri].uv[corner]:Vec2(corner==1?1.f:0.f,corner==2?1.f:0.f);
+                    const gpu::LightmapUv uv{(static_cast<float>(ox)+1.5f+local.x*span)/size,
+                        (static_cast<float>(oy)+1.5f+local.y*span)/size};
                     if(uv2){if(!uv2->push(uv))return false;}
                     else {v.u=uv.u;v.v=uv.v;}
                     if(!out.vertices.push(v)||!out.indices.push(static_cast<u16>(index)))return false;
                 }
-                const Vec3 geometric=(position[1]-position[0]).cross(position[2]-position[0]);
+                if(joined&&other<tri)continue; // chart already shaded
+                Vec3 otherPosition[3],otherNormal[3];
+                if(joined)for(u32 k=0;k<3;++k)
+                {
+                    const auto& v=source.vertices[source.indices[other*3+k]];
+                    otherPosition[k]=world.transformPoint({v.x,v.y,v.z});
+                    otherNormal[k]={inverse.m[0]*v.nx+inverse.m[1]*v.ny+inverse.m[2]*v.nz,
+                        inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
+                        inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz};
+                }
                 for(u32 y=0;y<tile;++y)for(u32 x=0;x<tile;++x)
                 {
                     // Fill the whole chart, including its one-texel gutter,
@@ -352,12 +456,21 @@ namespace nx
                     float b=clamp((static_cast<float>(x)-1)/span,0,1);
                     float c=clamp((static_cast<float>(y)-1)/span,0,1);
                     if(b+c>1){const float excess=(b+c-1)*.5f;b-=excess;c-=excess;}
-                    const float a=1-b-c;
-                    const Vec3 place=position[0]*a+position[1]*b+position[2]*c;
-                    Vec3 n=normal[0]*a+normal[1]*b+normal[2]*c;
-                    if(n.dot(n)<1e-10f)n=geometric;
+                    float weights[3]={1-b-c,b,c};bool second=false;
+                    if(joined)
+                    {
+                        const Vec2 sample{(static_cast<float>(x)-1)/span,(static_cast<float>(y)-1)/span};
+                        const float firstDistance=chartWeights(sample,pairs[tri].uv,weights);
+                        float alternate[3];const float secondDistance=chartWeights(sample,pairs[other].uv,alternate);
+                        if(secondDistance<firstDistance){second=true;for(u32 k=0;k<3;++k)weights[k]=alternate[k];}
+                    }
+                    const Vec3* pos=second?otherPosition:position;
+                    const Vec3* norm=second?otherNormal:normal;
+                    const Vec3 place=pos[0]*weights[0]+pos[1]*weights[1]+pos[2]*weights[2];
+                    Vec3 n=norm[0]*weights[0]+norm[1]*weights[1]+norm[2]*weights[2];
+                    if(n.dot(n)<1e-10f)n=(pos[1]-pos[0]).cross(pos[2]-pos[0]);
                     if(n.dot(n)<1e-10f)n={0,1,0};
-                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,tri,neighbours);
+                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,second?other:tri,neighbours);
                     const u32 at=((oy+y)*size+ox+x)*4;
                     pixels[at]=static_cast<u8>(rgb.x*255+.5f);
                     pixels[at+1]=static_cast<u8>(rgb.y*255+.5f);

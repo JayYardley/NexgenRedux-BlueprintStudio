@@ -55,3 +55,5 @@ Record exact commit, export checksum, resolution, console details, baseline/bake
 - Geometry-aware atlas (NOT RUN): static model with an overhang and uneven triangle areas, compare same-mesh shadow, point-light range, indirect bounce visibility and chart density; check simplified LODs do not cast overlapping duplicate geometry. Measure maximum bake time and scratch memory, especially for a 1024-triangle model. Original Xbox continues vertex fallback.
 
 - Inter-mesh export (NOT RUN): export scene with local opaque GLB overhang above plane/box and second model; compare direct and indirect shadowing, shadow-disabled flag, moving light/caster then re-export, missing/animated/translucent model fallback. Verify Xbox uses precomputed vertex colours and primitive lighting without any neighbouring mesh BVH allocation.
+
+- Connected planar pairs (NOT RUN): export a quad and tiled wall/floor meshes; compare shared-edge UV and lighting seam, folds and material boundaries, atlas size, and precomputed vertex fallback on Xbox.
