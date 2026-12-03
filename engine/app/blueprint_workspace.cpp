@@ -7706,7 +7706,7 @@ namespace nx
         std::vector<BlueprintScreenOutput> screens;BlueprintLocation location;m_diagnostic={};
         struct ExportLighting
         {
-            Platform* platform;
+            Platform* platform=nullptr;
             std::string screen;
             bool prepared=false;
             MeshBakeOcclusion trees[MeshBakeNeighbours::maxMeshes];
@@ -7757,7 +7757,8 @@ namespace nx
                 for(u32 i=0;i<count;++i)if(nodes[i]!=node)result.meshes[result.count++]=&trees[i];
                 return result;
             }
-        } lighting{s.platform};
+        } lighting{};
+        lighting.platform=s.platform;
         BlueprintBakeExport offline;offline.user=&lighting;
         offline.prepare=[](void* user,const std::string& screen,const std::vector<BlueprintBakeCaster>& casters)
         {

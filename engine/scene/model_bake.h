@@ -337,6 +337,8 @@ namespace nx
                 const float u=cross2(p,b)/det,w=cross2(a,p)/det;
                 if(u>=0&&w>=0&&u+w<=1){weights[0]=1-u-w;weights[1]=u;weights[2]=w;return 0;}
             }
+            // Even a malformed/nonfinite chart must leave a defined result.
+            weights[0]=1.f;weights[1]=weights[2]=0.f;
             float best=1e30f;
             for(u32 i=0;i<3;++i)
             {
@@ -471,7 +473,7 @@ namespace nx
                     {
                         const Vec2 sample{(static_cast<float>(x)-1)/span,(static_cast<float>(y)-1)/span};
                         const float firstDistance=chartWeights(sample,pairs[tri].uv,weights);
-                        float alternate[3];const float secondDistance=chartWeights(sample,pairs[other].uv,alternate);
+                        float alternate[3]={1.f,0.f,0.f};const float secondDistance=chartWeights(sample,pairs[other].uv,alternate);
                         if(secondDistance<firstDistance){second=true;for(u32 k=0;k<3;++k)weights[k]=alternate[k];}
                     }
                     const Vec3* pos=second?otherPosition:position;

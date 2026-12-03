@@ -526,3 +526,5 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Beta 8.9 release preparation
 - Consolidated the new renderer/lighting and editor changes in the changelog and Beta 8.9 release notes. [Interactive acceptance checklist](BETA_8_9_ACCEPTANCE.md) records expected behavior and remaining limitations; native GPU and original Xbox checks are not yet run. Added a non-publishing candidate branch trigger for full Native Blueprint verification. Existing numbered release publication, exact-commit platform package and checksum gates remain unchanged.
+
+- Beta 8.9 candidate verification 47062509060 exposed GCC -Wmaybe-uninitialized for alternate chart weights and Apple Clang -Wmissing-field-initializers for ExportLighting. Initialise weights even on invalid chart input and value-initialise the export context before assigning its platform. Keep strict warnings and all native/release gates enabled. Retest both candidate and development branches.
