@@ -6,6 +6,8 @@
 #include "gpu/d3d11/shaders/swarm_shaders.h"
 #include "gpu/effect_source.h"
 #include "gpu/mesh_uniforms.h"
+#include "scene/reflection_probe.h"
+#include "base/grow_array.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -524,31 +526,53 @@ namespace nx::gpu
             {
                 UINT support=0;
                 constexpr UINT needed=D3D11_FORMAT_SUPPORT_TEXTURE2D|D3D11_FORMAT_SUPPORT_SHADER_SAMPLE|
-                    D3D11_FORMAT_SUPPORT_RENDER_TARGET|D3D11_FORMAT_SUPPORT_MIP_AUTOGEN|D3D11_FORMAT_SUPPORT_BLENDABLE;
+                    D3D11_FORMAT_SUPPORT_RENDER_TARGET|D3D11_FORMAT_SUPPORT_MIP|D3D11_FORMAT_SUPPORT_BLENDABLE;
                 return SUCCEEDED(m_device->CheckFormatSupport(DXGI_FORMAT_R32G32B32A32_FLOAT,&support))&&(support&needed)==needed;
+            }
+
+            template<class T> Texture createFilteredProbe(const T* pixels,u32 width,u32 height,DXGI_FORMAT format)
+            {
+                using namespace reflectionProbe;
+                if(!pixels||!validTextureSize(width,height)||width>256||height>128||
+                    (width&(width-1))||(height&(height-1)))return {};
+                const u32 levels=mipCount(width,height);
+                const size_t components=mipComponents(width,height);
+                GrowArray<T,MemTag::General> chain;
+                if(!chain.reserve(static_cast<u32>(components)))return {};
+                chain.resize(static_cast<u32>(components));
+                memcpy(chain.begin(),pixels,static_cast<size_t>(width)*height*4*sizeof(T));
+                D3D11_SUBRESOURCE_DATA data[10]={};
+                u32 w=width,h=height;size_t offset=0;
+                for(u32 level=0;level<levels;++level)
+                {
+                    data[level].pSysMem=chain.begin()+offset;
+                    data[level].SysMemPitch=w*4*static_cast<UINT>(sizeof(T));
+                    const size_t next=offset+static_cast<size_t>(w)*h*4;
+                    if(level+1<levels)filterMip(chain.begin()+offset,w,h,chain.begin()+next);
+                    offset=next;w=mipDimension(w);h=mipDimension(h);
+                }
+                D3D11_TEXTURE2D_DESC desc={};
+                desc.Width=width;desc.Height=height;desc.MipLevels=levels;desc.ArraySize=1;desc.SampleDesc.Count=1;
+                desc.Format=format;desc.Usage=D3D11_USAGE_IMMUTABLE;desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+                TextureSlot t={};
+                t.info.width=width;t.info.height=height;t.info.bytes=components*sizeof(T);
+                if(!ok(m_device->CreateTexture2D(&desc,data,&t.texture),"filtered probe texture")||
+                    !ok(m_device->CreateShaderResourceView(t.texture,nullptr,&t.view),"filtered probe view"))
+                {releaseTexture(t);return {};}
+                const Texture handle=m_textures.add(t);
+                if(!handle){releaseTexture(t);return {};}
+                m_textureBytes+=t.info.bytes;return handle;
+            }
+
+            Texture createProbeTexture(const u8* pixels,u32 width,u32 height) override
+            {
+                const auto picture=createFilteredProbe(pixels,width,height,DXGI_FORMAT_R8G8B8A8_UNORM);
+                return picture?picture:Device::createProbeTexture(pixels,width,height);
             }
 
             Texture createHdrProbeTexture(const float* pixels,u32 width,u32 height) override
             {
-                if(!pixels||!validTextureSize(width,height)||!supportsHdrProbe())return {};
-                D3D11_TEXTURE2D_DESC desc={};
-                desc.Width=width;desc.Height=height;desc.ArraySize=1;desc.SampleDesc.Count=1;
-                desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;
-                desc.Usage=D3D11_USAGE_DEFAULT;
-                desc.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET;
-                desc.MiscFlags=D3D11_RESOURCE_MISC_GENERATE_MIPS;
-                TextureSlot t={};
-                t.info.width=width;t.info.height=height;
-                t.info.bytes=static_cast<size_t>(width)*height*16;
-                t.info.bytes+=t.info.bytes/3;
-                if(!ok(m_device->CreateTexture2D(&desc,nullptr,&t.texture),"HDR probe texture")||
-                    !ok(m_device->CreateShaderResourceView(t.texture,nullptr,&t.view),"HDR probe view"))
-                {releaseTexture(t);return {};}
-                m_context->UpdateSubresource(t.texture,0,nullptr,pixels,width*16,0);
-                m_context->GenerateMips(t.view);
-                const Texture handle=m_textures.add(t);
-                if(!handle){releaseTexture(t);return {};}
-                m_textureBytes+=t.info.bytes;return handle;
+                return supportsHdrProbe()?createFilteredProbe(pixels,width,height,DXGI_FORMAT_R32G32B32A32_FLOAT):Texture{};
             }
 
             Texture createTarget(u32 width,u32 height) override

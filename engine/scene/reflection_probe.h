@@ -44,6 +44,65 @@ namespace nx::reflectionProbe
             out[i+3]=1;
         }
     }
+    // Spherical panorama mip filter. A four-tap tent spans the periodic
+    // longitude seam; taps crossing a pole reflect latitude and rotate
+    // longitude by half a turn. Weight rows by their spherical solid angle.
+    inline u32 mipDimension(u32 n){return n>1?n/2:1;}
+    inline u32 mipCount(u32 w,u32 h)
+    {
+        u32 levels=1;while(w>1||h>1){w=mipDimension(w);h=mipDimension(h);++levels;}return levels;
+    }
+    inline size_t mipComponents(u32 w,u32 h)
+    {
+        size_t total=0;
+        while(true){total+=static_cast<size_t>(w)*h*4;if(w==1&&h==1)return total;w=mipDimension(w);h=mipDimension(h);}
+    }
+    inline u32 sphereTap(int x,int y,u32 w,u32 h)
+    {
+        const int wi=static_cast<int>(w),hi=static_cast<int>(h);
+        // The filter footprint is at most two taps outside a pole.
+        while(y<0||y>=hi)
+        {
+            y=y<0?-y-1:2*hi-y-1;x+=wi/2;
+        }
+        x%=wi;if(x<0)x+=wi;
+        return (static_cast<u32>(y)*w+static_cast<u32>(x))*4;
+    }
+    template<class T> inline void filterMip(const T* input,u32 w,u32 h,T* output)
+    {
+        constexpr float pi=3.14159265359f;
+        constexpr float kernel[]={1,3,3,1};
+        const u32 nw=mipDimension(w),nh=mipDimension(h);
+        for(u32 y=0;y<nh;++y)
+        {
+            float rowWeight[4]={};
+            for(int ky=0;ky<4;++ky)
+            {
+                const int sy=static_cast<int>(y*2)+ky-1;
+                const u32 row=sphereTap(0,sy,w,h)/(w*4);
+                rowWeight[ky]=kernel[ky]*sinf(pi*(static_cast<float>(row)+.5f)/static_cast<float>(h));
+            }
+            for(u32 x=0;x<nw;++x)
+            {
+                float rgb[3]={},total=0;
+                for(int ky=0;ky<4;++ky)for(int kx=0;kx<4;++kx)
+                {
+                    const u32 at=sphereTap(static_cast<int>(x*2)+kx-1,static_cast<int>(y*2)+ky-1,w,h);
+                    const float weight=rowWeight[ky]*kernel[kx];
+                    for(u32 c=0;c<3;++c)rgb[c]+=weight*static_cast<float>(input[at+c]);
+                    total+=weight;
+                }
+                const u32 out=(y*nw+x)*4;
+                for(u32 c=0;c<3;++c)
+                {
+                    const float average=rgb[c]/fmaxf(total,1e-10f);
+                    if constexpr(sizeof(T)==1)output[out+c]=static_cast<T>(fminf(255.f,fmaxf(0.f,average+.5f)));
+                    else output[out+c]=static_cast<T>(radiance(average));
+                }
+                output[out+3]=static_cast<T>(sizeof(T)==1?255:1);
+            }
+        }
+    }
     // CPU reference for the material shaders' box exit calculation.
     inline Vec3 projectedDirection(const Vec3& place,const Vec3& way,const Vec3& center,const Vec3& halfSize)
     {

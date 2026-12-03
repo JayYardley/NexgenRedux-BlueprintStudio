@@ -1431,6 +1431,23 @@ NX_TEST(nativeHdrReflectionProbe)
     NX_EXPECT(out[0]==6&&out[1]==6&&out[3]==1&&out[panoramaBytes-4]==6);
     NX_EXPECT(radiance(-1)==0&&radiance(8)==8);
 }
+NX_TEST(nativeSphericalReflectionMips)
+{
+    using namespace reflectionProbe;
+    float hdr[8*4*4]={},next[4*2*4]={};
+    for(u32 i=0;i<8*4*4;i+=4){hdr[i]=4;hdr[i+1]=8;hdr[i+2]=2;hdr[i+3]=1;}
+    filterMip(hdr,8,4,next);
+    for(u32 i=0;i<4*2*4;i+=4)
+        NX_EXPECT(fabsf(next[i]-4)<.001f&&fabsf(next[i+1]-8)<.001f&&next[i+3]==1);
+    u8 source[8*4*4]={},mip[4*2*4]={};
+    for(u32 y=0;y<4;++y)source[(y*8+7)*4]=255;
+    filterMip(source,8,4,mip);
+    NX_EXPECT(mip[0]>0&&mip[(4-1)*4]>0&&mip[3]==255);
+    NX_EXPECT(sphereTap(0,-1,8,4)==4*4);
+    NX_EXPECT(sphereTap(0,4,8,4)==(3*8+4)*4);
+    NX_EXPECT(sphereTap(-1,2,8,4)==(2*8+7)*4);
+    NX_EXPECT(mipCount(256,128)==9&&mipComponents(8,4)==(32+8+2+1)*4);
+}
 NX_TEST(nativeReflectionProbeRefreshSchedule)
 {
     using namespace reflectionProbe;

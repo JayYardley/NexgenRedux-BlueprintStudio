@@ -2289,8 +2289,7 @@ float4 effect(float2 uv, float4 color)
             pixels.resize(panoramaBytes);
             gpu::Color sky{},ground{};
             assemble(m_probeFaces.begin(),pixels.begin(),sky,ground);
-            auto data=gpu::rgbaTexture(pixels.begin(),width,height);data.mips=true;
-            const auto nextPicture=device.createTexture(data);
+            const auto nextPicture=device.createProbeTexture(pixels.begin(),width,height);
             if(nextPicture)
             {
                 if(probe.picture)device.destroyTexture(probe.picture);
@@ -2336,8 +2335,7 @@ float4 effect(float2 uv, float4 color)
                     {
                         pixels.resize(panoramaBytes);
                         blendPanorama(first.pixels.begin(),second.pixels.begin(),pixels.begin(),step);
-                        auto data=gpu::rgbaTexture(pixels.begin(),width,height);data.mips=true;
-                        picture=device.createTexture(data);
+                        picture=device.createProbeTexture(pixels.begin(),width,height);
                     }
                 }
                 if(picture)

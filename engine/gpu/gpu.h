@@ -438,6 +438,11 @@ namespace nx::gpu
         virtual bool supportsHdrProbe() const { return false; }
         virtual Texture createHdrProbeTarget(u32 width, u32 height) { (void)width; (void)height; return {}; }
         virtual bool readHdrProbe(Texture target, float* pixels, size_t bytes) { (void)target; (void)pixels; (void)bytes; return false; }
+        virtual Texture createProbeTexture(const u8* pixels,u32 width,u32 height)
+        {
+            TextureData data{width,height,width,height,PixelFormat::Rgba8,pixels};
+            data.mips=true;return createTexture(data);
+        }
         virtual Texture createHdrProbeTexture(const float* pixels, u32 width, u32 height) { (void)pixels; (void)width; (void)height; return {}; }
         virtual Texture createTarget(u32 width, u32 height) { (void)width; (void)height; return {}; }
         // Within a frame: everything drawn until endTarget goes into it, cleared first, 2D and 3D alike, and size() is its
