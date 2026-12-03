@@ -1582,6 +1582,46 @@ NX_TEST(nativeMetricSingleTriangleLightmap)
     ModelBake::IslandTriangle fallback{};
     NX_EXPECT(!ModelBake::singleTriangleChart(degenerate,fallback));
 }
+NX_TEST(nativeLightingAwareChartResolution)
+{
+    // Equal geometry areas: retain extra resolution on the high-contrast
+    // chart when the cap requires a reduction.
+    ModelBake::Chart budget[]={{0,0,32,1},{0,0,32,1}};
+    budget[1].complexity=1;
+    NX_EXPECT(ModelBake::fitChartBudget(budget,2,32));
+    NX_EXPECT(budget[0].tile==16&&budget[1].tile==16);
+    ModelBake::Chart priority[]={{0,0,16,1},{0,0,16,1},{0,0,16,1},{0,0,16,1},{0,0,16,1}};
+    priority[0].complexity=1;
+    NX_EXPECT(ModelBake::fitChartBudget(priority,5,32)&&priority[0].tile==16&&priority[1].tile==8);
+    ModelData model;ModelBake recipe;recipe.sun=recipe.ambient=0;
+    recipe.lightCount=1;recipe.lights[0]={{0,.25f,0},{1,1,1},{0,-1,0},1,-2,-2,false};
+    const gpu::Color white{1,1,1,1};
+    auto& mesh=model.mesh;
+    for(u32 i=0;i<5;++i)
+    {
+        const float x=static_cast<float>(i)*4;
+        mesh.vertex({x,0,0},{0,1,0},white,0,0);
+        mesh.vertex({x+1,0,0},{0,1,0},white,1,0);
+        mesh.vertex({x,0,1},{0,1,0},white,0,1);
+        mesh.triangle(static_cast<u16>(i*3),static_cast<u16>(i*3+1),static_cast<u16>(i*3+2));
+    }
+    ModelPart part{};part.count[0]=15;model.parts.push(part);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const Mat4 world=Mat4::scale({1,1,1});
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=32||uv.count()!=15)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(fabsf(uv[1].u-uv[0].u-13.f/32)<.0001f);
+    NX_EXPECT(fabsf(uv[4].u-uv[3].u-5.f/32)<.0001f);
+    recipe.lightCount=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=32||uv.count()!=15)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(fabsf(uv[1].u-uv[0].u-5.f/32)<.0001f);
+    // No atlas growth or lost packing when an upgrade cannot fit.
+    ModelBake::Chart tight[]={{0,0,8,1},{0,0,8,1},{0,0,8,1},{0,0,8,1}};
+    tight[0].complexity=1;
+    NX_EXPECT(ModelBake::promoteLitCharts(tight,4,16)&&tight[0].tile==8);
+    NX_EXPECT(tight[0].x!=tight[1].x||tight[0].y!=tight[1].y);
+}
 NX_TEST(nativeLightmapChartBudget)
 {
     // Two large charts cannot both fit in a 32-square atlas with

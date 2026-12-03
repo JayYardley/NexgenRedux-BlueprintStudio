@@ -285,7 +285,7 @@ namespace nx
         // diffuse models. The original asset and its material UVs remain intact.
         // On UV2-capable backends keep material UVs and emit a separate stream.
         static constexpr u32 atlasTile=8,maxAtlasTriangles=1024,maxAtlasSide=256;
-        struct Chart {u32 x,y,tile;float area;float extentX=1,extentY=1;bool rotated=false;};
+        struct Chart {u32 x,y,tile;float area;float extentX=1,extentY=1;bool rotated=false;float complexity=0;};
         // Keep the same uniform texel scale on both axes; crop only unused
         // space beyond the island bounds and its bilinear sampling gutter.
         static u32 chartDimension(u32 tile,float extent)
@@ -373,12 +373,34 @@ namespace nx
                     if(chart.tile<=atlasTile)continue;
                     const float span=static_cast<float>(chart.tile-3);
                     const float useful=span*span*fmaxf(.01f,chart.extentX*chart.extentY);
-                    const float density=fmaxf(0,chart.area)/useful;
+                    const float density=fmaxf(0,chart.area)*(1+2*clamp(chart.complexity,0,1))/useful;
                     if(candidate==~0u||density<best){candidate=i;best=density;}
                 }
                 if(candidate==~0u)return false;
                 charts[candidate].tile/=2;
             }
+        }
+
+        // Upgrade high-contrast charts only inside the already selected atlas.
+        // A bounded number of repacks keeps worst-case baking cost predictable.
+        static bool promoteLitCharts(Chart* charts,u32 count,u32 side)
+        {
+            if(!charts||!count||count>maxAtlasTriangles)return false;
+            bool tried[maxAtlasTriangles]={};
+            for(u32 attempt=0;attempt<16;++attempt)
+            {
+                u32 best=~0u;
+                float score=.2f;
+                for(u32 i=0;i<count;++i)
+                    if(!tried[i]&&charts[i].tile<32&&charts[i].complexity>score)
+                    {best=i;score=charts[i].complexity;}
+                if(best==~0u)break;
+                tried[best]=true;
+                charts[best].tile*=2;
+                if(!packCharts(charts,count,side))charts[best].tile/=2;
+            }
+            // Failed tentative repacks can have changed placement metadata.
+            return packCharts(charts,count,side);
         }
 
         // Grow small islands only within one material/LOD range.
@@ -667,6 +689,41 @@ namespace nx
             }
             return best;
         }
+        // Sample actual shaded RGB across the chart, including occlusion,
+        // local lights, normal variation and indirect patches. Seven fixed
+        // barycentric samples per face, with no extra texture storage.
+        float chartLightVariation(const MeshData& source,const Mat4& world,const Mat4& inverse,
+            const IslandTriangle* islands,u32 leader,const MeshBakeOcclusion* occlusion,
+            const MeshBakeNeighbours* neighbours)const
+        {
+            Vec3 low{1,1,1},high{0,0,0};
+            constexpr float samples[7][3]={
+                {1,0,0},{0,1,0},{0,0,1},{.5f,.5f,0},{.5f,0,.5f},{0,.5f,.5f},
+                {1.f/3,1.f/3,1.f/3}};
+            for(u32 member=leader;member!=~0u;member=islands[member].next)
+            {
+                Vec3 positions[3],normals[3];
+                worldTriangle(source,world,member,positions);
+                for(u32 k=0;k<3;++k)
+                {
+                    const auto& v=source.vertices[source.indices[member*3+k]];
+                    normals[k]={inverse.m[0]*v.nx+inverse.m[1]*v.ny+inverse.m[2]*v.nz,
+                        inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
+                        inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz};
+                }
+                for(const auto& w:samples)
+                {
+                    const Vec3 point=positions[0]*w[0]+positions[1]*w[1]+positions[2]*w[2];
+                    Vec3 n=normals[0]*w[0]+normals[1]*w[1]+normals[2]*w[2];
+                    if(n.dot(n)<1e-10f)n=(positions[1]-positions[0]).cross(positions[2]-positions[0]);
+                    if(n.dot(n)<1e-10f)n={0,1,0};
+                    const Vec3 rgb=lightAt(point,n.normalized(),occlusion,member,neighbours);
+                    low=MeshBakeOcclusion::low(low,rgb);high=MeshBakeOcclusion::high(high,rgb);
+                }
+            }
+            const Vec3 range=high-low;
+            return clamp(fmaxf(range.x,fmaxf(range.y,range.z)),0,1);
+        }
         bool atlasEligible(const ModelData& model,bool separateUv=false,bool requireGpu=true)const
         {
             if(!(separateUv?staticEligible(model,requireGpu):eligible(model,requireGpu))||
@@ -691,6 +748,7 @@ namespace nx
             GrowArray<IslandTriangle,MemTag::General> islands;
             MeshBakeOcclusion occlusion;
             bool selfShadow=false;
+            const Mat4 inverse=world.inverse();
             if(model)
             {
                 if(!charts.reserve(triangles)||!islands.reserve(triangles))return false;
@@ -751,6 +809,10 @@ namespace nx
                 const float average=total/static_cast<float>(uv2?triangles:chartCount);
                 for(auto& chart:charts)
                     chart.tile=chart.area>average*4&&average>0?32u:chart.area>average*1.5f&&average>0?16u:atlasTile;
+                selfShadow=occlusion.build(source,model->parts.begin(),model->parts.count(),world);
+                if(uv2)for(u32 tri=0;tri<triangles;++tri)if(islands[tri].leader==tri)
+                    charts[islands[tri].chart].complexity=chartLightVariation(source,world,inverse,islands.begin(),tri,
+                        selfShadow?&occlusion:nullptr,neighbours);
                 // Try a larger power-of-two atlas without exceeding the old maximum.
                 while(!packCharts(charts.begin(),chartCount,size))
                 {
@@ -766,14 +828,13 @@ namespace nx
                     }
                     break;
                 }
-                selfShadow=occlusion.build(source,model->parts.begin(),model->parts.count(),world);
+                if(uv2&&!promoteLitCharts(charts.begin(),chartCount,size))return false;
             }
             const bool directional=uv2&&directionalAtlas(model);
             const u32 bandBytes=size*size*4,bytes=bandBytes*(directional?4u:1u);
             if(!out.vertices.reserve(count)||!out.indices.reserve(count)||!pixels.reserve(bytes)||(uv2&&!uv2->reserve(count)))return false;
             pixels.resize(bytes);
             for(u32 i=0;i<bytes;++i)pixels[i]=i<bandBytes?0:128;
-            const Mat4 inverse=world.inverse();
             for(u32 tri=0;tri<triangles;++tri)
             {
                 const u32 chart=model?islands[tri].chart:tri;
