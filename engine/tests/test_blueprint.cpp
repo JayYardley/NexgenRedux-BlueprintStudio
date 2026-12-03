@@ -1283,6 +1283,21 @@ NX_TEST(nativeReflectionProbeOverlap)
     blendPanorama(first.begin(),second.begin(),out.begin(),blendSteps);
     NX_EXPECT(out[0]==200&&out[3]==255);
 }
+NX_TEST(nativeHdrReflectionProbe)
+{
+    using namespace reflectionProbe;
+    GrowArray<float,MemTag::General> faces,first,second,out;
+    if(!faces.reserve(6*faceBytes)||!first.reserve(panoramaBytes)||!second.reserve(panoramaBytes)||!out.reserve(panoramaBytes)){NX_EXPECT(false);return;}
+    faces.resize(6*faceBytes);first.resize(panoramaBytes);second.resize(panoramaBytes);out.resize(panoramaBytes);
+    for(auto& v:faces)v=4;
+    gpu::Color sky{},ground{};
+    assembleHdr(faces.begin(),first.begin(),sky,ground);
+    NX_EXPECT(fabsf(sky.r-4)<.001f&&fabsf(ground.g-4)<.001f&&first[0]==4&&first[3]==1);
+    for(auto& v:second)v=8;
+    blendHdr(first.begin(),second.begin(),out.begin(),blendSteps/2);
+    NX_EXPECT(out[0]==6&&out[1]==6&&out[3]==1&&out[panoramaBytes-4]==6);
+    NX_EXPECT(radiance(-1)==0&&radiance(8)==8);
+}
 NX_TEST(nativeReflectionProbeRefreshSchedule)
 {
     using namespace reflectionProbe;

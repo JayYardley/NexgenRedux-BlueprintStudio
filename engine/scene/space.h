@@ -1086,6 +1086,7 @@ namespace nx
             Vec3 position,half;
             gpu::Texture picture;
             GrowArray<u8,MemTag::General> pixels;
+            GrowArray<float,MemTag::General> hdrPixels;
             gpu::Color sky,ground;
             float weight=0,ambient=0,refresh=0,lastAttempt=0;
             bool attempted=false;
@@ -1094,6 +1095,8 @@ namespace nx
         Asset* m_probeTarget = nullptr;
         gpu::Texture m_probeBlend;
         GrowArray<u8,MemTag::General> m_probeFaces;
+        GrowArray<float,MemTag::General> m_probeHdrFaces;
+        bool m_probeHdr=false;
         u32 m_probeSlot=kNone,m_probeFace=0,m_probeWarmup=0,m_probeBlendStep=kNone;
         float m_probeBlendRetry=0;
         bool m_probeCapturing=false;

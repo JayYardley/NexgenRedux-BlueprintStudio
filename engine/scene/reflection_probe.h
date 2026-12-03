@@ -31,6 +31,19 @@ namespace nx::reflectionProbe
             out[i+3]=255;
         }
     }
+    // Float targets store four components per pixel, as the byte path does.
+    // Keep HDR samples in linear light; never clamp them to display white.
+    inline float radiance(float v){return v>0?fminf(v,65504.f):0.f;}
+    inline void blendHdr(const float* first,const float* second,float* out,u32 step)
+    {
+        if(step>blendSteps)step=blendSteps;
+        const float t=static_cast<float>(step)/blendSteps;
+        for(u32 i=0;i<panoramaBytes;i+=4)
+        {
+            for(u32 c=0;c<3;++c)out[i+c]=radiance(first[i+c])*(1-t)+radiance(second[i+c])*t;
+            out[i+3]=1;
+        }
+    }
     // CPU reference for the material shaders' box exit calculation.
     inline Vec3 projectedDirection(const Vec3& place,const Vec3& way,const Vec3& center,const Vec3& halfSize)
     {
@@ -94,6 +107,20 @@ namespace nx::reflectionProbe
             rgb[channel]=static_cast<u8>(fminf(255.f,fmaxf(0.f,top*(1.f-fy)+bottom*fy+0.5f)));
         }
     }
+    inline void filteredHdr(const float* faces,const Vec3& d,float* rgb)
+    {
+        const u32 face=faceOf(d);
+        const Vec3 f=forward(face),right=f.cross(up(face)),vertical=right.cross(f);
+        const float distance=fmaxf(.00001f,d.dot(f));
+        const float x=(.5f+.5f*d.dot(right)/distance)*side-.5f;
+        const float y=(.5f-.5f*d.dot(vertical)/distance)*side-.5f;
+        const int ix=static_cast<int>(floorf(x)),iy=static_cast<int>(floorf(y));
+        const float fx=x-static_cast<float>(ix),fy=y-static_cast<float>(iy);
+        const u32 a=filterTap(face,ix,iy),b=filterTap(face,ix+1,iy),c=filterTap(face,ix,iy+1),e=filterTap(face,ix+1,iy+1);
+        for(u32 ch=0;ch<3;++ch)
+            rgb[ch]=(radiance(faces[a+ch])*(1-fx)+radiance(faces[b+ch])*fx)*(1-fy)+
+                    (radiance(faces[c+ch])*(1-fx)+radiance(faces[e+ch])*fx)*fy;
+    }
     // Match the existing physical-material sky sampler's longitude convention.
     inline Vec3 direction(u32 x,u32 y)
     {
@@ -101,6 +128,20 @@ namespace nx::reflectionProbe
         const float longitude=(static_cast<float>(x)+0.5f)/width*2*pi;
         const float latitude=(static_cast<float>(y)+0.5f)/height*pi;
         return {-cosf(longitude)*sinf(latitude),cosf(latitude),-sinf(longitude)*sinf(latitude)};
+    }
+    inline void assembleHdr(const float* faces,float* panorama,gpu::Color& sky,gpu::Color& ground)
+    {
+        float sums[2][3]={},weights[2]={};
+        for(u32 y=0;y<height;++y)for(u32 x=0;x<width;++x)
+        {
+            const Vec3 d=direction(x,y);const u32 at=(y*width+x)*4,half=y<height/2?0u:1u;
+            filteredHdr(faces,d,panorama+at);
+            const float w=fabsf(d.y)*sqrtf(fmaxf(0,1-d.y*d.y));
+            for(u32 c=0;c<3;++c)sums[half][c]+=w*panorama[at+c];
+            panorama[at+3]=1;weights[half]+=w;
+        }
+        sky={sums[0][0]/weights[0],sums[0][1]/weights[0],sums[0][2]/weights[0],1};
+        ground={sums[1][0]/weights[1],sums[1][1]/weights[1],sums[1][2]/weights[1],1};
     }
     inline void assemble(const u8* faces,u8* panorama,gpu::Color& sky,gpu::Color& ground)
     {

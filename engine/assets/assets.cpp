@@ -226,9 +226,9 @@ namespace nx
         return request(path, AssetType::Texture);
     }
 
-    Asset* Assets::target(u32 width, u32 height)
+    Asset* Assets::target(u32 width, u32 height,bool hdrProbe)
     {
-        const gpu::Texture texture = m_device->createTarget(width, height);
+        const gpu::Texture texture = hdrProbe?m_device->createHdrProbeTarget(width,height):m_device->createTarget(width,height);
         if (!texture)
         {
             return nullptr;

@@ -517,7 +517,44 @@ namespace nx::gpu
                 }
             }
 
-            Texture createTarget(u32 width, u32 height) override
+            bool supportsHdrProbe() const override
+            {
+                UINT support=0;
+                constexpr UINT needed=D3D11_FORMAT_SUPPORT_TEXTURE2D|D3D11_FORMAT_SUPPORT_SHADER_SAMPLE|
+                    D3D11_FORMAT_SUPPORT_RENDER_TARGET|D3D11_FORMAT_SUPPORT_MIP_AUTOGEN|D3D11_FORMAT_SUPPORT_BLENDABLE;
+                return SUCCEEDED(m_device->CheckFormatSupport(DXGI_FORMAT_R32G32B32A32_FLOAT,&support))&&(support&needed)==needed;
+            }
+
+            Texture createHdrProbeTexture(const float* pixels,u32 width,u32 height) override
+            {
+                if(!pixels||!validTextureSize(width,height)||!supportsHdrProbe())return {};
+                D3D11_TEXTURE2D_DESC desc={};
+                desc.Width=width;desc.Height=height;desc.ArraySize=1;desc.SampleDesc.Count=1;
+                desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;
+                desc.Usage=D3D11_USAGE_DEFAULT;
+                desc.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET;
+                desc.MiscFlags=D3D11_RESOURCE_MISC_GENERATE_MIPS;
+                TextureSlot t={};
+                t.info.width=width;t.info.height=height;
+                t.info.bytes=static_cast<size_t>(width)*height*16;
+                t.info.bytes+=t.info.bytes/3;
+                if(!ok(m_device->CreateTexture2D(&desc,nullptr,&t.texture),"HDR probe texture")||
+                    !ok(m_device->CreateShaderResourceView(t.texture,nullptr,&t.view),"HDR probe view"))
+                {releaseTexture(t);return {};}
+                m_context->UpdateSubresource(t.texture,0,nullptr,pixels,width*16,0);
+                m_context->GenerateMips(t.view);
+                const Texture handle=m_textures.add(t);
+                if(!handle){releaseTexture(t);return {};}
+                m_textureBytes+=t.info.bytes;return handle;
+            }
+
+            Texture createTarget(u32 width,u32 height) override
+            {return createProbeTarget(width,height,false);}
+
+            Texture createHdrProbeTarget(u32 width,u32 height) override
+            {return supportsHdrProbe()?createProbeTarget(width,height,true):Texture{};}
+
+            Texture createProbeTarget(u32 width, u32 height,bool hdr)
             {
                 if (width == 0 || height == 0 || width > 4096 || height > 4096)
                 {
@@ -529,7 +566,7 @@ namespace nx::gpu
                 desc.MipLevels = 1;
                 desc.ArraySize = 1;
                 desc.SampleDesc.Count = 1;
-                desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                desc.Format = hdr?DXGI_FORMAT_R32G32B32A32_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM;
                 desc.Usage = D3D11_USAGE_DEFAULT;
                 desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
                 D3D11_TEXTURE2D_DESC depth = desc;
@@ -538,7 +575,7 @@ namespace nx::gpu
                 TextureSlot t = {};
                 t.info.width = width;
                 t.info.height = height;
-                t.info.bytes = static_cast<size_t>(width) * height * 8;
+                t.info.bytes = static_cast<size_t>(width) * height * (hdr?20:8);
                 if (!ok(m_device->CreateTexture2D(&desc, nullptr, &t.texture), "target") || !ok(m_device->CreateShaderResourceView(t.texture, nullptr, &t.view), "target view") ||
                     !ok(m_device->CreateRenderTargetView(t.texture, nullptr, &t.target), "target colour") || !ok(m_device->CreateTexture2D(&depth, nullptr, &t.depth), "target depth") ||
                     !ok(m_device->CreateDepthStencilView(t.depth, nullptr, &t.depthView), "target depth view"))
@@ -1809,15 +1846,19 @@ namespace nx::gpu
                 m_last = m_current;
             }
 
-            bool readTarget(Texture handle, u8* pixels, size_t bytes) override
+            bool readTarget(Texture handle,u8* pixels,size_t bytes) override
+            {return readProbePixels(handle,pixels,bytes,DXGI_FORMAT_R8G8B8A8_UNORM,4);}
+
+            bool readHdrProbe(Texture handle,float* pixels,size_t bytes) override
+            {return readProbePixels(handle,reinterpret_cast<u8*>(pixels),bytes,DXGI_FORMAT_R32G32B32A32_FLOAT,16);}
+
+            bool readProbePixels(Texture handle,u8* pixels,size_t bytes,DXGI_FORMAT format,u32 stride)
             {
-                const TextureSlot* t = m_textures.get(handle);
-                if (t == nullptr || t->target == nullptr || pixels == nullptr || handle == m_picture || bytes < static_cast<size_t>(t->info.width) * t->info.height * 4)
-                {
-                    return false;
-                }
+                const TextureSlot* t=m_textures.get(handle);
+                if(!t||!t->target||!pixels||handle==m_picture||bytes<static_cast<size_t>(t->info.width)*t->info.height*stride)return false;
                 D3D11_TEXTURE2D_DESC desc;
                 t->texture->GetDesc(&desc);
+                if(desc.Format!=format)return false;
                 desc.Usage = D3D11_USAGE_STAGING;
                 desc.BindFlags = 0;
                 desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -1832,7 +1873,7 @@ namespace nx::gpu
                 const bool read = SUCCEEDED(m_context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped));
                 if (read)
                 {
-                    const size_t row = static_cast<size_t>(t->info.width) * 4;
+                    const size_t row = static_cast<size_t>(t->info.width) * stride;
                     for (u32 y = 0; y < t->info.height; y++)
                     {
                         memcpy(pixels + y * row, static_cast<const u8*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch, row);

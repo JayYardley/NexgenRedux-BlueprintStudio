@@ -2118,7 +2118,7 @@ float4 effect(float2 uv, float4 color)
     void Space::finishReflectionCapture()
     {
         if(m_probeTarget){m_assets.release(m_probeTarget);m_probeTarget=nullptr;}
-        m_probeFaces.free();m_probeFace=0;
+        m_probeFaces.free();m_probeHdrFaces.free();m_probeHdr=false;m_probeFace=0;
         if(m_probeSlot<2){auto& probe=m_probes[m_probeSlot];probe.attempted=true;probe.lastAttempt=m_time;}
         m_probeSlot=kNone;
     }
@@ -2133,7 +2133,7 @@ float4 effect(float2 uv, float4 color)
             if(m_probeBlend)m_solids->device()->destroyTexture(m_probeBlend);
         }
         m_probeBlend={};m_probeBlendStep=kNone;m_probeBlendRetry=0;
-        probe.picture={};probe.pixels.free();probe.owner=0;probe.weight=0;probe.attempted=false;probe.lastAttempt=0;
+        probe.picture={};probe.pixels.free();probe.hdrPixels.free();probe.owner=0;probe.weight=0;probe.attempted=false;probe.lastAttempt=0;
     }
 
     void Space::resetReflectionProbe()
@@ -2200,10 +2200,18 @@ float4 effect(float2 uv, float4 color)
                 }
             }
             if(m_probeSlot==kNone)return;
-            m_probeTarget=m_assets.target(side,side);
-            if(!m_probeTarget||!m_probeFaces.reserve(6*faceBytes))
-            {finishReflectionCapture();return;}
-            m_probeFaces.resize(6*faceBytes);
+            if(device.supportsHdrProbe()&&m_probeHdrFaces.reserve(6*faceBytes))
+            {
+                m_probeTarget=m_assets.target(side,side,true);
+                if(m_probeTarget){m_probeHdr=true;m_probeHdrFaces.resize(6*faceBytes);}
+                else m_probeHdrFaces.free();
+            }
+            if(!m_probeHdr)
+            {
+                m_probeTarget=m_assets.target(side,side);
+                if(!m_probeTarget||!m_probeFaces.reserve(6*faceBytes)){finishReflectionCapture();return;}
+                m_probeFaces.resize(6*faceBytes);
+            }
         }
         auto& probe=m_probes[m_probeSlot];
         if(!canvas.beginTarget(*m_probeTarget,m_ambientSky))
@@ -2218,9 +2226,28 @@ float4 effect(float2 uv, float4 color)
         canvas.endTarget();
         m_probeCapturing=false;m_cameraEntity=camera;m_from=from;m_to=to;m_cameraUp=oldUp;
         m_angle=angle;m_roll=roll;m_ortho=ortho;m_editorOrthoHalfHeight=editorOrtho;m_shadowStrength=shadows;
-        if(!device.readTarget(m_probeTarget->texture,m_probeFaces.begin()+m_probeFace*faceBytes,faceBytes))
-        {finishReflectionCapture();return;}
+        const bool read=m_probeHdr?device.readHdrProbe(m_probeTarget->texture,m_probeHdrFaces.begin()+m_probeFace*faceBytes,faceBytes*sizeof(float)):
+            device.readTarget(m_probeTarget->texture,m_probeFaces.begin()+m_probeFace*faceBytes,faceBytes);
+        if(!read){finishReflectionCapture();return;}
         if(++m_probeFace<6)return;
+        if(m_probeHdr)
+        {
+            GrowArray<float,MemTag::General> pixels;
+            if(pixels.reserve(panoramaBytes))
+            {
+                pixels.resize(panoramaBytes);
+                gpu::Color sky{},ground{};
+                assembleHdr(m_probeHdrFaces.begin(),pixels.begin(),sky,ground);
+                const auto picture=device.createHdrProbeTexture(pixels.begin(),width,height);
+                if(picture)
+                {
+                    if(probe.picture)device.destroyTexture(probe.picture);
+                    probe.picture=picture;probe.sky=sky;probe.ground=ground;
+                    probe.pixels.free();probe.hdrPixels.swap(pixels);m_probeBlendStep=kNone;m_probeBlendRetry=0;
+                }
+            }
+            finishReflectionCapture();return;
+        }
         GrowArray<u8,MemTag::General> pixels;
         if(pixels.reserve(panoramaBytes))
         {
@@ -2233,7 +2260,7 @@ float4 effect(float2 uv, float4 color)
             {
                 if(probe.picture)device.destroyTexture(probe.picture);
                 probe.picture=nextPicture;probe.sky=sky;probe.ground=ground;
-                probe.pixels.swap(pixels);m_probeBlendStep=kNone;m_probeBlendRetry=0;
+                probe.hdrPixels.free();probe.pixels.swap(pixels);m_probeBlendStep=kNone;m_probeBlendRetry=0;
             }
         }
         finishReflectionCapture();
@@ -2246,7 +2273,9 @@ float4 effect(float2 uv, float4 color)
         const auto& first=m_probes[0];const auto& second=m_probes[1];
         if(!first.picture&&!second.picture)return;
         const u32 step=blendStep(first.picture?first.weight:0,second.picture?second.weight:0);
-        const bool overlap=first.picture&&second.picture&&step>0&&step<blendSteps;
+        const bool hdr=first.hdrPixels.count()&&second.hdrPixels.count();
+        const bool sameFormat=hdr||(!first.hdrPixels.count()&&!second.hdrPixels.count());
+        const bool overlap=first.picture&&second.picture&&sameFormat&&step>0&&step<blendSteps;
         const auto mix=[](gpu::Color a,gpu::Color b,float t)
         {return gpu::Color{a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};};
         if(overlap)
@@ -2254,18 +2283,32 @@ float4 effect(float2 uv, float4 color)
             if(m_probeBlendStep!=step&&m_time>=m_probeBlendRetry)
             {
                 m_probeBlendRetry=m_time+.1f;
-                GrowArray<u8,MemTag::General> pixels;
-                if(pixels.reserve(panoramaBytes))
+                gpu::Texture picture;
+                if(hdr)
                 {
-                    pixels.resize(panoramaBytes);
-                    blendPanorama(first.pixels.begin(),second.pixels.begin(),pixels.begin(),step);
-                    auto data=gpu::rgbaTexture(pixels.begin(),width,height);data.mips=true;
-                    const auto picture=device.createTexture(data);
-                    if(picture)
+                    GrowArray<float,MemTag::General> pixels;
+                    if(pixels.reserve(panoramaBytes))
                     {
-                        if(m_probeBlend)device.destroyTexture(m_probeBlend);
-                        m_probeBlend=picture;m_probeBlendStep=step;
+                        pixels.resize(panoramaBytes);
+                        blendHdr(first.hdrPixels.begin(),second.hdrPixels.begin(),pixels.begin(),step);
+                        picture=device.createHdrProbeTexture(pixels.begin(),width,height);
                     }
+                }
+                else
+                {
+                    GrowArray<u8,MemTag::General> pixels;
+                    if(pixels.reserve(panoramaBytes))
+                    {
+                        pixels.resize(panoramaBytes);
+                        blendPanorama(first.pixels.begin(),second.pixels.begin(),pixels.begin(),step);
+                        auto data=gpu::rgbaTexture(pixels.begin(),width,height);data.mips=true;
+                        picture=device.createTexture(data);
+                    }
+                }
+                if(picture)
+                {
+                    if(m_probeBlend)device.destroyTexture(m_probeBlend);
+                    m_probeBlend=picture;m_probeBlendStep=step;
                 }
             }
             if(m_probeBlend&&m_probeBlendStep!=kNone)

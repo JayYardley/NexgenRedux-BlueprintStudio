@@ -120,7 +120,7 @@ namespace nx
         Asset* texture(const char* path);
         // A picture to draw into, of its own: nobody else can ask for it, and it goes when it is let go. nullptr where
         // the GPU can't.
-        Asset* target(u32 width, u32 height);
+        Asset* target(u32 width, u32 height, bool hdrProbe=false);
         // The same, for pixels that change often, given to the device's updateTexture: a video's. Black to begin with.
         Asset* dynamicTexture(u32 width, u32 height);
         // Small immutable generated images, accounted and released like render targets.

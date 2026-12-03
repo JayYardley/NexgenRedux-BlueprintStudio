@@ -431,6 +431,11 @@ namespace nx::gpu
         virtual void unlockTexture(Texture texture) { (void)texture; }
         // A picture that can be drawn into, Rgba8 and see-through until something is drawn, then drawn like any other.
         // None where there are none.
+        // Optional raster reflection capture: linear RGBA32F from target to mipmapped environment.
+        virtual bool supportsHdrProbe() const { return false; }
+        virtual Texture createHdrProbeTarget(u32 width, u32 height) { (void)width; (void)height; return {}; }
+        virtual bool readHdrProbe(Texture target, float* pixels, size_t bytes) { (void)target; (void)pixels; (void)bytes; return false; }
+        virtual Texture createHdrProbeTexture(const float* pixels, u32 width, u32 height) { (void)pixels; (void)width; (void)height; return {}; }
         virtual Texture createTarget(u32 width, u32 height) { (void)width; (void)height; return {}; }
         // Within a frame: everything drawn until endTarget goes into it, cleared first, 2D and 3D alike, and size() is its
         // size meanwhile. Effects, bloom and grading are for the screen, and do nothing here. False if it can't be.
