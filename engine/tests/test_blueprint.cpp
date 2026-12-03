@@ -1359,15 +1359,30 @@ NX_TEST(nativeOfflineModelBake)
     NX_EXPECT(OfflineModelBake::encode(recipe,model,world,blob));
     MeshData mesh;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
     const auto* bytes=reinterpret_cast<const u8*>(blob.data());
-    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,true,true,mesh,pixels,uv,side));
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,mesh,pixels,uv,side));
     if(side!=8||mesh.vertices.count()!=3||uv.count()!=3){NX_EXPECT(false);return;}
     NX_EXPECT(mesh.vertices[0].u==.25f&&uv[0].u==1.5f/8&&pixels.count()==8*8*4);
-    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,false,false,mesh,pixels,uv,side));
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,false,false,mesh,pixels,uv,side));
     NX_EXPECT(side==0&&mesh.vertices.count()==3&&mesh.vertices[0].u==.25f&&mesh.vertices[0].r==static_cast<u8>(recipe.lightAt({0,0,0},{0,1,0}).x*255+.5f));
-    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size()-1,model,world,true,true,mesh,pixels,uv,side));
-    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,Mat4::scale({3,1,3}),true,true,mesh,pixels,uv,side));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size()-1,model,world,recipe,true,true,mesh,pixels,uv,side));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,Mat4::scale({3,1,3}),recipe,true,true,mesh,pixels,uv,side));
+    // A changed lighting recipe must never reuse stale irradiance.
+    recipe.ambient=.25f;
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,mesh,pixels,uv,side));
+    recipe.ambient=1;
+    recipe.lightCount=1;recipe.lights[0]={{0,1,0},{1,1,1},{0,-1,0},2,-2,-2,true};
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,false,false,mesh,pixels,uv,side));
+    recipe.lightCount=0;
+    // Old exports remain playable, with the legacy geometry-only check.
+    std::string legacy=blob,header;
+    OfflineModelBake::put(header,OfflineModelBake::legacyVersion);
+    legacy.replace(4,4,header);
+    header.clear();const auto oldHash=OfflineModelBake::geometry(model);
+    OfflineModelBake::put(header,static_cast<u32>(oldHash));OfflineModelBake::put(header,static_cast<u32>(oldHash>>32));
+    legacy.replace(24,8,header);
+    NX_EXPECT(OfflineModelBake::decode(reinterpret_cast<const u8*>(legacy.data()),legacy.size(),model,world,recipe,true,true,mesh,pixels,uv,side));
     blob.back()^=1;
-    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,true,true,mesh,pixels,uv,side));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,mesh,pixels,uv,side));
     NX_EXPECT(OfflineModelBake::validName("bp-lightmap-12.bin")&&!OfflineModelBake::validName("bp-lightmap-../x.bin"));
 }
 NX_TEST(nativePhysicalLightmapEligibility)
@@ -1387,9 +1402,11 @@ NX_TEST(nativePhysicalLightmapEligibility)
     NX_EXPECT(OfflineModelBake::encode(recipe,model,world,blob));
     MeshData mesh;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
     const auto* bytes=reinterpret_cast<const u8*>(blob.data());
-    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,true,true,mesh,pixels,uv,side)&&side==8);
-    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,false,false,mesh,pixels,uv,side));
-    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,true,false,mesh,pixels,uv,side));
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,mesh,pixels,uv,side)&&side==8);
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,false,false,mesh,pixels,uv,side));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,false,mesh,pixels,uv,side));
+    model.parts[0].metal=0;model.parts[0].rough=1;
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,false,false,mesh,pixels,uv,side));
     model.parts[0].see=true;
     NX_EXPECT(!recipe.atlasEligible(model,true,false)&&!OfflineModelBake::encode(recipe,model,world,blob));
 }

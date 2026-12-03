@@ -1811,7 +1811,7 @@ float4 effect(float2 uv, float4 color)
                 {
                     GrowArray<u8,MemTag::General> pixels;u32 side=0;
                     GrowArray<gpu::LightmapUv,MemTag::General> uv2;
-                    const bool decoded=haveCache&&OfflineModelBake::decode(cached.data,cached.size,*model,a.bakedAt,true,separate,mesh,pixels,uv2,side)&&side;
+                    const bool decoded=haveCache&&OfflineModelBake::decode(cached.data,cached.size,*model,a.bakedAt,*recipe,true,separate,mesh,pixels,uv2,side)&&side;
                     if(decoded||recipe->atlas(model->mesh,a.bakedAt,mesh,pixels,side,separate?&uv2:nullptr,model))
                     {
                         Asset* atlas=m_assets.generatedTexture(pixels.begin(),side,side);
@@ -1827,7 +1827,7 @@ float4 effect(float2 uv, float4 color)
                 if(!a.bakedModelReady&&recipe->eligible(*model))
                 {
                     GrowArray<u8,MemTag::General> unusedPixels;GrowArray<gpu::LightmapUv,MemTag::General> unusedUv;u32 unusedSide=0;
-                    const bool decoded=haveCache&&OfflineModelBake::decode(cached.data,cached.size,*model,a.bakedAt,false,false,mesh,unusedPixels,unusedUv,unusedSide);
+                    const bool decoded=haveCache&&OfflineModelBake::decode(cached.data,cached.size,*model,a.bakedAt,*recipe,false,false,mesh,unusedPixels,unusedUv,unusedSide);
                     if(decoded||recipe->mesh(model->mesh,a.bakedAt,mesh))
                     {
                     a.bakedSurface=device.createMesh(mesh.vertices.begin(),mesh.vertices.count(),mesh.indices.begin(),mesh.indices.count(),false);

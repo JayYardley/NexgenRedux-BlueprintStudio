@@ -9,7 +9,7 @@ namespace nx
     // All supported targets are little endian; encode scalar words explicitly.
     struct OfflineModelBake
     {
-        static constexpr u32 magic=0x314c4d42u,version=1,headerBytes=4*8+16*4+8;
+        static constexpr u32 magic=0x314c4d42u,version=2,legacyVersion=1,headerBytes=4*8+16*4+8;
         static constexpr size_t maxBytes=headerBytes+ModelBake::maxVertices*3+
             ModelBake::maxAtlasTriangles*3*8+ModelBake::maxAtlasSide*ModelBake::maxAtlasSide*4;
         static u64 hash(const void* data,size_t bytes,u64 h=14695981039346656037ull)
@@ -26,6 +26,36 @@ namespace nx
             for(const auto& part:model.parts)
             {
                 h=hash(part.first,sizeof(part.first),h);h=hash(part.count,sizeof(part.count),h);
+            }
+            return h;
+        }
+        // Version 2 includes the actual baked lighting inputs and fallback
+        // eligibility, without hashing struct padding or the cache filename.
+        static bool boundedRecipe(const ModelBake& recipe)
+        {return recipe.boxCount<=ModelBake::maxBoxes&&recipe.lightCount<=ModelBake::maxLights&&recipe.patchCount<=bakedIndirect::maxPatches;}
+        static u64 fingerprint(const ModelBake& recipe,const ModelData& model)
+        {
+            u64 h=geometry(model);
+            const auto scalar=[&](float v){if(v==0)v=0;h=hash(&v,sizeof(v),h);};
+            const auto triple=[&](Vec3 v){scalar(v.x);scalar(v.y);scalar(v.z);};
+            const u32 counts[]={recipe.boxCount,recipe.lightCount,recipe.patchCount,recipe.eligible(model,false)?1u:0u};
+            h=hash(counts,sizeof(counts),h);
+            scalar(recipe.sun);scalar(recipe.ambient);scalar(recipe.shadow);scalar(recipe.reach);
+            for(u32 i=0;i<recipe.boxCount;++i)
+            {
+                const auto& box=recipe.boxes[i];triple(box.place);triple(box.half);
+                scalar(box.inverse.x);scalar(box.inverse.y);scalar(box.inverse.z);scalar(box.inverse.w);
+            }
+            for(u32 i=0;i<recipe.lightCount;++i)
+            {
+                const auto& light=recipe.lights[i];
+                triple(light.place);triple(light.colour);triple(light.forward);
+                scalar(light.radius);scalar(light.outer);scalar(light.inner);scalar(light.shadows?1.f:0.f);
+            }
+            for(u32 i=0;i<recipe.patchCount;++i)
+            {
+                const auto& patch=recipe.patches[i];triple(patch.place);triple(patch.normal);
+                triple(patch.colour);scalar(patch.area);
             }
             return h;
         }
@@ -46,6 +76,7 @@ namespace nx
         }
         static bool encode(const ModelBake& recipe,const ModelData& model,const Mat4& world,std::string& result,const MeshBakeNeighbours* neighbours=nullptr)
         {
+            if(!boundedRecipe(recipe))return false;
             const bool diffuse=recipe.eligible(model,false);
             const bool canAtlas=recipe.atlasEligible(model,true,false);
             if(!diffuse&&!canAtlas)return false;
@@ -66,30 +97,32 @@ namespace nx
             {payload.push_back(static_cast<char>(v.r));payload.push_back(static_cast<char>(v.g));payload.push_back(static_cast<char>(v.b));}
             for(const auto& t:uv){putFloat(payload,t.u);putFloat(payload,t.v);}
             if(pixels.count())payload.append(reinterpret_cast<const char*>(pixels.begin()),pixels.count());
-            const u64 fingerprint=geometry(model),checksum=hash(payload.data(),payload.size());
+            const u64 inputHash=fingerprint(recipe,model),checksum=hash(payload.data(),payload.size());
             std::string bytes;
             put(bytes,magic);put(bytes,version);put(bytes,model.mesh.vertices.count());put(bytes,model.mesh.indices.count());
-            put(bytes,side);put(bytes,uv.count());put(bytes,static_cast<u32>(fingerprint));put(bytes,static_cast<u32>(fingerprint>>32));
+            put(bytes,side);put(bytes,uv.count());put(bytes,static_cast<u32>(inputHash));put(bytes,static_cast<u32>(inputHash>>32));
             for(float v:world.m)putFloat(bytes,v);
             put(bytes,static_cast<u32>(checksum));put(bytes,static_cast<u32>(checksum>>32));
             bytes+=payload;
             if(bytes.size()>maxBytes)return false;
             result.swap(bytes);return true;
         }
-        static bool decode(const u8* bytes,size_t length,const ModelData& model,const Mat4& world,
+        static bool decode(const u8* bytes,size_t length,const ModelData& model,const Mat4& world,const ModelBake& recipe,
             bool wantAtlas,bool separate,MeshData& out,GrowArray<u8,MemTag::General>& pixels,
             GrowArray<gpu::LightmapUv,MemTag::General>& uv,u32& side)
         {
             side=0;out.clear();pixels.clear();uv.clear();
-            if(!bytes||length<headerBytes||length>maxBytes||get(bytes)!=magic||get(bytes+4)!=version)return false;
+            if(!bytes||length<headerBytes||length>maxBytes||get(bytes)!=magic||!boundedRecipe(recipe))return false;
+            const u32 format=get(bytes+4);
+            if(format!=version&&format!=legacyVersion)return false;
             const auto& source=model.mesh;
             const u32 vc=get(bytes+8),ic=get(bytes+12),size=get(bytes+16),uc=get(bytes+20);
             if(!vc||vc>ModelBake::maxVertices||vc!=source.vertices.count()||!ic||ic>ModelBake::maxIndices||ic!=source.indices.count())return false;
             if(size?(size<8||size>ModelBake::maxAtlasSide||(size&(size-1))||uc!=ic||ic%3||ic/3>ModelBake::maxAtlasTriangles):uc!=0)return false;
             const size_t payloadBytes=static_cast<size_t>(vc)*3+static_cast<size_t>(uc)*8+static_cast<size_t>(size)*size*4;
             if(length!=headerBytes+payloadBytes)return false;
-            const u64 fingerprint=static_cast<u64>(get(bytes+24))|(static_cast<u64>(get(bytes+28))<<32);
-            if(fingerprint!=geometry(model))return false;
+            const u64 inputHash=static_cast<u64>(get(bytes+24))|(static_cast<u64>(get(bytes+28))<<32);
+            if(inputHash!=(format==legacyVersion?geometry(model):fingerprint(recipe,model)))return false;
             for(u32 i=0;i<16;++i)
             {
                 const float baked=getFloat(bytes+32+i*4);
