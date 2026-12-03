@@ -681,10 +681,11 @@ namespace nx
         const auto collapsed=[&](const std::string& key){return std::find(m_navigationCollapsed.begin(),m_navigationCollapsed.end(),key)!=m_navigationCollapsed.end();};
         const auto category=[](const BlueprintDocument::Graph& g)->unsigned
         {
-            if(g.dataRole=="enum"||g.dataRole=="struct")return 5;
-            if(g.sharedLibrary)return 4;
+            if(g.dataRole=="enum"||g.dataRole=="struct")return 6;
+            if(g.sharedLibrary)return 5;
             if(g.inlineMacro)return 3;
-            if(g.kind=="event"||g.dataRole=="event"||g.dataRole=="customEvent")return 0;
+            if(g.dataRole=="event")return 4;
+            if(g.kind=="event"||g.dataRole=="customEvent")return 0;
             if(g.name=="Construction")return 1;
             return 2;
         };
@@ -702,8 +703,8 @@ namespace nx
                     result.push_back({"",graphs[i].name+" / "+graphs[i].owner,i,2});
             }
         }
-        const char* labels[]={"Events","Construction","Functions","Macros","Shared library","Types"};
-        for(unsigned c=0;c<6;++c)
+        const char* labels[]={"Events","Construction","Functions","Macros","Event dispatchers","Shared library","Types"};
+        for(unsigned c=0;c<7;++c)
         {
             bool any=false;
             for(size_t i=0;i<graphs.size();++i)if(widgetOwners[i].empty()&&category(graphs[i])==c){any=true;break;}
@@ -9888,7 +9889,12 @@ namespace nx
         {
             const auto actor=classPanelActor(),owner=classPanelOwner();
             const auto* asset=m_document.visualAsset(actor);
-            view.context+="/"+actor+"/"+owner;view.enabled=!m_playing&&!m_focus&&!modalOpen()&&!m_visualInput&&(graphEditing||m_actorEditor);
+            view.context+="/"+actor+"/"+owner;
+            // The actor viewport deliberately sets m_assetBrowser; modalOpen() therefore
+            // cannot distinguish it from an actual blocking browser. Reuse the main
+            // menu interaction guard and refuse edits during viewport gestures.
+            const bool actorEditing=m_actorEditor&&!actor.empty()&&!m_actorOrbit&&!m_actorCollisionMenu&&!m_rgbOpen;
+            view.enabled=studioMenuAvailable()&&!m_layoutMenu&&!m_layoutDragging&&(graphEditing||actorEditing);
             if(kind==StudioPanel::ClassDefaults)
             {
                 view.enabled=view.enabled&&asset;view.action="Reset inherited root overrides";
@@ -9933,8 +9939,10 @@ namespace nx
             {
                 view.action="Add / open event";view.help="Only supported native callbacks are listed. Existing events open rather than duplicating.";
                 const bool behaviour=asset||owner.rfind("behaviour:",0)==0;
-                if(owner.empty()&&!asset)view.enabled=false;
-                if(graphReady&&!m_actorEditor&&!m_document.widgetGraphAssets()[m_graph].empty()){view.enabled=false;view.help="Use the widget designer Events controls for widget callbacks.";}
+                const auto screens=m_document.screens();
+                if(!behaviour&&std::find(screens.begin(),screens.end(),owner)==screens.end())
+                {view.enabled=false;view.help="Select an actor, Behaviour or screen with native callbacks.";return view;}
+                if(graphReady&&!m_actorEditor&&!m_document.widgetGraphAssets()[m_graph].empty()){view.enabled=false;view.help="Use the widget designer Events controls for widget callbacks.";return view;}
                 const auto eventRow=[&](const char* event)
                 {
                     const bool exists=std::any_of(m_document.graphs.begin(),m_document.graphs.end(),[&](const BlueprintDocument::Graph& g){return g.owner==owner&&g.name==event&&g.kind=="event";});
@@ -10035,7 +10043,7 @@ namespace nx
             for(unsigned group=0;group<7;++group)for(size_t i=0;i<m_document.graphs.size();++i)
             {
                 const auto& graph=m_document.graphs[i];
-                const unsigned kindAt=graph.dataRole=="enum"||graph.dataRole=="struct"?6u:graph.sharedLibrary?5u:graph.inlineMacro?3u:graph.name=="Construction"?1u:graph.dataRole=="event"?4u:graph.kind=="event"?0u:2u;
+                const unsigned kindAt=graph.dataRole=="enum"||graph.dataRole=="struct"?6u:graph.sharedLibrary?5u:graph.inlineMacro?3u:graph.dataRole=="event"?4u:(graph.kind=="event"||graph.dataRole=="customEvent")?0u:graph.name=="Construction"?1u:2u;
                 if(kindAt==group)add(std::to_string(i),std::string(groups[group])+" / "+graph.owner+" / "+graph.name);
             }
             if(graphReady)
