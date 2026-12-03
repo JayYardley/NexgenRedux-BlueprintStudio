@@ -723,7 +723,7 @@ namespace nx
     {
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
         m_locationBack.clear();m_locationForward.clear();m_graphBookmarks.clear();m_restoringLocation=false;
-        m_dockedClass=0;m_classFirst=0;m_classFilter.clear();m_classEditKey.clear();m_classSearch=false;
+        m_dockedClass=0;m_classFirst=0;m_classFilter.clear();m_classEditKey.clear();m_classSearch=false;m_classAxes.clear();m_classCollapsed.clear();
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
         m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneScriptView=false;m_sceneScriptFirst=0;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
     }
@@ -10455,18 +10455,52 @@ namespace nx
         m_dockedClass=panel;m_classFirst=0;m_classFilter.clear();m_paletteDragging=false;
         m_status="Class inspector docked. Float or close it from its header.";
     }
+    namespace
+    {
+        bool classVectorProperty(const std::string& key)
+        {return key=="place"||key=="angles"||key=="size"||key=="probeBox";}
+        bool classResetAvailable(const StudioPanelView& view,const std::string& key)
+        {
+            return std::any_of(view.rows.begin(),view.rows.end(),[&](const StudioPanelRow& row){return row.key=="reset:"+key;});
+        }
+        constexpr float classRowHeight=46.f;
+    }
     std::vector<StudioPanelRow> BlueprintWorkspace::classDockRows(const StudioPanelView& view) const
     {
-        if(m_classFilter.empty())return view.rows;
         const auto lower=[](std::string value){for(char& ch:value)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));return value;};
         const auto query=lower(m_classFilter);
+        const bool defaults=m_dockedClass==static_cast<unsigned>(StudioPanel::ClassDefaults);
         std::vector<StudioPanelRow> rows;
-        for(const auto& row:view.rows)if(lower(row.label+" "+row.value).find(query)!=std::string::npos)rows.push_back(row);
+        std::string previous;
+        for(const auto& row:view.rows)
+        {
+            if(defaults&&row.key.rfind("reset:",0)==0)continue;
+            if(!query.empty()&&lower(row.label+" "+row.value+(classResetAvailable(view,row.key)?" reset":"")).find(query)==std::string::npos)continue;
+            if(defaults)
+            {
+                const auto slash=row.label.find(" / ");
+                if(slash!=std::string::npos&&row.key!="resetInherited")
+                {
+                    // Match the real category prefix, not slashes in a property label.
+                    size_t end=slash;
+                    for(const auto* category:scenePropertyGroups)
+                    {
+                        const std::string prefix=std::string(category)+" / ";
+                        if(row.label.rfind(prefix,0)==0){end=prefix.size()-3;break;}
+                    }
+                    const auto group=row.label.substr(0,end);
+                    if(group!=previous){rows.push_back({"group:"+group,group,{},false});previous=group;}
+                    if(query.empty()&&std::find(m_classCollapsed.begin(),m_classCollapsed.end(),group)!=m_classCollapsed.end())continue;
+                    auto property=row;property.label=row.label.substr(end+3);rows.push_back(std::move(property));continue;
+                }
+            }
+            rows.push_back(row);
+        }
         return rows;
     }
     void BlueprintWorkspace::cancelClassEdit(Input& input)
     {
-        m_classEditKey.clear();m_classSearch=false;m_classReplace=false;input.setTyping(false);
+        m_classEditKey.clear();m_classSearch=false;m_classReplace=false;m_classAxes.clear();m_classAxis=0;input.setTyping(false);
     }
     void BlueprintWorkspace::applyClassCommand(StudioPanel kind,const StudioPanelCommand& command)
     {
@@ -10525,6 +10559,22 @@ namespace nx
             if(i<rows.size())
             {
                 const auto& row=rows[i];
+                if(row.key.rfind("group:",0)==0)
+                {
+                    if(m_classFilter.empty())
+                    {
+                        const auto group=row.key.substr(6);
+                        const auto at=std::find(m_classCollapsed.begin(),m_classCollapsed.end(),group);
+                        if(at==m_classCollapsed.end())m_classCollapsed.push_back(group);else m_classCollapsed.erase(at);
+                    }
+                    return true;
+                }
+                if(classResetAvailable(view,row.key)&&x>=kWidth-42)
+                {
+                    const StudioPanelCommand command{StudioPanelAction::Activate,view.context,"reset:"+row.key,{}};
+                    if(studioPanelCommandMatches(command,view))applyClassCommand(StudioPanel::ClassDefaults,command);
+                    return true;
+                }
                 if(row.editable)
                 {
                     if(m_dockedClass==static_cast<unsigned>(StudioPanel::ClassDefaults)&&(row.value=="true"||row.value=="false")&&
@@ -10535,6 +10585,15 @@ namespace nx
                         return true;
                     }
                     m_classEditKey=row.key;m_classEditLabel=row.label;m_classEditValue=row.value;m_classEditContext=view.context;
+                    m_classAxes.clear();m_classAxis=0;
+                    if(m_dockedClass==static_cast<unsigned>(StudioPanel::ClassDefaults)&&classVectorProperty(row.key)&&
+                        blueprintInputComponents("Vec3",row.value,m_classAxes)&&m_classAxes.size()==3)
+                    {
+                        const float cell=(kWidth-right-24.f-(classResetAvailable(view,row.key)?34.f:0.f))/3.f;
+                        const float rowY=top+classRowHeight*static_cast<float>(i-m_classFirst);
+                        if(y>=rowY+22&&x>=right+12)m_classAxis=std::min<size_t>(2,static_cast<size_t>((x-right-12)/cell));
+                    }
+                    else m_classAxes.clear();
                     m_classReplace=true;s.input->setTyping(true);
                 }
                 else if(row.key!="identity"&&row.key!="parentBehaviour"&&(m_dockedClass!=static_cast<unsigned>(StudioPanel::ClassDefaults)||row.key=="resetInherited"||row.key.rfind("reset:",0)==0))
@@ -10570,15 +10629,22 @@ namespace nx
         const float dx=(kWidth-560)*.5f,dy=(kHeight-190)*.5f;
         bool apply=click&&in(x,y,dx+324,dy+137,dx+424,dy+173);
         if(click&&in(x,y,dx+434,dy+137,dx+544,dy+173)){cancelClassEdit(input);return true;}
+        if(m_classAxes.size()==3&&click&&in(x,y,dx+16,dy+50,dx+544,dy+88))
+        {
+            m_classAxis=std::min<size_t>(2,static_cast<size_t>((x-dx-16)/176.f));m_classReplace=true;
+        }
         for(u32 i=0;i<input.typedCount();++i)
         {
             const auto ch=input.typed(i);
             if(ch==13){apply=true;break;}
-            if(ch==8){if(m_classReplace)m_classEditValue.clear();else eraseLast(m_classEditValue);m_classReplace=false;}
-            else if(ch>=32){if(m_classReplace){m_classEditValue.clear();m_classReplace=false;}appendCharacter(m_classEditValue,ch,4096);}
+            if(ch==9&&m_classAxes.size()==3){m_classAxis=(m_classAxis+1)%3;m_classReplace=true;continue;}
+            auto& value=m_classAxes.size()==3?m_classAxes[m_classAxis]:m_classEditValue;
+            if(ch==8){if(m_classReplace)value.clear();else eraseLast(value);m_classReplace=false;}
+            else if(ch>=32){if(m_classReplace){value.clear();m_classReplace=false;}appendCharacter(value,ch,m_classAxes.empty()?4096:64);}
         }
         if(apply)
         {
+            if(m_classAxes.size()==3)m_classEditValue=m_classAxes[0]+","+m_classAxes[1]+","+m_classAxes[2];
             const auto view=floatingPanelView(m_dockedClass);
             const StudioPanelCommand command{StudioPanelAction::Apply,m_classEditContext,m_classEditKey,m_classEditValue};
             cancelClassEdit(input);
@@ -10605,19 +10671,46 @@ namespace nx
         const size_t maxFirst=rows.size()>visible?rows.size()-visible:0,first=std::min(m_classFirst,maxFirst);
         for(size_t i=0;i<visible&&first+i<rows.size();++i)
         {
-            const auto& row=rows[first+i];const float yy=top+46.f*static_cast<float>(i);
+            const auto& row=rows[first+i];const float yy=top+classRowHeight*static_cast<float>(i);
+            if(row.key.rfind("group:",0)==0)
+            {
+                const bool closed=m_classFilter.empty()&&std::find(m_classCollapsed.begin(),m_classCollapsed.end(),row.label)!=m_classCollapsed.end();
+                c.rect(right+8,yy+8,width-16,28,studioChrome);
+                c.clip(right+12,yy+8,width-24,28);c.text(*m_font,(std::string(closed?">  ":"v  ")+row.label).c_str(),right+14,yy+13,accent);c.noClip();
+                continue;
+            }
+            const bool reset=classResetAvailable(view,row.key);
+            const float fieldWidth=width-24-(reset?34.f:0.f);
             const bool actionable=row.editable||(row.key!="identity"&&row.key!="parentBehaviour"&&
                 (m_dockedClass!=static_cast<unsigned>(StudioPanel::ClassDefaults)||row.key=="resetInherited"||row.key.rfind("reset:",0)==0));
             const bool hover=view.enabled&&actionable&&in(m_studioPointerX,m_studioPointerY,right+7,yy,kWidth-7,yy+44);
             c.rect(right+8,yy,width-16,44,hover?studioSelected:studioRaised);
             c.clip(right+12,yy,width-28,22);c.text(*m_font,row.label.c_str(),right+13,yy+2,view.enabled?text:muted);c.noClip();
             const std::string value=row.editable?(row.value.empty()?"Default / empty":row.value):row.value.empty()?(actionable?"Open / apply":""):row.value;
-            if(row.editable)studioButton(c,right+12,yy+22,width-24,20,studioField);
+            if(reset)
+            {
+                studioButton(c,kWidth-41,yy+22,29,20,studioRaised);
+                c.text(*m_font,"R",kWidth-26.5f,yy+22,accent,Align::Center);
+            }
+            std::vector<std::string> axes;
+            if(classVectorProperty(row.key)&&blueprintInputComponents("Vec3",row.value,axes)&&axes.size()==3)
+            {
+                const float cell=fieldWidth/3.f;
+                for(size_t k=0;k<3;++k)
+                {
+                    const float xx=right+12+cell*static_cast<float>(k);
+                    studioButton(c,xx,yy+22,cell-2,20,studioField);
+                    const std::string label=std::string(1,"XYZ"[k])+" "+axes[k];
+                    c.clip(xx+3,yy+22,std::max(1.f,cell-6),20);c.text(*m_font,label.c_str(),xx+4,yy+22,row.editable?text:muted);c.noClip();
+                }
+                continue;
+            }
+            if(row.editable)studioButton(c,right+12,yy+22,fieldWidth,20,studioField);
             const bool checkbox=row.editable&&m_dockedClass==static_cast<unsigned>(StudioPanel::ClassDefaults)&&(row.value=="true"||row.value=="false")&&
                 (row.key=="wall"||row.key=="twoSided"||row.key=="shadow"||row.key=="lightShadows");
             if(checkbox){c.roundLine(right+17,yy+25,14,14,2,1,accent);if(row.value=="true"){c.line(right+20,yy+32,right+23,yy+36,2,accent);c.line(right+23,yy+36,right+28,yy+28,2,accent);}}
             const float valueX=checkbox?right+37:right+16;
-            c.clip(valueX,yy+21,kWidth-valueX-12,22);c.text(*m_font,value.c_str(),valueX,yy+22,row.editable?text:muted);c.noClip();
+            c.clip(valueX,yy+21,std::max(1.f,kWidth-valueX-12-(reset?34.f:0.f)),22);c.text(*m_font,value.c_str(),valueX,yy+22,row.editable?text:muted);c.noClip();
         }
         if(rows.empty())c.paragraph(*m_font,(m_classFilter.empty()?view.help:"No matching properties.").c_str(),right+12,top,width-24,muted);
         if(maxFirst){const float track=std::max(1.f,kBottom-top-6),thumb=std::max(14.f,track*static_cast<float>(visible)/static_cast<float>(rows.size()));c.rect(kWidth-5,top+(track-thumb)*static_cast<float>(first)/static_cast<float>(maxFirst),3,thumb,accent);}
@@ -10628,9 +10721,23 @@ namespace nx
         const float x=(kWidth-560)*.5f,y=(kHeight-190)*.5f;
         c.rect(0,0,kWidth,kHeight,{0,0,0,0.65f});c.roundRect(x,y,560,190,6,studioChrome);
         c.clip(x+16,y+12,528,30);c.text(*m_font,m_classEditLabel.c_str(),x+16,y+15,accent);c.noClip();
-        studioButton(c,x+16,y+50,528,38,studioField,accent);
-        c.clip(x+22,y+50,516,38);drawEntryText(c,m_classEditValue.c_str(),x+24,y+59,text,true,nullptr,Align::Left,512);c.noClip();
-        c.text(*m_font,"Enter = Apply | Escape = Cancel",x+16,y+105,muted);
+        if(m_classAxes.size()==3)
+        {
+            for(size_t k=0;k<3;++k)
+            {
+                const float xx=x+16+176.f*static_cast<float>(k);
+                studioButton(c,xx,y+50,172,38,studioField,k==m_classAxis?accent:studioBorder);
+                const std::string label(1,"XYZ"[k]);
+                c.text(*m_font,label.c_str(),xx+8,y+59,accent);
+                c.clip(xx+25,y+50,142,38);drawEntryText(c,m_classAxes[k].c_str(),xx+28,y+59,text,k==m_classAxis,nullptr,Align::Left,136);c.noClip();
+            }
+        }
+        else
+        {
+            studioButton(c,x+16,y+50,528,38,studioField,accent);
+            c.clip(x+22,y+50,516,38);drawEntryText(c,m_classEditValue.c_str(),x+24,y+59,text,true,nullptr,Align::Left,512);c.noClip();
+        }
+        c.text(*m_font,m_classAxes.size()==3?"Click axis / Tab | Enter = Apply | Escape = Cancel":"Enter = Apply | Escape = Cancel",x+16,y+105,muted);
         studioButton(c,x+324,y+137,100,36,studioAction);c.text(*m_font,"Apply",x+374,y+145,text,Align::Center);
         studioButton(c,x+434,y+137,110,36,studioRaised);c.text(*m_font,"Cancel",x+489,y+145,text,Align::Center);
     }

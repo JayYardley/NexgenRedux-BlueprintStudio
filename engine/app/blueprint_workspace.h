@@ -91,6 +91,9 @@ namespace nx
         size_t m_classFirst=0;
         std::string m_classFilter,m_classEditKey,m_classEditLabel,m_classEditValue,m_classEditContext;
         bool m_classSearch=false,m_classReplace=false;
+        std::vector<std::string> m_classAxes;
+        size_t m_classAxis=0;
+        std::vector<std::string> m_classCollapsed;
         bool classDockVisible() const;
         void toggleClassDock(Services& s,unsigned panel);
         bool updateClassDock(Services& s,float x,float y,bool click);
