@@ -1235,16 +1235,37 @@ NX_TEST(nativeImportedMeshIndirectEmitters)
     if(!model.textures.push(texture)){NX_EXPECT(false);return;}
     Vec3 emission[2]={};
     NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2,emission)==2);
-    NX_EXPECT(fabsf(patches[0].colour.x-128.f/255)<.0001f&&fabsf(patches[0].colour.y-32.f/255)<.0001f);
+    NX_EXPECT(fabsf(patches[0].colour.x-.2158605f)<.0001f&&fabsf(patches[0].colour.y-.0256347f)<.0001f);
     NX_EXPECT(emission[0]==Vec3());
     model.parts[0].emissive={1,.5f,0,1};model.parts[0].emissiveMap=0;model.parts[0].glow=1;
     NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2,emission)==2);
-    NX_EXPECT(fabsf(emission[0].x-128.f/255)<.0001f&&fabsf(emission[0].y-32.f/255)<.0001f&&emission[0].z==0);
+    NX_EXPECT(fabsf(emission[0].x-.2158605f)<.0001f&&fabsf(emission[0].y-.0256347f)<.0001f&&emission[0].z==0);
     rgba[3]=128;
     NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2,emission)==0);
     model.textures[0].pixels=nullptr;
     model.parts[0].texture=-1;model.parts[0].see=true;
     NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2)==0);
+}
+NX_TEST(nativeLinearDiffuseTransportBudget)
+{
+    NX_EXPECT(ModelBake::emitterLinear(0)==0&&ModelBake::emitterLinear(255)==1);
+    NX_EXPECT(fabsf(ModelBake::emitterLinear(10)-.00303527f)<.000001f);
+    NX_EXPECT(fabsf(ModelBake::emitterLinear(128)-.2158605f)<.000001f);
+    // Three very large facing patches would independently deliver nearly
+    // three times the same radiance. The transport pass limits their sum.
+    bakedIndirect::Patch patches[]={
+        {{0,0,0},{0,1,0},{0,0,0},1},
+        {{0,1,0},{0,-1,0},{.2f,.1f,0},1000},
+        {{0,1,0},{0,-1,0},{.2f,.1f,0},1000},
+        {{0,1,0},{0,-1,0},{.2f,.1f,0},1000}};
+    const auto visible=[](unsigned,Vec3,float){return true;};
+    const auto legacy=bakedIndirect::sample({0,0,0},{0,1,0},patches,4,visible);
+    const auto bounded=bakedIndirect::sample({0,0,0},{0,1,0},patches,4,visible,nullptr,true);
+    NX_EXPECT(legacy.x==.35f&&fabsf(bounded.x-.2f)<.0001f&&fabsf(bounded.y-.1f)<.0001f);
+    const Vec3 reflectance[]={{.5f,.5f,.5f},{0,0,0},{0,0,0},{0,0,0}};
+    bakedIndirect::accumulateBounces(patches,reflectance,4,2,
+        [](unsigned,unsigned,Vec3,float){return true;});
+    NX_EXPECT(fabsf(patches[0].colour.x-.1f)<.0001f&&fabsf(patches[0].colour.y-.05f)<.0001f);
 }
 NX_TEST(nativeMultiBounceDiffuseTransfer)
 {

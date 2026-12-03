@@ -302,6 +302,14 @@ namespace nx
         // in stable source order on ties. Output colour is diffuse albedo.
         // Sample the CPU-side RGBA image at four interior barycentric
         // points. Repeat UVs like the model sampler; no GPU readback.
+        // glTF base colour and emissive image channels are sRGB; factors
+        // are already linear. Decode before averaging, never decode alpha
+        // or the scalar material-map channels.
+        static float emitterLinear(u8 channel)
+        {
+            const float s=static_cast<float>(channel)/255.f;
+            return s<=.04045f?s/12.92f:powf((s+.055f)/1.055f,2.4f);
+        }
         static bool emitterTexture(const ModelData& model,int index,const Vec2 (&uv)[3],Vec3& rgb,bool opaque)
         {
             rgb={1,1,1};
@@ -319,7 +327,7 @@ namespace nx
                 const u32 y=static_cast<u32>((p.y-floorf(p.y))*texture.height)%texture.height;
                 const auto* pixel=texture.pixels+(static_cast<size_t>(y)*texture.width+x)*4;
                 if(opaque&&pixel[3]!=255)return false;
-                rgb=rgb+Vec3(pixel[0]/255.f,pixel[1]/255.f,pixel[2]/255.f)*.25f;
+                rgb=rgb+Vec3(emitterLinear(pixel[0]),emitterLinear(pixel[1]),emitterLinear(pixel[2]))*.25f;
             }
             return true;
         }

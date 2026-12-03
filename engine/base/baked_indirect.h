@@ -9,10 +9,11 @@ namespace nx::bakedIndirect
     // A bounded diffuse form-factor approximation. Energy is attenuated
     // by the emitting and receiving cosines and the patch's solid angle.
     template<class Visible>
-    Vec3 sample(Vec3 point,Vec3 normal,const Patch* patches,unsigned count,Visible visible,Vec3* gradient=nullptr)
+    Vec3 sample(Vec3 point,Vec3 normal,const Patch* patches,unsigned count,Visible visible,Vec3* gradient=nullptr,bool normalizeTransport=false)
     {
         Vec3 sum;
         Vec3 slopes[3]={};
+        float totalWeight=0;
         for(unsigned i=0;i<count;++i)
         {
             const auto& patch=patches[i];
@@ -26,6 +27,7 @@ namespace nx::bakedIndirect
             const float weight=cosine*patch.area/(3.14159265f*d2+patch.area);
             if(weight<.0001f||!visible(i,way,distance))continue;
             sum=sum+patch.colour*weight;
+            if(normalizeTransport)totalWeight+=weight;
             if(gradient)
             {
                 const float coefficient=fmaxf(0,-patch.normal.dot(way))*patch.area/(3.14159265f*d2+patch.area);
@@ -33,6 +35,15 @@ namespace nx::bakedIndirect
                 slopes[1]=slopes[1]+way*(patch.colour.y*coefficient);
                 slopes[2]=slopes[2]+way*(patch.colour.z*coefficient);
             }
+        }
+        // Independent approximate form factors can sum above one in
+        // crowded geometry. Bound the incoming diffuse transfer before
+        // applying the receiver's albedo in an additional bounce order.
+        if(normalizeTransport&&totalWeight>1)
+        {
+            const float scale=1.f/totalWeight;
+            sum=sum*scale;
+            if(gradient)for(unsigned k=0;k<3;++k)slopes[k]=slopes[k]*scale;
         }
         if(gradient)
         {
@@ -58,7 +69,7 @@ namespace nx::bakedIndirect
             {
                 const auto& p=patches[i];
                 const Vec3 incoming=sample(p.place,p.normal,previous,count,
-                    [&](unsigned j,Vec3 way,float distance){return i!=j&&visible(i,j,way,distance);});
+                    [&](unsigned j,Vec3 way,float distance){return i!=j&&visible(i,j,way,distance);},nullptr,true);
                 const auto& r=reflectance[i];
                 const Vec3 added{fminf(.5f-p.colour.x,incoming.x*fminf(.5f,fmaxf(0,r.x))),
                     fminf(.5f-p.colour.y,incoming.y*fminf(.5f,fmaxf(0,r.y))),
