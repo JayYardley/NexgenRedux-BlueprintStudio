@@ -49,26 +49,26 @@ namespace nx
         constexpr float kPinStart=38, kPinStep=22;
         constexpr const char* variableTypes[]={"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Voice","Curve@","Batch@","Packed@","Zip@","Font@","Texture@","Model@","array<int>","array<uint>","array<float>","array<bool>","array<string>","array<Vec2>","array<Color>","array<Entity@>","array<Texture@>","array<Model@>","array<Sound@>","array<Font@>","array<Widget@>","BP_MapInt","BP_MapString","BP_SetInt","BP_SetString"};
         // Single active Studio workspace (the platform owns its editor lease).
-        studioAppearance::Palette appearance=studioAppearance::palette(0);
+        studioAppearance::Palette g_studioPalette=studioAppearance::palette(0);
         unsigned appearanceTheme=0,appearanceVision=0,appearanceWireWidth=1,appearanceAccent=0;
         bool appearanceShapes=false;
-        const Color& text=appearance.text;
-        const Color& muted=appearance.muted;
-        const Color& accent=appearance.accent;
-        const Color& studioCanvas=appearance.canvas;
-        const Color& studioChrome=appearance.chrome;
-        const Color& studioPanel=appearance.panel;
-        const Color& studioRaised=appearance.raised;
-        const Color& studioBorder=appearance.border;
-        const Color& studioField=appearance.field;
-        const Color& studioAction=appearance.action;
-        const Color& studioSelected=appearance.selected;
-        const Color& studioNodeBody=appearance.node;
+        const Color& text=g_studioPalette.text;
+        const Color& muted=g_studioPalette.muted;
+        const Color& accent=g_studioPalette.accent;
+        const Color& studioCanvas=g_studioPalette.canvas;
+        const Color& studioChrome=g_studioPalette.chrome;
+        const Color& studioPanel=g_studioPalette.panel;
+        const Color& studioRaised=g_studioPalette.raised;
+        const Color& studioBorder=g_studioPalette.border;
+        const Color& studioField=g_studioPalette.field;
+        const Color& studioAction=g_studioPalette.action;
+        const Color& studioSelected=g_studioPalette.selected;
+        const Color& studioNodeBody=g_studioPalette.node;
         void applyAppearance(unsigned theme,unsigned vision,bool shapes,unsigned customAccent,unsigned wireWidth)
         {
             appearanceTheme=theme;appearanceVision=vision;appearanceShapes=shapes;
             appearanceAccent=customAccent;appearanceWireWidth=wireWidth;
-            appearance=studioAppearance::customized(theme,customAccent);
+            g_studioPalette=studioAppearance::customized(theme,customAccent);
         }
         unsigned studioPropertyColumns(bool wide,float){return wide?1u:3u;}
         const char* studioPropertyLabel(const char* name)
