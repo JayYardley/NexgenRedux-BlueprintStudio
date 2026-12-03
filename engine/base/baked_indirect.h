@@ -115,6 +115,15 @@ namespace nx::bakedIndirect
         return {fminf(.35f,sum.x),fminf(.35f,sum.y),fminf(.35f,sum.z)};
     }
 
+    // Same-owner exchange is safe only between distinct imported
+    // triangles with a usable self-occlusion callback. Primitive faces
+    // and unknown source IDs retain the original owner exclusion.
+    template<class Owner>
+    bool exchangeAllowed(Owner a,Owner b,unsigned sourceA,unsigned sourceB,bool selfVisibility)
+    {
+        return a!=b||(selfVisibility&&sourceA!=~0u&&sourceB!=~0u&&sourceA!=sourceB);
+    }
+
     // Propagate only the previous reflection order, synchronously.
     template<class Visible>
     void accumulateBounces(Patch* patches,const Vec3* reflectance,unsigned count,unsigned bounces,Visible visible)

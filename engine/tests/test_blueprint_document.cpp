@@ -235,6 +235,66 @@ NX_TEST(nativeEmitterSelfOcclusionSeed)
         }
     NX_EXPECT(false);
 }
+NX_TEST(nativeSameModelBounceExchange)
+{
+    using bakedIndirect::exchangeAllowed;
+    NX_EXPECT(exchangeAllowed(1u,2u,~0u,~0u,false));
+    NX_EXPECT(exchangeAllowed(1u,1u,3u,7u,true));
+    NX_EXPECT(!exchangeAllowed(1u,1u,3u,3u,true));
+    NX_EXPECT(!exchangeAllowed(1u,1u,3u,~0u,true));
+    NX_EXPECT(!exchangeAllowed(1u,1u,~0u,~0u,true));
+    NX_EXPECT(!exchangeAllowed(1u,1u,3u,7u,false));
+    BlueprintDocument doc;doc.create();std::string error,receiver;
+    const bool made=doc.createPlacedPrimitive("Screen","box","0,0,0",receiver,error)&&
+        doc.setVisualActorProperty(receiver,0,"model","asset:model/room.glb",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&
+        doc.setSceneLighting("Screen","mode","raster",error)&&
+        doc.setSceneLighting("Screen","sun","0",error)&&
+        doc.setSceneLighting("Screen","bakeBounce","1",error);
+    NX_EXPECT(made);if(!made)return;
+    struct State {bool blocked=false;unsigned secondSource=7;unsigned rays=0;};
+    State state;
+    BlueprintBakeExport offline;offline.user=&state;
+    offline.emitters=[](void* user,size_t,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned* sources,unsigned capacity)->unsigned
+    {
+        if(capacity<2)return 0;
+        const auto& context=*static_cast<State*>(user);
+        patches[0]={{0,1,0},{0,1,0},{0,0,0},4};emission[0]={.5f,0,0};
+        patches[1]={{0,2,0},{0,-1,0},{1,1,1},4};emission[1]={};
+        owners[0]=owners[1]=999;sources[0]=3;sources[1]=context.secondSource;
+        return 2;
+    };
+    offline.emitterBlocked=[](void* user,size_t owner,unsigned sourceTriangle,const Vec3&,const Vec3&,float)
+    {
+        auto& context=*static_cast<State*>(user);
+        if(owner==999&&sourceTriangle==context.secondSource){++context.rays;return context.blocked;}
+        return false;
+    };
+    const auto bake=[&]()
+    {
+        const auto& graph=doc.graphs[0];
+        for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)
+            if(pin.pin=="id"&&pin.value==receiver)
+            {
+                std::string json;JsonTree tree;
+                const bool ok=doc.visualActorInstance(receiver,"Screen",graph.nodes[i].values,json,error)&&
+                    doc.bakeActorLightmap(graph,i,json,error,&offline)&&tree.parse(json.data(),json.size());
+                NX_EXPECT(ok);if(!ok)return -1.f;
+                const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+                NX_EXPECT(recipe.count()==28&&recipe[7u].number()==2);
+                for(unsigned field=8;field+9<recipe.count();field+=10)
+                    if(recipe[field+1].number()==2)return recipe[field+6].number();
+            }
+        NX_EXPECT(false);return -1.f;
+    };
+    NX_EXPECT(bake()==0);
+    NX_EXPECT(doc.setSceneLighting("Screen","bakeBounceCount","2",error));
+    const float reflected=bake();
+    NX_EXPECT(reflected>0&&reflected<=.5f&&state.rays>0);
+    state.blocked=true;NX_EXPECT(bake()==0);
+    state.blocked=false;state.secondSource=3;NX_EXPECT(bake()==0);
+    state.secondSource=7;offline.emitterBlocked=nullptr;NX_EXPECT(bake()==0);
+}
 NX_TEST(nativeDiffuseBounceCountPersistence)
 {
     BlueprintDocument doc;doc.create();std::string error,bytes;

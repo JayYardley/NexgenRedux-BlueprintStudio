@@ -3116,7 +3116,9 @@ namespace nx
             bakedIndirect::accumulateBounces(patches,reflectance,patchCount,static_cast<unsigned>(settings.bakeBounceCount),
                 [&](unsigned i,unsigned j,Vec3 way,float distance)
                 {
-                    return owners[i]!=owners[j]&&!patchHidden(patches[i].place,way,distance-.005f,owners[i],patchSources[i]);
+                    return bakedIndirect::exchangeAllowed(owners[i],owners[j],patchSources[i],patchSources[j],
+                        offline&&offline->emitterBlocked)&&
+                        !patchHidden(patches[i].place,way,distance-.005f,owners[i],patchSources[i]);
                 });
         }
         if(modelReceiver)
