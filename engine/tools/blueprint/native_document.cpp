@@ -5351,12 +5351,12 @@ namespace nx
     }
     std::vector<size_t> BlueprintDocument::availableFunctionOverrides(const std::string& owner,const std::string& actor) const
     {
-        std::vector<size_t> rows;
+        std::vector<size_t> candidates;
         std::string local=owner;
         if(!actor.empty())
         {
             const auto* asset=visualAsset(actor);
-            if(!asset||asset->kind!="actor")return rows;
+            if(!asset||asset->kind!="actor")return candidates;
             local=actorBehaviour(actor);
             if(!asset->dependencies.empty()&&local==actorBehaviour(asset->dependencies.front()))local.clear();
         }
@@ -5366,16 +5366,16 @@ namespace nx
             const auto* asset=visualAsset(actor);
             if(asset&&!asset->dependencies.empty())base=actorBehaviour(asset->dependencies.front());
         }
-        if(base.empty())return rows;
+        if(base.empty())return candidates;
         for(size_t i=0;i<graphs.size();++i)
         {
             const auto& g=graphs[i];
             if(g.kind!="function"||g.inlineMacro||g.sharedLibrary||g.collapsed||!g.dataRole.empty()||!g.objectType.empty()||
                 !g.widgetAsset.empty()||g.name=="Construction"||function(base,g.name)!=&g)continue;
             if(!local.empty()&&std::any_of(graphs.begin(),graphs.end(),[&](const Graph& own){return own.owner==local&&own.name==g.name;}))continue;
-            rows.push_back(i);
+            candidates.push_back(i);
         }
-        return rows;
+        return candidates;
     }
     bool BlueprintDocument::createFunctionOverride(const std::string& owner,const std::string& actor,const std::string& functionName,size_t& index,std::string& error)
     {
