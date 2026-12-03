@@ -26,6 +26,35 @@ namespace nx::reflectionProbe
         const u32 iy=static_cast<u32>(fminf(static_cast<float>(side-1),fmaxf(0,y*side)));
         return face*faceBytes+(iy*side+ix)*4;
     }
+    // Bilinear reconstruction across cube edges. Out-of-face taps are
+    // reprojected onto the adjacent face rather than clamped to the edge.
+    inline u32 filterTap(u32 face,int x,int y)
+    {
+        if(x>=0&&y>=0&&x<static_cast<int>(side)&&y<static_cast<int>(side))
+            return face*faceBytes+(static_cast<u32>(y)*side+static_cast<u32>(x))*4;
+        const Vec3 f=forward(face),right=f.cross(up(face)),vertical=right.cross(f);
+        const float u=2.f*(static_cast<float>(x)+0.5f)/static_cast<float>(side)-1.f;
+        const float v=1.f-2.f*(static_cast<float>(y)+0.5f)/static_cast<float>(side);
+        return sample(f+right*u+vertical*v);
+    }
+    inline void filtered(const u8* faces,const Vec3& d,u8* rgb)
+    {
+        const u32 face=faceOf(d);
+        const Vec3 f=forward(face),right=f.cross(up(face)),vertical=right.cross(f);
+        const float distance=fmaxf(0.00001f,d.dot(f));
+        const float x=(0.5f+0.5f*d.dot(right)/distance)*static_cast<float>(side)-0.5f;
+        const float y=(0.5f-0.5f*d.dot(vertical)/distance)*static_cast<float>(side)-0.5f;
+        const int ix=static_cast<int>(floorf(x)),iy=static_cast<int>(floorf(y));
+        const float fx=x-static_cast<float>(ix),fy=y-static_cast<float>(iy);
+        const u32 a=filterTap(face,ix,iy),b=filterTap(face,ix+1,iy);
+        const u32 c=filterTap(face,ix,iy+1),e=filterTap(face,ix+1,iy+1);
+        for(u32 channel=0;channel<3;++channel)
+        {
+            const float top=faces[a+channel]*(1.f-fx)+faces[b+channel]*fx;
+            const float bottom=faces[c+channel]*(1.f-fx)+faces[e+channel]*fx;
+            rgb[channel]=static_cast<u8>(fminf(255.f,fmaxf(0.f,top*(1.f-fy)+bottom*fy+0.5f)));
+        }
+    }
     // Match the existing physical-material sky sampler's longitude convention.
     inline Vec3 direction(u32 x,u32 y)
     {
@@ -39,11 +68,12 @@ namespace nx::reflectionProbe
         float sum[2][3]={},weights[2]={};
         for(u32 y=0;y<height;++y)for(u32 x=0;x<width;++x)
         {
-            const Vec3 d=direction(x,y);const u32 at=sample(d),out=(y*width+x)*4;
+            const Vec3 d=direction(x,y);const u32 out=(y*width+x)*4;
+            filtered(faces,d,panorama+out);
             const u32 half=y<height/2?0u:1u;
             // Solid-angle and cosine weighted hemispheric ambient estimate.
             const float weight=fabsf(d.y)*sqrtf(fmaxf(0,1-d.y*d.y));
-            for(u32 channel=0;channel<3;++channel){panorama[out+channel]=faces[at+channel];sum[half][channel]+=weight*faces[at+channel]/255.f;}
+            for(u32 channel=0;channel<3;++channel)sum[half][channel]+=weight*panorama[out+channel]/255.f;
             panorama[out+3]=255;weights[half]+=weight;
         }
         sky={sum[0][0]/weights[0],sum[0][1]/weights[0],sum[0][2]/weights[0],1};

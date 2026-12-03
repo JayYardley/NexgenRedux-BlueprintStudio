@@ -29,3 +29,14 @@ Status: NOT RUN — needs a physical original Xbox and a desktop Studio host. CI
 Do not mark hardware acceptance complete until results from the exact candidate are recorded.
 
 Beta 8.2.1 additional cases (NOT RUN): Browse Python/helper/cooker files and extracted runtime folder on Windows with audio active; cancel picker; verify Python registry/PATH discovery and missing-only download link; scan a dashboard FTP server via router LAN and direct/ICS; confirm no credentials sent by scan; retry failed build with unchanged password; install a fresh game.json export using bundled helper. Manually enter IP for unrecognised greetings.
+
+## Beta 8.9 lighting and reflection acceptance (NOT RUN)
+
+| Case | Acceptance on stock 64 MiB original Xbox |
+|---|---|
+| Static planar bake | Export the same constant scene with bake off, 16 and 32. Compare a plane with an opaque box casting a shadow and point light; check visible baked variation and orientation, not just successful loading. |
+| Dynamic fallback | Move or rotate a baked receiver at runtime; confirm it returns to ordinary dynamic lighting. Verify unsupported textured/mesh receivers retain their original appearance. |
+| Probe and ray fallback | Place a Reflection Probe and select enhanced/automatic lighting. Confirm no probe capture, SSR or ray allocation on the console; normal raster rendering remains usable. |
+| Resource budget | Record free/peak memory if available, load and frame times at 480p and supported 720p for each bake size; repeat scene transitions and compare against bake-off baseline. Check no texture leak, black screen or crash. |
+
+Record exact commit, export checksum, resolution, console details, baseline/baked measurements and images. Desktop or emulator results cannot close these hardware cases.

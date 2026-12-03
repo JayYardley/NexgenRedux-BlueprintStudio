@@ -1112,6 +1112,13 @@ NX_TEST(nativeReflectionProbePanorama)
         NX_EXPECT(sample(forward(face))==face*faceBytes+(side/2*side+side/2)*4);
         for(u32 i=0;i<faceBytes;i+=4){faces[face*faceBytes+i]=static_cast<u8>(face*40);faces[face*faceBytes+i+1]=0;faces[face*faceBytes+i+2]=0;faces[face*faceBytes+i+3]=255;}
     }
+    u8 edge[3]={},left[3]={},right[3]={},centre[3]={};
+    filtered(faces.begin(),Vec3(1,0,1),edge);
+    filtered(faces.begin(),Vec3(1,0,0.9999f),left);
+    filtered(faces.begin(),Vec3(0.9999f,0,1),right);
+    filtered(faces.begin(),forward(4),centre);
+    NX_EXPECT(edge[0]==80&&left[0]>=79&&left[0]<=81&&right[0]>=79&&right[0]<=81);
+    NX_EXPECT(centre[0]==160&&edge[1]==0&&edge[2]==0);
     gpu::Color sky,ground;assemble(faces.begin(),pixels.begin(),sky,ground);
     NX_EXPECT(faceOf(direction(width/2,height/2))==0);
     NX_EXPECT(faceOf(direction(0,height/2))==1);
