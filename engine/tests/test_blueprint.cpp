@@ -1622,6 +1622,49 @@ NX_TEST(nativeLightingAwareChartResolution)
     NX_EXPECT(ModelBake::promoteLitCharts(tight,4,16)&&tight[0].tile==8);
     NX_EXPECT(tight[0].x!=tight[1].x||tight[0].y!=tight[1].y);
 }
+NX_TEST(nativeAdaptiveShadowLightmapSampling)
+{
+    u32 calls=0;
+    const auto sample=[&](Vec2 p)
+    {
+        ++calls;ModelBake::TexelLighting result{};
+        const float visible=p.x>=0?1.f:0.f;
+        result.rgb={visible,visible,visible};result.sun=visible;
+        result.gradient[0]={visible,0,0};return result;
+    };
+    const auto edge=ModelBake::adaptiveShadowTexel({0,0},sample,true,true);
+    NX_EXPECT(calls==5&&edge.rgb.x==.5f&&edge.sun==.5f&&edge.gradient[0].x==.5f);
+    calls=0;
+    const auto flat=ModelBake::adaptiveShadowTexel({1,0},sample,true,true);
+    NX_EXPECT(calls==3&&flat.rgb.x==1);
+    calls=0;
+    const auto legacy=ModelBake::adaptiveShadowTexel({0,0},sample,false,true);
+    NX_EXPECT(calls==1&&legacy.rgb.x==1);
+    // Real box shadow crosses a texel on a planar UV2 receiver.
+    ModelData model;ModelBake recipe;recipe.sun=1;recipe.ambient=0;recipe.shadow=1;
+    recipe.boxCount=1;recipe.boxes[0]={{2.55f,1,2},{.5f,.01f,10},{0,0,0,1}};
+    const gpu::Color white{1,1,1,1};
+    auto& mesh=model.mesh;
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,4},{0,1,0},white,0,1);
+    mesh.vertex({4,0,4},{0,1,0},white,1,1);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const Mat4 world=Mat4::scale({1,1,1});
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16)
+    {NX_EXPECT(false);return;}
+    bool lit=false,shadowed=false,partial=false;
+    for(u32 i=0;i<side*side;++i)
+    {
+        const auto alpha=pixels[i*4+3];
+        lit=lit||alpha==191;shadowed=shadowed||alpha==255;partial=partial||(alpha>191&&alpha<255);
+    }
+    NX_EXPECT(lit&&shadowed&&partial);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model));
+    for(u32 i=0;i<side*side;++i)NX_EXPECT(pixels[i*4+3]==255);
+}
 NX_TEST(nativeLightmapChartBudget)
 {
     // Two large charts cannot both fit in a 32-square atlas with

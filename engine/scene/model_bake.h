@@ -724,6 +724,36 @@ namespace nx
             const Vec3 range=high-low;
             return clamp(fmaxf(range.x,fmaxf(range.y,range.z)),0,1);
         }
+        struct TexelLighting {Vec3 rgb;float sun=0;Vec3 gradient[3];};
+        static float texelDifference(const TexelLighting& a,const TexelLighting& b,bool directional)
+        {
+            const Vec3 d=a.rgb-b.rgb;
+            float difference=fmaxf(fabsf(a.sun-b.sun)*.25f,fmaxf(fabsf(d.x),fmaxf(fabsf(d.y),fabsf(d.z))));
+            if(directional)for(u32 k=0;k<3;++k)
+            {
+                const Vec3 g=a.gradient[k]-b.gradient[k];
+                difference=fmaxf(difference,.25f*fmaxf(fabsf(g.x),fmaxf(fabsf(g.y),fabsf(g.z))));
+            }
+            return difference;
+        }
+        // A center sample plus a diagonal pair detects many subtexel
+        // transitions. Refine only when the samples disagree; average the
+        // four equal-area quarter samples, including directional data.
+        template<class Sample>
+        static TexelLighting adaptiveShadowTexel(Vec2 center,const Sample& sample,bool enabled,bool directional)
+        {
+            const TexelLighting middle=sample(center);
+            if(!enabled)return middle;
+            const auto a=sample(center+Vec2(-.25f,-.25f)),b=sample(center+Vec2(.25f,.25f));
+            if(fmaxf(texelDifference(middle,a,directional),fmaxf(texelDifference(middle,b,directional),
+                texelDifference(a,b,directional)))<=.04f)return middle;
+            const auto c=sample(center+Vec2(.25f,-.25f)),d=sample(center+Vec2(-.25f,.25f));
+            TexelLighting result{};
+            result.rgb=(a.rgb+b.rgb+c.rgb+d.rgb)*.25f;
+            result.sun=(a.sun+b.sun+c.sun+d.sun)*.25f;
+            if(directional)for(u32 k=0;k<3;++k)result.gradient[k]=(a.gradient[k]+b.gradient[k]+c.gradient[k]+d.gradient[k])*.25f;
+            return result;
+        }
         bool atlasEligible(const ModelData& model,bool separateUv=false,bool requireGpu=true)const
         {
             if(!(separateUv?staticEligible(model,requireGpu):eligible(model,requireGpu))||
@@ -831,6 +861,9 @@ namespace nx
                 if(uv2&&!promoteLitCharts(charts.begin(),chartCount,size))return false;
             }
             const bool directional=uv2&&directionalAtlas(model);
+            bool shadowLights=sun>0&&shadow>0;
+            for(u32 i=0;i<lightCount;++i)if(lights[i].shadows)shadowLights=true;
+            const bool antialias=model&&uv2&&shadowLights&&(boxCount||selfShadow||(neighbours&&neighbours->count));
             const u32 bandBytes=size*size*4,bytes=bandBytes*(directional?4u:1u);
             if(!out.vertices.reserve(count)||!out.indices.reserve(count)||!pixels.reserve(bytes)||(uv2&&!uv2->reserve(count)))return false;
             pixels.resize(bytes);
@@ -882,17 +915,17 @@ namespace nx
                             inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz};
                     }
                 }
-                for(u32 y=0;y<chartH;++y)for(u32 x=0;x<chartW;++x)
+                const auto sampleLighting=[&](Vec2 texel)
                 {
                     // Fill the whole chart, including its one-texel gutter,
                     // by projecting outside samples to the nearest chart edge.
-                    float b=clamp((static_cast<float>(x)-1)/span,0,1);
-                    float c=clamp((static_cast<float>(y)-1)/span,0,1);
+                    float b=clamp((texel.x-1)/span,0,1);
+                    float c=clamp((texel.y-1)/span,0,1);
                     if(b+c>1){const float excess=(b+c-1)*.5f;b-=excess;c-=excess;}
                     float weights[3]={1-b-c,b,c};u32 selectedSurface=0;
                     if(metricChart)
                     {
-                        const Vec2 sample=unpackedChartUv(charts[chart],{(static_cast<float>(x)-1)/span,(static_cast<float>(y)-1)/span});
+                        const Vec2 sample=unpackedChartUv(charts[chart],{(texel.x-1)/span,(texel.y-1)/span});
                         float best=1e30f;
                         for(u32 candidate=0;candidate<surfaceCount;++candidate)
                         {
@@ -908,19 +941,25 @@ namespace nx
                     Vec3 n=norm[0]*weights[0]+norm[1]*weights[1]+norm[2]*weights[2];
                     if(n.dot(n)<1e-10f)n=(pos[1]-pos[0]).cross(pos[2]-pos[0]);
                     if(n.dot(n)<1e-10f)n={0,1,0};
-                    float sunStrength=0;Vec3 gradient[3]={};
-                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&sunStrength:nullptr,directional?gradient:nullptr);
+                    TexelLighting result{};
+                    result.rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&result.sun:nullptr,directional?result.gradient:nullptr);
+                    return result;
+                };
+                for(u32 y=0;y<chartH;++y)for(u32 x=0;x<chartW;++x)
+                {
+                    const auto lit=adaptiveShadowTexel({static_cast<float>(x),static_cast<float>(y)},sampleLighting,antialias,directional);
+                    const Vec3 rgb=lit.rgb;
                     const u32 at=((oy+y)*size+ox+x)*4;
                     pixels[at]=static_cast<u8>(rgb.x*255+.5f);
                     pixels[at+1]=static_cast<u8>(rgb.y*255+.5f);
                     pixels[at+2]=static_cast<u8>(rgb.z*255+.5f);
-                    pixels[at+3]=uv2?encodeSunStrength(sunStrength):255;
+                    pixels[at+3]=uv2?encodeSunStrength(lit.sun):255;
                     if(directional)for(u32 channel=0;channel<3;++channel)
                     {
                         const u32 offset=at+(channel+1)*bandBytes;
-                        pixels[offset]=encodeGradient(gradient[channel].x);
-                        pixels[offset+1]=encodeGradient(gradient[channel].y);
-                        pixels[offset+2]=encodeGradient(gradient[channel].z);
+                        pixels[offset]=encodeGradient(lit.gradient[channel].x);
+                        pixels[offset+1]=encodeGradient(lit.gradient[channel].y);
+                        pixels[offset+2]=encodeGradient(lit.gradient[channel].z);
                         pixels[offset+3]=255;
                     }
                 }
