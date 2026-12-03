@@ -300,8 +300,8 @@ namespace nx
         // Select actual world-space face centroids and areas, not a bounding
         // box approximation. Retain the largest eligible highest-LOD faces
         // in stable source order on ties. Output colour is diffuse albedo.
-        // Sample the CPU-side RGBA image at four interior barycentric
-        // points. Repeat UVs like the model sampler; no GPU readback.
+        // Sample CPU-side RGBA images at bounded interior barycentric
+        // points, refining by texel footprint. Repeat UVs; no GPU readback.
         // glTF base colour and emissive image channels are sRGB; factors
         // are already linear. Decode before averaging, never decode alpha
         // or the scalar material-map channels.
@@ -311,6 +311,45 @@ namespace nx
             return s<=.04045f?s/12.92f:powf((s+.055f)/1.055f,2.4f);
         }
         static constexpr float emitterWeights[4][3]={{1.f/3,1.f/3,1.f/3},{.6f,.2f,.2f},{.2f,.6f,.2f},{.2f,.2f,.6f}};
+        // Large UV footprints need more than four probes. Keep the old
+        // small-footprint path; refine larger triangles into equal-area
+        // microtriangles (16 or 64 samples), regardless of texture size.
+        static u32 emitterGrid(const ModelData& model,const Vec2 (&uv)[3],int base,int material,int emissive)
+        {
+            float span=0;
+            for(int index:{base,material,emissive})
+            {
+                if(index<0||static_cast<u32>(index)>=model.textures.count())continue;
+                const auto& t=model.textures[static_cast<u32>(index)];
+                if(!t.pixels||!t.width||!t.height||t.width>16384||t.height>16384)continue;
+                for(u32 i=0;i<3;++i)for(u32 j=i+1;j<3;++j)
+                {
+                    if(t.width>1)span=fmaxf(span,fabsf(uv[i].x-uv[j].x)*static_cast<float>(t.width));
+                    if(t.height>1)span=fmaxf(span,fabsf(uv[i].y-uv[j].y)*static_cast<float>(t.height));
+                }
+            }
+            return span>8.f?8u:(span>2.f?4u:0u);
+        }
+        template<class Sample>
+        static bool emitterSamples(const Vec2 (&uv)[3],u32 grid,Sample sample)
+        {
+            if(grid!=4&&grid!=8)
+            {
+                for(const auto& w:emitterWeights)
+                    if(!sample(uv[0]*w[0]+uv[1]*w[1]+uv[2]*w[2],.25f))return false;
+                return true;
+            }
+            const float step=1.f/static_cast<float>(grid),weight=step*step;
+            const Vec2 u=uv[1]-uv[0],v=uv[2]-uv[0];
+            for(u32 i=0;i<grid;++i)for(u32 j=0;j<grid-i;++j)
+            {
+                const float x=static_cast<float>(i),y=static_cast<float>(j);
+                if(!sample(uv[0]+u*((x+1.f/3.f)*step)+v*((y+1.f/3.f)*step),weight))return false;
+                if(i+j+1<grid&&
+                    !sample(uv[0]+u*((x+2.f/3.f)*step)+v*((y+2.f/3.f)*step),weight))return false;
+            }
+            return true;
+        }
         static bool emitterTexel(const ModelData& model,int index,Vec2 p,const u8*& pixel)
         {
             pixel=nullptr;
@@ -324,39 +363,37 @@ namespace nx
             pixel=texture.pixels+(static_cast<size_t>(y)*texture.width+x)*4;
             return true;
         }
-        static bool emitterTexture(const ModelData& model,int index,const Vec2 (&uv)[3],Vec3& rgb,bool opaque)
+        static bool emitterTexture(const ModelData& model,int index,const Vec2 (&uv)[3],Vec3& rgb,bool opaque,u32 grid)
         {
             rgb={1,1,1};
             if(index<0)return true;
             rgb={0,0,0};
-            for(const auto& w:emitterWeights)
+            return emitterSamples(uv,grid,[&](Vec2 p,float weight)
             {
-                const Vec2 p=uv[0]*w[0]+uv[1]*w[1]+uv[2]*w[2];
                 const u8* pixel=nullptr;
                 if(!emitterTexel(model,index,p,pixel)||!pixel||(opaque&&pixel[3]!=255))return false;
-                rgb=rgb+Vec3(emitterLinear(pixel[0]),emitterLinear(pixel[1]),emitterLinear(pixel[2]))*.25f;
-            }
-            return true;
+                rgb=rgb+Vec3(emitterLinear(pixel[0]),emitterLinear(pixel[1]),emitterLinear(pixel[2]))*weight;
+                return true;
+            });
         }
         // Joint UV samples preserve correlation between base colour and the
         // linear glTF metallic (B) / roughness (G) channels. Keep the coarse
         // rough-surface eligibility threshold; do not bake glossy specular.
-        static bool emitterMappedDiffuse(const ModelData& model,const ModelPart& part,const Vec2 (&uv)[3],Vec3& rgb)
+        static bool emitterMappedDiffuse(const ModelData& model,const ModelPart& part,const Vec2 (&uv)[3],Vec3& rgb,u32 grid)
         {
             rgb={0,0,0};
-            for(const auto& w:emitterWeights)
+            return emitterSamples(uv,grid,[&](Vec2 p,float weight)
             {
-                const Vec2 p=uv[0]*w[0]+uv[1]*w[1]+uv[2]*w[2];
                 const u8* base=nullptr;const u8* material=nullptr;
                 if(!emitterTexel(model,part.texture,p,base)||!emitterTexel(model,part.materialMap,p,material)||!material||
                     (base&&base[3]!=255)){rgb={0,0,0};return false;}
                 const float rough=clamp(part.rough*(material[1]/255.f),0,1);
-                if(!(rough>=.5f))continue;
+                if(!(rough>=.5f))return true;
                 const float metal=clamp(part.metal*(material[2]/255.f),0,1);
                 const Vec3 colour=base?Vec3(emitterLinear(base[0]),emitterLinear(base[1]),emitterLinear(base[2])):Vec3(1,1,1);
-                rgb=rgb+colour*((1-metal)*.25f);
-            }
-            return true;
+                rgb=rgb+colour*((1-metal)*weight);
+                return true;
+            });
         }
         static constexpr u32 maxEmitterPatches=6;
         static u32 indirectEmitters(const ModelData& model,const Mat4& world,Vec3 tint,bakedIndirect::Patch* out,u32 capacity,Vec3* emission=nullptr)
@@ -399,15 +436,16 @@ namespace nx
                     u32 at=0;
                     while(at<used&&out[at].area>=area)++at;
                     if(at>=capacity)continue;
+                    const u32 grid=emitterGrid(model,uv,part.texture,diffuse?part.materialMap:-1,emissive?part.emissiveMap:-1);
                     Vec3 base,glow{0,0,0};
-                    if(!emitterTexture(model,part.texture,uv,base,true))continue;
+                    if(!emitterTexture(model,part.texture,uv,base,true,grid))continue;
                     Vec3 diffuseBase=diffuse?base:Vec3{};
-                    if(diffuse&&mapped&&!emitterMappedDiffuse(model,part,uv,diffuseBase))diffuseBase={0,0,0};
+                    if(diffuse&&mapped&&!emitterMappedDiffuse(model,part,uv,diffuseBase,grid))diffuseBase={0,0,0};
                     const Vec3 reflected{albedo.x*diffuseBase.x,albedo.y*diffuseBase.y,albedo.z*diffuseBase.z};
                     if(emissive)
                     {
                         Vec3 texel;
-                        if(emitterTexture(model,part.emissiveMap,uv,texel,false))
+                        if(emitterTexture(model,part.emissiveMap,uv,texel,false,grid))
                             glow={clamp(part.emissive.r*texel.x,0,1),clamp(part.emissive.g*texel.y,0,1),clamp(part.emissive.b*texel.z,0,1)};
                     }
                     if(mapped&&reflected==Vec3{}&&glow==Vec3{})continue;

@@ -1283,6 +1283,41 @@ NX_TEST(nativeMappedDiffuseEmitters)
     NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==0);
     model.textures[0].pixels=nullptr;model.textures[1].pixels=nullptr;
 }
+NX_TEST(nativeAdaptiveEmitterTextureSampling)
+{
+    ModelData model;
+    u8 rgba[]={0,0,0,255,0,0,0,255,0,0,0,255,255,0,0,255};
+    ModelTexture texture{};texture.pixels=rgba;texture.width=4;texture.height=1;
+    if(!model.textures.push(texture)){NX_EXPECT(false);return;}
+    const Vec2 uv[3]={{0,0},{1,0},{0,1}};
+    const Vec2 shifted[3]={{-1,0},{0,0},{-1,1}};
+    const Vec2 repeat[3]={{0,0},{3,0},{0,1}};
+    NX_EXPECT(ModelBake::emitterGrid(model,uv,0,-1,-1)==4);
+    NX_EXPECT(ModelBake::emitterGrid(model,repeat,0,-1,-1)==8);
+    NX_EXPECT(ModelBake::emitterGrid(model,uv,-1,-1,-1)==0);
+    Vec3 colour{};
+    NX_EXPECT(ModelBake::emitterTexture(model,0,uv,colour,true,0)&&colour==Vec3());
+    // The narrow final stripe is missed by the old four probes. Its
+    // exact area in the triangular UV domain is 1/16.
+    NX_EXPECT(ModelBake::emitterTexture(model,0,uv,colour,true,4)&&fabsf(colour.x-.0625f)<.0001f);
+    NX_EXPECT(ModelBake::emitterTexture(model,0,shifted,colour,true,4)&&fabsf(colour.x-.0625f)<.0001f);
+    rgba[15]=128;
+    NX_EXPECT(!ModelBake::emitterTexture(model,0,uv,colour,true,4));
+    NX_EXPECT(ModelBake::emitterTexture(model,0,uv,colour,false,4)&&fabsf(colour.x-.0625f)<.0001f);
+    for(u32 grid:{0u,4u,8u})
+    {
+        u32 count=0;float weight=0;Vec2 centroid{};
+        NX_EXPECT(ModelBake::emitterSamples(uv,grid,[&](Vec2 p,float w)
+        {++count;weight+=w;centroid=centroid+p*w;return true;}));
+        NX_EXPECT(count==(grid?grid*grid:4u)&&fabsf(weight-1)<.0001f);
+        NX_EXPECT(fabsf(centroid.x-1.f/3.f)<.0001f&&fabsf(centroid.y-1.f/3.f)<.0001f);
+    }
+    // The material map uses the same refined samples as its base.
+    ModelPart part{};part.texture=-1;part.materialMap=0;part.rough=1;part.metal=1;
+    for(u32 i=0;i<4;++i){rgba[i*4+1]=i==3?255:0;rgba[i*4+2]=0;}
+    NX_EXPECT(ModelBake::emitterMappedDiffuse(model,part,uv,colour,4)&&fabsf(colour.x-.0625f)<.0001f&&fabsf(colour.y-.0625f)<.0001f);
+    model.textures[0].pixels=nullptr;
+}
 NX_TEST(nativeLinearDiffuseTransportBudget)
 {
     NX_EXPECT(ModelBake::emitterLinear(0)==0&&ModelBake::emitterLinear(255)==1);
