@@ -343,7 +343,7 @@ namespace nx
                     const u32 slot=direction*4u+quadrant;
                     if(area>areas[slot])
                     {
-                        areas[slot]=area;buckets[slot]={point+normal*.005f,normal};
+                        areas[slot]=area;buckets[slot]={point+normal*.005f,normal,index/3};
                     }
                 }
             }

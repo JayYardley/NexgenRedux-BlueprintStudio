@@ -21,6 +21,8 @@ namespace nx
         std::vector<BlueprintBakeFile> files;
         unsigned (*emitters)(void*,size_t,bakedIndirect::Patch*,Vec3*,size_t*,unsigned)=nullptr;
         unsigned (*receiverProbes)(void*,const std::string&,const Mat4&,bakedIndirect::ReceiverProbe*,unsigned)=nullptr;
+        // Only valid for probes returned by the most recent receiverProbes call.
+        bool (*receiverBlocked)(void*,const bakedIndirect::ReceiverProbe&,const Vec3&,float)=nullptr;
     };
     struct BlueprintPin { std::string name, type; };
     struct BlueprintNodeSpec

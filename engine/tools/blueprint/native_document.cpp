@@ -3087,7 +3087,13 @@ namespace nx
                 }
                 for(unsigned candidate=0;candidate<count;++candidate)
                     scores[candidate]=bakedIndirect::receiverPriority(candidates[candidate],candidateReflectance[candidate],
-                        probes,probeCount,[&](Vec3 point,Vec3 way,float distance){return !hidden(point,way,distance-.005f,node);});
+                        probes,probeCount,[&](const bakedIndirect::ReceiverProbe& probe,Vec3 way,float distance)
+                        {
+                            const float limit=distance-.005f;
+                            return !hidden(probe.place,way,limit,node)&&
+                                !(modelReceiver&&probe.source!=~0u&&offline&&offline->receiverBlocked&&
+                                    offline->receiverBlocked(offline->user,probe,way,limit));
+                        });
                 chosen=bakedIndirect::selectCandidates(scores,candidateOwners,count,bakedIndirect::maxPatches,selected);
             }
             for(unsigned i=0;i<chosen;++i)

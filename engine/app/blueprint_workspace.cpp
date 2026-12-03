@@ -8167,6 +8167,10 @@ namespace nx
             std::string screen;
             bool prepared=false;
             MeshBakeOcclusion trees[MeshBakeNeighbours::maxMeshes];
+            // Independent receiver tree: the receiver need not be among
+            // the four shadow-caster models. Valid only for its last probes.
+            MeshBakeOcclusion receiverTree;
+            bool receiverTreeReady=false;
             size_t nodes[MeshBakeNeighbours::maxMeshes]={};
             bakedIndirect::Patch emitters[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates];
             Vec3 emission[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates];
@@ -8261,10 +8265,17 @@ namespace nx
         offline.receiverProbes=[](void* user,const std::string& path,const Mat4& world,bakedIndirect::ReceiverProbe* probes,unsigned capacity)->unsigned
         {
             auto& state=*static_cast<ExportLighting*>(user);
+            state.receiverTreeReady=false;
             auto* model=ExportLighting::load(*state.platform,path);
             if(!model)return 0;
             const unsigned count=ModelBake::receiverProbes(*model,world,probes,capacity);
+            if(count)state.receiverTreeReady=state.receiverTree.build(model->mesh,model->parts.begin(),model->parts.count(),world);
             destroy(model);return count;
+        };
+        offline.receiverBlocked=[](void* user,const bakedIndirect::ReceiverProbe& probe,const Vec3& way,float limit)
+        {
+            const auto& state=*static_cast<ExportLighting*>(user);
+            return state.receiverTreeReady&&state.receiverTree.blocked(probe.place,way,limit,probe.source);
         };
         offline.bake=[](void* user,const std::string& path,const std::string& json,const Mat4& world,size_t node,std::string& bytes)
         {

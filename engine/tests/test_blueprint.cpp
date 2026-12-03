@@ -1353,12 +1353,52 @@ NX_TEST(nativeImportedReceiverProbes)
     NX_EXPECT(left&&right&&wall);
     const bakedIndirect::Patch nearPatch={{64.f/3.f,1,8.f/3.f},{0,-1,0},{.3f,0,0},1};
     const bakedIndirect::Patch farPatch={{0,1,0},{0,-1,0},{.5f,0,0},1};
-    const auto visible=[](Vec3,Vec3,float){return true;};
+    const auto visible=[](const bakedIndirect::ReceiverProbe&,Vec3,float){return true;};
     NX_EXPECT(bakedIndirect::receiverPriority(nearPatch,{},probes,count,visible)>
         bakedIndirect::receiverPriority(farPatch,{},probes,count,visible));
     NX_EXPECT(ModelBake::receiverProbes(model,world,probes,1)==1);
     model.parts[0].see=true;
     NX_EXPECT(ModelBake::receiverProbes(model,world,probes,ModelBake::maxReceiverProbes)==0);
+}
+NX_TEST(nativeReceiverSelfOcclusionPriority)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    // Floor probe below an overhang on the same imported model.
+    mesh.vertex({-1,0,-1},{0,1,0},white,0,0);
+    mesh.vertex({1,0,-1},{0,1,0},white,1,0);
+    mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    mesh.vertex({-1,1,-1},{0,-1,0},white,0,0);
+    mesh.vertex({1,1,-1},{0,-1,0},white,1,0);
+    mesh.vertex({0,1,2},{0,-1,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);
+    ModelPart part{};part.count[0]=6;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    model.low={-1,0,-1};model.high={1,1,2};
+    const Mat4 world=Mat4::scale({1,1,1});
+    bakedIndirect::ReceiverProbe probes[ModelBake::maxReceiverProbes]={};
+    const u32 count=ModelBake::receiverProbes(model,world,probes,ModelBake::maxReceiverProbes);
+    NX_EXPECT(count==2);
+    bakedIndirect::ReceiverProbe floor{};
+    bool found=false;
+    for(u32 i=0;i<count;++i)if(probes[i].normal.y>.99f){floor=probes[i];found=true;}
+    NX_EXPECT(found&&floor.source==0);
+    if(!found)return;
+    MeshBakeOcclusion self;
+    const bool built=self.build(mesh,model.parts.begin(),model.parts.count(),world);
+    NX_EXPECT(built);if(!built)return;
+    const bakedIndirect::Patch blocked={{0,2,0},{0,-1,0},{.5f,0,0},1};
+    const bakedIndirect::Patch open={{0,.5f,0},{0,-1,0},{.2f,0,0},1};
+    const auto visible=[](const bakedIndirect::ReceiverProbe&,Vec3,float){return true;};
+    const auto selfVisible=[&](const bakedIndirect::ReceiverProbe& probe,Vec3 way,float distance)
+    {return !self.blocked(probe.place,way,distance-.005f,probe.source);};
+    const float unobstructed=bakedIndirect::receiverPriority(blocked,{},&floor,1,visible);
+    const float obstructed=bakedIndirect::receiverPriority(blocked,{},&floor,1,selfVisible);
+    NX_EXPECT(obstructed>0&&obstructed<unobstructed);
+    NX_EXPECT(bakedIndirect::receiverPriority(open,{},&floor,1,selfVisible)>
+        obstructed);
+    NX_EXPECT(!self.blocked(floor.place,{0,1,0},.5f,floor.source));
+    NX_EXPECT(self.blocked(floor.place,{0,1,0},2.f,floor.source));
 }
 NX_TEST(nativeIndirectEmitterPriority)
 {

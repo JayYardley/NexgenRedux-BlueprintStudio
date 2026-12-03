@@ -127,8 +127,8 @@ NX_TEST(nativeReceiverAwareBouncePriority)
     const Patch nearPatch={{0,1,0},{0,-1,0},{.3f,0,0},1};
     const Patch farPatch={{0,10,0},{0,-1,0},{.5f,0,0},1};
     const ReceiverProbe probes[]={{{0,0,0},{0,1,0}}};
-    const auto visible=[](Vec3,Vec3,float){return true;};
-    const auto blocked=[](Vec3,Vec3,float){return false;};
+    const auto visible=[](const ReceiverProbe&,Vec3,float){return true;};
+    const auto blocked=[](const ReceiverProbe&,Vec3,float){return false;};
     const float nearScore=receiverPriority(nearPatch,{},probes,1,visible);
     const float farScore=receiverPriority(farPatch,{},probes,1,visible);
     NX_EXPECT(nearScore>farScore);

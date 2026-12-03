@@ -20,7 +20,7 @@ namespace nx::bakedIndirect
         // peak rather than luminance so saturated colour is not penalized.
         return patch.area*(peak(patch.colour)+.1f*peak(reflectance));
     }
-    struct ReceiverProbe {Vec3 place,normal;};
+    struct ReceiverProbe {Vec3 place,normal;unsigned source=~0u;};
     // Use the same finite patch solid-angle and cosine approximation as
     // runtime sampling, but keep a small bounded global transport reserve.
     // A zero receiver normal denotes an unknown imported mesh orientation.
@@ -40,7 +40,7 @@ namespace nx::bakedIndirect
             const Vec3 way=delta/distance;
             const float receive=probe.normal.dot(probe.normal)>0?fmaxf(0,probe.normal.dot(way)):1.f;
             const float weight=receive*fmaxf(0,-patch.normal.dot(way))*patch.area/(3.14159265f*d2+patch.area);
-            if(weight>local&&visible(probe.place,way,distance))local=weight;
+            if(weight>local&&visible(probe,way,distance))local=weight;
         }
         return energy*(local+.05f*patch.area/(1.f+patch.area));
     }
