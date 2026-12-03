@@ -700,7 +700,7 @@ namespace nx
             else if((actor||!graphRightHidden())&&std::abs(x-right)<=4)m_splitter=2;
             else if(!actor&&!graphLeftHidden()&&x<kLeft&&std::abs(y-(kNavTop-31))<=4){m_splitter=3;m_splitStartBias=m_componentRowBias;}
             else if(!actor&&!graphLeftHidden()&&x<kLeft&&std::abs(y-(kVariableTop-27))<=4){m_splitter=4;m_splitStartBias=m_navRowBias;}
-            else if(!actor&&!graphRightHidden()&&x>kRight&&std::abs(y-(kTop+374+kPaletteExtra))<=4){m_splitter=5;m_splitStartBias=m_paletteRowBias;}
+            else if(!actor&&!classDockVisible()&&!graphRightHidden()&&x>kRight&&std::abs(y-(kTop+374+kPaletteExtra))<=4){m_splitter=5;m_splitStartBias=m_paletteRowBias;}
             if(m_splitter>=3)m_splitStartY=y;
         }
         if(!m_splitter)return false;
@@ -10486,9 +10486,12 @@ namespace nx
         if(!classDockVisible()||m_classSearch||!m_classEditKey.empty())return false;
         const float right=m_actorEditor?kWidth-m_actorRightPanel:kRight;
         if(!in(x,y,right+5,kTop,kWidth,kBottom))return false;
+        // A resting pointer must not consume keyboard shortcuts or graph updates.
+        if(!click&&s.input->wheel()==0)return false;
+        if(!studioMenuAvailable()||m_splitter||m_actorOrbit||m_actorCollisionMenu||m_rgbOpen||m_layoutDragging||m_layoutMenu||m_pinDrag||m_pan||m_quickDrag||m_minimapDragging||m_moveWire!=static_cast<size_t>(-1))return false;
         const auto view=floatingPanelView(m_dockedClass);
-        if(!view.enabled||m_splitter||m_actorOrbit||m_pinDrag||m_pan||m_quickDrag||m_minimapDragging||m_moveWire!=static_cast<size_t>(-1))return false;
         if(click&&in(x,y,kWidth-34,kTop+3,kWidth-5,kTop+31)){m_dockedClass=0;return true;}
+        if(!view.enabled)return true; // Do not activate the covered component controls.
         if(click&&in(x,y,kWidth-101,kTop+3,kWidth-39,kTop+31))
         {
             const auto panel=m_dockedClass;
