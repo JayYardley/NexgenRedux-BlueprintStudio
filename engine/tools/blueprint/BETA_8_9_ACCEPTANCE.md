@@ -20,6 +20,11 @@ Record the package commit, operating system, GPU/driver, active graphics backend
 - [ ] UI-04: Inspect compact dropdowns in collision, graph enum and UMG property controls. Open, select, dismiss, scroll, use keyboard, and test near screen edges. No button-like segmented replacement, overlap, or first-click loss.
 - [ ] UI-05: Regression smoke: select/drag wires, edit text mid-string with caret, undo/redo, graph zoom, pin compatibility and collapsed graphs. In UMG move widgets between hierarchy items, use alignment, resize panels/selection, Float/Dock Palette and Hierarchy; check no stretching or text overlap.
 
+- [ ] UI-06: Open modeless Editor Settings on Windows. Check the new dark property grid, category captions, concise labels, aligned value fields, checkbox toggles and dark choice popups with selected checkmarks. Search for a setting after scrolling; results should begin at the top. Resize and move to a second monitor if available.
+- [ ] UI-07: Change theme, sky, FOV, speed, grid, graph accessibility, accent, wire weight/style, UI density, camera options, autosave and deletion confirmation. Use each available individual reset; confirm it restores only that preference, persists after closing/restarting Studio and never modifies the saved project. Action/preset/import/export rows do not need a reset.
+- [ ] UI-08: Open the scene viewport dropdown by clicking the label and arrow separately. Confirm the shared Actor Details appearance, all 14 actions, selected state, dismissal and correct Perspective/Top/Front/Right/Four-view transitions. Test other compact property choices and ensure hierarchy expanders still behave normally.
+- [ ] UI-09: On Linux, search for theme, sky and FOV in the native settings panel; exercise individual row resets, exact numeric input and live sliders. On macOS, confirm existing settings functionality and compilation; the new Windows property grid is not claimed as macOS visual parity.
+
 ## P1 — scenes, collision and lighting
 
 - [ ] SC-01: Place cube, sphere, capsule and a convex model. Select each; expect green wireframe matching actual engine collider, correct scale/rotation/position, disappears when deselected or visibility disabled. Play/export: no permanent debug wireframe in game.

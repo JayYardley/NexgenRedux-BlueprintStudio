@@ -6,7 +6,8 @@
 - Persistent scene lighting, point and spot lights, independent raster probes and optional ray preview.
 - HDR raster probes and spherical roughness mips across five modern backends; hybrid PBR UV2 lightmaps on D3D11/D3D12.
 - Bounded static light baking, adaptive planar pair charts, diffuse colour bounce, mesh shadows and offline model sidecars with legacy diffuse fallback.
-- Native selected collider visualization and compact property selectors.
+- Native selected collider visualization and compact property selectors, including the full-width scene viewport combo.
+- Searchable Windows Editor Settings property grid with category captions, aligned labels/values, dark choice menus, checkboxes and individual resets. Linux supports individual resets in its native list. All 19 persisted setting keys have explicit defaults; reset affects only the selected preference.
 - See [interactive acceptance checklist](BETA_8_9_ACCEPTANCE.md) for tests, release gates and outstanding limitations. Native GPU and physical Xbox results are not yet certified.
 
 ## Beta 7 debugger and UMG hardening (development)

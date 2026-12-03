@@ -280,7 +280,8 @@ jobs:
 
           ## Beta 8.9 — lighting, reflections and editor appearance
           - Persistent editor themes, accessible graph palettes, custom accents, wire weights and portable appearance profiles.
-          - Compact property dropdowns and selected engine collider visualisation, with retained native scene and reference-library improvements.
+          - Modern searchable Windows Editor Settings property grid, dark named choice menus, checkbox controls and per-setting resets; Linux list controls also support individual resets. All 19 persistent preference keys have explicit defaults.
+          - Shared compact scene viewport and Actor Details combo styling, selected engine collider visualisation, and retained native scene and reference-library improvements.
           - Per-scene lighting, point/spot lights, capability-aware preview, and independent cached raster probes with timed refresh, box projection and overlap blending.
           - HDR raster capture and spherical roughness filtering implemented on D3D11, D3D12, OpenGL, Vulkan and Metal, subject to device support.
           - Bounded static primitive and mesh baking, indirect colour bounce, adaptive charts, planar triangle-pair charts, inter-mesh shadows and exported lightmap sidecars.
