@@ -120,6 +120,17 @@ NX_TEST(nativeStaticModelBakeRecipe)
     }
     NX_EXPECT(doc.setSceneLighting("Screen","bakeResolution","0",error)&&compileBlueprint(doc,source,error)&&source.find("bakedModel")==std::string::npos);
 }
+NX_TEST(nativeDiffuseBounceCountPersistence)
+{
+    BlueprintDocument doc;doc.create();std::string error,bytes;
+    NX_EXPECT(doc.sceneLighting("Screen")->bakeBounceCount==1);
+    NX_EXPECT(!doc.setSceneLighting("Screen","bakeBounceCount","2.5",error));
+    NX_EXPECT(!doc.setSceneLighting("Screen","bakeBounceCount","5",error));
+    NX_EXPECT(doc.setSceneLighting("Screen","bakeBounceCount","4",error)&&doc.serialize(bytes,error));
+    BlueprintDocument copy;
+    NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.sceneLighting("Screen")->bakeBounceCount==4);
+    NX_EXPECT(doc.undo()&&doc.sceneLighting("Screen")->bakeBounceCount==1);
+}
 NX_TEST(nativeBakedDiffuseBounce)
 {
     BlueprintDocument doc;doc.create();std::string error,plane,box,bytes;

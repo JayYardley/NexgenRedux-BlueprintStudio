@@ -745,7 +745,7 @@ namespace nx
             {"exposureRange",&BlueprintSceneLighting::exposureRange,1,8},{"sun",&BlueprintSceneLighting::sun,0,4},
             {"ambient",&BlueprintSceneLighting::ambient,0,4},{"shadows",&BlueprintSceneLighting::shadows,0,1},
             {"shadowDistance",&BlueprintSceneLighting::shadowDistance,1,500},{"bakeResolution",&BlueprintSceneLighting::bakeResolution,0,32},
-            {"bakeBounce",&BlueprintSceneLighting::bakeBounce,0,1},{"bakeQuality",&BlueprintSceneLighting::bakeQuality,0,3},{"bakeSunRadius",&BlueprintSceneLighting::bakeSunRadius,0,10}
+            {"bakeBounce",&BlueprintSceneLighting::bakeBounce,0,1},{"bakeBounceCount",&BlueprintSceneLighting::bakeBounceCount,1,4},{"bakeQuality",&BlueprintSceneLighting::bakeQuality,0,3},{"bakeSunRadius",&BlueprintSceneLighting::bakeSunRadius,0,10}
         };
     }
     bool BlueprintSceneLighting::valid() const
@@ -753,6 +753,7 @@ namespace nx
         if(mode!="inherit"&&mode!="raster"&&mode!="enhanced"&&mode!="automatic")return false;
         if(bakeResolution!=0&&bakeResolution!=16&&bakeResolution!=32)return false;
         if(bakeQuality!=0&&bakeQuality!=1&&bakeQuality!=2&&bakeQuality!=3)return false;
+        if(bakeBounceCount!=1&&bakeBounceCount!=2&&bakeBounceCount!=3&&bakeBounceCount!=4)return false;
         for(const auto& f:lightingFields){const float v=this->*f.member;if(!std::isfinite(v)||v<f.low||v>f.high)return false;}
         return true;
     }
@@ -2990,8 +2991,10 @@ namespace nx
             return rgb;
         };
         bakedIndirect::Patch patches[bakedIndirect::maxPatches];unsigned patchCount=0;
-        // At most four source boxes, in stable authored order. Never bounce
-        // a receiver from its own faces, and use direct light only.
+        Vec3 reflectance[bakedIndirect::maxPatches];
+        size_t owners[bakedIndirect::maxPatches]={};
+        // At most four source boxes; seed the first order with direct light.
+        // Never bounce a receiver from its own faces.
         if(settings.bakeBounce>0)
         {
             for(const auto& box:boxes)
@@ -3007,10 +3010,16 @@ namespace nx
                     const auto light=directAt(point,normal,box.node);
                     const float area=face<2?extent.x*extent.y:face<4?extent.z*extent.y:extent.x*extent.z;
                     const float gain=settings.bakeBounce*.5f;
+                    reflectance[patchCount]=box.colour*gain;owners[patchCount]=box.node;
                     patches[patchCount++]={point,normal,{std::clamp(light.x*box.colour.x,0.f,1.f)*gain,
                         std::clamp(light.y*box.colour.y,0.f,1.f)*gain,std::clamp(light.z*box.colour.z,0.f,1.f)*gain},area};
                 }
             }
+            bakedIndirect::accumulateBounces(patches,reflectance,patchCount,static_cast<unsigned>(settings.bakeBounceCount),
+                [&](unsigned i,unsigned j,Vec3 way,float distance)
+                {
+                    return owners[i]!=owners[j]&&!hidden(patches[i].place,way,distance-.005f,owners[i]);
+                });
         }
         if(modelReceiver)
         {

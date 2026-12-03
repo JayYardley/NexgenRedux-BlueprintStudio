@@ -42,4 +42,37 @@ namespace nx::bakedIndirect
         }
         return {fminf(.35f,sum.x),fminf(.35f,sum.y),fminf(.35f,sum.z)};
     }
+
+    // Propagate only the previous reflection order, synchronously.
+    template<class Visible>
+    void accumulateBounces(Patch* patches,const Vec3* reflectance,unsigned count,unsigned bounces,Visible visible)
+    {
+        if(!patches||!reflectance||!count||count>maxPatches||bounces<2)return;
+        if(bounces>4)bounces=4;
+        Patch previous[maxPatches],next[maxPatches];
+        for(unsigned i=0;i<count;++i)previous[i]=patches[i];
+        for(unsigned order=1;order<bounces;++order)
+        {
+            bool any=false;
+            for(unsigned i=0;i<count;++i)
+            {
+                const auto& p=patches[i];
+                const Vec3 incoming=sample(p.place,p.normal,previous,count,
+                    [&](unsigned j,Vec3 way,float distance){return i!=j&&visible(i,j,way,distance);});
+                const auto& r=reflectance[i];
+                const Vec3 added{fminf(.5f-p.colour.x,incoming.x*fminf(.5f,fmaxf(0,r.x))),
+                    fminf(.5f-p.colour.y,incoming.y*fminf(.5f,fmaxf(0,r.y))),
+                    fminf(.5f-p.colour.z,incoming.z*fminf(.5f,fmaxf(0,r.z)))};
+                next[i]=p;
+                next[i].colour={fmaxf(0,added.x),fmaxf(0,added.y),fmaxf(0,added.z)};
+                any=any||next[i].colour.dot(next[i].colour)>0;
+            }
+            if(!any)break;
+            for(unsigned i=0;i<count;++i)
+            {
+                patches[i].colour=patches[i].colour+next[i].colour;
+                previous[i]=next[i];
+            }
+        }
+    }
 }

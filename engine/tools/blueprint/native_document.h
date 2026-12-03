@@ -75,6 +75,7 @@ namespace nx
         float bakeResolution=0; // 0, 16 or 32; generated offline for primitives
         float bakeSunRadius=0; // baked angular radius in degrees (0 = hard)
         float bakeQuality=1; // 0 Fast, 1 Balanced, 2 High, 3 Ultra
+        float bakeBounceCount=1; // total diffuse reflection orders (1-4)
         float bakeBounce=0; // optional bounded diffuse colour transfer, 0 to 1
         bool valid() const;
         bool set(const std::string& key,const std::string& value);

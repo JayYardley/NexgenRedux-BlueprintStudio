@@ -10504,6 +10504,7 @@ namespace nx
                     add("scene:bakeUltra","Bake quality: Ultra",authored->bakeQuality==3?"Selected":"");
                     add("scene:bakeSunRadius","Baked sun angular radius (degrees, 0 = hard)",sceneNumber(authored->bakeSunRadius),true);
                     add("scene:bakeBounce","Baked diffuse bounce strength (0 = off)",sceneNumber(authored->bakeBounce),true);
+                    add("scene:bakeBounceCount","Baked diffuse bounce count (1-4)",sceneNumber(authored->bakeBounceCount),true);
                     add("scene:reflections","Scene SSR strength",sceneNumber(authored->reflections),true);
                     add("scene:ao","Scene AO strength",sceneNumber(authored->ao),true);
                     add("scene:aoRadius","Scene AO radius",sceneNumber(authored->aoRadius),true);

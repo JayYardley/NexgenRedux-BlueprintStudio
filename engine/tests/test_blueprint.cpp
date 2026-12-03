@@ -1207,6 +1207,34 @@ NX_TEST(nativeTexturedLightmapMesh)
     NX_EXPECT(last.u==1&&last.v==1&&last.x==0.5f&&last.z==0.5f&&last.r==240&&last.g==240);
     NX_EXPECT(mesh.indices[0]==0&&mesh.indices[1]==9&&mesh.indices[2]==10);
 }
+NX_TEST(nativeMultiBounceDiffuseTransfer)
+{
+    const bakedIndirect::Patch seed[]={
+        {{0,0,0},{0,1,0},{.25f,0,0},4},
+        {{0,1,0},{0,-1,0},{0,0,0},4}};
+    const Vec3 reflectance[]={{.5f,.5f,.5f},{.5f,.5f,.5f}};
+    const auto visible=[](unsigned,unsigned,Vec3,float){return true;};
+    const auto blocked=[](unsigned,unsigned,Vec3,float){return false;};
+    bakedIndirect::Patch patches[2]={seed[0],seed[1]};
+    bakedIndirect::accumulateBounces(patches,reflectance,2,1,visible);
+    NX_EXPECT(patches[1].colour.x==0);
+    bakedIndirect::accumulateBounces(patches,reflectance,2,2,visible);
+    NX_EXPECT(patches[1].colour.x>0&&patches[1].colour.y==0&&patches[0].colour.x==.25f);
+    const float second=patches[1].colour.x;
+    patches[0]=seed[0];patches[1]=seed[1];
+    bakedIndirect::accumulateBounces(patches,reflectance,2,3,visible);
+    NX_EXPECT(patches[0].colour.x>.25f&&patches[1].colour.x==second);
+    patches[0]=seed[0];patches[1]=seed[1];
+    bakedIndirect::accumulateBounces(patches,reflectance,2,4,blocked);
+    NX_EXPECT(patches[0].colour.x==.25f&&patches[1].colour.x==0);
+    patches[0]=seed[1];patches[1]=seed[0];
+    bakedIndirect::accumulateBounces(patches,reflectance,2,2,visible);
+    NX_EXPECT(patches[0].colour.x==second&&patches[1].colour.x==.25f);
+    const Vec3 absorb[]={{.5f,.5f,.5f},{0,.5f,.5f}};
+    patches[0]=seed[0];patches[1]=seed[1];
+    bakedIndirect::accumulateBounces(patches,absorb,2,4,visible);
+    NX_EXPECT(patches[1].colour.x==0&&patches[0].colour.x==.25f);
+}
 NX_TEST(nativeBakedIndirectPatch)
 {
     const bakedIndirect::Patch patch{{0,1,0},{0,-1,0},{.5f,0,0},4};
