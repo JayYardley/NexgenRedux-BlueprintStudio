@@ -1289,6 +1289,30 @@ NX_TEST(nativeConnectedLightmapChart)
     model.parts[0].count[0]=3;part.first[0]=3;part.count[0]=3;model.parts.push(part);
     NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model)&&side==16);
 }
+NX_TEST(nativeConnectedLightmapIsland)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;
+    const gpu::Color white{1,1,1,1};
+    for(u32 z=0;z<2;++z)for(u32 x=0;x<3;++x)
+        mesh.vertex({static_cast<float>(x),0,static_cast<float>(z)},{0,1,0},white,static_cast<float>(x)*.5f,static_cast<float>(z));
+    mesh.triangle(0,1,3);mesh.triangle(1,4,3);
+    mesh.triangle(1,2,4);mesh.triangle(2,5,4);
+    ModelPart part{};part.count[0]=12;model.parts.push(part);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const Mat4 world=Mat4::scale({1,1,1});
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=8||uv.count()!=12)
+    {NX_EXPECT(false);return;}
+    // Shared vertices agree across every triangle, including beyond pairs.
+    for(u32 i=0;i<12;++i)for(u32 j=i+1;j<12;++j)
+        if(mesh.indices[i]==mesh.indices[j])NX_EXPECT(uv[i].u==uv[j].u&&uv[i].v==uv[j].v);
+    for(u32 i=0;i<side*side;++i)NX_EXPECT(pixels[i*4+3]==255);
+    const Vec2 a[3]={{0,0},{1,0},{0,1}},b[3]={{1,0},{1,1},{0,1}},overlap[3]={{0,0},{1,0},{.1f,.8f}};
+    NX_EXPECT(!ModelBake::interiorsOverlap(a,b)&&ModelBake::interiorsOverlap(a,overlap));
+    // Separating by material must not merge the two rectangles.
+    model.parts[0].count[0]=6;part.first[0]=6;part.count[0]=6;model.parts.push(part);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model)&&side==16);
+}
 NX_TEST(nativeMeshBakeOcclusion)
 {
     const gpu::Color white{1,1,1,1};

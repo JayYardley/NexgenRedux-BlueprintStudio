@@ -281,50 +281,94 @@ namespace nx
                 }
             return true;
         }
-        // Join two coplanar, consistently wound triangles with an actual
-        // common edge. Project onto a shared metric plane without overlap.
-        // Keep unrelated material and LOD ranges in separate charts.
-        struct PairChart {u32 other=~0u,chart=~0u;Vec2 uv[3];};
+        // Grow small planar islands only within one material/LOD range.
+        // Exact shared indices and a common metric plane preserve seams.
+        static constexpr u32 maxIslandTriangles=8;
+        struct IslandTriangle {u32 leader=~0u,next=~0u,chart=~0u;Vec2 uv[3];};
         static float cross2(Vec2 a,Vec2 b){return a.x*b.y-a.y*b.x;}
-        static bool pairChart(const MeshData& mesh,const Mat4& world,u32 first,u32 second,Vec2 (&a)[3],Vec2 (&b)[3])
+        static bool sharedEdge(const MeshData& mesh,u32 first,u32 second)
         {
-            if(first==second||first>=mesh.indices.count()/3||second>=mesh.indices.count()/3)return false;
-            u32 shared[2]={},common=0,uniqueA=0,uniqueB=0;
-            Vec3 positions[2][3];
+            u32 common=0;
+            for(u32 i=0;i<3;++i)for(u32 j=0;j<3;++j)
+                if(mesh.indices[first*3+i]==mesh.indices[second*3+j])++common;
+            return common==2;
+        }
+        static bool interiorsOverlap(const Vec2 (&a)[3],const Vec2 (&b)[3])
+        {
+            // Separating axis test: touching edges/vertices are allowed,
+            // but overlapping interiors (including duplicate triangles) are not.
+            for(u32 shape=0;shape<2;++shape)for(u32 e=0;e<3;++e)
+            {
+                const auto* v=shape?b:a;
+                const Vec2 edge=v[(e+1)%3]-v[e],axis{-edge.y,edge.x};
+                float alo=a[0].dot(axis),ahi=alo,blo=b[0].dot(axis),bhi=blo;
+                for(u32 k=1;k<3;++k)
+                {
+                    const float ap=a[k].dot(axis),bp=b[k].dot(axis);
+                    alo=fminf(alo,ap);ahi=fmaxf(ahi,ap);blo=fminf(blo,bp);bhi=fmaxf(bhi,bp);
+                }
+                if(ahi<=blo||bhi<=alo)return false;
+            }
+            return true;
+        }
+        static void worldTriangle(const MeshData& mesh,const Mat4& world,u32 tri,Vec3 (&positions)[3])
+        {
             for(u32 k=0;k<3;++k)
             {
-                const u32 i=mesh.indices[first*3+k],j=mesh.indices[second*3+k];
-                if(i>=mesh.vertices.count()||j>=mesh.vertices.count())return false;
-                const auto& v=mesh.vertices[i];const auto& w=mesh.vertices[j];
-                positions[0][k]=world.transformPoint({v.x,v.y,v.z});positions[1][k]=world.transformPoint({w.x,w.y,w.z});
-                bool found=false;
-                for(u32 q=0;q<3;++q)if(i==mesh.indices[second*3+q])found=true;
-                if(found){if(common==2)return false;shared[common++]=k;}else uniqueA=k;
-                found=false;for(u32 q=0;q<3;++q)if(j==mesh.indices[first*3+q])found=true;
-                if(!found)uniqueB=k;
+                const auto& v=mesh.vertices[mesh.indices[tri*3+k]];
+                positions[k]=world.transformPoint({v.x,v.y,v.z});
             }
-            if(common!=2)return false;
-            const Vec3 edge=positions[0][shared[1]]-positions[0][shared[0]];
-            const Vec3 n0=(positions[0][1]-positions[0][0]).cross(positions[0][2]-positions[0][0]);
-            const Vec3 n1=(positions[1][1]-positions[1][0]).cross(positions[1][2]-positions[1][0]);
-            if(edge.dot(edge)<1e-10f||n0.dot(n0)<1e-12f||n1.dot(n1)<1e-12f)return false;
-            const Vec3 normal=n0.normalized(),x=edge.normalized(),y=normal.cross(x);
-            if(normal.dot(n1.normalized())<.99999f)return false;
-            const Vec3 origin=positions[0][shared[0]];
-            if(fabsf((positions[1][uniqueB]-origin).dot(normal))>edge.length()*.0001f)return false;
-            // Opposite half-planes guarantee the two triangle interiors do not overlap.
-            if((positions[0][uniqueA]-origin).dot(y)*(positions[1][uniqueB]-origin).dot(y)>=0)return false;
-            Vec2 lo{0,0},hi{0,0};
-            for(u32 sideIndex=0;sideIndex<2;++sideIndex)for(u32 k=0;k<3;++k)
+        }
+        static void growIsland(const MeshData& mesh,const Mat4& world,u32 seed,u32 end,IslandTriangle* islands)
+        {
+            if(islands[seed].leader!=~0u)return;
+            islands[seed].leader=seed;
+            Vec3 seedPositions[3];worldTriangle(mesh,world,seed,seedPositions);
+            const Vec3 origin=seedPositions[0],edge=seedPositions[1]-origin;
+            const Vec3 cross=edge.cross(seedPositions[2]-origin);
+            if(!(edge.dot(edge)>1e-10f&&cross.dot(cross)>1e-12f))return;
+            const Vec3 normal=cross.normalized(),axisX=edge.normalized(),axisY=normal.cross(axisX);
+            const float tolerance=edge.length()*.0001f;
+            u32 members[maxIslandTriangles]={seed},memberCount=1;
+            const auto project=[&](const Vec3 (&positions)[3],Vec2 (&uv)[3])
             {
-                const Vec3 d=positions[sideIndex][k]-origin;
-                Vec2& uv=sideIndex?b[k]:a[k];uv={d.dot(x),d.dot(y)};
-                lo={fminf(lo.x,uv.x),fminf(lo.y,uv.y)};hi={fmaxf(hi.x,uv.x),fmaxf(hi.y,uv.y)};
+                for(u32 k=0;k<3;++k){const Vec3 delta=positions[k]-origin;uv[k]={delta.dot(axisX),delta.dot(axisY)};}
+            };
+            project(seedPositions,islands[seed].uv);
+            // Repeat after adding a triangle so earlier candidates can become
+            // connected via the newly accepted edge. Work stays bounded by 8.
+            while(memberCount<maxIslandTriangles)
+            {
+                bool extended=false;
+                for(u32 candidate=seed+1;candidate<end;++candidate)
+                {
+                    if(islands[candidate].leader!=~0u)continue;
+                    bool adjacent=false;
+                    for(u32 i=0;i<memberCount&&!adjacent;++i)adjacent=sharedEdge(mesh,members[i],candidate);
+                    if(!adjacent)continue;
+                    Vec3 positions[3];worldTriangle(mesh,world,candidate,positions);
+                    const Vec3 face=(positions[1]-positions[0]).cross(positions[2]-positions[0]);
+                    if(!(face.dot(face)>1e-12f&&normal.dot(face.normalized())>.99999f))continue;
+                    bool planar=true;
+                    for(const auto& position:positions)if(!(fabsf((position-origin).dot(normal))<=tolerance))planar=false;
+                    if(!planar)continue;
+                    Vec2 uv[3];project(positions,uv);
+                    bool overlaps=false;
+                    for(u32 i=0;i<memberCount&&!overlaps;++i)overlaps=interiorsOverlap(islands[members[i]].uv,uv);
+                    if(overlaps)continue;
+                    auto& item=islands[candidate];item.leader=seed;
+                    for(u32 k=0;k<3;++k)item.uv[k]=uv[k];
+                    islands[members[memberCount-1]].next=candidate;members[memberCount++]=candidate;
+                    extended=true;break;
+                }
+                if(!extended)break;
             }
+            if(memberCount==1)return;
+            Vec2 lo=islands[seed].uv[0],hi=lo;
+            for(u32 i=0;i<memberCount;++i)for(const auto& uv:islands[members[i]].uv)
+            {lo={fminf(lo.x,uv.x),fminf(lo.y,uv.y)};hi={fmaxf(hi.x,uv.x),fmaxf(hi.y,uv.y)};}
             const float span=fmaxf(hi.x-lo.x,hi.y-lo.y);
-            if(!(span>1e-5f))return false;
-            for(u32 k=0;k<3;++k){a[k]=(a[k]-lo)/span;b[k]=(b[k]-lo)/span;}
-            return true;
+            for(u32 i=0;i<memberCount;++i)for(auto& uv:islands[members[i]].uv)uv=(uv-lo)/span;
         }
         // Closest point on a projected triangle; exact barycentric weights
         // inside, nearest edge outside (including the padding texels).
@@ -370,30 +414,19 @@ namespace nx
             while(tiles*tiles<triangles)tiles*=2;
             u32 size=tiles*atlasTile;
             GrowArray<Chart,MemTag::General> charts;
-            GrowArray<PairChart,MemTag::General> pairs;
+            GrowArray<IslandTriangle,MemTag::General> islands;
             MeshBakeOcclusion occlusion;
             bool selfShadow=false;
             if(model)
             {
-                if(!charts.reserve(triangles)||!pairs.reserve(triangles))return false;
-                for(u32 tri=0;tri<triangles;++tri)pairs.push(PairChart{});
-                // Search only within the same material/LOD range. At most
-                // 1024 triangles, so the bounded quadratic search is offline.
+                if(!charts.reserve(triangles)||!islands.reserve(triangles))return false;
+                for(u32 tri=0;tri<triangles;++tri)islands.push(IslandTriangle{});
                 for(const auto& part:model->parts)for(u32 lod=0;lod<kModelDetails;++lod)
                 {
                     const u32 first=part.first[lod],length=part.count[lod];
                     if(first%3||length%3||first>count||length>count-first)continue;
                     const u32 end=(first+length)/3;
-                    for(u32 i=first/3;i<end;++i)
-                    {
-                        if(pairs[i].other!=~0u)continue;
-                        for(u32 j=i+1;j<end;++j)
-                        {
-                            if(pairs[j].other!=~0u)continue;
-                            if(pairChart(source,world,i,j,pairs[i].uv,pairs[j].uv))
-                            {pairs[i].other=j;pairs[j].other=i;break;}
-                        }
-                    }
+                    for(u32 tri=first/3;tri<end;++tri)growIsland(source,world,tri,end,islands.begin());
                 }
                 float total=0;
                 for(u32 tri=0;tri<triangles;++tri)
@@ -401,9 +434,10 @@ namespace nx
                     Vec3 v[3];
                     for(u32 k=0;k<3;++k){const auto& src=source.vertices[source.indices[tri*3+k]];v[k]=world.transformPoint({src.x,src.y,src.z});}
                     const float area=(v[1]-v[0]).cross(v[2]-v[0]).length()*.5f;
-                    const u32 other=pairs[tri].other;
-                    if(other<tri){pairs[tri].chart=pairs[other].chart;charts[pairs[tri].chart].area+=area;}
-                    else {pairs[tri].chart=charts.count();charts.push({0,0,atlasTile,area});}
+                    if(islands[tri].leader==~0u)islands[tri].leader=tri;
+                    const u32 leader=islands[tri].leader;
+                    if(leader<tri){islands[tri].chart=islands[leader].chart;charts[islands[tri].chart].area+=area;}
+                    else {islands[tri].chart=charts.count();charts.push({0,0,atlasTile,area});}
                     total+=area;
                 }
                 const u32 chartCount=charts.count();
@@ -428,9 +462,9 @@ namespace nx
             const Mat4 inverse=world.inverse();
             for(u32 tri=0;tri<triangles;++tri)
             {
-                const u32 chart=model?pairs[tri].chart:tri;
-                const u32 other=model?pairs[tri].other:~0u;
-                const bool joined=other!=~0u;
+                const u32 chart=model?islands[tri].chart:tri;
+                const u32 leader=model?islands[tri].leader:tri;
+                const bool joined=model&&(leader!=tri||islands[tri].next!=~0u);
                 const u32 tile=model?charts[chart].tile:atlasTile;
                 const float span=static_cast<float>(tile-3);
                 const u32 ox=model?charts[chart].x:(tri%tiles)*atlasTile,oy=model?charts[chart].y:(tri/tiles)*atlasTile;
@@ -444,22 +478,31 @@ namespace nx
                         inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
                         inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz);
                     // Keep every part and LOD index range unchanged.
-                    const Vec2 local=joined?pairs[tri].uv[corner]:Vec2(corner==1?1.f:0.f,corner==2?1.f:0.f);
+                    const Vec2 local=joined?islands[tri].uv[corner]:Vec2(corner==1?1.f:0.f,corner==2?1.f:0.f);
                     const gpu::LightmapUv uv{(static_cast<float>(ox)+1.5f+local.x*span)/size,
                         (static_cast<float>(oy)+1.5f+local.y*span)/size};
                     if(uv2){if(!uv2->push(uv))return false;}
                     else {v.u=uv.u;v.v=uv.v;}
                     if(!out.vertices.push(v)||!out.indices.push(static_cast<u16>(index)))return false;
                 }
-                if(joined&&other<tri)continue; // chart already shaded
-                Vec3 otherPosition[3],otherNormal[3];
-                if(joined)for(u32 k=0;k<3;++k)
+                if(leader!=tri)continue; // island already shaded
+                struct Surface {u32 triangle;Vec3 positions[3],normals[3];};
+                Surface surfaces[maxIslandTriangles]={};
+                u32 surfaceCount=1;
+                surfaces[0].triangle=tri;
+                for(u32 k=0;k<3;++k){surfaces[0].positions[k]=position[k];surfaces[0].normals[k]=normal[k];}
+                if(joined)for(u32 member=islands[tri].next;member!=~0u;member=islands[member].next)
                 {
-                    const auto& v=source.vertices[source.indices[other*3+k]];
-                    otherPosition[k]=world.transformPoint({v.x,v.y,v.z});
-                    otherNormal[k]={inverse.m[0]*v.nx+inverse.m[1]*v.ny+inverse.m[2]*v.nz,
-                        inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
-                        inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz};
+                    if(surfaceCount>=maxIslandTriangles)return false;
+                    auto& surface=surfaces[surfaceCount++];surface.triangle=member;
+                    for(u32 k=0;k<3;++k)
+                    {
+                        const auto& v=source.vertices[source.indices[member*3+k]];
+                        surface.positions[k]=world.transformPoint({v.x,v.y,v.z});
+                        surface.normals[k]={inverse.m[0]*v.nx+inverse.m[1]*v.ny+inverse.m[2]*v.nz,
+                            inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
+                            inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz};
+                    }
                 }
                 for(u32 y=0;y<tile;++y)for(u32 x=0;x<tile;++x)
                 {
@@ -468,21 +511,26 @@ namespace nx
                     float b=clamp((static_cast<float>(x)-1)/span,0,1);
                     float c=clamp((static_cast<float>(y)-1)/span,0,1);
                     if(b+c>1){const float excess=(b+c-1)*.5f;b-=excess;c-=excess;}
-                    float weights[3]={1-b-c,b,c};bool second=false;
+                    float weights[3]={1-b-c,b,c};u32 selectedSurface=0;
                     if(joined)
                     {
                         const Vec2 sample{(static_cast<float>(x)-1)/span,(static_cast<float>(y)-1)/span};
-                        const float firstDistance=chartWeights(sample,pairs[tri].uv,weights);
-                        float alternate[3]={1.f,0.f,0.f};const float secondDistance=chartWeights(sample,pairs[other].uv,alternate);
-                        if(secondDistance<firstDistance){second=true;for(u32 k=0;k<3;++k)weights[k]=alternate[k];}
+                        float best=1e30f;
+                        for(u32 candidate=0;candidate<surfaceCount;++candidate)
+                        {
+                            float alternate[3]={1.f,0.f,0.f};
+                            const float distance=chartWeights(sample,islands[surfaces[candidate].triangle].uv,alternate);
+                            if(distance<best){best=distance;selectedSurface=candidate;for(u32 k=0;k<3;++k)weights[k]=alternate[k];}
+                            if(best==0)break;
+                        }
                     }
-                    const Vec3* pos=second?otherPosition:position;
-                    const Vec3* norm=second?otherNormal:normal;
+                    const Vec3* pos=surfaces[selectedSurface].positions;
+                    const Vec3* norm=surfaces[selectedSurface].normals;
                     const Vec3 place=pos[0]*weights[0]+pos[1]*weights[1]+pos[2]*weights[2];
                     Vec3 n=norm[0]*weights[0]+norm[1]*weights[1]+norm[2]*weights[2];
                     if(n.dot(n)<1e-10f)n=(pos[1]-pos[0]).cross(pos[2]-pos[0]);
                     if(n.dot(n)<1e-10f)n={0,1,0};
-                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,second?other:tri,neighbours);
+                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours);
                     const u32 at=((oy+y)*size+ox+x)*4;
                     pixels[at]=static_cast<u8>(rgb.x*255+.5f);
                     pixels[at+1]=static_cast<u8>(rgb.y*255+.5f);
