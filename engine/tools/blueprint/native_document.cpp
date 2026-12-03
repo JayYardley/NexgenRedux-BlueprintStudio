@@ -2826,6 +2826,7 @@ namespace nx
         }
         if(chain.size()+1!=graph.nodes.size()||std::find(chain.begin(),chain.end(),node)==chain.end())return true;
         std::vector<BakeBox> boxes;std::vector<BakeLight> lights;
+        std::vector<BlueprintBakeCaster> casters;
         BakeVector receiver{},size{};Quat rotation;unsigned receiverFaces=0,faces=0,modelReceivers=0;bool modelReceiver=false;
         for(size_t index:chain)
         {
@@ -2862,6 +2863,18 @@ namespace nx
                 item["glowing"].number()==0&&item["sway"].number()==0&&!item["impostor"].flag()&&extent.x>0&&extent.y>0&&extent.z>0)
             {
                 ++modelReceivers;if(index==node){modelReceiver=true;receiver=place;size=extent;rotation=turn;}
+                if(offline&&offline->prepare&&blueprintAssetRoot(assetRoot)&&item["shadow"].flag(true)&&casters.size()<4)
+                {
+                    const std::string name=item["model"].text();
+                    if(name.rfind("asset:",0)==0&&name.size()>10&&name.ends_with(".glb")&&
+                        name.find("..")==std::string::npos&&name.find_first_of("\\:",6)==std::string::npos&&name[6]!='/')
+                    {
+                        BlueprintBakeCaster caster{"own/"+assetRoot+"/"+graph.owner+"/asset/"+name.substr(6),index,{}};
+                        const auto world=compose(place,turn,extent);
+                        for(unsigned k=0;k<16;++k)caster.world[k]=world.m[k];
+                        casters.push_back(std::move(caster));
+                    }
+                }
             }
             if(box&&solid&&item["shadow"].flag(true))
                 boxes.push_back({place,extent*0.5f,turn.conjugate(),index,
@@ -2878,13 +2891,19 @@ namespace nx
             }
         }
         if((!faces&&!modelReceiver)||receiverFaces>32)return true;
+        if(offline&&offline->prepare)offline->prepare(offline->user,graph.owner,casters);
+        const auto hidden=[&](Vec3 point,Vec3 way,float distance,size_t skip)
+        {
+            return bakeBlocked(point,way,distance,boxes,skip)||
+                (offline&&offline->blocked&&offline->blocked(offline->user,point,way,distance,skip));
+        };
         const unsigned resolution=static_cast<unsigned>(settings.bakeResolution);
         const BakeVector sun=BakeVector{0.4f,0.8f,0.45f}*(1.f/std::sqrt(0.4f*0.4f+0.8f*0.8f+0.45f*0.45f));
         const float sunStrength=settings.mode=="inherit"?1.f:settings.sun,ambient=settings.mode=="inherit"?1.f:settings.ambient;
         const float shadow=settings.mode=="inherit"?0.75f:settings.shadows,reach=settings.mode=="inherit"?40.f:settings.shadowDistance;
         const auto directAt=[&](Vec3 point,Vec3 normal,size_t skip)
         {
-            const float direct=std::max(0.f,normal.dot(sun))*sunStrength*(bakeBlocked(point,sun,reach,boxes,skip)?1.f-shadow:1.f);
+            const float direct=std::max(0.f,normal.dot(sun))*sunStrength*(hidden(point,sun,reach,skip)?1.f-shadow:1.f);
             Vec3 rgb=Vec3{0.9f,0.86f,0.78f}*direct;
             for(const auto& light:lights)
             {
@@ -2894,7 +2913,7 @@ namespace nx
                 float power=std::max(0.f,normal.dot(way))*falloff*falloff;
                 if(power<=0)continue;
                 if(light.outer>-1.5f)power*=std::clamp((-way.dot(light.forward)-light.outer)/std::max(0.0001f,light.inner-light.outer),0.f,1.f);
-                if(light.shadows&&bakeBlocked(point,way,distance-0.005f,boxes,skip))power=0;
+                if(light.shadows&&hidden(point,way,distance-0.005f,skip))power=0;
                 rgb=rgb+light.colour*power;
             }
             return rgb;
@@ -2959,7 +2978,7 @@ namespace nx
                     {
                         const auto path="own/"+assetRoot+"/"+graph.owner+"/asset/"+name.substr(6);
                         std::string bytes;
-                        if(offline->bake(offline->user,path,json,compose(receiver,rotation,size),bytes))
+                        if(offline->bake(offline->user,path,json,compose(receiver,rotation,size),node,bytes))
                         {
                             const auto filename="bp-lightmap-"+std::to_string(node)+".bin";
                             if(text(*root.find("entities")->at(0),"bakedModelCache",filename))
@@ -2997,7 +3016,7 @@ namespace nx
             {
                 const auto local=bakedGeometry::point(surface,(static_cast<float>(x)+.5f)/static_cast<float>(resolution),(static_cast<float>(y)+.5f)/static_cast<float>(resolution));
                 const Vec3 point=receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*.005f;
-                sum=sum+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !bakeBlocked(point,way,distance-.005f,boxes,node);})*4.f;
+                sum=sum+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(point,way,distance-.005f,node);})*4.f;
             }
             for(float channel:{sum.x,sum.y,sum.z})
             {

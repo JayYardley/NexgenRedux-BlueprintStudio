@@ -7,12 +7,16 @@
 namespace nx
 {
     struct Mat4;
+    struct Vec3;
+    struct BlueprintBakeCaster {std::string path;size_t node;float world[16];};
     struct BlueprintBakeFile {std::string screen,name,bytes;};
     // The application supplies the model importer; standalone document tools do not link it.
     struct BlueprintBakeExport
     {
         void* user=nullptr;
-        bool (*bake)(void*,const std::string&,const std::string&,const Mat4&,std::string&)=nullptr;
+        bool (*bake)(void*,const std::string&,const std::string&,const Mat4&,size_t,std::string&)=nullptr;
+        void (*prepare)(void*,const std::string&,const std::vector<BlueprintBakeCaster>&)=nullptr;
+        bool (*blocked)(void*,const Vec3&,const Vec3&,float,size_t)=nullptr;
         std::vector<BlueprintBakeFile> files;
     };
     struct BlueprintPin { std::string name, type; };

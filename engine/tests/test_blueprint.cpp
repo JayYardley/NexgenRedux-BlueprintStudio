@@ -1245,6 +1245,13 @@ NX_TEST(nativeMeshBakeOcclusion)
     ModelBake recipe;recipe.ambient=0;recipe.shadow=1;
     NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0}).x>0);
     NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},&tree).x==0);
+    MeshBakeNeighbours neighbours;neighbours.meshes[0]=&tree;neighbours.count=1;
+    NX_EXPECT(neighbours.blocked({0,0,0},{0,1,0},2));
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,&neighbours).x==0);
+    MeshData receiver,baked;receiver.vertex({0,0,0},{0,1,0},white,0,0);
+    receiver.vertex({.1f,0,0},{0,1,0},white,1,0);receiver.vertex({0,0,.1f},{0,1,0},white,0,1);receiver.triangle(0,1,2);
+    NX_EXPECT(recipe.mesh(receiver,Mat4::scale({1,1,1}),baked,&neighbours));
+    NX_EXPECT(baked.vertices.count()==3&&baked.vertices[0].r==0);
     ModelBake::Chart charts[]={{0,0,32,10},{0,0,16,2},{0,0,8,1}};
     NX_EXPECT(!ModelBake::packCharts(charts,3,32));
     NX_EXPECT(ModelBake::packCharts(charts,3,64));

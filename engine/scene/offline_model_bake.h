@@ -44,15 +44,15 @@ namespace nx
             while(*p>='0'&&*p<='9'){++p;++digits;}
             return digits>0&&digits<=8&&strcmp(p,".bin")==0;
         }
-        static bool encode(const ModelBake& recipe,const ModelData& model,const Mat4& world,std::string& result)
+        static bool encode(const ModelBake& recipe,const ModelData& model,const Mat4& world,std::string& result,const MeshBakeNeighbours* neighbours=nullptr)
         {
             if(!recipe.eligible(model,false))return false;
             MeshData vertices,atlas;
-            if(!recipe.mesh(model.mesh,world,vertices))return false;
+            if(!recipe.mesh(model.mesh,world,vertices,neighbours))return false;
             GrowArray<u8,MemTag::General> pixels;
             GrowArray<gpu::LightmapUv,MemTag::General> uv;
             u32 side=0;
-            if(recipe.atlasEligible(model,true,false)&&!recipe.atlas(model.mesh,world,atlas,pixels,side,&uv,&model))
+            if(recipe.atlasEligible(model,true,false)&&!recipe.atlas(model.mesh,world,atlas,pixels,side,&uv,&model,neighbours))
             {side=0;uv.clear();pixels.clear();}
             if(!side){uv.clear();pixels.clear();}
             std::string payload;

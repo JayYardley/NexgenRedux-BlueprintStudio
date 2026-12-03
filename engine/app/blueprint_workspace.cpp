@@ -7704,16 +7704,56 @@ namespace nx
     bool BlueprintWorkspace::compileAndExport(Services& s)
     {
         std::vector<BlueprintScreenOutput> screens;BlueprintLocation location;m_diagnostic={};
-        BlueprintBakeExport offline;offline.user=s.platform;
-        offline.bake=[](void* user,const std::string& path,const std::string& json,const Mat4& world,std::string& bytes)
+        struct ExportLighting
         {
-            auto& platform=*static_cast<Platform*>(user);
+            Platform* platform;
+            std::string screen;
+            bool prepared=false;
+            MeshBakeOcclusion trees[MeshBakeNeighbours::maxMeshes];
+            size_t nodes[MeshBakeNeighbours::maxMeshes]={};
+            u32 count=0;
+            MeshBakeNeighbours except(size_t node)const
+            {
+                MeshBakeNeighbours result;
+                for(u32 i=0;i<count;++i)if(nodes[i]!=node)result.meshes[result.count++]=&trees[i];
+                return result;
+            }
+        } lighting{s.platform};
+        BlueprintBakeExport offline;offline.user=&lighting;
+        offline.prepare=[](void* user,const std::string& screen,const std::vector<BlueprintBakeCaster>& casters)
+        {
+            auto& state=*static_cast<ExportLighting*>(user);
+            if(state.prepared&&state.screen==screen)return;
+            state.prepared=true;state.screen=screen;state.count=0;
+            for(auto& tree:state.trees){tree.triangles.free();tree.nodes.free();}
+            for(const auto& caster:casters)
+            {
+                if(state.count==MeshBakeNeighbours::maxMeshes)break;
+                FileData data;
+                if(!state.platform->readFile(caster.path.c_str(),data,MemTag::General)||data.size>32*1024*1024)continue;
+                auto* model=loadModel(data.data,data.size,caster.path.c_str());
+                if(!model)continue;
+                Mat4 world;for(u32 i=0;i<16;++i)world.m[i]=caster.world[i];
+                bool solid=!model->weights.count()&&!model->animations.count()&&model->parts.count()>0;
+                for(const auto& part:model->parts)if(part.see||part.color.a<1)solid=false;
+                if(solid&&state.trees[state.count].build(model->mesh,model->parts.begin(),model->parts.count(),world))
+                    state.nodes[state.count++]=caster.node;
+                destroy(model);
+            }
+        };
+        offline.blocked=[](void* user,const Vec3& point,const Vec3& way,float distance,size_t skip)
+        {return static_cast<ExportLighting*>(user)->except(skip).blocked(point,way,distance);};
+        offline.bake=[](void* user,const std::string& path,const std::string& json,const Mat4& world,size_t node,std::string& bytes)
+        {
+            auto& state=*static_cast<ExportLighting*>(user);
+            auto& platform=*state.platform;
             FileData data;JsonTree tree;ModelBake recipe;
             if(!tree.parse(json.data(),json.size())||!recipe.read(tree.root()["entities"][0u]["bakedModel"])||
                 !platform.readFile(path.c_str(),data,MemTag::General)||data.size>32*1024*1024)return false;
             auto* model=loadModel(data.data,data.size,path.c_str());
             if(!model)return false;
-            const bool success=OfflineModelBake::encode(recipe,*model,world,bytes);
+            const auto neighbours=state.except(node);
+            const bool success=OfflineModelBake::encode(recipe,*model,world,bytes,&neighbours);
             destroy(model);return success;
         };
         if(!compileBlueprintProject(m_document,screens,m_status,&location,&offline)){focusDiagnostic(location);return false;}

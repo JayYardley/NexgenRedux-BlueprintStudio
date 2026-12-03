@@ -111,6 +111,18 @@ namespace nx
         }
     };
 
+    struct MeshBakeNeighbours
+    {
+        static constexpr u32 maxMeshes=4;
+        const MeshBakeOcclusion* meshes[maxMeshes]={};
+        u32 count=0;
+        bool blocked(Vec3 p,Vec3 d,float limit)const
+        {
+            for(u32 i=0;i<count&&i<maxMeshes;++i)if(meshes[i]&&meshes[i]->blocked(p,d,limit,~0u))return true;
+            return false;
+        }
+    };
+
     // Bounded static-scene lighting recipe from the Studio compiler. No
     // asset dependency on the document compiler, and no target-side GPU rays.
     struct ModelBake
@@ -197,12 +209,12 @@ namespace nx
             }
             return false;
         }
-        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u)const
+        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr)const
         {
             const Vec3 direction=Vec3(.4f,.8f,.45f).normalized();
             const float sky=clamp(normal.y*.5f+.5f,0,1);
             point=point+normal*.005f;
-            const auto hidden=[&](Vec3 way,float distance){return blocked(point,way,distance)||(mesh&&mesh->blocked(point,way,distance,skip));};
+            const auto hidden=[&](Vec3 way,float distance){return blocked(point,way,distance)||(mesh&&mesh->blocked(point,way,distance,skip))||(neighbours&&neighbours->blocked(point,way,distance));};
             const float facing=fmaxf(0,normal.dot(direction));
             const float direct=facing*sun*(facing>0&&sun>0&&hidden(direction,reach)?1-shadow:1);
             Vec3 rgb=(Vec3(.38f,.44f,.55f)*sky+Vec3(.12f,.14f,.18f)*(1-sky))*ambient+Vec3(.9f,.86f,.78f)*direct;
@@ -268,7 +280,7 @@ namespace nx
         }
 
         bool atlas(const MeshData& source,const Mat4& world,MeshData& out,
-            GrowArray<u8,MemTag::General>& pixels,u32& side,GrowArray<gpu::LightmapUv,MemTag::General>* uv2=nullptr,const ModelData* model=nullptr)const
+            GrowArray<u8,MemTag::General>& pixels,u32& side,GrowArray<gpu::LightmapUv,MemTag::General>* uv2=nullptr,const ModelData* model=nullptr,const MeshBakeNeighbours* neighbours=nullptr)const
         {
             side=0;out.clear();pixels.clear();if(uv2)uv2->clear();
             const u32 count=source.indices.count();
@@ -345,7 +357,7 @@ namespace nx
                     Vec3 n=normal[0]*a+normal[1]*b+normal[2]*c;
                     if(n.dot(n)<1e-10f)n=geometric;
                     if(n.dot(n)<1e-10f)n={0,1,0};
-                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,tri);
+                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,tri,neighbours);
                     const u32 at=((oy+y)*size+ox+x)*4;
                     pixels[at]=static_cast<u8>(rgb.x*255+.5f);
                     pixels[at+1]=static_cast<u8>(rgb.y*255+.5f);
@@ -356,7 +368,7 @@ namespace nx
             side=size;return true;
         }
 
-        bool mesh(const MeshData& source,const Mat4& world,MeshData& out)const
+        bool mesh(const MeshData& source,const Mat4& world,MeshData& out,const MeshBakeNeighbours* neighbours=nullptr)const
         {
             if(!source.vertices.count()||source.vertices.count()>maxVertices||!source.indices.count()||source.indices.count()>maxIndices)return false;
             out.clear();
@@ -368,7 +380,7 @@ namespace nx
                 const Vec3 normal=Vec3(inverse.m[0]*vertex.nx+inverse.m[1]*vertex.ny+inverse.m[2]*vertex.nz,
                     inverse.m[4]*vertex.nx+inverse.m[5]*vertex.ny+inverse.m[6]*vertex.nz,
                     inverse.m[8]*vertex.nx+inverse.m[9]*vertex.ny+inverse.m[10]*vertex.nz).normalized();
-                const Vec3 rgb=lightAt(world.transformPoint({vertex.x,vertex.y,vertex.z}),normal);
+                const Vec3 rgb=lightAt(world.transformPoint({vertex.x,vertex.y,vertex.z}),normal,nullptr,~0u,neighbours);
                 vertex.r=static_cast<u8>(vertex.r*rgb.x+.5f);
                 vertex.g=static_cast<u8>(vertex.g*rgb.y+.5f);
                 vertex.b=static_cast<u8>(vertex.b*rgb.z+.5f);
