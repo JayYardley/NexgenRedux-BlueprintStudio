@@ -1542,6 +1542,8 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 }
             }
 
+            bool supportsProjectedProbeBlend() override {return m_dualProbeFine;}
+
             void beginView(const View& view) override
             {
                 NX_ASSERT(m_inFrame && !m_shadowing);
@@ -1563,7 +1565,20 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                         u.rayInfo[0] = u.rayInfo[1] = 0;   // nothing to trace this frame
                     }
                     m_skyPicture = sky ? view.skyPicture : Texture();
-                    m_viewOffset = uniforms(&u, sizeof(u));
+                    const TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
+                    m_secondProbePicture=sky&&second&&m_dualProbeFine?view.secondProbePicture:Texture{};
+                    struct ExtendedView {ViewUniforms base;float center[4],half[4],info[4];};
+                    static_assert(sizeof(ExtendedView)<=kBlockBytes,"dual probe view exceeds uniform block");
+                    ExtendedView extended{};extended.base=u;
+                    if(m_secondProbePicture)
+                    {
+                        put(extended.center,view.secondProbeCenter,view.secondProbeWeight);
+                        const auto half=view.secondProbeHalf;
+                        put(extended.half,half,half.x>0&&half.y>0&&half.z>0?1.f:0.f);
+                        extended.info[0]=mipsOf(second->info.width,second->info.height);
+                        extended.info[1]=view.probeRadius;extended.info[2]=view.secondProbeRadius;extended.info[3]=1.f;
+                    }
+                    m_viewOffset = uniforms(&extended, sizeof(extended));
                     // Nearer than all that was drawn before it: drawing begins again, its depth cleared.
                     endScreen();
                     beginScreen(nullptr, true, false);
@@ -2118,6 +2133,76 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 s = Shaders();
             }
 
+            // Use the same GLSL specialization as Vulkan; ordinary meshes
+            // have no custom effect texture at binding 12.
+            bool createDualProbeShaders()
+            {
+                std::string common=shaders::kMeshCommon;
+                const std::string fields="vec4 probeCenter, probeHalf;";
+                const auto declaration=common.find(fields);
+                std::string shading=std::string(shaders::kShade)+shaders::kMeshFinish;
+                const std::string oldCall="skyAt(probeWay(place, reflect(-toEye, normal)), rough)";
+                const auto helper=shading.find("// One light, from a way:");
+                if(declaration==std::string::npos||helper==std::string::npos||shading.find(oldCall)==std::string::npos)return false;
+                common.insert(declaration+fields.size(),"\n    vec4 secondProbeCenter, secondProbeHalf, secondProbeInfo;");
+                shading.insert(helper,R"(
+uniform sampler2D effectExtra1;
+vec3 secondProbeWay(vec3 place,vec3 way)
+{
+    if(secondProbeHalf.w<0.5)return way;
+    vec3 local=place-secondProbeCenter.xyz;
+    vec3 halfSize=secondProbeHalf.xyz;
+    if(any(greaterThan(abs(local),halfSize)))return way;
+    vec3 hit=vec3(1e20);
+    for(int axis=0;axis<3;++axis)
+        if(abs(way[axis])>1e-6)
+            hit[axis]=((way[axis]>0.0?halfSize[axis]:-halfSize[axis])-local[axis])/way[axis];
+    float distanceToWall=min(hit.x,min(hit.y,hit.z));
+    vec3 projected=local+way*distanceToWall;
+    return distanceToWall>=0.0&&distanceToWall<1e19&&dot(projected,projected)>1e-10?normalize(projected):way;
+}
+float probeInfluence(vec3 place,vec3 center,float radius)
+{
+    float linear=radius>0.0?clamp(1.0-length(place-center)/max(radius,1e-6),0.0,1.0):0.0;
+    return linear*linear;
+}
+vec3 projectedEnvironment(vec3 place,vec3 way,float rough)
+{
+    vec3 first=skyAt(probeWay(place,way),rough);
+    if(secondProbeInfo.w<0.5)return first;
+    float wa=probeInfluence(place,probeCenter.xyz,secondProbeInfo.y);
+    float wb=probeInfluence(place,secondProbeCenter.xyz,secondProbeInfo.z);
+    float sum=wa+wb;
+    float fallback=clamp(secondProbeCenter.w,0.0,1.0);
+    float weight=sum>0.0?mix(fallback,wb/max(sum,1e-20),clamp(sum*1000.0,0.0,1.0)):fallback;
+    if(weight<=0.0)return first;
+    vec3 second=textureLod(effectExtra1,skyPlace(secondProbeWay(place,way)),rough*secondProbeInfo.x).rgb;
+    return mix(first,second,weight);
+}
+)");
+                shading.replace(shading.find(oldCall),oldCall.size(),"projectedEnvironment(place, reflect(-toEye, normal), rough)");
+                Shaders candidates[2]={};
+                const std::string copies=std::string(shaders::kCopies)+shaders::kMeshVertex;
+                const char* fragment[]={common.c_str(),shading.c_str(),shaders::kMeshFragment};
+                char error[4096]={};
+                for(u32 p=0;p<2;++p)
+                {
+                    const char* vertex[]={common.c_str(),p?copies.c_str():shaders::kMeshVertex};
+                    if(!build(vertex,2,fragment,3,candidates[p],error,sizeof(error),m_rays))
+                    {
+                        for(auto& candidate:candidates)freeShaders(candidate);
+                        NX_WARN("metal: dual probe projection unavailable: %.1500s",error);
+                        return false;
+                    }
+                }
+                for(u32 p=0;p<2;++p)
+                {
+                    freeShaders(m_space[p]);
+                    m_space[p]=candidates[p];
+                }
+                return true;
+            }
+
             bool createSpace()
             {
                 using namespace shaders;
@@ -2158,6 +2243,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                         return false;
                     }
                 }
+                m_dualProbeFine=createDualProbeShaders();
                 // The shadow map: the sun far and near, a spotlight, and a light all round's six faces in two more.
                 MTLTextureDescriptor* map = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kShadowFormat width:kShadowSize height:kShadowSize mipmapped:NO];
                 map.textureType = MTLTextureType2DArray;
@@ -2845,6 +2931,11 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 {
                     extras(images, *effect);
                 }
+                else if(!m_shadowing&&m_secondProbePicture)
+                {
+                    const auto* second=m_textures.get(m_secondProbePicture);
+                    if(second&&!second->volume)images.set(12,second->texture,sampler(Filter::Linear,Wrap::Repeat,0,second->mips>1));
+                }
                 return images;
             }
 
@@ -3142,7 +3233,8 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
             id<MTLSamplerState> m_shadowSampler = nil;
             MTLViewport m_shadowViewport = {};
             u32 m_viewOffset = 0;
-            Texture m_skyPicture;
+            Texture m_skyPicture,m_secondProbePicture;
+            bool m_dualProbeFine=false;
             Scissor m_area;
             bool m_shadowing = false;
             const MeshCopy* m_copies = nullptr;
