@@ -1545,6 +1545,43 @@ NX_TEST(nativeDiagonalLightmapAlignment)
     NX_EXPECT(covered==128);
     NX_EXPECT(out.vertices[1].u==1&&out.vertices[1].v==1);
 }
+NX_TEST(nativeMetricSingleTriangleLightmap)
+{
+    ModelData model;ModelBake recipe;recipe.sun=recipe.ambient=0;
+    recipe.lightCount=1;recipe.lights[0]={{4,1,0},{1,1,1},{0,-1,0},2,-2,-2,false};
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    mesh.vertex({4,0,0},{0,1,0},white,.75f,.5f);
+    mesh.vertex({1,0,1},{0,1,0},white,.25f,.75f);
+    mesh.vertex({10,0,0},{0,1,0},white,0,0);
+    mesh.vertex({10.1f,0,0},{0,1,0},white,1,0);
+    mesh.vertex({10,0,.1f},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    const Mat4 world=Mat4::scale({1,1,1});
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    const Vec2 a{uv[1].u-uv[0].u,uv[1].v-uv[0].v},b{uv[2].u-uv[0].u,uv[2].v-uv[0].v};
+    NX_EXPECT(fabsf(b.dot(b)/a.dot(a)-.125f)<.0001f);
+    NX_EXPECT(fabsf(a.dot(b)/a.dot(a)-.25f)<.0001f);
+    NX_EXPECT(out.vertices[0].u==.25f&&out.vertices[2].v==.75f);
+    const u32 x=static_cast<u32>(uv[1].u*side),y=static_cast<u32>(uv[1].v*side);
+    const u32 darkX=static_cast<u32>(uv[0].u*side),darkY=static_cast<u32>(uv[0].v*side);
+    if(x>=side||y>=side||darkX>=side||darkY>=side){NX_EXPECT(false);return;}
+    const auto expected=recipe.lightAt({4,0,0},{0,1,0});
+    NX_EXPECT(pixels[(y*side+x)*4]==static_cast<u8>(expected.x*255+.5f));
+    NX_EXPECT(pixels[(darkY*side+darkX)*4]==0);
+    u32 covered=0;
+    for(u32 i=0;i<side*side;++i)if(pixels[i*4+3]==255)++covered;
+    NX_EXPECT(covered==192); // 16x8 + 8x8
+    if(!recipe.atlas(mesh,world,out,pixels,side,nullptr,&model)||out.vertices.count()!=6)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(out.vertices[1].u-out.vertices[0].u==out.vertices[2].v-out.vertices[0].v);
+    const Vec3 degenerate[3]={{0,0,0},{1,0,0},{2,0,0}};
+    ModelBake::IslandTriangle fallback{};
+    NX_EXPECT(!ModelBake::singleTriangleChart(degenerate,fallback));
+}
 NX_TEST(nativeLightmapChartBudget)
 {
     // Two large charts cannot both fit in a 32-square atlas with

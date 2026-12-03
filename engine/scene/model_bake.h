@@ -624,6 +624,26 @@ namespace nx
             const float span=fmaxf(hi.x-lo.x,hi.y-lo.y);
             for(u32 i=0;i<memberCount;++i)for(auto& uv:islands[members[i]].uv)uv=(uv-lo)/span;
         }
+        // Isolated UV2 faces also use their metric triangle rather than
+        // stretching every shape to a fixed right triangle. Degenerate
+        // geometry retains the legacy parameterization.
+        static bool singleTriangleChart(const Vec3 (&positions)[3],IslandTriangle& island)
+        {
+            const Vec3 edge=positions[1]-positions[0],delta=positions[2]-positions[0];
+            const Vec3 face=edge.cross(delta);
+            if(!(edge.dot(edge)>1e-10f&&face.dot(face)>1e-12f))return false;
+            const Vec3 axis=edge.normalized(),perpendicular=face.normalized().cross(axis);
+            const Vec2 projected[3]={{0,0},{edge.length(),0},{delta.dot(axis),delta.dot(perpendicular)}};
+            for(u32 k=0;k<3;++k)island.uv[k]=projected[k];
+            const u32 member=0;alignIsland(&island,&member,1);
+            Vec2 lo=island.uv[0],hi=lo;
+            for(const auto& uv:island.uv)
+            {lo={fminf(lo.x,uv.x),fminf(lo.y,uv.y)};hi={fmaxf(hi.x,uv.x),fmaxf(hi.y,uv.y)};}
+            const float span=fmaxf(hi.x-lo.x,hi.y-lo.y);
+            if(!(span>1e-6f&&span<1e30f))return false;
+            for(auto& uv:island.uv)uv=(uv-lo)/span;
+            return true;
+        }
         // Closest point on a projected triangle; exact barycentric weights
         // inside, nearest edge outside (including the padding texels).
         static float chartWeights(Vec2 point,const Vec2 (&v)[3],float (&weights)[3])
@@ -706,7 +726,15 @@ namespace nx
                 const u32 chartCount=charts.count();
                 if(uv2)for(u32 tri=0;tri<triangles;++tri)
                 {
-                    if(islands[tri].leader!=tri||islands[tri].next==~0u)continue;
+                    if(islands[tri].leader!=tri)continue;
+                    if(islands[tri].next==~0u)
+                    {
+                        Vec3 positions[3];worldTriangle(source,world,tri,positions);
+                        if(!singleTriangleChart(positions,islands[tri]))
+                        {
+                            islands[tri].uv[0]={0,0};islands[tri].uv[1]={1,0};islands[tri].uv[2]={0,1};
+                        }
+                    }
                     auto& chart=charts[islands[tri].chart];
                     chart.extentX=chart.extentY=0;
                     for(u32 member=tri;member!=~0u;member=islands[member].next)
@@ -751,6 +779,7 @@ namespace nx
                 const u32 chart=model?islands[tri].chart:tri;
                 const u32 leader=model?islands[tri].leader:tri;
                 const bool joined=model&&(leader!=tri||islands[tri].next!=~0u);
+                const bool metricChart=joined||(model&&uv2);
                 const u32 tile=model?charts[chart].tile:atlasTile;
                 const float span=static_cast<float>(tile-3);
                 const u32 chartW=model?chartWidth(charts[chart]):tile,chartH=model?chartHeight(charts[chart]):tile;
@@ -765,8 +794,8 @@ namespace nx
                         inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
                         inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz);
                     // Keep every part and LOD index range unchanged.
-                    Vec2 local=joined?islands[tri].uv[corner]:Vec2(corner==1?1.f:0.f,corner==2?1.f:0.f);
-                    if(joined)local=packedChartUv(charts[chart],local);
+                    Vec2 local=metricChart?islands[tri].uv[corner]:Vec2(corner==1?1.f:0.f,corner==2?1.f:0.f);
+                    if(metricChart)local=packedChartUv(charts[chart],local);
                     const gpu::LightmapUv uv{(static_cast<float>(ox)+1.5f+local.x*span)/size,
                         (static_cast<float>(oy)+1.5f+local.y*span)/size};
                     if(uv2){if(!uv2->push(uv))return false;}
@@ -800,7 +829,7 @@ namespace nx
                     float c=clamp((static_cast<float>(y)-1)/span,0,1);
                     if(b+c>1){const float excess=(b+c-1)*.5f;b-=excess;c-=excess;}
                     float weights[3]={1-b-c,b,c};u32 selectedSurface=0;
-                    if(joined)
+                    if(metricChart)
                     {
                         const Vec2 sample=unpackedChartUv(charts[chart],{(static_cast<float>(x)-1)/span,(static_cast<float>(y)-1)/span});
                         float best=1e30f;
