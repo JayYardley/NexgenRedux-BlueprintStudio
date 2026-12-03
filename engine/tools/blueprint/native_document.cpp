@@ -3020,7 +3020,6 @@ namespace nx
                     candidateReflectance[count]=box.colour*gain;candidateOwners[count]=box.node;
                     candidates[count]={point,normal,{std::clamp(light.x*box.colour.x,0.f,1.f)*gain,
                         std::clamp(light.y*box.colour.y,0.f,1.f)*gain,std::clamp(light.z*box.colour.z,0.f,1.f)*gain},area};
-                    scores[count]=bakedIndirect::illuminatedPriority(candidates[count],candidateReflectance[count]);
                     ++count;
                 }
             }
@@ -3032,15 +3031,14 @@ namespace nx
                     offline->emitters(offline->user,node,candidates+count,emission,candidateOwners+count,bakedIndirect::maxCandidates));
                 for(unsigned i=0;i<added;++i)
                 {
-                    const unsigned at=count+i;
-                    auto& patch=candidates[at];
+                    const unsigned candidateIndex=count+i;
+                    auto& patch=candidates[candidateIndex];
                     const Vec3 albedo=patch.colour;
-                    const Vec3 light=directAt(patch.place,patch.normal,candidateOwners[at]);
-                    candidateReflectance[at]=albedo*gain;
+                    const Vec3 light=directAt(patch.place,patch.normal,candidateOwners[candidateIndex]);
+                    candidateReflectance[candidateIndex]=albedo*gain;
                     const auto glow=emission[i];
                     patch.colour={std::clamp(light.x*albedo.x+glow.x,0.f,1.f)*gain,
                         std::clamp(light.y*albedo.y+glow.y,0.f,1.f)*gain,std::clamp(light.z*albedo.z+glow.z,0.f,1.f)*gain};
-                    scores[at]=bakedIndirect::illuminatedPriority(patch,candidateReflectance[at]);
                 }
                 count+=added;
             }
@@ -3052,7 +3050,33 @@ namespace nx
                 chosen=count;
                 for(unsigned i=0;i<chosen;++i)selected[i]=i;
             }
-            else chosen=bakedIndirect::selectCandidates(scores,candidateOwners,count,bakedIndirect::maxPatches,selected);
+            else
+            {
+                // Five representative points per known primitive face:
+                // center and four inset corners. Imported model geometry
+                // is not available here; use its origin without a cosine.
+                bakedIndirect::ReceiverProbe probes[30]={};
+                unsigned probeCount=0;
+                if(modelReceiver)probes[probeCount++]={receiver,{}};
+                else
+                {
+                    constexpr float uv[5][2]={{.5f,.5f},{.15f,.15f},{.85f,.15f},{.15f,.85f},{.85f,.85f}};
+                    for(unsigned receiverFace=0;receiverFace<faces;++receiverFace)
+                    {
+                        const unsigned surface=faces==1?6u:receiverFace;
+                        const auto normal=rotation.rotate(bakedGeometry::normal(surface));
+                        for(const auto& sampleUv:uv)
+                        {
+                            const auto local=bakedGeometry::point(surface,sampleUv[0],sampleUv[1]);
+                            probes[probeCount++]={receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*.005f,normal};
+                        }
+                    }
+                }
+                for(unsigned candidate=0;candidate<count;++candidate)
+                    scores[candidate]=bakedIndirect::receiverPriority(candidates[candidate],candidateReflectance[candidate],
+                        probes,probeCount,[&](Vec3 point,Vec3 way,float distance){return !hidden(point,way,distance-.005f,node);});
+                chosen=bakedIndirect::selectCandidates(scores,candidateOwners,count,bakedIndirect::maxPatches,selected);
+            }
             for(unsigned i=0;i<chosen;++i)
             {
                 const unsigned from=selected[i];

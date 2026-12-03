@@ -20,6 +20,30 @@ namespace nx::bakedIndirect
         // peak rather than luminance so saturated colour is not penalized.
         return patch.area*(peak(patch.colour)+.1f*peak(reflectance));
     }
+    struct ReceiverProbe {Vec3 place,normal;};
+    // Use the same finite patch solid-angle and cosine approximation as
+    // runtime sampling, but keep a small bounded global transport reserve.
+    // A zero receiver normal denotes an unknown imported mesh orientation.
+    template<class Visible>
+    float receiverPriority(const Patch& patch,Vec3 reflectance,const ReceiverProbe* probes,unsigned count,Visible visible)
+    {
+        if(!(patch.area>0))return 0;
+        const float energy=peak(patch.colour)+.1f*peak(reflectance);
+        float local=0;
+        for(unsigned i=0;i<count;++i)
+        {
+            const auto& probe=probes[i];
+            const Vec3 delta=patch.place-probe.place;
+            const float d2=delta.dot(delta);
+            if(!(d2>=.0001f))continue;
+            const float distance=sqrtf(d2);
+            const Vec3 way=delta/distance;
+            const float receive=probe.normal.dot(probe.normal)>0?fmaxf(0,probe.normal.dot(way)):1.f;
+            const float weight=receive*fmaxf(0,-patch.normal.dot(way))*patch.area/(3.14159265f*d2+patch.area);
+            if(weight>local&&visible(probe.place,way,distance))local=weight;
+        }
+        return energy*(local+.05f*patch.area/(1.f+patch.area));
+    }
     template<class Owner>
     unsigned selectCandidates(const float* scores,const Owner* owners,unsigned count,unsigned capacity,unsigned* selected)
     {

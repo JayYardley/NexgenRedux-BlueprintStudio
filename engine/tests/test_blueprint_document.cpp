@@ -121,6 +121,26 @@ NX_TEST(nativeStaticModelBakeRecipe)
     }
     NX_EXPECT(doc.setSceneLighting("Screen","bakeResolution","0",error)&&compileBlueprint(doc,source,error)&&source.find("bakedModel")==std::string::npos);
 }
+NX_TEST(nativeReceiverAwareBouncePriority)
+{
+    using namespace bakedIndirect;
+    const Patch nearPatch={{0,1,0},{0,-1,0},{.3f,0,0},1};
+    const Patch farPatch={{0,10,0},{0,-1,0},{.5f,0,0},1};
+    const ReceiverProbe probes[]={{{0,0,0},{0,1,0}}};
+    const auto visible=[](Vec3,Vec3,float){return true;};
+    const auto blocked=[](Vec3,Vec3,float){return false;};
+    const float nearScore=receiverPriority(nearPatch,{},probes,1,visible);
+    const float farScore=receiverPriority(farPatch,{},probes,1,visible);
+    NX_EXPECT(nearScore>farScore);
+    const float blockedScore=receiverPriority(nearPatch,{},probes,1,blocked);
+    NX_EXPECT(blockedScore>0&&blockedScore<nearScore&&blockedScore<farScore);
+    const ReceiverProbe reversed[]={{{0,0,0},{0,-1,0}}};
+    NX_EXPECT(receiverPriority(nearPatch,{},reversed,1,visible)==blockedScore);
+    const ReceiverProbe modelOrigin[]={{{0,0,0},{}}};
+    NX_EXPECT(receiverPriority(nearPatch,{},modelOrigin,1,visible)==nearScore);
+    const ReceiverProbe largeSurface[]={{{10,0,0},{0,1,0}},{{0,0,0},{0,1,0}}};
+    NX_EXPECT(receiverPriority(nearPatch,{},largeSurface,2,visible)==nearScore);
+}
 NX_TEST(nativeMixedGeometryBounceBudget)
 {
     BlueprintDocument doc;doc.create();std::string error,receiver,box;
@@ -141,7 +161,7 @@ NX_TEST(nativeMixedGeometryBounceBudget)
     offline.emitters=[](void*,size_t,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned capacity)->unsigned
     {
         if(!capacity)return 0;
-        patches[0]={{42,1,0},{0,1,0},{0,0,0},1};emission[0]={1,0,0};owners[0]=999;
+        patches[0]={{42,1,0},{0,-1,0},{0,0,0},1};emission[0]={1,0,0};owners[0]=999;
         return 1;
     };
     const auto& graph=doc.graphs[0];
