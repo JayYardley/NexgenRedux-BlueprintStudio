@@ -731,7 +731,7 @@ namespace nx
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
         m_outputEntries.clear();m_outputOpen=false;m_outputQuery.clear();m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);
         m_locationBack.clear();m_locationForward.clear();m_graphBookmarks.clear();m_restoringLocation=false;
-        m_traceRunFiltered=false;m_traceRunFilter=0;
+        m_traceRunFiltered=false;m_traceRunFilter=0;m_traceActorEpoch=m_traceActorEntity=0;
         m_nextBookmark=1;m_bookmarkBaseline.clear();m_bookmarkProtected=false;
         m_dockedClass=0;m_classFirst=0;m_classFilter.clear();m_classEditKey.clear();m_classSearch=false;m_classAxes.clear();m_classCollapsed.clear();
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
@@ -8270,7 +8270,7 @@ namespace nx
     bool BlueprintWorkspace::startTrace(Services& s)
     {
         stopTrace();m_liveTraceClock=0;m_traceHits.clear();m_traceValues.clear();m_traceLocation={};m_traceBudget=128;m_traceSelected=m_traceFirst=m_traceDetailFirst=0;m_traceShowStack=false;
-        m_traceRunFiltered=false;m_traceRunFilter=0;
+        m_traceRunFiltered=false;m_traceRunFilter=0;m_traceActorEpoch=m_traceActorEntity=0;
         if(!m_traceEnabled)return true;
         if(!s.debugger||!s.debugger->startLocalTrace(*s.host,[](void* user,const char* section,int line,u32 run,asIScriptContext* context)
         {static_cast<BlueprintWorkspace*>(user)->traceLine(section,line,run,context);},this))
@@ -8303,6 +8303,7 @@ namespace nx
         if(m_traceBudget)--m_traceBudget;
         if(m_traceHits.size()>=32)m_traceHits.erase(m_traceHits.begin());
         TraceHit hit{location,line,run};hit.time=m_liveTraceClock;
+        ScriptDebugger::traceActorIdentity(context,hit.epoch,hit.entity);
         m_traceDebugger->traceValues(context,hit.values);m_traceDebugger->traceStack(context,hit.stack);
         m_traceHits.push_back(std::move(hit));
         // Snapshot first watched statement before it executes. Otherwise keep the last sampled node.
@@ -8324,11 +8325,13 @@ namespace nx
     {
         std::vector<size_t> rows;
         for(size_t i=0;i<m_traceHits.size();++i)
-            if(!m_traceRunFiltered||m_traceHits[i].run==m_traceRunFilter)rows.push_back(i);
+            if((!m_traceRunFiltered||m_traceHits[i].run==m_traceRunFilter)&&
+                (!m_traceActorEntity||(m_traceHits[i].epoch==m_traceActorEpoch&&m_traceHits[i].entity==m_traceActorEntity)))rows.push_back(i);
         return rows;
     }
     void BlueprintWorkspace::cycleTraceRun()
     {
+        m_traceActorEpoch=m_traceActorEntity=0;
         std::vector<unsigned> runs;
         for(const auto& hit:m_traceHits)
             if(std::find(runs.begin(),runs.end(),hit.run)==runs.end())runs.push_back(hit.run);
@@ -8339,6 +8342,26 @@ namespace nx
             const auto at=std::find(runs.begin(),runs.end(),m_traceRunFilter);
             if(at==runs.end()||at+1==runs.end())m_traceRunFiltered=false;
             else m_traceRunFilter=*(at+1);
+        }
+        const auto rows=traceDisplayRows();
+        m_traceFirst=rows.size()>8?rows.size()-8:0;m_traceDetailFirst=0;
+        if(!rows.empty()){m_traceSelected=rows.back();m_traceLocation=m_traceHits[m_traceSelected].location;focusTraceNode();}
+    }
+    void BlueprintWorkspace::cycleTraceActor()
+    {
+        m_traceRunFiltered=false;
+        std::vector<std::pair<u32,u32>> actors;
+        for(const auto& hit:m_traceHits)if(hit.epoch&&hit.entity)
+        {
+            const auto key=std::make_pair(hit.epoch,hit.entity);
+            if(std::find(actors.begin(),actors.end(),key)==actors.end())actors.push_back(key);
+        }
+        const auto at=std::find(actors.begin(),actors.end(),std::make_pair(m_traceActorEpoch,m_traceActorEntity));
+        if(actors.empty()||(at!=actors.end()&&at+1==actors.end()))m_traceActorEpoch=m_traceActorEntity=0;
+        else
+        {
+            const auto key=at==actors.end()?actors.front():*(at+1);
+            m_traceActorEpoch=key.first;m_traceActorEntity=key.second;
         }
         const auto rows=traceDisplayRows();
         m_traceFirst=rows.size()>8?rows.size()-8:0;m_traceDetailFirst=0;
@@ -8355,7 +8378,7 @@ namespace nx
     {
         m_tracePaused=true;m_tracePending=false;m_traceStep=false;
         // Every new pause initially shows all real sampled runs, including a breakpoint hit.
-        m_traceRunFiltered=false;
+        m_traceRunFiltered=false;m_traceActorEpoch=m_traceActorEntity=0;
         m_traceSelected=m_traceHits.empty()?0:m_traceHits.size()-1;m_traceFirst=m_traceHits.size()>8?m_traceHits.size()-8:0;m_traceDetailFirst=0;
         m_tracePointer=s.input->wantsPointer();m_traceTyping=s.input->typing();
         s.screens->setDevelopmentPaused(true);
@@ -8515,7 +8538,8 @@ namespace nx
                 const float x=scale>0?(raw.mouseX-(canvas.pixelWidth()-kBaseWidth*scale)*0.5f)/scale:0;
                 const float y=scale>0?(raw.mouseY-(canvas.pixelHeight()-kBaseHeight*scale)*0.5f)/scale:0;
                 const float wheel=s.input->wheel();
-                if(click&&in(x,y,620,352,1256,379))cycleTraceRun();
+                if(click&&in(x,y,620,352,931,379))cycleTraceRun();
+                if(click&&in(x,y,937,352,1256,379))cycleTraceActor();
                 const auto traceRows=traceDisplayRows();
                 if(in(x,y,24,415,604,600))
                 {
@@ -8591,9 +8615,13 @@ namespace nx
             c.text(*m_font,"EXECUTION TRACE / FRAME-BOUNDARY PAUSE",24,358,accent);
             c.text(*m_font,"Historical samples, not live VM state",24,386,muted);
             c.text(*m_font,"Recent statements (scroll and select)",24,407,muted);
-            const auto runLabel=m_traceRunFiltered?"Execution run "+std::to_string(m_traceRunFilter)+" (click to cycle)":"All execution runs (click to filter)";
-            studioButton(c,620,352,636,27,studioRaised,m_traceRunFiltered?accent:studioBorder);
-            c.text(*m_font,runLabel.c_str(),938,355,text,Align::Center);
+            const auto runLabel=m_traceRunFiltered?"Run "+std::to_string(m_traceRunFilter):"All execution runs";
+            const bool actors=std::any_of(m_traceHits.begin(),m_traceHits.end(),[](const TraceHit& hit){return hit.epoch&&hit.entity;});
+            const auto actorLabel=m_traceActorEntity?"Actor "+std::to_string(m_traceActorEntity)+" / "+std::to_string(m_traceActorEpoch):actors?"All actors / select":"No verified actor samples";
+            studioButton(c,620,352,311,27,studioRaised,m_traceRunFiltered?accent:studioBorder);
+            c.text(*m_font,runLabel.c_str(),775,355,text,Align::Center);
+            studioButton(c,937,352,319,27,studioRaised,m_traceActorEntity?accent:studioBorder);
+            c.clip(940,352,313,27);c.text(*m_font,actorLabel.c_str(),1096,355,actors?text:muted,Align::Center);c.noClip();
             auto tab=[&](float x,float w,const char* label,bool selected){c.roundRect(x,382,w,32,4,selected?studioAction:studioField);c.text(*m_font,label,x+w*0.5f,388,text,Align::Center);};
             tab(620,205,"Sampled values",!m_traceShowStack);tab(832,205,"Call stack",m_traceShowStack);tab(1044,212,"Focus node",false);
             c.clip(24,424,580,176);
@@ -8604,7 +8632,7 @@ namespace nx
                 if(hit.location.graph>=m_document.graphs.size()||hit.location.node>=m_document.graphs[hit.location.graph].nodes.size())continue;
                 const auto& graph=m_document.graphs[hit.location.graph];const float y=424+22*static_cast<float>(i-m_traceFirst);
                 if(at==m_traceSelected)c.rect(24,y,580,22,studioAction);
-                c.text(*m_font,shorten("Run "+std::to_string(hit.run)+" / "+graph.name+" / "+title(graph.nodes[hit.location.node])+" : "+std::to_string(hit.line),64).c_str(),30,y+2,text);
+                c.text(*m_font,shorten((hit.entity?"Actor "+std::to_string(hit.entity)+" / ":"")+"Run "+std::to_string(hit.run)+" / "+graph.name+" / "+title(graph.nodes[hit.location.node])+" : "+std::to_string(hit.line),64).c_str(),30,y+2,text);
             }
             c.noClip();c.clip(620,424,636,176);
             if(m_traceSelected<m_traceHits.size())
@@ -9293,7 +9321,7 @@ namespace nx
         {
             const auto location=mapRemoteLocation(hit.file,hit.fingerprint,hit.line);
             if(location.graph>=m_document.graphs.size()||location.node>=m_document.graphs[location.graph].nodes.size())continue;
-            m_remoteGraphHits.push_back({location,now,hit.run});
+            m_remoteGraphHits.push_back({location,now,hit.run,hit.epoch,hit.entity});
             if(m_remoteGraphHits.size()>64)m_remoteGraphHits.erase(m_remoteGraphHits.begin());
         }
         while(!m_remoteGraphHits.empty()&&now-m_remoteGraphHits.front().time>0.8)m_remoteGraphHits.erase(m_remoteGraphHits.begin());
@@ -9379,7 +9407,7 @@ namespace nx
         auto& info=view.summary;
         info=view.ready?(view.paused?"PAUSED - game is waiting for you.":"CONNECTED - game is running."):view.active?"CONNECTING...":"NOT CONNECTED";
         info+="\r\n"+m_device.status()+"\r\n";
-        info+="Trace run IDs identify execution runs, not actor instances. Actor inspection uses separate runtime entity IDs.\r\n";
+        info+=m_device.traceActorIdentitySupported()?"Trace can include verified actor ID + world epoch. Unassigned samples have no proven actor.\r\n":"This runtime does not report actor identities in traces; run IDs are not actors.\r\n";
         if(!view.scanStatus.empty())info+=view.scanStatus+"\r\n";
         if(!view.ready)info+="Launch the exported game on your Xbox (not the dashboard). It needs a media/debug folder. Auto-scan or enter its IPv4 address.\r\n";
         else if(view.paused)
@@ -9406,7 +9434,7 @@ namespace nx
                 {
                     const auto& location=m_remoteGraphHits[i].location;
                     if(location.graph<m_document.graphs.size()&&location.node<m_document.graphs[location.graph].nodes.size())
-                        info+="Run "+std::to_string(m_remoteGraphHits[i].run)+" / "+m_document.graphs[location.graph].name+" / "+title(m_document.graphs[location.graph].nodes[location.node])+"\r\n";
+                        info+=(m_remoteGraphHits[i].entity?"Actor "+std::to_string(m_remoteGraphHits[i].entity)+" @"+std::to_string(m_remoteGraphHits[i].epoch)+" / ":"")+"Run "+std::to_string(m_remoteGraphHits[i].run)+" / "+m_document.graphs[location.graph].name+" / "+title(m_document.graphs[location.graph].nodes[location.node])+"\r\n";
                 }
             }
         }
@@ -12956,7 +12984,7 @@ namespace nx
                     for(size_t i=1;i<m_traceHits.size()&&i<=m_traceSelected;++i)
                     {
                         const auto& a=m_traceHits[i-1];const auto& b=m_traceHits[i];
-                        if((!m_traceRunFiltered||b.run==m_traceRunFilter)&&a.run==b.run&&a.location.graph==m_graph&&b.location.graph==m_graph&&a.location.node==l.from&&b.location.node==l.to){color={1.f,0.72f,0.22f,1.f};break;}
+                        if((!m_traceRunFiltered||b.run==m_traceRunFilter)&&(!m_traceActorEntity||(a.epoch==m_traceActorEpoch&&a.entity==m_traceActorEntity&&b.epoch==m_traceActorEpoch&&b.entity==m_traceActorEntity))&&a.run==b.run&&a.location.graph==m_graph&&b.location.graph==m_graph&&a.location.node==l.from&&b.location.node==l.to){color={1.f,0.72f,0.22f,1.f};break;}
                     }
                 for(size_t j=1;j<points.size();++j)
                 {

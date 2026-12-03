@@ -861,6 +861,30 @@ namespace nx
         return at != kNone ? m_behaviours[at].object : nullptr;
     }
 
+    u32 World::debugBehaviourOwner(asIScriptObject* object) const
+    {
+        if(!object)return 0;
+        const auto* type=object->GetObjectType();
+        // Use only already registered behaviour classes; never register a class
+        // or execute a script getter from the debugger's line callback.
+        for(u32 i=0;i<m_classCount;++i)
+        {
+            const auto& cls=m_classes[i];
+            if(cls.type!=type||cls.entityProperty<0)continue;
+            const auto index=static_cast<asUINT>(cls.entityProperty);
+            if(object->GetPropertyTypeId(index)!=object->GetEngine()->GetTypeIdByDecl("Entity@"))return 0;
+            const auto* address=static_cast<EntityRef* const*>(object->GetAddressOfProperty(index));
+            const auto* ref=address?*address:nullptr;
+            if(!ref||ref->world!=this||!ref->id)return 0;
+            const auto* entity=find(ref->id);
+            if(!entity||entity->dying)return 0;
+            for(u32 at=entity->behaviour;at!=kNone;at=m_behaviours[at].next)
+                if(m_behaviours[at].object==object&&m_behaviours[at].ownerId==ref->id)return ref->id;
+            return 0;
+        }
+        return 0;
+    }
+
     bool World::startBehaviours()
     {
         // Starting one may add more.

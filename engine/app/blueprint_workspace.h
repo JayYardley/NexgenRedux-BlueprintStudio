@@ -509,7 +509,7 @@ namespace nx
         void pauseTrace(Services& services);
         void resumeTrace(Services& services,bool step);
         void traceLine(const char* section,int line,unsigned run,asIScriptContext* context);
-        struct TraceHit { BlueprintLocation location; int line; unsigned run; std::vector<std::string> values{},stack{}; double time=0; };
+        struct TraceHit { BlueprintLocation location; int line; unsigned run; std::vector<std::string> values{},stack{}; double time=0; u32 epoch=0,entity=0; };
         bool m_liveTraceView=false,m_liveTraceKey=false;
         double m_liveTraceClock=0;
         ScriptDebugger* m_traceDebugger=nullptr;
@@ -520,6 +520,8 @@ namespace nx
         size_t m_traceSelected=0,m_traceFirst=0,m_traceDetailFirst=0;
         bool m_traceShowStack=false,m_traceRunFiltered=false;
         unsigned m_traceRunFilter=0;
+        u32 m_traceActorEpoch=0,m_traceActorEntity=0;
+        void cycleTraceActor();
         std::vector<size_t> traceDisplayRows() const;
         void cycleTraceRun();
         std::string debugTargetSummary() const;
@@ -660,7 +662,7 @@ namespace nx
         void drawEntryText(Canvas& c,const char* value,float x,float y,Color ink,bool focused,const char* placeholder=nullptr,Align align=Align::Left,float available=0);
         bool m_caretVisible=true;
         BlueprintLocation mapRemoteLocation(const std::string& file,const std::string& fingerprint,unsigned line) const;
-        struct RemoteGraphHit {BlueprintLocation location;double time;unsigned run=0;};
+        struct RemoteGraphHit {BlueprintLocation location;double time;unsigned run=0;u32 epoch=0,entity=0;};
         std::vector<RemoteGraphHit> m_remoteGraphHits;
         std::vector<BlueprintScreenOutput> m_remoteMaps;
         std::vector<std::string> m_remoteFingerprints;

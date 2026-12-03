@@ -298,6 +298,8 @@ namespace nx
         // The first, or nullptr. No reference is added.
         asIScriptObject* behaviour(u32 id) const;
         asIScriptObject* behaviourAt(u32 id, u32 index) const;
+        // Debug sampling only: return the live owner of a genuinely attached object.
+        u32 debugBehaviourOwner(asIScriptObject* object) const;
 
         // --- Files ---
 

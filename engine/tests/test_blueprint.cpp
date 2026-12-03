@@ -461,6 +461,8 @@ NX_TEST(blueprintHierarchySpawnsNative2DAnd3DParentsAndBehaviours)
     const Vec2 worldMuzzle = world.worldPosition(muzzle);
     NX_EXPECT(fabsf(worldMuzzle.x - 160.0f) < 0.001f && fabsf(worldMuzzle.y - 220.0f) < 0.001f);
     NX_EXPECT(world.behaviourAt(weapon, 0) != nullptr && world.behaviourAt(weapon, 1) == nullptr);
+    NX_EXPECT(world.debugBehaviourOwner(world.behaviourAt(weapon,0))==weapon);
+    NX_EXPECT(world.debugBehaviourOwner(object)==0&&world.debugBehaviourOwner(nullptr)==0);
     const u32 root = world.findNamed("Root3D"), child = world.findNamed("Child3D");
     NX_EXPECT(root != 0 && child != 0 && world.parentOf(child) == root);
     const Vec3 worldChild = world.space().worldPlace(child);
