@@ -1,6 +1,7 @@
 #include "scene/space.h"
 #include "scene/hulls.h"
 #include "scene/baked_surface.h"
+#include "scene/model_bake.h"
 #include "scene/world.h"
 #include "platform/platform.h"
 
@@ -174,7 +175,7 @@ namespace nx
         {
             const char* key = v.key();
             const auto is = [key](const char* name) { return strcmp(key, name) == 0; };
-            if (is("place") || is("bakedLightmap") || is("probeRadius") || is("probeAmbient") || is("probeRefresh") || is("probeBox") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
+            if (is("place") || is("bakedLightmap") || is("bakedModel") || is("probeRadius") || is("probeAmbient") || is("probeRefresh") || is("probeBox") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
             {
                 continue;
             }
@@ -430,6 +431,17 @@ namespace nx
         // Hex RGB is emitted by the desktop compiler only. Validate the
         // exact bounded length before allocation; a failed GPU upload
         // leaves the original dynamically lit surface intact.
+        const auto modelBake=json["bakedModel"];
+        if(modelBake.exists())
+        {
+            ModelBake recipe;
+            if(!recipe.read(modelBake))return m_world.fail(file,modelBake.line(),"%s","Invalid static model bake");
+            if(auto* appearance=getAppearance(id);appearance&&appearance->model)
+            {
+                appearance->modelBake=create<ModelBake>(MemTag::Scene,recipe);
+                appearance->bakedAt=getSpatial(id)->world;
+            }
+        }
         const auto baked=json["bakedLightmap"];
         if(baked.exists())
         {

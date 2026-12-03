@@ -62,6 +62,28 @@ NX_TEST(nativeStaticPlaneLightmapBake)
         if(pixels.size()==6*16*16*6)NX_EXPECT(pixels.substr(4*16*16*6,6)!=pixels.substr(5*16*16*6,6));
     }
 }
+NX_TEST(nativeStaticModelBakeRecipe)
+{
+    BlueprintDocument doc;doc.create();std::string error,id,block,light,source;
+    const bool built=doc.createPlacedPrimitive("Screen","box","0,0,0",id,error)&&
+        doc.setVisualActorProperty(id,0,"model","asset:model/room.glb",error)&&
+        doc.createPlacedPrimitive("Screen","box","0,2,0",block,error)&&
+        doc.createPlacedPrimitive("Screen","light","2,3,0",light,error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built)return;
+    NX_EXPECT(source.find("bakedModel")!=std::string::npos);
+    const auto& graph=doc.graphs[0];
+    for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)if(pin.pin=="id"&&pin.value==id)
+    {
+        std::string actor;JsonTree tree;
+        const bool ok=doc.visualActorInstance(id,"Screen",graph.nodes[i].values,actor,error)&&
+            doc.bakeActorLightmap(graph,i,actor,error)&&tree.parse(actor.data(),actor.size());
+        NX_EXPECT(ok);if(!ok)return;
+        const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+        NX_EXPECT(recipe.count()==30&&recipe[0u].number()==1&&recipe[5u].number()==1&&recipe[6u].number()==1);
+    }
+    NX_EXPECT(doc.setSceneLighting("Screen","bakeResolution","0",error)&&compileBlueprint(doc,source,error)&&source.find("bakedModel")==std::string::npos);
+}
 NX_TEST(nativeReflectionProbeActorRoundTrip)
 {
     BlueprintDocument doc;doc.create();std::string error,id,bytes,source;

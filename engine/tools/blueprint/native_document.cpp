@@ -2824,7 +2824,7 @@ namespace nx
         }
         if(chain.size()+1!=graph.nodes.size()||std::find(chain.begin(),chain.end(),node)==chain.end())return true;
         std::vector<BakeBox> boxes;std::vector<BakeLight> lights;
-        BakeVector receiver{},size{};Quat rotation;unsigned receiverFaces=0,faces=0;
+        BakeVector receiver{},size{};Quat rotation;unsigned receiverFaces=0,faces=0,modelReceivers=0;bool modelReceiver=false;
         for(size_t index:chain)
         {
             const auto& n=graph.nodes[index];
@@ -2856,6 +2856,11 @@ namespace nx
                 receiverFaces+=count;
                 if(index==node){receiver=place;size=extent;rotation=turn;faces=count;}
             }
+            if(item["model"].isString()&&opaque&&!item["sprite"].exists()&&!item["animate"].exists()&&
+                item["glowing"].number()==0&&item["sway"].number()==0&&!item["impostor"].flag()&&extent.x>0&&extent.y>0&&extent.z>0)
+            {
+                ++modelReceivers;if(index==node)modelReceiver=true;
+            }
             if(box&&solid&&item["shadow"].flag(true))
                 boxes.push_back({place,extent*0.5f,turn.conjugate(),index});
             if(item["light"].exists()&&item["range"].number(8)>0&&lights.size()<16)
@@ -2869,11 +2874,30 @@ namespace nx
                     item["range"].number(8),angle>0?std::cos(angle):-2.f,angle>0?std::cos(angle*(1-softness)):-2.f,item["lightShadows"].flag()});
             }
         }
-        if(!faces||receiverFaces>32)return true;
+        if((!faces&&!modelReceiver)||receiverFaces>32)return true;
         const unsigned resolution=static_cast<unsigned>(settings.bakeResolution);
         const BakeVector sun=BakeVector{0.4f,0.8f,0.45f}*(1.f/std::sqrt(0.4f*0.4f+0.8f*0.8f+0.45f*0.45f));
         const float sunStrength=settings.mode=="inherit"?1.f:settings.sun,ambient=settings.mode=="inherit"?1.f:settings.ambient;
         const float shadow=settings.mode=="inherit"?0.75f:settings.shadows,reach=settings.mode=="inherit"?40.f:settings.shadowDistance;
+        if(modelReceiver)
+        {
+            // The native model loader owns actual vertex/LOD geometry. Export
+            // a small fixed scene recipe, evaluated once when that asset arrives.
+            if(modelReceivers>4||boxes.size()>8||lights.size()>8)return true;
+            JsonValue root;if(!root.parse(json.data(),json.size(),error))return false;
+            auto* recipe=root.find("entities")->at(0)->put("bakedModel");
+            if(!recipe)return false;
+            recipe->setArray();
+            const auto append=[&](double value){auto* field=recipe->add();if(!field)return false;field->setNumber(value);return true;};
+            const auto vec=[&](Vec3 value){return append(value.x)&&append(value.y)&&append(value.z);};
+            if(!append(1)||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
+                !append(static_cast<double>(boxes.size()))||!append(static_cast<double>(lights.size())))return false;
+            for(const auto& box:boxes)if(!vec(box.place)||!vec(box.half)||!append(box.inverse.x)||!append(box.inverse.y)||
+                !append(box.inverse.z)||!append(box.inverse.w))return false;
+            for(const auto& light:lights)if(!vec(light.place)||!vec(light.colour)||!vec(light.forward)||!append(light.radius)||
+                !append(light.outer)||!append(light.inner)||!append(light.shadows?1:0))return false;
+            json=root.write(true);error.clear();return true;
+        }
         static constexpr char hex[]="0123456789abcdef";
         std::string pixels;pixels.reserve(static_cast<size_t>(resolution)*resolution*6*faces);
         for(unsigned face=0;face<faces;++face)

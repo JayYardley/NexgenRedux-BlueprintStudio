@@ -1,5 +1,6 @@
 #include "scene/space.h"
 #include "scene/reflection_probe.h"
+#include "scene/model_bake.h"
 #include "base/log.h"
 #include "scene/world.h"
 
@@ -429,6 +430,7 @@ float4 effect(float2 uv, float4 color)
         if(a.bakedLightmap){m_assets.release(a.bakedLightmap);a.bakedLightmap=nullptr;}
         if(a.bakedSurface&&m_solids&&m_solids->device())m_solids->device()->destroyMesh(a.bakedSurface);
         a.bakedSurface={};
+        destroy(a.modelBake);a.modelBake=nullptr;a.bakedModelReady=false;
         if (a.sprite)
         {
             m_assets.release(a.sprite);
@@ -562,6 +564,9 @@ float4 effect(float2 uv, float4 color)
         if (Appearance* a = appearance(id))
         {
             m_assets.addRef(model);
+            destroy(a->modelBake);a->modelBake=nullptr;a->bakedModelReady=false;
+            if(a->bakedSurface&&m_solids&&m_solids->device())m_solids->device()->destroyMesh(a->bakedSurface);
+            a->bakedSurface={};
             if (a->model)
             {
                 m_assets.release(a->model);
@@ -1781,6 +1786,31 @@ float4 effect(float2 uv, float4 color)
         }
     }
 
+    // Do at most one model per ordinary draw; consume its recipe whether
+    // it succeeds or falls back. No repeated per-frame lighting calculation.
+    void Space::prepareBakedModel(gpu::Device& device)
+    {
+        for(auto& a:m_appearances)
+        {
+            if(!a.modelBake||!a.model||!a.model->ready)continue;
+            auto* recipe=a.modelBake;a.modelBake=nullptr;
+            const auto part=m_world.m_entities[a.owner].parts3[0];
+            const auto* model=a.model->model;
+            if(model&&part!=kNone&&!a.model->failed&&recipe->eligible(*model)&&
+                !a.custom&&!a.sprite&&!a.effect&&!a.copies&&!a.impostor&&!a.sway&&!a.glow&&a.blend==gpu::Blend::None&&
+                memcmp(a.bakedAt.m,m_spatials[part].world.m,sizeof(a.bakedAt.m))==0)
+            {
+                MeshData mesh;
+                if(recipe->mesh(model->mesh,a.bakedAt,mesh))
+                {
+                    a.bakedSurface=device.createMesh(mesh.vertices.begin(),mesh.vertices.count(),mesh.indices.begin(),mesh.indices.count(),false);
+                    a.bakedModelReady=static_cast<bool>(a.bakedSurface);
+                }
+            }
+            destroy(recipe);return;
+        }
+    }
+
     // Either what is solid, or what can be seen through.
     void Space::drawAppearance(const Appearance& a, u32 detail, const gpu::View& view, bool shadow, bool see)
     {
@@ -1855,7 +1885,9 @@ float4 effect(float2 uv, float4 color)
             {
                 return;
             }
-            draw.mesh = model->weights.count() ? a.bent : model->gpuMesh;
+            const bool prelit=!shadow&&a.bakedModelReady&&a.bakedSurface&&(!a.texture||ownTexture)&&!a.custom&&!a.sprite&&!a.effect&&!a.copies&&
+                !a.impostor&&!a.sway&&!a.glow&&a.blend==gpu::Blend::None&&memcmp(a.bakedAt.m,world.m,sizeof(world.m))==0;
+            draw.mesh = prelit?a.bakedSurface:model->weights.count() ? a.bent : model->gpuMesh;
             if (!draw.mesh)
             {
                 return;
@@ -1896,6 +1928,7 @@ float4 effect(float2 uv, float4 color)
                 d.materialMap = map(part.materialMap);
                 d.emissiveMap = map(part.emissiveMap);
                 d.occlusionMap = map(part.occlusionMap);
+                if(prelit){d.lit=false;d.physical=false;d.glow=1;d.shine=0;d.lightCount=0;}
                 drawEach(a, d, shadow);
             }
             return;
@@ -2170,7 +2203,7 @@ float4 effect(float2 uv, float4 color)
         }
         canvas.finish();
         gpu::Device& device = *m_solids->device();
-        if(!m_probeCapturing)updateReflectionProbe(canvas,device);
+        if(!m_probeCapturing){prepareBakedModel(device);updateReflectionProbe(canvas,device);}
         if (w <= 0 || h <= 0)
         {
             x = y = 0;

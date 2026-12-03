@@ -172,13 +172,17 @@ namespace nx
         bool stale = true;
     };
 
+    struct ModelBake;
+
     struct Appearance
     {
         u32 owner;
         Asset* model;          // held
         Asset* texture;        // held; instead of the model's own
         Asset* bakedLightmap;  // held; optional static untextured plane lighting
-        gpu::Mesh bakedSurface; // plane or box with prelit vertex colours, owned
+        gpu::Mesh bakedSurface; // prelit surface/model vertex colours, owned
+        ModelBake* modelBake;  // owned until static model upload completes
+        bool bakedModelReady;
         Mat4 bakedAt;          // world transform the offline bake belongs to
         CustomMesh* custom;    // held
         EffectUse* effect;     // held
@@ -824,6 +828,7 @@ namespace nx
         int rootOf(const Appearance& a, int animation) const;
         Vec3 travelled(const Appearance& a, int animation, float from, float to, bool wrapped) const;
         void advance(const Appearance& a, int animation, float& time, float dt, bool loop) const;
+        void prepareBakedModel(gpu::Device& device);
         void drawAppearance(const Appearance& a, u32 detail, const gpu::View& view, bool shadow, bool see);
         void pickLights(const gpu::View& view, const Vec3& middle, float radius, gpu::MeshDraw& draw) const;
         // A ball round what it shows, all its copies if it has them, and round one alone.

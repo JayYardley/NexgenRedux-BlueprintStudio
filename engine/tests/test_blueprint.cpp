@@ -10,6 +10,7 @@
 #include "scene/reflection_probe.h"
 #include "gpu/mesh_uniforms.h"
 #include "scene/baked_surface.h"
+#include "scene/model_bake.h"
 #include "scene/hulls.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
@@ -1164,6 +1165,26 @@ NX_TEST(nativeTexturedLightmapMesh)
     NX_EXPECT(middle.u==0.5f&&middle.v==0.5f&&middle.r==120&&middle.g==120&&middle.b==128&&middle.a==255);
     NX_EXPECT(last.u==1&&last.v==1&&last.x==0.5f&&last.z==0.5f&&last.r==240&&last.g==240);
     NX_EXPECT(mesh.indices[0]==0&&mesh.indices[1]==9&&mesh.indices[2]==10);
+}
+NX_TEST(nativeStaticModelVertexBake)
+{
+    ModelBake recipe;JsonTree tree;
+    const char valid[]="[1,1,1,0.75,40,0,0]";
+    NX_EXPECT(tree.parse(valid,sizeof(valid)-1)&&recipe.read(tree.root()));
+    const char invalid[]="[1,1,1,0.75,40,9,0]";
+    NX_EXPECT(tree.parse(invalid,sizeof(invalid)-1)&&!recipe.read(tree.root()));
+    MeshData source,output;
+    const gpu::Color white{1,1,1,1};
+    source.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    source.vertex({1,0,0},{0,-1,0},white,.75f,.5f);
+    source.vertex({0,0,1},{0,0,1},white,.25f,.75f);
+    source.triangle(0,1,2);
+    NX_EXPECT(recipe.mesh(source,Mat4::scale({2,1,3}),output));
+    if(output.vertices.count()!=3){NX_EXPECT(false);return;}
+    NX_EXPECT(output.vertices[0].r>output.vertices[1].r&&output.vertices[1].r>0);
+    NX_EXPECT(output.vertices[0].u==.25f&&output.vertices[1].u==.75f&&output.vertices[2].v==.75f);
+    NX_EXPECT(output.indices.count()==3&&output.indices[2]==2&&source.vertices[0].r==255);
+    ModelData model;NX_EXPECT(!recipe.eligible(model));
 }
 NX_TEST(nativeBakedBoxMesh)
 {
