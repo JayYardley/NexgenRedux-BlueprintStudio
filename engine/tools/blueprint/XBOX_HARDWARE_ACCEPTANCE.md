@@ -67,3 +67,5 @@ Record exact commit, export checksum, resolution, console details, baseline/bake
 - D3D12 HDR probe (NOT RUN): force D3D12 without DXR, capture bright emissive source, compare float radiance above one, mip roughness and blend, readback orientation and standard LDR targets, check resource barriers/descriptor lifecycle with debug layer. Original Xbox remains unchanged.
 
 - OpenGL HDR probes (NOT RUN): verify float FBO completeness, >1 radiance readback, vertical orientation, spherical mip seams/poles, LDR fallback and target lifecycle on Linux/macOS GL 3.3. No Xbox change.
+
+- Vulkan HDR (NOT RUN): verify RGBA16F capture with ray queries disabled, half-float radiance and orientation, all mip levels and barriers with validation layers, LDR fallback and ordinary target lifecycle.

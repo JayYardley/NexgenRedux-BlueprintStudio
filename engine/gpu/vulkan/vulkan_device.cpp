@@ -22,6 +22,8 @@
 #include "base/handle.h"
 #include "base/log.h"
 #include "base/memory.h"
+#include "base/grow_array.h"
+#include "scene/reflection_probe.h"
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -552,26 +554,99 @@ namespace nx::gpu
                 return t ? t->info : TextureInfo();
             }
 
+            bool supportsHdrProbe() const override
+            {
+                VkFormatProperties props={};
+                vkGetPhysicalDeviceFormatProperties(m_gpu,kBrightFormat,&props);
+                constexpr VkFormatFeatureFlags needed=VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT|
+                    VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT|VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|
+                    VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT|VK_FORMAT_FEATURE_TRANSFER_SRC_BIT|VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+                return (props.optimalTilingFeatures&needed)==needed;
+            }
+
+            template<class T> Texture createFilteredProbe(const T* pixels,u32 width,u32 height,bool hdr)
+            {
+                using namespace reflectionProbe;
+                if(!pixels||!width||!height||width>256||height>128||(width&(width-1))||(height&(height-1)))return {};
+                const auto components=mipComponents(width,height);
+                GrowArray<T,MemTag::General> chain;
+                if(!chain.reserve(static_cast<u32>(components)))return {};
+                chain.resize(static_cast<u32>(components));
+                memcpy(chain.begin(),pixels,static_cast<size_t>(width)*height*4*sizeof(T));
+                TextureSlot t;
+                t.format=hdr?kBrightFormat:kScreenFormat;
+                t.fullWidth=t.info.width=width;t.fullHeight=t.info.height=height;
+                t.mips=mipCount(width,height);t.info.bytes=components*(hdr?2:1);
+                VkBufferImageCopy copies[10]={};
+                u32 w=width,h=height;size_t offset=0;
+                for(u32 level=0;level<t.mips;++level)
+                {
+                    copies[level].bufferOffset=offset*(hdr?2:1);
+                    copies[level].imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,level,0,1};
+                    copies[level].imageExtent={w,h,1};
+                    const size_t next=offset+static_cast<size_t>(w)*h*4;
+                    if(level+1<t.mips)filterMip(chain.begin()+offset,w,h,chain.begin()+next);
+                    offset=next;w=mipDimension(w);h=mipDimension(h);
+                }
+                Block staging;
+                if(!makeImage(t)||!makeBlock(staging,t.info.bytes,VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
+                {freeBlock(staging);freeTexture(t);return {};}
+                if(hdr)
+                {
+                    auto* half=static_cast<u16*>(staging.mapped);
+                    for(size_t i=0;i<components;++i)half[i]=encodeHalf(static_cast<float>(chain[static_cast<u32>(i)]));
+                }
+                else memcpy(staging.mapped,chain.begin(),t.info.bytes);
+                VkCommandBuffer once=beginOnce();bool fine=false;
+                if(once)
+                {
+                    VkCommandBuffer drawing=m_commands;m_commands=once;
+                    barrier(t.image,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                    vkCmdCopyBufferToImage(once,staging.buffer,t.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,t.mips,copies);
+                    barrier(t.image,VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                    m_commands=drawing;fine=endOnce(once);
+                }
+                freeBlock(staging);
+                const Texture handle=fine?m_textures.add(t):Texture{};
+                if(!handle){freeTexture(t);return {};}
+                m_textureBytes+=t.info.bytes;return handle;
+            }
+
+            Texture createProbeTexture(const u8* pixels,u32 width,u32 height) override
+            {
+                const auto picture=createFilteredProbe(pixels,width,height,false);
+                return picture?picture:Device::createProbeTexture(pixels,width,height);
+            }
+
+            Texture createHdrProbeTexture(const float* pixels,u32 width,u32 height) override
+            {return supportsHdrProbe()?createFilteredProbe(pixels,width,height,true):Texture{};}
+
             // --- Pictures drawn into ---
 
             // Its top row first, as the screen's: one picture, with depth and stencil of its own. See-through until
             // something is drawn; kept ready to be read between times.
-            Texture createTarget(u32 width, u32 height) override
+            Texture createTarget(u32 width,u32 height) override
+            {return createProbeTarget(width,height,false);}
+
+            Texture createHdrProbeTarget(u32 width,u32 height) override
+            {return supportsHdrProbe()?createProbeTarget(width,height,true):Texture{};}
+
+            Texture createProbeTarget(u32 width,u32 height,bool hdr)
             {
                 if (width == 0 || height == 0 || width > 4096 || height > 4096)
                 {
                     return {};
                 }
                 TextureSlot t;
-                t.format = kScreenFormat;
+                t.format = hdr?kBrightFormat:kScreenFormat;
                 t.fullWidth = width;
                 t.fullHeight = height;
                 t.info.width = width;
                 t.info.height = height;
-                t.info.bytes = static_cast<size_t>(width) * height * 8;
+                t.info.bytes = static_cast<size_t>(width) * height * (hdr?12:8);
                 VkImageCreateInfo info = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
                 info.imageType = VK_IMAGE_TYPE_2D;
-                info.format = kScreenFormat;
+                info.format = t.format;
                 info.extent = { width, height, 1 };
                 info.mipLevels = 1;
                 info.arrayLayers = 1;
@@ -585,7 +660,7 @@ namespace nx::gpu
                             vkCreateImage(m_device, &depth, nullptr, &t.depthImage) == VK_SUCCESS && bindImage(t.depthImage, t.depthMemory);
                 if (fine)
                 {
-                    t.view = view(t.image, kScreenFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+                    t.view = view(t.image, t.format, VK_IMAGE_ASPECT_COLOR_BIT, 1);
                     t.depthView = view(t.depthImage, m_depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 1);
                     fine = t.view && t.depthView;
                 }
@@ -620,7 +695,7 @@ namespace nx::gpu
                     return false;
                 }
                 endScreen();
-                m_colorFormat = kScreenFormat;
+                m_colorFormat = t->format;
                 barrier(t->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
                 barrier(t->depthImage, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
                 m_drawing = handle;
@@ -652,14 +727,33 @@ namespace nx::gpu
             }
 
             // Its pixels, top row first. In a frame, what has been drawn so far is finished first, and the frame goes on.
-            bool readTarget(Texture handle, u8* pixels, size_t bytes) override
+            bool readTarget(Texture handle,u8* pixels,size_t bytes) override
+            {
+                const auto* t=m_textures.get(handle);
+                return t&&t->format==kScreenFormat&&readProbePixels(handle,pixels,bytes,4);
+            }
+
+            bool readHdrProbe(Texture handle,float* pixels,size_t bytes) override
+            {
+                const auto* t=m_textures.get(handle);
+                if(!t||t->format!=kBrightFormat||!pixels||bytes<static_cast<size_t>(t->info.width)*t->info.height*16)return false;
+                const u32 components=t->info.width*t->info.height*4;
+                GrowArray<u16,MemTag::General> half;
+                if(!half.reserve(components))return false;
+                half.resize(components);
+                if(!readProbePixels(handle,reinterpret_cast<u8*>(half.begin()),components*2,8))return false;
+                for(u32 i=0;i<components;++i)pixels[i]=reflectionProbe::decodeHalf(half[i]);
+                return true;
+            }
+
+            bool readProbePixels(Texture handle,u8* pixels,size_t bytes,u32 pixelSize)
             {
                 const TextureSlot* t = m_textures.get(handle);
-                if (t == nullptr || t->depthImage == VK_NULL_HANDLE || pixels == nullptr || handle == m_drawing || m_shadowing || bytes < static_cast<size_t>(t->info.width) * t->info.height * 4)
+                if (t == nullptr || t->depthImage == VK_NULL_HANDLE || pixels == nullptr || handle == m_drawing || m_shadowing || bytes < static_cast<size_t>(t->info.width) * t->info.height * pixelSize)
                 {
                     return false;
                 }
-                const size_t size = static_cast<size_t>(t->info.width) * t->info.height * 4;
+                const size_t size = static_cast<size_t>(t->info.width) * t->info.height * pixelSize;
                 Block read;
                 if (!makeBlock(read, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT))
                 {

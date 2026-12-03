@@ -514,3 +514,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### OpenGL HDR raster probes (Beta 8.9 development)
 - Desktop OpenGL 3.3 uses matched RGBA32F draw/final FBOs, validates framebuffer completeness and errors, preserves the existing flipped top-row-first readback via GL_FLOAT, uploads explicit spherical HDR/LDR mip levels and accounts both float buffers and depth. Standard RGBA8 path unchanged; unsupported/failed HDR targets fall back to LDR. Refuse multisampling on the dedicated HDR probe target to avoid format-mismatched resolve; reflection capture is already single-sample. No original Xbox changes. Linux/macOS compile and actual OpenGL rendering verification outstanding.
+
+### Vulkan HDR raster probes (Beta 8.9 development)
+- Reuse the existing RGBA16F bright pipeline for raster captures, capability-check sampled/linear/attachment/blend/transfer support, read half floats into linear float CPU panorama storage, upload spherical mip chains in half-float HDR or byte LDR with one staging buffer and per-level copy regions. Preserve >1 radiance up to 65504, exact texture accounting and ordinary LDR fallback. Shared half conversion tests cover subnormals, bright values and invalid input. No DXR/ray-query requirement or Xbox change. Actual Vulkan validation-layer and GPU testing outstanding.

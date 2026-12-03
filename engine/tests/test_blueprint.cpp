@@ -1431,6 +1431,15 @@ NX_TEST(nativeHdrReflectionProbe)
     NX_EXPECT(out[0]==6&&out[1]==6&&out[3]==1&&out[panoramaBytes-4]==6);
     NX_EXPECT(radiance(-1)==0&&radiance(8)==8);
 }
+NX_TEST(nativeHalfReflectionRadiance)
+{
+    using namespace reflectionProbe;
+    NX_EXPECT(encodeHalf(1)==0x3c00&&encodeHalf(4)==0x4400&&encodeHalf(65504)==0x7bff);
+    NX_EXPECT(decodeHalf(0x3c00)==1&&decodeHalf(0x4400)==4&&decodeHalf(0x7bff)==65504);
+    NX_EXPECT(decodeHalf(1)==1.f/16777216.f&&encodeHalf(1.f/16777216.f)==1);
+    NX_EXPECT(encodeHalf(-1)==0&&decodeHalf(0x7e00)==0&&decodeHalf(0x7c00)==65504);
+    NX_EXPECT(fabsf(decodeHalf(encodeHalf(3.14159f))-3.14159f)<.002f);
+}
 NX_TEST(nativeSphericalReflectionMips)
 {
     using namespace reflectionProbe;

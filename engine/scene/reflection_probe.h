@@ -44,6 +44,26 @@ namespace nx::reflectionProbe
             out[i+3]=1;
         }
     }
+    // Half-float probe storage is supported on more raster devices than
+    // RGBA32F. Convert nonnegative finite radiance without display clipping.
+    inline u16 encodeHalf(float value)
+    {
+        value=radiance(value);
+        if(value<0.00006103515625f)return static_cast<u16>(floorf(value*16777216.f+.5f));
+        int exponent=0;const float fraction=frexpf(value,&exponent);
+        u32 mantissa=static_cast<u32>(floorf((fraction*2.f-1.f)*1024.f+.5f));
+        u32 biased=static_cast<u32>(exponent+14);
+        if(mantissa==1024){mantissa=0;++biased;}
+        return static_cast<u16>(biased>=31?0x7bffu:(biased<<10)|mantissa);
+    }
+    inline float decodeHalf(u16 bits)
+    {
+        if(bits&0x8000u)return 0;
+        const u32 exponent=(bits>>10)&31u,mantissa=bits&1023u;
+        if(exponent==31)return mantissa?0.f:65504.f;
+        if(!exponent)return static_cast<float>(mantissa)/16777216.f;
+        return ldexpf(1.f+static_cast<float>(mantissa)/1024.f,static_cast<int>(exponent)-15);
+    }
     // Spherical panorama mip filter. A four-tap tent spans the periodic
     // longitude seam; taps crossing a pole reflect latitude and rotate
     // longitude by half a turn. Weight rows by their spherical solid angle.
