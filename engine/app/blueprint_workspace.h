@@ -109,6 +109,17 @@ namespace nx
         bool compileOnly(Services& s);
         size_t m_compileRevision=static_cast<size_t>(-1);
         bool m_compileSucceeded=false;
+        struct OutputEntry {std::string source,message;bool error=false;size_t revision=0;BlueprintLocation location;};
+        std::vector<OutputEntry> m_outputEntries;
+        bool m_outputOpen=false,m_outputErrors=false;
+        size_t m_outputFirst=0,m_outputSelected=static_cast<size_t>(-1);
+        std::string m_outputQuery;
+        void appendOutput(const std::string& source,const std::string& message,bool error,BlueprintLocation location={});
+        std::vector<size_t> outputRows() const;
+        void openOutput(Services& s);
+        void closeOutput(Input& input);
+        bool updateOutput(Services& s,float x,float y,bool click);
+        void drawOutput(Canvas& c);
         void loadLayout(Services& s);
         void saveLayout(Services& s);
         int m_studioMenu=-1;

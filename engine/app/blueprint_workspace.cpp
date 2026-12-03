@@ -345,7 +345,7 @@ namespace nx
         stopTone(s);m_audioEditor=false;m_toneWav.clear();m_clipSource.clear();m_audioClip=BlueprintAudioClip{};
         s.platform->setEditorChrome(false);
         saveActorTab();cancelActorDrag();m_actorOrbit=false;m_splitter=0;m_actorEditor=false;m_contentDrag.clear();m_contentPanelDrag=false;releaseContentPreviews();
-        m_dockedClass=0;m_classEditKey.clear();m_classSearch=false;m_classFilter.clear();m_classFirst=0;
+        m_dockedClass=0;m_classEditKey.clear();m_classSearch=false;m_classFilter.clear();m_classFirst=0;m_outputOpen=false;
         releaseWidgetPreview();releasePlacementPreview();m_widgetDesigner=m_visualPlacement=false;
         checkpoint(s,true);saveLayout(s);
         cancelDrag();clearWire();m_quickDrag=m_quickMenu=m_pinMenu=m_rightDown=m_pinContext=false;m_layoutMenu=m_layoutDragging=false;m_graphBack.clear();m_focus=0;m_browsing=false;m_assetBrowser=false;s.input->setTyping(m_previousTyping);
@@ -455,7 +455,7 @@ namespace nx
         const auto on=[](bool value){return value?"On":"Off";};
         if(group==0)return {"Projects / new / open","Save    Ctrl+S","Save as...","Export project","Return to Nexgen Redux"};
         if(group==1)return {"Undo    Ctrl+Z","Redo    Ctrl+Y",graph?"Graph layout and commands":"Graph commands (Graph tab)","Function signature / level events","Toggle public / private","Editor settings..."};
-        if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight)),"Hide Unrelated: "+std::string(on(m_hideUnrelated))};
+        if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight)),"Hide Unrelated: "+std::string(on(m_hideUnrelated)),"Output Log..."};
         if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint"};
         return {"Editor controls","About Blueprint Studio (Beta)"};
     }
@@ -554,6 +554,7 @@ namespace nx
         else if(group==2)
         {
             if(row==0)openFloatingPanel(s,0);
+            else if(row==5){leave();openOutput(s);}
             else if(graphOnly())
             {
                 if(row==4){if(graphNavigationAvailable()){m_hideUnrelated=!m_hideUnrelated;m_status=m_hideUnrelated?"Hide Unrelated enabled: select nodes to focus their dependencies.":"Hide Unrelated disabled.";}}
@@ -722,6 +723,7 @@ namespace nx
     void BlueprintWorkspace::resetGraphTabs()
     {
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
+        m_outputEntries.clear();m_outputOpen=false;m_outputQuery.clear();m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);
         m_locationBack.clear();m_locationForward.clear();m_graphBookmarks.clear();m_restoringLocation=false;
         m_dockedClass=0;m_classFirst=0;m_classFilter.clear();m_classEditKey.clear();m_classSearch=false;m_classAxes.clear();m_classCollapsed.clear();
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
@@ -1111,7 +1113,7 @@ namespace nx
         m_previewVisualReturn=visualTabOpen();
         if(m_previewVisualReturn){rememberVisualTab();const auto found=std::find_if(m_visualTabs.begin(),m_visualTabs.end(),[&](const VisualTab& tab){return tab.widget==m_activeVisualTab.first&&tab.id==m_activeVisualTab.second;});if(found!=m_visualTabs.end())m_previewReturnTab=*found;else m_previewVisualReturn=false;leaveVisualTab();}
         BlueprintLocation location;m_diagnostic={};m_previewOutputs.clear();checkpoint(s,true);
-        if(!compileBlueprintProject(m_document,m_previewOutputs,m_status,&location))focusDiagnostic(location);
+        if(!compileBlueprintProject(m_document,m_previewOutputs,m_status,&location)){focusDiagnostic(location);appendOutput("Preview compile",m_status,true,location);}
         else if(validateProject(s,m_previewOutputs))
         {
             if(!m_document.assetRoot.empty()&&!s.platform->fileTime(("own/"+m_document.assetRoot).c_str()))m_status="Project asset folder is missing. Restore it before play testing.";
@@ -7836,21 +7838,117 @@ namespace nx
 
     void BlueprintWorkspace::focusPreviewError(const std::string& error)
     {
+        BlueprintLocation location;
         for(const auto& screen:m_previewOutputs)
         {
             const size_t line=blueprintErrorLine(error,screen.id+"/main.as");
-            if(line){focusDiagnostic(blueprintSourceLocation(screen.map,line));return;}
+            if(line){location=blueprintSourceLocation(screen.map,line);focusDiagnostic(location);break;}
         }
+        appendOutput("Preview",error,true,location);
     }
 
+    void BlueprintWorkspace::appendOutput(const std::string& source,const std::string& message,bool error,BlueprintLocation location)
+    {
+        if(message.empty())return;
+        if(m_outputEntries.size()>=256)m_outputEntries.erase(m_outputEntries.begin());
+        m_outputEntries.push_back({source,message.substr(0,16384),error,m_document.revision(),location});
+        m_outputSelected=m_outputEntries.size()-1;
+    }
+    std::vector<size_t> BlueprintWorkspace::outputRows() const
+    {
+        const auto lower=[](std::string value){for(char& ch:value)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));return value;};
+        const auto query=lower(m_outputQuery);
+        std::vector<size_t> rows;
+        for(size_t i=m_outputEntries.size();i>0;--i)
+        {
+            const auto& entry=m_outputEntries[i-1];
+            if(m_outputErrors&&!entry.error)continue;
+            if(query.empty()||lower(entry.source+" "+entry.message).find(query)!=std::string::npos)rows.push_back(i-1);
+        }
+        return rows;
+    }
+    void BlueprintWorkspace::openOutput(Services& s)
+    {
+        m_outputOpen=true;m_outputFirst=0;m_outputQuery.clear();m_outputErrors=false;
+        s.input->setTyping(true);
+    }
+    void BlueprintWorkspace::closeOutput(Input& input)
+    {m_outputOpen=false;input.setTyping(false);}
+    bool BlueprintWorkspace::updateOutput(Services& s,float x,float y,bool click)
+    {
+        if(!m_outputOpen)return false;
+        auto& input=*s.input;
+        const float left=(kWidth-960)*.5f,top=(kHeight-500)*.5f;
+        if(click&&in(x,y,left+900,top+8,left+950,top+38)){closeOutput(input);return true;}
+        if(click&&in(x,y,left+720,top+46,left+832,top+76)){m_outputErrors=!m_outputErrors;m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);return true;}
+        if(click&&in(x,y,left+838,top+46,left+950,top+76)){m_outputEntries.clear();m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);return true;}
+        for(u32 i=0;i<input.typedCount();++i)
+        {
+            const auto ch=input.typed(i);
+            if(ch==8&&!m_outputQuery.empty()){size_t at=m_outputQuery.size()-1;while(at&&(static_cast<unsigned char>(m_outputQuery[at])&0xc0)==0x80)--at;m_outputQuery.resize(at);}
+            else if(ch>=32)appendCharacter(m_outputQuery,ch,128);
+            else continue;
+            m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);
+        }
+        const auto rows=outputRows();
+        const size_t maxFirst=rows.size()>7?rows.size()-7:0;
+        m_outputFirst=std::min(m_outputFirst,maxFirst);
+        if(input.wheel()<0&&m_outputFirst<maxFirst)++m_outputFirst;
+        else if(input.wheel()>0&&m_outputFirst)--m_outputFirst;
+        if(click&&in(x,y,left+10,top+86,left+950,top+324))
+        {
+            const auto at=m_outputFirst+static_cast<size_t>((y-top-86)/34.f);
+            if(at<rows.size())m_outputSelected=rows[at];
+        }
+        if(click&&in(x,y,left+786,top+454,left+950,top+488)&&m_outputSelected<m_outputEntries.size())
+        {
+            const auto entry=m_outputEntries[m_outputSelected];
+            if(entry.revision==m_document.revision()&&entry.location.graph<m_document.graphs.size()&&entry.location.node<m_document.graphs[entry.location.graph].nodes.size())
+            {closeOutput(input);focusDiagnostic(entry.location);m_status="Opened diagnostic source.";}
+        }
+        return true;
+    }
+    void BlueprintWorkspace::drawOutput(Canvas& c)
+    {
+        if(!m_outputOpen)return;
+        const float x=(kWidth-960)*.5f,y=(kHeight-500)*.5f;
+        c.rect(0,0,kWidth,kHeight,{0,0,0,0.60f});c.roundRect(x,y,960,500,7,studioChrome);
+        c.text(*m_font,"OUTPUT LOG / COMPILER DIAGNOSTICS",x+14,y+12,accent);
+        studioButton(c,x+900,y+8,50,30,studioRaised);c.text(*m_font,"X",x+925,y+13,text,Align::Center);
+        studioButton(c,x+10,y+46,704,30,studioField,accent);
+        c.clip(x+14,y+46,696,30);drawEntryText(c,m_outputQuery.c_str(),x+18,y+51,text,true,"Filter compiler, validation, preview and export...",Align::Left,684);c.noClip();
+        studioButton(c,x+720,y+46,112,30,m_outputErrors?studioSelected:studioRaised);c.text(*m_font,m_outputErrors?"Errors only":"All messages",x+776,y+51,text,Align::Center);
+        studioButton(c,x+838,y+46,112,30,studioRaised);c.text(*m_font,"Clear log",x+894,y+51,text,Align::Center);
+        const auto rows=outputRows();
+        for(size_t i=0;i<7&&m_outputFirst+i<rows.size();++i)
+        {
+            const auto at=rows[m_outputFirst+i];const auto& entry=m_outputEntries[at];const float yy=y+86+34.f*static_cast<float>(i);
+            c.rect(x+10,yy,940,32,at==m_outputSelected?studioSelected:studioPanel);
+            const std::string label=std::string(entry.error?"ERROR  ":"INFO  ")+entry.source+" / "+entry.message;
+            c.clip(x+16,yy,928,32);c.text(*m_font,label.c_str(),x+18,yy+7,entry.error?Color{0.95f,0.45f,0.48f,1}:text);c.noClip();
+        }
+        if(rows.empty())c.text(*m_font,"No matching log entries.",x+18,y+100,muted);
+        bool navigable=false;
+        if(m_outputSelected<m_outputEntries.size())
+        {
+            const auto& entry=m_outputEntries[m_outputSelected];
+            navigable=entry.revision==m_document.revision()&&entry.location.graph<m_document.graphs.size()&&entry.location.node<m_document.graphs[entry.location.graph].nodes.size();
+            c.rect(x+10,y+332,940,112,studioPanel);
+            c.clip(x+18,y+338,924,102);c.paragraph(*m_font,entry.message.c_str(),x+18,y+338,924,text);c.noClip();
+        }
+        c.text(*m_font,(std::to_string(rows.size())+" messages | Source links require unchanged document revision").c_str(),x+16,y+461,muted);
+        studioButton(c,x+786,y+454,164,34,studioRaised,navigable?accent:studioBorder);c.text(*m_font,"Go to source",x+868,y+461,navigable?text:muted,Align::Center);
+    }
     bool BlueprintWorkspace::compileOnly(Services& s)
     {
         BlueprintLocation location;m_diagnostic={};
         std::vector<BlueprintScreenOutput> outputs;
         m_compileRevision=m_document.revision();m_compileSucceeded=false;
-        if(!compileBlueprintProject(m_document,outputs,m_status,&location)){focusDiagnostic(location);return false;}
-        if(!validateProject(s,outputs))return false;
-        m_compileSucceeded=true;m_status="Compiled and validated. No export or playtest started.";return true;
+        if(!compileBlueprintProject(m_document,outputs,m_status,&location))
+        {focusDiagnostic(location);appendOutput("Compile",m_status,true,location);openOutput(s);return false;}
+        if(!validateProject(s,outputs)){openOutput(s);return false;}
+        m_compileSucceeded=true;m_status="Compiled and validated. No export or playtest started.";
+        appendOutput("Compile",m_status,false);return true;
     }
     bool BlueprintWorkspace::validateProject(Services& s,const std::vector<BlueprintScreenOutput>& screens)
     {
@@ -7861,7 +7959,8 @@ namespace nx
             if(!valid)
             {
                 m_status=screen.id+": "+error;
-                focusDiagnostic(blueprintSourceLocation(screen.map,blueprintErrorLine(m_status,"blueprint.as")));
+                const auto location=blueprintSourceLocation(screen.map,blueprintErrorLine(m_status,"blueprint.as"));
+                focusDiagnostic(location);appendOutput("Validation",m_status,true,location);
             }
             if(!valid)return false;
         }
@@ -8030,7 +8129,7 @@ namespace nx
             const bool success=OfflineModelBake::encode(recipe,*model,world,bytes,&neighbours);
             destroy(model);return success;
         };
-        if(!compileBlueprintProject(m_document,screens,m_status,&location,&offline)){focusDiagnostic(location);return false;}
+        if(!compileBlueprintProject(m_document,screens,m_status,&location,&offline)){focusDiagnostic(location);appendOutput("Export",m_status,true,location);return false;}
         if(!validateProject(s,screens))return false;
         static unsigned sequence=0;
         std::string root;
@@ -8067,6 +8166,7 @@ namespace nx
         {m_status="Incomplete game manifest. Do not install own/"+root;return false;}
         m_deviceExport="own/"+root;
         m_status="Exported own/"+root+" | "+std::to_string(offline.files.size())+" offline mesh bakes | Install into a separate project folder.";
+        appendOutput("Export",m_status,false);
         NX_INFO("Blueprint Studio: %s",m_status.c_str());return true;
     }
 
@@ -8161,6 +8261,7 @@ namespace nx
         }
         m_playing=true;m_playPaused=false;m_previewStart=owner;m_profileNext=0;m_profileRows.clear();clearWire();
         m_status="Playing "+owner+". Ctrl+P pauses; Ctrl+R restarts; Ctrl+O profiler; Escape stops.";
+        appendOutput("Preview",m_status,false);
         NX_INFO("Blueprint Studio: preview started: %s",owner.c_str());return true;
     }
     void BlueprintWorkspace::setPlayPaused(Services& s,bool paused)
@@ -8205,6 +8306,7 @@ namespace nx
         {
             if(m_previewVisualReturn){m_previewVisualReturn=false;openVisualTab(m_previewReturnTab);NX_INFO("Blueprint Studio: restored preview origin %s",m_widgetDesigner?"UMG":"Scene");}
             m_status="Preview stopped. Original save unchanged.";
+            appendOutput("Preview",m_status,false);
             NX_INFO("Blueprint Studio: preview stopped");
         }
     }
@@ -10743,7 +10845,7 @@ namespace nx
     }
     void BlueprintWorkspace::updateFloatingPanels(Services& s)
     {
-        if(!m_floatPanels||!m_classEditKey.empty()||m_classSearch)return;
+        if(!m_floatPanels||!m_classEditKey.empty()||m_classSearch||m_outputOpen)return;
         const double panelNow=s.platform->seconds();
         if(panelNow<m_panelRefresh)return;
         m_panelRefresh=panelNow+0.10;
@@ -11092,6 +11194,7 @@ namespace nx
         rememberVisualTab();refreshWidgetPreview(s);refreshPlacementPreview(s);refreshContentPreviews(s);
         if (input.pressed(Action::Menu))
         {
+            if(m_outputOpen){closeOutput(input);m_left=input.raw().mouseButtons[0];return;}
             if(m_studioMenu>=0){m_studioMenu=-1;return;}
             if(m_classSearch||!m_classEditKey.empty()){cancelClassEdit(input);m_left=input.raw().mouseButtons[0];return;}
             if(m_tileActive){if(m_tileDraft==m_tileBase||s.platform->showMessage("Discard tile changes","Close without saving the native scene draft?",true)){m_tileActive=false;m_tileUndo.clear();m_tileLayers.clear();m_placementReady=false;}return;}
@@ -11124,7 +11227,7 @@ namespace nx
             returnToRedux(s);return;
         }
         std::string dropped;
-        if (!m_classSearch && m_classEditKey.empty() && !m_tileActive && !m_marquee && !m_drag && !m_layoutDragging && !m_layoutMenu && !m_pinMenu && !m_pinDrag && !m_quickDrag && !m_quickMenu && !m_focus && !m_browsing && s.platform->takeDropped(dropped))
+        if (!m_outputOpen && !m_classSearch && m_classEditKey.empty() && !m_tileActive && !m_marquee && !m_drag && !m_layoutDragging && !m_layoutMenu && !m_pinMenu && !m_pinDrag && !m_quickDrag && !m_quickMenu && !m_focus && !m_browsing && s.platform->takeDropped(dropped))
         {
             if(m_audioEditor)m_status="Close audio synthesis before importing files.";
             else if(m_assetBrowser&&m_assetLibrary)m_status="Switch to Media before importing files.";
@@ -11156,6 +11259,7 @@ namespace nx
         if(!left)m_paletteDragging=false;
         const bool right=raw.mouseButtons[1];
         if(kWidth>1500&&click&&!modalOpen()&&!m_actorEditor&&!m_tileActive&&in(x,y,1400,39,1500,69)){openFloatingPanel(s,0);m_left=left;return;}
+        if(updateOutput(s,x,y,click)){m_left=left;return;}
         if(updateClassEdit(s,x,y,click)){m_left=left;return;}
         if(updateStudioMenu(s,x,y,click)){m_left=left;return;}
         if(updateClassDock(s,x,y,click)){m_left=left;return;}
@@ -12151,7 +12255,7 @@ namespace nx
             {
                 BlueprintLocation location;m_diagnostic={};m_previewOutputs.clear();
                 checkpoint(s,true);
-                if(!compileBlueprintProject(m_document,m_previewOutputs,m_status,&location))focusDiagnostic(location);
+                if(!compileBlueprintProject(m_document,m_previewOutputs,m_status,&location)){focusDiagnostic(location);appendOutput("Preview compile",m_status,true,location);}
                 else if(validateProject(s,m_previewOutputs))
                 {
                     const auto selected=m_document.graphs[m_graph].owner;
@@ -12614,7 +12718,7 @@ namespace nx
         drawWorkspaceAction(c,504,100,"Play test",true,!m_document.graphs.empty());
         button(610,132,"Export project",!m_document.graphs.empty());
         const bool compileCurrent=m_compileRevision==m_document.revision();
-        const char* compileLabel=compileCurrent?(m_compileSucceeded?"Compiled":"Compile error"):"Compile *";
+        const char* compileLabel=compileCurrent?(m_compileSucceeded?"Compiled":"Error (1)"):"Compile *";
         studioButton(c,748,39,110,30,studioRaised,compileCurrent?(m_compileSucceeded?Color{0.2f,0.65f,0.39f,1}:Color{0.85f,0.32f,0.35f,1}):studioBorder);
         c.text(*m_font,compileLabel,803,44,compileCurrent?(m_compileSucceeded?Color{0.45f,0.90f,0.59f,1}:Color{0.95f,0.45f,0.48f,1}):text,Align::Center);
         button(864,84,"Undo",m_document.canUndo());
@@ -13421,6 +13525,7 @@ namespace nx
         }
         drawStudioMenu(c);
         drawClassEdit(c);
+        drawOutput(c);
         if(!m_notice.empty())
         {
             c.rect(0,0,kWidth,kHeight,{0,0,0,0.62f});c.push();c.translate(modalX(),modalY());
