@@ -297,6 +297,50 @@ namespace nx
             for(const auto& part:model.parts)if(!diffusePart(part))return false;
             return true;
         }
+        // Select actual world-space face centroids and areas, not a bounding
+        // box approximation. Retain the largest eligible highest-LOD faces
+        // in stable source order on ties. Output colour is diffuse albedo.
+        static constexpr u32 maxEmitterPatches=6;
+        static u32 indirectEmitters(const ModelData& model,const Mat4& world,Vec3 tint,bakedIndirect::Patch* out,u32 capacity)
+        {
+            if(!out||!capacity||!ModelBake{}.staticEligible(model,false))return 0;
+            capacity=capacity>maxEmitterPatches?maxEmitterPatches:capacity;
+            const auto& mesh=model.mesh;
+            const Mat4 inverse=world.inverse();
+            u32 used=0;
+            for(const auto& part:model.parts)
+            {
+                if(!diffusePart(part)||part.texture>=0)continue;
+                const u32 first=part.first[0],count=part.count[0];
+                if(first%3||count%3||first>mesh.indices.count()||count>mesh.indices.count()-first)return 0;
+                const Vec3 albedo{clamp(part.color.r*tint.x,0,1),clamp(part.color.g*tint.y,0,1),clamp(part.color.b*tint.z,0,1)};
+                for(u32 index=first;index<first+count;index+=3)
+                {
+                    Vec3 p[3],normal{};
+                    for(u32 k=0;k<3;++k)
+                    {
+                        if(mesh.indices[index+k]>=mesh.vertices.count())return 0;
+                        const auto& v=mesh.vertices[mesh.indices[index+k]];
+                        p[k]=world.transformPoint({v.x,v.y,v.z});
+                        normal=normal+Vec3(inverse.m[0]*v.nx+inverse.m[1]*v.ny+inverse.m[2]*v.nz,
+                            inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
+                            inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz);
+                    }
+                    Vec3 face=(p[1]-p[0]).cross(p[2]-p[0]);
+                    const float area=face.length()*.5f;
+                    if(!(area>1e-6f&&area<=1e12f))continue;
+                    face=face/(area*2.f);
+                    if(face.dot(normal)<0)face=face*-1.f;
+                    u32 at=0;
+                    while(at<used&&out[at].area>=area)++at;
+                    if(at>=capacity)continue;
+                    if(used<capacity)++used;
+                    for(u32 j=used-1;j>at;--j)out[j]=out[j-1];
+                    out[at]={(p[0]+p[1]+p[2])/3.f+face*.01f,face,albedo,area};
+                }
+            }
+            return used;
+        }
         // An independent triangle chart for every index triplet, including LODs.
         // The atlas mesh can use the ordinary base texture slot for untextured
         // diffuse models. The original asset and its material UVs remain intact.

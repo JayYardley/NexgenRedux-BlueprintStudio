@@ -1207,6 +1207,30 @@ NX_TEST(nativeTexturedLightmapMesh)
     NX_EXPECT(last.u==1&&last.v==1&&last.x==0.5f&&last.z==0.5f&&last.r==240&&last.g==240);
     NX_EXPECT(mesh.indices[0]==0&&mesh.indices[1]==9&&mesh.indices[2]==10);
 }
+NX_TEST(nativeImportedMeshIndirectEmitters)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({2,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    mesh.vertex({4,0,0},{0,1,0},white,0,0);
+    mesh.vertex({5,0,0},{0,1,0},white,1,0);
+    mesh.vertex({4,0,1},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);
+    ModelPart part{};part.first[0]=0;part.count[0]=6;part.color={1,.5f,.25f,1};part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    model.parts.push(part);
+    bakedIndirect::Patch patches[2]={};
+    const Mat4 world=Mat4::scale({2,1,3});
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{.5f,1,1},patches,2)==2);
+    NX_EXPECT(fabsf(patches[0].area-12)<.0001f&&fabsf(patches[1].area-3)<.0001f);
+    NX_EXPECT(patches[0].normal.y>.99f&&patches[0].colour.x==.5f&&patches[0].colour.y==.5f);
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,1)==1&&patches[0].area>11.9f);
+    model.parts[0].texture=0;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2)==0);
+    model.parts[0].texture=-1;model.parts[0].see=true;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2)==0);
+}
 NX_TEST(nativeMultiBounceDiffuseTransfer)
 {
     const bakedIndirect::Patch seed[]={

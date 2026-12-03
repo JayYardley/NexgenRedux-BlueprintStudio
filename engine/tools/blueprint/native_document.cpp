@@ -2937,6 +2937,7 @@ namespace nx
                     if(!modelPath.empty())
                     {
                         BlueprintBakeCaster caster{modelPath,index,{}};
+                        for(unsigned k=0;k<3;++k)caster.tint[k]=std::clamp(item["color"][k].number(1),0.f,1.f);
                         const auto world=compose(place,turn,extent);
                         for(unsigned k=0;k<16;++k)caster.world[k]=world.m[k];
                         casters.push_back(std::move(caster));
@@ -3014,6 +3015,24 @@ namespace nx
                     patches[patchCount++]={point,normal,{std::clamp(light.x*box.colour.x,0.f,1.f)*gain,
                         std::clamp(light.y*box.colour.y,0.f,1.f)*gain,std::clamp(light.z*box.colour.z,0.f,1.f)*gain},area};
                 }
+            }
+            // Native export can supply untextured diffuse mesh faces.
+            // Keep the legacy box allocation; use only remaining capacity.
+            if(offline&&offline->emitters&&patchCount<bakedIndirect::maxPatches)
+            {
+                const unsigned remaining=bakedIndirect::maxPatches-patchCount;
+                const unsigned added=std::min(remaining,offline->emitters(offline->user,node,patches+patchCount,owners+patchCount,remaining));
+                const float gain=settings.bakeBounce*.5f;
+                for(unsigned i=patchCount;i<patchCount+added;++i)
+                {
+                    auto& patch=patches[i];
+                    const Vec3 albedo=patch.colour;
+                    const Vec3 light=directAt(patch.place,patch.normal,owners[i]);
+                    reflectance[i]=albedo*gain;
+                    patch.colour={std::clamp(light.x*albedo.x,0.f,1.f)*gain,
+                        std::clamp(light.y*albedo.y,0.f,1.f)*gain,std::clamp(light.z*albedo.z,0.f,1.f)*gain};
+                }
+                patchCount+=added;
             }
             bakedIndirect::accumulateBounces(patches,reflectance,patchCount,static_cast<unsigned>(settings.bakeBounceCount),
                 [&](unsigned i,unsigned j,Vec3 way,float distance)
