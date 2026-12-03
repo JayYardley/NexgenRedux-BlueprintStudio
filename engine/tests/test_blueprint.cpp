@@ -13,6 +13,7 @@
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/graph_geometry.h"
+#include "tools/blueprint/studio_appearance.h"
 #ifdef NX_DESKTOP_BLUEPRINT
 #include "app/blueprint_workspace.h"
 #include "script/debugger.h"
@@ -39,6 +40,25 @@ namespace
     }
 }
 
+NX_TEST(blueprintAppearancePalettes)
+{
+    using namespace studioAppearance;
+    for(unsigned i=0;i<themeCount;++i)
+    {
+        const auto p=palette(i);
+        NX_EXPECT(contrast(p.text,p.canvas)>=4.5f&&contrast(p.text,p.panel)>=4.5f);
+        NX_EXPECT(contrast(p.text,p.field)>=4.5f&&contrast(p.text,p.raised)>=4.5f);
+        NX_EXPECT(contrast(readable(p.action),p.action)>=4.5f);
+        NX_EXPECT(themeName(i)[0]!=0);
+        for(unsigned v=0;v<visionCount;++v)for(unsigned group=0;group<6;++group)
+        {
+            const auto ink=pin(group,v,i);
+            NX_EXPECT(ink.r>=0&&ink.r<=1&&ink.g>=0&&ink.g<=1&&ink.b>=0&&ink.b<=1&&ink.a==1);
+        }
+    }
+    NX_EXPECT(palette(99).canvas.r==palette(0).canvas.r);
+    NX_EXPECT(pin(0,1,0).g!=pin(0,0,0).g&&pin(0,3,0).g!=pin(0,1,0).g);
+}
 NX_TEST(blueprintPreviewLightingRasterFallback)
 {
     gpu::EditorLightingLook settings;
