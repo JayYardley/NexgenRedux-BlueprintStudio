@@ -2171,14 +2171,14 @@ namespace nx
         const char* scenePaletteCategories[]={"All","Basic","Lights","Gameplay","Classes"};
         std::vector<ScenePaletteItem> scenePalette(const BlueprintDocument& doc,unsigned category,const std::string& query)
         {
-            std::vector<ScenePaletteItem> rows={{"","box","Cube","Basic"},{"","sphere","Sphere","Basic"},{"","capsule","Capsule","Basic"},{"","plane","Plane","Basic"},{"","light","Point Light","Lights"},{"","spotlight","Spot Light","Lights"},{"","camera","Camera","Gameplay"},{"","trigger","Box Trigger","Gameplay"}};
+            std::vector<ScenePaletteItem> rows={{"","box","Cube","Basic"},{"","sphere","Sphere","Basic"},{"","capsule","Capsule","Basic"},{"","plane","Plane","Basic"},{"","light","Point Light","Lights"},{"","spotlight","Spot Light","Lights"},{"","reflectionProbe","Reflection Probe","Lights"},{"","camera","Camera","Gameplay"},{"","trigger","Box Trigger","Gameplay"}};
             for(const auto& asset:doc.visualAssets())if(asset.kind=="actor")rows.push_back({asset.id,"",asset.title,"Classes"});
             std::erase_if(rows,[&](const ScenePaletteItem& item){return (category&&item.category!=scenePaletteCategories[category])||!outlinerMatch(item.label,item.id,item.primitive+" "+item.category,query);});
             return rows;
         }
         void sceneActorIcon(Canvas& c,const std::string& kind,float x,float y,Color ink)
         {
-            if(kind=="light"||kind=="spotlight"){c.circle(x+10,y+9,5,ink);for(unsigned n=0;n<8;++n){const float a=static_cast<float>(n)*0.785398f;c.line(x+10+7*std::cos(a),y+9+7*std::sin(a),x+10+10*std::cos(a),y+9+10*std::sin(a),1,ink);}}
+            if(kind=="light"||kind=="spotlight"||kind=="reflectionProbe"){c.circle(x+10,y+9,5,ink);for(unsigned n=0;n<8;++n){const float a=static_cast<float>(n)*0.785398f;c.line(x+10+7*std::cos(a),y+9+7*std::sin(a),x+10+10*std::cos(a),y+9+10*std::sin(a),1,ink);}}
             else if(kind=="camera"){c.roundLine(x,y+3,13,13,2,1.5f,ink);c.line(x+13,y+7,x+20,y+3,1.5f,ink);c.line(x+20,y+3,x+20,y+16,1.5f,ink);c.line(x+20,y+16,x+13,y+12,1.5f,ink);}
             else if(kind=="sphere")c.roundLine(x+1,y+1,18,18,9,1.5f,ink);
             else if(kind=="capsule")c.roundLine(x+5,y,10,20,5,1.5f,ink);
@@ -2199,7 +2199,7 @@ namespace nx
         };
         constexpr unsigned placedCollisionCount=nativeConvexAvailable?8:5;
         struct SceneClassProperty {const char* key;const char* label;unsigned category;};
-        constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"skin","Texture / skin",1},{"color","Tint RGBA",1},{"shine","Shine",1},{"glowing","Glow",1},{"twoSided","Two sided",1},{"shadow","Cast shadow",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2},{"light","Light RGBA",3},{"lightIntensity","Light intensity",3},{"range","Light radius",3},{"lightShadows","Cast light shadows",3},{"spotAngle","Spot cone degrees (0 = point)",3},{"spotSoftness","Spot edge softness",3}};
+        constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"skin","Texture / skin",1},{"color","Tint RGBA",1},{"shine","Shine",1},{"glowing","Glow",1},{"twoSided","Two sided",1},{"shadow","Cast shadow",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2},{"light","Light RGBA",3},{"lightIntensity","Light intensity",3},{"range","Light radius",3},{"lightShadows","Cast light shadows",3},{"spotAngle","Spot cone degrees (0 = point)",3},{"spotSoftness","Spot edge softness",3},{"probeRadius","Probe influence radius",3},{"probeAmbient","Probe ambient contribution",3}};
         std::string sceneClassValue(JsonTree::Value item,const std::string& key)
         {
             if(key=="collision")
@@ -2224,6 +2224,7 @@ namespace nx
             }
             const auto field=item[key.c_str()];
             if((key=="color"||key=="light")&&field.isArray()){std::string rgba;for(u32 k=0;k<4;++k){if(k)rgba+=",";rgba+=sceneNumber(field[k].number(1));}return rgba;}
+            if(!field.exists()&&key=="probeAmbient"&&item["probeRadius"].exists())return "0.15";
             if(!field.exists()&&item["light"].exists()){if(key=="lightIntensity")return "1";if(key=="range")return "8";if(key=="spotAngle")return "0";if(key=="spotSoftness")return "0.3";if(key=="lightShadows")return "false";}
             return field.isNumber()?sceneNumber(field.number()):field.type()==JsonTree::Type::Bool?(field.flag()?"true":"false"):field.text();
         }
@@ -6053,8 +6054,8 @@ namespace nx
                 if(std::string(actorColliderValues[i]).substr(0,std::string(actorColliderValues[i]).find(':'))==shape)return i;
             return actorColliderCount;
         }
-        constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits","light","lightIntensity","range","lightShadows","spotAngle","spotSoftness"};
-        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group","Light RGBA","Light intensity","Light radius","Cast light shadows","Spot cone degrees","Spot edge softness"};
+        constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits","light","lightIntensity","range","lightShadows","spotAngle","spotSoftness","probeRadius","probeAmbient"};
+        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group","Light RGBA","Light intensity","Light radius","Cast light shadows","Spot cone degrees","Spot edge softness","Probe influence radius","Probe ambient contribution"};
         std::string actorVector(JsonTree::Value v,const std::string& property)
         {
             std::string result;const float fallback=property=="size"?1.f:0.f;
@@ -6159,7 +6160,7 @@ namespace nx
     std::vector<BlueprintWorkspace::DetailRow> BlueprintWorkspace::actorDetailRows() const
     {
         // Negative property IDs denote category headings.
-        static constexpr int members[][10]={{0,-1,-1,-1,-1,-1,-1,-1,-1,-1},{1,2,3,-1,-1,-1,-1,-1,-1,-1},{4,12,-1,-1,-1,-1,-1,-1,-1,-1},{5,6,-1,-1,-1,-1,-1,-1,-1,-1},{7,13,14,15,16,8,9,10,11,-1},{17,18,19,20,21,22,-1,-1,-1,-1}};
+        static constexpr int members[][10]={{0,-1,-1,-1,-1,-1,-1,-1,-1,-1},{1,2,3,-1,-1,-1,-1,-1,-1,-1},{4,12,-1,-1,-1,-1,-1,-1,-1,-1},{5,6,-1,-1,-1,-1,-1,-1,-1,-1},{7,13,14,15,16,8,9,10,11,-1},{17,18,19,20,21,22,23,24,-1,-1}};
         std::vector<DetailRow> result;float y=112-m_actorDetailsScroll;
         for(unsigned group=0;group<6;++group)
         {
@@ -9746,7 +9747,7 @@ namespace nx
                     add("scene:exposure","Scene exposure target",sceneNumber(authored->exposure),true);
                     add("scene:exposureRange","Scene exposure range",sceneNumber(authored->exposureRange),true);
                     view.context+="/"+m_document.assetRoot+"/"+assetScreen();
-                    view.help+=" Scene rows save with the project and compile before On Enter graph actions.";
+                    view.help+=" Scene rows save with the project and compile before On Enter graph actions. Place a Reflection Probe from Lights for cached off-screen environment reflections and local ambient fill.";
                 }
             }
             add("infoRays","GPU ray capability",m_previewRayAvailable?"Available":"Unavailable");

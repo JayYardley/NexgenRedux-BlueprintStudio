@@ -138,6 +138,8 @@ namespace nx
         const u32 index = id & 0xFFFF;
         s->place = at + triple(json["place"], {});
         s->streamed = streamed;
+        s->probeRadius=fminf(1000.f,fmaxf(0.f,json["probeRadius"].number(0)));
+        s->probeAmbient=fminf(1.f,fmaxf(0.f,json["probeAmbient"].number(0.15f)));
         if (json["onLand"].flag())
         {
             // Up from the ground there.
@@ -167,7 +169,7 @@ namespace nx
         {
             const char* key = v.key();
             const auto is = [key](const char* name) { return strcmp(key, name) == 0; };
-            if (is("place") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
+            if (is("place") || is("probeRadius") || is("probeAmbient") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
             {
                 continue;
             }

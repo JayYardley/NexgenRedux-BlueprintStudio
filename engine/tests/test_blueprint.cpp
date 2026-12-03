@@ -7,6 +7,7 @@
 #include "rig.h"
 #include "blueprint_fixtures.h"
 #include "scene/world.h"
+#include "scene/reflection_probe.h"
 #include "scene/hulls.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
@@ -1083,6 +1084,39 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     BlueprintDocument restored;
     NX_EXPECT(blueprintImportPackage(r.platform,"first-person.bp.zip",restored,error));
     NX_EXPECT(compileBlueprint(restored,source,error));
+}
+NX_TEST(nativeReflectionProbePanorama)
+{
+    using namespace reflectionProbe;
+    GrowArray<u8,MemTag::General> faces,pixels;
+    if(!faces.reserve(6*faceBytes)||!pixels.reserve(panoramaBytes)){NX_EXPECT(false);return;}
+    faces.resize(6*faceBytes);pixels.resize(panoramaBytes);
+    for(u32 face=0;face<6;++face)
+    {
+        NX_EXPECT(faceOf(forward(face))==face);
+        NX_EXPECT(sample(forward(face))==face*faceBytes+(side/2*side+side/2)*4);
+        for(u32 i=0;i<faceBytes;i+=4){faces[face*faceBytes+i]=static_cast<u8>(face*40);faces[face*faceBytes+i+1]=0;faces[face*faceBytes+i+2]=0;faces[face*faceBytes+i+3]=255;}
+    }
+    gpu::Color sky,ground;assemble(faces.begin(),pixels.begin(),sky,ground);
+    NX_EXPECT(faceOf(direction(width/2,height/2))==0);
+    NX_EXPECT(faceOf(direction(0,height/2))==1);
+    NX_EXPECT(faceOf(direction(width/2,0))==2&&faceOf(direction(width/2,height-1))==3);
+    NX_EXPECT(ground.r>sky.r&&pixels[3]==255);
+}
+NX_TEST(nativeReflectionProbeLoadsOnBasicRenderer)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool built=doc.createPlacedPrimitive("Screen","reflectionProbe","1,2,3",id,error)&&
+        doc.setVisualActorProperty(id,0,"probeRadius","12",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built)return;
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Probe\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(32);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto entity=world.findNamed("ReflectionProbe");NX_EXPECT(entity);
+    const auto* probe=world.space().getSpatial(entity);
+    NX_EXPECT(probe&&probe->probeRadius==12.f&&probe->probeAmbient==0.15f);
 }
 NX_TEST(nativeAuthoredLightingAndSpotlightRuntime)
 {

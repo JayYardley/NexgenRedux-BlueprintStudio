@@ -146,6 +146,7 @@ namespace nx
         Vec3 size;
         bool streamed;
         float cameraFov;       // 0: ordinary entity; otherwise a linked actor camera
+        float probeRadius, probeAmbient; // optional cached raster environment capture
         Mat4 world;
         float made[10];        // the place, turn and size that it was made from
         u32 version;           // goes up when it moves
@@ -1070,6 +1071,16 @@ namespace nx
         bool m_lines = false, m_edges = false, m_hasSky = false, m_hasGround = false, m_hasWater = false;
         float m_ground = 0, m_water = 0;
         Asset* m_skyPicture = nullptr;
+        Asset* m_probeTarget = nullptr;
+        gpu::Texture m_probePicture;
+        GrowArray<u8, MemTag::General> m_probeFaces;
+        u32 m_probeOwner = kNone, m_probeFace = 0, m_probeWarmup = 0;
+        Vec3 m_probePosition;
+        gpu::Color m_probeSky, m_probeGround;
+        float m_probeAmbient = 0;
+        bool m_probeCapturing = false, m_probeAttempted = false;
+        void resetReflectionProbe();
+        void updateReflectionProbe(Canvas& canvas,gpu::Device& device);
         gpu::Color m_waterColor = { 0.15f, 0.35f, 0.5f, 0.75f };
         gpu::Color m_waterShallow = { 0.25f, 0.52f, 0.62f, 0.55f }, m_waterDeep = { 0.08f, 0.21f, 0.37f, 0.92f };
         float m_waveHeight = 0.18f, m_waveLength = 9, m_waveSpeed = 1, m_waveChop = 0.2f, m_foamShore = 1, m_foamCrests = 0;

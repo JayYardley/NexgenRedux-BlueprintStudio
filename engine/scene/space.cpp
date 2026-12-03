@@ -1,4 +1,5 @@
 #include "scene/space.h"
+#include "scene/reflection_probe.h"
 #include "base/log.h"
 #include "scene/world.h"
 
@@ -519,6 +520,7 @@ float4 effect(float2 uv, float4 color)
         }
         m_waiting.clear();
         setSkyPicture(nullptr);
+        resetReflectionProbe();
         clearEdits();
         forget();
         m_joints3.clear();
@@ -2064,6 +2066,73 @@ float4 effect(float2 uv, float4 color)
         return m_fieldMeshes[m_fieldLatest];
     }
 
+    void Space::resetReflectionProbe()
+    {
+        if(m_probeTarget){m_assets.release(m_probeTarget);m_probeTarget=nullptr;}
+        if(m_probePicture&&m_solids&&m_solids->device())m_solids->device()->destroyTexture(m_probePicture);
+        m_probePicture={};m_probeFaces.free();m_probeOwner=kNone;m_probeFace=m_probeWarmup=0;
+        m_probeAttempted=false;m_probeCapturing=false;m_probeAmbient=0;
+    }
+
+    void Space::updateReflectionProbe(Canvas& canvas,gpu::Device& device)
+    {
+        // Never allocate capture memory on original Xbox or nested target draws.
+        if(m_probeCapturing||canvas.inTarget()||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
+        u32 owner=kNone;Vec3 position{};float nearest=1e30f,ambient=0;
+        for(const auto& spatial:m_spatials)
+        {
+            if(spatial.probeRadius<=0)continue;
+            const auto& entity=m_world.m_entities[spatial.owner];
+            if(!entity.shown||entity.dying)continue;
+            const Vec3 at(spatial.world.m[12],spatial.world.m[13],spatial.world.m[14]);
+            const Vec3 delta=at-m_from;const float d=delta.dot(delta);
+            if(d<=spatial.probeRadius*spatial.probeRadius&&d<nearest)
+            {owner=spatial.owner;position=at;nearest=d;ambient=spatial.probeAmbient;}
+        }
+        const Vec3 moved=position-m_probePosition;
+        if(owner!=m_probeOwner||(owner!=kNone&&moved.dot(moved)>0.0625f))
+        {
+            resetReflectionProbe();m_probeOwner=owner;m_probePosition=position;
+        }
+        if(owner==kNone)return;
+        m_probeAmbient=ambient;
+        if(m_probePicture||m_probeAttempted)return;
+        if(m_probeWarmup<12){++m_probeWarmup;return;}
+        using namespace reflectionProbe;
+        if(!m_probeTarget)
+        {
+            m_probeTarget=m_assets.target(side,side);
+            if(!m_probeTarget||!m_probeFaces.reserve(6*faceBytes))
+            {resetReflectionProbe();m_probeOwner=owner;m_probePosition=position;m_probeAttempted=true;return;}
+            m_probeFaces.resize(6*faceBytes);
+        }
+        if(!canvas.beginTarget(*m_probeTarget,m_ambientSky))
+        {resetReflectionProbe();m_probeOwner=owner;m_probePosition=position;m_probeAttempted=true;return;}
+        // One face per view, no post-processing, particles, editor grid or
+        // recursive captures. Preserve the real camera and authored settings.
+        const Vec3 from=m_from,to=m_to,oldUp=m_cameraUp;
+        const float angle=m_angle,roll=m_roll,ortho=m_ortho,editorOrtho=m_editorOrthoHalfHeight,shadows=m_shadowStrength;
+        const u32 camera=m_cameraEntity;
+        m_probeCapturing=true;m_cameraEntity=0;m_from=position;m_to=position+forward(m_probeFace);
+        m_cameraUp=up(m_probeFace);m_angle=90;m_roll=m_ortho=m_editorOrthoHalfHeight=m_shadowStrength=0;
+        draw(canvas,0,0,static_cast<float>(side),static_cast<float>(side));
+        canvas.endTarget();
+        m_probeCapturing=false;m_cameraEntity=camera;m_from=from;m_to=to;m_cameraUp=oldUp;
+        m_angle=angle;m_roll=roll;m_ortho=ortho;m_editorOrthoHalfHeight=editorOrtho;m_shadowStrength=shadows;
+        if(!device.readTarget(m_probeTarget->texture,m_probeFaces.begin()+m_probeFace*faceBytes,faceBytes))
+        {resetReflectionProbe();m_probeOwner=owner;m_probePosition=position;m_probeAttempted=true;return;}
+        if(++m_probeFace<6)return;
+        GrowArray<u8,MemTag::General> pixels;
+        if(pixels.reserve(panoramaBytes))
+        {
+            pixels.resize(panoramaBytes);
+            assemble(m_probeFaces.begin(),pixels.begin(),m_probeSky,m_probeGround);
+            auto data=gpu::rgbaTexture(pixels.begin(),width,height);data.mips=true;
+            m_probePicture=device.createTexture(data);
+        }
+        m_assets.release(m_probeTarget);m_probeTarget=nullptr;m_probeFaces.free();m_probeAttempted=true;
+    }
+
     void Space::draw(Canvas& canvas, float x, float y, float w, float h)
     {
         refreshActorCamera(false);
@@ -2073,6 +2142,7 @@ float4 effect(float2 uv, float4 color)
         }
         canvas.finish();
         gpu::Device& device = *m_solids->device();
+        if(!m_probeCapturing)updateReflectionProbe(canvas,device);
         if (w <= 0 || h <= 0)
         {
             x = y = 0;
@@ -2137,6 +2207,13 @@ float4 effect(float2 uv, float4 color)
         view.skyHorizon = m_skyHorizon;
         view.skyDrawn = m_hasSky;
         view.skyPicture = m_skyPicture && m_skyPicture->ready && !m_skyPicture->failed ? m_skyPicture->texture : gpu::Texture();
+        if(!m_probeCapturing&&m_probePicture)
+        {
+            view.skyPicture=m_probePicture; // material environment only; the background keeps its authored sky
+            const auto mix=[this](gpu::Color a,const gpu::Color& b)
+            {const float t=m_probeAmbient;return gpu::Color{a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};};
+            view.ambientSky=mix(view.ambientSky,m_probeSky);view.ambientGround=mix(view.ambientGround,m_probeGround);
+        }
         view.time = m_time;
 
         // The nearest lights, if there are too many.
@@ -2257,9 +2334,9 @@ float4 effect(float2 uv, float4 color)
 
         // Rays, where they are asked for and the GPU can: the scene given it, and then no shadow maps, as every light's
         // shadows are traced.
-        const bool rays = m_rays && device.rayTracing() && traceRays(device);
+        const bool rays = !m_probeCapturing && m_rays && device.rayTracing() && traceRays(device);
         m_traced = rays;
-        const auto look = m_editorLighting.effective(m_look, device.seesDepth(),
+        const auto look = m_probeCapturing?gpu::SpaceLook{}:m_editorLighting.effective(m_look, device.seesDepth(),
             rays && m_rayReflections, rays && m_rayOcclusion > 0);
         view.rays = rays;
         view.rayReflections = m_rayReflections;
@@ -2386,12 +2463,12 @@ float4 effect(float2 uv, float4 color)
             break;
         }
 
-        stepSwarms(device);
+        if(!m_probeCapturing)stepSwarms(device);
         m_lastView = view;
         // Light brighter than white, if it is asked for and the GPU can.
-        const bool bright = m_hdr && device.beginHdr();
+        const bool bright = !m_probeCapturing && m_hdr && device.beginHdr();
         // Many samples to a pixel, if they are chosen and nothing of this view's look reads its depth.
-        const Antialias antialias = m_solids->antialias();
+        const Antialias antialias = m_probeCapturing?Antialias::Off:m_solids->antialias();
         const bool readsDepth = look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0;
         const bool smooth = antialias == Antialias::Msaa && !readsDepth && device.beginSmooth(4);
         device.beginView(view);
@@ -2443,7 +2520,7 @@ float4 effect(float2 uv, float4 color)
         }
         // Render the authoring reference as actual world geometry, not a
         // 2D Canvas overlay. Opaque meshes can occlude it through the depth buffer.
-        if(m_editorGrid)
+        if(m_editorGrid&&!m_probeCapturing)
         {
             if(!m_editorGridMesh)
             {
@@ -2513,7 +2590,7 @@ float4 effect(float2 uv, float4 color)
             }
         }
         drawWater(view);
-        drawMists(view, frustum);
+        if(!m_probeCapturing)drawMists(view, frustum);
         if (view.shadowStrength <= 0 && m_shadowStrength > 0)
         {
             drawBlobs(view, frustum);
@@ -2552,8 +2629,7 @@ float4 effect(float2 uv, float4 color)
                 drawAppearance(a, a.detail, view, false, true);
             }
         }
-        drawParticles(view);
-        drawSwarms(device);
+        if(!m_probeCapturing){drawParticles(view);drawSwarms(device);}
         if (bright)
         {
             // Back for the screen; then what is finished from its depth is finished from what the screen shows.
@@ -2567,7 +2643,7 @@ float4 effect(float2 uv, float4 color)
         {
             device.spaceLook(look, view.area);
         }
-        if (m_showShapes || m_editorColliderEntity || m_showNavigation || m_debug.vertices.count())
+        if (!m_probeCapturing && (m_showShapes || m_editorColliderEntity || m_showNavigation || m_debug.vertices.count()))
         {
             drawOverlays();
         }

@@ -2819,14 +2819,14 @@ namespace nx
                     if(channels!=4){error="Use four R,G,B,A channels.";return false;}
                 }
             }
-            else if(property=="range"||property=="lightIntensity"||property=="spotAngle"||property=="spotSoftness")
+            else if(property=="range"||property=="lightIntensity"||property=="spotAngle"||property=="spotSoftness"||property=="probeRadius"||property=="probeAmbient")
             {
                 if(value.empty())item->remove(property.c_str());
                 else
                 {
                     if(!literal("literal:float",value)){error="Enter a finite light value.";return false;}
                     const double n=std::strtod(value.c_str(),nullptr);
-                    const double max=property=="range"?1000:property=="lightIntensity"?16:property=="spotAngle"?179:1;
+                    const double max=(property=="range"||property=="probeRadius")?1000:property=="lightIntensity"?16:property=="spotAngle"?179:1;
                     if(n<0||n>max){error="Light value outside supported range.";return false;}
                     if(!number(*item,property.c_str(),n))return false;
                 }
@@ -3000,16 +3000,16 @@ namespace nx
     }
     bool BlueprintDocument::createPlacedPrimitive(const std::string& owner,const std::string& shape,const std::string& place,std::string& id,std::string& error)
     {
-        if(shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="plane"&&shape!="light"&&shape!="spotlight"&&shape!="camera"&&shape!="trigger"){error="Unsupported placement actor.";return false;}
+        if(shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="plane"&&shape!="light"&&shape!="spotlight"&&shape!="reflectionProbe"&&shape!="camera"&&shape!="trigger"){error="Unsupported placement actor.";return false;}
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
         staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
-        std::string next;const auto label=shape=="box"?"Cube":shape=="sphere"?"Sphere":shape=="capsule"?"Capsule":shape=="plane"?"Plane":shape=="light"?"Point Light":shape=="spotlight"?"Spot Light":shape=="camera"?"Camera":"Box Trigger";
+        std::string next;const auto label=shape=="box"?"Cube":shape=="sphere"?"Sphere":shape=="capsule"?"Capsule":shape=="plane"?"Plane":shape=="light"?"Point Light":shape=="spotlight"?"Spot Light":shape=="reflectionProbe"?"Reflection Probe":shape=="camera"?"Camera":"Box Trigger";
         if(!staged.createVisualAsset("actor",next,error)||!staged.renameVisualAsset(next,label,error))return false;
-        if(shape=="light"||shape=="spotlight"||shape=="camera"||shape=="trigger")
+        if(shape=="light"||shape=="spotlight"||shape=="reflectionProbe"||shape=="camera"||shape=="trigger")
         {
             auto assets=staged.m_visualAssets;
             for(auto& asset:assets)if(asset.id==next)
-                asset.source=shape=="light"?R"({"entities":[{"name":"PointLight","light":[1,0.92,0.8,1],"range":8}]})":shape=="spotlight"?R"({"entities":[{"name":"SpotLight","light":[1,0.92,0.8,1],"range":12,"spotAngle":45,"spotSoftness":0.3,"lightShadows":true}]})":shape=="camera"?R"({"entities":[{"name":"Camera","camera":60}]})":R"({"entities":[{"name":"Trigger","cube":[2,2,2],"group":2,"hits":1,"wall":false}]})";
+                asset.source=shape=="light"?R"({"entities":[{"name":"PointLight","light":[1,0.92,0.8,1],"range":8}]})":shape=="spotlight"?R"({"entities":[{"name":"SpotLight","light":[1,0.92,0.8,1],"range":12,"spotAngle":45,"spotSoftness":0.3,"lightShadows":true}]})":shape=="reflectionProbe"?R"({"entities":[{"name":"ReflectionProbe","probeRadius":25,"probeAmbient":0.15}]})":shape=="camera"?R"({"entities":[{"name":"Camera","camera":60}]})":R"({"entities":[{"name":"Trigger","cube":[2,2,2],"group":2,"hits":1,"wall":false}]})";
             if(!staged.replaceVisualAssets(assets,error))return false;
         }
         else if(!staged.setVisualActorShape(next,shape,error)||!staged.setVisualActorProperty(next,0,"name",label,error))return false;
