@@ -111,6 +111,13 @@ namespace nx
         bool hasGraphLocation(const std::vector<GraphLocation>& history) const;
         void rememberGraphLocation(std::vector<GraphLocation>& history);
         void navigateGraphLocation(bool forward);
+        bool restoreGraphLocation(const GraphLocation& location);
+        struct GraphBookmark {unsigned id;GraphLocation location;};
+        std::vector<GraphBookmark> m_graphBookmarks;
+        unsigned m_nextBookmark=1;
+        void addGraphBookmark();
+        void activateGraphBookmark(const std::string& key);
+        bool graphNavigationAvailable() const;
         struct ActorTab {std::string id,screen;std::pair<std::string,std::string> returnGraph;size_t component=0,first=0;float yaw=0.65f,pitch=0.576375f,distance=8,focus[3]={},detailsScroll=0;unsigned mode=0;};
         std::vector<ActorTab> m_actorTabs;
         struct SceneCamera {float yaw=0.65f,pitch=0.576375f,distance=25,focusX=0,focusY=0,focusZ=0,orthoScale=14,orthoX=0,orthoY=0;bool initialized=false;};

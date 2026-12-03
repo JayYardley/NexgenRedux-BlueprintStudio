@@ -51,7 +51,7 @@ namespace nx
             {StudioPanel::ClassSettings,"Class Settings",470,124},
             {StudioPanel::Events,"Events",600,80}
         };
-        constexpr float classFindX=686,classFindWidth=80,classContextX=776,graphBackX=776,graphForwardX=818,graphHistoryWidth=38,graphContextX=866;
+        constexpr float classFindX=686,classFindWidth=80,classContextX=776,graphBackX=776,graphForwardX=818,graphHistoryWidth=38,graphMarkX=866,graphMarkWidth=96,graphMarksX=968,graphMarksWidth=76,graphContextX=1050;
         constexpr float kBaseWidth=1280,kBaseHeight=720;
         constexpr float kNodeWidth = 196, kNodeHeight = 72;
         // Each native pin is provided by the generated catalogue.
@@ -487,9 +487,13 @@ namespace nx
                 if(graph&&in(x,y,classFindX,4,classFindX+classFindWidth,34))
                 {m_focus=20;m_findText.clear();m_findFirst=0;s.input->setTyping(true);return true;}
                 if(graph&&in(x,y,graphBackX,4,graphBackX+graphHistoryWidth,34))
-                {navigateGraphLocation(false);return true;}
+                {if(graphNavigationAvailable())navigateGraphLocation(false);return true;}
                 if(graph&&in(x,y,graphForwardX,4,graphForwardX+graphHistoryWidth,34))
-                {navigateGraphLocation(true);return true;}
+                {if(graphNavigationAvailable())navigateGraphLocation(true);return true;}
+                if(graph&&in(x,y,graphMarkX,4,graphMarkX+graphMarkWidth,34))
+                {if(graphNavigationAvailable())addGraphBookmark();return true;}
+                if(graph&&in(x,y,graphMarksX,4,graphMarksX+graphMarksWidth,34))
+                {if(graphNavigationAvailable())openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Graphs));return true;}
             }
             // Prevent invisible legacy graph toolbar hit targets from receiving clicks.
             return click&&!m_actorEditor&&!visualTabOpen()&&y<35;
@@ -609,8 +613,11 @@ namespace nx
             if(graph)
             {
                 shortcut(classFindX,classFindWidth,"Find",true,false);
-                shortcut(graphBackX,graphHistoryWidth,"<",hasGraphLocation(m_locationBack),false);
-                shortcut(graphForwardX,graphHistoryWidth,">",hasGraphLocation(m_locationForward),false);
+                const bool ready=graphNavigationAvailable();
+                shortcut(graphBackX,graphHistoryWidth,"<",ready&&hasGraphLocation(m_locationBack),false);
+                shortcut(graphForwardX,graphHistoryWidth,">",ready&&hasGraphLocation(m_locationForward),false);
+                shortcut(graphMarkX,graphMarkWidth,"Mark +",ready,false);
+                shortcut(graphMarksX,graphMarksWidth,"Marks",ready,false);
             }
             std::string context;
             if(asset)
@@ -705,7 +712,7 @@ namespace nx
     void BlueprintWorkspace::resetGraphTabs()
     {
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
-        m_locationBack.clear();m_locationForward.clear();m_restoringLocation=false;
+        m_locationBack.clear();m_locationForward.clear();m_graphBookmarks.clear();m_restoringLocation=false;
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
         m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneScriptView=false;m_sceneScriptFirst=0;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
     }
@@ -835,6 +842,52 @@ namespace nx
         if(history.size()>=64)history.erase(history.begin());
         history.push_back(std::move(location));
     }
+    bool BlueprintWorkspace::graphNavigationAvailable() const
+    {
+        return studioMenuAvailable()&&!m_actorEditor&&!modalOpen()&&m_graph<m_document.graphs.size()&&
+            !m_pinDrag&&!m_pan&&!m_quickDrag&&!m_layoutDragging&&!m_layoutMenu&&!m_minimapDragging&&
+            m_moveWire==static_cast<size_t>(-1);
+    }
+    bool BlueprintWorkspace::restoreGraphLocation(const GraphLocation& location)
+    {
+        const auto index=graphTabIndex(location.view);
+        if(index>=m_document.graphs.size())return false;
+        m_restoringLocation=true;selectGraph(index);m_restoringLocation=false;
+        m_x=location.view.x;m_y=location.view.y;m_zoom=location.view.zoom;
+        const auto& nodes=m_document.graphs[index].nodes;
+        for(size_t i=0;i<nodes.size();++i)
+        {
+            if(std::find(location.selected.begin(),location.selected.end(),nodes[i].id)!=location.selected.end())m_selectedNodes.push_back(i);
+            if(nodes[i].id==location.primary)m_selection=i;
+        }
+        if(m_selection>=nodes.size()&&!m_selectedNodes.empty())m_selection=m_selectedNodes.back();
+        return true;
+    }
+    void BlueprintWorkspace::addGraphBookmark()
+    {
+        if(!graphNavigationAvailable())return;
+        const auto location=graphLocation();
+        if(graphTabIndex(location.view)!=m_graph)return;
+        if(m_graphBookmarks.size()>=32){m_status="Bookmark limit reached. Remove a bookmark in Marks first.";return;}
+        m_graphBookmarks.push_back({m_nextBookmark++,location});
+        m_status="Saved graph bookmark. Open Marks to return to it.";
+    }
+    void BlueprintWorkspace::activateGraphBookmark(const std::string& key)
+    {
+        if(!graphNavigationAvailable())return;
+        if(key=="mark:add"){addGraphBookmark();return;}
+        for(auto it=m_graphBookmarks.begin();it!=m_graphBookmarks.end();++it)
+        {
+            const auto id=std::to_string(it->id);
+            if(key=="mark:remove:"+id){m_graphBookmarks.erase(it);m_status="Removed graph bookmark.";return;}
+            if(key!="mark:open:"+id)continue;
+            const auto location=it->location;
+            if(graphTabIndex(location.view)>=m_document.graphs.size()){m_status="Bookmarked graph no longer exists.";return;}
+            rememberGraphLocation(m_locationBack);m_locationForward.clear();
+            if(restoreGraphLocation(location))m_status="Opened graph bookmark.";
+            return;
+        }
+    }
     void BlueprintWorkspace::navigateGraphLocation(bool forward)
     {
         auto& source=forward?m_locationForward:m_locationBack;
@@ -845,15 +898,7 @@ namespace nx
             const auto index=graphTabIndex(location.view);
             if(index>=m_document.graphs.size())continue;
             rememberGraphLocation(destination);
-            m_restoringLocation=true;selectGraph(index);m_restoringLocation=false;
-            m_x=location.view.x;m_y=location.view.y;m_zoom=location.view.zoom;
-            const auto& nodes=m_document.graphs[index].nodes;
-            for(size_t i=0;i<nodes.size();++i)
-            {
-                if(std::find(location.selected.begin(),location.selected.end(),nodes[i].id)!=location.selected.end())m_selectedNodes.push_back(i);
-                if(nodes[i].id==location.primary)m_selection=i;
-            }
-            m_status=forward?"Graph history: forward.":"Graph history: back.";return;
+            if(restoreGraphLocation(location)){m_status=forward?"Graph history: forward.":"Graph history: back.";return;}
         }
         m_status=forward?"No later graph location.":"No earlier graph location.";
     }
@@ -10164,7 +10209,25 @@ namespace nx
         }
         if(kind==StudioPanel::Graphs)
         {
-            view.enabled=graphEditing;view.action="Open / add";view.help="Search the project graph tree, events, functions, macros, variables and dispatchers. Select a row to open or add.";
+            view.enabled=graphEditing&&graphNavigationAvailable();view.action="Open / add";view.help="Search Bookmarks or any graph, function, variable or dispatcher. Select an action to open, add or remove.";
+            if(graphReady)
+            {
+                add("mark:add","Bookmarks / + Save current view");
+                for(const auto& mark:m_graphBookmarks)
+                {
+                    const auto& location=mark.location;
+                    const auto index=graphTabIndex(location.view);
+                    const auto id=std::to_string(mark.id);
+                    std::string label="#"+id+" / "+location.view.owner+" / "+location.view.name;
+                    if(index<m_document.graphs.size())
+                    {
+                        for(const auto& node:m_document.graphs[index].nodes)if(node.id==location.primary){label+=" / "+title(node);break;}
+                        add("mark:open:"+id,"Bookmarks / Open / "+label);
+                    }
+                    else label+=" (missing graph)";
+                    add("mark:remove:"+id,"Bookmarks / Remove / "+label);
+                }
+            }
             const char* groups[]={"Events","Construction Script","Functions","Macros","Event dispatchers","Shared library","Types"};
             for(unsigned group=0;group<7;++group)for(size_t i=0;i<m_document.graphs.size();++i)
             {
@@ -10552,7 +10615,8 @@ namespace nx
             if(m_graph<m_document.graphs.size())for(const auto& node:m_document.graphs[m_graph].nodes)if(std::abs(node.x-px)<640.f&&std::abs(node.y-py)<200.f)py=node.y+200.f;
             if(kind==StudioPanel::Graphs)
             {
-                if(command.key=="newFunction"){m_edit.clear();m_focus=4;s.input->setTyping(true);}
+                if(command.key.rfind("mark:",0)==0){if(command.action==StudioPanelAction::Activate)activateGraphBookmark(command.key);}
+                else if(command.key=="newFunction"){m_edit.clear();m_focus=4;s.input->setTyping(true);}
                 else if(command.key=="newVariable"){m_variableFirst=0;resetVariableEditor();m_focus=10;s.input->setTyping(true);}
                 else if(command.key=="events")openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Events));
                 else if(command.key=="construction")openClassGraph("Construction",true);
@@ -11679,6 +11743,7 @@ namespace nx
                         for(auto& key:m_graphBack)if(key.first==owner&&key.second==old)key.second=m_edit;
                         for(auto* history:{&m_locationBack,&m_locationForward})for(auto& location:*history)
                             if(location.view.owner==owner&&location.view.name==old)location.view.name=m_edit;
+                        for(auto& mark:m_graphBookmarks)if(mark.location.view.owner==owner&&mark.location.view.name==old)mark.location.view.name=m_edit;
                         if(m_activeTab==std::make_pair(owner,old))m_activeTab.second=m_edit;
                         for(auto& tab:m_graphTabs)if(tab.owner==owner&&tab.name==old)tab.name=m_edit;
                         selectGraph(m_graph);
