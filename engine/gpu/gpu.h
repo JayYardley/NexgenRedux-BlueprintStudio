@@ -367,6 +367,29 @@ namespace nx::gpu
         float exposureAdapt = 0.05f;  // of the way there this frame
     };
 
+    // Editor-only additions to the authored view. Ray effects take precedence only
+    // when actually traced; screen-space fallback is independent of the ray request.
+    struct EditorLightingLook
+    {
+        bool reflections = false, smartLighting = false;
+        float reflectionStrength = 0.6f, occlusionStrength = 0.65f, occlusionRadius = 0.6f;
+        float exposure = 0.4f, exposureRange = 2.5f;
+        SpaceLook effective(SpaceLook authored, bool depth, bool tracedReflections, bool tracedOcclusion) const
+        {
+            if (!depth) return authored;
+            if (reflections) authored.reflections = tracedReflections ? 0.f : reflectionStrength;
+            if (smartLighting)
+            {
+                authored.occlusion = tracedOcclusion ? 0.f : occlusionStrength;
+                authored.occlusionRadius = occlusionRadius;
+                authored.exposure = exposure;
+                authored.exposureRange = exposureRange;
+                authored.exposureAdapt = 0.05f;
+            }
+            return authored;
+        }
+    };
+
     // Vertices that stream() can take in one frame.
     constexpr u32 kStreamVertices = 65536;
     // Largest texture side that every target supports.

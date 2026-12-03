@@ -1142,6 +1142,7 @@ namespace nx
         float m_editorOrthoHalfHeight=0; // editor-only orthographic projection, zero is perspective
         void setEditorOrthographic(float halfHeight,const Vec3& up){m_editorOrthoHalfHeight=halfHeight;m_cameraUp=up;}
         bool m_editorSky = false; // fallback dome, set only by editor previews
+        gpu::EditorLightingLook m_editorLighting; // optional private viewport post effects
         bool m_editorGrid = false; // native depth-tested reference grid, editor previews only
         float m_editorGridHeight = 0,m_editorGridX=0,m_editorGridZ=0;
         u32 m_editorColliderEntity = 0; // Selected preview entity, optionally including attached components.

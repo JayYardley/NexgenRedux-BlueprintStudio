@@ -18,6 +18,7 @@ namespace nx
     class Input;
     class Ui;
     class World;
+    class Space;
     struct Asset;
     class ScriptDebugger;
 
@@ -296,6 +297,11 @@ namespace nx
         // Session-only desktop viewport preferences; never written into a game document.
         bool m_sceneRayPreview=false,m_sceneRayReflections=true,m_sceneRayOcclusion=true,m_sceneRayTraced=false;
         unsigned m_sceneRaySamples=4;
+        float m_sceneRaySunSize=1.5f,m_sceneRayLightSize=0.15f,m_sceneRayRadius=0.8f;
+        gpu::EditorLightingLook m_previewLighting;
+        bool m_previewDepthAvailable=false,m_previewRayAvailable=false;
+        void drawLitPreview(Space& space,Canvas& c,float x,float y,float width,float height,bool perspective);
+        std::string previewLightingStatus(bool perspective) const;
         int m_sceneEditRow=-1,m_sceneEditAxis=-1;
         std::string m_sceneEditId,m_sceneEditOwner;
         std::vector<std::string> m_sceneEditValues;

@@ -2259,6 +2259,8 @@ float4 effect(float2 uv, float4 color)
         // shadows are traced.
         const bool rays = m_rays && device.rayTracing() && traceRays(device);
         m_traced = rays;
+        const auto look = m_editorLighting.effective(m_look, device.seesDepth(),
+            rays && m_rayReflections, rays && m_rayOcclusion > 0);
         view.rays = rays;
         view.rayReflections = m_rayReflections;
         view.rayReach = m_far;
@@ -2390,7 +2392,7 @@ float4 effect(float2 uv, float4 color)
         const bool bright = m_hdr && device.beginHdr();
         // Many samples to a pixel, if they are chosen and nothing of this view's look reads its depth.
         const Antialias antialias = m_solids->antialias();
-        const bool readsDepth = m_look.occlusion > 0 || m_look.reflections > 0 || (m_look.focus > 0 && m_look.focusBlur > 0) || m_look.exposure > 0;
+        const bool readsDepth = look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0;
         const bool smooth = antialias == Antialias::Msaa && !readsDepth && device.beginSmooth(4);
         device.beginView(view);
         if (m_editorOrthoHalfHeight<=0 && (m_hasSky || (m_editorSky && (!m_skyPicture || !m_skyPicture->ready || m_skyPicture->failed))) && !device.drawSky())
@@ -2561,9 +2563,9 @@ float4 effect(float2 uv, float4 color)
             }
             device.endHdr(m_hdrLook, view.area);
         }
-        if (m_look.occlusion > 0 || m_look.reflections > 0 || (m_look.focus > 0 && m_look.focusBlur > 0) || m_look.exposure > 0)
+        if (look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0)
         {
-            device.spaceLook(m_look, view.area);
+            device.spaceLook(look, view.area);
         }
         if (m_showShapes || m_editorColliderEntity || m_showNavigation || m_debug.vertices.count())
         {

@@ -248,7 +248,7 @@ namespace nx
         std::string context{},screen{};
     };
     // Native floating tools use stable document keys, not pointers or a second project.
-    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, SceneDetails, ActorComponents, ActorDetails, WidgetAnimation, EditorSettings, Count };
+    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, SceneDetails, ActorComponents, ActorDetails, WidgetAnimation, EditorSettings, Lighting, Count };
     struct StudioPanelRow
     {
         std::string key,label,value;
@@ -286,7 +286,18 @@ namespace nx
     };
     inline StudioPanelRange studioPanelRange(const StudioPanelView& view,const StudioPanelRow* row)
     {
-        if(view.context!="editor-settings"||!view.enabled||!row||!row->editable)return {};
+        if(!view.enabled||!row||!row->editable)return {};
+        if(view.context=="preview-lighting")
+        {
+            if(row->key=="raySamples")return {1,16,false};
+            if(row->key=="raySun")return {0,20,false};
+            if(row->key=="rayLight"||row->key=="rayRadius")return {0,10,false};
+            if(row->key=="aoRadius")return {0.05,10,false};
+            if(row->key=="ssrStrength"||row->key=="aoStrength"||row->key=="exposure")return {0,1,false};
+            if(row->key=="exposureRange")return {1,8,false};
+            return {};
+        }
+        if(view.context!="editor-settings")return {};
         if(row->key=="fov")return {30,100,false};
         if(row->key=="speed")return {0.1,2000,true};
         if(row->key=="interval")return {0,3600,true};

@@ -1780,6 +1780,7 @@ namespace nx
         }
         if(click&&in(x,y,454,12,590,44)){if(!regenerateForestPreview(s))m_forestStatus=m_status;return;}
         if(click&&in(x,y,602,12,768,44)){bakeForestPreview(s);return;}
+        if(click&&in(x,y,780,12,900,44)){openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Lighting));return;}
         const float viewportRight=kWidth-270;
         auto& space=m_forestWorld->space();
         if(right&&in(x,y,8,82,viewportRight,kBottom))
@@ -1828,19 +1829,46 @@ namespace nx
         }
     }
 
+    void BlueprintWorkspace::drawLitPreview(Space& space,Canvas& c,float x,float y,float width,float height,bool perspective)
+    {
+        // Preserve the authored settings of the isolated world, including original procedural demos.
+        const bool oldRays=space.rays(),oldReflections=space.rayReflections();
+        const auto oldSamples=space.raySamples();
+        const float oldSun=space.raySunSize(),oldLight=space.rayLightSize(),oldRadius=space.rayOcclusion();
+        const auto oldLook=space.m_editorLighting;
+        space.setRays(perspective&&m_sceneRayPreview);
+        space.setRayReflections(m_sceneRayReflections);
+        space.setRaySamples(m_sceneRaySamples);
+        space.setRaySunSize(m_sceneRaySunSize);space.setRayLightSize(m_sceneRayLightSize);
+        space.setRayOcclusion(m_sceneRayOcclusion?m_sceneRayRadius:0.f);
+        space.m_editorLighting=perspective?m_previewLighting:gpu::EditorLightingLook{};
+        space.draw(c,x,y,width,height);
+        if(perspective){m_sceneRayTraced=space.traced();m_previewDepthAvailable=space.seesDepth();}
+        space.m_editorLighting=oldLook;
+        space.setRays(oldRays);space.setRayReflections(oldReflections);space.setRaySamples(oldSamples);
+        space.setRaySunSize(oldSun);space.setRayLightSize(oldLight);space.setRayOcclusion(oldRadius);
+    }
+    std::string BlueprintWorkspace::previewLightingStatus(bool perspective) const
+    {
+        if(!perspective)return "Lighting: perspective only";
+        std::string label=m_sceneRayPreview?(m_sceneRayTraced?"Rays active":"Rays unavailable / raster"):"Raster";
+        if(m_previewLighting.reflections)label+=m_sceneRayTraced&&m_sceneRayReflections?" | traced reflections":m_previewDepthAvailable?" | SSR":" | SSR unavailable";
+        if(m_previewLighting.smartLighting)label+=m_previewDepthAvailable?" | smart lighting":" | depth effects unavailable";
+        return label;
+    }
     void BlueprintWorkspace::drawForestPreview(Canvas& c)
     {
         c.rect(0,0,kWidth,kHeight,studioCanvas);
         const auto button=[&](float x,float y,float w,const char* label)
         {studioButton(c,x,y,w,32,studioRaised);c.clip(x+3,y,w-6,32);c.text(*m_font,label,x+w*0.5f,y+6,text,Align::Center);c.noClip();};
         button(12,12,112,"Close");button(136,12,154,m_forestReference?(m_forestXbox?"Xbox / 500":"Desktop / 2000"):"Bounded startup");
-        button(302,12,140,"Next seed");button(454,12,136,"Regenerate");button(602,12,166,"Export snapshot");
+        button(302,12,140,"Next seed");button(454,12,136,"Regenerate");button(602,12,166,"Export snapshot");button(780,12,120,"Lighting...");
         c.clip(12,48,kWidth-24,30);c.text(*m_font,(std::string(m_forestReference?"FOREST / reviewed original script":"SCENE / isolated startup graph")+" | seed "+std::to_string(m_forestSeed)+" | "+std::to_string(m_forestIds.size())+" generated actors | Right drag orbit, wheel zoom").c_str(),12,52,accent);c.noClip();
         const float viewportRight=kWidth-270;
         auto& space=m_forestWorld->space();const float horizontal=m_forestDistance*std::cos(m_forestPitch);
         space.setCamera(m_forestFocus+Vec3(std::sin(m_forestYaw)*horizontal,m_forestDistance*std::sin(m_forestPitch),std::cos(m_forestYaw)*horizontal),m_forestFocus,55.f);
         space.setFar(std::max(400.f,m_forestDistance*4.f));
-        space.draw(c,8,82,viewportRight-8,kBottom-82);
+        drawLitPreview(space,c,8,82,viewportRight-8,kBottom-82,true);
         c.rect(viewportRight+1,82,269,kBottom-82,studioPanel);
         c.text(*m_font,"GENERATED ACTORS",viewportRight+12,88,accent);
         button(viewportRight+8,120,120,"Previous");button(viewportRight+140,120,120,"Next");
@@ -1865,7 +1893,7 @@ namespace nx
         }
         else c.paragraph(*m_font,"Click an actor in the viewport, or select an instance using Previous / Next.",viewportRight+12,170,244,muted);
         c.paragraph(*m_font,"Preview only. Regenerate or close to discard adjustments. Edit the generator in code or nodes to change the project.",viewportRight+12,490,244,muted);
-        c.clip(12,kBottom+4,kWidth-24,24);c.text(*m_font,m_forestStatus.c_str(),12,kBottom+5,muted);c.noClip();
+        c.clip(12,kBottom+4,kWidth-24,24);c.text(*m_font,(previewLightingStatus(true)+" | "+m_forestStatus).c_str(),12,kBottom+5,muted);c.noClip();
     }
 
     bool BlueprintWorkspace::openReference(Services& s,size_t index)
@@ -3144,13 +3172,7 @@ namespace nx
                 [&](const auto& entry){return entry.second==m_placementSelectedId;});
             space.m_editorColliderEntity=!m_sceneSelectedCollision||selectedRoot==m_placementRoots.end()?0:selectedRoot->first;
             space.m_editorColliderChildren=true;
-            // Only this private placement world is affected. Orthographic views stay rasterized.
-            space.setRays(m_placement3D&&m_sceneRayPreview);
-            space.setRayReflections(m_sceneRayReflections);
-            space.setRaySamples(m_sceneRaySamples);
-            space.setRayOcclusion(m_sceneRayOcclusion?0.8f:0.f);
-            space.draw(c,planLeft+modalX(),planTop+modalY(),planRight-planLeft,planBottom-planTop);
-            if(m_placement3D)m_sceneRayTraced=space.traced();
+            drawLitPreview(space,c,planLeft+modalX(),planTop+modalY(),planRight-planLeft,planBottom-planTop,m_placement3D);
             m_placementReady=true;
         }
         c.clip(planLeft,planTop,planRight-planLeft,planBottom-planTop);
@@ -3382,11 +3404,12 @@ namespace nx
             }
             return;
         }
-        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,472)){const auto choice=std::min(12u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7){if(!m_sceneSurfaceSnap){m_sceneSurfaceSnap=true;m_sceneSnapGeometry=0;}else if(m_sceneSnapGeometry<3)++m_sceneSnapGeometry;else m_sceneSurfaceSnap=false;}else if(choice==8)m_sceneSharedPivot=!m_sceneSharedPivot;
+        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,500)){const auto choice=std::min(13u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7){if(!m_sceneSurfaceSnap){m_sceneSurfaceSnap=true;m_sceneSnapGeometry=0;}else if(m_sceneSnapGeometry<3)++m_sceneSnapGeometry;else m_sceneSurfaceSnap=false;}else if(choice==8)m_sceneSharedPivot=!m_sceneSharedPivot;
             else if(choice==9){m_sceneRayPreview=!m_sceneRayPreview;m_sceneRayTraced=false;m_status=m_sceneRayPreview?(s.device&&s.device->rayTracing()?"Ray preview requested (perspective only).":"Ray preview requested: GPU unavailable; raster fallback."):"Raster preview restored.";NX_INFO("Blueprint Studio: scene ray preview %s",m_sceneRayPreview?"enabled":"disabled");}
             else if(choice==10){m_sceneRayReflections=!m_sceneRayReflections;NX_INFO("Blueprint Studio: scene ray reflections %s",m_sceneRayReflections?"enabled":"disabled");}
             else if(choice==11){m_sceneRaySamples=m_sceneRaySamples==1?4u:m_sceneRaySamples==4?8u:m_sceneRaySamples==8?16u:1u;NX_INFO("Blueprint Studio: scene ray samples %u",m_sceneRaySamples);}
             else if(choice==12){m_sceneRayOcclusion=!m_sceneRayOcclusion;NX_INFO("Blueprint Studio: scene ray occlusion %s",m_sceneRayOcclusion?"enabled":"disabled");}
+            else if(choice==13){openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Lighting));NX_INFO("Blueprint Studio: scene lighting inspector opened");}
             else{m_sceneFourViews=false;setSceneView(choice);}return;}}
         const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
         if(spaceHeld&&!m_sceneSpaceHeld&&!m_placementDragging&&!m_placementSelectedId.empty()&&!s.input->typing()){frameScenePlacement();NX_INFO("Blueprint Studio: scene Space frame");}
@@ -3847,7 +3870,7 @@ namespace nx
             const auto sites=studioScriptObjects(m_document,assetScreen());
             const auto budget=std::to_string(allMarkers.size())+" placed | "+std::to_string(sites.size())+" script sites"+(m_sceneScriptTerrain?" | terrain preview":"")+
                 (sites.empty()?"":" | inspect Script objects")+(target.xbox()?" | "+std::to_string(target.ram)+" MiB":"")+
-                (!m_sceneRayPreview?"":(!m_placement3D&&!m_sceneFourViews)?" | rays: perspective only":m_sceneRayTraced?" | rays: active":" | rays: raster fallback");
+                " | "+previewLightingStatus(m_placement3D||m_sceneFourViews);
             c.rect(viewport.left,viewport.bottom-22,viewport.right-viewport.left,22,{0.11f,0.15f,0.20f,0.92f});
             c.clip(viewport.left+6,viewport.bottom-22,std::max(1.f,viewport.right-viewport.left-12),22);c.text(*m_font,budget.c_str(),viewport.left+6,viewport.bottom-20,muted);c.noClip();
         }
@@ -3875,7 +3898,7 @@ namespace nx
             }
             c.pop();
         }
-        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const std::string menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual",m_sceneRayPreview?"Ray preview: On":"Ray preview: Off",m_sceneRayReflections?"Reflections: On":"Reflections: Off","Ray samples: "+std::to_string(m_sceneRaySamples),m_sceneRayOcclusion?"Ray occlusion: On":"Ray occlusion: Off"};c.rect(m_sceneLeftWidth+4,108,200,364,studioChrome);for(unsigned i=0;i<13;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:i==8?m_sceneSharedPivot:i==9?m_sceneRayPreview:i==10?m_sceneRayReflections:i==11?m_sceneRayPreview:m_sceneRayOcclusion;c.rect(m_sceneLeftWidth+6,109+28.f*i,196,26,enabled?studioSelected:studioRaised);c.clip(m_sceneLeftWidth+8,109+28.f*i,190,26);c.text(*m_font,menuNames[i].c_str(),m_sceneLeftWidth+12,113+28.f*i,text);c.noClip();}c.pop();}
+        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const std::string menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual",m_sceneRayPreview?"Ray preview: On":"Ray preview: Off",m_sceneRayReflections?"Reflections: On":"Reflections: Off","Ray samples: "+std::to_string(m_sceneRaySamples),m_sceneRayOcclusion?"Ray occlusion: On":"Ray occlusion: Off","Lighting inspector..."};c.rect(m_sceneLeftWidth+4,108,200,392,studioChrome);for(unsigned i=0;i<14;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:i==8?m_sceneSharedPivot:i==9?m_sceneRayPreview:i==10?m_sceneRayReflections:i==11?m_sceneRayPreview:i==12?m_sceneRayOcclusion:false;c.rect(m_sceneLeftWidth+6,109+28.f*i,196,26,enabled?studioSelected:studioRaised);c.clip(m_sceneLeftWidth+8,109+28.f*i,190,26);c.text(*m_font,menuNames[i].c_str(),m_sceneLeftWidth+12,113+28.f*i,text);c.noClip();}c.pop();}
         if(m_visualInput==26){drawRGB(c);return;}
         if(m_visualInput==27)
         {
@@ -6377,6 +6400,7 @@ namespace nx
             if(const auto id=actorPreviewEntity();id){const auto p=m_placementWorld->space().worldPlace(id);m_actorFocus[0]=p.x;m_actorFocus[1]=p.y;m_actorFocus[2]=p.z;m_placementDistance=4;m_status="Focused selected component.";}
             return;
         }
+        if(right-kLeft>=510&&in(x,y,kLeft+396,kTop+8,kLeft+498,kTop+36)){openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Lighting));return;}
         if(in(x,y,618,39,738,69)){m_actorMode=std::min(2u,static_cast<unsigned>((x-618)/40));m_status=m_actorMode==0?"Translate component":m_actorMode==1?"Rotate component":"Scale component";return;}
         if(in(x,y,746,39,892,69)){m_actorCollision=!m_actorCollision;return;}
         if(in(x,y,8,kBottom-90,kLeft-8,kBottom-62))
@@ -6559,7 +6583,7 @@ namespace nx
             const Vec3 focus(m_actorFocus[0],m_actorFocus[1],m_actorFocus[2]);
             space.setCamera(focus+Vec3(std::sin(m_placementYaw)*horizontal,d*std::sin(m_actorPitch),std::cos(m_placementYaw)*horizontal),focus,55);
             space.m_editorColliderEntity=m_actorCollision?selectedEntity:0;space.m_editorColliderChildren=false;space.m_editorGrid=true;space.m_editorGridHeight=0;
-            space.draw(c,kLeft,top,right-kLeft,kBottom-top);m_placementReady=true;
+            drawLitPreview(space,c,kLeft,top,right-kLeft,kBottom-top,true);m_placementReady=true;
             c.clip(kLeft,top,right-kLeft,kBottom-top);
             if(selectedEntity)
             {
@@ -6593,10 +6617,11 @@ namespace nx
         }
         else c.text(*m_font,"Preparing isolated native preview",kLeft+16,top+14,muted);
         button(kLeft+12,kTop+8,90,"Orbit L");button(kLeft+108,kTop+8,90,"Orbit R");button(kLeft+204,kTop+8,90,"Reset");button(kLeft+300,kTop+8,90,"Focus");
-        if(right-kLeft>540)c.text(*m_font,"Perspective",right-12,kTop+14,muted,Align::Right);
+        if(right-kLeft>=510)button(kLeft+396,kTop+8,102,"Lighting...");
+        if(right-kLeft>640)c.text(*m_font,"Perspective",right-12,kTop+14,muted,Align::Right);
         c.rect(kLeft-2,kTop,4,kBottom-kTop,studioBorder);c.rect(right-2,kTop,4,kBottom-kTop,studioBorder);
         c.rect(0,kBottom,kWidth,kHeight-kBottom,studioChrome);
-        c.clip(10,kBottom+4,kWidth-20,34);c.text(*m_font,(m_placementOmitted?"Preview unavailable for this definition; "+m_status:m_status).c_str(),12,kBottom+10,text);c.noClip();
+        c.clip(10,kBottom+4,kWidth-20,34);c.text(*m_font,(previewLightingStatus(true)+" | "+(m_placementOmitted?"Preview unavailable for this definition; "+m_status:m_status)).c_str(),12,kBottom+10,text);c.noClip();
         drawGraphTabs(c);
         if(m_actorCollisionMenu)
         {
@@ -9656,7 +9681,7 @@ namespace nx
     {
         StudioPanelView view;
         const auto kind=static_cast<StudioPanel>(panel);
-        const char* labels[]={"Window / Floating panels","My Blueprint","Components","Variables","Node Library","Node Details","Content Browser","Widget Hierarchy","Widget Palette","Widget Details","Scene Outliner","Sequence Key Editor","Scene Instance Details","Actor Components","Actor Component Details","Widget Animation","Editor Settings"};
+        const char* labels[]={"Window / Floating panels","My Blueprint","Components","Variables","Node Library","Node Details","Content Browser","Widget Hierarchy","Widget Palette","Widget Details","Scene Outliner","Sequence Key Editor","Scene Instance Details","Actor Components","Actor Component Details","Widget Animation","Editor Settings","Preview Lighting"};
         view.title=labels[panel];
         view.context=m_document.name+"/"+m_document.assetRoot+"/"+std::to_string(m_document.revision())+"/"+std::to_string(m_graph)+"/"+std::to_string(m_selection)+"/"+m_visualSelection+"/"+m_widgetSelection;
         const bool graphReady=m_graph<m_document.graphs.size();
@@ -9664,6 +9689,32 @@ namespace nx
         const bool widgetEditing=m_widgetDesigner&&m_assetBrowser&&!m_visualInput&&!m_rgbOpen&&!m_playing&&!m_widgetDragging&&!m_widgetPreviewDrag;
         const auto add=[&](std::string key,std::string label,std::string value={},bool editable=false)
         {view.rows.push_back({std::move(key),std::move(label),std::move(value),editable});};
+        if(kind==StudioPanel::Lighting)
+        {
+            view.context="preview-lighting";view.enabled=!m_playing;view.action="Toggle / preset";
+            view.help="Live desktop preview only. SSR reflects visible upward-facing surfaces, not off-screen geometry. Smart lighting adds contact darkening and adaptive exposure.";
+            const auto flag=[](bool b){return b?"On":"Off";};
+            add("rasterPreset","Preset: Enhanced raster (no rays)");
+            add("autoPreset","Preset: Automatic (rays with raster fallback)");
+            add("resetLighting","Preset: Default raster");
+            add("rays","Hardware ray tracing",flag(m_sceneRayPreview));
+            add("rayReflections","Ray-traced reflections",flag(m_sceneRayReflections));
+            add("rayAO","Ray ambient occlusion",flag(m_sceneRayOcclusion));
+            add("raySamples","Ray samples (1-16)",std::to_string(m_sceneRaySamples),true);
+            add("raySun","Sun size (degrees)",sceneNumber(m_sceneRaySunSize),true);
+            add("rayLight","Light size (metres)",sceneNumber(m_sceneRayLightSize),true);
+            add("rayRadius","Ray AO radius (metres)",sceneNumber(m_sceneRayRadius),true);
+            add("ssr","Screen-space reflections (independent)",flag(m_previewLighting.reflections));
+            add("ssrStrength","Screen-space reflection strength",sceneNumber(m_previewLighting.reflectionStrength),true);
+            add("smart","Smart raster lighting (AO / exposure)",flag(m_previewLighting.smartLighting));
+            add("aoStrength","Screen-space AO strength",sceneNumber(m_previewLighting.occlusionStrength),true);
+            add("aoRadius","Screen-space AO radius (metres)",sceneNumber(m_previewLighting.occlusionRadius),true);
+            add("exposure","Auto exposure target (0 disables)",sceneNumber(m_previewLighting.exposure),true);
+            add("exposureRange","Auto exposure range",sceneNumber(m_previewLighting.exposureRange),true);
+            add("infoRays","GPU ray capability",m_previewRayAvailable?"Available":"Unavailable");
+            add("infoDepth","GPU depth effects",m_previewDepthAvailable?"Available":"Unavailable");
+            return view;
+        }
         if(kind==StudioPanel::EditorSettings)
         {
             view.context="editor-settings";view.enabled=!m_playing;view.action="Toggle / preset";view.help="Select a setting. Drag its slider for live changes, or enter an exact value and Apply.";
@@ -9889,6 +9940,42 @@ namespace nx
             if(command.action==StudioPanelAction::None)continue;
             if(!studioPanelCommandMatches(command,view))
             {m_status="Panel selection changed or editor is busy. Select the item again.";continue;}
+            if(kind==StudioPanel::Lighting)
+            {
+                const auto& key=command.key;
+                if(command.action==StudioPanelAction::Apply)
+                {
+                    char* tail=nullptr;const float value=std::strtof(command.value.c_str(),&tail);
+                    if(command.value.empty()||tail!=command.value.c_str()+command.value.size()||!std::isfinite(value)){m_status="Enter a finite number.";continue;}
+                    if(key=="raySamples")m_sceneRaySamples=static_cast<unsigned>(std::clamp(value,1.f,16.f)+0.5f);
+                    else if(key=="raySun")m_sceneRaySunSize=std::clamp(value,0.f,20.f);
+                    else if(key=="rayLight")m_sceneRayLightSize=std::clamp(value,0.f,10.f);
+                    else if(key=="rayRadius")m_sceneRayRadius=std::clamp(value,0.f,10.f);
+                    else if(key=="ssrStrength")m_previewLighting.reflectionStrength=std::clamp(value,0.f,1.f);
+                    else if(key=="aoStrength")m_previewLighting.occlusionStrength=std::clamp(value,0.f,1.f);
+                    else if(key=="aoRadius")m_previewLighting.occlusionRadius=std::clamp(value,0.05f,10.f);
+                    else if(key=="exposure")m_previewLighting.exposure=std::clamp(value,0.f,1.f);
+                    else if(key=="exposureRange")m_previewLighting.exposureRange=std::clamp(value,1.f,8.f);
+                    else continue;
+                }
+                else if(command.action==StudioPanelAction::Activate)
+                {
+                    if(key=="rays")m_sceneRayPreview=!m_sceneRayPreview;
+                    else if(key=="rayReflections")m_sceneRayReflections=!m_sceneRayReflections;
+                    else if(key=="rayAO")m_sceneRayOcclusion=!m_sceneRayOcclusion;
+                    else if(key=="ssr")m_previewLighting.reflections=!m_previewLighting.reflections;
+                    else if(key=="smart")m_previewLighting.smartLighting=!m_previewLighting.smartLighting;
+                    else if(key=="rasterPreset"||key=="autoPreset"||key=="resetLighting")
+                    {
+                        m_sceneRayPreview=key=="autoPreset";m_sceneRayReflections=m_sceneRayOcclusion=true;
+                        m_sceneRaySamples=4;m_sceneRaySunSize=1.5f;m_sceneRayLightSize=0.15f;m_sceneRayRadius=0.8f;
+                        m_previewLighting={};m_previewLighting.reflections=m_previewLighting.smartLighting=key!="resetLighting";
+                    }
+                    else continue;
+                }
+                m_sceneRayTraced=false;m_status="Preview lighting updated.";
+                NX_INFO("Blueprint Studio: preview lighting %s changed",key.c_str());continue;
+            }
             if(kind==StudioPanel::EditorSettings)
             {
                 const auto& key=command.key;
@@ -10087,7 +10174,8 @@ namespace nx
         m_device.setWatchNames(m_document.debugWatches());m_device.update(s.platform->seconds());if(auto discovered=m_device.takeDiscoveredAddress();!discovered.empty()){m_deviceAddress=discovered;m_deployFields[3]=discovered;}updateRemoteGraph(s.platform->seconds());pollXboxDeploy(s);
         updateDetachedDebugger(s);
         resizeWorkspace(*s.canvas);
-        if(m_forestWorld){updateForestPreview(s);return;}
+        m_previewRayAvailable=s.device&&s.device->rayTracing();m_previewDepthAvailable=s.device&&s.device->seesDepth();
+        if(m_forestWorld){updateFloatingPanels(s);updateForestPreview(s);return;}
         if(!m_tileActive)
         {
             if(m_restoreFloatPanels&&!m_browsing&&!m_focus&&!modalOpen()&&!m_playing)

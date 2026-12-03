@@ -37,6 +37,30 @@ namespace
     }
 }
 
+NX_TEST(blueprintPreviewLightingRasterFallback)
+{
+    gpu::EditorLightingLook settings;
+    gpu::SpaceLook authored;authored.focus=3.f;
+    const auto unchanged=settings.effective(authored,true,false,false);
+    NX_EXPECT(unchanged.reflections==0.f&&unchanged.occlusion==0.f&&unchanged.exposure==0.f&&unchanged.focus==3.f);
+    settings.reflections=true;
+    const auto ssr=settings.effective(authored,true,false,false);
+    NX_EXPECT(ssr.reflections==settings.reflectionStrength&&ssr.occlusion==0.f&&ssr.exposure==0.f);
+    settings.smartLighting=true;
+    const auto raster=settings.effective(authored,true,false,false);
+    NX_EXPECT(raster.reflections==settings.reflectionStrength&&raster.occlusion==settings.occlusionStrength&&raster.exposure==settings.exposure&&raster.focus==3.f);
+    const auto traced=settings.effective(authored,true,true,true);
+    NX_EXPECT(traced.reflections==0.f&&traced.occlusion==0.f&&traced.exposure==settings.exposure);
+    const auto rayShadows=settings.effective(authored,true,false,true);
+    NX_EXPECT(rayShadows.reflections==settings.reflectionStrength&&rayShadows.occlusion==0.f);
+    settings.reflections=false;
+    const auto smartOnly=settings.effective(authored,true,false,false);
+    NX_EXPECT(smartOnly.reflections==0.f&&smartOnly.occlusion==settings.occlusionStrength);
+    const auto unsupported=settings.effective(authored,false,false,false);
+    NX_EXPECT(unsupported.reflections==0.f&&unsupported.occlusion==0.f&&unsupported.exposure==0.f&&unsupported.focus==3.f);
+    NX_EXPECT(authored.reflections==0.f&&authored.occlusion==0.f&&authored.exposure==0.f);
+}
+
 NX_TEST(blueprintGraphCurvedWiresAndReroutes)
 {
     using P=BlueprintDocument::Point;
