@@ -70,6 +70,8 @@ NX_TEST(nativeReflectionProbeActorRoundTrip)
     NX_EXPECT(doc.setVisualActorProperty(id,0,"probeRadius","12",error));
     NX_EXPECT(doc.setVisualActorProperty(id,0,"probeAmbient","0.25",error));
     NX_EXPECT(doc.setVisualActorProperty(id,0,"probeRefresh","3",error));
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"probeBox","5,3,7",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"probeBox","5,0,7",error)&&!doc.setVisualActorProperty(id,0,"probeBox","5,-3,7",error));
     NX_EXPECT(!doc.setVisualActorProperty(id,0,"probeRefresh","0.5",error)&&!doc.setVisualActorProperty(id,0,"probeRefresh","61",error));
     NX_EXPECT(!doc.setVisualActorProperty(id,0,"probeRadius","-1",error)&&!doc.setVisualActorProperty(id,0,"probeAmbient","2",error));
     NX_EXPECT(doc.serialize(bytes,error));
@@ -77,6 +79,7 @@ NX_TEST(nativeReflectionProbeActorRoundTrip)
     std::string actor;NX_EXPECT(copy.visualActorSource(id,actor,error));JsonTree tree;NX_EXPECT(tree.parse(actor.data(),actor.size()));
     const auto probe=tree.root()["entities"][0u];
     NX_EXPECT(probe["probeRadius"].number()==12.f&&probe["probeAmbient"].number()==0.25f&&probe["probeRefresh"].number()==3.f);
+    NX_EXPECT(probe["probeBox"][0u].number()==5&&probe["probeBox"][1u].number()==3&&probe["probeBox"][2u].number()==7);
     NX_EXPECT(compileBlueprint(copy,source,error)&&source.find("probeRadius")!=std::string::npos);
 }
 NX_TEST(nativeSceneLightingPersistenceAndLights)

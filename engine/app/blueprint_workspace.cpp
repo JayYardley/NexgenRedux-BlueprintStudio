@@ -2226,7 +2226,7 @@ namespace nx
         };
         constexpr unsigned placedCollisionCount=nativeConvexAvailable?8:5;
         struct SceneClassProperty {const char* key;const char* label;unsigned category;};
-        constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"skin","Texture / skin",1},{"color","Tint RGBA",1},{"shine","Shine",1},{"glowing","Glow",1},{"twoSided","Two sided",1},{"shadow","Cast shadow",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2},{"light","Light RGBA",3},{"lightIntensity","Light intensity",3},{"range","Light radius",3},{"lightShadows","Cast light shadows",3},{"spotAngle","Spot cone degrees (0 = point)",3},{"spotSoftness","Spot edge softness",3},{"probeRadius","Probe influence radius",3},{"probeAmbient","Probe ambient contribution",3},{"probeRefresh","Probe refresh seconds (0 = static)",3}};
+        constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"skin","Texture / skin",1},{"color","Tint RGBA",1},{"shine","Shine",1},{"glowing","Glow",1},{"twoSided","Two sided",1},{"shadow","Cast shadow",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2},{"light","Light RGBA",3},{"lightIntensity","Light intensity",3},{"range","Light radius",3},{"lightShadows","Cast light shadows",3},{"spotAngle","Spot cone degrees (0 = point)",3},{"spotSoftness","Spot edge softness",3},{"probeRadius","Probe influence radius",3},{"probeAmbient","Probe ambient contribution",3},{"probeRefresh","Probe refresh seconds (0 = static)",3},{"probeBox","Probe box half extents XYZ",3}};
         std::string sceneClassValue(JsonTree::Value item,const std::string& key)
         {
             if(key=="collision")
@@ -2253,6 +2253,7 @@ namespace nx
             if((key=="color"||key=="light")&&field.isArray()){std::string rgba;for(u32 k=0;k<4;++k){if(k)rgba+=",";rgba+=sceneNumber(field[k].number(1));}return rgba;}
             if(!field.exists()&&key=="probeAmbient"&&item["probeRadius"].exists())return "0.15";
             if(!field.exists()&&key=="probeRefresh"&&item["probeRadius"].exists())return "0";
+            if(key=="probeBox"&&item["probeRadius"].exists()){std::string xyz;for(u32 k=0;k<3;++k){if(k)xyz+=",";xyz+=sceneNumber(field[k].number(0));}return xyz;}
             if(!field.exists()&&item["light"].exists()){if(key=="lightIntensity")return "1";if(key=="range")return "8";if(key=="spotAngle")return "0";if(key=="spotSoftness")return "0.3";if(key=="lightShadows")return "false";}
             return field.isNumber()?sceneNumber(field.number()):field.type()==JsonTree::Type::Bool?(field.flag()?"true":"false"):field.text();
         }
@@ -6083,8 +6084,8 @@ namespace nx
                 if(std::string(actorColliderValues[i]).substr(0,std::string(actorColliderValues[i]).find(':'))==shape)return i;
             return actorColliderCount;
         }
-        constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits","light","lightIntensity","range","lightShadows","spotAngle","spotSoftness","probeRadius","probeAmbient","probeRefresh"};
-        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group","Light RGBA","Light intensity","Light radius","Cast light shadows","Spot cone degrees","Spot edge softness","Probe influence radius","Probe ambient contribution","Probe refresh seconds (0 = static)"};
+        constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits","light","lightIntensity","range","lightShadows","spotAngle","spotSoftness","probeRadius","probeAmbient","probeRefresh","probeBox"};
+        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group","Light RGBA","Light intensity","Light radius","Cast light shadows","Spot cone degrees","Spot edge softness","Probe influence radius","Probe ambient contribution","Probe refresh seconds (0 = static)","Probe box half extents XYZ"};
         std::string actorVector(JsonTree::Value v,const std::string& property)
         {
             std::string result;const float fallback=property=="size"?1.f:0.f;

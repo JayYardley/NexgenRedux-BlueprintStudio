@@ -143,6 +143,8 @@ namespace nx
         s->probeAmbient=fminf(1.f,fmaxf(0.f,json["probeAmbient"].number(0.15f)));
         const float refresh=json["probeRefresh"].number(0);
         s->probeRefresh=refresh>0?fminf(60.f,fmaxf(1.f,refresh)):0.f;
+        s->probeHalf=triple(json["probeBox"],{});
+        if(!(s->probeHalf.x>0&&s->probeHalf.y>0&&s->probeHalf.z>0&&s->probeHalf.x<=1000&&s->probeHalf.y<=1000&&s->probeHalf.z<=1000))s->probeHalf={};
         if (json["onLand"].flag())
         {
             // Up from the ground there.
@@ -172,7 +174,7 @@ namespace nx
         {
             const char* key = v.key();
             const auto is = [key](const char* name) { return strcmp(key, name) == 0; };
-            if (is("place") || is("bakedLightmap") || is("probeRadius") || is("probeAmbient") || is("probeRefresh") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
+            if (is("place") || is("bakedLightmap") || is("probeRadius") || is("probeAmbient") || is("probeRefresh") || is("probeBox") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
             {
                 continue;
             }

@@ -8,6 +8,7 @@
 #include "blueprint_fixtures.h"
 #include "scene/world.h"
 #include "scene/reflection_probe.h"
+#include "gpu/mesh_uniforms.h"
 #include "scene/baked_surface.h"
 #include "scene/hulls.h"
 #include "tools/blueprint/native_compile.h"
@@ -1214,6 +1215,22 @@ NX_TEST(nativeTexturedLightmapRuntime)
     const auto* a=world.space().getAppearance(entity);
     NX_EXPECT(a&&a->texture&&a->bakedSurface&&!a->bakedLightmap);
 }
+NX_TEST(nativeReflectionProbeProjection)
+{
+    using namespace reflectionProbe;
+    const Vec3 center{10,0,0},halfSize{2,3,4},way{0,0,1};
+    const auto same=projectedDirection(center,way,center,halfSize);
+    NX_EXPECT(same==way);
+    const auto shifted=projectedDirection({11,0,0},way,center,halfSize);
+    NX_EXPECT(shifted.x>0.24f&&shifted.x<0.25f&&shifted.z>0.96f);
+    NX_EXPECT(projectedDirection({13,0,0},way,center,halfSize)==way);
+    NX_EXPECT(projectedDirection({11,0,0},way,center,{})==way);
+    const auto negative=projectedDirection({11,0,0},{0,0,-1},center,halfSize);
+    NX_EXPECT(negative.x>0.24f&&negative.z<-.96f);
+    gpu::View view;view.probeCenter=center;view.probeHalf=halfSize;
+    gpu::ViewUniforms uniforms;gpu::fillView(uniforms,view,false);
+    NX_EXPECT(uniforms.probeHalf[3]==0&&uniforms.probeCenter[0]==10);
+}
 NX_TEST(nativeReflectionProbeRefreshSchedule)
 {
     using namespace reflectionProbe;
@@ -1253,7 +1270,7 @@ NX_TEST(nativeReflectionProbeLoadsOnBasicRenderer)
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
     BlueprintDocument doc;doc.create();std::string error,id,source;
     const bool built=doc.createPlacedPrimitive("Screen","reflectionProbe","1,2,3",id,error)&&
-        doc.setVisualActorProperty(id,0,"probeRadius","12",error)&&doc.setVisualActorProperty(id,0,"probeRefresh","2",error)&&compileBlueprint(doc,source,error);
+        doc.setVisualActorProperty(id,0,"probeRadius","12",error)&&doc.setVisualActorProperty(id,0,"probeRefresh","2",error)&&doc.setVisualActorProperty(id,0,"probeBox","5,3,7",error)&&compileBlueprint(doc,source,error);
     NX_EXPECT(built);if(!built)return;
     r.platform.files["project/main/screen.json"]="{\"title\":\"Probe\"}";
     r.platform.files["project/main/main.as"]=source;
@@ -1261,7 +1278,7 @@ NX_TEST(nativeReflectionProbeLoadsOnBasicRenderer)
     NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
     auto& world=*r.services.world;const auto entity=world.findNamed("ReflectionProbe");NX_EXPECT(entity);
     const auto* probe=world.space().getSpatial(entity);
-    NX_EXPECT(probe&&probe->probeRadius==12.f&&probe->probeAmbient==0.15f&&probe->probeRefresh==2.f);
+    NX_EXPECT(probe&&probe->probeRadius==12.f&&probe->probeAmbient==0.15f&&probe->probeRefresh==2.f&&probe->probeHalf.x==5.f&&probe->probeHalf.y==3.f&&probe->probeHalf.z==7.f);
 }
 NX_TEST(nativeAuthoredLightingAndSpotlightRuntime)
 {

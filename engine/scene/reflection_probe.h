@@ -9,6 +9,19 @@ namespace nx::reflectionProbe
     // capture (or failed attempt) has finished before scheduling another.
     inline bool refreshDue(bool attempted,float seconds,float now,float last)
     {return !attempted||(seconds>0&&now-last>=seconds);}
+    // CPU reference for the material shaders' box exit calculation.
+    inline Vec3 projectedDirection(const Vec3& place,const Vec3& way,const Vec3& center,const Vec3& halfSize)
+    {
+        const Vec3 local=place-center;
+        if(halfSize.x<=0||halfSize.y<=0||halfSize.z<=0||fabsf(local.x)>halfSize.x||fabsf(local.y)>halfSize.y||fabsf(local.z)>halfSize.z)return way;
+        const float pos[]={local.x,local.y,local.z},dir[]={way.x,way.y,way.z},half[]={halfSize.x,halfSize.y,halfSize.z};
+        float reach=1e20f;
+        for(unsigned i=0;i<3;++i)if(fabsf(dir[i])>1e-6f)
+            reach=fminf(reach,((dir[i]>0?half[i]:-half[i])-pos[i])/dir[i]);
+        if(reach<0||reach>=1e19f)return way;
+        const Vec3 projected=local+way*reach;
+        return projected.dot(projected)>1e-10f?projected.normalized():way;
+    }
     inline Vec3 forward(u32 face)
     {
         const Vec3 axes[]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};

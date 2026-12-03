@@ -37,6 +37,7 @@ cbuffer View : register(b0)
     float4x4 pointShadow[6];     // world to each face of a cube around it: +x, -x, +y, -y, +z, -z
     float4 rayInfo;              // rays: see gl/mesh_shaders.h
     float4 rayMore;              // the sun's width, a light's radius, how far occlusion reaches
+    float4 probeCenter, probeHalf;
 };
 
 cbuffer Object : register(b1)
@@ -451,6 +452,24 @@ float2 skyPlace(float3 way)
     return float2(frac(atan2(-way.z, -way.x) / (2.0 * kPi)), acos(clamp(way.y, -1.0, 1.0)) / kPi);
 }
 
+// Project the reflected ray to the exit face of the authored local box.
+float3 probeWay(float3 place, float3 way)
+{
+    if (probeHalf.w < 0.5) return way;
+    float3 local = place - probeCenter.xyz;
+    float3 halfSize = probeHalf.xyz;
+    if (any(abs(local) > halfSize)) return way;
+    float3 hit = float3(1e20, 1e20, 1e20);
+    [unroll] for (int axis = 0; axis < 3; ++axis)
+    {
+        if (abs(way[axis]) > 1e-6)
+            hit[axis] = ((way[axis] > 0.0 ? halfSize[axis] : -halfSize[axis]) - local[axis]) / way[axis];
+    }
+    float distanceToWall = min(hit.x, min(hit.y, hit.z));
+    float3 projected = local + way * distanceToWall;
+    return distanceToWall >= 0.0 && distanceToWall < 1e19 && dot(projected, projected) > 1e-10 ? normalize(projected) : way;
+}
+
 // What is seen of the sky a way: its picture, blurred the rougher; its colours; or else the light around.
 float3 skyAt(float3 way, float rough)
 {
@@ -619,7 +638,7 @@ float3 physical(float3 albedo, float3 normal, float3 place, float2 uv)
     }
     occluded *= rayOpen(place, normal);
     float3 around = lerp(ambientGround.rgb, ambientSky.rgb, normal.y * 0.5 + 0.5);
-    float3 mirrored = skyAt(reflect(-toEye, normal), rough);
+    float3 mirrored = skyAt(probeWay(place, reflect(-toEye, normal)), rough);
 #ifdef NX_RAYS
     // What is really there, where it is smooth enough to show it: the rougher, the more only the sky.
     if (rayInfo.y > 0.5 && rough < 0.7)

@@ -322,6 +322,7 @@ namespace nx::gpu
                 {
                     release(c.pipeline);
                 }
+                release(m_probeMeshCode);
                 release(m_shadowMap.resource);
                 for (ID3D12Resource*& b : m_backBuffers)
                 {
@@ -875,6 +876,14 @@ namespace nx::gpu
                     m_sampler[6] = m_wrap;
                     m_samplerDirty = true;
                 }
+                m_probeMeshActive=sky&&u.probeHalf[3]>0;
+                if(m_probeMeshActive&&!m_probeMeshTried)
+                {
+                    m_probeMeshTried=true;
+                    char error[1024]={};
+                    m_probeMeshCode=compile(std::string("#define meshPs effectMain\n")+shaders::kMeshSource,"ps_5_0",error,sizeof(error));
+                    if(!m_probeMeshCode)NX_WARN("d3d12: probe projection unavailable: %s",error);
+                }
                 m_viewCb = constants(&u, sizeof(u));
                 m_cbDirty = true;
                 m_viewTime = view.time;
@@ -920,7 +929,9 @@ namespace nx::gpu
                     }
                     else
                     {
-                        setShaders(copies ? shaders12::meshCopiesVs : shaders12::meshVs, copies ? sizeof(shaders12::meshCopiesVs) : sizeof(shaders12::meshVs), shaders12::meshPs, sizeof(shaders12::meshPs));
+                        const bool projected=m_probeMeshActive&&m_probeMeshCode;
+                        setShaders(copies ? shaders12::meshCopiesVs : shaders12::meshVs, copies ? sizeof(shaders12::meshCopiesVs) : sizeof(shaders12::meshVs),
+                            projected?m_probeMeshCode->GetBufferPointer():shaders12::meshPs,projected?m_probeMeshCode->GetBufferSize():sizeof(shaders12::meshPs));
                     }
                 }
                 m_state.layout = copies ? LayoutCopies : LayoutMesh;
@@ -3592,6 +3603,8 @@ namespace nx::gpu
             Out m_shadowWas;
             Scissor m_area;
             float m_viewTime = 0;
+            ID3DBlob* m_probeMeshCode=nullptr;
+            bool m_probeMeshActive=false,m_probeMeshTried=false;
             float m_scene[12] = {};
             bool m_viewDrawn = false;
             const MeshCopy* m_copies = nullptr;

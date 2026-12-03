@@ -2977,6 +2977,19 @@ namespace nx
                     if(channels!=4){error="Use four R,G,B,A channels.";return false;}
                 }
             }
+            else if(property=="probeBox")
+            {
+                if(value.empty())item->remove("probeBox");
+                else
+                {
+                    std::vector<std::string> xyz;
+                    if(!blueprintInputComponents("Vec3",value,xyz)){error="Enter three half extents, or 0,0,0 to disable.";return false;}
+                    bool allZero=true,allPositive=true;
+                    for(const auto& axis:xyz){const double n=std::strtod(axis.c_str(),nullptr);allZero=allZero&&n==0;allPositive=allPositive&&n>0&&n<=1000;}
+                    if(!allZero&&!allPositive){error="Use three positive half extents up to 1000, or all zero.";return false;}
+                    if(!actorTransform(*item,property,value,error))return false;
+                }
+            }
             else if(property=="range"||property=="lightIntensity"||property=="spotAngle"||property=="spotSoftness"||property=="probeRadius"||property=="probeAmbient"||property=="probeRefresh")
             {
                 if(value.empty())item->remove(property.c_str());
@@ -3167,7 +3180,7 @@ namespace nx
         {
             auto assets=staged.m_visualAssets;
             for(auto& asset:assets)if(asset.id==next)
-                asset.source=shape=="light"?R"({"entities":[{"name":"PointLight","light":[1,0.92,0.8,1],"range":8}]})":shape=="spotlight"?R"({"entities":[{"name":"SpotLight","light":[1,0.92,0.8,1],"range":12,"spotAngle":45,"spotSoftness":0.3,"lightShadows":true}]})":shape=="reflectionProbe"?R"({"entities":[{"name":"ReflectionProbe","probeRadius":25,"probeAmbient":0.15,"probeRefresh":0}]})":shape=="camera"?R"({"entities":[{"name":"Camera","camera":60}]})":R"({"entities":[{"name":"Trigger","cube":[2,2,2],"group":2,"hits":1,"wall":false}]})";
+                asset.source=shape=="light"?R"({"entities":[{"name":"PointLight","light":[1,0.92,0.8,1],"range":8}]})":shape=="spotlight"?R"({"entities":[{"name":"SpotLight","light":[1,0.92,0.8,1],"range":12,"spotAngle":45,"spotSoftness":0.3,"lightShadows":true}]})":shape=="reflectionProbe"?R"({"entities":[{"name":"ReflectionProbe","probeRadius":25,"probeAmbient":0.15,"probeRefresh":0,"probeBox":[0,0,0]}]})":shape=="camera"?R"({"entities":[{"name":"Camera","camera":60}]})":R"({"entities":[{"name":"Trigger","cube":[2,2,2],"group":2,"hits":1,"wall":false}]})";
             if(!staged.replaceVisualAssets(assets,error))return false;
         }
         else if(!staged.setVisualActorShape(next,shape,error)||!staged.setVisualActorProperty(next,0,"name",label,error))return false;

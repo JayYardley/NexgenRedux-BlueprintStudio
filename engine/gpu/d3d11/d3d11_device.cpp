@@ -245,6 +245,7 @@ namespace nx::gpu
                 release(m_meter.target);
                 release(m_meter.texture);
                 release(m_meshVs);
+                release(m_probeMeshPs);
                 release(m_meshPs);
                 release(m_shadowVs);
                 release(m_screenVs);
@@ -803,6 +804,19 @@ namespace nx::gpu
                     m_context->PSSetShaderResources(9, 1, &sky->view);
                     m_context->PSSetSamplers(6, 1, &m_wrap);
                 }
+                m_probeMeshActive=sky&&u.probeHalf[3]>0;
+                if(m_probeMeshActive&&!m_probeMeshTried)
+                {
+                    m_probeMeshTried=true;
+                    char error[1024]={};
+                    auto* code=compile(std::string("#define meshPs effectMain\n")+shaders::kMeshSource,"ps_4_0",error,sizeof(error));
+                    if(code)
+                    {
+                        ok(m_device->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&m_probeMeshPs),"probe mesh shader");
+                        release(code);
+                    }
+                    else NX_WARN("d3d11: probe projection unavailable: %s",error);
+                }
                 upload(m_viewUniforms, &u, sizeof(u));
                 m_viewTime = view.time;
                 sceneOf(view, m_scene);
@@ -905,7 +919,7 @@ namespace nx::gpu
                 if (effect)
                 {
                     m_context->VSSetShader(m_meshVs, nullptr, 0);
-                    m_context->PSSetShader(m_meshPs, nullptr, 0);
+                    m_context->PSSetShader(m_probeMeshActive&&m_probeMeshPs?m_probeMeshPs:m_meshPs, nullptr, 0);
                 }
                 m_current.draws++;
                 m_current.triangles += count / 3;
@@ -2037,7 +2051,7 @@ namespace nx::gpu
                 m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
                 m_context->IASetInputLayout(mode == Mode::Screen ? nullptr : m_meshLayout);
                 m_context->VSSetShader(mode == Mode::Shadow ? m_shadowVs : mode == Mode::Screen ? m_screenVs : m_meshVs, nullptr, 0);
-                m_context->PSSetShader(mode == Mode::Mesh ? m_meshPs : nullptr, nullptr, 0);
+                m_context->PSSetShader(mode == Mode::Mesh ? (m_probeMeshActive&&m_probeMeshPs?m_probeMeshPs:m_meshPs) : nullptr, nullptr, 0);
                 if (mode == Mode::Shadow)
                 {
                     m_context->RSSetState(m_shadowRaster);
@@ -2445,6 +2459,8 @@ namespace nx::gpu
             float m_viewTime = 0;
             ID3D11VertexShader* m_meshVs = nullptr;
             ID3D11PixelShader* m_meshPs = nullptr;
+            ID3D11PixelShader* m_probeMeshPs = nullptr;
+            bool m_probeMeshActive=false,m_probeMeshTried=false;
             ID3D11VertexShader* m_shadowVs = nullptr;
             ID3D11VertexShader* m_screenVs = nullptr;
             ID3D11PixelShader* m_skyPs = nullptr;

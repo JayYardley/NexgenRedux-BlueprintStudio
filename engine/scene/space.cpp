@@ -2093,14 +2093,14 @@ float4 effect(float2 uv, float4 color)
         finishReflectionCapture();
         if(m_probePicture&&m_solids&&m_solids->device())m_solids->device()->destroyTexture(m_probePicture);
         m_probePicture={};m_probeOwner=kNone;m_probeWarmup=0;
-        m_probeAttempted=false;m_probeCapturing=false;m_probeAmbient=0;m_probeLastAttempt=0;
+        m_probeAttempted=false;m_probeCapturing=false;m_probeAmbient=0;m_probeLastAttempt=0;m_probeHalf={};
     }
 
     void Space::updateReflectionProbe(Canvas& canvas,gpu::Device& device)
     {
         // Never allocate capture memory on original Xbox or nested target draws.
         if(m_probeCapturing||canvas.inTarget()||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
-        u32 owner=kNone;Vec3 position{};float nearest=1e30f,ambient=0,refreshSeconds=0;
+        u32 owner=kNone;Vec3 position{},halfSize{};float nearest=1e30f,ambient=0,refreshSeconds=0;
         for(const auto& spatial:m_spatials)
         {
             if(spatial.probeRadius<=0)continue;
@@ -2109,7 +2109,7 @@ float4 effect(float2 uv, float4 color)
             const Vec3 at(spatial.world.m[12],spatial.world.m[13],spatial.world.m[14]);
             const Vec3 delta=at-m_from;const float d=delta.dot(delta);
             if(d<=spatial.probeRadius*spatial.probeRadius&&d<nearest)
-            {owner=spatial.owner;position=at;nearest=d;ambient=spatial.probeAmbient;refreshSeconds=spatial.probeRefresh;}
+            {owner=spatial.owner;position=at;nearest=d;ambient=spatial.probeAmbient;refreshSeconds=spatial.probeRefresh;halfSize=spatial.probeHalf;}
         }
         const Vec3 moved=position-m_probePosition;
         if(owner!=m_probeOwner||(owner!=kNone&&moved.dot(moved)>0.0625f))
@@ -2117,7 +2117,7 @@ float4 effect(float2 uv, float4 color)
             resetReflectionProbe();m_probeOwner=owner;m_probePosition=position;
         }
         if(owner==kNone)return;
-        m_probeAmbient=ambient;
+        m_probeAmbient=ambient;m_probeHalf=halfSize;
         if(!m_probeTarget&&!reflectionProbe::refreshDue(m_probeAttempted,refreshSeconds,m_time,m_probeLastAttempt))return;
         if(m_probeWarmup<12){++m_probeWarmup;return;}
         using namespace reflectionProbe;
@@ -2238,6 +2238,7 @@ float4 effect(float2 uv, float4 color)
         if(!m_probeCapturing&&m_probePicture)
         {
             view.skyPicture=m_probePicture; // material environment only; the background keeps its authored sky
+            view.probeCenter=m_probePosition;view.probeHalf=m_probeHalf;
             const auto mix=[this](gpu::Color a,const gpu::Color& b)
             {const float t=m_probeAmbient;return gpu::Color{a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};};
             view.ambientSky=mix(view.ambientSky,m_probeSky);view.ambientGround=mix(view.ambientGround,m_probeGround);

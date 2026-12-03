@@ -210,6 +210,8 @@ namespace nx::gpu
         // colours, where they are drawn; or else the ambient light.
         Texture skyPicture;
         bool skyDrawn = false;
+        // Optional box-projected local environment; zero extent disables it.
+        Vec3 probeCenter, probeHalf;
         // Traced by rays, where the GPU can (Device::rayTracing) and the scene was given it this frame (traceScene):
         // shadows from the sun and every light; with reflections, what shiny things lit physically show is what is
         // there, not only the sky. As far as rays go, in metres.

@@ -30,6 +30,7 @@ layout(std140) uniform View
     mat4 pointShadow[6];
     vec4 rayInfo;   // traced by rays; with reflections; rays to each light; as far as rays go (NX_RAYS)
     vec4 rayMore;   // how wide the sun is (its radius at a distance of 1); a light's radius; how far occlusion reaches, 0 none
+    vec4 probeCenter, probeHalf;
 };
 layout(std140) uniform Object
 {
@@ -419,6 +420,24 @@ vec2 skyPlace(vec3 way)
     return vec2(fract(atan(-way.z, -way.x) / (2.0 * kPi)), acos(clamp(way.y, -1.0, 1.0)) / kPi);
 }
 
+// Project the reflected ray to the exit face of the authored local box.
+vec3 probeWay(vec3 place, vec3 way)
+{
+    if (probeHalf.w < 0.5) return way;
+    vec3 local = place - probeCenter.xyz;
+    vec3 halfSize = probeHalf.xyz;
+    if (any(greaterThan(abs(local), halfSize))) return way;
+    vec3 hit = vec3(1e20);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (abs(way[axis]) > 1e-6)
+            hit[axis] = ((way[axis] > 0.0 ? halfSize[axis] : -halfSize[axis]) - local[axis]) / way[axis];
+    }
+    float distanceToWall = min(hit.x, min(hit.y, hit.z));
+    vec3 projected = local + way * distanceToWall;
+    return distanceToWall >= 0.0 && distanceToWall < 1e19 && dot(projected, projected) > 1e-10 ? normalize(projected) : way;
+}
+
 // What is seen of the sky a way: its picture, blurred the rougher; its colours; or else the light around.
 vec3 skyAt(vec3 way, float rough)
 {
@@ -576,7 +595,7 @@ vec3 physical(vec3 albedo, vec3 normal, vec3 place, vec2 uv)
     }
     occluded *= rayOpen(place, normal);
     vec3 around = mix(ambientGround.rgb, ambientSky.rgb, normal.y * 0.5 + 0.5);
-    vec3 mirrored = skyAt(reflect(-toEye, normal), rough);
+    vec3 mirrored = skyAt(probeWay(place, reflect(-toEye, normal)), rough);
 #ifdef NX_RAYS
     // What is really there, where it is smooth enough to show it: the rougher, the more only the sky.
     if (rayInfo.y > 0.5 && rough < 0.7)
