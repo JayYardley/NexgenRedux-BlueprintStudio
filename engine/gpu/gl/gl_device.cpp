@@ -338,6 +338,8 @@ void main()
                     gl.DeleteProgram(program);
                 }
                 gl.DeleteBuffers(4, m_blocks);
+                if(m_dualMesh)gl.DeleteProgram(m_dualMesh);
+                if(m_dualCopies)gl.DeleteProgram(m_dualCopies);
                 gl.DeleteFramebuffers(1, &m_shadowTarget);
                 gl.DeleteTextures(1, &m_shadowMap);
                 gl.DeleteVertexArrays(1, &m_empty);
@@ -967,6 +969,85 @@ void main()
                 }
             }
 
+            bool supportsProjectedProbeBlend() override
+            {
+                if(m_dualTried)return m_dualMesh&&m_dualCopies;
+                m_dualTried=true;
+                if(!m_loaded)return false;
+                std::string common=shaders::kMeshCommon;
+                const std::string fields="vec4 probeCenter, probeHalf;";
+                const auto declaration=common.find(fields);
+                std::string shading=std::string(shaders::kShade)+shaders::kMeshFinish;
+                const std::string oldCall="skyAt(probeWay(place, reflect(-toEye, normal)), rough)";
+                const auto helper=shading.find("// One light, from a way:");
+                if(declaration==std::string::npos||helper==std::string::npos||shading.find(oldCall)==std::string::npos)return false;
+                common.insert(declaration+fields.size(),"\n    vec4 secondProbeCenter, secondProbeHalf, secondProbeInfo;");
+                shading.insert(helper,R"(
+uniform sampler2D secondProbeImage;
+vec3 secondProbeWay(vec3 place,vec3 way)
+{
+    if(secondProbeHalf.w<0.5)return way;
+    vec3 local=place-secondProbeCenter.xyz;
+    vec3 halfSize=secondProbeHalf.xyz;
+    if(any(greaterThan(abs(local),halfSize)))return way;
+    vec3 hit=vec3(1e20);
+    for(int axis=0;axis<3;++axis)
+        if(abs(way[axis])>1e-6)
+            hit[axis]=((way[axis]>0.0?halfSize[axis]:-halfSize[axis])-local[axis])/way[axis];
+    float distanceToWall=min(hit.x,min(hit.y,hit.z));
+    vec3 projected=local+way*distanceToWall;
+    return distanceToWall>=0.0&&distanceToWall<1e19&&dot(projected,projected)>1e-10?normalize(projected):way;
+}
+float probeInfluence(vec3 place,vec3 center,float radius)
+{
+    float linear=radius>0.0?clamp(1.0-length(place-center)/max(radius,1e-6),0.0,1.0):0.0;
+    return linear*linear;
+}
+vec3 projectedEnvironment(vec3 place,vec3 way,float rough)
+{
+    vec3 first=skyAt(probeWay(place,way),rough);
+    if(secondProbeInfo.w<0.5)return first;
+    float wa=probeInfluence(place,probeCenter.xyz,secondProbeInfo.y);
+    float wb=probeInfluence(place,secondProbeCenter.xyz,secondProbeInfo.z);
+    float sum=wa+wb;
+    float fallback=clamp(secondProbeCenter.w,0.0,1.0);
+    float weight=sum>0.0?mix(fallback,wb/max(sum,1e-20),clamp(sum*1000.0,0.0,1.0)):fallback;
+    if(weight<=0.0)return first;
+    vec3 second=textureLod(secondProbeImage,skyPlace(secondProbeWay(place,way)),rough*secondProbeInfo.x).rgb;
+    return mix(first,second,weight);
+}
+)");
+                shading.replace(shading.find(oldCall),oldCall.size(),"projectedEnvironment(place, reflect(-toEye, normal), rough)");
+                const std::string copies=std::string(shaders::kCopies)+shaders::kMeshVertex;
+                const char* vertex[]={common.c_str(),shaders::kMeshVertex};
+                const char* instanced[]={common.c_str(),copies.c_str()};
+                const char* fragment[]={common.c_str(),shading.c_str(),shaders::kMeshFragment};
+                char error[1024]={};
+                m_dualMesh=effectProgram(vertex,2,fragment,3,error,sizeof(error));
+                if(m_dualMesh)m_dualCopies=effectProgram(instanced,2,fragment,3,error,sizeof(error));
+                if(!m_dualMesh||!m_dualCopies)
+                {
+                    NX_WARN("opengl: dual probe projection unavailable: %s",error);
+                    if(m_dualMesh)gl.DeleteProgram(m_dualMesh);
+                    if(m_dualCopies)gl.DeleteProgram(m_dualCopies);
+                    m_dualMesh=m_dualCopies=0;
+                }
+                else
+                {
+                    const GLuint programs[]={m_dualMesh,m_dualCopies};
+                    for(GLuint program:programs)
+                    {
+                        gl.UseProgram(program);
+                        gl.Uniform1i(gl.GetUniformLocation(program,"secondProbeImage"),15);
+                    }
+                }
+                m_mode=Mode::None;
+                return m_dualMesh&&m_dualCopies;
+            }
+
+            GLuint meshProgram(bool copies=false)const
+            {return m_dualActive?(copies?m_dualCopies:m_dualMesh):m_programs[copies?kMeshCopies:kMesh];}
+
             void beginView(const View& view) override
             {
                 NX_ASSERT(m_inFrame && !m_shadowing);
@@ -986,7 +1067,23 @@ void main()
                     gl.BindSampler(14, m_samplers[2]);
                     gl.ActiveTexture(GL_TEXTURE0);
                 }
-                upload(0, &u, sizeof(u));
+                const TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
+                m_dualActive=sky&&second&&m_dualMesh&&m_dualCopies;
+                gl.ActiveTexture(GL_TEXTURE0+15);
+                gl.BindTexture(GL_TEXTURE_2D,m_dualActive?second->texture:0);
+                gl.BindSampler(15,m_samplers[2]);
+                gl.ActiveTexture(GL_TEXTURE0);
+                struct ExtendedView {ViewUniforms base;float center[4],half[4],info[4];};
+                ExtendedView extended{};extended.base=u;
+                if(m_dualActive)
+                {
+                    put(extended.center,view.secondProbeCenter,view.secondProbeWeight);
+                    const auto half=view.secondProbeHalf;
+                    put(extended.half,half,half.x>0&&half.y>0&&half.z>0?1.f:0.f);
+                    extended.info[0]=mipsOf(second->info.width,second->info.height);
+                    extended.info[1]=view.probeRadius;extended.info[2]=view.secondProbeRadius;extended.info[3]=1.f;
+                }
+                upload(0, &extended, sizeof(extended));
                 m_viewTime = view.time;
                 sceneOf(view, m_scene);
                 m_viewDrawn = m_viewDrawn || m_screenTarget == 0;
@@ -1076,13 +1173,13 @@ void main()
                         gl.VertexAttribPointer(4 + k, 4, GL_FLOAT_, 0, sizeof(MeshCopy), reinterpret_cast<const void*>(static_cast<size_t>(k) * 16));
                         gl.VertexAttribDivisor(4 + k, 1);
                     }
-                    gl.UseProgram(m_programs[m_shadowing ? kShadowCopies : kMeshCopies]);
+                    gl.UseProgram(m_shadowing?m_programs[kShadowCopies]:meshProgram(true));
                     gl.DrawElementsInstanced(GL_TRIANGLES, static_cast<GLsizei>(count), GL_UNSIGNED_SHORT, reinterpret_cast<const void*>(static_cast<size_t>(draw.first) * sizeof(u16)), static_cast<GLsizei>(m_copyCount));
                     for (GLuint k = 0; k < 5; k++)
                     {
                         gl.DisableVertexAttribArray(4 + k);
                     }
-                    gl.UseProgram(m_programs[m_shadowing ? kShadow : kMesh]);
+                    gl.UseProgram(m_shadowing?m_programs[kShadow]:meshProgram());
                     if (draw.lines && !m_shadowing)
                     {
                         gl.PolygonMode(GL_FRONT_AND_BACK, GL_FILL);
@@ -1098,7 +1195,7 @@ void main()
                 }
                 if (effect)
                 {
-                    gl.UseProgram(m_programs[kMesh]);
+                    gl.UseProgram(meshProgram());
                 }
                 m_current.draws++;
                 m_current.triangles += count / 3;
@@ -2162,7 +2259,7 @@ void main()
                 gl.ActiveTexture(GL_TEXTURE0);
                 if (mode == Mode::Mesh)
                 {
-                    gl.UseProgram(m_programs[kMesh]);
+                    gl.UseProgram(meshProgram());
                 }
             }
 
@@ -2483,7 +2580,7 @@ void main()
             {
                 using namespace shaders;
                 gl.GenBuffers(4, m_blocks);
-                const size_t sizes[4] = { sizeof(ViewUniforms), sizeof(ObjectUniforms), sizeof(FieldUniforms), sizeof(EffectUniforms) };
+                const size_t sizes[4] = { sizeof(ViewUniforms)+48, sizeof(ObjectUniforms), sizeof(FieldUniforms), sizeof(EffectUniforms) };
                 for (GLuint i = 0; i < 4; i++)
                 {
                     gl.BindBuffer(GL_UNIFORM_BUFFER, m_blocks[i]);
@@ -2758,6 +2855,8 @@ void main()
             float m_viewTime = 0;
             HandlePool<MeshSlot, MeshTag> m_meshes;
             GLuint m_programs[kPrograms] = {};
+            GLuint m_dualMesh=0,m_dualCopies=0;
+            bool m_dualTried=false,m_dualActive=false;
             // Many copies of a mesh at once: a buffer of their worlds and tints, and those being drawn.
             GLuint m_copyBuffer = 0;
             const MeshCopy* m_copies = nullptr;
