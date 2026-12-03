@@ -1400,6 +1400,46 @@ NX_TEST(nativeReceiverSelfOcclusionPriority)
     NX_EXPECT(!self.blocked(floor.place,{0,1,0},.5f,floor.source));
     NX_EXPECT(self.blocked(floor.place,{0,1,0},2.f,floor.source));
 }
+NX_TEST(nativeDiverseImportedEmitters)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    // A dense cluster of large faces on one side of the model previously
+    // filled every slot, excluding a smaller remote floor and wall.
+    for(u32 face=0;face<12;++face)
+    {
+        const float x=static_cast<float>(face)*.1f;
+        mesh.vertex({x,0,0},{0,1,0},white,0,0);
+        mesh.vertex({x+2,0,0},{0,1,0},white,1,0);
+        mesh.vertex({x,0,2},{0,1,0},white,0,1);
+        mesh.triangle(static_cast<u16>(face*3),static_cast<u16>(face*3+1),static_cast<u16>(face*3+2));
+    }
+    mesh.vertex({10,0,0},{0,1,0},white,0,0);
+    mesh.vertex({11,0,0},{0,1,0},white,1,0);
+    mesh.vertex({10,0,1},{0,1,0},white,0,1);
+    mesh.vertex({10,0,0},{1,0,0},white,0,0);
+    mesh.vertex({10,1,0},{1,0,0},white,1,0);
+    mesh.vertex({10,0,1},{1,0,0},white,0,1);
+    mesh.triangle(36,37,38);mesh.triangle(39,40,41);
+    ModelPart part{};part.count[0]=42;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    model.low={0,0,0};model.high={11,1,2};
+    const Mat4 world=Mat4::scale({1,1,1});
+    bakedIndirect::Patch patches[8]={};u32 ids[8]={},repeat[8]={};
+    const u32 count=ModelBake::indirectEmitters(model,world,{1,1,1},patches,8,nullptr,ids);
+    NX_EXPECT(count==8);
+    bool floor=false,wall=false;
+    for(u32 i=0;i<count;++i)
+    {
+        floor=floor||ids[i]==12;wall=wall||ids[i]==13;
+        for(u32 j=0;j<i;++j)NX_EXPECT(ids[i]!=ids[j]);
+        if(ids[i]>=12)NX_EXPECT(fabsf(patches[i].area-.5f)<.0001f);
+    }
+    NX_EXPECT(floor&&wall&&ids[0]==0);
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,8,nullptr,repeat)==count);
+    for(u32 i=0;i<count;++i)NX_EXPECT(ids[i]==repeat[i]);
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,1,nullptr,ids)==1&&ids[0]==0);
+}
 NX_TEST(nativeIndirectEmitterPriority)
 {
     ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};

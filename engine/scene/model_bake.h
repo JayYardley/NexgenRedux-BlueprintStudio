@@ -484,7 +484,21 @@ namespace nx
             capacity=capacity>maxEmitterCandidates?maxEmitterCandidates:capacity;
             const auto& mesh=model.mesh;
             const Mat4 inverse=world.inverse();
-            float priorities[maxEmitterCandidates]={};
+            struct Candidate
+            {
+                bakedIndirect::Patch patch;
+                Vec3 glow;
+                u32 source=~0u,region=0;
+                float priority=0;
+            };
+            Candidate strongest[maxEmitterCandidates]={};
+            // World-space spatial octants crossed with six dominant normal
+            // directions. Reserve part of a full shortlist for distinct
+            // regions, but preserve actual triangle areas and source IDs.
+            constexpr u32 regionCount=48;
+            Candidate regions[regionCount]={};
+            const bool diversify=capacity>=6;
+            const Vec3 center=world.transformPoint((model.low+model.high)*.5f);
             u32 used=0;
             for(const auto& part:model.parts)
             {
@@ -513,9 +527,17 @@ namespace nx
                     if(!(area>1e-6f&&area<=1e12f))continue;
                     face=face/(area*2.f);
                     if(face.dot(normal)<0)face=face*-1.f;
-                    // Reflected and emissive RGB are bounded by one. Avoid
-                    // sampling faces that cannot beat the current shortlist.
-                    if(used==capacity&&area*3.1f<=priorities[used-1])continue;
+                    const Vec3 point=(p[0]+p[1]+p[2])/3.f;
+                    const Vec3 relative=point-center;
+                    const float nx=fabsf(face.x),ny=fabsf(face.y),nz=fabsf(face.z);
+                    const u32 direction=nx>=ny&&nx>=nz?(face.x<0?1u:0u):
+                        ny>=nz?(face.y<0?3u:2u):(face.z<0?5u:4u);
+                    const u32 region=direction*8u+(relative.x<0?1u:0u)+(relative.y<0?2u:0u)+(relative.z<0?4u:0u);
+                    // Skip only when neither the global nor regional
+                    // shortlist can be improved by this bounded face.
+                    const float upper=area*3.1f;
+                    if(used==capacity&&upper<=strongest[used-1].priority&&
+                        (!diversify||upper<=regions[region].priority))continue;
                     const u32 grid=emitterGrid(model,uv,part.texture,diffuse?part.materialMap:-1,emissive?part.emissiveMap:-1);
                     Vec3 base,glow{0,0,0};
                     if(!emitterTexture(model,part.texture,uv,base,true,grid))continue;
@@ -530,23 +552,52 @@ namespace nx
                     }
                     if(mapped&&reflected==Vec3{}&&glow==Vec3{})continue;
                     const float priority=bakedIndirect::materialPriority(area,reflected,glow);
+                    const Candidate candidate{{point+face*.01f,face,reflected,area},glow,index/3,region,priority};
+                    if(diversify&&priority>regions[region].priority)regions[region]=candidate;
                     u32 at=0;
-                    while(at<used&&priorities[at]>=priority)++at;
+                    while(at<used&&strongest[at].priority>=priority)++at;
                     if(at>=capacity)continue;
                     if(used<capacity)++used;
-                    for(u32 j=used-1;j>at;--j)
-                    {
-                        out[j]=out[j-1];priorities[j]=priorities[j-1];
-                        if(emission)emission[j]=emission[j-1];
-                        if(sources)sources[j]=sources[j-1];
-                    }
-                    priorities[at]=priority;
-                    out[at]={(p[0]+p[1]+p[2])/3.f+face*.01f,face,reflected,area};
-                    if(emission)emission[at]=glow;
-                    if(sources)sources[at]=index/3;
+                    for(u32 j=used-1;j>at;--j)strongest[j]=strongest[j-1];
+                    strongest[at]=candidate;
                 }
             }
-            return used;
+            Candidate chosen[maxEmitterCandidates]={};
+            u32 selected=0;
+            const auto append=[&](const Candidate& candidate)
+            {
+                if(selected>=capacity||candidate.source==~0u)return false;
+                for(u32 i=0;i<selected;++i)if(chosen[i].source==candidate.source)return false;
+                chosen[selected++]=candidate;return true;
+            };
+            // Retain the strongest half first. Then cover regions that
+            // are not represented yet before filling remaining slots.
+            const u32 reserved=diversify&&used==capacity?capacity/2u:used;
+            for(u32 i=0;i<reserved;++i)append(strongest[i]);
+            if(diversify&&used==capacity)
+            {
+                // Track the regions of all already selected candidates,
+                // not merely whether the regional winner was selected.
+                bool covered[regionCount]={};
+                for(u32 i=0;i<selected;++i)covered[chosen[i].region]=true;
+                while(selected<capacity)
+                {
+                    u32 best=regionCount;
+                    for(u32 region=0;region<regionCount;++region)
+                        if(!covered[region]&&regions[region].source!=~0u&&
+                            (best==regionCount||regions[region].priority>regions[best].priority))best=region;
+                    if(best==regionCount)break;
+                    covered[best]=true;append(regions[best]);
+                }
+            }
+            for(u32 i=0;i<used&&selected<capacity;++i)append(strongest[i]);
+            for(u32 i=0;i<selected;++i)
+            {
+                out[i]=chosen[i].patch;
+                if(emission)emission[i]=chosen[i].glow;
+                if(sources)sources[i]=chosen[i].source;
+            }
+            return selected;
         }
         // An independent triangle chart for every index triplet, including LODs.
         // The atlas mesh can use the ordinary base texture slot for untextured
