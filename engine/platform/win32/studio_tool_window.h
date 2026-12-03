@@ -15,6 +15,7 @@ namespace nx
         ~StudioToolWindow(){destroy();}
         bool open(HWND owner,const StudioPanelView& view)
         {
+            m_settings=view.context=="editor-settings";
             if(!m_window)
             {
                 WNDCLASSEXW wc={};wc.cbSize=sizeof(wc);wc.hInstance=GetModuleHandleW(nullptr);
@@ -22,13 +23,19 @@ namespace nx
                 wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);
                 if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
                 m_window=CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,wide(view.title).c_str(),
-                    WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,460,550,owner,nullptr,wc.hInstance,this);
+                    WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,m_settings?760:460,m_settings?720:550,owner,nullptr,wc.hInstance,this);
                 if(!m_window)return false;
                 m_background=CreateSolidBrush(RGB(19,27,40));m_fieldBrush=CreateSolidBrush(RGB(25,36,52));
                 m_help=child(L"STATIC",L"",0,1);
                 m_search=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,2,WS_EX_CLIENTEDGE);
                 SendMessageW(m_search,0x1501,TRUE,reinterpret_cast<LPARAM>(L"Search this panel...")); // EM_SETCUEBANNER (not declared by older SDKs)
-                m_list=child(L"LISTBOX",L"",WS_TABSTOP|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_HSCROLL,3,WS_EX_CLIENTEDGE);
+                m_list=child(L"LISTBOX",L"",WS_TABSTOP|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|
+                    (m_settings?LBS_OWNERDRAWFIXED|LBS_HASSTRINGS:WS_HSCROLL),3,m_settings?0:WS_EX_CLIENTEDGE);
+                if(m_settings&&m_list)
+                {
+                    SendMessageW(m_list,LB_SETITEMHEIGHT,0,38);
+                    m_listProc=reinterpret_cast<WNDPROC>(SetWindowLongPtrW(m_list,GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(settingsListProcedure)));
+                }
                 m_value=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,4,WS_EX_CLIENTEDGE);
                 SendMessageW(m_value,EM_SETLIMITTEXT,4096,0);
                 m_activate=child(L"BUTTON",L"Open",WS_TABSTOP|BS_OWNERDRAW,5);
@@ -119,6 +126,7 @@ namespace nx
         void rebuild()
         {
             if(!m_list)return;
+            const auto oldTop=SendMessageW(m_list,LB_GETTOPINDEX,0,0);
             const auto query=lower(read(m_search));
             SendMessageW(m_list,WM_SETREDRAW,FALSE,0);SendMessageW(m_list,LB_RESETCONTENT,0,0);
             m_visible.clear();int selected=-1;
@@ -132,10 +140,105 @@ namespace nx
                 m_visible.push_back(i);
                 if(row.key==m_selectedKey)selected=static_cast<int>(at);
             }
-            SendMessageW(m_list,LB_SETHORIZONTALEXTENT,1600,0);
+            if(!m_settings)SendMessageW(m_list,LB_SETHORIZONTALEXTENT,1600,0);
+            else if(oldTop>=0&&static_cast<size_t>(oldTop)<m_visible.size())SendMessageW(m_list,LB_SETTOPINDEX,static_cast<WPARAM>(oldTop),0);
             SendMessageW(m_list,LB_SETCURSEL,static_cast<WPARAM>(selected),0);
             SendMessageW(m_list,WM_SETREDRAW,TRUE,0);InvalidateRect(m_list,nullptr,TRUE);
             if(GetFocus()!=m_value||!selection())select();
+        }
+        static const char* settingGroup(const std::string& key)
+        {
+            if(key.rfind("appearance",0)==0||key=="density"||key=="wires")return "APPEARANCE / GRAPH";
+            if(key=="interval"||key=="projectAutosave")return "AUTOSAVE / RECOVERY";
+            if(key=="confirm"||key=="reset")return "GENERAL";
+            return "VIEWPORT / CAMERA";
+        }
+        void drawSetting(const DRAWITEMSTRUCT& item)
+        {
+            if(item.itemID>=m_visible.size())return;
+            const auto& row=m_view.rows[m_visible[item.itemID]];
+            RECT r=item.rcItem;
+            HBRUSH brush=CreateSolidBrush((item.itemState&ODS_SELECTED)?RGB(35,49,70):RGB(22,31,44));
+            FillRect(item.hDC,&r,brush);DeleteObject(brush);
+            SetBkMode(item.hDC,TRANSPARENT);
+            const LONG split=r.left+(r.right-r.left)*53/100,reset=r.right-66;
+            RECT group={r.left+12,r.top+2,split-8,r.top+15};
+            SetTextColor(item.hDC,RGB(142,165,192));
+            const auto category=wide(settingGroup(row.key));
+            DrawTextW(item.hDC,category.c_str(),-1,&group,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            RECT label={r.left+12,r.top+16,split-8,r.bottom-2};
+            SetTextColor(item.hDC,RGB(229,236,245));
+            auto title=wide(row.label);
+            DrawTextW(item.hDC,title.c_str(),-1,&label,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            RECT field={split,r.top+7,reset-6,r.bottom-7};
+            const bool toggle=row.value=="On"||row.value=="Off";
+            const auto choices=studioSettingChoices(row.key);
+            brush=CreateSolidBrush(toggle&&row.value=="On"?RGB(38,79,128):RGB(15,23,35));FillRect(item.hDC,&field,brush);DeleteObject(brush);
+            FrameRect(item.hDC,&field,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+            SetTextColor(item.hDC,m_view.enabled?RGB(229,236,245):RGB(130,136,148));
+            auto value=wide(row.value.empty()?"Run":studioSettingDisplay(row));
+            RECT valueRect={field.left+8,field.top,field.right-(!choices.empty()?20:4),field.bottom};
+            DrawTextW(item.hDC,value.c_str(),-1,&valueRect,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+            if(!choices.empty())
+            {
+                const LONG x=field.right-12,y=(field.top+field.bottom)/2;
+                HPEN pen=CreatePen(PS_SOLID,1,RGB(229,236,245));HGDIOBJ old=SelectObject(item.hDC,pen);
+                MoveToEx(item.hDC,x-4,y-2,nullptr);LineTo(item.hDC,x,y+2);LineTo(item.hDC,x+4,y-2);
+                SelectObject(item.hDC,old);DeleteObject(pen);
+            }
+            if(studioSettingDefault(row.key))
+            {
+                RECT button={reset,r.top+7,r.right-5,r.bottom-7};
+                brush=CreateSolidBrush(RGB(35,49,70));FillRect(item.hDC,&button,brush);DeleteObject(brush);
+                DrawTextW(item.hDC,L"Reset",-1,&button,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
+            }
+            if(item.itemState&ODS_FOCUS)DrawFocusRect(item.hDC,&r);
+        }
+        static LRESULT CALLBACK settingsListProcedure(HWND window,UINT message,WPARAM wParam,LPARAM lParam)
+        {
+            auto* self=reinterpret_cast<StudioToolWindow*>(GetWindowLongPtrW(GetParent(window),GWLP_USERDATA));
+            if(!self||!self->m_listProc)return DefWindowProcW(window,message,wParam,lParam);
+            if(message==WM_LBUTTONDOWN&&self->m_view.enabled)
+            {
+                const LRESULT hit=SendMessageW(window,LB_ITEMFROMPOINT,0,lParam);
+                const size_t i=LOWORD(hit);
+                if(!HIWORD(hit)&&i<self->m_visible.size())
+                {
+                    RECT r={};SendMessageW(window,LB_GETITEMRECT,static_cast<WPARAM>(i),reinterpret_cast<LPARAM>(&r));
+                    const int x=static_cast<short>(LOWORD(lParam));
+                    const auto& row=self->m_view.rows[self->m_visible[i]];
+                    if(x>=r.left+(r.right-r.left)*53/100)
+                    {
+                        SendMessageW(window,LB_SETCURSEL,static_cast<WPARAM>(i),0);self->select();SetFocus(window);
+                        if(x>=r.right-66)
+                        {
+                            if(studioSettingDefault(row.key))self->m_pending={StudioPanelAction::Reset,self->m_view.context,row.key,{}};
+                            return 0;
+                        }
+                        const auto choices=studioSettingChoices(row.key);
+                        if(!choices.empty())
+                        {
+                            HMENU menu=CreatePopupMenu();
+                            if(menu)
+                            {
+                                for(size_t j=0;j<choices.size();++j)
+                                {
+                                    const auto label=wide(choices[j]);
+                                    AppendMenuW(menu,MF_STRING|(choices[j]==studioSettingDisplay(row)?MF_CHECKED:0),static_cast<UINT_PTR>(j+1),label.c_str());
+                                }
+                                POINT at={r.left+(r.right-r.left)*53/100,r.bottom};ClientToScreen(window,&at);
+                                const UINT choice=static_cast<UINT>(TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,at.x,at.y,0,self->m_window,nullptr));
+                                DestroyMenu(menu);
+                                if(choice&&choice<=choices.size())self->m_pending={StudioPanelAction::Apply,self->m_view.context,row.key,std::to_string(choice-1+(row.key=="appearanceWireWidth"?1u:0u))};
+                            }
+                        }
+                        else if(row.value=="On"||row.value=="Off"||!row.editable)self->submit(StudioPanelAction::Activate);
+                        else {SetFocus(self->m_value);SendMessageW(self->m_value,EM_SETSEL,0,-1);}
+                        return 0;
+                    }
+                }
+            }
+            return CallWindowProcW(self->m_listProc,window,message,wParam,lParam);
         }
         void layout()
         {
@@ -212,6 +315,7 @@ namespace nx
                 if(message==WM_DRAWITEM)
                 {
                     const auto* item=reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+                    if(item->CtlType==ODT_LISTBOX&&self->m_settings){self->drawSetting(*item);return TRUE;}
                     if(item->CtlType==ODT_BUTTON)
                     {
                         const bool disabled=(item->itemState&ODS_DISABLED)!=0,pressed=(item->itemState&ODS_SELECTED)!=0;
@@ -236,7 +340,7 @@ namespace nx
                 if(message==WM_SIZE){self->layout();return 0;}
                 if(message==WM_GETMINMAXINFO)
                 {
-                    auto* bounds=reinterpret_cast<MINMAXINFO*>(lParam);bounds->ptMinTrackSize.x=340;bounds->ptMinTrackSize.y=300;return 0;
+                    auto* bounds=reinterpret_cast<MINMAXINFO*>(lParam);bounds->ptMinTrackSize.x=self->m_settings?580:340;bounds->ptMinTrackSize.y=300;return 0;
                 }
                 if(message==WM_COMMAND)
                 {
@@ -257,6 +361,7 @@ namespace nx
         StudioPanelCommand m_pending;
         std::vector<size_t> m_visible;
         std::string m_selectedKey;
-        bool m_sliderDragging=false;
+        WNDPROC m_listProc=nullptr;
+        bool m_settings=false,m_sliderDragging=false;
     };
 }

@@ -310,7 +310,39 @@ namespace nx
         if(row->key=="appearanceWireWidth")return {1,3,false};
         return {};
     }
-    enum class StudioPanelAction : u8 { None, Close, Activate, Apply };
+    // Editor preference defaults are shared by the native panels and command handler.
+    inline const char* studioSettingDefault(const std::string& key)
+    {
+        if(key=="appearanceTheme"||key=="appearanceVision"||key=="density"||key=="wires"||key=="plane")return "0";
+        if(key=="appearanceAccent")return "Default";
+        if(key=="appearanceWireWidth")return "1";
+        if(key=="fov")return "55";
+        if(key=="speed")return "12";
+        if(key=="interval")return "2";
+        if(key=="freeLook"||key=="sky"||key=="grid"||key=="selectedCollision"||key=="yaw"||key=="confirm")return "On";
+        if(key=="appearanceShapes"||key=="pitch"||key=="projectAutosave")return "Off";
+        return nullptr;
+    }
+    inline std::vector<std::string> studioSettingChoices(const std::string& key)
+    {
+        if(key=="appearanceTheme")return {"Dark","Light","Neutral grey","Xbox green","High contrast"};
+        if(key=="appearanceVision")return {"Standard","Protanopia-friendly","Deuteranopia-friendly","Tritanopia-friendly"};
+        if(key=="appearanceWireWidth")return {"Normal","Bold","Heavy"};
+        if(key=="density")return {"Auto","100%","125%","150%"};
+        if(key=="wires")return {"Curved","Orthogonal","Straight"};
+        return {};
+    }
+    inline std::string studioSettingDisplay(const StudioPanelRow& row)
+    {
+        const auto choices=studioSettingChoices(row.key);
+        if(row.key=="density"||row.key=="wires"||row.key=="appearanceWireWidth")
+        {
+            for(size_t i=0;i<choices.size();++i)
+                if(row.value==std::to_string(i+(row.key=="appearanceWireWidth"?1u:0u)))return choices[i];
+        }
+        return row.value;
+    }
+    enum class StudioPanelAction : u8 { None, Close, Activate, Apply, Reset };
     struct StudioPanelCommand
     {
         StudioPanelAction action=StudioPanelAction::None;
@@ -319,9 +351,13 @@ namespace nx
     inline bool studioPanelCommandMatches(const StudioPanelCommand& command,const StudioPanelView& view)
     {
         if(!view.enabled||command.context!=view.context||
-            (command.action!=StudioPanelAction::Apply&&command.action!=StudioPanelAction::Activate))return false;
+            (command.action!=StudioPanelAction::Apply&&command.action!=StudioPanelAction::Activate&&command.action!=StudioPanelAction::Reset))return false;
         for(const auto& row:view.rows)
-            if(row.key==command.key)return command.action==StudioPanelAction::Apply?row.editable:!view.action.empty();
+            if(row.key==command.key)
+            {
+                if(command.action==StudioPanelAction::Reset)return view.context=="editor-settings"&&studioSettingDefault(row.key)!=nullptr;
+                return command.action==StudioPanelAction::Apply?row.editable:!view.action.empty();
+            }
         return false;
     }
     class Platform

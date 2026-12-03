@@ -63,7 +63,9 @@ namespace nx
                     if(event.xbutton.button!=1)continue;
                     if(y>=42&&y<68){m_focus=1;continue;}
                     if(y>=76&&y<m_height-75)
-                    {const auto i=m_first+static_cast<size_t>((y-76)/22);if(i<m_rows.size()){const auto& row=m_view.rows[m_rows[i]];m_key=row.key;m_value=row.value;m_focus=0;}continue;}
+                    {const auto i=m_first+static_cast<size_t>((y-76)/22);if(i<m_rows.size()){const auto& row=m_view.rows[m_rows[i]];m_key=row.key;m_value=row.value;m_focus=0;
+                        if(m_view.context=="editor-settings"&&x>=m_width-66&&studioSettingDefault(row.key)){command=submit(StudioPanelAction::Reset);if(command.action!=StudioPanelAction::None)break;}
+                    }continue;}
                     if(y>=m_height-67&&y<m_height-41)
                     {
                         if(x>=m_width/2&&range().enabled()){m_sliderDragging=true;m_focus=0;command=slide(x);}
@@ -151,7 +153,14 @@ namespace nx
                 const auto& row=m_view.rows[m_rows[m_first+i]];const int y=76+22*static_cast<int>(i);
                 const bool selected=row.key==m_key;
                 XSetForeground(m_display,m_gc,selected?m_active:i%2?m_field:m_bg);XFillRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-12),21);
-                label(12,y+15,row.label+(row.value.empty()?"":" = "+row.value));
+                if(m_view.context=="editor-settings")
+                {
+                    const int split=m_width*53/100;
+                    label(12,y+15,row.label.substr(0,static_cast<size_t>(std::max(0,(split-16)/6))));
+                    label(split,y+15,studioSettingDisplay(row).substr(0,static_cast<size_t>(std::max(0,(m_width-split-70)/6))));
+                    if(studioSettingDefault(row.key)){XSetForeground(m_display,m_gc,m_border);XDrawRectangle(m_display,m_window,m_gc,m_width-65,y+1,57,18);label(m_width-58,y+15,"Reset");}
+                }
+                else label(12,y+15,row.label+(row.value.empty()?"":" = "+row.value));
             }
             const auto limits=range();
             if(!limits.enabled())field(m_height-67,m_key.empty()?"Select an item":m_value,m_focus==2);
