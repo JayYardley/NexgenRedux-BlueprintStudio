@@ -32,7 +32,7 @@ namespace nx
         // Version 2 includes the actual baked lighting inputs and fallback
         // eligibility, without hashing struct padding or the cache filename.
         static bool boundedRecipe(const ModelBake& recipe)
-        {return recipe.boxCount<=ModelBake::maxBoxes&&recipe.lightCount<=ModelBake::maxLights&&recipe.patchCount<=bakedIndirect::maxPatches;}
+        {return recipe.boxCount<=ModelBake::maxBoxes&&recipe.lightCount<=ModelBake::maxLights&&recipe.patchCount<=bakedIndirect::maxPatches&&recipe.quality<=3;}
         static u64 fingerprint(const ModelBake& recipe,const ModelData& model)
         {
             u64 h=geometry(model);
@@ -41,6 +41,8 @@ namespace nx
             const u32 counts[]={recipe.boxCount,recipe.lightCount,recipe.patchCount,recipe.eligible(model,false)?1u:0u};
             h=hash(counts,sizeof(counts),h);
             scalar(recipe.sun);scalar(recipe.ambient);scalar(recipe.shadow);scalar(recipe.reach);
+            // Preserve legacy Balanced cache fingerprints.
+            if(recipe.quality!=1){const u32 qualityTag=0x514c5400u+recipe.quality;h=hash(&qualityTag,sizeof(qualityTag),h);}
             for(u32 i=0;i<recipe.boxCount;++i)
             {
                 const auto& box=recipe.boxes[i];triple(box.place);triple(box.half);

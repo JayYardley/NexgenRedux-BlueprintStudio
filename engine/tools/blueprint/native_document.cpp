@@ -744,13 +744,14 @@ namespace nx
             {"exposureRange",&BlueprintSceneLighting::exposureRange,1,8},{"sun",&BlueprintSceneLighting::sun,0,4},
             {"ambient",&BlueprintSceneLighting::ambient,0,4},{"shadows",&BlueprintSceneLighting::shadows,0,1},
             {"shadowDistance",&BlueprintSceneLighting::shadowDistance,1,500},{"bakeResolution",&BlueprintSceneLighting::bakeResolution,0,32},
-            {"bakeBounce",&BlueprintSceneLighting::bakeBounce,0,1}
+            {"bakeBounce",&BlueprintSceneLighting::bakeBounce,0,1},{"bakeQuality",&BlueprintSceneLighting::bakeQuality,0,3}
         };
     }
     bool BlueprintSceneLighting::valid() const
     {
         if(mode!="inherit"&&mode!="raster"&&mode!="enhanced"&&mode!="automatic")return false;
         if(bakeResolution!=0&&bakeResolution!=16&&bakeResolution!=32)return false;
+        if(bakeQuality!=0&&bakeQuality!=1&&bakeQuality!=2&&bakeQuality!=3)return false;
         for(const auto& f:lightingFields){const float v=this->*f.member;if(!std::isfinite(v)||v<f.low||v>f.high)return false;}
         return true;
     }
@@ -3016,7 +3017,7 @@ namespace nx
             recipe->setArray();
             const auto append=[&](double value){auto* field=recipe->add();if(!field)return false;field->setNumber(value);return true;};
             const auto vec=[&](Vec3 value){return append(value.x)&&append(value.y)&&append(value.z);};
-            if(!append(patchCount?2:1)||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
+            if(!append((patchCount?2:1)+(settings.bakeQuality!=1?2:0))||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
                 !append(static_cast<double>(boxes.size()))||!append(static_cast<double>(lights.size())))return false;
             for(const auto& box:boxes)if(!vec(box.place)||!vec(box.half)||!append(box.inverse.x)||!append(box.inverse.y)||
                 !append(box.inverse.z)||!append(box.inverse.w))return false;
@@ -3027,6 +3028,7 @@ namespace nx
                 if(!append(patchCount))return false;
                 for(unsigned i=0;i<patchCount;++i){const auto& patch=patches[i];if(!vec(patch.place)||!vec(patch.normal)||!vec(patch.colour)||!append(patch.area))return false;}
             }
+            if(settings.bakeQuality!=1&&!append(settings.bakeQuality))return false;
             json=root.write(true);
             // Staged local/shared models use the application's native importer.
             // Missing or unsupported assets keep the existing runtime recipe.
@@ -3055,6 +3057,8 @@ namespace nx
             error.clear();return true;
         }
         static constexpr char hex[]="0123456789abcdef";
+        const unsigned sampleGrid=static_cast<unsigned>(settings.bakeQuality)+1;
+        const float sampleWeight=1.f/static_cast<float>(sampleGrid*sampleGrid);
         std::string pixels;pixels.reserve(static_cast<size_t>(resolution)*resolution*6*faces);
         for(unsigned face=0;face<faces;++face)
         {
@@ -3065,10 +3069,10 @@ namespace nx
         for(unsigned y=0;y<resolution;++y)for(unsigned x=0;x<resolution;++x)
         {
             BakeVector sum{};
-            for(unsigned sy=0;sy<2;++sy)for(unsigned sx=0;sx<2;++sx)
+            for(unsigned sy=0;sy<sampleGrid;++sy)for(unsigned sx=0;sx<sampleGrid;++sx)
             {
-                const float u=(static_cast<float>(x)+(static_cast<float>(sx)+0.5f)*0.5f)/static_cast<float>(resolution);
-                const float v=(static_cast<float>(y)+(static_cast<float>(sy)+0.5f)*0.5f)/static_cast<float>(resolution);
+                const float u=(static_cast<float>(x)+(static_cast<float>(sx)+0.5f)/static_cast<float>(sampleGrid))/static_cast<float>(resolution);
+                const float v=(static_cast<float>(y)+(static_cast<float>(sy)+0.5f)/static_cast<float>(sampleGrid))/static_cast<float>(resolution);
                 const auto local=bakedGeometry::point(surface,u,v);
                 const BakeVector p=receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*0.005f;
                 const auto rgb=fill+directAt(p,normal,node);
@@ -3078,11 +3082,11 @@ namespace nx
             {
                 const auto local=bakedGeometry::point(surface,(static_cast<float>(x)+.5f)/static_cast<float>(resolution),(static_cast<float>(y)+.5f)/static_cast<float>(resolution));
                 const Vec3 point=receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*.005f;
-                sum=sum+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(point,way,distance-.005f,node);})*4.f;
+                sum=sum+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(point,way,distance-.005f,node);})*static_cast<float>(sampleGrid*sampleGrid);
             }
             for(float channel:{sum.x,sum.y,sum.z})
             {
-                const unsigned byte=static_cast<unsigned>(std::clamp(channel*0.25f,0.f,1.f)*255.f+0.5f);
+                const unsigned byte=static_cast<unsigned>(std::clamp(channel*sampleWeight,0.f,1.f)*255.f+0.5f);
                 pixels+=hex[byte>>4];pixels+=hex[byte&15];
             }
         }

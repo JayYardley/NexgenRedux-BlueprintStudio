@@ -131,6 +131,7 @@ namespace nx
         struct Box {Vec3 place,half;Quat inverse;};
         struct Light {Vec3 place,colour,forward;float radius,outer,inner;bool shadows;};
         float sun=1,ambient=1,shadow=.75f,reach=40;
+        u32 quality=1; // Fast, Balanced, High, Ultra
         char cachePath[192]={};
         u32 boxCount=0,lightCount=0;
         Box boxes[maxBoxes];
@@ -141,8 +142,11 @@ namespace nx
         static float clamp(float v,float low,float high){return fminf(high,fmaxf(low,v));}
         bool read(JsonTree::Value value)
         {
-            if(!value.isArray()||value.count()<7||(value[0u].number()!=1&&value[0u].number()!=2))return false;
-            const bool indirect=value[0u].number()==2;patchCount=0;
+            if(!value.isArray()||value.count()<7)return false;
+            const float version=value[0u].number();
+            if(version!=1&&version!=2&&version!=3&&version!=4)return false;
+            const bool indirect=version==2||version==4,hasQuality=version>=3;
+            patchCount=0;quality=1;
             u32 cursor=1;
             const auto readNumber=[&](float& out,float low,float high)
             {
@@ -156,7 +160,7 @@ namespace nx
                 !readNumber(boxesCount,0,static_cast<float>(maxBoxes))||!readNumber(lightsCount,0,static_cast<float>(maxLights))||
                 floorf(boxesCount)!=boxesCount||floorf(lightsCount)!=lightsCount)return false;
             boxCount=static_cast<u32>(boxesCount);lightCount=static_cast<u32>(lightsCount);
-            const u32 baseCount=7+boxCount*10+lightCount*13;
+            const u32 baseCount=7+boxCount*10+lightCount*13+(hasQuality?1u:0u);
             if(indirect?value.count()<=baseCount:value.count()!=baseCount)return false;
             for(u32 i=0;i<boxCount;++i)
             {
@@ -187,7 +191,13 @@ namespace nx
                     const float norm=patch.normal.dot(patch.normal);if(norm<.99f||norm>1.01f)return false;
                 }
             }
-            return true;
+            if(hasQuality)
+            {
+                float selected=0;
+                if(!readNumber(selected,0,3)||floorf(selected)!=selected)return false;
+                quality=static_cast<u32>(selected);
+            }
+            return cursor==value.count();
         }
         bool blocked(Vec3 point,Vec3 direction,float limit)const
         {
@@ -754,6 +764,22 @@ namespace nx
             if(directional)for(u32 k=0;k<3;++k)result.gradient[k]=(a.gradient[k]+b.gradient[k]+c.gradient[k]+d.gradient[k])*.25f;
             return result;
         }
+        template<class Sample>
+        static TexelLighting qualityTexel(Vec2 center,const Sample& sample,u32 preset,bool adaptive,bool directional)
+        {
+            if(preset<2)return adaptiveShadowTexel(center,sample,preset==1&&adaptive,directional);
+            const u32 grid=preset==2?2u:4u;
+            const float weight=1.f/static_cast<float>(grid*grid);
+            TexelLighting result{};
+            for(u32 y=0;y<grid;++y)for(u32 x=0;x<grid;++x)
+            {
+                const Vec2 offset{(static_cast<float>(x)+.5f)/grid-.5f,(static_cast<float>(y)+.5f)/grid-.5f};
+                const auto lit=sample(center+offset);
+                result.rgb=result.rgb+lit.rgb*weight;result.sun+=lit.sun*weight;
+                if(directional)for(u32 k=0;k<3;++k)result.gradient[k]=result.gradient[k]+lit.gradient[k]*weight;
+            }
+            return result;
+        }
         bool atlasEligible(const ModelData& model,bool separateUv=false,bool requireGpu=true)const
         {
             if(!(separateUv?staticEligible(model,requireGpu):eligible(model,requireGpu))||
@@ -840,7 +866,7 @@ namespace nx
                 for(auto& chart:charts)
                     chart.tile=chart.area>average*4&&average>0?32u:chart.area>average*1.5f&&average>0?16u:atlasTile;
                 selfShadow=occlusion.build(source,model->parts.begin(),model->parts.count(),world);
-                if(uv2)for(u32 tri=0;tri<triangles;++tri)if(islands[tri].leader==tri)
+                if(uv2&&quality!=0)for(u32 tri=0;tri<triangles;++tri)if(islands[tri].leader==tri)
                     charts[islands[tri].chart].complexity=chartLightVariation(source,world,inverse,islands.begin(),tri,
                         selfShadow?&occlusion:nullptr,neighbours);
                 // Try a larger power-of-two atlas without exceeding the old maximum.
@@ -858,7 +884,7 @@ namespace nx
                     }
                     break;
                 }
-                if(uv2&&!promoteLitCharts(charts.begin(),chartCount,size))return false;
+                if(uv2&&quality!=0&&!promoteLitCharts(charts.begin(),chartCount,size))return false;
             }
             const bool directional=uv2&&directionalAtlas(model);
             bool shadowLights=sun>0&&shadow>0;
@@ -947,7 +973,7 @@ namespace nx
                 };
                 for(u32 y=0;y<chartH;++y)for(u32 x=0;x<chartW;++x)
                 {
-                    const auto lit=adaptiveShadowTexel({static_cast<float>(x),static_cast<float>(y)},sampleLighting,antialias,directional);
+                    const auto lit=qualityTexel({static_cast<float>(x),static_cast<float>(y)},sampleLighting,model&&uv2?quality:0u,antialias,directional);
                     const Vec3 rgb=lit.rgb;
                     const u32 at=((oy+y)*size+ox+x)*4;
                     pixels[at]=static_cast<u8>(rgb.x*255+.5f);

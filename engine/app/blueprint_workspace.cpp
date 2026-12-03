@@ -10498,6 +10498,10 @@ namespace nx
                     add("scene:bakeOff","Static lightmap bake: off",authored->bakeResolution==0?"Selected":"");
                     add("scene:bake16","Static lightmap bake: 16 x 16",authored->bakeResolution==16?"Selected":"");
                     add("scene:bake32","Static lightmap bake: 32 x 32",authored->bakeResolution==32?"Selected":"");
+                    add("scene:bakeFast","Bake quality: Fast",authored->bakeQuality==0?"Selected":"");
+                    add("scene:bakeBalanced","Bake quality: Balanced",authored->bakeQuality==1?"Selected":"");
+                    add("scene:bakeHigh","Bake quality: High",authored->bakeQuality==2?"Selected":"");
+                    add("scene:bakeUltra","Bake quality: Ultra",authored->bakeQuality==3?"Selected":"");
                     add("scene:bakeBounce","Baked diffuse bounce strength (0 = off)",sceneNumber(authored->bakeBounce),true);
                     add("scene:reflections","Scene SSR strength",sceneNumber(authored->reflections),true);
                     add("scene:ao","Scene AO strength",sceneNumber(authored->ao),true);
@@ -11098,6 +11102,8 @@ namespace nx
                     else if(command.action==StudioPanelAction::Activate)
                     {
                         if(field=="bakeOff"||field=="bake16"||field=="bake32")m_document.setSceneLighting(assetScreen(),"bakeResolution",field=="bakeOff"?"0":field=="bake16"?"16":"32",m_status);
+                        else if(field=="bakeFast"||field=="bakeBalanced"||field=="bakeHigh"||field=="bakeUltra")
+                            m_document.setSceneLighting(assetScreen(),"bakeQuality",field=="bakeFast"?"0":field=="bakeBalanced"?"1":field=="bakeHigh"?"2":"3",m_status);
                         else m_document.setSceneLighting(assetScreen(),"mode",field,m_status);
                     }
                     continue;

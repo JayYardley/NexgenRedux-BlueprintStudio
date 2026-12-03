@@ -1622,6 +1622,35 @@ NX_TEST(nativeLightingAwareChartResolution)
     NX_EXPECT(ModelBake::promoteLitCharts(tight,4,16)&&tight[0].tile==8);
     NX_EXPECT(tight[0].x!=tight[1].x||tight[0].y!=tight[1].y);
 }
+NX_TEST(nativeBakeQualityPresets)
+{
+    u32 calls=0;
+    const auto sample=[&](Vec2 p)
+    {
+        ++calls;ModelBake::TexelLighting lit{};
+        lit.rgb={p.x>=0?1.f:0.f,0,0};lit.sun=lit.rgb.x;lit.gradient[0]={lit.rgb.x,0,0};return lit;
+    };
+    for(u32 preset=0;preset<4;++preset)
+    {
+        calls=0;const auto lit=ModelBake::qualityTexel({0,0},sample,preset,true,true);
+        const u32 expected[]={1,5,4,16};
+        NX_EXPECT(calls==expected[preset]&&lit.rgb.x==(preset==0?1.f:.5f)&&lit.gradient[0].x==lit.rgb.x);
+    }
+    const auto read=[](const char* json,ModelBake& recipe)
+    {
+        JsonTree tree;return tree.parse(json,strlen(json))&&recipe.read(tree.root());
+    };
+    ModelBake recipe;
+    NX_EXPECT(read("[3,1,1,0.75,40,0,0,3]",recipe)&&recipe.quality==3);
+    NX_EXPECT(read("[1,1,1,0.75,40,0,0]",recipe)&&recipe.quality==1);
+    NX_EXPECT(!read("[3,1,1,0.75,40,0,0,1.5]",recipe));
+    NX_EXPECT(!read("[3,1,1,0.75,40,0,0]",recipe));
+    NX_EXPECT(!read("[3,1,1,0.75,40,0,0,4]",recipe));
+    ModelData model;recipe.quality=1;
+    const auto balanced=OfflineModelBake::fingerprint(recipe,model);
+    recipe.quality=3;NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)!=balanced);
+    recipe.quality=1;NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)==balanced);
+}
 NX_TEST(nativeAdaptiveShadowLightmapSampling)
 {
     u32 calls=0;

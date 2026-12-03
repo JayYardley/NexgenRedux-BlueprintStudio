@@ -73,6 +73,7 @@ namespace nx
         float reflections=0.6f,ao=0.65f,aoRadius=0.6f,exposure=0.4f,exposureRange=2.5f;
         float sun=1.f,ambient=1.f,shadows=0.75f,shadowDistance=40.f;
         float bakeResolution=0; // 0, 16 or 32; generated offline for primitives
+        float bakeQuality=1; // 0 Fast, 1 Balanced, 2 High, 3 Ultra
         float bakeBounce=0; // optional bounded diffuse colour transfer, 0 to 1
         bool valid() const;
         bool set(const std::string& key,const std::string& value);

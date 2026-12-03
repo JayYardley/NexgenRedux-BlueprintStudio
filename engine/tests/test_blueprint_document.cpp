@@ -42,6 +42,12 @@ NX_TEST(nativeStaticPlaneLightmapBake)
     NX_EXPECT(first.substr(0,6)!=first.substr((8*16+8)*6,6));
     NX_EXPECT(doc.serialize(bytes,error)&&compileBlueprint(doc,source,error)&&source.find("bakedLightmap")!=std::string::npos);
     BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&bake(copy,second)&&first==second);
+    NX_EXPECT(!copy.setSceneLighting("Screen","bakeQuality","1.5",error));
+    NX_EXPECT(copy.sceneLighting("Screen")->bakeQuality==1);
+    NX_EXPECT(copy.setSceneLighting("Screen","bakeQuality","3",error)&&bake(copy,second)&&second.size()==first.size());
+    NX_EXPECT(copy.serialize(bytes,error));
+    BlueprintDocument qualityCopy;NX_EXPECT(qualityCopy.load(bytes.data(),bytes.size(),error)&&qualityCopy.sceneLighting("Screen")->bakeQuality==3);
+    NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
     NX_EXPECT(!copy.setSceneLighting("Screen","bakeResolution","24",error));
     NX_EXPECT(copy.setSceneLighting("Screen","bakeResolution","0",error)&&bake(copy,second)&&second.empty());
     NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
@@ -81,6 +87,16 @@ NX_TEST(nativeStaticModelBakeRecipe)
         NX_EXPECT(ok);if(!ok)return;
         const auto recipe=tree.root()["entities"][0u]["bakedModel"];
         NX_EXPECT(recipe.count()==30&&recipe[0u].number()==1&&recipe[5u].number()==1&&recipe[6u].number()==1);
+    }
+    NX_EXPECT(doc.setSceneLighting("Screen","bakeQuality","3",error));
+    for(size_t i=0;i<doc.graphs[0].nodes.size();++i)for(const auto& pin:doc.graphs[0].nodes[i].values)if(pin.pin=="id"&&pin.value==id)
+    {
+        const auto& g=doc.graphs[0];std::string actor;JsonTree tree;
+        const bool ok=doc.visualActorInstance(id,"Screen",g.nodes[i].values,actor,error)&&
+            doc.bakeActorLightmap(g,i,actor,error)&&tree.parse(actor.data(),actor.size());
+        NX_EXPECT(ok);if(!ok)return;
+        const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+        NX_EXPECT(recipe.count()==31&&recipe[0u].number()==3&&recipe[30u].number()==3);
     }
     NX_EXPECT(doc.setSceneLighting("Screen","bakeResolution","0",error)&&compileBlueprint(doc,source,error)&&source.find("bakedModel")==std::string::npos);
 }
