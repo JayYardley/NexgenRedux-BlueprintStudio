@@ -1080,17 +1080,28 @@ namespace nx
         bool m_lines = false, m_edges = false, m_hasSky = false, m_hasGround = false, m_hasWater = false;
         float m_ground = 0, m_water = 0;
         Asset* m_skyPicture = nullptr;
+        struct ProbeCache
+        {
+            u32 owner=0;
+            Vec3 position,half;
+            gpu::Texture picture;
+            GrowArray<u8,MemTag::General> pixels;
+            gpu::Color sky,ground;
+            float weight=0,ambient=0,refresh=0,lastAttempt=0;
+            bool attempted=false;
+        };
+        ProbeCache m_probes[2];
         Asset* m_probeTarget = nullptr;
-        gpu::Texture m_probePicture;
-        GrowArray<u8, MemTag::General> m_probeFaces;
-        u32 m_probeOwner = kNone, m_probeFace = 0, m_probeWarmup = 0;
-        Vec3 m_probePosition,m_probeHalf;
-        gpu::Color m_probeSky, m_probeGround;
-        float m_probeAmbient = 0, m_probeLastAttempt = 0;
-        bool m_probeCapturing = false, m_probeAttempted = false;
+        gpu::Texture m_probeBlend;
+        GrowArray<u8,MemTag::General> m_probeFaces;
+        u32 m_probeSlot=kNone,m_probeFace=0,m_probeWarmup=0,m_probeBlendStep=kNone;
+        float m_probeBlendRetry=0;
+        bool m_probeCapturing=false;
         void finishReflectionCapture();
+        void clearReflectionSlot(u32 slot);
         void resetReflectionProbe();
         void updateReflectionProbe(Canvas& canvas,gpu::Device& device);
+        void applyReflectionProbes(gpu::View& view,gpu::Device& device);
         gpu::Color m_waterColor = { 0.15f, 0.35f, 0.5f, 0.75f };
         gpu::Color m_waterShallow = { 0.25f, 0.52f, 0.62f, 0.55f }, m_waterDeep = { 0.08f, 0.21f, 0.37f, 0.92f };
         float m_waveHeight = 0.18f, m_waveLength = 9, m_waveSpeed = 1, m_waveChop = 0.2f, m_foamShore = 1, m_foamCrests = 0;

@@ -1266,6 +1266,23 @@ NX_TEST(nativeReflectionProbeProjection)
     gpu::ViewUniforms uniforms;gpu::fillView(uniforms,view,false);
     NX_EXPECT(uniforms.probeHalf[3]==0&&uniforms.probeCenter[0]==10);
 }
+NX_TEST(nativeReflectionProbeOverlap)
+{
+    using namespace reflectionProbe;
+    NX_EXPECT(influence(0,10)==1.f&&influence(25,10)==.25f&&influence(100,10)==0.f);
+    NX_EXPECT(blendStep(1,0)==0&&blendStep(0,1)==blendSteps&&blendStep(1,1)==blendSteps/2);
+    NX_EXPECT(blendStep(3,1)==blendSteps/4);
+    GrowArray<u8,MemTag::General> first,second,out;
+    if(!first.reserve(panoramaBytes)||!second.reserve(panoramaBytes)||!out.reserve(panoramaBytes)){NX_EXPECT(false);return;}
+    first.resize(panoramaBytes);second.resize(panoramaBytes);out.resize(panoramaBytes);
+    memset(first.begin(),0,panoramaBytes);memset(second.begin(),200,panoramaBytes);
+    blendPanorama(first.begin(),second.begin(),out.begin(),blendSteps/2);
+    NX_EXPECT(out[0]==100&&out[1]==100&&out[2]==100&&out[3]==255&&out[panoramaBytes-4]==100);
+    blendPanorama(first.begin(),second.begin(),out.begin(),0);
+    NX_EXPECT(out[0]==0&&out[3]==255);
+    blendPanorama(first.begin(),second.begin(),out.begin(),blendSteps);
+    NX_EXPECT(out[0]==200&&out[3]==255);
+}
 NX_TEST(nativeReflectionProbeRefreshSchedule)
 {
     using namespace reflectionProbe;

@@ -9,6 +9,28 @@ namespace nx::reflectionProbe
     // capture (or failed attempt) has finished before scheduling another.
     inline bool refreshDue(bool attempted,float seconds,float now,float last)
     {return !attempted||(seconds>0&&now-last>=seconds);}
+    constexpr u32 blendSteps=16;
+    inline float influence(float distanceSquared,float radius)
+    {
+        if(!(radius>0)||distanceSquared>=radius*radius)return 0;
+        const float linear=1.f-sqrtf(fmaxf(0,distanceSquared))/radius;
+        return linear*linear;
+    }
+    inline u32 blendStep(float first,float second)
+    {
+        const float sum=first+second;
+        return sum>0?static_cast<u32>(fminf(static_cast<float>(blendSteps),fmaxf(0,second/sum*static_cast<float>(blendSteps)+.5f))):0;
+    }
+    inline void blendPanorama(const u8* first,const u8* second,u8* out,u32 step)
+    {
+        if(step>blendSteps)step=blendSteps;
+        for(u32 i=0;i<panoramaBytes;i+=4)
+        {
+            for(u32 channel=0;channel<3;++channel)
+                out[i+channel]=static_cast<u8>((first[i+channel]*(blendSteps-step)+second[i+channel]*step+blendSteps/2)/blendSteps);
+            out[i+3]=255;
+        }
+    }
     // CPU reference for the material shaders' box exit calculation.
     inline Vec3 projectedDirection(const Vec3& place,const Vec3& way,const Vec3& center,const Vec3& halfSize)
     {

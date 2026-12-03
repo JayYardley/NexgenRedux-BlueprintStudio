@@ -2118,57 +2118,101 @@ float4 effect(float2 uv, float4 color)
     void Space::finishReflectionCapture()
     {
         if(m_probeTarget){m_assets.release(m_probeTarget);m_probeTarget=nullptr;}
-        m_probeFaces.free();m_probeFace=0;m_probeAttempted=true;m_probeLastAttempt=m_time;
+        m_probeFaces.free();m_probeFace=0;
+        if(m_probeSlot<2){auto& probe=m_probes[m_probeSlot];probe.attempted=true;probe.lastAttempt=m_time;}
+        m_probeSlot=kNone;
+    }
+
+    void Space::clearReflectionSlot(u32 slot)
+    {
+        if(m_probeSlot==slot)finishReflectionCapture();
+        auto& probe=m_probes[slot];
+        if(m_solids&&m_solids->device())
+        {
+            if(probe.picture)m_solids->device()->destroyTexture(probe.picture);
+            if(m_probeBlend)m_solids->device()->destroyTexture(m_probeBlend);
+        }
+        m_probeBlend={};m_probeBlendStep=kNone;m_probeBlendRetry=0;
+        probe.picture={};probe.pixels.free();probe.owner=0;probe.weight=0;probe.attempted=false;probe.lastAttempt=0;
     }
 
     void Space::resetReflectionProbe()
     {
         finishReflectionCapture();
-        if(m_probePicture&&m_solids&&m_solids->device())m_solids->device()->destroyTexture(m_probePicture);
-        m_probePicture={};m_probeOwner=kNone;m_probeWarmup=0;
-        m_probeAttempted=false;m_probeCapturing=false;m_probeAmbient=0;m_probeLastAttempt=0;m_probeHalf={};
+        clearReflectionSlot(0);clearReflectionSlot(1);
+        m_probeWarmup=0;m_probeCapturing=false;
     }
 
     void Space::updateReflectionProbe(Canvas& canvas,gpu::Device& device)
     {
         // Never allocate capture memory on original Xbox or nested target draws.
         if(m_probeCapturing||canvas.inTarget()||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
-        u32 owner=kNone;Vec3 position{},halfSize{};float nearest=1e30f,ambient=0,refreshSeconds=0;
+        using namespace reflectionProbe;
+        struct Candidate {u32 owner=0;Vec3 position,half;float weight=0,ambient=0,refresh=0;};
+        Candidate selected[2];
         for(const auto& spatial:m_spatials)
         {
             if(spatial.probeRadius<=0)continue;
             const auto& entity=m_world.m_entities[spatial.owner];
             if(!entity.shown||entity.dying)continue;
             const Vec3 at(spatial.world.m[12],spatial.world.m[13],spatial.world.m[14]);
-            const Vec3 delta=at-m_from;const float d=delta.dot(delta);
-            if(d<=spatial.probeRadius*spatial.probeRadius&&d<nearest)
-            {owner=spatial.owner;position=at;nearest=d;ambient=spatial.probeAmbient;refreshSeconds=spatial.probeRefresh;halfSize=spatial.probeHalf;}
+            const Vec3 delta=at-m_from;
+            const float weight=influence(delta.dot(delta),spatial.probeRadius);
+            if(weight<=0||weight<=selected[1].weight)continue;
+            const Candidate next{m_world.idOf(spatial.owner),at,spatial.probeHalf,weight,spatial.probeAmbient,spatial.probeRefresh};
+            if(weight>selected[0].weight){selected[1]=selected[0];selected[0]=next;}
+            else selected[1]=next;
         }
-        const Vec3 moved=position-m_probePosition;
-        if(owner!=m_probeOwner||(owner!=kNone&&moved.dot(moved)>0.0625f))
+        if(!selected[0].owner)
         {
-            resetReflectionProbe();m_probeOwner=owner;m_probePosition=position;
+            if(m_probes[0].owner||m_probes[1].owner)resetReflectionProbe();
+            return;
         }
-        if(owner==kNone)return;
-        m_probeAmbient=ambient;m_probeHalf=halfSize;
-        if(!m_probeTarget&&!reflectionProbe::refreshDue(m_probeAttempted,refreshSeconds,m_time,m_probeLastAttempt))return;
+        for(u32 slot=0;slot<2;++slot)
+            if(m_probes[slot].owner&&m_probes[slot].owner!=selected[0].owner&&m_probes[slot].owner!=selected[1].owner)
+                clearReflectionSlot(slot);
+        // Keep slot identity stable when the camera changes nearest order.
+        for(const auto& candidate:selected)
+        {
+            if(!candidate.owner)continue;
+            u32 slot=0;
+            if(m_probes[1].owner==candidate.owner||(m_probes[0].owner&&m_probes[0].owner!=candidate.owner))slot=1;
+            auto& probe=m_probes[slot];
+            const Vec3 moved=candidate.position-probe.position;
+            if(probe.owner!=candidate.owner||moved.dot(moved)>.0625f)
+            {
+                clearReflectionSlot(slot);probe.owner=candidate.owner;probe.position=candidate.position;
+            }
+            probe.half=candidate.half;probe.weight=candidate.weight;probe.ambient=candidate.ambient;probe.refresh=candidate.refresh;
+        }
         if(m_probeWarmup<12){++m_probeWarmup;return;}
-        using namespace reflectionProbe;
-        if(!m_probeTarget)
+        if(m_probeSlot==kNone)
         {
+            // Fill missing probes before refreshing an existing one.
+            for(u32 pass=0;pass<2&&m_probeSlot==kNone;++pass)
+            {
+                float best=0;
+                for(u32 slot=0;slot<2;++slot)
+                {
+                    const auto& probe=m_probes[slot];
+                    if(probe.owner&&(!probe.picture||pass!=0)&&probe.weight>best&&refreshDue(probe.attempted,probe.refresh,m_time,probe.lastAttempt))
+                    {m_probeSlot=slot;best=probe.weight;}
+                }
+            }
+            if(m_probeSlot==kNone)return;
             m_probeTarget=m_assets.target(side,side);
             if(!m_probeTarget||!m_probeFaces.reserve(6*faceBytes))
             {finishReflectionCapture();return;}
             m_probeFaces.resize(6*faceBytes);
         }
+        auto& probe=m_probes[m_probeSlot];
         if(!canvas.beginTarget(*m_probeTarget,m_ambientSky))
         {finishReflectionCapture();return;}
-        // One face per view, no post-processing, particles, editor grid or
-        // recursive captures. Preserve the real camera and authored settings.
+        // One face per view across both probes, with no recursive captures.
         const Vec3 from=m_from,to=m_to,oldUp=m_cameraUp;
         const float angle=m_angle,roll=m_roll,ortho=m_ortho,editorOrtho=m_editorOrthoHalfHeight,shadows=m_shadowStrength;
         const u32 camera=m_cameraEntity;
-        m_probeCapturing=true;m_cameraEntity=0;m_from=position;m_to=position+forward(m_probeFace);
+        m_probeCapturing=true;m_cameraEntity=0;m_from=probe.position;m_to=probe.position+forward(m_probeFace);
         m_cameraUp=up(m_probeFace);m_angle=90;m_roll=m_ortho=m_editorOrthoHalfHeight=m_shadowStrength=0;
         draw(canvas,0,0,static_cast<float>(side),static_cast<float>(side));
         canvas.endTarget();
@@ -2187,11 +2231,60 @@ float4 effect(float2 uv, float4 color)
             const auto nextPicture=device.createTexture(data);
             if(nextPicture)
             {
-                if(m_probePicture)device.destroyTexture(m_probePicture);
-                m_probePicture=nextPicture;m_probeSky=sky;m_probeGround=ground;
+                if(probe.picture)device.destroyTexture(probe.picture);
+                probe.picture=nextPicture;probe.sky=sky;probe.ground=ground;
+                probe.pixels.swap(pixels);m_probeBlendStep=kNone;m_probeBlendRetry=0;
             }
         }
         finishReflectionCapture();
+    }
+
+    void Space::applyReflectionProbes(gpu::View& view,gpu::Device& device)
+    {
+        if(m_probeCapturing||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
+        using namespace reflectionProbe;
+        const auto& first=m_probes[0];const auto& second=m_probes[1];
+        if(!first.picture&&!second.picture)return;
+        const u32 step=blendStep(first.picture?first.weight:0,second.picture?second.weight:0);
+        const bool overlap=first.picture&&second.picture&&step>0&&step<blendSteps;
+        const auto mix=[](gpu::Color a,gpu::Color b,float t)
+        {return gpu::Color{a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};};
+        if(overlap)
+        {
+            if(m_probeBlendStep!=step&&m_time>=m_probeBlendRetry)
+            {
+                m_probeBlendRetry=m_time+.1f;
+                GrowArray<u8,MemTag::General> pixels;
+                if(pixels.reserve(panoramaBytes))
+                {
+                    pixels.resize(panoramaBytes);
+                    blendPanorama(first.pixels.begin(),second.pixels.begin(),pixels.begin(),step);
+                    auto data=gpu::rgbaTexture(pixels.begin(),width,height);data.mips=true;
+                    const auto picture=device.createTexture(data);
+                    if(picture)
+                    {
+                        if(m_probeBlend)device.destroyTexture(m_probeBlend);
+                        m_probeBlend=picture;m_probeBlendStep=step;
+                    }
+                }
+            }
+            if(m_probeBlend&&m_probeBlendStep!=kNone)
+            {
+                const float fraction=static_cast<float>(m_probeBlendStep)/static_cast<float>(blendSteps);
+                view.skyPicture=m_probeBlend;
+                // No unique projection centre for a blended panorama.
+                view.ambientSky=mix(mix(view.ambientSky,first.sky,first.ambient),mix(view.ambientSky,second.sky,second.ambient),fraction);
+                view.ambientGround=mix(mix(view.ambientGround,first.ground,first.ambient),mix(view.ambientGround,second.ground,second.ambient),fraction);
+                return;
+            }
+        }
+        else if(m_probeBlend)
+        {
+            device.destroyTexture(m_probeBlend);m_probeBlend={};m_probeBlendStep=kNone;m_probeBlendRetry=0;
+        }
+        const auto& probe=second.picture&&(!first.picture||step>=blendSteps/2)?second:first;
+        view.skyPicture=probe.picture;view.probeCenter=probe.position;view.probeHalf=probe.half;
+        view.ambientSky=mix(view.ambientSky,probe.sky,probe.ambient);view.ambientGround=mix(view.ambientGround,probe.ground,probe.ambient);
     }
 
     void Space::draw(Canvas& canvas, float x, float y, float w, float h)
@@ -2268,14 +2361,7 @@ float4 effect(float2 uv, float4 color)
         view.skyHorizon = m_skyHorizon;
         view.skyDrawn = m_hasSky;
         view.skyPicture = m_skyPicture && m_skyPicture->ready && !m_skyPicture->failed ? m_skyPicture->texture : gpu::Texture();
-        if(!m_probeCapturing&&m_probePicture)
-        {
-            view.skyPicture=m_probePicture; // material environment only; the background keeps its authored sky
-            view.probeCenter=m_probePosition;view.probeHalf=m_probeHalf;
-            const auto mix=[this](gpu::Color a,const gpu::Color& b)
-            {const float t=m_probeAmbient;return gpu::Color{a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};};
-            view.ambientSky=mix(view.ambientSky,m_probeSky);view.ambientGround=mix(view.ambientGround,m_probeGround);
-        }
+        applyReflectionProbes(view,device); // material environment only; authored sky background unchanged
         view.time = m_time;
 
         // The nearest lights, if there are too many.
