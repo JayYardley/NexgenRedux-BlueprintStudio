@@ -349,8 +349,10 @@ namespace nx
             return packCharts(charts,count,side);
         }
 
-        // Grow small planar islands only within one material/LOD range.
-        // Exact shared indices and a common metric plane preserve seams.
+        // Grow small islands only within one material/LOD range.
+        // Exact shared indices and a common projection preserve shared UVs.
+        // Desktop UV2 may use a gently curved patch: the seed plane bounds
+        // projection compression, while real 3D positions/normals are baked.
         static constexpr u32 maxIslandTriangles=8;
         struct IslandTriangle {u32 leader=~0u,next=~0u,chart=~0u;Vec2 uv[3];};
         static float cross2(Vec2 a,Vec2 b){return a.x*b.y-a.y*b.x;}
@@ -387,7 +389,7 @@ namespace nx
                 positions[k]=world.transformPoint({v.x,v.y,v.z});
             }
         }
-        static void growIsland(const MeshData& mesh,const Mat4& world,u32 seed,u32 end,IslandTriangle* islands)
+        static void growIsland(const MeshData& mesh,const Mat4& world,u32 seed,u32 end,IslandTriangle* islands,bool allowCurved=false)
         {
             if(islands[seed].leader!=~0u)return;
             islands[seed].leader=seed;
@@ -416,10 +418,30 @@ namespace nx
                     if(!adjacent)continue;
                     Vec3 positions[3];worldTriangle(mesh,world,candidate,positions);
                     const Vec3 face=(positions[1]-positions[0]).cross(positions[2]-positions[0]);
-                    if(!(face.dot(face)>1e-12f&&normal.dot(face.normalized())>.99999f))continue;
-                    bool planar=true;
-                    for(const auto& position:positions)if(!(fabsf((position-origin).dot(normal))<=tolerance))planar=false;
-                    if(!planar)continue;
+                    // Limit the angle to the seed normal to 15 degrees
+                    // (at most ~3.4% orthogonal area compression). Do not
+                    // accumulate unrestricted turns as an island grows.
+                    const float minimumCosine=allowCurved?.9659258f:.99999f;
+                    if(!(face.dot(face)>1e-12f&&normal.dot(face.normalized())>minimumCosine))continue;
+                    if(!allowCurved)
+                    {
+                        bool planar=true;
+                        for(const auto& position:positions)if(!(fabsf((position-origin).dot(normal))<=tolerance))planar=false;
+                        if(!planar)continue;
+                    }
+                    else
+                    {
+                        // Split at local creases as well as the seed limit.
+                        const Vec3 candidateNormal=face.normalized();
+                        bool crease=false;
+                        for(u32 i=0;i<memberCount&&!crease;++i)if(sharedEdge(mesh,members[i],candidate))
+                        {
+                            Vec3 other[3];worldTriangle(mesh,world,members[i],other);
+                            const Vec3 otherNormal=(other[1]-other[0]).cross(other[2]-other[0]).normalized();
+                            if(!(candidateNormal.dot(otherNormal)>minimumCosine))crease=true;
+                        }
+                        if(crease)continue;
+                    }
                     Vec2 uv[3];project(positions,uv);
                     bool overlaps=false;
                     for(u32 i=0;i<memberCount&&!overlaps;++i)overlaps=interiorsOverlap(islands[members[i]].uv,uv);
@@ -494,7 +516,7 @@ namespace nx
                     const u32 first=part.first[lod],length=part.count[lod];
                     if(first%3||length%3||first>count||length>count-first)continue;
                     const u32 end=(first+length)/3;
-                    for(u32 tri=first/3;tri<end;++tri)growIsland(source,world,tri,end,islands.begin());
+                    for(u32 tri=first/3;tri<end;++tri)growIsland(source,world,tri,end,islands.begin(),uv2!=nullptr);
                 }
                 float total=0;
                 for(u32 tri=0;tri<triangles;++tri)

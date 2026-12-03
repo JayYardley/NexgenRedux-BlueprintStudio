@@ -1318,6 +1318,39 @@ NX_TEST(nativeConnectedLightmapIsland)
     NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model)&&side==32);
     NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model)&&side==16);
 }
+NX_TEST(nativeGentlyCurvedLightmapIsland)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    mesh.vertex({1,0,0},{0,1,0},white,.75f,.5f);
+    mesh.vertex({0,0,1},{0,1,0},white,.25f,.75f);
+    mesh.vertex({1,.1f,1},{0,1,0},white,.75f,.75f);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    const Mat4 world=Mat4::scale({1,1,1});
+    ModelBake::IslandTriangle planar[2]={},curved[2]={};
+    ModelBake::growIsland(mesh,world,0,2,planar);
+    ModelBake::growIsland(mesh,world,0,2,curved,true);
+    NX_EXPECT(planar[0].next==~0u&&curved[0].next==1&&curved[1].leader==0);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v&&uv[2].u==uv[5].u&&uv[2].v==uv[5].v);
+    NX_EXPECT(out.vertices[4].y==.1f&&out.vertices[4].u==.75f&&out.vertices[4].v==.75f);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model));
+    NX_EXPECT(out.vertices[1].u!=out.vertices[3].u||out.vertices[1].v!=out.vertices[3].v);
+    mesh.vertices[3].y=.5f;
+    ModelBake::IslandTriangle steep[2]={};
+    ModelBake::growIsland(mesh,world,0,2,steep,true);
+    NX_EXPECT(steep[0].next==~0u);
+    // A same-winding projected overlap must never enter the curved chart.
+    mesh.vertices[3].x=.2f;mesh.vertices[3].y=.02f;mesh.vertices[3].z=.2f;
+    mesh.indices[3]=2;mesh.indices[5]=1;
+    ModelBake::IslandTriangle overlap[2]={};
+    ModelBake::growIsland(mesh,world,0,2,overlap,true);
+    NX_EXPECT(overlap[0].next==~0u);
+}
 NX_TEST(nativeLightmapChartBudget)
 {
     // Two large charts cannot both fit in a 32-square atlas with
