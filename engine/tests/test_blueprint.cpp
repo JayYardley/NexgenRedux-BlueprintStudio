@@ -1493,6 +1493,31 @@ NX_TEST(nativeSphericalReflectionMips)
     NX_EXPECT(sphereTap(-1,2,8,4)==(2*8+7)*4);
     NX_EXPECT(mipCount(256,128)==9&&mipComponents(8,4)==(32+8+2+1)*4);
 }
+NX_TEST(nativeGgxReflectionRoughness)
+{
+    using namespace reflectionProbe;
+    constexpr u32 w=16,h=8;
+    float chain[(16*8+8*4+4*2+2+1)*4]={};
+    for(u32 i=0;i<w*h*4;i+=4){chain[i]=4;chain[i+1]=8;chain[i+2]=2;chain[i+3]=1;}
+    const u32 levels=mipCount(w,h);
+    u32 mw=w,mh=h,offset=0;
+    for(u32 level=1;level<levels;++level)
+    {
+        const u32 next=offset+mw*mh*4;
+        filterRoughnessMip(chain,w,h,chain+offset,mw,mh,chain+next,level,levels);
+        mw=mipDimension(mw);mh=mipDimension(mh);offset=next;
+        for(u32 i=0;i<mw*mh*4;i+=4)
+            NX_EXPECT(fabsf(chain[offset+i]-4)<.002f&&fabsf(chain[offset+i+1]-8)<.002f&&chain[offset+i+3]==1);
+    }
+    // Equal-area longitude halves must contribute equally to the final mip.
+    u8 pixels[8*4*4]={},last[4]={};
+    for(u32 y=0;y<4;++y)for(u32 x=0;x<4;++x)pixels[(y*8+x)*4]=200;
+    filterRoughnessMip(pixels,8,4,pixels,2,1,last,3,4);
+    NX_EXPECT(last[0]==100&&last[1]==0&&last[3]==255);
+    float rgb[3];
+    samplePanorama(chain,w,h,Vec3(-1,0,0),rgb);
+    NX_EXPECT(fabsf(rgb[0]-4)<.001f&&fabsf(rgb[1]-8)<.001f);
+}
 NX_TEST(nativeReflectionProbeRefreshSchedule)
 {
     using namespace reflectionProbe;

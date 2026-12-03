@@ -123,6 +123,97 @@ namespace nx::reflectionProbe
             }
         }
     }
+    // Bounded split-sum style GGX prefilter for captured panoramas. The
+    // material shaders address the chain with roughness * last mip.
+    // Keep the finest downsample seam-aware, use that same source for every
+    // coarser lobe (never recursively convolve previously roughened images).
+    template<class T> inline void samplePanorama(const T* pixels,u32 w,u32 h,Vec3 way,float (&rgb)[3])
+    {
+        constexpr float pi=3.14159265359f;
+        float longitude=atan2f(-way.z,-way.x);
+        if(longitude<0)longitude+=2*pi;
+        const float x=longitude/(2*pi)*w-.5f;
+        const float y=acosf(fminf(1.f,fmaxf(-1.f,way.y)))/pi*h-.5f;
+        const int ix=static_cast<int>(floorf(x)),iy=static_cast<int>(floorf(y));
+        const float fx=x-ix,fy=y-iy;
+        const u32 a=sphereTap(ix,iy,w,h),b=sphereTap(ix+1,iy,w,h);
+        const u32 c=sphereTap(ix,iy+1,w,h),d=sphereTap(ix+1,iy+1,w,h);
+        for(u32 ch=0;ch<3;++ch)
+        {
+            const float top=static_cast<float>(pixels[a+ch])*(1-fx)+static_cast<float>(pixels[b+ch])*fx;
+            const float bottom=static_cast<float>(pixels[c+ch])*(1-fx)+static_cast<float>(pixels[d+ch])*fx;
+            rgb[ch]=top*(1-fy)+bottom*fy;
+        }
+    }
+    template<class T> inline T filteredComponent(float value)
+    {
+        if constexpr(sizeof(T)==1)return static_cast<T>(fminf(255.f,fmaxf(0.f,value+.5f)));
+        else return static_cast<T>(radiance(value));
+    }
+    template<class T> inline void filterRoughnessMip(const T* base,u32 baseW,u32 baseH,const T* previous,u32 w,u32 h,T* output,u32 level,u32 levels)
+    {
+        constexpr float pi=3.14159265359f;
+        const u32 nw=mipDimension(w),nh=mipDimension(h);
+        if(nw==1&&nh==1)
+        {
+            // The final mip represents a direction-independent spherical mean,
+            // not an arbitrary longitude or pole-biased recursive reduction.
+            double sums[3]={},total=0;
+            for(u32 y=0;y<baseH;++y)
+            {
+                const double weight=sin(pi*(static_cast<double>(y)+.5)/baseH);
+                for(u32 x=0;x<baseW;++x)
+                {
+                    const auto at=(y*baseW+x)*4;
+                    for(u32 ch=0;ch<3;++ch)sums[ch]+=weight*static_cast<double>(base[at+ch]);
+                    total+=weight;
+                }
+            }
+            for(u32 ch=0;ch<3;++ch)output[ch]=filteredComponent<T>(static_cast<float>(sums[ch]/total));
+            output[3]=static_cast<T>(sizeof(T)==1?255:1);return;
+        }
+        if(level<=1||levels<=2){filterMip(previous,w,h,output);return;}
+        const auto* source=base+static_cast<size_t>(baseW)*baseH*4;
+        const u32 sw=mipDimension(baseW),sh=mipDimension(baseH);
+        const float rough=static_cast<float>(level)/static_cast<float>(levels-1);
+        const float alpha=rough*rough,alpha2=alpha*alpha;
+        constexpr u32 samples=24;
+        struct Tap{float x,y,z;};
+        Tap taps[samples]={};
+        float total=0;
+        for(u32 i=0;i<samples;++i)
+        {
+            // Stratified GGX half-vector elevation and golden-angle azimuth.
+            const float xi=(static_cast<float>(i)+.5f)/samples;
+            const float cos2=(1-xi)/(1+(alpha2-1)*xi);
+            const float z=2*cos2-1;
+            if(z<=0)continue; // below the reflecting hemisphere
+            const float radial=2*sqrtf(fmaxf(0,cos2*(1-cos2)));
+            const float phi=static_cast<float>(i)*2.39996323f;
+            taps[i]={radial*cosf(phi),radial*sinf(phi),z};total+=z;
+        }
+        for(u32 y=0;y<nh;++y)
+        {
+            const float latitude=(static_cast<float>(y)+.5f)/nh*pi;
+            const float sy=sinf(latitude),cy=cosf(latitude);
+            for(u32 x=0;x<nw;++x)
+            {
+                const float longitude=(static_cast<float>(x)+.5f)/nw*2*pi;
+                const float sl=sinf(longitude),cl=cosf(longitude);
+                const Vec3 n(-cl*sy,cy,-sl*sy),tangent(sl,0,-cl),bitangent=n.cross(tangent);
+                float sum[3]={};
+                for(const auto& tap:taps)if(tap.z>0)
+                {
+                    float rgb[3];
+                    samplePanorama(source,sw,sh,n*tap.z+tangent*tap.x+bitangent*tap.y,rgb);
+                    for(u32 ch=0;ch<3;++ch)sum[ch]+=rgb[ch]*tap.z;
+                }
+                const u32 at=(y*nw+x)*4;
+                for(u32 ch=0;ch<3;++ch)output[at+ch]=filteredComponent<T>(sum[ch]/total);
+                output[at+3]=static_cast<T>(sizeof(T)==1?255:1);
+            }
+        }
+    }
     // CPU reference for the material shaders' box exit calculation.
     inline Vec3 projectedDirection(const Vec3& place,const Vec3& way,const Vec3& center,const Vec3& halfSize)
     {

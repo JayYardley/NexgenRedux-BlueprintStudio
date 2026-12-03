@@ -577,7 +577,7 @@ namespace nx::gpu
                 {
                     images[level]=reinterpret_cast<const u8*>(chain.begin()+offset);
                     const size_t next=offset+static_cast<size_t>(w)*h*4;
-                    if(level+1<levels)filterMip(chain.begin()+offset,w,h,chain.begin()+next);
+                    if(level+1<levels)filterRoughnessMip(chain.begin(),width,height,chain.begin()+offset,w,h,chain.begin()+next,level+1,levels);
                     offset=next;w=mipDimension(w);h=mipDimension(h);
                 }
                 TextureSlot t;

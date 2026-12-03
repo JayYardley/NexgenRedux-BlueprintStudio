@@ -622,7 +622,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                         [blit copyFromBuffer:staging sourceOffset:offsets[level] sourceBytesPerRow:rows[level] sourceBytesPerImage:rows[level]*h
                             sourceSize:MTLSizeMake(w,h,1) toTexture:t.texture destinationSlice:0 destinationLevel:level destinationOrigin:MTLOriginMake(0,0,0)];
                         const size_t next=offset+static_cast<size_t>(w)*h*4;
-                        if(level+1<t.mips)filterMip(chain.begin()+offset,w,h,chain.begin()+next);
+                        if(level+1<t.mips)filterRoughnessMip(chain.begin(),width,height,chain.begin()+offset,w,h,chain.begin()+next,level+1,t.mips);
                         offset=next;w=mipDimension(w);h=mipDimension(h);
                     }
                     [blit endEncoding];[once commit];[once waitUntilCompleted];[staging release];

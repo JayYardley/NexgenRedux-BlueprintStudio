@@ -574,7 +574,7 @@ void main()
                     gl.TexImage2D(GL_TEXTURE_2D,static_cast<GLint>(level),static_cast<GLint>(format),
                         static_cast<GLsizei>(w),static_cast<GLsizei>(h),0,GL_RGBA,type,chain.begin()+offset);
                     const size_t next=offset+static_cast<size_t>(w)*h*4;
-                    if(level+1<levels)filterMip(chain.begin()+offset,w,h,chain.begin()+next);
+                    if(level+1<levels)filterRoughnessMip(chain.begin(),width,height,chain.begin()+offset,w,h,chain.begin()+next,level+1,levels);
                     offset=next;w=mipDimension(w);h=mipDimension(h);
                 }
                 m_boundTexture={};

@@ -548,7 +548,7 @@ namespace nx::gpu
                     data[level].pSysMem=chain.begin()+offset;
                     data[level].SysMemPitch=w*4*static_cast<UINT>(sizeof(T));
                     const size_t next=offset+static_cast<size_t>(w)*h*4;
-                    if(level+1<levels)filterMip(chain.begin()+offset,w,h,chain.begin()+next);
+                    if(level+1<levels)filterRoughnessMip(chain.begin(),width,height,chain.begin()+offset,w,h,chain.begin()+next,level+1,levels);
                     offset=next;w=mipDimension(w);h=mipDimension(h);
                 }
                 D3D11_TEXTURE2D_DESC desc={};

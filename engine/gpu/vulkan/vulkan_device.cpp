@@ -585,7 +585,7 @@ namespace nx::gpu
                     copies[level].imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,level,0,1};
                     copies[level].imageExtent={w,h,1};
                     const size_t next=offset+static_cast<size_t>(w)*h*4;
-                    if(level+1<t.mips)filterMip(chain.begin()+offset,w,h,chain.begin()+next);
+                    if(level+1<t.mips)filterRoughnessMip(chain.begin(),width,height,chain.begin()+offset,w,h,chain.begin()+next,level+1,t.mips);
                     offset=next;w=mipDimension(w);h=mipDimension(h);
                 }
                 Block staging;
