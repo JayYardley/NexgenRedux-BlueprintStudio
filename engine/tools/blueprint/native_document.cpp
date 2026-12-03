@@ -6,6 +6,7 @@
 #include "base/json_tree.h"
 #include "base/baked_geometry.h"
 #include "base/baked_indirect.h"
+#include "base/baked_shadow.h"
 #include "base/json_value.h"
 #include <algorithm>
 #include <cmath>
@@ -744,7 +745,7 @@ namespace nx
             {"exposureRange",&BlueprintSceneLighting::exposureRange,1,8},{"sun",&BlueprintSceneLighting::sun,0,4},
             {"ambient",&BlueprintSceneLighting::ambient,0,4},{"shadows",&BlueprintSceneLighting::shadows,0,1},
             {"shadowDistance",&BlueprintSceneLighting::shadowDistance,1,500},{"bakeResolution",&BlueprintSceneLighting::bakeResolution,0,32},
-            {"bakeBounce",&BlueprintSceneLighting::bakeBounce,0,1},{"bakeQuality",&BlueprintSceneLighting::bakeQuality,0,3}
+            {"bakeBounce",&BlueprintSceneLighting::bakeBounce,0,1},{"bakeQuality",&BlueprintSceneLighting::bakeQuality,0,3},{"bakeSunRadius",&BlueprintSceneLighting::bakeSunRadius,0,10}
         };
     }
     bool BlueprintSceneLighting::valid() const
@@ -2968,7 +2969,11 @@ namespace nx
         const float shadow=settings.mode=="inherit"?0.75f:settings.shadows,reach=settings.mode=="inherit"?40.f:settings.shadowDistance;
         const auto directAt=[&](Vec3 point,Vec3 normal,size_t skip)
         {
-            const float direct=std::max(0.f,normal.dot(sun))*sunStrength*(hidden(point,sun,reach,skip)?1.f-shadow:1.f);
+            const float facing=std::max(0.f,normal.dot(sun));
+            const float visible=facing>0&&sunStrength>0&&shadow>0?
+                bakedShadow::visibility(sun,settings.bakeSunRadius,static_cast<unsigned>(settings.bakeQuality),reach,
+                    [&](Vec3 way,float distance){return hidden(point,way,distance,skip);}):1.f;
+            const float direct=facing*sunStrength*(1.f-shadow*(1.f-visible));
             Vec3 rgb=Vec3{0.9f,0.86f,0.78f}*direct;
             for(const auto& light:lights)
             {
@@ -3017,7 +3022,7 @@ namespace nx
             recipe->setArray();
             const auto append=[&](double value){auto* field=recipe->add();if(!field)return false;field->setNumber(value);return true;};
             const auto vec=[&](Vec3 value){return append(value.x)&&append(value.y)&&append(value.z);};
-            if(!append((patchCount?2:1)+(settings.bakeQuality!=1?2:0))||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
+            if(!append((patchCount?2:1)+(settings.bakeSunRadius>0?4:settings.bakeQuality!=1?2:0))||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
                 !append(static_cast<double>(boxes.size()))||!append(static_cast<double>(lights.size())))return false;
             for(const auto& box:boxes)if(!vec(box.place)||!vec(box.half)||!append(box.inverse.x)||!append(box.inverse.y)||
                 !append(box.inverse.z)||!append(box.inverse.w))return false;
@@ -3028,7 +3033,8 @@ namespace nx
                 if(!append(patchCount))return false;
                 for(unsigned i=0;i<patchCount;++i){const auto& patch=patches[i];if(!vec(patch.place)||!vec(patch.normal)||!vec(patch.colour)||!append(patch.area))return false;}
             }
-            if(settings.bakeQuality!=1&&!append(settings.bakeQuality))return false;
+            if((settings.bakeQuality!=1||settings.bakeSunRadius>0)&&!append(settings.bakeQuality))return false;
+            if(settings.bakeSunRadius>0&&!append(settings.bakeSunRadius))return false;
             json=root.write(true);
             // Staged local/shared models use the application's native importer.
             // Missing or unsupported assets keep the existing runtime recipe.

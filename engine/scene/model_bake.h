@@ -2,6 +2,7 @@
 #include "assets/model.h"
 #include "base/json_tree.h"
 #include "base/baked_indirect.h"
+#include "base/baked_shadow.h"
 #include <math.h>
 
 namespace nx
@@ -132,6 +133,7 @@ namespace nx
         struct Light {Vec3 place,colour,forward;float radius,outer,inner;bool shadows;};
         float sun=1,ambient=1,shadow=.75f,reach=40;
         u32 quality=1; // Fast, Balanced, High, Ultra
+        float sunRadius=0; // baked angular radius in degrees
         char cachePath[192]={};
         u32 boxCount=0,lightCount=0;
         Box boxes[maxBoxes];
@@ -144,9 +146,9 @@ namespace nx
         {
             if(!value.isArray()||value.count()<7)return false;
             const float version=value[0u].number();
-            if(version!=1&&version!=2&&version!=3&&version!=4)return false;
-            const bool indirect=version==2||version==4,hasQuality=version>=3;
-            patchCount=0;quality=1;
+            if(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6)return false;
+            const bool indirect=version==2||version==4||version==6,hasQuality=version>=3,hasSunRadius=version>=5;
+            patchCount=0;quality=1;sunRadius=0;
             u32 cursor=1;
             const auto readNumber=[&](float& out,float low,float high)
             {
@@ -160,7 +162,7 @@ namespace nx
                 !readNumber(boxesCount,0,static_cast<float>(maxBoxes))||!readNumber(lightsCount,0,static_cast<float>(maxLights))||
                 floorf(boxesCount)!=boxesCount||floorf(lightsCount)!=lightsCount)return false;
             boxCount=static_cast<u32>(boxesCount);lightCount=static_cast<u32>(lightsCount);
-            const u32 baseCount=7+boxCount*10+lightCount*13+(hasQuality?1u:0u);
+            const u32 baseCount=7+boxCount*10+lightCount*13+(hasQuality?1u:0u)+(hasSunRadius?1u:0u);
             if(indirect?value.count()<=baseCount:value.count()!=baseCount)return false;
             for(u32 i=0;i<boxCount;++i)
             {
@@ -197,6 +199,7 @@ namespace nx
                 if(!readNumber(selected,0,3)||floorf(selected)!=selected)return false;
                 quality=static_cast<u32>(selected);
             }
+            if(hasSunRadius&&!readNumber(sunRadius,0,10))return false;
             return cursor==value.count();
         }
         bool blocked(Vec3 point,Vec3 direction,float limit)const
@@ -219,14 +222,16 @@ namespace nx
             }
             return false;
         }
-        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr,float* sunStrength=nullptr,Vec3* gradient=nullptr)const
+        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr,float* sunStrength=nullptr,Vec3* gradient=nullptr,bool softSun=true)const
         {
             const Vec3 direction=Vec3(.4f,.8f,.45f).normalized();
             const float sky=clamp(normal.y*.5f+.5f,0,1);
             point=point+normal*.005f;
             const auto hidden=[&](Vec3 way,float distance){return blocked(point,way,distance)||(mesh&&mesh->blocked(point,way,distance,skip))||(neighbours&&neighbours->blocked(point,way,distance));};
             const float facing=fmaxf(0,normal.dot(direction));
-            const float strength=facing>0?sun*(sun>0&&hidden(direction,reach)?1-shadow:1):0;
+            const float visibility=facing>0&&sun>0&&shadow>0?
+                bakedShadow::visibility(direction,softSun?sunRadius:0.f,quality,reach,hidden):1.f;
+            const float strength=facing>0?sun*(1-shadow*(1-visibility)):0;
             const float direct=facing*strength;
             if(sunStrength)*sunStrength=strength;
             Vec3 rgb=(Vec3(.38f,.44f,.55f)*sky+Vec3(.12f,.14f,.18f)*(1-sky))*ambient+Vec3(.9f,.86f,.78f)*direct;
@@ -968,7 +973,7 @@ namespace nx
                     if(n.dot(n)<1e-10f)n=(pos[1]-pos[0]).cross(pos[2]-pos[0]);
                     if(n.dot(n)<1e-10f)n={0,1,0};
                     TexelLighting result{};
-                    result.rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&result.sun:nullptr,directional?result.gradient:nullptr);
+                    result.rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&result.sun:nullptr,directional?result.gradient:nullptr,model&&uv2);
                     return result;
                 };
                 for(u32 y=0;y<chartH;++y)for(u32 x=0;x<chartW;++x)
@@ -1005,7 +1010,7 @@ namespace nx
                 const Vec3 normal=Vec3(inverse.m[0]*vertex.nx+inverse.m[1]*vertex.ny+inverse.m[2]*vertex.nz,
                     inverse.m[4]*vertex.nx+inverse.m[5]*vertex.ny+inverse.m[6]*vertex.nz,
                     inverse.m[8]*vertex.nx+inverse.m[9]*vertex.ny+inverse.m[10]*vertex.nz).normalized();
-                const Vec3 rgb=lightAt(world.transformPoint({vertex.x,vertex.y,vertex.z}),normal,nullptr,~0u,neighbours);
+                const Vec3 rgb=lightAt(world.transformPoint({vertex.x,vertex.y,vertex.z}),normal,nullptr,~0u,neighbours,nullptr,nullptr,false);
                 vertex.r=static_cast<u8>(vertex.r*rgb.x+.5f);
                 vertex.g=static_cast<u8>(vertex.g*rgb.y+.5f);
                 vertex.b=static_cast<u8>(vertex.b*rgb.z+.5f);

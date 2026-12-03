@@ -1622,6 +1622,39 @@ NX_TEST(nativeLightingAwareChartResolution)
     NX_EXPECT(ModelBake::promoteLitCharts(tight,4,16)&&tight[0].tile==8);
     NX_EXPECT(tight[0].x!=tight[1].x||tight[0].y!=tight[1].y);
 }
+NX_TEST(nativeFiniteSunShadowDisk)
+{
+    const Vec3 direction{0,1,0};
+    u32 calls=0;
+    const auto half=[&](Vec3 ray,float reach)
+    {
+        ++calls;NX_EXPECT(reach==40&&fabsf(ray.dot(ray)-1)<.0001f);return ray.z>=0;
+    };
+    NX_EXPECT(bakedShadow::visibility(direction,0,3,40,half)==0&&calls==1);
+    calls=0;NX_EXPECT(bakedShadow::visibility(direction,5,0,40,half)==0&&calls==1);
+    // Choose an axis with no exact zero-offset pairs.
+    const auto split=[&](Vec3 ray,float){++calls;return ray.z+ray.x*.37f>0;};
+    for(u32 quality=1;quality<4;++quality)
+    {
+        calls=0;NX_EXPECT(bakedShadow::visibility(direction,5,quality,40,split)==.5f&&calls==(2u<<quality));
+    }
+    const auto clear=[](Vec3,float){return false;};
+    NX_EXPECT(bakedShadow::visibility(direction,5,3,40,clear)==1);
+    ModelBake recipe;
+    JsonTree tree;
+    const char* data="[5,1,1,0.75,40,0,0,3,2.5]";
+    NX_EXPECT(tree.parse(data,strlen(data))&&recipe.read(tree.root())&&recipe.sunRadius==2.5f&&recipe.quality==3);
+    ModelData model;
+    const auto soft=OfflineModelBake::fingerprint(recipe,model);
+    recipe.sunRadius=0;
+    NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)!=soft);
+    const char* old="[1,1,1,0.75,40,0,0]";
+    JsonTree legacy;
+    NX_EXPECT(legacy.parse(old,strlen(old))&&recipe.read(legacy.root())&&recipe.sunRadius==0&&recipe.quality==1);
+    const char* invalid="[5,1,1,0.75,40,0,0,3,11]";
+    JsonTree bad;
+    NX_EXPECT(bad.parse(invalid,strlen(invalid))&&!recipe.read(bad.root()));
+}
 NX_TEST(nativeBakeQualityPresets)
 {
     u32 calls=0;

@@ -48,6 +48,11 @@ NX_TEST(nativeStaticPlaneLightmapBake)
     NX_EXPECT(copy.serialize(bytes,error));
     BlueprintDocument qualityCopy;NX_EXPECT(qualityCopy.load(bytes.data(),bytes.size(),error)&&qualityCopy.sceneLighting("Screen")->bakeQuality==3);
     NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
+    NX_EXPECT(!copy.setSceneLighting("Screen","bakeSunRadius","11",error));
+    NX_EXPECT(copy.setSceneLighting("Screen","bakeSunRadius","5",error)&&bake(copy,second)&&second.size()==first.size());
+    NX_EXPECT(copy.serialize(bytes,error));
+    BlueprintDocument sunCopy;NX_EXPECT(sunCopy.load(bytes.data(),bytes.size(),error)&&sunCopy.sceneLighting("Screen")->bakeSunRadius==5);
+    NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
     NX_EXPECT(!copy.setSceneLighting("Screen","bakeResolution","24",error));
     NX_EXPECT(copy.setSceneLighting("Screen","bakeResolution","0",error)&&bake(copy,second)&&second.empty());
     NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
