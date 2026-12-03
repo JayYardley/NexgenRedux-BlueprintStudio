@@ -322,22 +322,40 @@ with log.open("wb") as out:
             xdo("click",1)
             time.sleep(0.3)
         xdo("windowfocus","--sync",settings)
-        settings_click(60,174)  # Sky row, zero-based index 4.
+        # Select by the real native panel's searchable label, not by a row
+        # index: new settings must not silently redirect the test's clicks.
+        settings_query=""
+        def select_setting(query):
+            settings_click(60,54)
+            if settings_query:
+                xdo("key",*(["BackSpace"]*len(settings_query)))
+            xdo("type","--delay",35,query)
+            time.sleep(0.35)
+            settings_click(60,86)  # first filtered row
+            return query
+        settings_query=select_setting("Appearance theme (activate")
+        settings_click(60,540)
+        wait_for(lambda:json.loads(prefs.read_text()).get("appearanceTheme")==1,"switch to Light theme in native Settings")
+        capture("08a-editor-light-theme")
+        settings_query=select_setting("Reset appearance only")
+        settings_click(60,540)
+        wait_for(lambda:json.loads(prefs.read_text()).get("appearanceTheme")==0,"restore Dark theme")
+        settings_query=select_setting("Editor sky")
         settings_click(60,540)
         wait_for(lambda:json.loads(prefs.read_text()).get("sceneSky") is False,"disable editor sky via floating Settings")
-        settings_click(60,174); settings_click(60,540)
+        settings_click(60,86); settings_click(60,540)
         wait_for(lambda:json.loads(prefs.read_text()).get("sceneSky") is True,"restore sky without reopening Settings")
-        settings_click(60,108)  # FOV row.
+        settings_query=select_setting("Camera field of view")
         settings_click(100,505)
         xdo("key","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace")
         xdo("type","65")
         settings_click(240,540)
         wait_for(lambda:json.loads(prefs.read_text()).get("sceneCameraFov")==65,"apply exact FOV in open Settings")
-        settings_click(60,108)
+        settings_click(60,86)
         settings_click(445,505)
         wait_for(lambda:json.loads(prefs.read_text()).get("sceneCameraFov",0)>65,"live FOV slider applies without Apply")
-        settings_click(60,108); settings_click(100,505)
-        xdo("key","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace")
+        settings_click(60,86); settings_click(100,505)
+        xdo("key","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace","BackSpace")
         xdo("type","55"); settings_click(240,540)
         wait_for(lambda:json.loads(prefs.read_text()).get("sceneCameraFov")==55,"restore FOV")
         settings_click(440,540)
