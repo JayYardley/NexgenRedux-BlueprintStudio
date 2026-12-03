@@ -287,14 +287,18 @@ namespace nx
     inline StudioPanelRange studioPanelRange(const StudioPanelView& view,const StudioPanelRow* row)
     {
         if(!view.enabled||!row||!row->editable)return {};
-        if(view.context=="preview-lighting")
+        if(view.context=="preview-lighting"||view.context.rfind("preview-lighting/",0)==0)
         {
             if(row->key=="raySamples")return {1,16,false};
             if(row->key=="raySun")return {0,20,false};
             if(row->key=="rayLight"||row->key=="rayRadius")return {0,10,false};
             if(row->key=="aoRadius")return {0.05,10,false};
             if(row->key=="ssrStrength"||row->key=="aoStrength"||row->key=="exposure")return {0,1,false};
-            if(row->key=="exposureRange")return {1,8,false};
+            if(row->key=="exposureRange"||row->key=="scene:exposureRange")return {1,8,false};
+            if(row->key=="scene:reflections"||row->key=="scene:ao"||row->key=="scene:exposure"||row->key=="scene:shadows")return {0,1,false};
+            if(row->key=="scene:aoRadius")return {0.05,10,false};
+            if(row->key=="scene:sun"||row->key=="scene:ambient")return {0,4,false};
+            if(row->key=="scene:shadowDistance")return {1,500,false};
             return {};
         }
         if(view.context!="editor-settings")return {};

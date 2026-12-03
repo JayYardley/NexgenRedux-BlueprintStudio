@@ -379,7 +379,7 @@ namespace nx
                 m_sceneInvertYaw=root["sceneInvertYaw"].type()!=JsonTree::Type::Bool||root["sceneInvertYaw"].flag();m_sceneInvertPitch=root["sceneInvertPitch"].flag();
                 m_componentRowBias=static_cast<int>(bounded("componentRows",0,-2,8));m_navRowBias=static_cast<int>(bounded("navRows",0,-2,12));m_paletteRowBias=static_cast<int>(bounded("paletteRows",0,-6,20));
                 m_actorRightPanel=bounded("actorRight",310,310,440);m_uiScale=static_cast<unsigned>(bounded("scale",0,0,3));
-                m_actorCollapsed=static_cast<unsigned>(bounded("collapsed",0,0,31));
+                m_actorCollapsed=static_cast<unsigned>(bounded("collapsed",0,0,63));
                 m_contentDrawer=root["content"].flag();m_contentFloating=root["contentFloating"].flag();
                 m_contentPanelX=bounded("contentX",0.25f,0,1);m_contentPanelY=bounded("contentY",0.65f,0,1);
                 m_contentPanelWidth=bounded("contentWidth",620,460,1000);
@@ -1836,12 +1836,25 @@ namespace nx
         const auto oldSamples=space.raySamples();
         const float oldSun=space.raySunSize(),oldLight=space.rayLightSize(),oldRadius=space.rayOcclusion();
         const auto oldLook=space.m_editorLighting;
-        space.setRays(perspective&&m_sceneRayPreview);
-        space.setRayReflections(m_sceneRayReflections);
+        const auto* authored=(!m_actorEditor&&!m_forestWorld&&m_visualWorkspace)?m_document.sceneLighting(assetScreen()):nullptr;
+        const bool authoredMode=authored&&authored->mode!="inherit";
+        space.setRays(perspective&&(authoredMode?authored->mode=="automatic":m_sceneRayPreview));
+        space.setRayReflections(authoredMode?true:m_sceneRayReflections);
         space.setRaySamples(m_sceneRaySamples);
         space.setRaySunSize(m_sceneRaySunSize);space.setRayLightSize(m_sceneRayLightSize);
         space.setRayOcclusion(m_sceneRayOcclusion?m_sceneRayRadius:0.f);
         space.m_editorLighting=perspective?m_previewLighting:gpu::EditorLightingLook{};
+        if(authoredMode)
+        {
+            space.setSun({0.4f,0.8f,0.45f},{0.9f*authored->sun,0.86f*authored->sun,0.78f*authored->sun,1});
+            space.setAmbient({0.38f*authored->ambient,0.44f*authored->ambient,0.55f*authored->ambient,1},{0.2f*authored->ambient,0.19f*authored->ambient,0.17f*authored->ambient,1});
+            space.setShadows(authored->shadows,authored->shadowDistance);
+            const bool enhanced=perspective&&(authored->mode=="enhanced"||authored->mode=="automatic");
+            space.m_editorLighting={};space.m_editorLighting.reflections=space.m_editorLighting.smartLighting=enhanced;
+            space.m_editorLighting.reflectionStrength=authored->reflections;space.m_editorLighting.occlusionStrength=authored->ao;
+            space.m_editorLighting.occlusionRadius=authored->aoRadius;space.m_editorLighting.exposure=authored->exposure;
+            space.m_editorLighting.exposureRange=authored->exposureRange;
+        }
         space.draw(c,x,y,width,height);
         if(perspective){m_sceneRayTraced=space.traced();m_previewDepthAvailable=space.seesDepth();}
         space.m_editorLighting=oldLook;
@@ -1851,6 +1864,8 @@ namespace nx
     std::string BlueprintWorkspace::previewLightingStatus(bool perspective) const
     {
         if(!perspective)return "Lighting: perspective only";
+        const auto* authored=(!m_actorEditor&&!m_forestWorld&&m_visualWorkspace)?m_document.sceneLighting(assetScreen()):nullptr;
+        if(authored&&authored->mode!="inherit")return "Scene "+authored->mode+(m_sceneRayTraced?" | rays active":m_previewDepthAvailable?" | raster":" | basic raster");
         std::string label=m_sceneRayPreview?(m_sceneRayTraced?"Rays active":"Rays unavailable / raster"):"Raster";
         if(m_previewLighting.reflections)label+=m_sceneRayTraced&&m_sceneRayReflections?" | traced reflections":m_previewDepthAvailable?" | SSR":" | SSR unavailable";
         if(m_previewLighting.smartLighting)label+=m_previewDepthAvailable?" | smart lighting":" | depth effects unavailable";
@@ -2156,14 +2171,14 @@ namespace nx
         const char* scenePaletteCategories[]={"All","Basic","Lights","Gameplay","Classes"};
         std::vector<ScenePaletteItem> scenePalette(const BlueprintDocument& doc,unsigned category,const std::string& query)
         {
-            std::vector<ScenePaletteItem> rows={{"","box","Cube","Basic"},{"","sphere","Sphere","Basic"},{"","capsule","Capsule","Basic"},{"","plane","Plane","Basic"},{"","light","Point Light","Lights"},{"","camera","Camera","Gameplay"},{"","trigger","Box Trigger","Gameplay"}};
+            std::vector<ScenePaletteItem> rows={{"","box","Cube","Basic"},{"","sphere","Sphere","Basic"},{"","capsule","Capsule","Basic"},{"","plane","Plane","Basic"},{"","light","Point Light","Lights"},{"","spotlight","Spot Light","Lights"},{"","camera","Camera","Gameplay"},{"","trigger","Box Trigger","Gameplay"}};
             for(const auto& asset:doc.visualAssets())if(asset.kind=="actor")rows.push_back({asset.id,"",asset.title,"Classes"});
             std::erase_if(rows,[&](const ScenePaletteItem& item){return (category&&item.category!=scenePaletteCategories[category])||!outlinerMatch(item.label,item.id,item.primitive+" "+item.category,query);});
             return rows;
         }
         void sceneActorIcon(Canvas& c,const std::string& kind,float x,float y,Color ink)
         {
-            if(kind=="light"){c.circle(x+10,y+9,5,ink);for(unsigned n=0;n<8;++n){const float a=static_cast<float>(n)*0.785398f;c.line(x+10+7*std::cos(a),y+9+7*std::sin(a),x+10+10*std::cos(a),y+9+10*std::sin(a),1,ink);}}
+            if(kind=="light"||kind=="spotlight"){c.circle(x+10,y+9,5,ink);for(unsigned n=0;n<8;++n){const float a=static_cast<float>(n)*0.785398f;c.line(x+10+7*std::cos(a),y+9+7*std::sin(a),x+10+10*std::cos(a),y+9+10*std::sin(a),1,ink);}}
             else if(kind=="camera"){c.roundLine(x,y+3,13,13,2,1.5f,ink);c.line(x+13,y+7,x+20,y+3,1.5f,ink);c.line(x+20,y+3,x+20,y+16,1.5f,ink);c.line(x+20,y+16,x+13,y+12,1.5f,ink);}
             else if(kind=="sphere")c.roundLine(x+1,y+1,18,18,9,1.5f,ink);
             else if(kind=="capsule")c.roundLine(x+5,y,10,20,5,1.5f,ink);
@@ -2184,7 +2199,7 @@ namespace nx
         };
         constexpr unsigned placedCollisionCount=nativeConvexAvailable?8:5;
         struct SceneClassProperty {const char* key;const char* label;unsigned category;};
-        constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"skin","Texture / skin",1},{"color","Tint RGBA",1},{"shine","Shine",1},{"glowing","Glow",1},{"twoSided","Two sided",1},{"shadow","Cast shadow",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2}};
+        constexpr SceneClassProperty sceneClassProperties[]={{"name","Component name",0},{"model","Mesh / model",1},{"animate","Animation",1},{"camera","Vertical FOV",1},{"skin","Texture / skin",1},{"color","Tint RGBA",1},{"shine","Shine",1},{"glowing","Glow",1},{"twoSided","Two sided",1},{"shadow","Cast shadow",1},{"collision","Collision shape",2},{"wall","Solid collision",2},{"group","Collision group",2},{"hits","Overlap group",2},{"mass","Mass",2},{"friction","Friction",2},{"bounce","Bounce",2},{"gravity","Gravity",2},{"drag","Drag",2},{"light","Light RGBA",3},{"lightIntensity","Light intensity",3},{"range","Light radius",3},{"lightShadows","Cast light shadows",3},{"spotAngle","Spot cone degrees (0 = point)",3},{"spotSoftness","Spot edge softness",3}};
         std::string sceneClassValue(JsonTree::Value item,const std::string& key)
         {
             if(key=="collision")
@@ -2208,15 +2223,16 @@ namespace nx
                 return "none";
             }
             const auto field=item[key.c_str()];
-            if(key=="color"&&field.isArray()){std::string rgba;for(u32 k=0;k<4;++k){if(k)rgba+=",";rgba+=sceneNumber(field[k].number(1));}return rgba;}
+            if((key=="color"||key=="light")&&field.isArray()){std::string rgba;for(u32 k=0;k<4;++k){if(k)rgba+=",";rgba+=sceneNumber(field[k].number(1));}return rgba;}
+            if(!field.exists()&&item["light"].exists()){if(key=="lightIntensity")return "1";if(key=="range")return "8";if(key=="spotAngle")return "0";if(key=="spotSoftness")return "0.3";if(key=="lightShadows")return "false";}
             return field.isNumber()?sceneNumber(field.number()):field.type()==JsonTree::Type::Bool?(field.flag()?"true":"false"):field.text();
         }
         constexpr size_t scenePropertyCount=sizeof(sceneClassProperties)/sizeof(sceneClassProperties[0]);
-        constexpr const char* scenePropertyGroups[]={"Identity","Rendering / material / camera","Physics / collision"};
+        constexpr const char* scenePropertyGroups[]={"Identity","Rendering / material / camera","Physics / collision","Lighting"};
         std::vector<size_t> sceneClassRows(unsigned category,const std::string& query,unsigned collapsed)
         {
             std::vector<size_t> result;
-            for(unsigned group=0;group<3;++group)
+            for(unsigned group=0;group<4;++group)
             {
                 if(category&&category!=group)continue;
                 std::vector<size_t> members;
@@ -3593,7 +3609,7 @@ namespace nx
             m_sceneComponent=std::min(m_sceneComponent,static_cast<size_t>(entities.count()-1));
             if(click&&gy<detailsTop+62){m_sceneComponent=(m_sceneComponent+1)%entities.count();m_sceneDetailsFirst=0;return;}
             if(click&&gy<detailsTop+92){m_visualInput=24;m_visualText=m_sceneDetailsQuery;m_visualProperty="SEARCH CLASS PROPERTIES";m_sceneInlineReplace=false;s.input->setTyping(true);return;}
-            if(click&&gy<detailsTop+118){m_sceneDetailsCategory=(m_sceneDetailsCategory+1)%3;m_sceneDetailsFirst=0;return;}
+            if(click&&gy<detailsTop+118){m_sceneDetailsCategory=(m_sceneDetailsCategory+1)%4;m_sceneDetailsFirst=0;return;}
             const auto props=sceneClassRows(m_sceneDetailsCategory,m_sceneDetailsQuery,m_sceneDetailsCollapsed);
             const auto count=static_cast<size_t>(std::max(1.f,(kBottom-8-detailsTop-122)/28));
             m_sceneDetailsFirst=std::min(m_sceneDetailsFirst,props.size()>count?props.size()-count:0);
@@ -3762,7 +3778,7 @@ namespace nx
                 const auto entities=tree.root()["entities"];const auto component=std::min(m_sceneComponent,static_cast<size_t>(entities.count()-1));const auto item=entities[static_cast<u32>(component)];
                 button(right+6,top+32,m_sceneRightWidth-12,"Component: "+std::string(item["name"].text("Root"))+"  v");
                 drawInspectorField(c,right+6,top+64,m_sceneRightWidth-12,26,m_sceneDetailsQuery.empty()?"Search properties...":m_sceneDetailsQuery,false);
-                const char* categories[]={"All class properties","Rendering / camera","Physics / collision"};
+                const char* categories[]={"All class properties","Rendering / camera","Physics / collision","Lighting"};
                 button(right+6,top+92,m_sceneRightWidth-12,std::string(categories[m_sceneDetailsCategory])+"  v");
                 const auto props=sceneClassRows(m_sceneDetailsCategory,m_sceneDetailsQuery,m_sceneDetailsCollapsed);const auto countProps=static_cast<size_t>(std::max(1.f,(kBottom-8-top-122)/28));const auto firstProp=std::min(m_sceneDetailsFirst,props.size()>countProps?props.size()-countProps:0);
                 for(size_t i=0;i<countProps&&firstProp+i<props.size();++i){const auto entry=props[firstProp+i];const float yy=top+122+28.f*static_cast<float>(i);if(entry>=scenePropertyCount){const auto group=static_cast<unsigned>(entry-scenePropertyCount);button(right+6,yy,m_sceneRightWidth-12,std::string((m_sceneDetailsCollapsed&(1u<<group))?"> ":"v ")+scenePropertyGroups[group]);continue;}const auto& p=sceneClassProperties[entry];const auto value=sceneClassValue(item,p.key);const float labelW=std::min(124.f,m_sceneRightWidth*0.43f);c.clip(right+8,yy,labelW-6,26);c.text(*m_font,p.label,right+8,yy+4,muted);c.noClip();drawInspectorField(c,right+labelW,yy,m_sceneRightWidth-labelW-6,26,value.empty()?"Default":value,false);if(std::string(p.key)=="skin")c.text(*m_font,"v",kWidth-25,yy+4,accent);}
@@ -6037,8 +6053,8 @@ namespace nx
                 if(std::string(actorColliderValues[i]).substr(0,std::string(actorColliderValues[i]).find(':'))==shape)return i;
             return actorColliderCount;
         }
-        constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits"};
-        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group"};
+        constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits","light","lightIntensity","range","lightShadows","spotAngle","spotSoftness"};
+        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group","Light RGBA","Light intensity","Light radius","Cast light shadows","Spot cone degrees","Spot edge softness"};
         std::string actorVector(JsonTree::Value v,const std::string& property)
         {
             std::string result;const float fallback=property=="size"?1.f:0.f;
@@ -6064,7 +6080,7 @@ namespace nx
         }
         else
         {
-            m_visualText=v.isNumber()?std::to_string(v.exact()):v.text();
+            m_visualText=sceneClassValue(item,m_visualProperty);
             if(m_visualProperty=="behaviour"&&m_visualText.rfind("BP_Behaviour_",0)==0)m_visualText.erase(0,13);
         }
         m_actorReplace=true;m_visualInput=3;s.input->setTyping(true);m_status=m_visualProperty=="collision"&&nativeConvexAvailable?"Convex: use convex:corners,pieces (4-64, 1-32). Enter = Apply.":"Edit property; Enter = Apply, Escape = Cancel.";return true;
@@ -6143,9 +6159,9 @@ namespace nx
     std::vector<BlueprintWorkspace::DetailRow> BlueprintWorkspace::actorDetailRows() const
     {
         // Negative property IDs denote category headings.
-        static constexpr int members[][10]={{0,-1,-1,-1,-1,-1,-1,-1,-1,-1},{1,2,3,-1,-1,-1,-1,-1,-1,-1},{4,12,-1,-1,-1,-1,-1,-1,-1,-1},{5,6,-1,-1,-1,-1,-1,-1,-1,-1},{7,13,14,15,16,8,9,10,11,-1}};
+        static constexpr int members[][10]={{0,-1,-1,-1,-1,-1,-1,-1,-1,-1},{1,2,3,-1,-1,-1,-1,-1,-1,-1},{4,12,-1,-1,-1,-1,-1,-1,-1,-1},{5,6,-1,-1,-1,-1,-1,-1,-1,-1},{7,13,14,15,16,8,9,10,11,-1},{17,18,19,20,21,22,-1,-1,-1,-1}};
         std::vector<DetailRow> result;float y=112-m_actorDetailsScroll;
-        for(unsigned group=0;group<5;++group)
+        for(unsigned group=0;group<6;++group)
         {
             result.push_back({-1-static_cast<int>(group),y});y+=24;
             if(m_actorCollapsed&(1u<<group))continue;
@@ -6524,7 +6540,7 @@ namespace nx
             }
             const auto item=entries[static_cast<u32>(m_visualComponent)];
             selectedEntity=actorPreviewEntity();
-            const char* categories[]={"Identity","Transform","Rendering / animation","Class / camera","Collision / physics"};
+            const char* categories[]={"Identity","Transform","Rendering / animation","Class / camera","Collision / physics","Lighting"};
             for(const auto& row:actorDetailRows())
             {
                 const float y=row.y;
@@ -6562,6 +6578,7 @@ namespace nx
                 {
                     std::string value=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
                     if(i==13)value=actorVector(v,"place");
+                    if(i>=17)value=sceneClassValue(item,actorProperties[i]);
                     if(i==7)
                     {
                         value=sceneClassValue(item,"collision");
@@ -9711,6 +9728,27 @@ namespace nx
             add("aoRadius","Screen-space AO radius (metres)",sceneNumber(m_previewLighting.occlusionRadius),true);
             add("exposure","Auto exposure target (0 disables)",sceneNumber(m_previewLighting.exposure),true);
             add("exposureRange","Auto exposure range",sceneNumber(m_previewLighting.exposureRange),true);
+            if(!m_forestWorld&&!m_actorEditor&&m_visualPlacement&&m_assetBrowser)
+            {
+                if(const auto* authored=m_document.sceneLighting(assetScreen()))
+                {
+                    add("scene:inherit","Scene: inherit graph lighting",authored->mode=="inherit"?"Selected":"");
+                    add("scene:raster","Scene: basic raster",authored->mode=="raster"?"Selected":"");
+                    add("scene:enhanced","Scene: enhanced raster",authored->mode=="enhanced"?"Selected":"");
+                    add("scene:automatic","Scene: automatic GPU quality",authored->mode=="automatic"?"Selected":"");
+                    add("scene:sun","Scene sun intensity",sceneNumber(authored->sun),true);
+                    add("scene:ambient","Scene ambient fill (approximate indirect)",sceneNumber(authored->ambient),true);
+                    add("scene:shadows","Scene shadow strength",sceneNumber(authored->shadows),true);
+                    add("scene:shadowDistance","Scene shadow distance",sceneNumber(authored->shadowDistance),true);
+                    add("scene:reflections","Scene SSR strength",sceneNumber(authored->reflections),true);
+                    add("scene:ao","Scene AO strength",sceneNumber(authored->ao),true);
+                    add("scene:aoRadius","Scene AO radius",sceneNumber(authored->aoRadius),true);
+                    add("scene:exposure","Scene exposure target",sceneNumber(authored->exposure),true);
+                    add("scene:exposureRange","Scene exposure range",sceneNumber(authored->exposureRange),true);
+                    view.context+="/"+m_document.assetRoot+"/"+assetScreen();
+                    view.help+=" Scene rows save with the project and compile before On Enter graph actions.";
+                }
+            }
             add("infoRays","GPU ray capability",m_previewRayAvailable?"Available":"Unavailable");
             add("infoDepth","GPU depth effects",m_previewDepthAvailable?"Available":"Unavailable");
             return view;
@@ -9821,7 +9859,7 @@ namespace nx
                         if(i==7)continue;
                         const auto v=item[actorProperties[i]];
                         std::string value=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
-                        if(i>=1&&i<=3)value=actorVector(v,actorProperties[i]);else if(i==13)value=actorVector(v,"place");
+                        if(i>=1&&i<=3)value=actorVector(v,actorProperties[i]);else if(i==13)value=actorVector(v,"place");else if(i>=17)value=sceneClassValue(item,actorProperties[i]);
                         add(actorProperties[i],actorPropertyLabels[i],value,true);
                     }
                 }
@@ -9943,6 +9981,15 @@ namespace nx
             if(kind==StudioPanel::Lighting)
             {
                 const auto& key=command.key;
+                if(key.rfind("scene:",0)==0&&!m_forestWorld&&!m_actorEditor&&m_visualPlacement&&m_assetBrowser)
+                {
+                    const auto field=key.substr(6);
+                    if(command.action==StudioPanelAction::Apply)
+                        m_document.setSceneLighting(assetScreen(),field,command.value,m_status);
+                    else if(command.action==StudioPanelAction::Activate)
+                        m_document.setSceneLighting(assetScreen(),"mode",field,m_status);
+                    continue;
+                }
                 if(command.action==StudioPanelAction::Apply)
                 {
                     char* tail=nullptr;const float value=std::strtof(command.value.c_str(),&tail);

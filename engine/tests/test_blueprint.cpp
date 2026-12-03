@@ -1084,6 +1084,25 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     NX_EXPECT(blueprintImportPackage(r.platform,"first-person.bp.zip",restored,error));
     NX_EXPECT(compileBlueprint(restored,source,error));
 }
+NX_TEST(nativeAuthoredLightingAndSpotlightRuntime)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool built=doc.setSceneLighting("Screen","mode","enhanced",error)&&
+        doc.createPlacedPrimitive("Screen","spotlight","0,3,0",id,error)&&
+        doc.setVisualActorProperty(id,0,"lightIntensity","2",error)&&
+        doc.setVisualActorProperty(id,0,"range","15",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built){NX_ERROR("Lighting: %s",error.c_str());return;}
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Lighting\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(10);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto idLight=world.findNamed("SpotLight");NX_EXPECT(idLight);
+    if(!idLight)return;
+    const auto* light=world.space().light(idLight);
+    NX_EXPECT(light&&light->range==15.f&&light->color.r==2.f&&light->shadows&&light->outer>0.f&&light->inner>light->outer);
+    NX_EXPECT(!world.space().rays()&&world.space().look().reflections>0.f&&world.space().look().occlusion>0.f);
+}
 NX_TEST(nativeLaunchpadTutorialActorTriggersPlayer)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;

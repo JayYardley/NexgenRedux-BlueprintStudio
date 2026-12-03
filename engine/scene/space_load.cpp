@@ -5,6 +5,7 @@
 
 #include <angelscript.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -166,7 +167,7 @@ namespace nx
         {
             const char* key = v.key();
             const auto is = [key](const char* name) { return strcmp(key, name) == 0; };
-            if (is("place") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
+            if (is("place") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
             {
                 continue;
             }
@@ -298,6 +299,17 @@ namespace nx
                 {
                     l->color = color;
                     l->range = json["range"].number(8);
+                    const float intensity = fminf(16.f,fmaxf(0.f,json["lightIntensity"].number(1)));
+                    l->color.r *= intensity; l->color.g *= intensity; l->color.b *= intensity;
+                    l->shadows = json["lightShadows"].flag();
+                    const float angle = fminf(179.f,fmaxf(0.f,json["spotAngle"].number(0)));
+                    if (angle > 0)
+                    {
+                        const float half = angle * 0.00872664626f;
+                        const float softness = fminf(1.f,fmaxf(0.f,json["spotSoftness"].number(0.3f)));
+                        l->outer = cosf(half); l->inner = cosf(half * (1.f-softness));
+                    }
+                    else l->outer = l->inner = -2.f;
                 }
             }
             else if (is("sphere") || is("cube") || is("capsule"))

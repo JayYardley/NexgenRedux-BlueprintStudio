@@ -17,6 +17,26 @@
 #include <algorithm>
 
 using namespace nx;
+NX_TEST(nativeSceneLightingPersistenceAndLights)
+{
+    BlueprintDocument doc;doc.create();std::string error,bytes,source,id;
+    NX_EXPECT(doc.setSceneLighting("Screen","mode","enhanced",error));
+    NX_EXPECT(doc.setSceneLighting("Screen","ambient","1.5",error));
+    NX_EXPECT(!doc.setSceneLighting("Screen","ambient","nan",error)&&!doc.setSceneLighting("Screen","ao","2",error));
+    NX_EXPECT(doc.serialize(bytes,error)&&compileBlueprint(doc,source,error));
+    NX_EXPECT(source.find("Space::reflections(0.600000f)")!=std::string::npos&&source.find("Space::rayTracing = false;")!=std::string::npos);
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    const auto* settings=copy.sceneLighting("Screen");NX_EXPECT(settings&&settings->mode=="enhanced"&&settings->ambient==1.5f);
+    NX_EXPECT(doc.undo()&&doc.sceneLighting("Screen")->ambient==1.f&&doc.redo());
+    NX_EXPECT(copy.setSceneLighting("Screen","mode","automatic",error)&&compileBlueprint(copy,source,error)&&source.find("Space::rayTracing = Space::canTrace;")!=std::string::npos);
+    NX_EXPECT(copy.createPlacedPrimitive("Screen","spotlight","0,3,0",id,error));
+    NX_EXPECT(copy.setVisualActorProperty(id,0,"lightIntensity","2",error)&&copy.setVisualActorProperty(id,0,"range","15",error));
+    NX_EXPECT(copy.setVisualActorProperty(id,0,"spotAngle","60",error)&&copy.setVisualActorProperty(id,0,"lightShadows","false",error));
+    NX_EXPECT(!copy.setVisualActorProperty(id,0,"spotAngle","180",error));
+    std::string actor;NX_EXPECT(copy.visualActorSource(id,actor,error));JsonTree tree;NX_EXPECT(tree.parse(actor.data(),actor.size()));
+    const auto light=tree.root()["entities"][0u];
+    NX_EXPECT(light["lightIntensity"].number()==2&&light["range"].number()==15&&light["spotAngle"].number()==60&&!light["lightShadows"].flag());
+}
 NX_TEST(nativeLiteralSafeAutomaticConversion)
 {
     BlueprintDocument doc;doc.create();std::string error;

@@ -733,6 +733,59 @@ namespace nx
         const auto found=index.find(kind);
         return found==index.end()?nullptr:found->second;
     }
+    namespace
+    {
+        struct LightingField {const char* key;float BlueprintSceneLighting::*member;float low,high;};
+        constexpr LightingField lightingFields[]={
+            {"reflections",&BlueprintSceneLighting::reflections,0,1},{"ao",&BlueprintSceneLighting::ao,0,1},
+            {"aoRadius",&BlueprintSceneLighting::aoRadius,0.05f,10},{"exposure",&BlueprintSceneLighting::exposure,0,1},
+            {"exposureRange",&BlueprintSceneLighting::exposureRange,1,8},{"sun",&BlueprintSceneLighting::sun,0,4},
+            {"ambient",&BlueprintSceneLighting::ambient,0,4},{"shadows",&BlueprintSceneLighting::shadows,0,1},
+            {"shadowDistance",&BlueprintSceneLighting::shadowDistance,1,500}
+        };
+    }
+    bool BlueprintSceneLighting::valid() const
+    {
+        if(mode!="inherit"&&mode!="raster"&&mode!="enhanced"&&mode!="automatic")return false;
+        for(const auto& f:lightingFields){const float v=this->*f.member;if(!std::isfinite(v)||v<f.low||v>f.high)return false;}
+        return true;
+    }
+    bool BlueprintSceneLighting::set(const std::string& key,const std::string& value)
+    {
+        auto next=*this;
+        if(key=="mode")next.mode=value;
+        else
+        {
+            bool found=false;
+            for(const auto& f:lightingFields)if(key==f.key)
+            {
+                if(!literal("literal:float",value))return false;
+                next.*f.member=static_cast<float>(std::strtod(value.c_str(),nullptr));found=true;break;
+            }
+            if(!found)return false;
+        }
+        if(!next.valid())return false;
+        *this=next;return true;
+    }
+    const BlueprintSceneLighting* BlueprintDocument::sceneLighting(const std::string& owner) const
+    {
+        for(const auto& graph:graphs)if(graph.owner==owner&&graph.kind=="event"&&graph.name=="onEnter")return &graph.sceneLighting;
+        return nullptr;
+    }
+    bool BlueprintDocument::setSceneLighting(const std::string& owner,const std::string& key,const std::string& value,std::string& error)
+    {
+        for(size_t i=0;i<graphs.size();++i)if(graphs[i].owner==owner&&graphs[i].kind=="event"&&graphs[i].name=="onEnter")
+        {
+            auto next=graphs[i].sceneLighting;
+            if(!next.set(key,value)){error="Invalid scene lighting setting or value outside range.";return false;}
+            const auto& old=graphs[i].sceneLighting;
+            bool changed=old.mode!=next.mode;
+            for(const auto& f:lightingFields)if(old.*f.member!=next.*f.member)changed=true;
+            if(changed){record(i);graphs[i].sceneLighting=next;}
+            error.clear();return true;
+        }
+        error="Select a screen with an On Enter graph.";return false;
+    }
     const std::string* BlueprintDocument::screenManifest(const std::string& owner) const
     {
         for(const auto& m:manifests)if(m.owner==owner)return &m.source;
@@ -2747,6 +2800,42 @@ namespace nx
                     if(channels!=4){error="Use four R,G,B,A channels.";return false;}
                 }
             }
+            else if(property=="light")
+            {
+                if(value.empty())item->remove("light");
+                else
+                {
+                    auto* field=item->put("light");if(!field)return false;field->setArray();
+                    size_t start=0;unsigned channels=0;
+                    while(start<=value.size())
+                    {
+                        const auto comma=value.find(',',start);const auto channel=value.substr(start,comma==std::string::npos?comma:comma-start);
+                        if(!literal("literal:float",channel)||channels>=4){error="Use R,G,B,A values from 0 to 1.";return false;}
+                        const double n=std::strtod(channel.c_str(),nullptr);if(n<0||n>1){error="Light channels must be 0 to 1.";return false;}
+                        auto* v=field->add();if(!v)return false;v->setNumber(n);++channels;
+                        if(comma==std::string::npos)break;
+                        start=comma+1;
+                    }
+                    if(channels!=4){error="Use four R,G,B,A channels.";return false;}
+                }
+            }
+            else if(property=="range"||property=="lightIntensity"||property=="spotAngle"||property=="spotSoftness")
+            {
+                if(value.empty())item->remove(property.c_str());
+                else
+                {
+                    if(!literal("literal:float",value)){error="Enter a finite light value.";return false;}
+                    const double n=std::strtod(value.c_str(),nullptr);
+                    const double max=property=="range"?1000:property=="lightIntensity"?16:property=="spotAngle"?179:1;
+                    if(n<0||n>max){error="Light value outside supported range.";return false;}
+                    if(!number(*item,property.c_str(),n))return false;
+                }
+            }
+            else if(property=="lightShadows")
+            {
+                if(value.empty())item->remove("lightShadows");
+                else{if(value!="true"&&value!="false"){error="Use true or false.";return false;}auto* field=item->put("lightShadows");if(!field)return false;field->setFlag(value=="true");}
+            }
             else if(property=="shine"||property=="glowing")
             {
                 if(value.empty())item->remove(property.c_str());else{if(!literal("literal:float",value)){error="Enter a finite material value.";return false;}const double n=std::strtod(value.c_str(),nullptr);if(n<0||n>100){error="Material value must be 0 to 100.";return false;}if(!number(*item,property.c_str(),n))return false;}
@@ -2911,16 +3000,16 @@ namespace nx
     }
     bool BlueprintDocument::createPlacedPrimitive(const std::string& owner,const std::string& shape,const std::string& place,std::string& id,std::string& error)
     {
-        if(shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="plane"&&shape!="light"&&shape!="camera"&&shape!="trigger"){error="Unsupported placement actor.";return false;}
+        if(shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="plane"&&shape!="light"&&shape!="spotlight"&&shape!="camera"&&shape!="trigger"){error="Unsupported placement actor.";return false;}
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
         staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
-        std::string next;const auto label=shape=="box"?"Cube":shape=="sphere"?"Sphere":shape=="capsule"?"Capsule":shape=="plane"?"Plane":shape=="light"?"Point Light":shape=="camera"?"Camera":"Box Trigger";
+        std::string next;const auto label=shape=="box"?"Cube":shape=="sphere"?"Sphere":shape=="capsule"?"Capsule":shape=="plane"?"Plane":shape=="light"?"Point Light":shape=="spotlight"?"Spot Light":shape=="camera"?"Camera":"Box Trigger";
         if(!staged.createVisualAsset("actor",next,error)||!staged.renameVisualAsset(next,label,error))return false;
-        if(shape=="light"||shape=="camera"||shape=="trigger")
+        if(shape=="light"||shape=="spotlight"||shape=="camera"||shape=="trigger")
         {
             auto assets=staged.m_visualAssets;
             for(auto& asset:assets)if(asset.id==next)
-                asset.source=shape=="light"?R"({"entities":[{"name":"PointLight","light":[1,0.92,0.8,1],"range":8}]})":shape=="camera"?R"({"entities":[{"name":"Camera","camera":60}]})":R"({"entities":[{"name":"Trigger","cube":[2,2,2],"group":2,"hits":1,"wall":false}]})";
+                asset.source=shape=="light"?R"({"entities":[{"name":"PointLight","light":[1,0.92,0.8,1],"range":8}]})":shape=="spotlight"?R"({"entities":[{"name":"SpotLight","light":[1,0.92,0.8,1],"range":12,"spotAngle":45,"spotSoftness":0.3,"lightShadows":true}]})":shape=="camera"?R"({"entities":[{"name":"Camera","camera":60}]})":R"({"entities":[{"name":"Trigger","cube":[2,2,2],"group":2,"hits":1,"wall":false}]})";
             if(!staged.replaceVisualAssets(assets,error))return false;
         }
         else if(!staged.setVisualActorShape(next,shape,error)||!staged.setVisualActorProperty(next,0,"name",label,error))return false;
@@ -3148,6 +3237,19 @@ namespace nx
             if((g.kind=="event"&&!ownerEvent(owner,g.name))||
                 (g.kind=="function"&&(!identifier(g.name)||ownerEvent(owner,g.name)))||(g.kind!="event"&&g.kind!="function"))
             {error="Invalid event or function graph.";return false;}
+            const auto lighting=value["sceneLighting"];
+            if(lighting.exists())
+            {
+                if(behaviourOwner(owner)||g.kind!="event"||g.name!="onEnter"||!lighting.isObject()||!lighting["mode"].isString())
+                {error="Invalid scene lighting owner or object.";return false;}
+                g.sceneLighting.mode=lighting["mode"].text();
+                for(const auto& f:lightingFields)
+                {
+                    const auto v=lighting[f.key];
+                    if(v.exists()){if(!v.isNumber()){error="Invalid scene lighting number.";return false;}g.sceneLighting.*f.member=v.number();}
+                }
+                if(!g.sceneLighting.valid()){error="Invalid scene lighting range or mode.";return false;}
+            }
             auto parameters=value["parameters"];
             if(parameters.exists())
             {
@@ -3473,6 +3575,16 @@ namespace nx
                     if(f.initialized&&!text(*item,"value",f.value))return fail();
                     if(f.exposed){auto* exposed=item->put("exposed");if(!exposed)return fail();exposed->setFlag(true);}
                 }
+            }
+            if(!g.sceneLighting.valid()){error="Invalid scene lighting values.";return false;}
+            const BlueprintSceneLighting defaults;
+            bool hasLighting=g.sceneLighting.mode!="inherit";
+            for(const auto& f:lightingFields)if(g.sceneLighting.*f.member!=defaults.*f.member)hasLighting=true;
+            if(hasLighting)
+            {
+                if(behaviourOwner(g.owner)||g.kind!="event"||g.name!="onEnter"){error="Invalid scene lighting owner.";return false;}
+                auto* lighting=v->put("sceneLighting");if(!lighting||!text(*lighting,"mode",g.sceneLighting.mode))return fail();
+                for(const auto& f:lightingFields)if(!number(*lighting,f.key,g.sceneLighting.*f.member))return fail();
             }
             if(!g.parentBehaviour.empty()&&!text(*v,"parentBehaviour",g.parentBehaviour))return fail();
             if(!g.moduleOwner.empty()&&!text(*v,"moduleOwner",g.moduleOwner))return fail();

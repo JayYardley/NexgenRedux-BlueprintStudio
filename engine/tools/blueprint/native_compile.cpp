@@ -1374,6 +1374,23 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
             result+="    "+(graph.kind=="function"?graph.returnType:"void")+" "+(graph.kind=="function"?"bp_fn_"+graph.name:graph.name)+"("+signature+")\n    {\n";
             if(!behaviour&&graph.name=="onEnter")
             {
+                const auto& light=graph.sceneLighting;
+                if(!light.valid()){error="Invalid scene lighting configuration.";return false;}
+                if(light.mode!="inherit")
+                {
+                    const auto n=[](float v){return std::to_string(v)+"f";};
+                    const bool enhanced=light.mode=="enhanced"||light.mode=="automatic";
+                    const bool automatic=light.mode=="automatic";
+                    result+="        Space::sun(Vec3(0.4f, 0.8f, 0.45f), Color("+n(0.9f*light.sun)+", "+n(0.86f*light.sun)+", "+n(0.78f*light.sun)+", 1));\n";
+                    result+="        Space::ambient(Color("+n(0.38f*light.ambient)+", "+n(0.44f*light.ambient)+", "+n(0.55f*light.ambient)+", 1), Color("+n(0.2f*light.ambient)+", "+n(0.19f*light.ambient)+", "+n(0.17f*light.ambient)+", 1));\n";
+                    result+="        Space::shadows("+n(light.shadows)+", "+n(light.shadowDistance)+");\n";
+                    result+=std::string("        Space::rayTracing = ")+(automatic?"Space::canTrace":"false")+";\n";
+                    if(automatic)result+="        Space::rayReflections = true;\n";
+                    const std::string raster=automatic?"(Space::canTrace ? 0.0f : "+n(light.reflections)+")":n(enhanced?light.reflections:0.f);
+                    const std::string ao=automatic?"(Space::canTrace ? 0.0f : "+n(light.ao)+")":n(enhanced?light.ao:0.f);
+                    result+="        Space::reflections("+raster+");\n        Space::occlusion("+ao+", "+n(light.aoRadius)+");\n";
+                    result+="        Space::autoExposure("+n(enhanced?light.exposure:0.f)+", "+n(light.exposureRange)+", 2.0f);\n";
+                }
                 if(touch)result+="        @bp_level.onTouch = LevelTouch(this.onLevelTouch);\n";
                 if(agent)result+="        @bp_level.onAgent = LevelAgent(this.onLevelAgent);\n";
             }

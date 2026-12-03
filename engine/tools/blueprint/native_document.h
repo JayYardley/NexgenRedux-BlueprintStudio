@@ -54,6 +54,14 @@ namespace nx
 
     // Native version 2: one canonical model. Node indices are internal; persisted links use stable IDs.
     // The pre-release browser format is deliberately not supported.
+    struct BlueprintSceneLighting
+    {
+        std::string mode="inherit"; // inherit, raster, enhanced, automatic
+        float reflections=0.6f,ao=0.65f,aoRadius=0.6f,exposure=0.4f,exposureRange=2.5f;
+        float sun=1.f,ambient=1.f,shadows=0.75f,shadowDistance=40.f;
+        bool valid() const;
+        bool set(const std::string& key,const std::string& value);
+    };
     struct BlueprintDocument
     {
         struct InputValue { std::string pin,value; };
@@ -82,6 +90,7 @@ namespace nx
             std::string parentBehaviour{}; // shared parent class, on start only
             std::string widgetAsset{}; // stable authoring owner; runtime module remains owner
             bool widgetPrivate=false; // optional, legacy functions remain public
+            BlueprintSceneLighting sceneLighting{}; // optional screen onEnter authoring defaults
         };
         const BlueprintTarget& target()const{return m_target;}
         const std::vector<std::string>& debugWatches()const{return m_debugWatches;}
@@ -94,6 +103,8 @@ namespace nx
         // Original screen.json bytes, optional for backwards-compatible v2 documents.
         std::vector<ScreenManifest> manifests;
         const std::string* screenManifest(const std::string& owner) const;
+        const BlueprintSceneLighting* sceneLighting(const std::string& owner) const;
+        bool setSceneLighting(const std::string& owner,const std::string& key,const std::string& value,std::string& error);
         bool importScreenManifest(const std::string& owner,const std::string& source,std::string& error);
         // Project-level reusable definitions. Native JSON source remains lossless;
         // the specific actor/widget editors will interpret it in later stages.
