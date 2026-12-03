@@ -46,6 +46,7 @@ namespace nx
             std::vector<ByteSpan>& spans;
             size_t budget=8192;
             bool resuming=false;
+            BlueprintBakeExport* offline=nullptr;
             void mark(size_t start,size_t node)
             {
                 if(source.size()>start)spans.push_back({start,source.size(),{graphIndex,node}});
@@ -549,7 +550,7 @@ namespace nx
                     std::string json,why,sourceJson,place;
                     if(it==n.values.end()||!document.visualActorInstance(it->value,graph.owner,n.values,json,why))
                         return fail(to,why.empty()?"Select a linked actor asset.":why);
-                    if(!document.bakeActorLightmap(graph,to,json,why))return fail(to,why);
+                    if(!document.bakeActorLightmap(graph,to,json,why,offline))return fail(to,why);
                     if(!literalValue(to,"string",json,sourceJson)||!value(to,"place",place,0))return false;
                     const auto actor="bp_value_"+std::to_string(to);
                     source+=pad+"Entity@ "+actor+" = Space::makeActor(Json("+sourceJson+"), "+place+");\n";
@@ -1015,7 +1016,7 @@ namespace nx
             }
         };
     }
-    bool compileBlueprintOwner(const BlueprintDocument& document,const std::string& owner,std::string& source,std::string& error,BlueprintLocation* location,BlueprintSourceMap* map)
+    bool compileBlueprintOwner(const BlueprintDocument& document,const std::string& owner,std::string& source,std::string& error,BlueprintLocation* location,BlueprintSourceMap* map,BlueprintBakeExport* offline)
     {
         if(location)*location={};
         std::vector<ByteSpan> spans;
@@ -1418,6 +1419,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
             }
             spans.push_back({start,result.size(),{graphIndex,index}});
             Emitter e{document,graph,result,error,std::vector<bool>(graph.nodes.size(),false),std::vector<bool>(graph.nodes.size(),false),graphIndex,location,spans};
+            if(!behaviour&&graph.name=="onEnter")e.offline=offline;
             if(graph.returnType!="void"&&!e.returns(index,"then",0))return e.fail(index,"Not every execution path returns a value.");
             if(!e.flow(index,"then",2,0))return false;
             result+="    }\n";
@@ -1817,7 +1819,7 @@ uint bp_audio_normalize(Samples@ s, uint start, uint frames, float peak)
         if(!compileBlueprint(document,code,error,location,map?&lines:nullptr)||!manifestForOwner(document,document.screens().front(),document.name,json,error))return false;
         source.swap(code);manifest.swap(json);if(map)map->swap(lines);return true;
     }
-    bool compileBlueprintProject(const BlueprintDocument& document,std::vector<BlueprintScreenOutput>& output,std::string& error,BlueprintLocation* location)
+    bool compileBlueprintProject(const BlueprintDocument& document,std::vector<BlueprintScreenOutput>& output,std::string& error,BlueprintLocation* location,BlueprintBakeExport* offline)
     {
         std::vector<BlueprintScreenOutput> result;
         const auto owners=document.screens();
@@ -1849,7 +1851,7 @@ uint bp_audio_normalize(Samples@ s, uint start, uint frames, float peak)
         for(const auto& owner:owners)
         {
             BlueprintScreenOutput screen;screen.id=owner;
-            if(!compileBlueprintOwner(document,owner,screen.source,error,location,&screen.map)||
+            if(!compileBlueprintOwner(document,owner,screen.source,error,location,&screen.map,offline)||
                 !manifestForOwner(document,owner,owner=="Screen"?document.name:document.name+" - "+owner,screen.manifest,error))return false;
             result.push_back(std::move(screen));
         }

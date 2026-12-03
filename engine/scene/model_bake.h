@@ -119,6 +119,7 @@ namespace nx
         struct Box {Vec3 place,half;Quat inverse;};
         struct Light {Vec3 place,colour,forward;float radius,outer,inner;bool shadows;};
         float sun=1,ambient=1,shadow=.75f,reach=40;
+        char cachePath[192]={};
         u32 boxCount=0,lightCount=0;
         Box boxes[maxBoxes];
         Light lights[maxLights];
@@ -218,9 +219,9 @@ namespace nx
             if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(way,distance-.005f);});
             return {clamp(rgb.x,0,1),clamp(rgb.y,0,1),clamp(rgb.z,0,1)};
         }
-        bool eligible(const ModelData& model)const
+        bool eligible(const ModelData& model,bool requireGpu=true)const
         {
-            if(!model.gpuMesh||model.weights.count()||model.animations.count()||!model.parts.count()||
+            if((requireGpu&&!model.gpuMesh)||model.weights.count()||model.animations.count()||!model.parts.count()||
                 !model.mesh.vertices.count()||model.mesh.vertices.count()>maxVertices||
                 !model.mesh.indices.count()||model.mesh.indices.count()>maxIndices)return false;
             for(const auto& part:model.parts)
@@ -259,9 +260,9 @@ namespace nx
                 }
             return true;
         }
-        bool atlasEligible(const ModelData& model,bool separateUv=false)const
+        bool atlasEligible(const ModelData& model,bool separateUv=false,bool requireGpu=true)const
         {
-            if(!eligible(model)||model.mesh.indices.count()%3||model.mesh.indices.count()/3>maxAtlasTriangles)return false;
+            if(!eligible(model,requireGpu)||model.mesh.indices.count()%3||model.mesh.indices.count()/3>maxAtlasTriangles)return false;
             if(!separateUv)for(const auto& part:model.parts)if(part.texture>=0)return false;
             return true;
         }

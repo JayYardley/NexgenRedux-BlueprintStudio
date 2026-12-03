@@ -6,6 +6,8 @@
 #include "base/json_tree.h"
 #include "base/baked_geometry.h"
 #include "base/baked_indirect.h"
+#include "scene/offline_model_bake.h"
+#include "platform/platform.h"
 #include "base/json_value.h"
 #include <algorithm>
 #include <cmath>
@@ -2803,7 +2805,7 @@ namespace nx
             return false;
         }
     }
-    bool BlueprintDocument::bakeActorLightmap(const Graph& graph,size_t node,std::string& json,std::string& error)const
+    bool BlueprintDocument::bakeActorLightmap(const Graph& graph,size_t node,std::string& json,std::string& error,BlueprintBakeExport* offline)const
     {
         const auto& settings=graph.sceneLighting;
         if(graph.kind!="event"||graph.name!="onEnter"||settings.bakeResolution==0||node>=graph.nodes.size())return true;
@@ -2861,7 +2863,7 @@ namespace nx
             if(item["model"].isString()&&opaque&&!item["sprite"].exists()&&!item["animate"].exists()&&
                 item["glowing"].number()==0&&item["sway"].number()==0&&!item["impostor"].flag()&&extent.x>0&&extent.y>0&&extent.z>0)
             {
-                ++modelReceivers;if(index==node)modelReceiver=true;
+                ++modelReceivers;if(index==node){modelReceiver=true;receiver=place;size=extent;rotation=turn;}
             }
             if(box&&solid&&item["shadow"].flag(true))
                 boxes.push_back({place,extent*0.5f,turn.conjugate(),index,
@@ -2944,7 +2946,43 @@ namespace nx
                 if(!append(patchCount))return false;
                 for(unsigned i=0;i<patchCount;++i){const auto& patch=patches[i];if(!vec(patch.place)||!vec(patch.normal)||!vec(patch.colour)||!append(patch.area))return false;}
             }
-            json=root.write(true);error.clear();return true;
+            json=root.write(true);
+            // Only self-contained GLB sources are resolved here. Other model
+            // import formats and missing assets keep the existing runtime recipe.
+            if(offline&&offline->platform&&blueprintAssetRoot(assetRoot))
+            {
+                JsonTree tree;
+                if(tree.parse(json.data(),json.size()))
+                {
+                    const auto item=tree.root()["entities"][0u];
+                    const std::string name=item["model"].text();
+                    if(name.rfind("asset:",0)==0&&name.size()>10&&name.ends_with(".glb")&&
+                        name.find("..")==std::string::npos&&name.find_first_of("\\:",6)==std::string::npos&&name[6]!='/')
+                    {
+                        const auto path="own/"+assetRoot+"/"+graph.owner+"/asset/"+name.substr(6);
+                        FileData data;ModelBake parsed;
+                        if(parsed.read(item["bakedModel"])&&offline->platform->readFile(path.c_str(),data,MemTag::General)&&data.size<=32*1024*1024)
+                        {
+                            auto* model=loadModel(data.data,data.size,path.c_str());
+                            if(model)
+                            {
+                                std::string bytes;
+                                if(OfflineModelBake::encode(parsed,*model,compose(receiver,rotation,size),bytes))
+                                {
+                                    const auto filename="bp-lightmap-"+std::to_string(node)+".bin";
+                                    if(text(*root.find("entities")->at(0),"bakedModelCache",filename))
+                                    {
+                                        offline->files.push_back({graph.owner,filename,std::move(bytes)});
+                                        json=root.write(true);
+                                    }
+                                }
+                                destroy(model);
+                            }
+                        }
+                    }
+                }
+            }
+            error.clear();return true;
         }
         static constexpr char hex[]="0123456789abcdef";
         std::string pixels;pixels.reserve(static_cast<size_t>(resolution)*resolution*6*faces);

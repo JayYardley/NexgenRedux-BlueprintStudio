@@ -2,6 +2,7 @@
 #include "scene/hulls.h"
 #include "scene/baked_surface.h"
 #include "scene/model_bake.h"
+#include "scene/offline_model_bake.h"
 #include "scene/world.h"
 #include "platform/platform.h"
 
@@ -175,7 +176,7 @@ namespace nx
         {
             const char* key = v.key();
             const auto is = [key](const char* name) { return strcmp(key, name) == 0; };
-            if (is("place") || is("bakedLightmap") || is("bakedModel") || is("probeRadius") || is("probeAmbient") || is("probeRefresh") || is("probeBox") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
+            if (is("place") || is("bakedLightmap") || is("bakedModel") || is("bakedModelCache") || is("probeRadius") || is("probeAmbient") || is("probeRefresh") || is("probeBox") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
             {
                 continue;
             }
@@ -436,6 +437,9 @@ namespace nx
         {
             ModelBake recipe;
             if(!recipe.read(modelBake))return m_world.fail(file,modelBake.line(),"%s","Invalid static model bake");
+            const auto cache=json["bakedModelCache"];
+            if(cache.isString()&&OfflineModelBake::validName(cache.text()))
+                snprintf(recipe.cachePath,sizeof(recipe.cachePath),"%s/%s",m_world.m_folder,cache.text());
             if(auto* appearance=getAppearance(id);appearance&&appearance->model)
             {
                 appearance->modelBake=create<ModelBake>(MemTag::Scene,recipe);

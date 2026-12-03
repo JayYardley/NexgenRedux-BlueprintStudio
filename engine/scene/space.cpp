@@ -1,6 +1,7 @@
 #include "scene/space.h"
 #include "scene/reflection_probe.h"
 #include "scene/model_bake.h"
+#include "scene/offline_model_bake.h"
 #include "base/log.h"
 #include "scene/world.h"
 
@@ -1803,11 +1804,15 @@ float4 effect(float2 uv, float4 color)
             {
                 MeshData mesh;
                 const bool separate=device.seesDepth()&&device.supportsLightmapUv();
-                if(device.seesDepth()&&(separate||!a.texture)&&!a.bakedLightmap&&recipe->atlasEligible(*model,separate))
+                const bool wantAtlas=device.seesDepth()&&(separate||!a.texture)&&!a.bakedLightmap&&recipe->atlasEligible(*model,separate);
+                FileData cached;
+                const bool haveCache=recipe->cachePath[0]&&m_assets.platform().readFile(recipe->cachePath,cached,MemTag::General)&&cached.size<=OfflineModelBake::maxBytes;
+                if(wantAtlas)
                 {
                     GrowArray<u8,MemTag::General> pixels;u32 side=0;
                     GrowArray<gpu::LightmapUv,MemTag::General> uv2;
-                    if(recipe->atlas(model->mesh,a.bakedAt,mesh,pixels,side,separate?&uv2:nullptr,model))
+                    const bool decoded=haveCache&&OfflineModelBake::decode(cached.data,cached.size,*model,a.bakedAt,true,separate,mesh,pixels,uv2,side)&&side;
+                    if(decoded||recipe->atlas(model->mesh,a.bakedAt,mesh,pixels,side,separate?&uv2:nullptr,model))
                     {
                         Asset* atlas=m_assets.generatedTexture(pixels.begin(),side,side);
                         if(atlas)
@@ -1819,10 +1824,15 @@ float4 effect(float2 uv, float4 color)
                         }
                     }
                 }
-                if(!a.bakedModelReady&&recipe->mesh(model->mesh,a.bakedAt,mesh))
+                if(!a.bakedModelReady)
                 {
+                    GrowArray<u8,MemTag::General> unusedPixels;GrowArray<gpu::LightmapUv,MemTag::General> unusedUv;u32 unusedSide=0;
+                    const bool decoded=haveCache&&OfflineModelBake::decode(cached.data,cached.size,*model,a.bakedAt,false,false,mesh,unusedPixels,unusedUv,unusedSide);
+                    if(decoded||recipe->mesh(model->mesh,a.bakedAt,mesh))
+                    {
                     a.bakedSurface=device.createMesh(mesh.vertices.begin(),mesh.vertices.count(),mesh.indices.begin(),mesh.indices.count(),false);
                     a.bakedModelReady=static_cast<bool>(a.bakedSurface);
+                    }
                 }
             }
             destroy(recipe);return;

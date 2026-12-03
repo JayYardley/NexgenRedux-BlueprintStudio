@@ -7703,7 +7703,8 @@ namespace nx
     bool BlueprintWorkspace::compileAndExport(Services& s)
     {
         std::vector<BlueprintScreenOutput> screens;BlueprintLocation location;m_diagnostic={};
-        if(!compileBlueprintProject(m_document,screens,m_status,&location)){focusDiagnostic(location);return false;}
+        BlueprintBakeExport offline;offline.platform=s.platform;
+        if(!compileBlueprintProject(m_document,screens,m_status,&location,&offline)){focusDiagnostic(location);return false;}
         if(!validateProject(s,screens))return false;
         static unsigned sequence=0;
         std::string root;
@@ -7725,6 +7726,9 @@ namespace nx
             {m_status="Incomplete export: "+m_status;return false;}
         if(!blueprintCopySharedAssets(*s.platform,m_document.assetRoot,root,m_status))
         {m_status="Incomplete export: "+m_status;return false;}
+        for(const auto& baked:offline.files)
+            if(!writeVerified(s,"own/"+root+"/"+baked.screen+"/"+baked.name,baked.bytes))
+            {m_status="Incomplete lightmap export. Do not install own/"+root;return false;}
         for(const auto& screen:screens)
             if(!writeVerified(s,"own/"+root+"/"+screen.id+"/screen.json",screen.manifest))
             {m_status="Incomplete project export. Do not install own/"+root;return false;}
@@ -7736,7 +7740,7 @@ namespace nx
         if(!writeVerified(s,"own/"+root+"/game.json",game.write(false)))
         {m_status="Incomplete game manifest. Do not install own/"+root;return false;}
         m_deviceExport="own/"+root;
-        m_status="Exported own/"+root+" | Install into a separate project folder.";
+        m_status="Exported own/"+root+" | "+std::to_string(offline.files.size())+" offline mesh bakes | Install into a separate project folder.";
         NX_INFO("Blueprint Studio: %s",m_status.c_str());return true;
     }
 

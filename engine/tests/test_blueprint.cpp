@@ -11,6 +11,7 @@
 #include "gpu/mesh_uniforms.h"
 #include "scene/baked_surface.h"
 #include "scene/model_bake.h"
+#include "scene/offline_model_bake.h"
 #include "scene/hulls.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
@@ -1248,6 +1249,33 @@ NX_TEST(nativeMeshBakeOcclusion)
     NX_EXPECT(!ModelBake::packCharts(charts,3,32));
     NX_EXPECT(ModelBake::packCharts(charts,3,64));
     NX_EXPECT(charts[0].x==0&&charts[0].y==0&&charts[1].x>=32&&charts[2].x>=32);
+}
+NX_TEST(nativeOfflineModelBake)
+{
+    ModelData model;ModelBake recipe;
+    const gpu::Color white{1,1,1,1};
+    model.mesh.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    model.mesh.vertex({1,0,0},{0,1,0},white,.75f,.5f);
+    model.mesh.vertex({0,0,1},{0,1,0},white,.25f,.75f);
+    model.mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    model.parts.push(part);
+    const Mat4 world=Mat4::scale({2,1,3});
+    std::string blob;
+    NX_EXPECT(OfflineModelBake::encode(recipe,model,world,blob));
+    MeshData mesh;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const auto* bytes=reinterpret_cast<const u8*>(blob.data());
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,true,true,mesh,pixels,uv,side));
+    if(side!=8||mesh.vertices.count()!=3||uv.count()!=3){NX_EXPECT(false);return;}
+    NX_EXPECT(mesh.vertices[0].u==.25f&&uv[0].u==1.5f/8&&pixels.count()==8*8*4);
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,false,false,mesh,pixels,uv,side));
+    NX_EXPECT(side==0&&mesh.vertices.count()==3&&mesh.vertices[0].u==.25f&&mesh.vertices[0].r<=255);
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size()-1,model,world,true,true,mesh,pixels,uv,side));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,Mat4::scale({3,1,3}),true,true,mesh,pixels,uv,side));
+    blob.back()^=1;
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,true,true,mesh,pixels,uv,side));
+    NX_EXPECT(OfflineModelBake::validName("bp-lightmap-12.bin")&&!OfflineModelBake::validName("bp-lightmap-../x.bin"));
 }
 NX_TEST(nativeBakedBoxMesh)
 {

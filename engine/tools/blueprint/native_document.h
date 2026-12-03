@@ -6,6 +6,9 @@
 
 namespace nx
 {
+    class Platform;
+    struct BlueprintBakeFile {std::string screen,name,bytes;};
+    struct BlueprintBakeExport {Platform* platform=nullptr;std::vector<BlueprintBakeFile> files;};
     struct BlueprintPin { std::string name, type; };
     struct BlueprintNodeSpec
     {
@@ -172,7 +175,7 @@ namespace nx
         bool setVisualActorProperty(const std::string& id,size_t component,const std::string& property,const std::string& value,std::string& error);
         bool visualActorInstance(const std::string& id,const std::string& owner,const std::vector<InputValue>& overrides,std::string& json,std::string& error)const;
         // Optional offline bake for a constant actor in a simple static scene. Does not mutate assets.
-        bool bakeActorLightmap(const Graph& graph,size_t node,std::string& json,std::string& error)const;
+        bool bakeActorLightmap(const Graph& graph,size_t node,std::string& json,std::string& error,BlueprintBakeExport* offline=nullptr)const;
         bool visualActorForOwner(const std::string& id,const std::string& owner,std::string& json,std::string& error)const;
         bool editVisualActorPlacement(const std::string& owner,const std::string& nodeId,const std::string& property,const std::string& value,std::string& error);
         struct SceneActorEdit {std::string id,property,value;};
