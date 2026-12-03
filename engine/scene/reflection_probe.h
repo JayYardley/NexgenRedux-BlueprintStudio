@@ -350,34 +350,53 @@ namespace nx::reflectionProbe
         const float latitude=(static_cast<float>(y)+0.5f)/height*pi;
         return {-cosf(longitude)*sinf(latitude),cosf(latitude),-sinf(longitude)*sinf(latitude)};
     }
-    inline void assembleHdr(const float* faces,float* panorama,gpu::Color& sky,gpu::Color& ground)
+    // Longitude and latitude are separable; compute each axis once per
+    // assembly, not four transcendental calls for every output texel.
+    // Keep the original reconstruction and accumulation order for both formats.
+    template<class T> inline void assemblePanorama(const T* faces,T* panorama,gpu::Color& sky,gpu::Color& ground)
     {
-        float sums[2][3]={},weights[2]={};
-        for(u32 y=0;y<height;++y)for(u32 x=0;x<width;++x)
+        constexpr float pi=3.14159265359f;
+        float longitudeCos[width],longitudeSin[width];
+        for(u32 x=0;x<width;++x)
         {
-            const Vec3 d=direction(x,y);const u32 at=(y*width+x)*4,half=y<height/2?0u:1u;
-            filteredHdr(faces,d,panorama+at);
-            const float w=fabsf(d.y)*sqrtf(fmaxf(0,1-d.y*d.y));
-            for(u32 c=0;c<3;++c)sums[half][c]+=w*panorama[at+c];
-            panorama[at+3]=1;weights[half]+=w;
+            const float longitude=(static_cast<float>(x)+0.5f)/width*2*pi;
+            longitudeCos[x]=cosf(longitude);longitudeSin[x]=sinf(longitude);
+        }
+        float sums[2][3]={},weights[2]={};
+        for(u32 y=0;y<height;++y)
+        {
+            const float latitude=(static_cast<float>(y)+0.5f)/height*pi;
+            const float sy=sinf(latitude),cy=cosf(latitude);
+            const float weight=fabsf(cy)*sqrtf(fmaxf(0,1-cy*cy));
+            const u32 half=y<height/2?0u:1u;
+            for(u32 x=0;x<width;++x)
+            {
+                const Vec3 d(-longitudeCos[x]*sy,cy,-longitudeSin[x]*sy);
+                const u32 at=(y*width+x)*4;
+                if constexpr(sizeof(T)==1)
+                {
+                    filtered(faces,d,panorama+at);
+                    for(u32 c=0;c<3;++c)sums[half][c]+=weight*panorama[at+c]/255.f;
+                    panorama[at+3]=255;
+                }
+                else
+                {
+                    filteredHdr(faces,d,panorama+at);
+                    for(u32 c=0;c<3;++c)sums[half][c]+=weight*panorama[at+c];
+                    panorama[at+3]=1;
+                }
+                weights[half]+=weight;
+            }
         }
         sky={sums[0][0]/weights[0],sums[0][1]/weights[0],sums[0][2]/weights[0],1};
         ground={sums[1][0]/weights[1],sums[1][1]/weights[1],sums[1][2]/weights[1],1};
     }
+    inline void assembleHdr(const float* faces,float* panorama,gpu::Color& sky,gpu::Color& ground)
+    {
+        assemblePanorama(faces,panorama,sky,ground);
+    }
     inline void assemble(const u8* faces,u8* panorama,gpu::Color& sky,gpu::Color& ground)
     {
-        float sum[2][3]={},weights[2]={};
-        for(u32 y=0;y<height;++y)for(u32 x=0;x<width;++x)
-        {
-            const Vec3 d=direction(x,y);const u32 out=(y*width+x)*4;
-            filtered(faces,d,panorama+out);
-            const u32 half=y<height/2?0u:1u;
-            // Solid-angle and cosine weighted hemispheric ambient estimate.
-            const float weight=fabsf(d.y)*sqrtf(fmaxf(0,1-d.y*d.y));
-            for(u32 channel=0;channel<3;++channel)sum[half][channel]+=weight*panorama[out+channel]/255.f;
-            panorama[out+3]=255;weights[half]+=weight;
-        }
-        sky={sum[0][0]/weights[0],sum[0][1]/weights[0],sum[0][2]/weights[0],1};
-        ground={sum[1][0]/weights[1],sum[1][1]/weights[1],sum[1][2]/weights[1],1};
+        assemblePanorama(faces,panorama,sky,ground);
     }
 }

@@ -1768,6 +1768,52 @@ NX_TEST(nativeReflectionProbePanorama)
     NX_EXPECT(faceOf(direction(width/2,0))==2&&faceOf(direction(width/2,height-1))==3);
     NX_EXPECT(ground.r>sky.r&&pixels[3]==255);
 }
+NX_TEST(nativeReflectionPanoramaAxisReuse)
+{
+    using namespace reflectionProbe;
+    GrowArray<u8,MemTag::General> ldr,pixels;
+    GrowArray<float,MemTag::General> hdr,hdrPixels;
+    if(!ldr.reserve(6*faceBytes)||!pixels.reserve(panoramaBytes)||
+       !hdr.reserve(6*faceBytes)||!hdrPixels.reserve(panoramaBytes)){NX_EXPECT(false);return;}
+    ldr.resize(6*faceBytes);pixels.resize(panoramaBytes);
+    hdr.resize(6*faceBytes);hdrPixels.resize(panoramaBytes);
+    for(u32 i=0;i<6*faceBytes;++i)
+    {
+        ldr[i]=static_cast<u8>((i*37u+i/side*11u)%251u);
+        hdr[i]=static_cast<float>(ldr[i])*.0625f;
+    }
+    gpu::Color sky{},ground{},hdrSky{},hdrGround{};
+    assemble(ldr.begin(),pixels.begin(),sky,ground);
+    assembleHdr(hdr.begin(),hdrPixels.begin(),hdrSky,hdrGround);
+    float ldrSum[2][3]={},hdrSum[2][3]={},weights[2]={};
+    bool ldrMatches=true,hdrMatches=true;
+    for(u32 y=0;y<height;++y)for(u32 x=0;x<width;++x)
+    {
+        const Vec3 d=direction(x,y);const u32 at=(y*width+x)*4,half=y<height/2?0u:1u;
+        u8 byteReference[3]={};float floatReference[3]={};
+        filtered(ldr.begin(),d,byteReference);
+        filteredHdr(hdr.begin(),d,floatReference);
+        const float weight=fabsf(d.y)*sqrtf(fmaxf(0,1-d.y*d.y));
+        for(u32 c=0;c<3;++c)
+        {
+            ldrMatches=ldrMatches&&fabsf(static_cast<float>(pixels[at+c])-byteReference[c])<=1.f;
+            hdrMatches=hdrMatches&&fabsf(hdrPixels[at+c]-floatReference[c])<.001f;
+            ldrSum[half][c]+=weight*byteReference[c]/255.f;
+            hdrSum[half][c]+=weight*floatReference[c];
+        }
+        ldrMatches=ldrMatches&&pixels[at+3]==255;
+        hdrMatches=hdrMatches&&hdrPixels[at+3]==1.f;
+        weights[half]+=weight;
+    }
+    NX_EXPECT(ldrMatches&&hdrMatches);
+    const float ldrAmbient[2][3]={{sky.r,sky.g,sky.b},{ground.r,ground.g,ground.b}};
+    const float hdrAmbient[2][3]={{hdrSky.r,hdrSky.g,hdrSky.b},{hdrGround.r,hdrGround.g,hdrGround.b}};
+    for(u32 half=0;half<2;++half)for(u32 c=0;c<3;++c)
+    {
+        NX_EXPECT(fabsf(ldrAmbient[half][c]-ldrSum[half][c]/weights[half])<.001f);
+        NX_EXPECT(fabsf(hdrAmbient[half][c]-hdrSum[half][c]/weights[half])<.001f);
+    }
+}
 NX_TEST(nativeReflectionProbeLoadsOnBasicRenderer)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
