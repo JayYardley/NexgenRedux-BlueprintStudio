@@ -1629,6 +1629,8 @@ namespace nx::gpu
                 }
             }
 
+            bool supportsProjectedProbeBlend() override {return m_dualProbeFine;}
+
             void beginView(const View& view) override
             {
                 NX_ASSERT(m_inFrame && !m_shadowing);
@@ -1645,7 +1647,20 @@ namespace nx::gpu
                 u.skyInfo[0] = sky ? 1.0f : 0.0f;
                 u.skyInfo[1] = sky ? mipsOf(sky->info.width, sky->info.height) : 0.0f;
                 m_skyPicture = sky ? view.skyPicture : Texture();
-                m_viewOffset = uniforms(&u, sizeof(u));
+                const TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
+                m_secondProbePicture=sky&&second&&m_dualProbeFine?view.secondProbePicture:Texture{};
+                struct ExtendedView {ViewUniforms base;float center[4],half[4],info[4];};
+                static_assert(sizeof(ExtendedView)<=kBlockBytes,"dual probe view exceeds uniform block");
+                ExtendedView extended{};extended.base=u;
+                if(m_secondProbePicture)
+                {
+                    put(extended.center,view.secondProbeCenter,view.secondProbeWeight);
+                    const auto half=view.secondProbeHalf;
+                    put(extended.half,half,half.x>0&&half.y>0&&half.z>0?1.f:0.f);
+                    extended.info[0]=mipsOf(second->info.width,second->info.height);
+                    extended.info[1]=view.probeRadius;extended.info[2]=view.secondProbeRadius;extended.info[3]=1.f;
+                }
+                m_viewOffset = uniforms(&extended, sizeof(extended));
                 // Nearer than all that was drawn before it.
                 VkClearAttachment all = {};
                 all.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -3172,6 +3187,11 @@ namespace nx::gpu
                 {
                     extras(images, *effect);
                 }
+                else if(!m_shadowing&&m_secondProbePicture)
+                {
+                    const auto* second=m_textures.get(m_secondProbePicture);
+                    if(second)images[12]={sampler(Filter::Linear,Wrap::Repeat,0,second->mips>1),second->view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                }
                 return setOf(images);
             }
 
@@ -3218,6 +3238,87 @@ namespace nx::gpu
 
             // --- Space's shaders, pipelines and shadow map ---
 
+            // The ordinary material path does not read effectExtra1 (binding
+            // 12). Reuse it for the second probe; custom effects retain their
+            // own modules and descriptor overrides.
+            bool createDualProbeModules()
+            {
+                std::string common=shaders::kMeshCommon;
+                const std::string fields="vec4 probeCenter, probeHalf;";
+                const auto declaration=common.find(fields);
+                std::string shading=std::string(shaders::kShade)+shaders::kMeshFinish;
+                const std::string oldCall="skyAt(probeWay(place, reflect(-toEye, normal)), rough)";
+                const auto helper=shading.find("// One light, from a way:");
+                if(declaration==std::string::npos||helper==std::string::npos||shading.find(oldCall)==std::string::npos)return false;
+                common.insert(declaration+fields.size(),"\n    vec4 secondProbeCenter, secondProbeHalf, secondProbeInfo;");
+                shading.insert(helper,R"(
+uniform sampler2D effectExtra1;
+vec3 secondProbeWay(vec3 place,vec3 way)
+{
+    if(secondProbeHalf.w<0.5)return way;
+    vec3 local=place-secondProbeCenter.xyz;
+    vec3 halfSize=secondProbeHalf.xyz;
+    if(any(greaterThan(abs(local),halfSize)))return way;
+    vec3 hit=vec3(1e20);
+    for(int axis=0;axis<3;++axis)
+        if(abs(way[axis])>1e-6)
+            hit[axis]=((way[axis]>0.0?halfSize[axis]:-halfSize[axis])-local[axis])/way[axis];
+    float distanceToWall=min(hit.x,min(hit.y,hit.z));
+    vec3 projected=local+way*distanceToWall;
+    return distanceToWall>=0.0&&distanceToWall<1e19&&dot(projected,projected)>1e-10?normalize(projected):way;
+}
+float probeInfluence(vec3 place,vec3 center,float radius)
+{
+    float linear=radius>0.0?clamp(1.0-length(place-center)/max(radius,1e-6),0.0,1.0):0.0;
+    return linear*linear;
+}
+vec3 projectedEnvironment(vec3 place,vec3 way,float rough)
+{
+    vec3 first=skyAt(probeWay(place,way),rough);
+    if(secondProbeInfo.w<0.5)return first;
+    float wa=probeInfluence(place,probeCenter.xyz,secondProbeInfo.y);
+    float wb=probeInfluence(place,secondProbeCenter.xyz,secondProbeInfo.z);
+    float sum=wa+wb;
+    float fallback=clamp(secondProbeCenter.w,0.0,1.0);
+    float weight=sum>0.0?mix(fallback,wb/max(sum,1e-20),clamp(sum*1000.0,0.0,1.0)):fallback;
+    if(weight<=0.0)return first;
+    vec3 second=textureLod(effectExtra1,skyPlace(secondProbeWay(place,way)),rough*secondProbeInfo.x).rgb;
+    return mix(first,second,weight);
+}
+)");
+                shading.replace(shading.find(oldCall),oldCall.size(),"projectedEnvironment(place, reflect(-toEye, normal), rough)");
+                VkShaderModule modules[4]={};
+                const std::string copies=std::string(shaders::kCopies)+shaders::kMeshVertex;
+                const char* fragment[]={common.c_str(),shading.c_str(),shaders::kMeshFragment};
+                const std::string fs=vulkanShader(fragment,3,m_rays);
+                char error[4096]={};
+                bool fine=true;
+                for(u32 p=0;p<2&&fine;++p)
+                {
+                    const char* vertex[]={common.c_str(),p?copies.c_str():shaders::kMeshVertex};
+                    const std::string vs=vulkanShader(vertex,2);
+                    std::vector<u32> v,f;
+                    fine=compile(vs.c_str(),fs.c_str(),v,f,error,sizeof(error));
+                    if(fine)
+                    {
+                        modules[p*2]=module(v);modules[p*2+1]=module(f);
+                        fine=modules[p*2]&&modules[p*2+1];
+                    }
+                }
+                if(!fine)
+                {
+                    for(auto m:modules)if(m)vkDestroyShaderModule(m_device,m,nullptr);
+                    NX_WARN("vulkan: dual probe projection unavailable: %.1500s",error);
+                    return false;
+                }
+                for(u32 i=0;i<4;++i)
+                {
+                    vkDestroyShaderModule(m_device,m_spaceModules[i],nullptr);
+                    m_spaceModules[i]=modules[i];
+                }
+                return true;
+            }
+
             bool createSpace()
             {
                 using namespace shaders;
@@ -3251,6 +3352,7 @@ namespace nx::gpu
                     m_spaceModules[p * 2] = module(v);
                     m_spaceModules[p * 2 + 1] = module(f);
                 }
+                m_dualProbeFine=createDualProbeModules();
                 // One set for them all: the blocks, each at an offset given as it is bound; then the pictures.
                 VkDescriptorSetLayoutBinding bindings[kSpaceBindings + 2] = {};
                 for (u32 b = 0; b < kSpaceBindings + 2; b++)
@@ -4521,7 +4623,8 @@ namespace nx::gpu
             VkDeviceMemory m_volumeMemory = VK_NULL_HANDLE;
             VkImageView m_volumeView = VK_NULL_HANDLE;
             u32 m_viewOffset = 0;
-            Texture m_skyPicture;
+            Texture m_skyPicture,m_secondProbePicture;
+            bool m_dualProbeFine=false;
             Scissor m_area;
             bool m_space = false;       // the viewport is space's, not the whole screen's
             bool m_shadowing = false;
