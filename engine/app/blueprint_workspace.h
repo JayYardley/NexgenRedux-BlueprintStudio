@@ -1,6 +1,7 @@
 #pragma once
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/device_client.h"
+#include "tools/blueprint/trace_actor_filter.h"
 #include "tools/blueprint/native_assets.h"
 #include "tools/blueprint/studio_tile_edit.h"
 #include "tools/blueprint/studio_sequence_curve.h"
@@ -664,6 +665,7 @@ namespace nx
         BlueprintLocation mapRemoteLocation(const std::string& file,const std::string& fingerprint,unsigned line) const;
         struct RemoteGraphHit {BlueprintLocation location;double time;unsigned run=0;u32 epoch=0,entity=0;};
         std::vector<RemoteGraphHit> m_remoteGraphHits;
+        StudioTraceActorFilter m_remoteActorFilter;
         std::vector<BlueprintScreenOutput> m_remoteMaps;
         std::vector<std::string> m_remoteFingerprints;
         std::string m_remoteDocumentName,m_remoteAssetRoot;

@@ -17,6 +17,7 @@
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/graph_geometry.h"
 #include "tools/blueprint/studio_appearance.h"
+#include "tools/blueprint/trace_actor_filter.h"
 #ifdef NX_DESKTOP_BLUEPRINT
 #include "app/blueprint_workspace.h"
 #include "script/debugger.h"
@@ -43,6 +44,21 @@ namespace
     }
 }
 
+NX_TEST(blueprintRemoteTraceActorFilter)
+{
+    StudioTraceActorFilter filter;
+    NX_EXPECT(filter.matches(0,0)&&filter.matches(4,8));
+    NX_EXPECT(!filter.select(0,8)&&!filter.select(4,0)&&!filter.active());
+    NX_EXPECT(filter.select(4,8)&&filter.active()&&filter.matches(4,8));
+    NX_EXPECT(!filter.matches(4,9)&&!filter.matches(5,8)&&!filter.matches(0,0));
+    NX_EXPECT(!filter.select(0,9)&&filter.matches(4,8));
+    filter.observeWorld(0);filter.observeWorld(4);
+    NX_EXPECT(filter.active());
+    filter.observeWorld(5);
+    NX_EXPECT(!filter.active()&&filter.matches(5,8));
+    NX_EXPECT(filter.select(5,8));filter.clear();
+    NX_EXPECT(filter.matches(0,0)&&!filter.active());
+}
 NX_TEST(blueprintAppearanceProfile)
 {
     using namespace studioAppearance;

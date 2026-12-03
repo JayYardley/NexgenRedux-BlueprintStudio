@@ -9307,15 +9307,17 @@ namespace nx
     {
         m_remoteNow=now;
         if(!m_device.ready())
-        {m_remoteGraphHits.clear();m_remoteMaps.clear();m_remoteFingerprints.clear();m_remoteRevision=static_cast<size_t>(-1);m_remotePaused={};m_remoteStopKey.clear();return;}
+        {m_remoteActorFilter.clear();m_remoteGraphHits.clear();m_remoteMaps.clear();m_remoteFingerprints.clear();m_remoteRevision=static_cast<size_t>(-1);m_remotePaused={};m_remoteStopKey.clear();return;}
         if(m_remoteRevision!=m_document.revision()||m_remoteDocumentName!=m_document.name||m_remoteAssetRoot!=m_document.assetRoot)
         {
             m_remoteRevision=m_document.revision();m_remoteDocumentName=m_document.name;m_remoteAssetRoot=m_document.assetRoot;
-            m_remoteMaps.clear();m_remoteFingerprints.clear();m_remoteGraphHits.clear();m_remotePaused={};m_remoteStopKey.clear();
+            m_remoteActorFilter.clear();m_remoteMaps.clear();m_remoteFingerprints.clear();m_remoteGraphHits.clear();m_remotePaused={};m_remoteStopKey.clear();
             std::string error;
             if(compileBlueprintProject(m_document,m_remoteMaps,error))
                 for(auto& output:m_remoteMaps){m_remoteFingerprints.push_back(scriptFingerprint(output.source.data(),output.source.size()));output.source.clear();}
         }
+        if(!m_device.traceActorIdentitySupported())m_remoteActorFilter.clear();
+        m_remoteActorFilter.observeWorld(m_device.actorEpoch());
         bool gap=false;const auto hits=m_device.takeTrace(gap);if(gap||!hits.empty())m_remoteGap=gap;
         for(const auto& hit:hits)
         {
@@ -9426,12 +9428,18 @@ namespace nx
         {
             info+="\r\nXBOX PERFORMANCE (CPU timings are not CPU usage)\r\n";
             for(const auto& row:m_device.rows())info+=row+"\r\n";
-            if(!m_remoteGraphHits.empty())
+            if(m_remoteActorFilter.active())info+="\r\nTrace filter: actor "+std::to_string(m_remoteActorFilter.entity)+" @"+std::to_string(m_remoteActorFilter.epoch)+" (change in Live actors; breakpoints remain global).\r\n";
+            else info+="\r\nTrace filter: all actors / unassigned.\r\n";
+            std::vector<size_t> matching;
+            for(size_t i=0;i<m_remoteGraphHits.size();++i)
+                if(m_remoteActorFilter.matches(m_remoteGraphHits[i].epoch,m_remoteGraphHits[i].entity))matching.push_back(i);
+            if(!matching.empty())
             {
                 info+="\r\nRECENT BLUEPRINT EXECUTION\r\n";
-                const auto first=m_remoteGraphHits.size()>10?m_remoteGraphHits.size()-10:0;
-                for(size_t i=first;i<m_remoteGraphHits.size();++i)
+                const auto first=matching.size()>10?matching.size()-10:0;
+                for(size_t row=first;row<matching.size();++row)
                 {
+                    const auto i=matching[row];
                     const auto& location=m_remoteGraphHits[i].location;
                     if(location.graph<m_document.graphs.size()&&location.node<m_document.graphs[location.graph].nodes.size())
                         info+=(m_remoteGraphHits[i].entity?"Actor "+std::to_string(m_remoteGraphHits[i].entity)+" @"+std::to_string(m_remoteGraphHits[i].epoch)+" / ":"")+"Run "+std::to_string(m_remoteGraphHits[i].run)+" / "+m_document.graphs[location.graph].name+" / "+title(m_document.graphs[location.graph].nodes[location.node])+"\r\n";
@@ -9723,6 +9731,13 @@ namespace nx
         {cancel();m_actorFirst=0;m_device.requestActors(m_device.actorOffset()-48,now);return;}
         if(in(x,y,420,600,510,638)&&m_device.actorOffset()+48<m_device.actorCount())
         {cancel();m_actorFirst=0;m_device.requestActors(m_device.actorOffset()+48,now);return;}
+        if(in(x,y,800,140,964,178))
+        {
+            if(m_device.ready()&&m_device.traceActorIdentitySupported()&&!m_device.actorBusy()&&!m_device.liveBusy()&&!props.empty()&&m_remoteActorFilter.select(m_device.actorEpoch(),m_device.selectedActor()))
+                m_deviceFeedback="Remote trace display restricted to selected runtime actor. Breakpoints remain global.";
+            return;
+        }
+        if(in(x,y,974,140,1140,178)){m_remoteActorFilter.clear();m_deviceFeedback="Remote trace display shows all actors.";return;}
         if(in(x,y,540,600,710,638)&&!props.empty()){cancel();m_device.inspectActor(m_device.selectedActor(),now);return;}
         if(in(x,y,720,600,850,638)&&!m_actorEditName.empty()){if(m_device.editActor(m_actorEditName,m_actorEditValue,now))cancel();return;}
         if(in(x,y,860,600,990,638)){cancel();return;}
@@ -9750,7 +9765,9 @@ namespace nx
         const auto& actors=m_device.actors();const auto& props=m_device.actorProperties();
         const std::string screen="Scene: "+m_device.actorScreen()+" | "+std::to_string(m_device.actorCount())+" actors";
         c.clip(140,145,380,32);c.text(*m_font,screen.c_str(),140,151,accent);c.noClip();
-        c.text(*m_font,"DETAILS / TRANSFORM / COMPONENTS",540,151,accent);
+        c.text(*m_font,"DETAILS / COMPONENTS",540,151,accent);
+        const bool traceSelect=m_device.ready()&&m_device.traceActorIdentitySupported()&&!m_device.actorBusy()&&!m_device.liveBusy()&&!props.empty()&&m_device.actorEpoch()&&m_device.selectedActor();
+        button(800,140,164,"Trace selected",traceSelect);button(974,140,166,"All actors",m_remoteActorFilter.active());
         for(size_t i=0;i<9&&m_actorFirst+i<actors.size();++i)
         {
             const auto& a=actors[m_actorFirst+i];const float yy=182+36.f*static_cast<float>(i);
@@ -9768,7 +9785,8 @@ namespace nx
         if(actors.empty())c.text(*m_font,"No actors in this snapshot.",150,200,muted);
         if(props.empty())c.text(*m_font,"Select an actor to inspect it.",550,200,muted);
         c.clip(140,528,1000,26);c.text(*m_font,m_device.actorStatus().c_str(),140,530,muted);c.noClip();
-        c.text(*m_font,"Scroll either list. Click an editable value, then Enter or Apply. Scripts/physics may change it again.",140,560,muted);
+        const auto traceLabel=m_remoteActorFilter.active()?"Trace: actor #"+std::to_string(m_remoteActorFilter.entity)+" @"+std::to_string(m_remoteActorFilter.epoch)+" / display only; breakpoints global.":m_device.traceActorIdentitySupported()?"Trace: all actors. Select an actor and Trace selected to isolate verified samples.":"Actor trace filtering requires a newer runtime.";
+        c.clip(140,554,1000,38);c.text(*m_font,traceLabel.c_str(),140,560,muted);c.noClip();
         const bool ready=m_device.ready()&&!m_device.actorBusy()&&!m_device.liveBusy();
         button(140,600,170,"Refresh actors",ready);button(320,600,90,"Prev",ready&&m_device.actorOffset()>=48);button(420,600,90,"Next",ready&&m_device.actorOffset()+48<m_device.actorCount());
         button(540,600,170,"Refresh detail",ready&&!props.empty());button(720,600,130,"Apply",ready&&!m_actorEditName.empty());button(860,600,130,"Cancel edit",!m_actorEditName.empty());button(1000,600,150,"Back",true);
@@ -13052,7 +13070,7 @@ namespace nx
                 if(liveTraceView()){float pulse=0;for(const auto& hit:m_traceHits)if(hit.location.graph==m_graph&&hit.location.node==i)pulse=std::max(pulse,static_cast<float>(std::clamp(1.0-(m_liveTraceClock-hit.time)/0.8,0.0,1.0)));if(pulse>0)c.roundLine(x,y,w,h,5,2+pulse,{1,0.72f,0.22f,pulse});}
                 if(m_device.tracing())
                 {
-                    float recent=0;for(const auto& hit:m_remoteGraphHits)if(hit.location.graph==m_graph&&hit.location.node==i)recent=std::max(recent,static_cast<float>(std::clamp(1.0-(m_remoteNow-hit.time)/0.8,0.0,1.0)));
+                    float recent=0;for(const auto& hit:m_remoteGraphHits)if(m_remoteActorFilter.matches(hit.epoch,hit.entity)&&hit.location.graph==m_graph&&hit.location.node==i)recent=std::max(recent,static_cast<float>(std::clamp(1.0-(m_remoteNow-hit.time)/0.8,0.0,1.0)));
                     if(recent>0)c.roundLine(x,y,w,h,5,2+recent,{0.20f,0.85f,0.78f,recent});
                 }
                 if(m_device.paused()&&m_remotePaused.graph==m_graph&&m_remotePaused.node==i)c.roundLine(x,y,w,h,5,3,{0.20f,0.85f,0.78f,1});
