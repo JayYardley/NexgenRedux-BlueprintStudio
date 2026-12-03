@@ -6,6 +6,40 @@ namespace nx::bakedIndirect
 {
     constexpr unsigned maxPatches=24;
     struct Patch {Vec3 place,normal,colour;float area=0;};
+    // Authoring-only shortlist limits. Exported/runtime patches stay at 24.
+    constexpr unsigned maxPerModel=6,maxCandidatesPerModel=12,maxCandidates=48;
+    inline float peak(Vec3 rgb){return fmaxf(0,fmaxf(rgb.x,fmaxf(rgb.y,rgb.z)));}
+    inline float materialPriority(float area,Vec3 albedo,Vec3 emission)
+    {return area*(.1f+peak(albedo)+2.f*peak(emission));}
+    inline float illuminatedPriority(const Patch& patch,Vec3 reflectance)
+    {
+        // Retain some unlit reflectors for later bounce orders, and use
+        // peak rather than luminance so saturated colour is not penalized.
+        return patch.area*(peak(patch.colour)+.1f*peak(reflectance));
+    }
+    template<class Owner>
+    unsigned selectCandidates(const float* scores,const Owner* owners,unsigned count,unsigned capacity,unsigned* selected)
+    {
+        if(!scores||!owners||!selected||count>maxCandidates)return 0;
+        if(capacity>maxPatches)capacity=maxPatches;
+        bool used[maxCandidates]={};
+        unsigned n=0;
+        while(n<capacity)
+        {
+            unsigned best=count;
+            for(unsigned i=0;i<count;++i)
+            {
+                if(used[i])continue;
+                unsigned same=0;
+                for(unsigned j=0;j<n;++j)if(owners[selected[j]]==owners[i])++same;
+                if(same>=maxPerModel)continue;
+                if(best==count||scores[i]>scores[best])best=i;
+            }
+            if(best==count)break;
+            used[best]=true;selected[n++]=best;
+        }
+        return n;
+    }
     // A bounded diffuse form-factor approximation. Energy is attenuated
     // by the emitting and receiving cosines and the patch's solid angle.
     template<class Visible>

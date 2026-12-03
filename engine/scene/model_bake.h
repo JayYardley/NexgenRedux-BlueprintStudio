@@ -298,7 +298,7 @@ namespace nx
             return true;
         }
         // Select actual world-space face centroids and areas, not a bounding
-        // box approximation. Retain the largest eligible highest-LOD faces
+        // box approximation. Shortlist by area and material energy potential,
         // in stable source order on ties. Output colour is diffuse albedo.
         // Sample CPU-side RGBA images at bounded interior barycentric
         // points, refining by texel footprint. Repeat UVs; no GPU readback.
@@ -395,16 +395,17 @@ namespace nx
                 return true;
             });
         }
-        static constexpr u32 maxEmitterPatches=6;
+        static constexpr u32 maxEmitterPatches=bakedIndirect::maxPerModel,maxEmitterCandidates=bakedIndirect::maxCandidatesPerModel;
         static u32 indirectEmitters(const ModelData& model,const Mat4& world,Vec3 tint,bakedIndirect::Patch* out,u32 capacity,Vec3* emission=nullptr)
         {
             if(!out||!capacity||model.weights.count()||model.animations.count()||!model.parts.count()||
                 !model.mesh.vertices.count()||model.mesh.vertices.count()>maxVertices||
                 !model.mesh.indices.count()||model.mesh.indices.count()>maxIndices)return 0;
             for(const auto& part:model.parts)if(part.see||part.indoors||part.twoSided||part.color.a<1)return 0;
-            capacity=capacity>maxEmitterPatches?maxEmitterPatches:capacity;
+            capacity=capacity>maxEmitterCandidates?maxEmitterCandidates:capacity;
             const auto& mesh=model.mesh;
             const Mat4 inverse=world.inverse();
+            float priorities[maxEmitterCandidates]={};
             u32 used=0;
             for(const auto& part:model.parts)
             {
@@ -433,9 +434,9 @@ namespace nx
                     if(!(area>1e-6f&&area<=1e12f))continue;
                     face=face/(area*2.f);
                     if(face.dot(normal)<0)face=face*-1.f;
-                    u32 at=0;
-                    while(at<used&&out[at].area>=area)++at;
-                    if(at>=capacity)continue;
+                    // Reflected and emissive RGB are bounded by one. Avoid
+                    // sampling faces that cannot beat the current shortlist.
+                    if(used==capacity&&area*3.1f<=priorities[used-1])continue;
                     const u32 grid=emitterGrid(model,uv,part.texture,diffuse?part.materialMap:-1,emissive?part.emissiveMap:-1);
                     Vec3 base,glow{0,0,0};
                     if(!emitterTexture(model,part.texture,uv,base,true,grid))continue;
@@ -449,8 +450,14 @@ namespace nx
                             glow={clamp(part.emissive.r*texel.x,0,1),clamp(part.emissive.g*texel.y,0,1),clamp(part.emissive.b*texel.z,0,1)};
                     }
                     if(mapped&&reflected==Vec3{}&&glow==Vec3{})continue;
+                    const float priority=bakedIndirect::materialPriority(area,reflected,glow);
+                    u32 at=0;
+                    while(at<used&&priorities[at]>=priority)++at;
+                    if(at>=capacity)continue;
                     if(used<capacity)++used;
-                    for(u32 j=used-1;j>at;--j){out[j]=out[j-1];if(emission)emission[j]=emission[j-1];}
+                    for(u32 j=used-1;j>at;--j)
+                    {out[j]=out[j-1];priorities[j]=priorities[j-1];if(emission)emission[j]=emission[j-1];}
+                    priorities[at]=priority;
                     out[at]={(p[0]+p[1]+p[2])/3.f+face*.01f,face,reflected,area};
                     if(emission)emission[at]=glow;
                 }

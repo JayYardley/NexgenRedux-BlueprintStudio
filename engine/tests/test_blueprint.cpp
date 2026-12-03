@@ -1318,6 +1318,33 @@ NX_TEST(nativeAdaptiveEmitterTextureSampling)
     NX_EXPECT(ModelBake::emitterMappedDiffuse(model,part,uv,colour,4)&&fabsf(colour.x-.0625f)<.0001f&&fabsf(colour.y-.0625f)<.0001f);
     model.textures[0].pixels=nullptr;
 }
+NX_TEST(nativeIndirectEmitterPriority)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,4},{0,1,0},white,0,1);
+    mesh.vertex({6,0,0},{0,1,0},white,0,0);
+    mesh.vertex({8,0,0},{0,1,0},white,1,0);
+    mesh.vertex({6,0,2},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);
+    ModelPart dark{};dark.count[0]=3;dark.color={.01f,.01f,.01f,1};dark.rough=1;
+    dark.texture=dark.normalMap=dark.materialMap=dark.emissiveMap=dark.occlusionMap=-1;
+    ModelPart bright=dark;bright.first[0]=3;bright.color=white;bright.emissive={1,0,0,1};bright.glow=1;
+    if(!model.parts.push(dark)||!model.parts.push(bright)){NX_EXPECT(false);return;}
+    bakedIndirect::Patch patch[1]={};Vec3 glow[1]={};
+    NX_EXPECT(ModelBake::indirectEmitters(model,Mat4::scale({1,1,1}),{1,1,1},patch,1,glow)==1);
+    NX_EXPECT(patch[0].area==2&&glow[0].x==1&&patch[0].colour.x==1);
+    const bakedIndirect::Patch unlit={{},{0,1,0},{0,0,0},8},lit={{},{0,1,0},{.5f,0,0},2};
+    NX_EXPECT(bakedIndirect::illuminatedPriority(lit,{.5f,.5f,.5f})>
+        bakedIndirect::illuminatedPriority(unlit,{.5f,.5f,.5f}));
+    const float scores[]={1,9,9,8,7,6,5,4,3,2};
+    const unsigned owners[]={1,1,1,1,1,1,1,1,2,2};
+    unsigned selected[bakedIndirect::maxPatches]={};
+    NX_EXPECT(bakedIndirect::selectCandidates(scores,owners,10,2,selected)==2&&selected[0]==1&&selected[1]==2);
+    NX_EXPECT(bakedIndirect::selectCandidates(scores,owners,10,24,selected)==8&&selected[5]==6&&selected[6]==8&&selected[7]==9);
+    NX_EXPECT(bakedIndirect::selectCandidates(scores,owners,10,0,selected)==0);
+}
 NX_TEST(nativeLinearDiffuseTransportBudget)
 {
     NX_EXPECT(ModelBake::emitterLinear(0)==0&&ModelBake::emitterLinear(255)==1);

@@ -8168,8 +8168,8 @@ namespace nx
             bool prepared=false;
             MeshBakeOcclusion trees[MeshBakeNeighbours::maxMeshes];
             size_t nodes[MeshBakeNeighbours::maxMeshes]={};
-            bakedIndirect::Patch emitters[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterPatches];
-            Vec3 emission[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterPatches];
+            bakedIndirect::Patch emitters[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates];
+            Vec3 emission[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates];
             u32 emitterCounts[MeshBakeNeighbours::maxMeshes]={};
             u32 count=0;
             // Match the runtime model importer, but bound and constrain
@@ -8237,7 +8237,7 @@ namespace nx
                 if(solid&&state.trees[state.count].build(model->mesh,model->parts.begin(),model->parts.count(),world))
                 {
                     state.emitterCounts[state.count]=ModelBake::indirectEmitters(*model,world,
-                        {caster.tint[0],caster.tint[1],caster.tint[2]},state.emitters[state.count],ModelBake::maxEmitterPatches,state.emission[state.count]);
+                        {caster.tint[0],caster.tint[1],caster.tint[2]},state.emitters[state.count],ModelBake::maxEmitterCandidates,state.emission[state.count]);
                     state.nodes[state.count++]=caster.node;
                 }
                 destroy(model);
@@ -8249,8 +8249,8 @@ namespace nx
         {
             const auto& state=*static_cast<ExportLighting*>(user);
             unsigned used=0;
-            // Round robin across models, each ordered by face area.
-            for(u32 face=0;face<ModelBake::maxEmitterPatches&&used<capacity;++face)
+            // Collect the bounded offline shortlist, round robin on ties.
+            for(u32 face=0;face<ModelBake::maxEmitterCandidates&&used<capacity;++face)
                 for(u32 i=0;i<state.count&&used<capacity;++i)
                     if(state.nodes[i]!=skip&&face<state.emitterCounts[i])
                     {

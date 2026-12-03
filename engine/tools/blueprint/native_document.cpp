@@ -3021,20 +3021,33 @@ namespace nx
             if(offline&&offline->emitters&&patchCount<bakedIndirect::maxPatches)
             {
                 const unsigned remaining=bakedIndirect::maxPatches-patchCount;
-                Vec3 emission[bakedIndirect::maxPatches]={};
-                const unsigned added=std::min(remaining,offline->emitters(offline->user,node,patches+patchCount,emission,owners+patchCount,remaining));
+                bakedIndirect::Patch candidates[bakedIndirect::maxCandidates]={};
+                Vec3 emission[bakedIndirect::maxCandidates]={},candidateReflectance[bakedIndirect::maxCandidates]={};
+                size_t candidateOwners[bakedIndirect::maxCandidates]={};
+                float scores[bakedIndirect::maxCandidates]={};
+                unsigned selected[bakedIndirect::maxPatches]={};
+                const unsigned count=std::min(bakedIndirect::maxCandidates,
+                    offline->emitters(offline->user,node,candidates,emission,candidateOwners,bakedIndirect::maxCandidates));
                 const float gain=settings.bakeBounce*.5f;
-                for(unsigned i=patchCount;i<patchCount+added;++i)
+                for(unsigned i=0;i<count;++i)
                 {
-                    auto& patch=patches[i];
+                    auto& patch=candidates[i];
                     const Vec3 albedo=patch.colour;
-                    const Vec3 light=directAt(patch.place,patch.normal,owners[i]);
-                    reflectance[i]=albedo*gain;
-                    const auto glow=emission[i-patchCount];
+                    const Vec3 light=directAt(patch.place,patch.normal,candidateOwners[i]);
+                    candidateReflectance[i]=albedo*gain;
+                    const auto glow=emission[i];
                     patch.colour={std::clamp(light.x*albedo.x+glow.x,0.f,1.f)*gain,
                         std::clamp(light.y*albedo.y+glow.y,0.f,1.f)*gain,std::clamp(light.z*albedo.z+glow.z,0.f,1.f)*gain};
+                    scores[i]=bakedIndirect::illuminatedPriority(patch,candidateReflectance[i]);
                 }
-                patchCount+=added;
+                const unsigned added=bakedIndirect::selectCandidates(scores,candidateOwners,count,remaining,selected);
+                for(unsigned i=0;i<added;++i)
+                {
+                    const unsigned from=selected[i];
+                    patches[patchCount]=candidates[from];
+                    reflectance[patchCount]=candidateReflectance[from];
+                    owners[patchCount++]=candidateOwners[from];
+                }
             }
             bakedIndirect::accumulateBounces(patches,reflectance,patchCount,static_cast<unsigned>(settings.bakeBounceCount),
                 [&](unsigned i,unsigned j,Vec3 way,float distance)
