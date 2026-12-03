@@ -523,3 +523,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Direct3D12 UV2 lightmap rendering (Beta 8.9 development)
 - Independent static 8-byte vertex UV stream; preserve MeshVertex layout and material UVs, GPU buffer lifetime/accounting, validate shader compilation and standard raster pipeline before reporting capability. Same hybrid baked diffuse + live GGX specular, normal/material/AO/emissive maps and local raster probes as D3D11. Reuse effect texture/sampler slot 5 exclusively for non-effect baked draws, avoiding the DXR root SRVs. Baked receivers use the raster specular shader even when the scene has DXR enabled; other geometry retains ordinary DXR paths. Unsupported shaders/allocations use existing diffuse vertex/dynamic complex material fallback. Actual native GPU visual and PSO validation outstanding; original Xbox unchanged.
+
+### Beta 8.9 release preparation
+- Consolidated the new renderer/lighting and editor changes in the changelog and Beta 8.9 release notes. [Interactive acceptance checklist](BETA_8_9_ACCEPTANCE.md) records expected behavior and remaining limitations; native GPU and original Xbox checks are not yet run. Added a non-publishing candidate branch trigger for full Native Blueprint verification. Existing numbered release publication, exact-commit platform package and checksum gates remain unchanged.

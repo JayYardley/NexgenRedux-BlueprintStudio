@@ -1,5 +1,14 @@
 # Changes
 
+## Beta 8.9 release candidate (preparation)
+
+- Persistent Studio themes, accessible graph palettes and appearance profiles.
+- Persistent scene lighting, point and spot lights, independent raster probes and optional ray preview.
+- HDR raster probes and spherical roughness mips across five modern backends; hybrid PBR UV2 lightmaps on D3D11/D3D12.
+- Bounded static light baking, adaptive planar pair charts, diffuse colour bounce, mesh shadows and offline model sidecars with legacy diffuse fallback.
+- Native selected collider visualization and compact property selectors.
+- See [interactive acceptance checklist](BETA_8_9_ACCEPTANCE.md) for tests, release gates and outstanding limitations. Native GPU and physical Xbox results are not yet certified.
+
 ## Beta 7 debugger and UMG hardening (development)
 
 - Conditional breakpoints accept a boolean VM local, script member or global (optional `!`); arbitrary expressions and getters are not executed. Conditions persist per node. Right-click an execution node to configure, then Sync watches on a matching development runtime.

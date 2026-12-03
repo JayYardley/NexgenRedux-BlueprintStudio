@@ -23,3 +23,6 @@ If the consolidated engine ARM64 job is not assigned, the numbered beta uses the
 
 ### Cache outage fallback
 Linux native release verification probes sccache before configuring and retries the same targets directly if a cache infrastructure error interrupts compilation. Compiler flags, sanitizer modes and release gates remain intact. Cold builds have additional time budget; dependent GUI tests do not run against nonexistent binaries. A real compiler or test failure still blocks publication.
+
+### Non-publishing release candidate verification
+Push an exact development revision to a branch named `blueprint/beta-8.9-candidate` (or another `blueprint/beta-*-candidate`) to run the full Native Blueprint workflow without triggering numbered release publication. Confirm the commit and successful required jobs before creating the numbered branch. The numbered release still independently enforces all native and platform-package gates. Use [Beta 8.9 interactive acceptance](BETA_8_9_ACCEPTANCE.md) to record manual results separately; never treat CI as hardware acceptance.

@@ -275,6 +275,22 @@ jobs:
           - Compact shared dropdown fields and flat popup rows replace button-like selectors in actor collision, widget properties and graph enum controls.
           EOF
           fi
+          if [[ "$suffix" == 8.9 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.9 — lighting, reflections and editor appearance
+          - Persistent editor themes, accessible graph palettes, custom accents, wire weights and portable appearance profiles.
+          - Compact property dropdowns and selected engine collider visualisation, with retained native scene and reference-library improvements.
+          - Per-scene lighting, point/spot lights, capability-aware preview, and independent cached raster probes with timed refresh, box projection and overlap blending.
+          - HDR raster capture and spherical roughness filtering implemented on D3D11, D3D12, OpenGL, Vulkan and Metal, subject to device support.
+          - Bounded static primitive and mesh baking, indirect colour bounce, adaptive charts, planar triangle-pair charts, inter-mesh shadows and exported lightmap sidecars.
+          - PBR UV2 atlases on D3D11/D3D12; eligible diffuse vertex fallback for low-memory targets. Original Xbox does not require HDR, UV2 or ray tracing.
+          - Offline staged model import via the native importer: GLB, glTF, OBJ, STL, PLY and desktop FBX.
+
+          Directional baked lightmaps, general connected UV islands, UV2 on OpenGL/Vulkan/Metal and full GGX convolution remain outstanding. Compilation is not native GPU or physical Xbox acceptance. Keep backups and report reproducible issues with the actual backend and hardware.
+          EOF
+            printf '\n[Interactive Beta 8.9 test checklist](%s/%s/blob/%s/engine/tools/blueprint/BETA_8_9_ACCEPTANCE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+          fi
           printf '\nBuilt from commit %s.\n' "$GITHUB_SHA" >> notes.md
           printf '\nVerification: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> notes.md
           gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Blueprint Studio Beta $suffix" --notes-file notes.md --prerelease --latest=false
