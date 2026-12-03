@@ -1807,7 +1807,7 @@ float4 effect(float2 uv, float4 color)
                 {
                     GrowArray<u8,MemTag::General> pixels;u32 side=0;
                     GrowArray<gpu::LightmapUv,MemTag::General> uv2;
-                    if(recipe->atlas(model->mesh,a.bakedAt,mesh,pixels,side,separate?&uv2:nullptr))
+                    if(recipe->atlas(model->mesh,a.bakedAt,mesh,pixels,side,separate?&uv2:nullptr,model))
                     {
                         Asset* atlas=m_assets.generatedTexture(pixels.begin(),side,side);
                         if(atlas)

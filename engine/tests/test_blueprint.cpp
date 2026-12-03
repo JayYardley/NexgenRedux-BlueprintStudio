@@ -1226,6 +1226,29 @@ NX_TEST(nativeStaticModelLightmapAtlas)
     source.indices[0]=100;
     NX_EXPECT(!recipe.atlas(source,Mat4::scale({1,1,1}),output,pixels,side)&&side==0);
 }
+NX_TEST(nativeMeshBakeOcclusion)
+{
+    const gpu::Color white{1,1,1,1};
+    MeshData mesh;
+    mesh.vertex({-2,1,-2},{0,1,0},white,0,0);
+    mesh.vertex({2,1,-2},{0,1,0},white,1,0);
+    mesh.vertex({0,1,2},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;
+    MeshBakeOcclusion tree;
+    NX_EXPECT(tree.build(mesh,&part,1,Mat4::scale({1,1,1})));
+    NX_EXPECT(tree.blocked({0,0,0},{0,1,0},2,~0u));
+    NX_EXPECT(!tree.blocked({0,0,0},{0,1,0},.5f,~0u));
+    NX_EXPECT(!tree.blocked({0,0,0},{0,1,0},2,0));
+    NX_EXPECT(!tree.blocked({4,0,0},{0,1,0},2,~0u));
+    ModelBake recipe;recipe.ambient=0;recipe.shadow=1;
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0}).x>0);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},&tree).x==0);
+    ModelBake::Chart charts[]={{0,0,32,10},{0,0,16,2},{0,0,8,1}};
+    NX_EXPECT(!ModelBake::packCharts(charts,3,32));
+    NX_EXPECT(ModelBake::packCharts(charts,3,64));
+    NX_EXPECT(charts[0].x==0&&charts[0].y==0&&charts[1].x>=32&&charts[2].x>=32);
+}
 NX_TEST(nativeBakedBoxMesh)
 {
     u8 pixels[16*16*4];

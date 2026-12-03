@@ -6,6 +6,111 @@
 
 namespace nx
 {
+    // World-space triangle acceleration structure used only while baking.
+    // Build from the highest LOD, never from overlapping simplified LODs.
+    struct MeshBakeOcclusion
+    {
+        static constexpr u32 maxTriangles=1024;
+        struct Triangle {Vec3 a,b,c,low,high,middle;u32 source;};
+        struct Node {Vec3 low,high;u32 first,count,left,right;};
+        GrowArray<Triangle,MemTag::General> triangles;
+        GrowArray<Node,MemTag::General> nodes;
+        static Vec3 low(Vec3 a,Vec3 b){return {fminf(a.x,b.x),fminf(a.y,b.y),fminf(a.z,b.z)};}
+        static Vec3 high(Vec3 a,Vec3 b){return {fmaxf(a.x,b.x),fmaxf(a.y,b.y),fmaxf(a.z,b.z)};}
+        static float axis(Vec3 v,u32 a){return a==0?v.x:a==1?v.y:v.z;}
+        u32 buildNode(u32 first,u32 count)
+        {
+            Node n{};n.first=first;n.count=count;n.low=triangles[first].low;n.high=triangles[first].high;
+            Vec3 lo=triangles[first].middle,hi=lo;
+            for(u32 i=first+1;i<first+count;++i)
+            {
+                n.low=low(n.low,triangles[i].low);n.high=high(n.high,triangles[i].high);
+                lo=low(lo,triangles[i].middle);hi=high(hi,triangles[i].middle);
+            }
+            const u32 at=nodes.count();nodes.push(n); // reserved at build
+            if(count<=4)return at;
+            const Vec3 size=hi-lo;
+            const u32 dim=size.x>=size.y&&size.x>=size.z?0u:size.y>=size.z?1u:2u;
+            const float split=(axis(lo,dim)+axis(hi,dim))*.5f;
+            u32 mid=first;
+            for(u32 i=first;i<first+count;++i)if(axis(triangles[i].middle,dim)<split)
+            {const Triangle tmp=triangles[mid];triangles[mid++]=triangles[i];triangles[i]=tmp;}
+            // Enforce balanced depth even for a pathological centroid distribution.
+            if(mid-first<count/4||first+count-mid<count/4)mid=first+count/2;
+            const u32 left=buildNode(first,mid-first),right=buildNode(mid,first+count-mid);
+            nodes[at].count=0;nodes[at].left=left;nodes[at].right=right;return at;
+        }
+        bool build(const MeshData& mesh,const ModelPart* parts,u32 partCount,const Mat4& world)
+        {
+            triangles.clear();nodes.clear();
+            if(!parts||!partCount||!triangles.reserve(maxTriangles)||!nodes.reserve(maxTriangles*2))return false;
+            for(u32 p=0;p<partCount;++p)
+            {
+                const u32 first=parts[p].first[0],count=parts[p].count[0];
+                if(first%3||count%3||first>mesh.indices.count()||count>mesh.indices.count()-first)return false;
+                for(u32 i=first;i<first+count;i+=3)
+                {
+                    Vec3 v[3];
+                    for(u32 k=0;k<3;++k)
+                    {
+                        const u32 index=mesh.indices[i+k];if(index>=mesh.vertices.count())return false;
+                        const auto& src=mesh.vertices[index];v[k]=world.transformPoint({src.x,src.y,src.z});
+                    }
+                    const Vec3 cross=(v[1]-v[0]).cross(v[2]-v[0]);
+                    if(cross.dot(cross)<1e-12f)continue;
+                    if(triangles.count()==maxTriangles)return false;
+                    const Triangle t{v[0],v[1],v[2],low(low(v[0],v[1]),v[2]),high(high(v[0],v[1]),v[2]),(v[0]+v[1]+v[2])/3.f,i/3};
+                    if(!triangles.push(t))return false;
+                }
+            }
+            if(!triangles.count())return false;
+            buildNode(0,triangles.count());return true;
+        }
+        static bool bounds(const Node& n,Vec3 p,Vec3 d,float limit)
+        {
+            float enter=.001f,exit=limit;
+            for(u32 k=0;k<3;++k)
+            {
+                const float v=axis(p,k),way=axis(d,k),lo=axis(n.low,k),hi=axis(n.high,k);
+                if(fabsf(way)<1e-7f){if(v<lo||v>hi)return false;}
+                else
+                {
+                    const float a=(lo-v)/way,b=(hi-v)/way;
+                    enter=fmaxf(enter,fminf(a,b));exit=fminf(exit,fmaxf(a,b));
+                    if(exit<enter)return false;
+                }
+            }
+            return exit>=enter;
+        }
+        static bool hit(const Triangle& t,Vec3 p,Vec3 d,float limit)
+        {
+            const Vec3 e=t.b-t.a,f=t.c-t.a,h=d.cross(f);
+            const float det=e.dot(h);if(fabsf(det)<1e-8f)return false;
+            const Vec3 s=p-t.a;const float u=s.dot(h)/det;
+            if(u<0||u>1)return false;
+            const Vec3 q=s.cross(e);const float v=d.dot(q)/det;
+            if(v<0||u+v>1)return false;
+            const float distance=f.dot(q)/det;return distance>.001f&&distance<limit;
+        }
+        bool blocked(Vec3 p,Vec3 d,float limit,u32 skip)const
+        {
+            if(!nodes.count()||limit<=.001f)return false;
+            u32 stack[32]={0},count=1;
+            while(count)
+            {
+                const auto& n=nodes[stack[--count]];
+                if(!bounds(n,p,d,limit))continue;
+                if(n.count)
+                {
+                    for(u32 i=n.first;i<n.first+n.count;++i)
+                        if(triangles[i].source!=skip&&hit(triangles[i],p,d,limit))return true;
+                }
+                else {stack[count++]=n.left;stack[count++]=n.right;}
+            }
+            return false;
+        }
+    };
+
     // Bounded static-scene lighting recipe from the Studio compiler. No
     // asset dependency on the document compiler, and no target-side GPU rays.
     struct ModelBake
@@ -91,12 +196,14 @@ namespace nx
             }
             return false;
         }
-        Vec3 lightAt(Vec3 point,Vec3 normal)const
+        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u)const
         {
             const Vec3 direction=Vec3(.4f,.8f,.45f).normalized();
             const float sky=clamp(normal.y*.5f+.5f,0,1);
             point=point+normal*.005f;
-            const float direct=fmaxf(0,normal.dot(direction))*sun*(blocked(point,direction,reach)?1-shadow:1);
+            const auto hidden=[&](Vec3 way,float distance){return blocked(point,way,distance)||(mesh&&mesh->blocked(point,way,distance,skip));};
+            const float facing=fmaxf(0,normal.dot(direction));
+            const float direct=facing*sun*(facing>0&&sun>0&&hidden(direction,reach)?1-shadow:1);
             Vec3 rgb=(Vec3(.38f,.44f,.55f)*sky+Vec3(.12f,.14f,.18f)*(1-sky))*ambient+Vec3(.9f,.86f,.78f)*direct;
             for(u32 i=0;i<lightCount;++i)
             {
@@ -105,10 +212,10 @@ namespace nx
                 const Vec3 way=delta/distance;const float falloff=1-distance/a.radius;
                 float power=fmaxf(0,normal.dot(way))*falloff*falloff;
                 if(a.outer>-1.5f)power*=clamp((-way.dot(a.forward)-a.outer)/fmaxf(.0001f,a.inner-a.outer),0,1);
-                if(power>0&&a.shadows&&blocked(point,way,distance-.005f))power=0;
+                if(power>0&&a.shadows&&hidden(way,distance-.005f))power=0;
                 rgb=rgb+a.colour*power;
             }
-            if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !blocked(point,way,distance-.005f);});
+            if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(way,distance-.005f);});
             return {clamp(rgb.x,0,1),clamp(rgb.y,0,1),clamp(rgb.z,0,1)};
         }
         bool eligible(const ModelData& model)const
@@ -126,7 +233,32 @@ namespace nx
         // The atlas mesh can use the ordinary base texture slot for untextured
         // diffuse models. The original asset and its material UVs remain intact.
         // On UV2-capable backends keep material UVs and emit a separate stream.
-        static constexpr u32 atlasTile=8,maxAtlasTriangles=1024;
+        static constexpr u32 atlasTile=8,maxAtlasTriangles=1024,maxAtlasSide=256;
+        struct Chart {u32 x,y,tile;float area;};
+        // Pack power-of-two padded charts largest first on an 8-pixel grid.
+        // Fall back to the uniform budget if adaptive sizes cannot fit.
+        static bool packCharts(Chart* charts,u32 count,u32 side)
+        {
+            if(!charts||!count||count>maxAtlasTriangles||side<atlasTile||side>maxAtlasSide||side%atlasTile)return false;
+            bool occupied[(maxAtlasSide/atlasTile)*(maxAtlasSide/atlasTile)]={};
+            const u32 cells=side/atlasTile;
+            for(u32 tile=32;tile>=atlasTile;tile/=2)
+                for(u32 i=0;i<count;++i)if(charts[i].tile==tile)
+                {
+                    const u32 span=tile/atlasTile;bool placed=false;
+                    for(u32 y=0;y+span<=cells&&!placed;y+=span)for(u32 x=0;x+span<=cells&&!placed;x+=span)
+                    {
+                        bool free=true;
+                        for(u32 j=0;j<span&&free;++j)for(u32 k=0;k<span;++k)
+                            if(occupied[(y+j)*cells+x+k]){free=false;break;}
+                        if(!free)continue;
+                        for(u32 j=0;j<span;++j)for(u32 k=0;k<span;++k)occupied[(y+j)*cells+x+k]=true;
+                        charts[i].x=x*atlasTile;charts[i].y=y*atlasTile;placed=true;
+                    }
+                    if(!placed)return false;
+                }
+            return true;
+        }
         bool atlasEligible(const ModelData& model,bool separateUv=false)const
         {
             if(!eligible(model)||model.mesh.indices.count()%3||model.mesh.indices.count()/3>maxAtlasTriangles)return false;
@@ -135,7 +267,7 @@ namespace nx
         }
 
         bool atlas(const MeshData& source,const Mat4& world,MeshData& out,
-            GrowArray<u8,MemTag::General>& pixels,u32& side,GrowArray<gpu::LightmapUv,MemTag::General>* uv2=nullptr)const
+            GrowArray<u8,MemTag::General>& pixels,u32& side,GrowArray<gpu::LightmapUv,MemTag::General>* uv2=nullptr,const ModelData* model=nullptr)const
         {
             side=0;out.clear();pixels.clear();if(uv2)uv2->clear();
             const u32 count=source.indices.count();
@@ -145,15 +277,44 @@ namespace nx
             const u32 triangles=count/3;
             u32 tiles=1;
             while(tiles*tiles<triangles)tiles*=2;
-            const u32 size=tiles*atlasTile,bytes=size*size*4;
+            u32 size=tiles*atlasTile;
+            GrowArray<Chart,MemTag::General> charts;
+            MeshBakeOcclusion occlusion;
+            bool selfShadow=false;
+            if(model)
+            {
+                if(!charts.reserve(triangles))return false;
+                float total=0;
+                for(u32 tri=0;tri<triangles;++tri)
+                {
+                    Vec3 v[3];
+                    for(u32 k=0;k<3;++k){const auto& src=source.vertices[source.indices[tri*3+k]];v[k]=world.transformPoint({src.x,src.y,src.z});}
+                    const float area=(v[1]-v[0]).cross(v[2]-v[0]).length()*.5f;
+                    charts.push({0,0,atlasTile,area});total+=area;
+                }
+                const float average=total/static_cast<float>(triangles);
+                for(auto& chart:charts)
+                    chart.tile=chart.area>average*4&&average>0?32u:chart.area>average*1.5f&&average>0?16u:atlasTile;
+                // Try a larger power-of-two atlas without exceeding the old maximum.
+                while(!packCharts(charts.begin(),triangles,size))
+                {
+                    if(size<maxAtlasSide){size*=2;continue;}
+                    for(auto& chart:charts)chart.tile=atlasTile;
+                    if(!packCharts(charts.begin(),triangles,size))return false;
+                    break;
+                }
+                selfShadow=occlusion.build(source,model->parts.begin(),model->parts.count(),world);
+            }
+            const u32 bytes=size*size*4;
             if(!out.vertices.reserve(count)||!out.indices.reserve(count)||!pixels.reserve(bytes)||(uv2&&!uv2->reserve(count)))return false;
             pixels.resize(bytes);
             for(u32 i=0;i<bytes;++i)pixels[i]=0;
             const Mat4 inverse=world.inverse();
-            constexpr float span=static_cast<float>(atlasTile-3);
             for(u32 tri=0;tri<triangles;++tri)
             {
-                const u32 ox=(tri%tiles)*atlasTile,oy=(tri/tiles)*atlasTile;
+                const u32 tile=model?charts[tri].tile:atlasTile;
+                const float span=static_cast<float>(tile-3);
+                const u32 ox=model?charts[tri].x:(tri%tiles)*atlasTile,oy=model?charts[tri].y:(tri/tiles)*atlasTile;
                 Vec3 position[3],normal[3];
                 for(u32 corner=0;corner<3;++corner)
                 {
@@ -171,7 +332,7 @@ namespace nx
                     if(!out.vertices.push(v)||!out.indices.push(static_cast<u16>(index)))return false;
                 }
                 const Vec3 geometric=(position[1]-position[0]).cross(position[2]-position[0]);
-                for(u32 y=0;y<atlasTile;++y)for(u32 x=0;x<atlasTile;++x)
+                for(u32 y=0;y<tile;++y)for(u32 x=0;x<tile;++x)
                 {
                     // Fill the whole chart, including its one-texel gutter,
                     // by projecting outside samples to the nearest chart edge.
@@ -183,7 +344,7 @@ namespace nx
                     Vec3 n=normal[0]*a+normal[1]*b+normal[2]*c;
                     if(n.dot(n)<1e-10f)n=geometric;
                     if(n.dot(n)<1e-10f)n={0,1,0};
-                    const Vec3 rgb=lightAt(place,n.normalized());
+                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,tri);
                     const u32 at=((oy+y)*size+ox+x)*4;
                     pixels[at]=static_cast<u8>(rgb.x*255+.5f);
                     pixels[at+1]=static_cast<u8>(rgb.y*255+.5f);
