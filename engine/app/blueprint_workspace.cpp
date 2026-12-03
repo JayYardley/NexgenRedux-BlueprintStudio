@@ -6519,12 +6519,14 @@ namespace nx
         if(!actor.empty())return m_document.actorBehaviour(actor);
         return !visualTabOpen()&&!m_actorEditor&&m_graph<m_document.graphs.size()?m_document.graphs[m_graph].owner:std::string{};
     }
-    void BlueprintWorkspace::openClassGraph(const std::string& graphName,bool construction)
+    void BlueprintWorkspace::openClassGraph(const std::string& graphName,bool construction,bool functionOverride)
     {
         const auto actor=classPanelActor();auto owner=classPanelOwner();
-        if(!actor.empty()&&!m_document.ensureActorBehaviour(actor,owner,m_status))return;
+        if(!functionOverride&&!actor.empty()&&!m_document.ensureActorBehaviour(actor,owner,m_status))return;
         size_t at=static_cast<size_t>(-1);
-        if(construction)
+        if(functionOverride)
+        {if(!m_document.createFunctionOverride(owner,actor,graphName,at,m_status))return;}
+        else if(construction)
         {
             if(owner.rfind("behaviour:",0)!=0){m_status="Select an actor or Behaviour class for Construction.";return;}
             for(size_t i=0;i<m_document.graphs.size();++i)if(m_document.graphs[i].owner==owner&&m_document.graphs[i].name=="Construction"){at=i;break;}
@@ -6534,7 +6536,7 @@ namespace nx
         else if(!m_document.openOwnerEvent(owner,graphName,at,m_status))return;
         if(m_actorEditor)leaveActorViewport(false);
         if(!actor.empty()){m_actorTabId=actor;if(m_document.visualAsset(actor)&&std::none_of(m_actorTabs.begin(),m_actorTabs.end(),[&](const ActorTab& tab){return tab.id==actor;})){openActorViewport(actor);leaveActorViewport(false);}}
-        selectGraph(at);m_status=construction?"Construction runs before Start at actor spawn.":"Opened native event: "+graphName;
+        selectGraph(at);m_status=functionOverride?"Created override with parent call: "+graphName:construction?"Construction runs before Start at actor spawn.":"Opened native event: "+graphName;
     }
     void BlueprintWorkspace::openActorGraph(bool construction)
     {
@@ -10412,6 +10414,11 @@ namespace nx
                         for(const auto& candidate:m_document.behaviours())if("behaviour:"+candidate!=owner)add("base:"+candidate,"Parent candidate / "+candidate);
                     }
                 }
+                for(const auto index:m_document.availableFunctionOverrides(owner,actor))
+                {
+                    const auto& fn=m_document.graphs[index];
+                    add("override:"+fn.name,"Override / "+fn.name,m_document.functionSignature(index)+" / "+fn.owner);
+                }
                 if(!asset&&owner.rfind("behaviour:",0)!=0){view.enabled=false;view.help="Select an actor or Behaviour class.";}
             }
             else
@@ -10808,6 +10815,7 @@ namespace nx
             if(command.key=="derive"){std::string child;if(m_document.createVisualActorChild(actor,child,m_status))openActorViewport(child);}
             else if(command.key=="parentActor"){const auto* asset=m_document.visualAsset(actor);if(asset&&!asset->dependencies.empty())openActorViewport(asset->dependencies.front());}
             else if(command.key=="construction")openClassGraph("Construction",true);
+            else if(command.action==StudioPanelAction::Activate&&command.key.rfind("override:",0)==0)openClassGraph(command.key.substr(9),false,true);
             else if(command.key=="parentBehaviour"&&command.action==StudioPanelAction::Apply)
             {if(m_document.setBehaviourParent(owner,command.value,m_status)){rebuildPins();filterCatalogue();}}
             else if(command.key.rfind("base:",0)==0&&actor.empty())
@@ -11220,6 +11228,7 @@ namespace nx
                 else if(command.key=="newVariable"){m_variableFirst=0;resetVariableEditor();m_focus=10;s.input->setTyping(true);}
                 else if(command.key=="events")openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Events));
                 else if(command.key=="construction")openClassGraph("Construction",true);
+            else if(command.action==StudioPanelAction::Activate&&command.key.rfind("override:",0)==0)openClassGraph(command.key.substr(9),false,true);
                 else if(command.key.rfind("var:",0)==0)
                 {
                     const auto vars=variableRows();

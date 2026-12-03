@@ -3705,6 +3705,31 @@ NX_TEST(nativeContextualEventsAndClassParentEditing)
     NX_EXPECT(doc.undo()&&doc.parentBehaviour("behaviour:Child").empty());
     NX_EXPECT(doc.redo()&&doc.parentBehaviour("behaviour:Child")=="behaviour:Parent");
 }
+NX_TEST(nativeCreateInheritedFunctionOverride)
+{
+    BlueprintDocument doc;doc.create();std::string error,base,child,owner,bytes,source;size_t index=0;
+    bool ok=doc.createVisualAsset("actor",base,error)&&doc.createVisualActorChild(base,child,error)&&doc.ensureActorBehaviour(base,owner,error)&&
+        doc.addFunction("Compute",error,owner);
+    if(!ok){NX_EXPECT(false);return;}
+    const auto fn=doc.graphs.size()-1;
+    ok=doc.editFunctionSignature(fn,"int(amount:int)",error)&&doc.addNode(fn,"return:function",300,60,error)&&
+        doc.connect(fn,0,"then",1,"in",error)&&doc.connect(fn,0,"arg_amount",1,"value",error);
+    if(!ok){NX_EXPECT(false);return;}
+    const auto before=doc.revision();
+    const auto choices=doc.availableFunctionOverrides(doc.actorBehaviour(child),child);
+    NX_EXPECT(choices.size()==1&&choices[0]==fn);
+    NX_EXPECT(!doc.createFunctionOverride(owner,child,"Missing",index,error)&&doc.revision()==before);
+    if(!doc.createFunctionOverride(doc.actorBehaviour(child),child,"Compute",index,error))
+    {NX_ERROR("Function override: %s",error.c_str());NX_EXPECT(false);return;}
+    const auto derived=doc.actorBehaviour(child);
+    NX_EXPECT(derived!=owner&&doc.parentBehaviour(derived)==owner&&doc.graphs[index].owner==derived);
+    NX_EXPECT(doc.graphs[index].nodes.size()==3&&doc.graphs[index].nodes[1].kind=="call:parent"&&doc.graphs[index].links.size()==4);
+    NX_EXPECT(doc.functionSignature(index)==doc.functionSignature(fn));
+    NX_EXPECT(doc.availableFunctionOverrides(derived,child).empty());
+    NX_EXPECT(doc.serialize(bytes,error)&&compileBlueprint(doc,source,error));
+    NX_EXPECT(doc.undo()&&doc.actorBehaviour(child)==owner&&doc.availableFunctionOverrides(owner,child).size()==1);
+    NX_EXPECT(doc.redo()&&doc.actorBehaviour(child)==derived&&doc.availableFunctionOverrides(derived,child).empty());
+}
 NX_TEST(nativeActorClassOverridesAndConstructionExecuteBeforeStart)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;

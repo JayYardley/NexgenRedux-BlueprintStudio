@@ -245,6 +245,8 @@ namespace nx
         bool setInputAction(const std::string& action,const std::string& key,unsigned button,std::string& error);
         bool addFunction(const std::string& name,std::string& error,const std::string& owner="Screen",const std::string& widgetAsset="");
         const Graph* function(const std::string& owner,const std::string& name) const;
+        std::vector<size_t> availableFunctionOverrides(const std::string& owner,const std::string& actor={}) const;
+        bool createFunctionOverride(const std::string& owner,const std::string& actor,const std::string& name,size_t& index,std::string& error);
         const Graph* libraryFunction(const std::string& name) const;
         const Graph* dataType(const std::string& name) const;
         const Graph* objectMethod(const std::string& type,const std::string& method) const;

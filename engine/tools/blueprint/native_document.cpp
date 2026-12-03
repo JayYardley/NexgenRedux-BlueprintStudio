@@ -5349,6 +5349,60 @@ namespace nx
         g.nodes.push_back({"entry","entry","",24,60});graphs.push_back(std::move(g));
         error.clear();return true;
     }
+    std::vector<size_t> BlueprintDocument::availableFunctionOverrides(const std::string& owner,const std::string& actor) const
+    {
+        std::vector<size_t> rows;
+        std::string local=owner;
+        if(!actor.empty())
+        {
+            const auto* asset=visualAsset(actor);
+            if(!asset||asset->kind!="actor")return rows;
+            local=actorBehaviour(actor);
+            if(!asset->dependencies.empty()&&local==actorBehaviour(asset->dependencies.front()))local.clear();
+        }
+        std::string base=parentBehaviour(local);
+        if(local.empty()&&!actor.empty())
+        {
+            const auto* asset=visualAsset(actor);
+            if(asset&&!asset->dependencies.empty())base=actorBehaviour(asset->dependencies.front());
+        }
+        if(base.empty())return rows;
+        for(size_t i=0;i<graphs.size();++i)
+        {
+            const auto& g=graphs[i];
+            if(g.kind!="function"||g.inlineMacro||g.sharedLibrary||g.collapsed||!g.dataRole.empty()||!g.objectType.empty()||
+                !g.widgetAsset.empty()||g.name=="Construction"||function(base,g.name)!=&g)continue;
+            if(!local.empty()&&std::any_of(graphs.begin(),graphs.end(),[&](const Graph& own){return own.owner==local&&own.name==g.name;}))continue;
+            rows.push_back(i);
+        }
+        return rows;
+    }
+    bool BlueprintDocument::createFunctionOverride(const std::string& owner,const std::string& actor,const std::string& functionName,size_t& index,std::string& error)
+    {
+        const auto choices=availableFunctionOverrides(owner,actor);
+        if(std::none_of(choices.begin(),choices.end(),[&](size_t i){return graphs[i].name==functionName;}))
+        {error="Select an available inherited function.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;staged.m_target=m_target;staged.m_debugWatches=m_debugWatches;
+        std::string local=owner;
+        if(!actor.empty()&&!staged.ensureActorBehaviour(actor,local,error))return false;
+        if(!staged.addFunction(functionName,error,local))return false;
+        const auto at=staged.graphs.size()-1;
+        // Start with an exact parent pass-through, not a silent behaviour change.
+        if(!staged.addNode(at,"call:parent",300,60,error)||!staged.connect(at,0,"then",1,"in",error))return false;
+        const auto parameters=staged.graphs[at].parameters;
+        for(const auto& p:parameters)
+            if(!staged.connect(at,0,"arg_"+p.name,1,"arg_"+p.name,error))return false;
+        if(staged.graphs[at].returnType!="void")
+        {
+            if(!staged.addNode(at,"return:function",600,60,error)||!staged.connect(at,1,"then",2,"in",error)||
+                !staged.connect(at,1,"result",2,"value",error))return false;
+        }
+        std::string verified;
+        if(!staged.serialize(verified,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;m_visualSerial=staged.m_visualSerial;
+        index=at;error.clear();return true;
+    }
     bool BlueprintDocument::setInlineMacro(size_t graph,bool enabled,std::string& error)
     {
         if(graph>=graphs.size()||graphs[graph].kind!="function"){error="Select a reusable graph.";return false;}

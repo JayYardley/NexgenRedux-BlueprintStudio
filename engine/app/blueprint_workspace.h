@@ -106,7 +106,7 @@ namespace nx
         std::vector<StudioPanelRow> classDockRows(const StudioPanelView& view) const;
         std::string classPanelActor() const;
         std::string classPanelOwner() const;
-        void openClassGraph(const std::string& name,bool construction);
+        void openClassGraph(const std::string& name,bool construction,bool functionOverride=false);
         bool compileOnly(Services& s);
         size_t m_compileRevision=static_cast<size_t>(-1);
         bool m_compileSucceeded=false;
