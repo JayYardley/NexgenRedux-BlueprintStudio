@@ -9900,7 +9900,7 @@ namespace nx
                     {
                         const auto item=tree.root();
                         for(const char* key:{"place","angles","size"})add(key,std::string("Transform / ")+key,actorVector(item[key],key),true);
-                        for(const auto& prop:sceneClassProperties)add(prop.key,std::string(scenePropertyGroups[prop.group])+" / "+prop.label,sceneClassValue(item,prop.key),true);
+                        for(const auto& prop:sceneClassProperties)add(prop.key,std::string(scenePropertyGroups[prop.category])+" / "+prop.label,sceneClassValue(item,prop.key),true);
                         if(!asset->dependencies.empty())add("resetInherited","Reset inherited root overrides");
                     }
                 }

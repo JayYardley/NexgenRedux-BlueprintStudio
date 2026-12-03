@@ -132,7 +132,11 @@ namespace nx
             const bool queryChanged=m_lastQuery!=query;m_lastQuery=query;
             SendMessageW(m_list,WM_SETREDRAW,FALSE,0);SendMessageW(m_list,LB_RESETCONTENT,0,0);
             m_visible.clear();int selected=-1;
-            for(size_t i=0;i<m_view.rows.size();++i)
+            std::vector<size_t> ordered;
+            for(size_t i=0;i<m_view.rows.size();++i)ordered.push_back(i);
+            if(m_settings)std::stable_sort(ordered.begin(),ordered.end(),[&](size_t a,size_t b)
+                {return settingGroupOrder(m_view.rows[a].key)<settingGroupOrder(m_view.rows[b].key);});
+            for(size_t i:ordered)
             {
                 const auto& row=m_view.rows[i];const auto label=row.label+(row.value.empty()?"":" = "+row.value);
                 if(!query.empty()&&lower(label).find(query)==std::string::npos)continue;
@@ -148,12 +152,17 @@ namespace nx
             SendMessageW(m_list,WM_SETREDRAW,TRUE,0);InvalidateRect(m_list,nullptr,TRUE);
             if(GetFocus()!=m_value||!selection())select();
         }
+        static unsigned settingGroupOrder(const std::string& key)
+        {
+            if(key.rfind("appearance",0)==0||key=="density"||key=="wires")return 0;
+            if(key=="interval"||key=="projectAutosave")return 2;
+            if(key=="confirm"||key=="reset")return 3;
+            return 1;
+        }
         static const char* settingGroup(const std::string& key)
         {
-            if(key.rfind("appearance",0)==0||key=="density"||key=="wires")return "APPEARANCE / GRAPH";
-            if(key=="interval"||key=="projectAutosave")return "AUTOSAVE / RECOVERY";
-            if(key=="confirm"||key=="reset")return "GENERAL";
-            return "VIEWPORT / CAMERA";
+            const char* labels[]={"Appearance / Graph","Viewport / Camera","Autosave / Recovery","General"};
+            return labels[settingGroupOrder(key)];
         }
         void drawSetting(const DRAWITEMSTRUCT& item)
         {
@@ -166,11 +175,17 @@ namespace nx
             FillRect(item.hDC,&r,brush);DeleteObject(brush);
             SetBkMode(item.hDC,TRANSPARENT);
             const LONG split=r.left+(r.right-r.left)*53/100,reset=r.right-66;
-            RECT group={r.left+12,r.top+2,split-8,r.top+15};
-            SetTextColor(item.hDC,RGB(142,165,192));
-            const auto category=wide(settingGroup(row.key));
-            DrawTextW(item.hDC,category.c_str(),-1,&group,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            RECT label={r.left+12,r.top+16,split-8,r.bottom-2};
+            const bool startsGroup=item.itemID==0||settingGroupOrder(m_view.rows[m_visible[item.itemID-1]].key)!=settingGroupOrder(row.key);
+            if(startsGroup)
+            {
+                RECT group={r.left+12,r.top+2,split-8,r.top+15};
+                SetTextColor(item.hDC,RGB(142,165,192));
+                const auto category=wide(settingGroup(row.key));
+                DrawTextW(item.hDC,category.c_str(),-1,&group,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                RECT rule={r.left,r.top,r.right,r.top+1};
+                brush=CreateSolidBrush(RGB(51,68,89));FillRect(item.hDC,&rule,brush);DeleteObject(brush);
+            }
+            RECT label={r.left+12,r.top+(startsGroup?16:0),split-8,r.bottom-2};
             SetTextColor(item.hDC,RGB(229,236,245));
             const std::string& key=row.key;
             const auto concise=key=="appearanceTheme"?"Theme":key=="appearanceVision"?"Graph colour accessibility":
@@ -179,7 +194,7 @@ namespace nx
                 key=="interval"?"Autosave interval (seconds)":key=="density"?"UI density":key=="wires"?"Graph wire style":
                 key=="freeLook"?"First-person camera":key=="fov"?"Camera field of view":key=="speed"?"Camera speed (units/s)":row.label.c_str();
             auto title=wide(concise);
-            DrawTextW(item.hDC,title.c_str(),-1,&label,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            DrawTextW(item.hDC,title.c_str(),-1,&label,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
             RECT field={split,r.top+7,reset-6,r.bottom-7};
             const bool toggle=row.value=="On"||row.value=="Off";
             const auto choices=studioSettingChoices(row.key);
@@ -214,7 +229,11 @@ namespace nx
                 brush=CreateSolidBrush(RGB(35,49,70));FillRect(item.hDC,&button,brush);DeleteObject(brush);
                 DrawTextW(item.hDC,L"Reset",-1,&button,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
             }
-            if(item.itemState&ODS_FOCUS)DrawFocusRect(item.hDC,&r);
+            if(item.itemState&ODS_FOCUS)
+            {
+                RECT focus={r.left+2,r.top+5,r.left+4,r.bottom-5};
+                brush=CreateSolidBrush(RGB(92,161,226));FillRect(item.hDC,&focus,brush);DeleteObject(brush);
+            }
             RestoreDC(item.hDC,clip);
         }
         int scrollLimit() const
