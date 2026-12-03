@@ -2313,7 +2313,7 @@ float4 effect(float2 uv, float4 color)
         const bool overlap=first.picture&&second.picture&&sameFormat&&step>0&&step<blendSteps;
         const auto mix=[](gpu::Color a,gpu::Color b,float t)
         {return gpu::Color{a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};};
-        if(overlap&&device.supportsProjectedProbeBlend())
+        if(overlap&&!(m_rays&&device.rayTracing())&&device.supportsProjectedProbeBlend())
         {
             if(m_probeBlend)device.destroyTexture(m_probeBlend);
             m_probeBlend={};m_probeBlendStep=kNone;m_probeBlendRetry=0;

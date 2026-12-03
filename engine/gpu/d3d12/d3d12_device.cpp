@@ -49,10 +49,11 @@ namespace nx::gpu
 #endif
 
         constexpr u32 kFrames = 2;
-        constexpr u32 kSrvs = 10, kSamplers = 7, kCbs = 5;
+        constexpr u32 kSrvs = 11, kSamplers = 7, kCbs = 5;
+        constexpr u32 kSecondProbeSlot=10; // descriptor-table offset, shader t12
         constexpr u32 kNone = 0xFFFFFFFFu;
         constexpr size_t kUploadBytes = 32u * 1024 * 1024;   // a frame's constants, copies and new particles
-        constexpr u32 kRingDescriptors = 200000;             // pictures bound in a frame, ten a draw
+        constexpr u32 kRingDescriptors = 220000;             // pictures bound in a frame, eleven a draw
         constexpr u32 kBlurs = 5;
         constexpr u32 kSwarms = 16;
         constexpr u32 kFreshMost = 65536;
@@ -325,7 +326,7 @@ namespace nx::gpu
                 {
                     release(c.pipeline);
                 }
-                release(m_probeMeshCode);
+                release(m_probeMeshCode);release(m_dualProbeCode);
                 release(m_lightmapVs);release(m_lightmapPs);
                 release(m_shadowMap.resource);
                 for (ID3D12Resource*& b : m_backBuffers)
@@ -896,11 +897,76 @@ namespace nx::gpu
                 return handle;
             }
 
+            // Runtime shader specialization: keep checked-in generated
+            // shader source and existing binaries unchanged for other paths.
+            static std::string dualProbeSource()
+            {
+                std::string source=shaders::kMeshSource;
+                const std::string fields="float4 probeCenter, probeHalf;";
+                const auto declaration=source.find(fields);
+                const auto helper=source.find("// One light, from a way:");
+                const std::string oldCall="skyAt(probeWay(place, reflect(-toEye, normal)), rough)";
+                if(declaration==std::string::npos||helper==std::string::npos||source.find(oldCall)==std::string::npos)return {};
+                source.insert(helper,R"(
+Texture2D secondProbeImage : register(t12);
+float3 secondProbeWay(float3 place,float3 way)
+{
+    if(secondProbeHalf.w<0.5)return way;
+    float3 local=place-secondProbeCenter.xyz;
+    float3 halfSize=secondProbeHalf.xyz;
+    if(any(abs(local)>halfSize))return way;
+    float3 hit=float3(1e20,1e20,1e20);
+    [unroll] for(int axis=0;axis<3;++axis)
+        if(abs(way[axis])>1e-6)
+            hit[axis]=((way[axis]>0.0?halfSize[axis]:-halfSize[axis])-local[axis])/way[axis];
+    float distanceToWall=min(hit.x,min(hit.y,hit.z));
+    float3 projected=local+way*distanceToWall;
+    return distanceToWall>=0.0&&distanceToWall<1e19&&dot(projected,projected)>1e-10?normalize(projected):way;
+}
+float3 projectedEnvironment(float3 place,float3 way,float rough)
+{
+    float3 first=skyAt(probeWay(place,way),rough);
+    if(secondProbeCenter.w<=0.0)return first;
+    float3 second=secondProbeImage.SampleLevel(skySampler,skyPlace(secondProbeWay(place,way)),rough*secondProbeInfo.x).rgb;
+    return lerp(first,second,saturate(secondProbeCenter.w));
+}
+)");
+                source.insert(declaration+fields.size(),"\n    float4 secondProbeCenter, secondProbeHalf, secondProbeInfo;");
+                source.replace(source.find(oldCall),oldCall.size(),"projectedEnvironment(place, reflect(-toEye, normal), rough)");
+                return source;
+            }
+            bool supportsProjectedProbeBlend() override
+            {
+                if(!m_dualProbeTried)
+                {
+                    m_dualProbeTried=true;
+                    const auto source=dualProbeSource();
+                    char error[1024]={};
+                    if(!source.empty())m_dualProbeCode=compile(std::string("#define meshPs effectMain\n")+source,"ps_5_0",error,sizeof(error));
+                    if(m_dualProbeCode)
+                    {
+                        State trialState={};
+                        trialState.vs=shaders12::meshVs;trialState.vsSize=sizeof(shaders12::meshVs);
+                        trialState.ps=m_dualProbeCode->GetBufferPointer();trialState.psSize=static_cast<u32>(m_dualProbeCode->GetBufferSize());
+                        trialState.layout=LayoutMesh;trialState.blend=static_cast<u8>(Blend::None);
+                        trialState.depth=DepthWrite;trialState.raster=RasterBack;
+                        trialState.topology=static_cast<u8>(D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+                        trialState.targets=1;trialState.samples=1;trialState.formats[0]=DXGI_FORMAT_R8G8B8A8_UNORM;
+                        trialState.depthFormat=DXGI_FORMAT_D24_UNORM_S8_UINT;
+                        auto* trial=makePipeline(trialState);
+                        if(!trial)release(m_dualProbeCode);
+                        else release(trial);
+                    }
+                    if(!m_dualProbeCode)NX_WARN("d3d12: dual probe projection unavailable: %s",error);
+                }
+                return m_dualProbeCode!=nullptr;
+            }
             bool supportsLightmapUv() override
             {
                 if(m_lightmapTried)return m_lightmapVs&&m_lightmapPs;
                 m_lightmapTried=true;
-                const std::string shared=std::string(shaders::kMeshSource)+R"(
+                const bool dual=supportsProjectedProbeBlend();
+                const std::string shared=(dual?dualProbeSource():std::string(shaders::kMeshSource))+R"(
 struct LightmapOut
 {
     float4 color : COLOR;
@@ -927,7 +993,7 @@ LightmapOut effectMain(MeshIn input,float2 baked : TEXCOORD1)
     return o;
 }
 )";
-                const std::string pixel=shared+R"(
+                std::string pixel=shared+R"(
 Texture2D bakedImage : register(t5);
 SamplerState bakedSampler : register(s5);
 // Baked irradiance already includes diffuse sun, ambient, point lights and
@@ -997,6 +1063,12 @@ float4 effectMain(LightmapOut input) : SV_Target
     return float4(lit,base.a);
 }
 )";
+                if(dual)
+                {
+                    const std::string oldCall="skyAt(probeWay(place,reflect(-toEye,normal)),rough)";
+                    const auto at=pixel.find(oldCall);
+                    if(at!=std::string::npos)pixel.replace(at,oldCall.size(),"projectedEnvironment(place,reflect(-toEye,normal),rough)");
+                }
                 char error[1024]={};
                 m_lightmapVs=compile(vertex,"vs_5_0",error,sizeof(error));
                 if(m_lightmapVs)m_lightmapPs=compile(pixel,"ps_5_0",error,sizeof(error));
@@ -1080,6 +1152,10 @@ float4 effectMain(LightmapOut input) : SV_Target
                     m_sampler[6] = m_wrap;
                     m_samplerDirty = true;
                 }
+                TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
+                m_dualProbeActive=sky&&second&&view.secondProbeWeight>0&&m_dualProbeCode;
+                if(m_dualProbeActive)bind(kSecondProbeSlot,*second);
+                else unbind(kSecondProbeSlot);
                 m_probeMeshActive=sky&&u.probeHalf[3]>0;
                 if(m_probeMeshActive&&!m_probeMeshTried)
                 {
@@ -1088,7 +1164,16 @@ float4 effectMain(LightmapOut input) : SV_Target
                     m_probeMeshCode=compile(std::string("#define meshPs effectMain\n")+shaders::kMeshSource,"ps_5_0",error,sizeof(error));
                     if(!m_probeMeshCode)NX_WARN("d3d12: probe projection unavailable: %s",error);
                 }
-                m_viewCb = constants(&u, sizeof(u));
+                struct ExtendedView {ViewUniforms base;float center[4],half[4],info[4];};
+                ExtendedView extended{};extended.base=u;
+                if(m_dualProbeActive)
+                {
+                    put(extended.center,view.secondProbeCenter,view.secondProbeWeight);
+                    const auto half=view.secondProbeHalf;
+                    put(extended.half,half,half.x>0&&half.y>0&&half.z>0?1.f:0.f);
+                    extended.info[0]=mipsOf(second->info.width,second->info.height);
+                }
+                m_viewCb = constants(&extended, sizeof(extended));
                 m_cbDirty = true;
                 m_viewTime = view.time;
                 sceneOf(view, m_scene);
@@ -1135,9 +1220,9 @@ float4 effectMain(LightmapOut input) : SV_Target
                     }
                     else
                     {
-                        const bool projected=m_probeMeshActive&&m_probeMeshCode;
+                        auto* projected=m_dualProbeActive?m_dualProbeCode:(m_probeMeshActive?m_probeMeshCode:nullptr);
                         setShaders(copies ? shaders12::meshCopiesVs : shaders12::meshVs, copies ? sizeof(shaders12::meshCopiesVs) : sizeof(shaders12::meshVs),
-                            projected?m_probeMeshCode->GetBufferPointer():shaders12::meshPs,projected?m_probeMeshCode->GetBufferSize():sizeof(shaders12::meshPs));
+                            projected?projected->GetBufferPointer():shaders12::meshPs,projected?projected->GetBufferSize():sizeof(shaders12::meshPs));
                     }
                 }
                 m_state.layout = copies ? LayoutCopies : LayoutMesh;
@@ -2187,10 +2272,13 @@ float4 effectMain(LightmapOut input) : SV_Target
                     params[i].Descriptor.ShaderRegister = i;
                     params[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
                 }
-                const D3D12_DESCRIPTOR_RANGE pictures = { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kSrvs, 0, 0, 0 };
+                const D3D12_DESCRIPTOR_RANGE pictures[] = {
+                    { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kSecondProbeSlot, 0, 0, 0 },
+                    { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 12, 0, kSecondProbeSlot }
+                };
                 const D3D12_DESCRIPTOR_RANGE samplers = { D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, kSamplers, 0, 0, 0 };
                 params[kCbs].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-                params[kCbs].DescriptorTable = { 1, &pictures };
+                params[kCbs].DescriptorTable = { 2, pictures };
                 params[kCbs].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
                 params[kCbs + 1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
                 params[kCbs + 1].DescriptorTable = { 1, &samplers };
@@ -3832,6 +3920,8 @@ float4 effectMain(LightmapOut input) : SV_Target
             Scissor m_area;
             float m_viewTime = 0;
             ID3DBlob* m_probeMeshCode=nullptr;
+            ID3DBlob* m_dualProbeCode=nullptr;
+            bool m_dualProbeActive=false,m_dualProbeTried=false;
             ID3DBlob* m_lightmapVs=nullptr,*m_lightmapPs=nullptr;
             bool m_lightmapTried=false;
             bool m_probeMeshActive=false,m_probeMeshTried=false;
