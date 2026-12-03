@@ -7,6 +7,7 @@
 #include "tools/blueprint/native_assets.h"
 #include "studio_deploy_embedded.h"
 #include "tools/blueprint/graph_geometry.h"
+#include "tools/blueprint/studio_diff.h"
 #include "tools/blueprint/studio_appearance.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_script_objects.h"
@@ -455,7 +456,7 @@ namespace nx
         const auto on=[](bool value){return value?"On":"Off";};
         if(group==0)return {"Projects / new / open","Save    Ctrl+S","Save as...","Export project","Return to Nexgen Redux"};
         if(group==1)return {"Undo    Ctrl+Z","Redo    Ctrl+Y",graph?"Graph layout and commands":"Graph commands (Graph tab)","Function signature / level events","Toggle public / private","Editor settings..."};
-        if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight)),"Hide Unrelated: "+std::string(on(m_hideUnrelated)),"Output Log..."};
+        if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight)),"Hide Unrelated: "+std::string(on(m_hideUnrelated)),"Output Log...","Blueprint Diff..."};
         if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint",std::string("Desktop trace: ")+on(m_traceEnabled),"Inspect Xbox runtime actors..."};
         return {"Editor controls","About Blueprint Studio (Beta)"};
     }
@@ -555,6 +556,7 @@ namespace nx
         {
             if(row==0)openFloatingPanel(s,0);
             else if(row==5){leave();openOutput(s);}
+            else if(row==6){leave();openDiff(s);}
             else if(graphOnly())
             {
                 if(row==4){if(graphNavigationAvailable()){m_hideUnrelated=!m_hideUnrelated;m_status=m_hideUnrelated?"Hide Unrelated enabled: select nodes to focus their dependencies.":"Hide Unrelated disabled.";}}
@@ -729,7 +731,7 @@ namespace nx
     void BlueprintWorkspace::resetGraphTabs()
     {
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
-        m_outputEntries.clear();m_outputOpen=false;m_outputQuery.clear();m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);
+        m_outputEntries.clear();m_diffEntries.clear();m_outputDiff=false;m_outputOpen=false;m_outputQuery.clear();m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);
         m_locationBack.clear();m_locationForward.clear();m_graphBookmarks.clear();m_restoringLocation=false;
         m_traceRunFiltered=false;m_traceRunFilter=0;m_traceActorEpoch=m_traceActorEntity=0;
         m_nextBookmark=1;m_bookmarkBaseline.clear();m_bookmarkProtected=false;
@@ -7958,9 +7960,10 @@ namespace nx
         const auto lower=[](std::string value){for(char& ch:value)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));return value;};
         const auto query=lower(m_outputQuery);
         std::vector<size_t> rows;
-        for(size_t i=m_outputEntries.size();i>0;--i)
+        const auto& entries=m_outputDiff?m_diffEntries:m_outputEntries;
+        for(size_t i=entries.size();i>0;--i)
         {
-            const auto& entry=m_outputEntries[i-1];
+            const auto& entry=entries[i-1];
             if(m_outputErrors&&!entry.error)continue;
             if(query.empty()||lower(entry.source+" "+entry.message).find(query)!=std::string::npos)rows.push_back(i-1);
         }
@@ -7968,11 +7971,28 @@ namespace nx
     }
     void BlueprintWorkspace::openOutput(Services& s)
     {
-        m_outputOpen=true;m_outputFirst=0;m_outputQuery.clear();m_outputErrors=false;
+        m_outputDiff=false;m_outputOpen=true;m_outputFirst=0;m_outputQuery.clear();m_outputErrors=false;
+        s.input->setTyping(true);
+    }
+    void BlueprintWorkspace::openDiff(Services& s)
+    {
+        if(m_fileBaseline.empty()){m_status="Save the project before comparing changes.";return;}
+        BlueprintDocument saved;std::string before,after,error;StudioDiff diff;
+        if(!saved.load(m_fileBaseline.data(),m_fileBaseline.size(),error)||!saved.serialize(before,error)||
+            !m_document.serialize(after,error)||!compareStudioSnapshots(before,after,diff))
+        {m_status="Could not compare project snapshots: "+error;return;}
+        m_diffEntries.clear();m_diffOmitted=diff.omitted;
+        for(const auto& row:diff.rows)
+        {
+            BlueprintLocation location;location.graph=row.graph;location.node=row.node;
+            if(location.graph<m_document.graphs.size()&&location.node>=m_document.graphs[location.graph].nodes.size()&&!m_document.graphs[location.graph].nodes.empty())location.node=0;
+            m_diffEntries.push_back({row.path,"Saved: "+row.before+"\nCurrent: "+row.after,!row.layout,m_document.revision(),location});
+        }
+        m_outputDiff=true;m_outputOpen=true;m_outputFirst=0;m_outputQuery.clear();m_outputErrors=false;m_outputSelected=static_cast<size_t>(-1);
         s.input->setTyping(true);
     }
     void BlueprintWorkspace::closeOutput(Input& input)
-    {m_outputOpen=false;input.setTyping(false);}
+    {m_outputOpen=false;m_outputDiff=false;m_diffEntries.clear();input.setTyping(false);}
     bool BlueprintWorkspace::updateOutput(Services& s,float x,float y,bool click)
     {
         if(!m_outputOpen)return false;
@@ -7980,7 +8000,7 @@ namespace nx
         const float left=(kWidth-960)*.5f,top=(kHeight-500)*.5f;
         if(click&&in(x,y,left+900,top+8,left+950,top+38)){closeOutput(input);return true;}
         if(click&&in(x,y,left+720,top+46,left+832,top+76)){m_outputErrors=!m_outputErrors;m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);return true;}
-        if(click&&in(x,y,left+838,top+46,left+950,top+76)){m_outputEntries.clear();m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);return true;}
+        if(click&&in(x,y,left+838,top+46,left+950,top+76)){if(m_outputDiff)openDiff(s);else{m_outputEntries.clear();m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);}return true;}
         for(u32 i=0;i<input.typedCount();++i)
         {
             const auto ch=input.typed(i);
@@ -7999,11 +8019,12 @@ namespace nx
             const auto at=m_outputFirst+static_cast<size_t>((y-top-86)/34.f);
             if(at<rows.size())m_outputSelected=rows[at];
         }
-        if(click&&in(x,y,left+786,top+454,left+950,top+488)&&m_outputSelected<m_outputEntries.size())
+        const auto& entries=m_outputDiff?m_diffEntries:m_outputEntries;
+        if(click&&in(x,y,left+786,top+454,left+950,top+488)&&m_outputSelected<entries.size())
         {
-            const auto entry=m_outputEntries[m_outputSelected];
+            const auto entry=entries[m_outputSelected];
             if(entry.revision==m_document.revision()&&entry.location.graph<m_document.graphs.size()&&entry.location.node<m_document.graphs[entry.location.graph].nodes.size())
-            {closeOutput(input);focusDiagnostic(entry.location);m_status="Opened diagnostic source.";}
+            {const bool diff=m_outputDiff;closeOutput(input);focusDiagnostic(entry.location);if(diff)m_diagnostic={};m_status=diff?"Opened changed graph.":"Opened diagnostic source.";}
         }
         return true;
     }
@@ -8012,31 +8033,32 @@ namespace nx
         if(!m_outputOpen)return;
         const float x=(kWidth-960)*.5f,y=(kHeight-500)*.5f;
         c.rect(0,0,kWidth,kHeight,{0,0,0,0.60f});c.roundRect(x,y,960,500,7,studioChrome);
-        c.text(*m_font,"OUTPUT LOG / COMPILER DIAGNOSTICS",x+14,y+12,accent);
+        c.text(*m_font,m_outputDiff?"BLUEPRINT DIFF / LAST SAVED VS CURRENT":"OUTPUT LOG / COMPILER DIAGNOSTICS",x+14,y+12,accent);
         studioButton(c,x+900,y+8,50,30,studioRaised);c.text(*m_font,"X",x+925,y+13,text,Align::Center);
         studioButton(c,x+10,y+46,704,30,studioField,accent);
-        c.clip(x+14,y+46,696,30);drawEntryText(c,m_outputQuery.c_str(),x+18,y+51,text,true,"Filter compiler, validation, preview and export...",Align::Left,684);c.noClip();
-        studioButton(c,x+720,y+46,112,30,m_outputErrors?studioSelected:studioRaised);c.text(*m_font,m_outputErrors?"Errors only":"All messages",x+776,y+51,text,Align::Center);
-        studioButton(c,x+838,y+46,112,30,studioRaised);c.text(*m_font,"Clear log",x+894,y+51,text,Align::Center);
+        c.clip(x+14,y+46,696,30);drawEntryText(c,m_outputQuery.c_str(),x+18,y+51,text,true,m_outputDiff?"Filter graph, node, connection or property...":"Filter compiler, validation, preview and export...",Align::Left,684);c.noClip();
+        studioButton(c,x+720,y+46,112,30,m_outputErrors?studioSelected:studioRaised);c.text(*m_font,m_outputDiff?(m_outputErrors?"No layout":"All changes"):(m_outputErrors?"Errors only":"All messages"),x+776,y+51,text,Align::Center);
+        studioButton(c,x+838,y+46,112,30,studioRaised);c.text(*m_font,m_outputDiff?"Refresh":"Clear log",x+894,y+51,text,Align::Center);
         const auto rows=outputRows();
+        const auto& entries=m_outputDiff?m_diffEntries:m_outputEntries;
         for(size_t i=0;i<7&&m_outputFirst+i<rows.size();++i)
         {
-            const auto at=rows[m_outputFirst+i];const auto& entry=m_outputEntries[at];const float yy=y+86+34.f*static_cast<float>(i);
+            const auto at=rows[m_outputFirst+i];const auto& entry=entries[at];const float yy=y+86+34.f*static_cast<float>(i);
             c.rect(x+10,yy,940,32,at==m_outputSelected?studioSelected:studioPanel);
-            const std::string label=std::string(entry.error?"ERROR  ":"INFO  ")+entry.source+" / "+entry.message;
-            c.clip(x+16,yy,928,32);c.text(*m_font,label.c_str(),x+18,yy+7,entry.error?Color{0.95f,0.45f,0.48f,1}:text);c.noClip();
+            const std::string label=m_outputDiff?std::string(entry.error?"CHANGE  ":"LAYOUT  ")+entry.source:std::string(entry.error?"ERROR  ":"INFO  ")+entry.source+" / "+entry.message;
+            c.clip(x+16,yy,928,32);c.text(*m_font,label.c_str(),x+18,yy+7,entry.error&&!m_outputDiff?Color{0.95f,0.45f,0.48f,1}:text);c.noClip();
         }
-        if(rows.empty())c.text(*m_font,"No matching log entries.",x+18,y+100,muted);
+        if(rows.empty())c.text(*m_font,m_outputDiff?"No matching saved-project changes.":"No matching log entries.",x+18,y+100,muted);
         bool navigable=false;
-        if(m_outputSelected<m_outputEntries.size())
+        if(m_outputSelected<entries.size())
         {
-            const auto& entry=m_outputEntries[m_outputSelected];
+            const auto& entry=entries[m_outputSelected];
             navigable=entry.revision==m_document.revision()&&entry.location.graph<m_document.graphs.size()&&entry.location.node<m_document.graphs[entry.location.graph].nodes.size();
             c.rect(x+10,y+332,940,112,studioPanel);
             c.clip(x+18,y+338,924,102);c.paragraph(*m_font,entry.message.c_str(),x+18,y+338,924,text);c.noClip();
         }
-        c.text(*m_font,(std::to_string(rows.size())+" messages | Source links require unchanged document revision").c_str(),x+16,y+461,muted);
-        studioButton(c,x+786,y+454,164,34,studioRaised,navigable?accent:studioBorder);c.text(*m_font,"Go to source",x+868,y+461,navigable?text:muted,Align::Center);
+        c.text(*m_font,(std::to_string(rows.size())+(m_outputDiff?" changes | omitted: "+std::to_string(m_diffOmitted):" messages | Source links require unchanged document revision")).c_str(),x+16,y+461,muted);
+        studioButton(c,x+786,y+454,164,34,studioRaised,navigable?accent:studioBorder);c.text(*m_font,m_outputDiff?"Open graph":"Go to source",x+868,y+461,navigable?text:muted,Align::Center);
     }
     bool BlueprintWorkspace::compileOnly(Services& s)
     {

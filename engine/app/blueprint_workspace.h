@@ -112,7 +112,10 @@ namespace nx
         bool m_compileSucceeded=false;
         struct OutputEntry {std::string source,message;bool error=false;size_t revision=0;BlueprintLocation location;};
         std::vector<OutputEntry> m_outputEntries;
-        bool m_outputOpen=false,m_outputErrors=false;
+        bool m_outputOpen=false,m_outputErrors=false,m_outputDiff=false;
+        std::vector<OutputEntry> m_diffEntries;
+        size_t m_diffOmitted=0;
+        void openDiff(Services& s);
         size_t m_outputFirst=0,m_outputSelected=static_cast<size_t>(-1);
         std::string m_outputQuery;
         void appendOutput(const std::string& source,const std::string& message,bool error,BlueprintLocation location={});

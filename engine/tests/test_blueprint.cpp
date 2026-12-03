@@ -18,6 +18,7 @@
 #include "tools/blueprint/graph_geometry.h"
 #include "tools/blueprint/studio_appearance.h"
 #include "tools/blueprint/trace_actor_filter.h"
+#include "tools/blueprint/studio_diff.h"
 #ifdef NX_DESKTOP_BLUEPRINT
 #include "app/blueprint_workspace.h"
 #include "script/debugger.h"
@@ -44,6 +45,23 @@ namespace
     }
 }
 
+NX_TEST(blueprintSavedSnapshotDiff)
+{
+    const std::string saved=R"({"graphs":[{"owner":"Screen","name":"update","nodes":[{"id":"a","x":1,"kind":"entry"},{"id":"b","kind":"literal:int","value":"4"}],"links":[{"from":"a","to":"b","output":"then","input":"in"}]}]})";
+    const std::string changed=R"({"graphs":[{"owner":"Screen","name":"update","nodes":[{"id":"b","kind":"literal:int","value":"5"},{"id":"a","x":2,"kind":"entry"}],"links":[]}]})";
+    StudioDiff diff;
+    NX_EXPECT(compareStudioSnapshots(saved,saved,diff)&&diff.rows.empty());
+    NX_EXPECT(compareStudioSnapshots(saved,changed,diff)&&diff.rows.size()==3);
+    size_t layout=0,values=0,links=0;
+    for(const auto& row:diff.rows)
+    {
+        if(row.layout){++layout;NX_EXPECT(row.node==1);}
+        if(row.path.find("/nodes/b/value")!=std::string::npos){++values;NX_EXPECT(row.node==0&&row.before=="4"&&row.after=="5");}
+        if(row.path.find("/links/")!=std::string::npos)++links;
+    }
+    NX_EXPECT(layout==1&&values==1&&links==1);
+    NX_EXPECT(!compareStudioSnapshots("{}",changed,diff));
+}
 NX_TEST(blueprintRemoteTraceActorFilter)
 {
     StudioTraceActorFilter filter;
