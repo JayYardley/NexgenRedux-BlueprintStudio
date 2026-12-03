@@ -1,6 +1,8 @@
 #pragma once
 #include "gpu/gpu.h"
-#include <math.h>
+#include "base/json_tree.h"
+#include <string>
+#include <cmath>
 
 namespace nx::studioAppearance
 {
@@ -54,6 +56,84 @@ namespace nx::studioAppearance
     inline Color readable(Color fill)
     {
         return luminance(fill)>.179f?Color{0,0,0,1}:Color{1,1,1,1};
+    }
+    // Store RGB as 1 + the packed value, reserving 0 for the preset accent.
+    inline bool parseAccent(const std::string& value,unsigned& result)
+    {
+        if(value.empty()||value=="Default"){result=0;return true;}
+        const size_t start=value[0]=='#'?1u:0u;
+        if(value.size()!=start+6)return false;
+        unsigned rgb=0;
+        for(size_t i=start;i<value.size();++i)
+        {
+            const char c=value[i];
+            const unsigned digit=c>='0'&&c<='9'?static_cast<unsigned>(c-'0'):
+                c>='a'&&c<='f'?static_cast<unsigned>(c-'a'+10):
+                c>='A'&&c<='F'?static_cast<unsigned>(c-'A'+10):16u;
+            if(digit>=16)return false;
+            rgb=rgb*16+digit;
+        }
+        result=rgb+1;return true;
+    }
+    inline std::string accentText(unsigned value)
+    {
+        if(!value||value>0x1000000u)return "Default";
+        const unsigned rgb=value-1;const char digits[]="0123456789ABCDEF";
+        std::string text="#000000";
+        for(unsigned i=0;i<6;++i)text[6-i]=digits[(rgb>>(i*4))&15u];
+        return text;
+    }
+    inline Color mix(Color a,Color b,float t)
+    {return {a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};}
+    inline Palette customized(unsigned theme,unsigned accent)
+    {
+        auto p=palette(theme);
+        if(!accent||accent>0x1000000u)return p;
+        const unsigned rgb=accent-1;
+        const Color raw={static_cast<float>((rgb>>16)&255u)/255.f,
+            static_cast<float>((rgb>>8)&255u)/255.f,static_cast<float>(rgb&255u)/255.f,1};
+        const Color toward=readable(p.raised);
+        p.accent=raw;
+        for(unsigned i=0;i<20;++i)
+        {
+            if(contrast(p.accent,p.raised)>=4.5f&&contrast(p.accent,p.canvas)>=4.5f&&
+               contrast(p.accent,p.field)>=4.5f)break;
+            p.accent=mix(raw,toward,static_cast<float>(i+1)/20.f);
+        }
+        p.action=mix(p.raised,raw,.20f);p.selected=mix(p.raised,raw,.28f);
+        if(contrast(p.text,p.action)<4.5f)p.action=p.raised;
+        if(contrast(p.text,p.selected)<4.5f)p.selected=p.raised;
+        return p;
+    }
+    struct Profile
+    {
+        unsigned theme=0,vision=0,accent=0,wireWidth=1;
+        bool shapes=false;
+    };
+    inline std::string exportProfile(const Profile& p)
+    {
+        return "{\"version\":1,\"kind\":\"StudioAppearance\",\"theme\":"+std::to_string(p.theme)+
+            ",\"vision\":"+std::to_string(p.vision)+",\"accent\":\""+accentText(p.accent)+
+            "\",\"wireWidth\":"+std::to_string(p.wireWidth)+",\"shapes\":"+(p.shapes?"true":"false")+"}\n";
+    }
+    inline bool importProfile(const char* bytes,size_t length,Profile& result)
+    {
+        JsonTree tree;
+        if(!bytes||!length||length>4096||!tree.parse(bytes,length))return false;
+        const auto root=tree.root();
+        if(!root["version"].isNumber()||root["version"].number()!=1||!root["kind"].isString()||
+            std::string(root["kind"].text())!="StudioAppearance"||
+            root["shapes"].type()!=JsonTree::Type::Bool||!root["accent"].isString())return false;
+        Profile staged;
+        const auto read=[&](const char* key,unsigned lo,unsigned hi,unsigned& out)
+        {
+            const auto v=root[key];const float n=v.number();
+            if(!v.isNumber()||!std::isfinite(n)||n<static_cast<float>(lo)||n>static_cast<float>(hi)||floorf(n)!=n)return false;
+            out=static_cast<unsigned>(n);return true;
+        };
+        if(!read("theme",0,themeCount-1,staged.theme)||!read("vision",0,visionCount-1,staged.vision)||
+            !read("wireWidth",1,3,staged.wireWidth)||!parseAccent(root["accent"].text(),staged.accent))return false;
+        staged.shapes=root["shapes"].flag();result=staged;return true;
     }
     // Semantic groups: boolean, string, decimal, integer, vector, object.
     // These palettes aid discrimination; they are not simulated vision or a

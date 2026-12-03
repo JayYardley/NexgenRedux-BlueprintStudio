@@ -50,7 +50,7 @@ namespace nx
         constexpr const char* variableTypes[]={"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Voice","Curve@","Batch@","Packed@","Zip@","Font@","Texture@","Model@","array<int>","array<uint>","array<float>","array<bool>","array<string>","array<Vec2>","array<Color>","array<Entity@>","array<Texture@>","array<Model@>","array<Sound@>","array<Font@>","array<Widget@>","BP_MapInt","BP_MapString","BP_SetInt","BP_SetString"};
         // Single active Studio workspace (the platform owns its editor lease).
         studioAppearance::Palette appearance=studioAppearance::palette(0);
-        unsigned appearanceTheme=0,appearanceVision=0;
+        unsigned appearanceTheme=0,appearanceVision=0,appearanceWireWidth=1,appearanceAccent=0;
         bool appearanceShapes=false;
         const Color& text=appearance.text;
         const Color& muted=appearance.muted;
@@ -64,10 +64,11 @@ namespace nx
         const Color& studioAction=appearance.action;
         const Color& studioSelected=appearance.selected;
         const Color& studioNodeBody=appearance.node;
-        void applyAppearance(unsigned theme,unsigned vision,bool shapes)
+        void applyAppearance(unsigned theme,unsigned vision,bool shapes,unsigned customAccent,unsigned wireWidth)
         {
             appearanceTheme=theme;appearanceVision=vision;appearanceShapes=shapes;
-            appearance=studioAppearance::palette(theme);
+            appearanceAccent=customAccent;appearanceWireWidth=wireWidth;
+            appearance=studioAppearance::customized(theme,customAccent);
         }
         unsigned studioPropertyColumns(bool wide,float){return wide?1u:3u;}
         const char* studioPropertyLabel(const char* name)
@@ -238,6 +239,7 @@ namespace nx
         Color pinColor(const std::string& type)
         {
             if(type=="exec")return text;
+            if(!appearanceVision&&appearanceAccent&&pinGroup(type)==5)return accent;
             if(!appearanceVision&&!appearanceTheme)
             {
                 if(type.rfind("local:",0)==0)return {0.95f,0.68f,0.35f,1};
@@ -349,7 +351,7 @@ namespace nx
         return "{\"version\":1,\"left\":"+std::to_string(m_leftPanel)+",\"graphRight\":"+std::to_string(m_graphRightPanel)+
             ",\"actorRight\":"+std::to_string(m_actorRightPanel)+",\"scale\":"+std::to_string(m_uiScale)+
             ",\"componentRows\":"+std::to_string(m_componentRowBias)+",\"navRows\":"+std::to_string(m_navRowBias)+",\"paletteRows\":"+std::to_string(m_paletteRowBias)+
-            ",\"appearanceTheme\":"+std::to_string(m_appearanceTheme)+",\"appearanceVision\":"+std::to_string(m_appearanceVision)+",\"appearanceShapes\":"+(m_appearanceShapes?"true":"false")+
+            ",\"appearanceTheme\":"+std::to_string(m_appearanceTheme)+",\"appearanceVision\":"+std::to_string(m_appearanceVision)+",\"appearanceShapes\":"+(m_appearanceShapes?"true":"false")+",\"appearanceAccent\":"+std::to_string(m_appearanceAccent)+",\"appearanceWireWidth\":"+std::to_string(m_appearanceWireWidth)+
             ",\"sceneFlightSpeed\":"+std::to_string(m_sceneFlightSpeed)+",\"sceneCameraFov\":"+std::to_string(m_sceneCameraFov)+
             ",\"autosaveSeconds\":"+std::to_string(m_autosaveSeconds)+",\"autosaveProject\":"+(m_autosaveProject?"true":"false")+",\"sceneDefaultPlane\":"+std::to_string(m_sceneDefaultPlane)+",\"sceneFreeLook\":"+(m_sceneFreeLook?"true":"false")+
             ",\"sceneSky\":"+(m_sceneSky?"true":"false")+",\"sceneGrid\":"+(m_sceneGrid?"true":"false")+",\"sceneSelectedCollision\":"+(m_sceneSelectedCollision?"true":"false")+
@@ -373,7 +375,7 @@ namespace nx
         m_componentRowBias=m_navRowBias=m_paletteRowBias=0;
         m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetPaletteFraction=0.38f;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=280;m_sceneSplitter=0;
         m_wireStyle=0;m_confirmDelete=true;m_skipDeleteConfirmation=false;m_deleteSelection.clear();
-        m_appearanceTheme=m_appearanceVision=0;m_appearanceShapes=false;
+        m_appearanceTheme=m_appearanceVision=m_appearanceAccent=0;m_appearanceWireWidth=1;m_appearanceShapes=false;
         m_sceneFlightSpeed=12.f;m_sceneCameraFov=55.f;m_sceneSky=m_sceneGrid=m_sceneInvertYaw=m_sceneSelectedCollision=true;m_sceneInvertPitch=false;m_sceneFreeLook=true;m_sceneDefaultPlane=0;m_autosaveSeconds=2.f;m_autosaveProject=false;
         FileData file;JsonTree tree;
         if(s.platform->readFile("own/blueprint-editor-layout.json",file,MemTag::General)&&file.size&&file.size<=4096&&
@@ -409,6 +411,8 @@ namespace nx
                 m_appearanceTheme=static_cast<unsigned>(bounded("appearanceTheme",0,0,studioAppearance::themeCount-1));
                 m_appearanceVision=static_cast<unsigned>(bounded("appearanceVision",0,0,studioAppearance::visionCount-1));
                 m_appearanceShapes=root["appearanceShapes"].flag();
+                m_appearanceAccent=static_cast<unsigned>(bounded("appearanceAccent",0,0,16777216.f));
+                m_appearanceWireWidth=static_cast<unsigned>(bounded("appearanceWireWidth",1,1,3));
                 m_confirmDelete=root["confirmDelete"].type()!=JsonTree::Type::Bool||root["confirmDelete"].flag();
                 m_contentDockSide=static_cast<unsigned>(bounded("contentSide",0,0,2));
                 m_contentSideWidth=bounded("contentSideWidth",300,260,480);
@@ -416,7 +420,7 @@ namespace nx
                 NX_INFO("Blueprint Studio: restored editor layout");
             }
         }
-        applyAppearance(m_appearanceTheme,m_appearanceVision,m_appearanceShapes);
+        applyAppearance(m_appearanceTheme,m_appearanceVision,m_appearanceShapes,m_appearanceAccent,m_appearanceWireWidth);
         m_layoutBaseline=layoutBytes();
     }
     void BlueprintWorkspace::saveLayout(Services& s)
@@ -9787,7 +9791,12 @@ namespace nx
             const auto flag=[](bool b){return b?"On":"Off";};
             add("appearanceTheme","Appearance theme (activate to cycle)",studioAppearance::themeName(m_appearanceTheme));
             add("appearanceVision","Graph colour accessibility (activate to cycle)",studioAppearance::visionName(m_appearanceVision));
-            add("appearanceShapes","Distinguish graph pins by shape",flag(m_appearanceShapes||m_appearanceVision!=0));
+            add("appearanceShapes","Extra graph pin shapes (automatic with accessible palette)",flag(m_appearanceShapes));
+            add("appearanceAccent","Custom accent (#RRGGBB or Default)",studioAppearance::accentText(m_appearanceAccent),true);
+            add("appearanceWireWidth","Graph wire weight (1 normal, 2 bold, 3 heavy)",std::to_string(m_appearanceWireWidth),true);
+            add("appearanceExport","Export appearance profile","own/studio-appearance.json");
+            add("appearanceImport","Import appearance profile","own/studio-appearance.json");
+            add("appearanceReset","Reset appearance only");
             add("freeLook","Camera: first-person look",flag(m_sceneFreeLook));add("fov","Camera field of view (30-100)",sceneNumber(m_sceneCameraFov),true);
             add("speed","Camera speed (units/s)",sceneNumber(m_sceneFlightSpeed),true);add("plane","Placement plane Y",sceneNumber(m_sceneDefaultPlane),true);
             add("sky","Editor sky",flag(m_sceneSky));add("grid","World grid",flag(m_sceneGrid));add("selectedCollision","Scene selected collision",flag(m_sceneSelectedCollision));add("yaw","Invert horizontal rotation",flag(m_sceneInvertYaw));add("pitch","Invert vertical rotation",flag(m_sceneInvertPitch));
@@ -10060,7 +10069,12 @@ namespace nx
             if(kind==StudioPanel::EditorSettings)
             {
                 const auto& key=command.key;
-                if(command.action==StudioPanelAction::Apply)
+                if(command.action==StudioPanelAction::Apply&&key=="appearanceAccent")
+                {
+                    if(!studioAppearance::parseAccent(command.value,m_appearanceAccent))
+                    {m_status="Use #RRGGBB or Default.";continue;}
+                }
+                else if(command.action==StudioPanelAction::Apply)
                 {
                     char* tail=nullptr;const float value=std::strtof(command.value.c_str(),&tail);
                     if(command.value.empty()||tail!=command.value.c_str()+command.value.size()||!std::isfinite(value)){m_status="Enter a finite number.";continue;}
@@ -10070,23 +10084,41 @@ namespace nx
                     else if(key=="interval"){m_autosaveSeconds=std::clamp(value,0.f,3600.f);m_nextCheckpoint=m_nextProjectAutosave=0;}
                     else if(key=="density")m_uiScale=static_cast<unsigned>(std::clamp(value,0.f,3.f));
                     else if(key=="wires")m_wireStyle=static_cast<unsigned>(std::clamp(value,0.f,2.f));
+                    else if(key=="appearanceWireWidth")m_appearanceWireWidth=static_cast<unsigned>(std::clamp(std::round(value),1.f,3.f));
                     else continue;
                 }
                 else if(command.action==StudioPanelAction::Activate)
                 {
                     if(key=="appearanceTheme")m_appearanceTheme=(m_appearanceTheme+1)%studioAppearance::themeCount;
                     else if(key=="appearanceVision")m_appearanceVision=(m_appearanceVision+1)%studioAppearance::visionCount;
-                    else if(key=="appearanceShapes"){if(m_appearanceVision)m_appearanceVision=0;else m_appearanceShapes=!m_appearanceShapes;}
+                    else if(key=="appearanceShapes")m_appearanceShapes=!m_appearanceShapes;
+                    else if(key=="appearanceReset"){m_appearanceTheme=m_appearanceVision=m_appearanceAccent=0;m_appearanceWireWidth=1;m_appearanceShapes=false;}
+                    else if(key=="appearanceExport")
+                    {
+                        const studioAppearance::Profile profile{m_appearanceTheme,m_appearanceVision,m_appearanceAccent,m_appearanceWireWidth,m_appearanceShapes};
+                        if(writeVerified(s,"own/studio-appearance.json",studioAppearance::exportProfile(profile)))
+                            m_status="Exported own/studio-appearance.json. Share this file or keep a backup.";
+                        continue;
+                    }
+                    else if(key=="appearanceImport")
+                    {
+                        FileData file;studioAppearance::Profile profile;
+                        if(!s.platform->readFile("own/studio-appearance.json",file,MemTag::General)||
+                            !studioAppearance::importProfile(reinterpret_cast<const char*>(file.data),file.size,profile))
+                        {m_status="Invalid or missing own/studio-appearance.json. Preferences unchanged.";continue;}
+                        m_appearanceTheme=profile.theme;m_appearanceVision=profile.vision;m_appearanceAccent=profile.accent;
+                        m_appearanceWireWidth=profile.wireWidth;m_appearanceShapes=profile.shapes;
+                    }
                     else if(key=="cameraSlow"){m_sceneFlightSpeed=4;m_sceneCameraFov=50;}
                     else if(key=="cameraNormal"){m_sceneFlightSpeed=12;m_sceneCameraFov=55;}
                     else if(key=="cameraFast"){m_sceneFlightSpeed=48;m_sceneCameraFov=75;}
                     else if(key=="freeLook")m_sceneFreeLook=!m_sceneFreeLook;
                     else if(key=="sky")m_sceneSky=!m_sceneSky;else if(key=="grid")m_sceneGrid=!m_sceneGrid;else if(key=="selectedCollision")m_sceneSelectedCollision=!m_sceneSelectedCollision;else if(key=="yaw")m_sceneInvertYaw=!m_sceneInvertYaw;else if(key=="pitch")m_sceneInvertPitch=!m_sceneInvertPitch;
                     else if(key=="projectAutosave")m_autosaveProject=!m_autosaveProject;else if(key=="confirm")m_confirmDelete=!m_confirmDelete;
-                    else if(key=="reset"){m_sceneFlightSpeed=12;m_sceneCameraFov=55;m_sceneDefaultPlane=m_placementHeight=0;m_sceneFreeLook=m_sceneSky=m_sceneGrid=m_sceneInvertYaw=m_sceneSelectedCollision=m_confirmDelete=true;m_sceneInvertPitch=m_autosaveProject=false;m_autosaveSeconds=2;m_uiScale=m_wireStyle=m_appearanceTheme=m_appearanceVision=0;m_appearanceShapes=false;for(auto& tab:m_visualTabs)if(!tab.widget)tab.height=0;}
+                    else if(key=="reset"){m_sceneFlightSpeed=12;m_sceneCameraFov=55;m_sceneDefaultPlane=m_placementHeight=0;m_sceneFreeLook=m_sceneSky=m_sceneGrid=m_sceneInvertYaw=m_sceneSelectedCollision=m_confirmDelete=true;m_sceneInvertPitch=m_autosaveProject=false;m_autosaveSeconds=2;m_uiScale=m_wireStyle=m_appearanceTheme=m_appearanceVision=m_appearanceAccent=0;m_appearanceWireWidth=1;m_appearanceShapes=false;for(auto& tab:m_visualTabs)if(!tab.widget)tab.height=0;}
                     else continue;
                 }
-                applyAppearance(m_appearanceTheme,m_appearanceVision,m_appearanceShapes);
+                applyAppearance(m_appearanceTheme,m_appearanceVision,m_appearanceShapes,m_appearanceAccent,m_appearanceWireWidth);
                 m_placementReady=false;saveLayout(s);m_status="Editor preference saved.";NX_INFO("Blueprint Studio: editor setting %s changed",key.c_str());continue;
             }
             if(kind==StudioPanel::Windows)
@@ -11865,7 +11897,7 @@ namespace nx
                     const auto& a=points[j-1];const auto& b=points[j];
                     if(std::max(a.x,b.x)<areaLeft||std::min(a.x,b.x)>areaRight||std::max(a.y,b.y)<kTop||std::min(a.y,b.y)>kBottom)continue;
                     const bool exec=rows[l.from].outputTypes[pins.output]=="exec";
-                    const float thickness=wire==m_highlightWire?3.5f:(exec?2.5f:2.f)+2*pulse;
+                    const float thickness=(wire==m_highlightWire?3.5f:(exec?2.5f:2.f)+2*pulse)*static_cast<float>(appearanceWireWidth);
                     if(m_zoom>=0.55f&&(wire==m_highlightWire||pulse>0||graph.links.size()<=128))
                         c.line(a.x,a.y,b.x,b.y,thickness+4,{color.r,color.g,color.b,color.a*0.16f});
                     c.line(a.x,a.y,b.x,b.y,thickness,color);
@@ -11887,7 +11919,7 @@ namespace nx
                         const auto ink=pinColor((m_pendingOutput?rows[m_pending].outputTypes:rows[m_pending].inputTypes)[static_cast<size_t>(pin-pins.begin())]);
                         const std::vector<BlueprintDocument::Point> anchors=m_pendingOutput?std::vector<BlueprintDocument::Point>{{px,py},{m_pinX,m_pinY}}:std::vector<BlueprintDocument::Point>{{m_pinX,m_pinY},{px,py}};
                         const auto path=blueprintGraphWire(anchors,m_wireStyle,m_zoom,std::min(py,m_pinY),std::max(py,m_pinY),nullptr);
-                        for(size_t j=1;j<path.size();++j)c.line(path[j-1].x,path[j-1].y,path[j].x,path[j].y,2,ink);
+                        for(size_t j=1;j<path.size();++j)c.line(path[j-1].x,path[j-1].y,path[j].x,path[j].y,2.f*static_cast<float>(appearanceWireWidth),ink);
                     }
                 }
             }

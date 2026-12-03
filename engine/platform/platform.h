@@ -307,6 +307,7 @@ namespace nx
         if(row->key=="interval")return {0,3600,true};
         if(row->key=="density")return {0,3,false};
         if(row->key=="wires")return {0,2,false};
+        if(row->key=="appearanceWireWidth")return {1,3,false};
         return {};
     }
     enum class StudioPanelAction : u8 { None, Close, Activate, Apply };

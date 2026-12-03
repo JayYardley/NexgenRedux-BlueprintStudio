@@ -40,6 +40,31 @@ namespace
     }
 }
 
+NX_TEST(blueprintAppearanceProfile)
+{
+    using namespace studioAppearance;
+    unsigned rgb=0;
+    NX_EXPECT(parseAccent("#000000",rgb)&&rgb==1&&accentText(rgb)=="#000000");
+    NX_EXPECT(parseAccent("ff00a0",rgb)&&accentText(rgb)=="#FF00A0");
+    const auto previous=rgb;
+    NX_EXPECT(!parseAccent("#12GG00",rgb)&&rgb==previous);
+    const Profile original{3,2,rgb,3,true};
+    const auto bytes=exportProfile(original);
+    Profile copy;
+    NX_EXPECT(importProfile(bytes.data(),bytes.size(),copy));
+    NX_EXPECT(copy.theme==3&&copy.vision==2&&copy.accent==rgb&&copy.wireWidth==3&&copy.shapes);
+    const std::string bad="{\"version\":1,\"kind\":\"StudioAppearance\",\"theme\":999,\"vision\":0,\"accent\":\"Default\",\"wireWidth\":1,\"shapes\":false}";
+    NX_EXPECT(!importProfile(bad.data(),bad.size(),copy)&&copy.theme==3&&copy.accent==rgb);
+    for(unsigned theme=0;theme<themeCount;++theme)
+    {
+        for(unsigned value:{1u,0x1000000u,rgb})
+        {
+            const auto p=customized(theme,value);
+            NX_EXPECT(contrast(p.accent,p.raised)>=4.5f&&contrast(p.accent,p.canvas)>=4.5f);
+            NX_EXPECT(contrast(p.text,p.action)>=4.5f&&contrast(p.text,p.selected)>=4.5f);
+        }
+    }
+}
 NX_TEST(blueprintAppearancePalettes)
 {
     using namespace studioAppearance;

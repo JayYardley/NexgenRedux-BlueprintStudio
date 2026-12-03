@@ -84,7 +84,7 @@ namespace nx
         void openFloatingPanel(Services& s,unsigned panel);
         void updateFloatingPanels(Services& s);
         unsigned m_uiScale=0; // automatic, 100%, 125%, 150%
-        unsigned m_appearanceTheme=0,m_appearanceVision=0;
+        unsigned m_appearanceTheme=0,m_appearanceVision=0,m_appearanceAccent=0,m_appearanceWireWidth=1;
         bool m_appearanceShapes=false;
         void openActorGraph(bool construction);
         void loadLayout(Services& s);
