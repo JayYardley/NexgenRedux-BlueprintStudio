@@ -411,6 +411,58 @@ namespace nx
                 positions[k]=world.transformPoint({v.x,v.y,v.z});
             }
         }
+        // Extend a chart intrinsically along an existing edge. Reuse every
+        // known vertex exactly; reject inconsistent loops and distorted faces.
+        static bool unfoldFace(const MeshData& mesh,u32 candidate,const Vec3 (&positions)[3],
+            const u32* members,u32 memberCount,const IslandTriangle* islands,const u16* ids,Vec2 (&uv)[3])
+        {
+            bool known[3]={};u32 count=0;
+            for(u32 k=0;k<3;++k)
+            {
+                const u16 a=mesh.indices[candidate*3+k];
+                for(u32 i=0;i<memberCount;++i)for(u32 j=0;j<3;++j)
+                {
+                    const u16 b=mesh.indices[members[i]*3+j];
+                    if(!(ids?ids[a]==ids[b]:a==b))continue;
+                    const Vec2 at=islands[members[i]].uv[j];
+                    if(known[k])
+                    {
+                        if(uv[k].x!=at.x||uv[k].y!=at.y)return false;
+                    }
+                    else {uv[k]=at;known[k]=true;++count;}
+                }
+            }
+            if(count<2)return false;
+            if(count==2)
+            {
+                u32 c=0;while(known[c])++c;
+                const u32 a=(c+1)%3,b=(c+2)%3;
+                const Vec2 edge=uv[b]-uv[a];
+                const float length2=edge.dot(edge);
+                const Vec3 worldEdge=positions[b]-positions[a],delta=positions[c]-positions[a];
+                const float worldLength2=worldEdge.dot(worldEdge);
+                if(!(length2>1e-10f&&worldLength2>1e-10f))return false;
+                // Preserve world-space distances, with the positive winding
+                // of the seed chart. Existing edge compression is bounded
+                // by the validation below instead of accumulating scale.
+                const float along=(worldLength2+delta.dot(delta)-(positions[c]-positions[b]).dot(positions[c]-positions[b]))/(2.f*worldLength2);
+                const Vec3 residual=delta-worldEdge*along;
+                const float height2=residual.dot(residual);
+                if(!(height2>1e-12f))return false;
+                uv[c]=uv[a]+edge*along+Vec2(-edge.y,edge.x)*sqrtf(height2/length2);
+            }
+            const float area=cross2(uv[1]-uv[0],uv[2]-uv[0]);
+            const float worldArea=(positions[1]-positions[0]).cross(positions[2]-positions[0]).length();
+            if(!(area>worldArea*.9f&&area<worldArea*1.1f))return false;
+            for(u32 k=0;k<3;++k)
+            {
+                const u32 j=(k+1)%3;
+                const Vec2 d=uv[j]-uv[k];const Vec3 w=positions[j]-positions[k];
+                const float ratio=d.dot(d)/fmaxf(w.dot(w),1e-12f);
+                if(!(ratio>=.9025f&&ratio<=1.1025f))return false;
+            }
+            return true;
+        }
         static void growIsland(const MeshData& mesh,const Mat4& world,u32 seed,u32 end,IslandTriangle* islands,bool allowCurved=false,const u16* ids=nullptr)
         {
             if(islands[seed].leader!=~0u)return;
@@ -427,6 +479,7 @@ namespace nx
                 for(u32 k=0;k<3;++k){const Vec3 delta=positions[k]-origin;uv[k]={delta.dot(axisX),delta.dot(axisY)};}
             };
             project(seedPositions,islands[seed].uv);
+            bool unfolded=false;
             // Repeat after adding a triangle so earlier candidates can become
             // connected via the newly accepted edge. Work stays bounded by 8.
             while(memberCount<maxIslandTriangles)
@@ -440,10 +493,10 @@ namespace nx
                     if(!adjacent)continue;
                     Vec3 positions[3];worldTriangle(mesh,world,candidate,positions);
                     const Vec3 face=(positions[1]-positions[0]).cross(positions[2]-positions[0]);
-                    // Limit the angle to the seed normal to 15 degrees
-                    // (at most ~3.4% orthogonal area compression). Do not
-                    // accumulate unrestricted turns as an island grows.
-                    const float minimumCosine=allowCurved?.9659258f:.99999f;
+                    // Retain the low-distortion projection for gentle
+                    // patches, but allow intrinsic unfolding up to 60 degrees
+                    // from the seed and 30 degrees across any shared edge.
+                    const float minimumCosine=allowCurved?.5f:.99999f;
                     if(!(face.dot(face)>1e-12f&&normal.dot(face.normalized())>minimumCosine))continue;
                     if(!allowCurved)
                     {
@@ -460,14 +513,21 @@ namespace nx
                         {
                             Vec3 other[3];worldTriangle(mesh,world,members[i],other);
                             const Vec3 otherNormal=(other[1]-other[0]).cross(other[2]-other[0]).normalized();
-                            if(!(candidateNormal.dot(otherNormal)>minimumCosine))crease=true;
+                            if(!(candidateNormal.dot(otherNormal)>.8660254f))crease=true;
                         }
                         if(crease)continue;
                     }
-                    Vec2 uv[3];project(positions,uv);
+                    Vec2 uv[3];
+                    const bool useUnfold=allowCurved&&(unfolded||normal.dot(face.normalized())<=.9659258f);
+                    if(useUnfold)
+                    {
+                        if(!unfoldFace(mesh,candidate,positions,members,memberCount,islands,ids,uv))continue;
+                    }
+                    else project(positions,uv);
                     bool overlaps=false;
                     for(u32 i=0;i<memberCount&&!overlaps;++i)overlaps=interiorsOverlap(islands[members[i]].uv,uv);
                     if(overlaps)continue;
+                    unfolded=unfolded||useUnfold;
                     auto& item=islands[candidate];item.leader=seed;
                     for(u32 k=0;k<3;++k)item.uv[k]=uv[k];
                     islands[members[memberCount-1]].next=candidate;members[memberCount++]=candidate;

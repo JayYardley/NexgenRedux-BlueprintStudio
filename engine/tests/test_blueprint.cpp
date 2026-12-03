@@ -1387,6 +1387,41 @@ NX_TEST(nativeLightmapDuplicatedUvSeam)
     NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model));
     NX_EXPECT(uv[1].u!=uv[3].u||uv[1].v!=uv[3].v);
 }
+NX_TEST(nativeIntrinsicCurvedLightmapIsland)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({1,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    mesh.vertex({1,.3f,1},{0,1,0},white,1,1);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    const Mat4 world=Mat4::scale({1,1,1});
+    ModelBake::IslandTriangle islands[2]={};
+    ModelBake::growIsland(mesh,world,0,2,islands,true);
+    if(islands[0].next!=1||islands[1].leader!=0){NX_EXPECT(false);return;}
+    // After uniform chart normalization the two formerly foreshortened
+    // edges must retain their true length relative to the shared edge.
+    const Vec2 shared=islands[1].uv[2]-islands[1].uv[0];
+    const Vec2 lifted=islands[1].uv[1]-islands[1].uv[0];
+    NX_EXPECT(fabsf(lifted.dot(lifted)/shared.dot(shared)-.545f)<.0001f);
+    NX_EXPECT(!ModelBake::interiorsOverlap(islands[0].uv,islands[1].uv));
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v&&uv[2].u==uv[5].u&&uv[2].v==uv[5].v);
+    // A pre-existing edge stretched by 2x must fail the distortion gate.
+    ModelBake::IslandTriangle distorted[2]={};
+    distorted[0].uv[0]={0,0};distorted[0].uv[1]={2,0};distorted[0].uv[2]={0,2};
+    const u32 members[]={0};Vec3 positions[3];Vec2 projected[3];
+    ModelBake::worldTriangle(mesh,world,1,positions);
+    NX_EXPECT(!ModelBake::unfoldFace(mesh,1,positions,members,1,distorted,nullptr,projected));
+    mesh.vertices[3].y=.6f;
+    ModelBake::IslandTriangle steep[2]={};
+    ModelBake::growIsland(mesh,world,0,2,steep,true);
+    NX_EXPECT(steep[0].next==~0u);
+}
 NX_TEST(nativeLightmapChartBudget)
 {
     // Two large charts cannot both fit in a 32-square atlas with
