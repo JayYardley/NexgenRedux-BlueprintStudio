@@ -22,6 +22,8 @@
 #include "gpu/mesh_uniforms.h"
 #include "base/handle.h"
 #include "base/log.h"
+#include "base/grow_array.h"
+#include "scene/reflection_probe.h"
 #include "base/memory.h"
 
 #import <AppKit/AppKit.h>
@@ -566,9 +568,87 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 return t ? t->info : TextureInfo();
             }
 
-            // --- Pictures drawn into ---
+            // RGBA16F is the renderer's existing HDR colour format, with
+            // filterable and blendable storage on supported macOS devices.
+            bool supportsHdrProbe() const override {return m_device!=nil;}
 
-            Texture createTarget(u32 width, u32 height) override
+            template<class T> Texture createFilteredProbe(const T* pixels,u32 width,u32 height,bool hdr)
+            {
+                using namespace reflectionProbe;
+                if(!pixels||!width||!height||width>256||height>128||(width&(width-1))||(height&(height-1)))return {};
+                const auto components=mipComponents(width,height);
+                GrowArray<T,MemTag::General> chain;
+                if(!chain.reserve(static_cast<u32>(components)))return {};
+                chain.resize(static_cast<u32>(components));
+                memcpy(chain.begin(),pixels,static_cast<size_t>(width)*height*4*sizeof(T));
+                @autoreleasepool
+                {
+                    TextureSlot t;
+                    t.fullWidth=t.info.width=width;t.fullHeight=t.info.height=height;
+                    t.mips=mipCount(width,height);t.info.bytes=components*(hdr?2:1);
+                    const MTLPixelFormat format=hdr?kBrightFormat:MTLPixelFormatRGBA8Unorm;
+                    MTLTextureDescriptor* desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:YES];
+                    desc.mipmapLevelCount=t.mips;desc.usage=MTLTextureUsageShaderRead;desc.storageMode=MTLStorageModePrivate;
+                    t.texture=[m_device newTextureWithDescriptor:desc];
+                    if(!t.texture)return {};
+                    // Align each blit row and mip offset, including small levels.
+                    size_t offsets[10]={},rows[10]={},total=0;
+                    u32 w=width,h=height;
+                    for(u32 level=0;level<t.mips;++level)
+                    {
+                        offsets[level]=total;
+                        rows[level]=(static_cast<size_t>(w)*(hdr?8:4)+255)&~static_cast<size_t>(255);
+                        total+=rows[level]*h;w=mipDimension(w);h=mipDimension(h);
+                    }
+                    id<MTLBuffer> staging=[m_device newBufferWithLength:total options:MTLResourceStorageModeShared];
+                    id<MTLCommandBuffer> once=staging?[m_queue commandBuffer]:nil;
+                    id<MTLBlitCommandEncoder> blit=once?[once blitCommandEncoder]:nil;
+                    if(!blit){[staging release];[t.texture release];return {};}
+                    auto* mapped=static_cast<u8*>([staging contents]);
+                    size_t offset=0;w=width;h=height;
+                    for(u32 level=0;level<t.mips;++level)
+                    {
+                        for(u32 y=0;y<h;++y)
+                        {
+                            const T* from=chain.begin()+offset+static_cast<size_t>(y)*w*4;
+                            u8* to=mapped+offsets[level]+static_cast<size_t>(y)*rows[level];
+                            if(hdr)
+                            {
+                                auto* half=reinterpret_cast<u16*>(to);
+                                for(u32 x=0;x<w*4;++x)half[x]=encodeHalf(static_cast<float>(from[x]));
+                            }
+                            else memcpy(to,from,static_cast<size_t>(w)*4);
+                        }
+                        [blit copyFromBuffer:staging sourceOffset:offsets[level] sourceBytesPerRow:rows[level] sourceBytesPerImage:rows[level]*h
+                            sourceSize:MTLSizeMake(w,h,1) toTexture:t.texture destinationSlice:0 destinationLevel:level destinationOrigin:MTLOriginMake(0,0,0)];
+                        const size_t next=offset+static_cast<size_t>(w)*h*4;
+                        if(level+1<t.mips)filterMip(chain.begin()+offset,w,h,chain.begin()+next);
+                        offset=next;w=mipDimension(w);h=mipDimension(h);
+                    }
+                    [blit endEncoding];[once commit];[once waitUntilCompleted];[staging release];
+                    const Texture handle=once.status==MTLCommandBufferStatusCompleted?m_textures.add(t):Texture{};
+                    if(!handle){[t.texture release];return {};}
+                    m_textureBytes+=t.info.bytes;return handle;
+                }
+            }
+
+            Texture createProbeTexture(const u8* pixels,u32 width,u32 height) override
+            {
+                const auto result=createFilteredProbe(pixels,width,height,false);
+                return result?result:Device::createProbeTexture(pixels,width,height);
+            }
+
+            Texture createHdrProbeTexture(const float* pixels,u32 width,u32 height) override
+            {return supportsHdrProbe()?createFilteredProbe(pixels,width,height,true):Texture{};}
+
+            // --- Pictures drawn into ---
+            Texture createTarget(u32 width,u32 height) override
+            {return createProbeTarget(width,height,false);}
+
+            Texture createHdrProbeTarget(u32 width,u32 height) override
+            {return supportsHdrProbe()?createProbeTarget(width,height,true):Texture{};}
+
+            Texture createProbeTarget(u32 width,u32 height,bool hdr)
             {
                 if (width == 0 || height == 0 || width > 4096 || height > 4096)
                 {
@@ -581,8 +661,8 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     t.fullHeight = height;
                     t.info.width = width;
                     t.info.height = height;
-                    t.info.bytes = static_cast<size_t>(width) * height * 8;
-                    t.texture = picture(kTargetFormat, width, height, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
+                    t.info.bytes = static_cast<size_t>(width) * height * (hdr?12:8);
+                    t.texture = picture(hdr?kBrightFormat:kTargetFormat, width, height, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
                     t.depth = picture(kDepthFormat, width, height, MTLTextureUsageRenderTarget);
                     const bool fine = t.texture && t.depth && clearPicture(t.texture);
                     const Texture handle = fine ? m_textures.add(t) : Texture();
@@ -613,7 +693,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     m_width = t->info.width;
                     m_height = t->info.height;
                     m_color = t->texture;
-                    m_colorFormat = kTargetFormat;
+                    m_colorFormat = t->texture.pixelFormat;
                     m_drawDepth = t->depth;
                     beginScreen(keep ? nullptr : &clear, true);
                     return true;
@@ -638,16 +718,37 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 }
             }
 
-            bool readTarget(Texture handle, u8* pixels, size_t bytes) override
+            bool readTarget(Texture handle,u8* pixels,size_t bytes) override
+            {
+                const auto* t=m_textures.get(handle);
+                return t&&t->texture.pixelFormat==kTargetFormat&&readProbePixels(handle,pixels,bytes,4);
+            }
+
+            bool readHdrProbe(Texture handle,float* pixels,size_t bytes) override
+            {
+                const auto* t=m_textures.get(handle);
+                if(!t||t->texture.pixelFormat!=kBrightFormat||!pixels||bytes<static_cast<size_t>(t->info.width)*t->info.height*16)return false;
+                const u32 components=t->info.width*t->info.height*4;
+                GrowArray<u16,MemTag::General> half;
+                if(!half.reserve(components))return false;
+                half.resize(components);
+                if(!readProbePixels(handle,reinterpret_cast<u8*>(half.begin()),components*2,8))return false;
+                for(u32 i=0;i<components;++i)pixels[i]=reflectionProbe::decodeHalf(half[i]);
+                return true;
+            }
+
+            bool readProbePixels(Texture handle,u8* pixels,size_t bytes,u32 pixelSize)
             {
                 const TextureSlot* t = m_textures.get(handle);
-                if (t == nullptr || t->depth == nil || pixels == nullptr || handle == m_drawing || m_shadowing || bytes < static_cast<size_t>(t->info.width) * t->info.height * 4)
+                if (t == nullptr || t->depth == nil || pixels == nullptr || handle == m_drawing || m_shadowing || bytes < static_cast<size_t>(t->info.width) * t->info.height * pixelSize)
                 {
                     return false;
                 }
                 @autoreleasepool
                 {
-                    const size_t size = static_cast<size_t>(t->info.width) * t->info.height * 4;
+                    const size_t row=static_cast<size_t>(t->info.width)*pixelSize;
+                    const size_t stride=(row+255)&~static_cast<size_t>(255);
+                    const size_t size=stride*t->info.height;
                     id<MTLBuffer> read = [m_device newBufferWithLength:size options:MTLResourceStorageModeShared];
                     if (read == nil)
                     {
@@ -657,7 +758,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     {
                         id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
                         [blit copyFromTexture:t->texture sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(t->info.width, t->info.height, 1)
-                                     toBuffer:read destinationOffset:0 destinationBytesPerRow:t->info.width * 4 destinationBytesPerImage:size];
+                                     toBuffer:read destinationOffset:0 destinationBytesPerRow:stride destinationBytesPerImage:size];
                         [blit endEncoding];
                     };
                     if (m_inFrame)
@@ -674,7 +775,8 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                         [once commit];
                         [once waitUntilCompleted];
                     }
-                    memcpy(pixels, [read contents], size);
+                    const auto* data=static_cast<const u8*>([read contents]);
+                    for(u32 y=0;y<t->info.height;++y)memcpy(pixels+static_cast<size_t>(y)*row,data+static_cast<size_t>(y)*stride,row);
                     [read release];
                     return true;
                 }

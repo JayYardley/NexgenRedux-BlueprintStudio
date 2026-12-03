@@ -517,3 +517,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Vulkan HDR raster probes (Beta 8.9 development)
 - Reuse the existing RGBA16F bright pipeline for raster captures, capability-check sampled/linear/attachment/blend/transfer support, read half floats into linear float CPU panorama storage, upload spherical mip chains in half-float HDR or byte LDR with one staging buffer and per-level copy regions. Preserve >1 radiance up to 65504, exact texture accounting and ordinary LDR fallback. Shared half conversion tests cover subnormals, bright values and invalid input. No DXR/ray-query requirement or Xbox change. Actual Vulkan validation-layer and GPU testing outstanding.
+
+### Metal HDR raster probes (Beta 8.9 development)
+- Reuse macOS renderer RGBA16F targets with actual target pipeline format; read half floats into linear float CPU storage, explicitly upload spherical mips with aligned blit rows and offsets, preserve LDR and HDR blend/filter paths, account actual texture bytes, retain ordinary LDR target behavior. Shared half-float conversion tests cover radiance above white. Native macOS compiler and actual Metal device validation outstanding. No Xbox changes.

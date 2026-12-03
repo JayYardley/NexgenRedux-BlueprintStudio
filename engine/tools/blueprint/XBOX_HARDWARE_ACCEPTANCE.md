@@ -69,3 +69,5 @@ Record exact commit, export checksum, resolution, console details, baseline/bake
 - OpenGL HDR probes (NOT RUN): verify float FBO completeness, >1 radiance readback, vertical orientation, spherical mip seams/poles, LDR fallback and target lifecycle on Linux/macOS GL 3.3. No Xbox change.
 
 - Vulkan HDR (NOT RUN): verify RGBA16F capture with ray queries disabled, half-float radiance and orientation, all mip levels and barriers with validation layers, LDR fallback and ordinary target lifecycle.
+
+- Metal HDR (NOT RUN): native macOS build, RGBA16F capture with ray tracing disabled, compare above-white values, mip filtering, aligned row readback and upload, target lifecycle and command buffer validation. Xbox unchanged.
