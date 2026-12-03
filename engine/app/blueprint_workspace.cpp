@@ -492,7 +492,7 @@ namespace nx
                 if(graph&&in(x,y,graphForwardX,4,graphForwardX+graphHistoryWidth,34))
                 {if(graphNavigationAvailable())navigateGraphLocation(true);return true;}
                 if(graph&&in(x,y,graphMarkX,4,graphMarkX+graphMarkWidth,34))
-                {if(graphNavigationAvailable())addGraphBookmark();return true;}
+                {if(graphNavigationAvailable())addGraphBookmark(s);return true;}
                 if(graph&&in(x,y,graphMarksX,4,graphMarksX+graphMarksWidth,34))
                 {if(graphNavigationAvailable())openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Graphs));return true;}
                 if(graph&&in(x,y,graphFocusX,4,graphFocusX+graphFocusWidth,34))
@@ -725,6 +725,7 @@ namespace nx
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
         m_outputEntries.clear();m_outputOpen=false;m_outputQuery.clear();m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);
         m_locationBack.clear();m_locationForward.clear();m_graphBookmarks.clear();m_restoringLocation=false;
+        m_nextBookmark=1;m_bookmarkBaseline.clear();m_bookmarkProtected=false;
         m_dockedClass=0;m_classFirst=0;m_classFilter.clear();m_classEditKey.clear();m_classSearch=false;m_classAxes.clear();m_classCollapsed.clear();
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
         m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneScriptView=false;m_sceneScriptFirst=0;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
@@ -876,23 +877,105 @@ namespace nx
         if(m_selection>=nodes.size()&&!m_selectedNodes.empty())m_selection=m_selectedNodes.back();
         return true;
     }
-    void BlueprintWorkspace::addGraphBookmark()
+    void BlueprintWorkspace::loadGraphBookmarks(Services& s)
+    {
+        m_graphBookmarks.clear();m_nextBookmark=1;m_bookmarkBaseline.clear();m_bookmarkProtected=false;
+        if(m_filePath.empty())return;
+        const auto path=m_filePath+".studio-bookmarks.json";
+        if(!s.platform->fileTime(path.c_str()))return;
+        FileData file;JsonTree tree;
+        if(!s.platform->readFile(path.c_str(),file,MemTag::General)||!file.size||file.size>256*1024||
+            !tree.parse(reinterpret_cast<const char*>(file.data),file.size))
+        {m_bookmarkProtected=true;return;}
+        m_bookmarkBaseline.assign(reinterpret_cast<const char*>(file.data),file.size);
+        const auto root=tree.root();
+        if(root["version"].number()!=1||!root["assetRoot"].isString()||!root["bookmarks"].isArray())
+        {m_bookmarkProtected=true;return;}
+        // A newly-created project may reuse an old filename, but must not inherit its marks.
+        if(m_document.assetRoot!=root["assetRoot"].text()){m_bookmarkProtected=true;return;}
+        const auto str=[](JsonTree::Value v,size_t limit)
+        {return v.isString()&&std::strlen(v.text())<=limit?std::string(v.text()):std::string{};};
+        for(auto item=root["bookmarks"].first();item.exists()&&m_graphBookmarks.size()<32;item=item.next())
+        {
+            GraphLocation location;
+            location.view.owner=str(item["owner"],256);location.view.name=str(item["graph"],256);
+            const auto name=str(item["name"],128);
+            if(location.view.owner.empty()||location.view.name.empty()||name.empty())continue;
+            const float x=item["x"].number(),y=item["y"].number(),zoom=item["zoom"].number(1);
+            if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(zoom)||std::abs(x)>1e7f||std::abs(y)>1e7f||zoom<0.1f||zoom>4.f)continue;
+            location.view.x=x;location.view.y=y;location.view.zoom=zoom;location.view.viewed=true;
+            location.primary=str(item["primary"],128);
+            for(auto node=item["selected"].first();node.exists()&&location.selected.size()<256;node=node.next())
+            {const auto id=str(node,128);if(!id.empty())location.selected.push_back(id);}
+            m_graphBookmarks.push_back({m_nextBookmark++,std::move(location),name});
+        }
+    }
+    bool BlueprintWorkspace::saveGraphBookmarks(Services& s)
+    {
+        if(m_filePath.empty())return true;
+        if(m_bookmarkProtected)return false;
+        const auto path=m_filePath+".studio-bookmarks.json";
+        JsonValue root;root.put("version")->setNumber(1);root.put("assetRoot")->setText(m_document.assetRoot);
+        auto* marks=root.put("bookmarks");marks->setArray();
+        for(const auto& mark:m_graphBookmarks)
+        {
+            const auto& location=mark.location;
+            auto* entry=marks->add();
+            entry->put("name")->setText(mark.name);
+            entry->put("owner")->setText(location.view.owner);entry->put("graph")->setText(location.view.name);
+            entry->put("x")->setNumber(location.view.x);entry->put("y")->setNumber(location.view.y);entry->put("zoom")->setNumber(location.view.zoom);
+            entry->put("primary")->setText(location.primary);
+            auto* selected=entry->put("selected");selected->setArray();
+            for(size_t i=0;i<location.selected.size()&&i<256;++i)selected->add()->setText(location.selected[i]);
+        }
+        const auto bytes=root.write(true);
+        if(bytes==m_bookmarkBaseline)return true;
+        if(bytes.size()>256*1024)return false;
+        if(s.platform->fileTime(path.c_str()))
+        {
+            FileData current;
+            if(m_bookmarkBaseline.empty()||!s.platform->readFile(path.c_str(),current,MemTag::General)||
+                current.size!=m_bookmarkBaseline.size()||std::memcmp(current.data,m_bookmarkBaseline.data(),current.size)!=0)
+            {m_bookmarkProtected=true;return false;}
+        }
+        else if(!m_bookmarkBaseline.empty()){m_bookmarkProtected=true;return false;}
+        const auto previous=m_status;
+        if(!writeVerified(s,path,bytes))return false;
+        m_bookmarkBaseline=bytes;m_status=previous;return true;
+    }
+    void BlueprintWorkspace::addGraphBookmark(Services& s)
     {
         if(!graphNavigationAvailable())return;
         const auto location=graphLocation();
         if(graphTabIndex(location.view)!=m_graph)return;
         if(m_graphBookmarks.size()>=32){m_status="Bookmark limit reached. Remove a bookmark in Marks first.";return;}
-        m_graphBookmarks.push_back({m_nextBookmark++,location});
-        m_status="Saved graph bookmark. Open Marks to return to it.";
+        const auto id=m_nextBookmark++;
+        m_graphBookmarks.push_back({id,location,"Bookmark "+std::to_string(id)});
+        m_status="Saved graph bookmark. Open Marks to rename or return to it.";
+        if(!saveGraphBookmarks(s))m_status="Bookmark retained in memory; bookmark file could not be saved.";
+        else if(m_filePath.empty())m_status+=" Save the project to retain it.";
     }
-    void BlueprintWorkspace::activateGraphBookmark(const std::string& key)
+    void BlueprintWorkspace::activateGraphBookmark(Services& s,const std::string& key,const std::string& value)
     {
         if(!graphNavigationAvailable())return;
-        if(key=="mark:add"){addGraphBookmark();return;}
+        if(key=="mark:add"){addGraphBookmark(s);return;}
         for(auto it=m_graphBookmarks.begin();it!=m_graphBookmarks.end();++it)
         {
             const auto id=std::to_string(it->id);
-            if(key=="mark:remove:"+id){m_graphBookmarks.erase(it);m_status="Removed graph bookmark.";return;}
+            if(key=="mark:remove:"+id)
+            {
+                m_graphBookmarks.erase(it);m_status="Removed graph bookmark.";
+                if(!saveGraphBookmarks(s))m_status="Bookmark removed in memory; bookmark file could not be saved.";
+                return;
+            }
+            if(key=="mark:rename:"+id)
+            {
+                if(value.empty()||value.size()>128||std::any_of(value.begin(),value.end(),[](unsigned char ch){return ch<32||ch==127;}))
+                {m_status="Bookmark name must contain 1–128 printable bytes.";return;}
+                it->name=value;m_status="Renamed graph bookmark.";
+                if(!saveGraphBookmarks(s))m_status="Bookmark renamed in memory; bookmark file could not be saved.";
+                return;
+            }
             if(key!="mark:open:"+id)continue;
             const auto location=it->location;
             if(graphTabIndex(location.view)>=m_document.graphs.size()){m_status="Bookmarked graph no longer exists.";return;}
@@ -1781,6 +1864,7 @@ namespace nx
         {
             m_filePath=path;
             m_fileBaseline.assign(reinterpret_cast<const char*>(data.data),data.size);
+            loadGraphBookmarks(s);
         }
         m_checkpointRevision=static_cast<size_t>(-1);
         m_graphBack.clear();m_first=0;selectGraph(0);m_browsing=false;
@@ -1790,6 +1874,7 @@ namespace nx
             m_status="Opened recovery archive "+file+". Save as a new project.";
         }
         else m_status="Opened "+file;
+        if(m_bookmarkProtected)m_status+=" | Existing bookmark file protected (invalid or belongs to another project).";
         NX_INFO("Blueprint Studio: %s",m_status.c_str());
         if(archive)checkpoint(s,true);
         return true;
@@ -7788,7 +7873,10 @@ namespace nx
         {m_document.name=old;m_document.assetRoot=oldRoot;return false;}
         m_filePath=path;m_fileBaseline=std::move(bytes);
         m_document.markSaved();checkpoint(s,true);
-        m_status="Saved "+file;return true;
+        m_bookmarkBaseline.clear();m_bookmarkProtected=false;
+        m_status="Saved "+file;
+        if(!saveGraphBookmarks(s))m_status+=" | Bookmarks not written; existing file protected or write failed.";
+        return true;
     }
     void BlueprintWorkspace::beginSaveDialog(Services& s,bool copy)
     {
@@ -7819,11 +7907,13 @@ namespace nx
             m_status="File changed outside Studio. Use Projects > Save copy to preserve both versions.";m_notice=m_status;
             NX_WARN("Blueprint Studio: %s",m_status.c_str());return false;
         }
-        if(!force&&!m_document.dirty()){m_status="Already saved.";return true;}
+        if(!force&&!m_document.dirty()){m_status="Already saved.";if(!saveGraphBookmarks(s))m_status+=" | Bookmark file not saved.";return true;}
         std::string bytes;
         if(!m_document.serialize(bytes,m_status)||!writeVerified(s,m_filePath,bytes)){m_notice=m_status;return false;}
         m_fileBaseline=std::move(bytes);m_document.markSaved();checkpoint(s,true);
-        m_status="Saved "+m_document.name;return true;
+        m_status="Saved "+m_document.name;
+        if(!saveGraphBookmarks(s))m_status+=" | Bookmark file not saved.";
+        return true;
     }
 
     void BlueprintWorkspace::focusDiagnostic(BlueprintLocation location)
@@ -10340,7 +10430,8 @@ namespace nx
                     const auto& location=mark.location;
                     const auto index=graphTabIndex(location.view);
                     const auto id=std::to_string(mark.id);
-                    std::string label="#"+id+" / "+location.view.owner+" / "+location.view.name;
+                    std::string label=mark.name+" / "+location.view.owner+" / "+location.view.name;
+                    add("mark:rename:"+id,"Bookmarks / Rename / "+mark.name,mark.name,true);
                     if(index<m_document.graphs.size())
                     {
                         for(const auto& node:m_document.graphs[index].nodes)if(node.id==location.primary){label+=" / "+title(node);break;}
@@ -11023,7 +11114,12 @@ namespace nx
             if(m_graph<m_document.graphs.size())for(const auto& node:m_document.graphs[m_graph].nodes)if(std::abs(node.x-px)<640.f&&std::abs(node.y-py)<200.f)py=node.y+200.f;
             if(kind==StudioPanel::Graphs)
             {
-                if(command.key.rfind("mark:",0)==0){if(command.action==StudioPanelAction::Activate)activateGraphBookmark(command.key);}
+                if(command.key.rfind("mark:",0)==0)
+                {
+                    if(command.key.rfind("mark:rename:",0)==0)
+                    {if(command.action==StudioPanelAction::Apply)activateGraphBookmark(s,command.key,command.value);}
+                    else if(command.action==StudioPanelAction::Activate)activateGraphBookmark(s,command.key);
+                }
                 else if(command.key=="newFunction"){m_edit.clear();m_focus=4;s.input->setTyping(true);}
                 else if(command.key=="newVariable"){m_variableFirst=0;resetVariableEditor();m_focus=10;s.input->setTyping(true);}
                 else if(command.key=="events")openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Events));
@@ -12157,6 +12253,7 @@ namespace nx
                         for(auto* history:{&m_locationBack,&m_locationForward})for(auto& location:*history)
                             if(location.view.owner==owner&&location.view.name==old)location.view.name=m_edit;
                         for(auto& mark:m_graphBookmarks)if(mark.location.view.owner==owner&&mark.location.view.name==old)mark.location.view.name=m_edit;
+                        // Persist renamed graph identities on the next explicit project save.
                         if(m_activeTab==std::make_pair(owner,old))m_activeTab.second=m_edit;
                         for(auto& tab:m_graphTabs)if(tab.owner==owner&&tab.name==old)tab.name=m_edit;
                         selectGraph(m_graph);
