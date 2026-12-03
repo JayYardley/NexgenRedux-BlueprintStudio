@@ -511,3 +511,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Direct3D12 HDR raster probes (Beta 8.9 development)
 - Capability-gated RGBA32F probe targets with depth, matching pipeline target format, typed float readback using actual footprint row size, and explicit spherical mip uploads for HDR/LDR/blended panoramas. Retain existing RGBA8 target behavior and LDR upload fallback; unsupported float formats fail closed. Use actual picture format for multisample resolve. Independent of DXR; original Xbox D3D8 remains unchanged. Windows compile and real D3D12 GPU validation pending.
+
+### OpenGL HDR raster probes (Beta 8.9 development)
+- Desktop OpenGL 3.3 uses matched RGBA32F draw/final FBOs, validates framebuffer completeness and errors, preserves the existing flipped top-row-first readback via GL_FLOAT, uploads explicit spherical HDR/LDR mip levels and accounts both float buffers and depth. Standard RGBA8 path unchanged; unsupported/failed HDR targets fall back to LDR. Refuse multisampling on the dedicated HDR probe target to avoid format-mismatched resolve; reflection capture is already single-sample. No original Xbox changes. Linux/macOS compile and actual OpenGL rendering verification outstanding.

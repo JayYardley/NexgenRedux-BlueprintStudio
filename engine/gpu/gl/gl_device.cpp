@@ -5,6 +5,8 @@
 #include "gpu/mesh_uniforms.h"
 #include "gpu/gpu.h"
 #include "base/log.h"
+#include "base/grow_array.h"
+#include "scene/reflection_probe.h"
 
 #include <stddef.h>
 #include <string>
@@ -273,6 +275,7 @@ void main()
             // framebuffer holds is bottom row first and pictures here are top row first.
             GLuint drawn, depth, drawTarget, finalTarget;
             bool dynamic;    // changed by updateTexture
+            bool hdrProbe;   // floating-point render target
             Wrap wrap;       // as asked for, past its edges
             u8 anisotropy;   // and at a slant; 0: as usual
         };
@@ -545,7 +548,57 @@ void main()
                 }
             }
 
-            Texture createTarget(u32 width, u32 height) override
+            // RGBA32F is a core desktop GL format; allocation checks both
+            // framebuffer completeness and driver errors before use.
+            bool supportsHdrProbe() const override {return m_loaded;}
+
+            template<class T> Texture createFilteredProbe(const T* pixels,u32 width,u32 height,GLenum format,GLenum type)
+            {
+                using namespace reflectionProbe;
+                if(!pixels||!width||!height||width>256||height>128||(width&(width-1))||(height&(height-1)))return {};
+                const auto components=mipComponents(width,height);
+                GrowArray<T,MemTag::General> chain;
+                if(!chain.reserve(static_cast<u32>(components)))return {};
+                chain.resize(static_cast<u32>(components));
+                memcpy(chain.begin(),pixels,static_cast<size_t>(width)*height*4*sizeof(T));
+                TextureSlot t={};
+                t.info.width=width;t.info.height=height;t.info.bytes=components*sizeof(T);
+                gl.GenTextures(1,&t.texture);
+                gl.BindTexture(GL_TEXTURE_2D,t.texture);
+                const u32 levels=mipCount(width,height);
+                gl.TexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,static_cast<GLint>(levels-1));
+                gl.PixelStorei(GL_UNPACK_ALIGNMENT,4);
+                u32 w=width,h=height;size_t offset=0;
+                for(u32 level=0;level<levels;++level)
+                {
+                    gl.TexImage2D(GL_TEXTURE_2D,static_cast<GLint>(level),static_cast<GLint>(format),
+                        static_cast<GLsizei>(w),static_cast<GLsizei>(h),0,GL_RGBA,type,chain.begin()+offset);
+                    const size_t next=offset+static_cast<size_t>(w)*h*4;
+                    if(level+1<levels)filterMip(chain.begin()+offset,w,h,chain.begin()+next);
+                    offset=next;w=mipDimension(w);h=mipDimension(h);
+                }
+                m_boundTexture={};
+                const Texture handle=ok("filtered probe")?m_textures.add(t):Texture{};
+                if(!handle){releaseTexture(t);return {};}
+                m_textureBytes+=t.info.bytes;return handle;
+            }
+
+            Texture createProbeTexture(const u8* pixels,u32 width,u32 height) override
+            {
+                const auto picture=createFilteredProbe(pixels,width,height,GL_RGBA8,GL_UNSIGNED_BYTE);
+                return picture?picture:Device::createProbeTexture(pixels,width,height);
+            }
+
+            Texture createHdrProbeTexture(const float* pixels,u32 width,u32 height) override
+            {return supportsHdrProbe()?createFilteredProbe(pixels,width,height,GL_RGBA32F,GL_FLOAT_):Texture{};}
+
+            Texture createTarget(u32 width,u32 height) override
+            {return createProbeTarget(width,height,false);}
+
+            Texture createHdrProbeTarget(u32 width,u32 height) override
+            {return supportsHdrProbe()?createProbeTarget(width,height,true):Texture{};}
+
+            Texture createProbeTarget(u32 width,u32 height,bool hdr)
             {
                 if (width == 0 || height == 0 || width > 4096 || height > 4096)
                 {
@@ -555,13 +608,14 @@ void main()
                 TextureSlot t = {};
                 t.info.width = width;
                 t.info.height = height;
-                t.info.bytes = static_cast<size_t>(width) * height * 12;
+                t.hdrProbe=hdr;
+                t.info.bytes = static_cast<size_t>(width) * height * (hdr?36:12);
                 const auto colour = [&](GLuint& texture)
                 {
                     gl.GenTextures(1, &texture);
                     gl.BindTexture(GL_TEXTURE_2D, texture);
                     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-                    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                    gl.TexImage2D(GL_TEXTURE_2D, 0, hdr?GL_RGBA32F:GL_RGBA8, w, h, 0, GL_RGBA, hdr?GL_FLOAT_:GL_UNSIGNED_BYTE, nullptr);
                 };
                 colour(t.texture);
                 colour(t.drawn);
@@ -638,7 +692,7 @@ void main()
             bool readTarget(Texture handle, u8* pixels, size_t bytes) override
             {
                 const TextureSlot* t = m_textures.get(handle);
-                if (t == nullptr || t->finalTarget == 0 || pixels == nullptr || handle == m_drawing || bytes < static_cast<size_t>(t->info.width) * t->info.height * 4)
+                if (t == nullptr || t->hdrProbe || t->finalTarget == 0 || pixels == nullptr || handle == m_drawing || bytes < static_cast<size_t>(t->info.width) * t->info.height * 4)
                 {
                     return false;
                 }
@@ -648,6 +702,18 @@ void main()
                 gl.ReadPixels(0, 0, static_cast<GLsizei>(t->info.width), static_cast<GLsizei>(t->info.height), GL_RGBA, GL_UNSIGNED_BYTE, pixels);
                 gl.BindFramebuffer(GL_FRAMEBUFFER, m_target);
                 return ok("picture read back");
+            }
+
+            bool readHdrProbe(Texture handle,float* pixels,size_t bytes) override
+            {
+                const TextureSlot* t=m_textures.get(handle);
+                if(!t||!t->hdrProbe||!t->finalTarget||!pixels||handle==m_drawing||
+                    bytes<static_cast<size_t>(t->info.width)*t->info.height*16)return false;
+                gl.BindFramebuffer(GL_READ_FRAMEBUFFER,t->finalTarget);
+                gl.PixelStorei(GL_PACK_ALIGNMENT,4);
+                gl.ReadPixels(0,0,static_cast<GLsizei>(t->info.width),static_cast<GLsizei>(t->info.height),GL_RGBA,GL_FLOAT_,pixels);
+                gl.BindFramebuffer(GL_FRAMEBUFFER,m_target);
+                return ok("HDR probe read back");
             }
 
             void endTarget() override
@@ -1862,7 +1928,7 @@ void main()
                 // On the screen, over what it has so far; in a picture, over what that has, with buffers of its size.
                 const bool inPicture = m_screenTarget != 0;
                 TextureSlot* picture = inPicture ? m_textures.get(m_drawing) : nullptr;
-                if (!m_inFrame || m_smoothing || (inPicture ? picture == nullptr : !copyTargets()))
+                if (!m_inFrame || m_smoothing || (inPicture ? picture == nullptr || picture->hdrProbe : !copyTargets()))
                 {
                     return false;
                 }

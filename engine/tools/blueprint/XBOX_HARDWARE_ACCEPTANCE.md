@@ -65,3 +65,5 @@ Record exact commit, export checksum, resolution, console details, baseline/bake
 - Reflection mips (NOT RUN): inspect captured LDR/HDR and blended probes at low/high roughness, near longitude seam and poles, bright source energy, refresh/blend CPU cost and D3D11 texture accounting. Xbox still skips raster capture.
 
 - D3D12 HDR probe (NOT RUN): force D3D12 without DXR, capture bright emissive source, compare float radiance above one, mip roughness and blend, readback orientation and standard LDR targets, check resource barriers/descriptor lifecycle with debug layer. Original Xbox remains unchanged.
+
+- OpenGL HDR probes (NOT RUN): verify float FBO completeness, >1 radiance readback, vertical orientation, spherical mip seams/poles, LDR fallback and target lifecycle on Linux/macOS GL 3.3. No Xbox change.
