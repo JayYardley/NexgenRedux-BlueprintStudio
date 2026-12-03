@@ -1461,6 +1461,51 @@ NX_TEST(nativeRectangularLightmapPacking)
         NX_EXPECT(pixels[(y*16+x)*4+3]==(y<8?255:0));
     NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model)&&side==8);
 }
+NX_TEST(nativeRotatedLightmapPacking)
+{
+    ModelBake::Chart charts[]={{0,0,32,1,1,.1f},{0,0,32,1,.1f,1},{0,0,16,1}};
+    NX_EXPECT(!ModelBake::packChartPass(charts,3,32,false));
+    NX_EXPECT(ModelBake::packCharts(charts,3,32));
+    NX_EXPECT(!charts[0].rotated&&charts[1].rotated&&charts[1].tile==32);
+    NX_EXPECT(ModelBake::chartWidth(charts[1])==32&&ModelBake::chartHeight(charts[1])==8);
+    const Vec2 point{.04f,.75f};
+    const auto packed=ModelBake::packedChartUv(charts[1],point);
+    const auto unpacked=ModelBake::unpackedChartUv(charts[1],packed);
+    NX_EXPECT(fabsf(unpacked.x-point.x)<.00001f&&fabsf(unpacked.y-point.y)<.00001f);
+    NX_EXPECT(ModelBake::fitChartBudget(charts,3,32)&&charts[1].tile==32);
+    NX_EXPECT(ModelBake::packCharts(charts,3,64)&&!charts[1].rotated);
+    // Two perpendicular 4:1 islands fit a 16-square atlas after rotation.
+    ModelData model;ModelBake recipe;recipe.sun=0;recipe.ambient=0;
+    recipe.lightCount=1;recipe.lights[0]={{10,1,4},{1,1,1},{0,-1,0},2,-2,-2,false};
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    mesh.vertex({4,0,1},{0,1,0},white,1,1);
+    mesh.vertex({10,0,0},{0,1,0},white,0,0);
+    mesh.vertex({11,0,0},{0,1,0},white,1,0);
+    mesh.vertex({10,0,4},{0,1,0},white,0,1);
+    mesh.vertex({11,0,4},{0,1,0},white,1,1);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    mesh.triangle(4,5,6);mesh.triangle(5,7,6);
+    ModelPart part{};part.count[0]=12;model.parts.push(part);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const Mat4 world=Mat4::scale({1,1,1});
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16||uv.count()!=12)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(uv[7].u==uv[9].u&&uv[7].v==uv[9].v&&uv[8].u==uv[11].u&&uv[8].v==uv[11].v);
+    NX_EXPECT(uv[6].u>uv[8].u&&uv[6].v==uv[8].v);
+    const u32 x=static_cast<u32>(uv[8].u*side),y=static_cast<u32>(uv[8].v*side);
+    const u32 darkX=static_cast<u32>(uv[6].u*side);
+    NX_EXPECT(x<side&&y<side&&darkX<side);
+    if(x<side&&y<side&&darkX<side)
+    {
+        const auto expected=recipe.lightAt({10,0,4},{0,1,0});
+        NX_EXPECT(pixels[(y*side+x)*4]==static_cast<u8>(expected.x*255+.5f));
+        NX_EXPECT(pixels[(y*side+darkX)*4]==0);
+    }
+    NX_EXPECT(out.vertices[8].u==0&&out.vertices[8].v==1);
+}
 NX_TEST(nativeLightmapChartBudget)
 {
     // Two large charts cannot both fit in a 32-square atlas with

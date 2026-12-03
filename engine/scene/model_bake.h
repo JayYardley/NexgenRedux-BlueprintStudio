@@ -285,7 +285,7 @@ namespace nx
         // diffuse models. The original asset and its material UVs remain intact.
         // On UV2-capable backends keep material UVs and emit a separate stream.
         static constexpr u32 atlasTile=8,maxAtlasTriangles=1024,maxAtlasSide=256;
-        struct Chart {u32 x,y,tile;float area;float extentX=1,extentY=1;};
+        struct Chart {u32 x,y,tile;float area;float extentX=1,extentY=1;bool rotated=false;};
         // Keep the same uniform texel scale on both axes; crop only unused
         // space beyond the island bounds and its bilinear sampling gutter.
         static u32 chartDimension(u32 tile,float extent)
@@ -295,35 +295,62 @@ namespace nx
             while(dimension<tile&&static_cast<float>(dimension)<needed)dimension*=2;
             return dimension;
         }
-        static u32 chartWidth(const Chart& chart){return chartDimension(chart.tile,chart.extentX);}
-        static u32 chartHeight(const Chart& chart){return chartDimension(chart.tile,chart.extentY);}
+        static u32 chartWidth(const Chart& chart){return chartDimension(chart.tile,chart.rotated?chart.extentY:chart.extentX);}
+        static u32 chartHeight(const Chart& chart){return chartDimension(chart.tile,chart.rotated?chart.extentX:chart.extentY);}
+        // Rotate only the lightmap coordinates, never material UVs or the
+        // world-space directional irradiance components.
+        static Vec2 packedChartUv(const Chart& chart,Vec2 local)
+        {return chart.rotated?Vec2(chart.extentY-local.y,local.x):local;}
+        static Vec2 unpackedChartUv(const Chart& chart,Vec2 local)
+        {return chart.rotated?Vec2(local.y,chart.extentY-local.x):local;}
         // Pack aligned padded rectangles, longest side then shortest side.
-        // Square-only legacy charts retain their original placement order.
-        static bool packCharts(Chart* charts,u32 count,u32 side)
+        // Try the original orientation first for backwards-stable placement;
+        // only retry with quarter-turns when the original layout cannot fit.
+        static bool packChartPass(Chart* charts,u32 count,u32 side,bool allowRotation)
         {
-            if(!charts||!count||count>maxAtlasTriangles||side<atlasTile||side>maxAtlasSide||side%atlasTile)return false;
-            for(u32 i=0;i<count;++i)if(charts[i].tile!=8&&charts[i].tile!=16&&charts[i].tile!=32)return false;
             bool occupied[(maxAtlasSide/atlasTile)*(maxAtlasSide/atlasTile)]={};
             const u32 cells=side/atlasTile;
+            for(u32 i=0;i<count;++i)charts[i].rotated=false;
             for(u32 major=32;major>=atlasTile;major/=2)
                 for(u32 minor=major;minor>=atlasTile;minor/=2)
                     for(u32 i=0;i<count;++i)
                     {
-                        const u32 width=chartWidth(charts[i]),height=chartHeight(charts[i]);
+                        auto& chart=charts[i];
+                        const u32 width=chartWidth(chart),height=chartHeight(chart);
                         if((width>height?width:height)!=major||(width<height?width:height)!=minor)continue;
-                        const u32 sx=width/atlasTile,sy=height/atlasTile;bool placed=false;
-                        for(u32 y=0;y+sy<=cells&&!placed;y+=sy)for(u32 x=0;x+sx<=cells&&!placed;x+=sx)
+                        bool placed=false;
+                        u32 bestX=0,bestY=0,bestW=0,bestH=0;
+                        bool rotated=false;
+                        const u32 attempts=allowRotation&&width!=height?2u:1u;
+                        for(u32 turn=0;turn<attempts;++turn)
                         {
-                            bool free=true;
-                            for(u32 j=0;j<sy&&free;++j)for(u32 k=0;k<sx;++k)
-                                if(occupied[(y+j)*cells+x+k]){free=false;break;}
-                            if(!free)continue;
-                            for(u32 j=0;j<sy;++j)for(u32 k=0;k<sx;++k)occupied[(y+j)*cells+x+k]=true;
-                            charts[i].x=x*atlasTile;charts[i].y=y*atlasTile;placed=true;
+                            const u32 sx=(turn?height:width)/atlasTile,sy=(turn?width:height)/atlasTile;
+                            bool found=false;
+                            for(u32 y=0;y+sy<=cells&&!found;y+=sy)for(u32 x=0;x+sx<=cells&&!found;x+=sx)
+                            {
+                                bool free=true;
+                                for(u32 j=0;j<sy&&free;++j)for(u32 k=0;k<sx;++k)
+                                    if(occupied[(y+j)*cells+x+k]){free=false;break;}
+                                if(!free)continue;
+                                found=true;
+                                if(!placed||y<bestY||(y==bestY&&x<bestX))
+                                {placed=true;bestX=x;bestY=y;bestW=sx;bestH=sy;rotated=turn!=0;}
+                            }
                         }
                         if(!placed)return false;
+                        for(u32 j=0;j<bestH;++j)for(u32 k=0;k<bestW;++k)occupied[(bestY+j)*cells+bestX+k]=true;
+                        chart.x=bestX*atlasTile;chart.y=bestY*atlasTile;chart.rotated=rotated;
                     }
             return true;
+        }
+        static bool packCharts(Chart* charts,u32 count,u32 side)
+        {
+            if(!charts||!count||count>maxAtlasTriangles||side<atlasTile||side>maxAtlasSide||side%atlasTile)return false;
+            for(u32 i=0;i<count;++i)if(charts[i].tile!=8&&charts[i].tile!=16&&charts[i].tile!=32)return false;
+            if(packChartPass(charts,count,side,false))return true;
+            bool rectangular=false;
+            for(u32 i=0;i<count;++i)if(chartWidth(charts[i])!=chartHeight(charts[i])){rectangular=true;break;}
+            return rectangular&&packChartPass(charts,count,side,true);
         }
         // Rectangular packing may fragment even when its total area fits.
         // Retry after bounded resolution reductions; all-minimum tiles fit
@@ -688,7 +715,8 @@ namespace nx
                         inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
                         inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz);
                     // Keep every part and LOD index range unchanged.
-                    const Vec2 local=joined?islands[tri].uv[corner]:Vec2(corner==1?1.f:0.f,corner==2?1.f:0.f);
+                    Vec2 local=joined?islands[tri].uv[corner]:Vec2(corner==1?1.f:0.f,corner==2?1.f:0.f);
+                    if(joined)local=packedChartUv(charts[chart],local);
                     const gpu::LightmapUv uv{(static_cast<float>(ox)+1.5f+local.x*span)/size,
                         (static_cast<float>(oy)+1.5f+local.y*span)/size};
                     if(uv2){if(!uv2->push(uv))return false;}
@@ -724,7 +752,7 @@ namespace nx
                     float weights[3]={1-b-c,b,c};u32 selectedSurface=0;
                     if(joined)
                     {
-                        const Vec2 sample{(static_cast<float>(x)-1)/span,(static_cast<float>(y)-1)/span};
+                        const Vec2 sample=unpackedChartUv(charts[chart],{(static_cast<float>(x)-1)/span,(static_cast<float>(y)-1)/span});
                         float best=1e30f;
                         for(u32 candidate=0;candidate<surfaceCount;++candidate)
                         {
