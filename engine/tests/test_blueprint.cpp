@@ -1246,6 +1246,43 @@ NX_TEST(nativeImportedMeshIndirectEmitters)
     model.parts[0].texture=-1;model.parts[0].see=true;
     NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2)==0);
 }
+NX_TEST(nativeMappedDiffuseEmitters)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({2,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;part.color=white;part.rough=1;part.metal=1;
+    part.texture=0;part.materialMap=1;part.normalMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    u8 base[]={255,0,0,255,0,255,0,255};
+    u8 material[]={255,255,0,0,0,255,255,0};
+    ModelTexture texture{};texture.pixels=base;texture.width=2;texture.height=1;
+    if(!model.textures.push(texture)){NX_EXPECT(false);return;}
+    texture.pixels=material;
+    if(!model.textures.push(texture)){model.textures[0].pixels=nullptr;NX_EXPECT(false);return;}
+    const Mat4 world=Mat4::scale({1,1,1});
+    bakedIndirect::Patch patch[1]={};Vec3 emission[1]={};
+    // Three samples hit red dielectric, one hits green metal. Averaging
+    // colour and metallic separately would incorrectly bounce green.
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==1);
+    NX_EXPECT(fabsf(patch[0].colour.x-.75f)<.0001f&&patch[0].colour.y==0);
+    material[2]=128;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==1);
+    NX_EXPECT(fabsf(patch[0].colour.x-.75f*127.f/255.f)<.0001f);
+    material[1]=64;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==0);
+    model.parts[0].emissive={.5f,0,0,1};model.parts[0].glow=1;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==1);
+    NX_EXPECT(patch[0].colour==Vec3()&&emission[0].x==.5f);
+    model.parts[0].materialMap=2;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==1);
+    NX_EXPECT(patch[0].colour==Vec3()&&emission[0].x==.5f);
+    base[3]=128;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==0);
+    model.textures[0].pixels=nullptr;model.textures[1].pixels=nullptr;
+}
 NX_TEST(nativeLinearDiffuseTransportBudget)
 {
     NX_EXPECT(ModelBake::emitterLinear(0)==0&&ModelBake::emitterLinear(255)==1);

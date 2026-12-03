@@ -310,24 +310,51 @@ namespace nx
             const float s=static_cast<float>(channel)/255.f;
             return s<=.04045f?s/12.92f:powf((s+.055f)/1.055f,2.4f);
         }
-        static bool emitterTexture(const ModelData& model,int index,const Vec2 (&uv)[3],Vec3& rgb,bool opaque)
+        static constexpr float emitterWeights[4][3]={{1.f/3,1.f/3,1.f/3},{.6f,.2f,.2f},{.2f,.6f,.2f},{.2f,.2f,.6f}};
+        static bool emitterTexel(const ModelData& model,int index,Vec2 p,const u8*& pixel)
         {
-            rgb={1,1,1};
+            pixel=nullptr;
             if(index<0)return true;
             if(static_cast<u32>(index)>=model.textures.count())return false;
             const auto& texture=model.textures[static_cast<u32>(index)];
             if(!texture.pixels||!texture.width||!texture.height||texture.width>16384||texture.height>16384)return false;
-            constexpr float weights[4][3]={{1.f/3,1.f/3,1.f/3},{.6f,.2f,.2f},{.2f,.6f,.2f},{.2f,.2f,.6f}};
+            if(!(fabsf(p.x)<1e6f&&fabsf(p.y)<1e6f))return false;
+            const u32 x=static_cast<u32>((p.x-floorf(p.x))*texture.width)%texture.width;
+            const u32 y=static_cast<u32>((p.y-floorf(p.y))*texture.height)%texture.height;
+            pixel=texture.pixels+(static_cast<size_t>(y)*texture.width+x)*4;
+            return true;
+        }
+        static bool emitterTexture(const ModelData& model,int index,const Vec2 (&uv)[3],Vec3& rgb,bool opaque)
+        {
+            rgb={1,1,1};
+            if(index<0)return true;
             rgb={0,0,0};
-            for(const auto& w:weights)
+            for(const auto& w:emitterWeights)
             {
                 const Vec2 p=uv[0]*w[0]+uv[1]*w[1]+uv[2]*w[2];
-                if(!(fabsf(p.x)<1e6f&&fabsf(p.y)<1e6f))return false;
-                const u32 x=static_cast<u32>((p.x-floorf(p.x))*texture.width)%texture.width;
-                const u32 y=static_cast<u32>((p.y-floorf(p.y))*texture.height)%texture.height;
-                const auto* pixel=texture.pixels+(static_cast<size_t>(y)*texture.width+x)*4;
-                if(opaque&&pixel[3]!=255)return false;
+                const u8* pixel=nullptr;
+                if(!emitterTexel(model,index,p,pixel)||!pixel||(opaque&&pixel[3]!=255))return false;
                 rgb=rgb+Vec3(emitterLinear(pixel[0]),emitterLinear(pixel[1]),emitterLinear(pixel[2]))*.25f;
+            }
+            return true;
+        }
+        // Joint UV samples preserve correlation between base colour and the
+        // linear glTF metallic (B) / roughness (G) channels. Keep the coarse
+        // rough-surface eligibility threshold; do not bake glossy specular.
+        static bool emitterMappedDiffuse(const ModelData& model,const ModelPart& part,const Vec2 (&uv)[3],Vec3& rgb)
+        {
+            rgb={0,0,0};
+            for(const auto& w:emitterWeights)
+            {
+                const Vec2 p=uv[0]*w[0]+uv[1]*w[1]+uv[2]*w[2];
+                const u8* base=nullptr;const u8* material=nullptr;
+                if(!emitterTexel(model,part.texture,p,base)||!emitterTexel(model,part.materialMap,p,material)||!material||
+                    (base&&base[3]!=255)){rgb={0,0,0};return false;}
+                const float rough=clamp(part.rough*(material[1]/255.f),0,1);
+                if(!(rough>=.5f))continue;
+                const float metal=clamp(part.metal*(material[2]/255.f),0,1);
+                const Vec3 colour=base?Vec3(emitterLinear(base[0]),emitterLinear(base[1]),emitterLinear(base[2])):Vec3(1,1,1);
+                rgb=rgb+colour*((1-metal)*.25f);
             }
             return true;
         }
@@ -344,7 +371,8 @@ namespace nx
             u32 used=0;
             for(const auto& part:model.parts)
             {
-                const bool diffuse=part.metal<=.05f&&part.rough>=.5f&&part.materialMap<0;
+                const bool mapped=part.materialMap>=0;
+                const bool diffuse=part.rough>=.5f&&(mapped||part.metal<=.05f);
                 const bool emissive=emission&&(part.emissive.r>0||part.emissive.g>0||part.emissive.b>0);
                 if(!diffuse&&!emissive)continue;
                 if(part.glow>0&&!emissive)continue;
@@ -373,13 +401,16 @@ namespace nx
                     if(at>=capacity)continue;
                     Vec3 base,glow{0,0,0};
                     if(!emitterTexture(model,part.texture,uv,base,true))continue;
-                    const Vec3 reflected=diffuse?Vec3(albedo.x*base.x,albedo.y*base.y,albedo.z*base.z):Vec3{};
+                    Vec3 diffuseBase=diffuse?base:Vec3{};
+                    if(diffuse&&mapped&&!emitterMappedDiffuse(model,part,uv,diffuseBase))diffuseBase={0,0,0};
+                    const Vec3 reflected{albedo.x*diffuseBase.x,albedo.y*diffuseBase.y,albedo.z*diffuseBase.z};
                     if(emissive)
                     {
                         Vec3 texel;
                         if(emitterTexture(model,part.emissiveMap,uv,texel,false))
                             glow={clamp(part.emissive.r*texel.x,0,1),clamp(part.emissive.g*texel.y,0,1),clamp(part.emissive.b*texel.z,0,1)};
                     }
+                    if(mapped&&reflected==Vec3{}&&glow==Vec3{})continue;
                     if(used<capacity)++used;
                     for(u32 j=used-1;j>at;--j){out[j]=out[j-1];if(emission)emission[j]=emission[j-1];}
                     out[at]={(p[0]+p[1]+p[2])/3.f+face*.01f,face,reflected,area};
