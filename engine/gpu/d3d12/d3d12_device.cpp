@@ -16,6 +16,7 @@
 #include "gpu/d3d11/shaders/mesh_source.h"
 #include "gpu/effect_source.h"
 #include "gpu/mesh_uniforms.h"
+#include "gpu/probe_shaders.h"
 #include "base/log.h"
 #include "base/grow_array.h"
 #include "scene/reflection_probe.h"
@@ -899,59 +900,12 @@ namespace nx::gpu
 
             // Runtime shader specialization: keep checked-in generated
             // shader source and existing binaries unchanged for other paths.
-            static std::string dualProbeSource()
-            {
-                std::string source=shaders::kMeshSource;
-                const std::string fields="float4 probeCenter, probeHalf;";
-                const auto declaration=source.find(fields);
-                const auto helper=source.find("// One light, from a way:");
-                const std::string oldCall="skyAt(probeWay(place, reflect(-toEye, normal)), rough)";
-                if(declaration==std::string::npos||helper==std::string::npos||source.find(oldCall)==std::string::npos)return {};
-                source.insert(helper,R"(
-Texture2D secondProbeImage : register(t12);
-float3 secondProbeWay(float3 place,float3 way)
-{
-    if(secondProbeHalf.w<0.5)return way;
-    float3 local=place-secondProbeCenter.xyz;
-    float3 halfSize=secondProbeHalf.xyz;
-    if(any(abs(local)>halfSize))return way;
-    float3 hit=float3(1e20,1e20,1e20);
-    [unroll] for(int axis=0;axis<3;++axis)
-        if(abs(way[axis])>1e-6)
-            hit[axis]=((way[axis]>0.0?halfSize[axis]:-halfSize[axis])-local[axis])/way[axis];
-    float distanceToWall=min(hit.x,min(hit.y,hit.z));
-    float3 projected=local+way*distanceToWall;
-    return distanceToWall>=0.0&&distanceToWall<1e19&&dot(projected,projected)>1e-10?normalize(projected):way;
-}
-float probeInfluence(float3 place,float3 center,float radius)
-{
-    float linear=radius>0.0?saturate(1.0-length(place-center)/max(radius,1e-6)):0.0;
-    return linear*linear;
-}
-float3 projectedEnvironment(float3 place,float3 way,float rough)
-{
-    float3 first=skyAt(probeWay(place,way),rough);
-    if(secondProbeInfo.w<0.5)return first;
-    float wa=probeInfluence(place,probeCenter.xyz,secondProbeInfo.y);
-    float wb=probeInfluence(place,secondProbeCenter.xyz,secondProbeInfo.z);
-    float sum=wa+wb;
-    float fallback=saturate(secondProbeCenter.w);
-    float weight=sum>0.0?lerp(fallback,wb/max(sum,1e-20),saturate(sum*1000.0)):fallback;
-    if(weight<=0.0)return first;
-    float3 second=secondProbeImage.SampleLevel(skySampler,skyPlace(secondProbeWay(place,way)),rough*secondProbeInfo.x).rgb;
-    return lerp(first,second,weight);
-}
-)");
-                source.insert(declaration+fields.size(),"\n    float4 secondProbeCenter, secondProbeHalf, secondProbeInfo;");
-                source.replace(source.find(oldCall),oldCall.size(),"projectedEnvironment(place, reflect(-toEye, normal), rough)");
-                return source;
-            }
             bool supportsProjectedProbeBlend() override
             {
                 if(!m_dualProbeTried)
                 {
                     m_dualProbeTried=true;
-                    const auto source=dualProbeSource();
+                    const auto source=probeShaders::dualProbeHlsl(shaders::kMeshSource);
                     char error[1024]={};
                     if(!source.empty())m_dualProbeCode=compile(std::string("#define meshPs effectMain\n")+source,"ps_5_0",error,sizeof(error));
                     if(m_dualProbeCode)
@@ -977,7 +931,7 @@ float3 projectedEnvironment(float3 place,float3 way,float rough)
                 if(m_lightmapTried)return m_lightmapVs&&m_lightmapPs;
                 m_lightmapTried=true;
                 const bool dual=supportsProjectedProbeBlend();
-                const std::string shared=(dual?dualProbeSource():std::string(shaders::kMeshSource))+R"(
+                const std::string shared=(dual?probeShaders::dualProbeHlsl(shaders::kMeshSource):std::string(shaders::kMeshSource))+R"(
 struct LightmapOut
 {
     float4 color : COLOR;
@@ -1074,12 +1028,7 @@ float4 effectMain(LightmapOut input) : SV_Target
     return float4(lit,base.a);
 }
 )";
-                if(dual)
-                {
-                    const std::string oldCall="skyAt(probeWay(place,reflect(-toEye,normal)),rough)";
-                    const auto at=pixel.find(oldCall);
-                    if(at!=std::string::npos)pixel.replace(at,oldCall.size(),"projectedEnvironment(place,reflect(-toEye,normal),rough)");
-                }
+                if(dual&&!probeShaders::patchLightmap(pixel))return false;
                 char error[1024]={};
                 m_lightmapVs=compile(vertex,"vs_5_0",error,sizeof(error));
                 if(m_lightmapVs)m_lightmapPs=compile(pixel,"ps_5_0",error,sizeof(error));
@@ -1175,16 +1124,8 @@ float4 effectMain(LightmapOut input) : SV_Target
                     m_probeMeshCode=compile(std::string("#define meshPs effectMain\n")+shaders::kMeshSource,"ps_5_0",error,sizeof(error));
                     if(!m_probeMeshCode)NX_WARN("d3d12: probe projection unavailable: %s",error);
                 }
-                struct ExtendedView {ViewUniforms base;float center[4],half[4],info[4];};
-                ExtendedView extended{};extended.base=u;
-                if(m_dualProbeActive)
-                {
-                    put(extended.center,view.secondProbeCenter,view.secondProbeWeight);
-                    const auto half=view.secondProbeHalf;
-                    put(extended.half,half,half.x>0&&half.y>0&&half.z>0?1.f:0.f);
-                    extended.info[0]=mipsOf(second->info.width,second->info.height);
-                    extended.info[1]=view.probeRadius;extended.info[2]=view.secondProbeRadius;extended.info[3]=1.f;
-                }
+                const auto extended=probeViewUniforms(u,view,m_dualProbeActive,
+                    second?mipsOf(second->info.width,second->info.height):0.f);
                 m_viewCb = constants(&extended, sizeof(extended));
                 m_cbDirty = true;
                 m_viewTime = view.time;

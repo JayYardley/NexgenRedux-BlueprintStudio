@@ -3,6 +3,7 @@
 #include "gpu/gl/mesh_shaders.h"
 #include "gpu/gl/space_shaders.h"
 #include "gpu/mesh_uniforms.h"
+#include "gpu/probe_shaders.h"
 #include "gpu/gpu.h"
 #include "base/log.h"
 #include "base/grow_array.h"
@@ -974,50 +975,8 @@ void main()
                 if(m_dualTried)return m_dualMesh&&m_dualCopies;
                 m_dualTried=true;
                 if(!m_loaded)return false;
-                std::string common=shaders::kMeshCommon;
-                const std::string fields="vec4 probeCenter, probeHalf;";
-                const auto declaration=common.find(fields);
-                std::string shading=std::string(shaders::kShade)+shaders::kMeshFinish;
-                const std::string oldCall="skyAt(probeWay(place, reflect(-toEye, normal)), rough)";
-                const auto helper=shading.find("// One light, from a way:");
-                if(declaration==std::string::npos||helper==std::string::npos||shading.find(oldCall)==std::string::npos)return false;
-                common.insert(declaration+fields.size(),"\n    vec4 secondProbeCenter, secondProbeHalf, secondProbeInfo;");
-                shading.insert(helper,R"(
-uniform sampler2D secondProbeImage;
-vec3 secondProbeWay(vec3 place,vec3 way)
-{
-    if(secondProbeHalf.w<0.5)return way;
-    vec3 local=place-secondProbeCenter.xyz;
-    vec3 halfSize=secondProbeHalf.xyz;
-    if(any(greaterThan(abs(local),halfSize)))return way;
-    vec3 hit=vec3(1e20);
-    for(int axis=0;axis<3;++axis)
-        if(abs(way[axis])>1e-6)
-            hit[axis]=((way[axis]>0.0?halfSize[axis]:-halfSize[axis])-local[axis])/way[axis];
-    float distanceToWall=min(hit.x,min(hit.y,hit.z));
-    vec3 projected=local+way*distanceToWall;
-    return distanceToWall>=0.0&&distanceToWall<1e19&&dot(projected,projected)>1e-10?normalize(projected):way;
-}
-float probeInfluence(vec3 place,vec3 center,float radius)
-{
-    float linear=radius>0.0?clamp(1.0-length(place-center)/max(radius,1e-6),0.0,1.0):0.0;
-    return linear*linear;
-}
-vec3 projectedEnvironment(vec3 place,vec3 way,float rough)
-{
-    vec3 first=skyAt(probeWay(place,way),rough);
-    if(secondProbeInfo.w<0.5)return first;
-    float wa=probeInfluence(place,probeCenter.xyz,secondProbeInfo.y);
-    float wb=probeInfluence(place,secondProbeCenter.xyz,secondProbeInfo.z);
-    float sum=wa+wb;
-    float fallback=clamp(secondProbeCenter.w,0.0,1.0);
-    float weight=sum>0.0?mix(fallback,wb/max(sum,1e-20),clamp(sum*1000.0,0.0,1.0)):fallback;
-    if(weight<=0.0)return first;
-    vec3 second=textureLod(secondProbeImage,skyPlace(secondProbeWay(place,way)),rough*secondProbeInfo.x).rgb;
-    return mix(first,second,weight);
-}
-)");
-                shading.replace(shading.find(oldCall),oldCall.size(),"projectedEnvironment(place, reflect(-toEye, normal), rough)");
+                std::string common,shading;
+                if(!probeShaders::dualProbeGlsl(shaders::kMeshCommon,shaders::kShade,shaders::kMeshFinish,common,shading,false))return false;
                 const std::string copies=std::string(shaders::kCopies)+shaders::kMeshVertex;
                 const char* vertex[]={common.c_str(),shaders::kMeshVertex};
                 const char* instanced[]={common.c_str(),copies.c_str()};
@@ -1073,16 +1032,8 @@ vec3 projectedEnvironment(vec3 place,vec3 way,float rough)
                 gl.BindTexture(GL_TEXTURE_2D,m_dualActive?second->texture:0);
                 gl.BindSampler(15,m_samplers[2]);
                 gl.ActiveTexture(GL_TEXTURE0);
-                struct ExtendedView {ViewUniforms base;float center[4],half[4],info[4];};
-                ExtendedView extended{};extended.base=u;
-                if(m_dualActive)
-                {
-                    put(extended.center,view.secondProbeCenter,view.secondProbeWeight);
-                    const auto half=view.secondProbeHalf;
-                    put(extended.half,half,half.x>0&&half.y>0&&half.z>0?1.f:0.f);
-                    extended.info[0]=mipsOf(second->info.width,second->info.height);
-                    extended.info[1]=view.probeRadius;extended.info[2]=view.secondProbeRadius;extended.info[3]=1.f;
-                }
+                const auto extended=probeViewUniforms(u,view,m_dualActive,
+                    second?mipsOf(second->info.width,second->info.height):0.f);
                 upload(0, &extended, sizeof(extended));
                 m_viewTime = view.time;
                 sceneOf(view, m_scene);
@@ -2580,7 +2531,7 @@ vec3 projectedEnvironment(vec3 place,vec3 way,float rough)
             {
                 using namespace shaders;
                 gl.GenBuffers(4, m_blocks);
-                const size_t sizes[4] = { sizeof(ViewUniforms)+48, sizeof(ObjectUniforms), sizeof(FieldUniforms), sizeof(EffectUniforms) };
+                const size_t sizes[4] = { sizeof(ProbeViewUniforms), sizeof(ObjectUniforms), sizeof(FieldUniforms), sizeof(EffectUniforms) };
                 for (GLuint i = 0; i < 4; i++)
                 {
                     gl.BindBuffer(GL_UNIFORM_BUFFER, m_blocks[i]);

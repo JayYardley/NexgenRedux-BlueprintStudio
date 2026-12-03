@@ -9,6 +9,9 @@
 #include "scene/world.h"
 #include "scene/reflection_probe.h"
 #include "gpu/mesh_uniforms.h"
+#include "gpu/probe_shaders.h"
+#include "gpu/d3d11/shaders/mesh_source.h"
+#include "gpu/gl/mesh_shaders.h"
 #include "scene/baked_surface.h"
 #include "scene/model_bake.h"
 #include "scene/offline_model_bake.h"
@@ -1556,6 +1559,31 @@ NX_TEST(nativeReflectionProbeOverlap)
     NX_EXPECT(out[0]==0&&out[3]==255);
     blendPanorama(first.begin(),second.begin(),out.begin(),blendSteps);
     NX_EXPECT(out[0]==200&&out[3]==255);
+}
+NX_TEST(nativeDualProbeShaderSource)
+{
+    using namespace gpu;
+    const auto hlsl=probeShaders::dualProbeHlsl(shaders::kMeshSource);
+    NX_EXPECT(!hlsl.empty()&&hlsl.find("register(t12)")!=std::string::npos);
+    NX_EXPECT(hlsl.find("projectedEnvironment(place, reflect(-toEye, normal), rough)")!=std::string::npos);
+    NX_EXPECT(probeShaders::dualProbeHlsl("unrecognised source").empty());
+    std::string pixel="skyAt(probeWay(place,reflect(-toEye,normal)),rough)";
+    NX_EXPECT(probeShaders::patchLightmap(pixel)&&pixel=="projectedEnvironment(place,reflect(-toEye,normal),rough)");
+    NX_EXPECT(!probeShaders::patchLightmap(pixel));
+    std::string common,shading;
+    NX_EXPECT(probeShaders::dualProbeGlsl(shaders::kMeshCommon,shaders::kShade,shaders::kMeshFinish,common,shading,false));
+    NX_EXPECT(common.find("vec4 secondProbeCenter")!=std::string::npos&&shading.find("textureLod(secondProbeImage,")!=std::string::npos);
+    NX_EXPECT(probeShaders::dualProbeGlsl(shaders::kMeshCommon,shaders::kShade,shaders::kMeshFinish,common,shading,true));
+    NX_EXPECT(shading.find("uniform sampler2D effectExtra1;")!=std::string::npos&&shading.find("secondProbeImage")==std::string::npos);
+    NX_EXPECT(!probeShaders::dualProbeGlsl("",shaders::kShade,shaders::kMeshFinish,common,shading,true));
+    View view;view.secondProbeCenter={1,2,3};view.secondProbeHalf={4,5,6};view.secondProbeWeight=.25f;
+    view.probeRadius=12;view.secondProbeRadius=8;
+    ViewUniforms base;fillView(base,view,false);
+    const auto enabled=probeViewUniforms(base,view,true,8);
+    NX_EXPECT(enabled.center[0]==1&&enabled.center[3]==.25f&&enabled.half[3]==1);
+    NX_EXPECT(enabled.info[0]==8&&enabled.info[1]==12&&enabled.info[2]==8&&enabled.info[3]==1);
+    const auto disabled=probeViewUniforms(base,view,false,8);
+    NX_EXPECT(disabled.center[3]==0&&disabled.info[3]==0&&disabled.base.probeHalf[3]==base.probeHalf[3]);
 }
 NX_TEST(nativeReflectionProbeSurfaceInfluence)
 {

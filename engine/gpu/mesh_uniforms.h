@@ -26,6 +26,14 @@ namespace nx::gpu
         float probeCenter[4], probeHalf[4]; // trailing fields preserve the precompiled shader prefix
     };
 
+    // Keep the original prefix exactly as the precompiled shaders expect.
+    struct ProbeViewUniforms
+    {
+        ViewUniforms base;
+        float center[4],half[4],info[4];
+    };
+    static_assert(sizeof(ProbeViewUniforms)==sizeof(ViewUniforms)+48,"dual probe constant layout");
+
     struct ObjectUniforms
     {
         Mat4 world;
@@ -58,6 +66,19 @@ namespace nx::gpu
         out[1] = c.g;
         out[2] = c.b;
         out[3] = w;
+    }
+
+    inline ProbeViewUniforms probeViewUniforms(const ViewUniforms& base,const View& view,bool active,float mips)
+    {
+        ProbeViewUniforms out{};out.base=base;
+        if(active)
+        {
+            put(out.center,view.secondProbeCenter,view.secondProbeWeight);
+            const auto half=view.secondProbeHalf;
+            put(out.half,half,half.x>0&&half.y>0&&half.z>0?1.f:0.f);
+            out.info[0]=mips;out.info[1]=view.probeRadius;out.info[2]=view.secondProbeRadius;out.info[3]=1.f;
+        }
+        return out;
     }
 
     // Where a place falls in the shadow map: from clip space to 0 to 1. Rows go down in D3D and up in
