@@ -1664,6 +1664,32 @@ NX_TEST(nativeGgxReflectionRoughness)
     samplePanorama(chain,w,h,Vec3(-1,0,0),rgb);
     NX_EXPECT(fabsf(rgb[0]-4)<.001f&&fabsf(rgb[1]-8)<.001f);
 }
+NX_TEST(nativeGgxLongitudeReuse)
+{
+    using namespace reflectionProbe;
+    // Nonuniform HDR panorama: longitude seam, polar rows and differing
+    // RGB values expose a bad rotation, incorrect wrap or interpolation.
+    constexpr u32 w=64,h=32,sw=32,sh=16;
+    float chain[(w*h+sw*sh)*4]={};
+    auto* source=chain+w*h*4;
+    for(u32 y=0;y<sh;++y)for(u32 x=0;x<sw;++x)
+    {
+        const u32 at=(y*sw+x)*4;
+        source[at]=static_cast<float>((x*17+y*11)%31)*.25f;
+        source[at+1]=x==0?12.f:static_cast<float>(y)*.1f;
+        source[at+2]=y==0||y==sh-1?8.f:1.f;
+        source[at+3]=1;
+    }
+    float fast[16*8*4]={},reference[16*8*4]={};
+    u32 mw=sw,mh=sh;
+    for(u32 level=2;level<6;++level)
+    {
+        filterRoughnessMip(chain,w,h,source,mw,mh,fast,level,7);
+        filterRoughnessMip(chain,w,h,source,mw,mh,reference,level,7,false);
+        mw=mipDimension(mw);mh=mipDimension(mh);
+        for(u32 i=0;i<mw*mh*4;++i)NX_EXPECT(fabsf(fast[i]-reference[i])<.005f);
+    }
+}
 NX_TEST(nativeReflectionProbeRefreshSchedule)
 {
     using namespace reflectionProbe;

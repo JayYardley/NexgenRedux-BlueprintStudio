@@ -139,15 +139,25 @@ namespace nx::reflectionProbe
     // material shaders address the chain with roughness * last mip.
     // Keep the finest downsample seam-aware, use that same source for every
     // coarser lobe (never recursively convolve previously roughened images).
-    template<class T> inline void samplePanorama(const T* pixels,u32 w,u32 h,Vec3 way,float (&rgb)[3])
+    struct PanoramaTap
+    {
+        int x=0,y=0;
+        float fx=0,fy=0;
+    };
+    inline PanoramaTap panoramaTap(u32 w,u32 h,Vec3 way)
     {
         constexpr float pi=3.14159265359f;
         float longitude=atan2f(-way.z,-way.x);
         if(longitude<0)longitude+=2*pi;
-        const float x=longitude/(2*pi)*w-.5f;
-        const float y=acosf(fminf(1.f,fmaxf(-1.f,way.y)))/pi*h-.5f;
+        const float x=longitude/(2*pi)*static_cast<float>(w)-.5f;
+        const float y=acosf(fminf(1.f,fmaxf(-1.f,way.y)))/pi*static_cast<float>(h)-.5f;
         const int ix=static_cast<int>(floorf(x)),iy=static_cast<int>(floorf(y));
-        const float fx=x-ix,fy=y-iy;
+        return {ix,iy,x-static_cast<float>(ix),y-static_cast<float>(iy)};
+    }
+    template<class T> inline void samplePanoramaTap(const T* pixels,u32 w,u32 h,PanoramaTap tap,int longitudeShift,float (&rgb)[3])
+    {
+        const int ix=tap.x+longitudeShift,iy=tap.y;
+        const float fx=tap.fx,fy=tap.fy;
         const u32 a=sphereTap(ix,iy,w,h),b=sphereTap(ix+1,iy,w,h);
         const u32 c=sphereTap(ix,iy+1,w,h),d=sphereTap(ix+1,iy+1,w,h);
         for(u32 ch=0;ch<3;++ch)
@@ -157,12 +167,16 @@ namespace nx::reflectionProbe
             rgb[ch]=top*(1-fy)+bottom*fy;
         }
     }
+    template<class T> inline void samplePanorama(const T* pixels,u32 w,u32 h,Vec3 way,float (&rgb)[3])
+    {
+        samplePanoramaTap(pixels,w,h,panoramaTap(w,h,way),0,rgb);
+    }
     template<class T> inline T filteredComponent(float value)
     {
         if constexpr(sizeof(T)==1)return static_cast<T>(fminf(255.f,fmaxf(0.f,value+.5f)));
         else return static_cast<T>(radiance(value));
     }
-    template<class T> inline void filterRoughnessMip(const T* base,u32 baseW,u32 baseH,const T* previous,u32 w,u32 h,T* output,u32 level,u32 levels)
+    template<class T> inline void filterRoughnessMip(const T* base,u32 baseW,u32 baseH,const T* previous,u32 w,u32 h,T* output,u32 level,u32 levels,bool reuseLongitude=true)
     {
         constexpr float pi=3.14159265359f;
         const u32 nw=mipDimension(w),nh=mipDimension(h);
@@ -206,18 +220,43 @@ namespace nx::reflectionProbe
         }
         for(u32 y=0;y<nh;++y)
         {
-            const float latitude=(static_cast<float>(y)+.5f)/nh*pi;
+            const float latitude=(static_cast<float>(y)+.5f)/static_cast<float>(nh)*pi;
             const float sy=sinf(latitude),cy=cosf(latitude);
-            for(u32 x=0;x<nw;++x)
+            // At a fixed latitude every GGX lobe rotates rigidly around Y.
+            // For the power-of-two chains used by the GPU backends, moving
+            // one output column shifts the source by an integer number of
+            // texels. Reuse angular coordinates and bilinear fractions.
+            const bool reuse=reuseLongitude&&sw%nw==0;
+            const int stride=static_cast<int>(sw/nw);
+            PanoramaTap row[samples]={};
+            if(reuse)
             {
-                const float longitude=(static_cast<float>(x)+.5f)/nw*2*pi;
+                const float longitude=pi/static_cast<float>(nw);
                 const float sl=sinf(longitude),cl=cosf(longitude);
                 const Vec3 n(-cl*sy,cy,-sl*sy),tangent(sl,0,-cl),bitangent=n.cross(tangent);
-                float sum[3]={};
-                for(const auto& tap:taps)if(tap.z>0)
+                for(u32 i=0;i<samples;++i)if(taps[i].z>0)
                 {
+                    const auto& tap=taps[i];
+                    row[i]=panoramaTap(sw,sh,n*tap.z+tangent*tap.x+bitangent*tap.y);
+                }
+            }
+            for(u32 x=0;x<nw;++x)
+            {
+                Vec3 n,tangent,bitangent;
+                if(!reuse)
+                {
+                    const float longitude=(static_cast<float>(x)+.5f)/static_cast<float>(nw)*2*pi;
+                    const float sl=sinf(longitude),cl=cosf(longitude);
+                    n=Vec3(-cl*sy,cy,-sl*sy);tangent=Vec3(sl,0,-cl);bitangent=n.cross(tangent);
+                }
+                const int shift=static_cast<int>(x)*stride;
+                float sum[3]={};
+                for(u32 i=0;i<samples;++i)if(taps[i].z>0)
+                {
+                    const auto& tap=taps[i];
                     float rgb[3];
-                    samplePanorama(source,sw,sh,n*tap.z+tangent*tap.x+bitangent*tap.y,rgb);
+                    if(reuse)samplePanoramaTap(source,sw,sh,row[i],shift,rgb);
+                    else samplePanorama(source,sw,sh,n*tap.z+tangent*tap.x+bitangent*tap.y,rgb);
                     for(u32 ch=0;ch<3;++ch)sum[ch]+=rgb[ch]*tap.z;
                 }
                 const u32 at=(y*nw+x)*4;
