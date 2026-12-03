@@ -495,6 +495,55 @@ namespace nx
             }
             return true;
         }
+        // Search vertex-pair directions (including convex hull edges) in a
+        // bounded chart before normalization. Keep the original axes unless
+        // an orientation saves padded space at a supported tile resolution
+        // without worsening another resolution or reducing metric density.
+        static void alignIsland(IslandTriangle* islands,const u32* members,u32 count)
+        {
+            Vec2 points[maxIslandTriangles*3];
+            u32 n=0;
+            for(u32 i=0;i<count;++i)for(const auto& uv:islands[members[i]].uv)points[n++]=uv;
+            if(!n)return;
+            const auto bounds=[&](Vec2 axis,Vec2& lo,Vec2& hi)
+            {
+                const Vec2 perpendicular{-axis.y,axis.x};
+                lo=hi={points[0].dot(axis),points[0].dot(perpendicular)};
+                for(u32 i=1;i<n;++i)
+                {
+                    const Vec2 p{points[i].dot(axis),points[i].dot(perpendicular)};
+                    lo={fminf(lo.x,p.x),fminf(lo.y,p.y)};
+                    hi={fmaxf(hi.x,p.x),fmaxf(hi.y,p.y)};
+                }
+            };
+            const auto allocation=[](u32 tile,Vec2 extent,float span)
+            {return chartDimension(tile,extent.x/span)*chartDimension(tile,extent.y/span);};
+            Vec2 bestAxis{1,0},lo,hi;
+            bounds(bestAxis,lo,hi);
+            const Vec2 original=hi-lo;
+            const float originalSpan=fmaxf(original.x,original.y);
+            if(!(originalSpan>1e-6f))return;
+            const u32 original16=allocation(16,original,originalSpan),original32=allocation(32,original,originalSpan);
+            u32 bestCost=original16+original32;
+            for(u32 i=0;i<n;++i)for(u32 j=i+1;j<n;++j)
+            {
+                const Vec2 edge=points[j]-points[i];
+                const float length2=edge.dot(edge);
+                if(!(length2>1e-12f))continue;
+                const Vec2 axis=edge/sqrtf(length2);
+                Vec2 a,b;bounds(axis,a,b);
+                const Vec2 extent=b-a;
+                const float span=fmaxf(extent.x,extent.y);
+                if(!(span>1e-6f&&span<=originalSpan))continue;
+                const u32 area16=allocation(16,extent,span),area32=allocation(32,extent,span);
+                if(area16>original16||area32>original32||area16+area32>=bestCost)continue;
+                bestCost=area16+area32;bestAxis=axis;
+            }
+            if(bestCost==original16+original32)return;
+            const Vec2 perpendicular{-bestAxis.y,bestAxis.x};
+            for(u32 i=0;i<count;++i)for(auto& uv:islands[members[i]].uv)
+                uv={uv.dot(bestAxis),uv.dot(perpendicular)};
+        }
         static void growIsland(const MeshData& mesh,const Mat4& world,u32 seed,u32 end,IslandTriangle* islands,bool allowCurved=false,const u16* ids=nullptr)
         {
             if(islands[seed].leader!=~0u)return;
@@ -568,6 +617,7 @@ namespace nx
                 if(!extended)break;
             }
             if(memberCount==1)return;
+            if(allowCurved)alignIsland(islands,members,memberCount);
             Vec2 lo=islands[seed].uv[0],hi=lo;
             for(u32 i=0;i<memberCount;++i)for(const auto& uv:islands[members[i]].uv)
             {lo={fminf(lo.x,uv.x),fminf(lo.y,uv.y)};hi={fmaxf(hi.x,uv.x),fmaxf(hi.y,uv.y)};}

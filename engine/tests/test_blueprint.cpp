@@ -1506,6 +1506,45 @@ NX_TEST(nativeRotatedLightmapPacking)
     }
     NX_EXPECT(out.vertices[8].u==0&&out.vertices[8].v==1);
 }
+NX_TEST(nativeDiagonalLightmapAlignment)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    mesh.vertex({4,0,1},{0,1,0},white,1,1);
+    // Use the diagonal as the initial projection axis.
+    mesh.triangle(0,3,2);mesh.triangle(0,1,3);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    const Mat4 world=Mat4::scale({1,1,1});
+    ModelBake::IslandTriangle legacy[2]={},aligned[2]={};
+    ModelBake::growIsland(mesh,world,0,2,legacy);
+    ModelBake::growIsland(mesh,world,0,2,aligned,true);
+    if(legacy[0].next!=1||aligned[0].next!=1){NX_EXPECT(false);return;}
+    const auto dimensions=[](const ModelBake::IslandTriangle (&islands)[2])
+    {
+        ModelBake::Chart chart{0,0,16,1,0,0};
+        for(const auto& item:islands)for(const auto& uv:item.uv)
+        {chart.extentX=fmaxf(chart.extentX,uv.x);chart.extentY=fmaxf(chart.extentY,uv.y);}
+        return ModelBake::chartWidth(chart)*ModelBake::chartHeight(chart);
+    };
+    NX_EXPECT(dimensions(legacy)==256&&dimensions(aligned)==128);
+    const Vec2 longEdge=aligned[1].uv[1]-aligned[1].uv[0];
+    const Vec2 shortEdge=aligned[0].uv[2]-aligned[0].uv[0];
+    NX_EXPECT(fabsf(longEdge.dot(longEdge)-1)<.0001f);
+    NX_EXPECT(fabsf(shortEdge.dot(shortEdge)-.0625f)<.0001f);
+    NX_EXPECT(fabsf(longEdge.dot(shortEdge))<.0001f);
+    NX_EXPECT(aligned[0].uv[0].x==aligned[1].uv[0].x&&aligned[0].uv[0].y==aligned[1].uv[0].y);
+    NX_EXPECT(aligned[0].uv[1].x==aligned[1].uv[2].x&&aligned[0].uv[1].y==aligned[1].uv[2].y);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    u32 covered=0;
+    for(u32 i=0;i<side*side;++i)if(pixels[i*4+3]==255)++covered;
+    NX_EXPECT(covered==128);
+    NX_EXPECT(out.vertices[1].u==1&&out.vertices[1].v==1);
+}
 NX_TEST(nativeLightmapChartBudget)
 {
     // Two large charts cannot both fit in a 32-square atlas with
