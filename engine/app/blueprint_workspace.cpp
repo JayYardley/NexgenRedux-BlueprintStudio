@@ -44,6 +44,14 @@ namespace nx
     namespace
     {
         constexpr float kTop = 76;
+        // Shared menu-bar geometry for class tools, in logical Studio coordinates.
+        struct ClassToolButton { StudioPanel panel; const char* label; float x,width; };
+        constexpr ClassToolButton classToolButtons[]={
+            {StudioPanel::ClassDefaults,"Class Defaults",340,124},
+            {StudioPanel::ClassSettings,"Class Settings",470,124},
+            {StudioPanel::Events,"Events",600,80}
+        };
+        constexpr float classFindX=686,classFindWidth=80,classContextX=776;
         constexpr float kBaseWidth=1280,kBaseHeight=720;
         constexpr float kNodeWidth = 196, kNodeHeight = 72;
         // Each native pin is provided by the generated catalogue.
@@ -465,7 +473,21 @@ namespace nx
         }
         if(m_studioMenu<0)
         {
-            // The original graph toolbar no longer occupies the top row.
+            const bool graph=!m_actorEditor&&!visualTabOpen()&&m_graph<m_document.graphs.size();
+            if(click&&(m_actorEditor||graph))
+            {
+                for(const auto& tool:classToolButtons)if(in(x,y,tool.x,4,tool.x+tool.width,34))
+                {
+                    const auto panel=static_cast<unsigned>(tool.panel);
+                    const auto view=floatingPanelView(panel);
+                    if(view.enabled)openFloatingPanel(s,panel);
+                    else m_status=view.help.empty()?"This class tool is unavailable in the current context.":view.help;
+                    return true;
+                }
+                if(graph&&in(x,y,classFindX,4,classFindX+classFindWidth,34))
+                {m_focus=20;m_findText.clear();m_findFirst=0;s.input->setTyping(true);return true;}
+            }
+            // Prevent invisible legacy graph toolbar hit targets from receiving clicks.
             return click&&!m_actorEditor&&!visualTabOpen()&&y<35;
         }
         const auto group=static_cast<unsigned>(m_studioMenu);
@@ -557,7 +579,50 @@ namespace nx
             if(m_studioMenu==static_cast<int>(group)||in(m_studioPointerX,m_studioPointerY,xx,4,xx+width,34))c.roundRect(xx,4,width-2,28,3,studioRaised);
             c.text(*m_font,groups[group],xx+width*.5f,9,text,Align::Center);
         }
-        if(!m_actorEditor&&!visualTabOpen())c.text(*m_font,"Nexgen Redux Blueprint Studio  /  BETA",kWidth-12,9,muted,Align::Right);
+        const bool graph=!m_actorEditor&&!visualTabOpen()&&m_graph<m_document.graphs.size();
+        if(m_actorEditor||graph)
+        {
+            const auto actor=classPanelActor();
+            const auto* asset=m_document.visualAsset(actor);
+            const auto owner=graph?m_document.graphs[m_graph].owner:std::string{};
+            const bool behaviour=owner.rfind("behaviour:",0)==0;
+            const auto widget=graph?m_document.widgetGraphAssets()[m_graph]:std::string{};
+            const auto screens=m_document.screens();
+            const bool screen=std::find(screens.begin(),screens.end(),owner)!=screens.end();
+            const auto shortcut=[&](float x,float width,const char* label,bool enabled,bool active)
+            {
+                const bool hover=enabled&&in(m_studioPointerX,m_studioPointerY,x,4,x+width,34);
+                studioButton(c,x,4,width,28,active||hover?studioSelected:studioRaised,active||hover?accent:studioBorder);
+                c.clip(x+3,4,width-6,28);c.text(*m_font,label,x+width*.5f,8,enabled?text:muted,Align::Center);c.noClip();
+            };
+            for(const auto& tool:classToolButtons)
+            {
+                const bool enabled=tool.panel==StudioPanel::ClassDefaults?asset!=nullptr:
+                    tool.panel==StudioPanel::ClassSettings?(asset!=nullptr||behaviour):
+                    widget.empty()&&(asset!=nullptr||behaviour||screen);
+                shortcut(tool.x,tool.width,tool.label,enabled,(m_floatPanels&(1u<<static_cast<unsigned>(tool.panel)))!=0);
+            }
+            if(graph)shortcut(classFindX,classFindWidth,"Find",true,false);
+            std::string context;
+            if(asset)
+            {
+                context=asset->title;
+                if(!asset->dependencies.empty())if(const auto* parent=m_document.visualAsset(asset->dependencies.front()))
+                    context+=" / Parent: "+parent->title;
+            }
+            else if(graph)
+            {
+                const auto* page=widget.empty()?nullptr:m_document.visualAsset(widget);
+                context=page?page->title:behaviour?owner.substr(10):owner;
+            }
+            if(graph){if(!context.empty())context+=" / ";context+=m_document.graphs[m_graph].name;}
+            const float end=m_actorEditor?kWidth-250:kWidth-12;
+            c.clip(classContextX,4,std::max(1.f,end-classContextX),28);
+            c.text(*m_font,context.c_str(),classContextX+4,9,muted);c.noClip();
+            if(m_actorEditor)
+                shortcut(kWidth-244,236,m_actorConstructionPreview?"Construction preview: ON":"Construction preview: OFF",true,m_actorConstructionPreview);
+        }
+        else if(!visualTabOpen())c.text(*m_font,"Nexgen Redux Blueprint Studio  /  BETA",kWidth-12,9,muted,Align::Right);
         if(m_studioMenu<0)return;
         const auto group=static_cast<unsigned>(m_studioMenu);const auto items=studioMenuItems(group);
         const float xx=edges[group],hh=rowHeight*static_cast<float>(items.size());
