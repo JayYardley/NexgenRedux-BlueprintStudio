@@ -209,14 +209,16 @@ namespace nx
             }
             return false;
         }
-        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr)const
+        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr,float* sunStrength=nullptr)const
         {
             const Vec3 direction=Vec3(.4f,.8f,.45f).normalized();
             const float sky=clamp(normal.y*.5f+.5f,0,1);
             point=point+normal*.005f;
             const auto hidden=[&](Vec3 way,float distance){return blocked(point,way,distance)||(mesh&&mesh->blocked(point,way,distance,skip))||(neighbours&&neighbours->blocked(point,way,distance));};
             const float facing=fmaxf(0,normal.dot(direction));
-            const float direct=facing*sun*(facing>0&&sun>0&&hidden(direction,reach)?1-shadow:1);
+            const float strength=facing>0?sun*(sun>0&&hidden(direction,reach)?1-shadow:1):0;
+            const float direct=facing*strength;
+            if(sunStrength)*sunStrength=strength;
             Vec3 rgb=(Vec3(.38f,.44f,.55f)*sky+Vec3(.12f,.14f,.18f)*(1-sky))*ambient+Vec3(.9f,.86f,.78f)*direct;
             for(u32 i=0;i<lightCount;++i)
             {
@@ -231,6 +233,10 @@ namespace nx
             if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(way,distance-.005f);});
             return {clamp(rgb.x,0,1),clamp(rgb.y,0,1),clamp(rgb.z,0,1)};
         }
+        // Alpha 255 means no directional correction, including old RGB-only
+        // atlases. Store the visible sun coefficient in the remaining range.
+        static u8 encodeSunStrength(float strength)
+        {return static_cast<u8>(255-static_cast<u32>(clamp(strength,0,4)*63.75f+.5f));}
         static bool diffusePart(const ModelPart& part)
         {
             return part.metal<=.05f&&part.rough>=.5f&&part.emissive.r<=0&&part.emissive.g<=0&&part.emissive.b<=0&&
@@ -530,12 +536,13 @@ namespace nx
                     Vec3 n=norm[0]*weights[0]+norm[1]*weights[1]+norm[2]*weights[2];
                     if(n.dot(n)<1e-10f)n=(pos[1]-pos[0]).cross(pos[2]-pos[0]);
                     if(n.dot(n)<1e-10f)n={0,1,0};
-                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours);
+                    float sunStrength=0;
+                    const Vec3 rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&sunStrength:nullptr);
                     const u32 at=((oy+y)*size+ox+x)*4;
                     pixels[at]=static_cast<u8>(rgb.x*255+.5f);
                     pixels[at+1]=static_cast<u8>(rgb.y*255+.5f);
                     pixels[at+2]=static_cast<u8>(rgb.z*255+.5f);
-                    pixels[at+3]=255;
+                    pixels[at+3]=uv2?encodeSunStrength(sunStrength):255;
                 }
             }
             side=size;return true;

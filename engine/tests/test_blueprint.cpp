@@ -1385,6 +1385,36 @@ NX_TEST(nativeOfflineModelBake)
     NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,mesh,pixels,uv,side));
     NX_EXPECT(OfflineModelBake::validName("bp-lightmap-12.bin")&&!OfflineModelBake::validName("bp-lightmap-../x.bin"));
 }
+NX_TEST(nativeDirectionalSunLightmap)
+{
+    ModelBake recipe;recipe.ambient=0;recipe.sun=1;recipe.shadow=1;
+    float strength=0;
+    recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,&strength);
+    NX_EXPECT(strength==1&&ModelBake::encodeSunStrength(strength)==191);
+    recipe.lightAt({0,0,0},{0,-1,0},nullptr,~0u,nullptr,&strength);
+    NX_EXPECT(strength==0&&ModelBake::encodeSunStrength(strength)==255);
+    recipe.boxCount=1;recipe.boxes[0]={{0,1,0},{2,.1f,2},{0,0,0,1}};
+    recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,&strength);
+    NX_EXPECT(strength==0);
+    recipe.boxCount=0;
+    ModelData model;const gpu::Color white{1,1,1,1};
+    model.mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    model.mesh.vertex({1,0,0},{0,1,0},white,1,0);
+    model.mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    model.mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    model.parts.push(part);
+    const Mat4 world;MeshData out;GrowArray<u8,MemTag::General> pixels;
+    GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(model.mesh,world,out,pixels,side,&uv,&model)||!pixels.count()){NX_EXPECT(false);return;}
+    NX_EXPECT(pixels[3]==191);
+    std::string blob;
+    if(!OfflineModelBake::encode(recipe,model,world,blob)){NX_EXPECT(false);return;}
+    const auto* bytes=reinterpret_cast<const u8*>(blob.data());
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,out,pixels,uv,side)&&pixels[3]==191);
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,false,out,pixels,uv,side)&&pixels[3]==255);
+}
 NX_TEST(nativePhysicalLightmapEligibility)
 {
     ModelData model;ModelBake recipe;

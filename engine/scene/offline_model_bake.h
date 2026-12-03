@@ -152,6 +152,9 @@ namespace nx
                     if(!out.vertices.push(v)||!out.indices.push(static_cast<u16>(i)))return false;
                 }
                 pixels.resize(size*size*4);memcpy(pixels.begin(),coords+uc*8,pixels.count());
+                // The ordinary texture fallback needs opaque alpha. Only
+                // the dedicated UV2 shader interprets directional data.
+                if(!separate)for(u32 i=3;i<pixels.count();i+=4)pixels[i]=255;
                 side=size;
             }
             else

@@ -932,11 +932,20 @@ Texture2D bakedImage : register(t5);
 SamplerState bakedSampler : register(s5);
 // Baked irradiance already includes diffuse sun, ambient, point lights and
 // occluded bounce. Never add their diffuse lobes a second time.
-// Scalar RGB irradiance is non-directional; normal maps drive the live
-// specular and environment terms rather than fabricating baked directions.
-float3 bakedPhysical(float3 albedo,float3 normal,float3 place,float2 uv,float3 irradiance)
+// RGB stores the original diffuse result. Alpha encodes the visible
+// baked sun coefficient; old atlases use alpha=1 (no correction).
+// Correct only the baked sun's cosine when a normal map is present.
+float3 bakedPhysical(float3 albedo,float3 normal,float3 place,float2 uv,float4 bakedSample)
 {
-    if(maps.x>0.5)normal=mapped(normal,place,uv);
+    float3 irradiance=bakedSample.rgb;
+    if(maps.x>0.5)
+    {
+        float3 geometric=normal;
+        normal=mapped(normal,place,uv);
+        float3 bakedSun=normalize(float3(0.4,0.8,0.45));
+        float delta=saturate(dot(normal,bakedSun))-saturate(dot(geometric,bakedSun));
+        irradiance=saturate(irradiance+float3(0.9,0.86,0.78)*(4.0*(1.0-bakedSample.a)*delta));
+    }
     float metal=material.x;
     float rough=material.y;
     if(maps.y>0.5)
@@ -963,8 +972,8 @@ float4 effectMain(LightmapOut input) : SV_Target
 {
     float4 base=image.Sample(imageSampler,input.uv)*input.color;
     if(base.a<wind.z)discard;
-    float3 irradiance=bakedImage.SampleLevel(bakedSampler,input.baked,0).rgb;
-    float3 lit=material.w>0.5?bakedPhysical(base.rgb,normalize(input.normal),input.place,input.uv,irradiance):base.rgb*irradiance;
+    float4 bakedSample=bakedImage.SampleLevel(bakedSampler,input.baked,0);
+    float3 lit=material.w>0.5?bakedPhysical(base.rgb,normalize(input.normal),input.place,input.uv,bakedSample):base.rgb*bakedSample.rgb;
     if(surface.w>0.5)
     {
         float fog=saturate((distance(eye.xyz,input.place)-fogRange.x)*fogRange.y);
