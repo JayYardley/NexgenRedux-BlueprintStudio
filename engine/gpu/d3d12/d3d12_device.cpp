@@ -86,7 +86,7 @@ namespace nx::gpu
         // What Direct3D 11's states were: kept as numbers, and made into pipeline objects when drawn.
         enum Depth : u8 { DepthNone, DepthTest, DepthWrite, DepthAlways, StencilWrite, StencilInside, StencilOutside };
         enum Raster : u8 { RasterNone, RasterBack, RasterLines, RasterShadow };
-        enum Layout : u8 { LayoutNone, LayoutFlat, LayoutMesh, LayoutCopies, LayoutFresh };
+        enum Layout : u8 { LayoutNone, LayoutFlat, LayoutMesh, LayoutCopies, LayoutFresh, LayoutLightmap };
         constexpr u8 kNoColor = static_cast<u8>(Blend::Count);
 
         struct PipelineSlot
@@ -118,6 +118,7 @@ namespace nx::gpu
         {
             ID3D12Resource* vertices = nullptr;   // a dynamic one's, once for each frame in flight
             ID3D12Resource* indices = nullptr;
+            ID3D12Resource* lightmapUv = nullptr;
             u32 vertexCount = 0, indexCount = 0;
             bool dynamic = false;
             u32 current = 0;   // a dynamic one's part last written
@@ -317,7 +318,7 @@ namespace nx::gpu
                     release(f.stream);
                 }
                 m_buffers.forEach([](BufferSlot& b) { release(b.buffer); });
-                m_meshes.forEach([](MeshSlot& m) { release(m.vertices); release(m.indices); });
+                m_meshes.forEach([](MeshSlot& m) { release(m.vertices); release(m.indices); release(m.lightmapUv); });
                 m_textures.forEach([](TextureSlot& t) { release(t.image.resource); release(t.depth.resource); });
                 m_effects.forEach([](EffectSlot& e) { release(e.vertex); release(e.pixel); });
                 for (Cached& c : m_cache)
@@ -325,6 +326,7 @@ namespace nx::gpu
                     release(c.pipeline);
                 }
                 release(m_probeMeshCode);
+                release(m_lightmapVs);release(m_lightmapPs);
                 release(m_shadowMap.resource);
                 for (ID3D12Resource*& b : m_backBuffers)
                 {
@@ -894,6 +896,117 @@ namespace nx::gpu
                 return handle;
             }
 
+            bool supportsLightmapUv() override
+            {
+                if(m_lightmapTried)return m_lightmapVs&&m_lightmapPs;
+                m_lightmapTried=true;
+                const std::string shared=std::string(shaders::kMeshSource)+R"(
+struct LightmapOut
+{
+    float4 color : COLOR;
+    float2 uv : TEXCOORD0;
+    float3 place : TEXCOORD1;
+    float2 baked : TEXCOORD2;
+    float3 normal : NORMAL;
+    float4 position : SV_Position;
+};
+)";
+                const std::string vertex=shared+R"(
+LightmapOut effectMain(MeshIn input,float2 baked : TEXCOORD1)
+{
+    MeshOut m=meshVs(input);
+    LightmapOut o;
+    o.position=m.position;o.place=m.place;o.uv=m.uv;o.color=m.color;o.baked=baked;
+    // Inverse transpose (up to normalisation) for nonuniform instance scales.
+    float3 x=float3(world[0][0],world[1][0],world[2][0]);
+    float3 y=float3(world[0][1],world[1][1],world[2][1]);
+    float3 z=float3(world[0][2],world[1][2],world[2][2]);
+    float3 cof=cross(y,z)*input.normal.x+cross(z,x)*input.normal.y+cross(x,y)*input.normal.z;
+    float determinant=dot(x,cross(y,z));
+    o.normal=abs(determinant)>1e-12?cof*sign(determinant):m.normal;
+    return o;
+}
+)";
+                const std::string pixel=shared+R"(
+Texture2D bakedImage : register(t5);
+SamplerState bakedSampler : register(s5);
+// Baked irradiance already includes diffuse sun, ambient, point lights and
+// occluded bounce. Never add their diffuse lobes a second time.
+// Scalar RGB irradiance is non-directional; normal maps drive the live
+// specular and environment terms rather than fabricating baked directions.
+float3 bakedPhysical(float3 albedo,float3 normal,float3 place,float2 uv,float3 irradiance)
+{
+    if(maps.x>0.5)normal=mapped(normal,place,uv);
+    float metal=material.x;
+    float rough=material.y;
+    if(maps.y>0.5)
+    {
+        float4 m=readMaterial(uv);metal*=m.b;rough*=m.g;
+    }
+    metal=saturate(metal);rough=clamp(rough,0.045,1.0);
+    float a=rough*rough,a2=a*a,k=(rough+1.0)*(rough+1.0)/8.0;
+    float3 toEye=normalize(eye.xyz-place);
+    float nv=max(dot(normal,toEye),0.0001);
+    float3 f0=lerp(float3(0.04,0.04,0.04),albedo,metal);
+    float occluded=maps.w>0.5?lerp(1.0,readOcclusion(uv).r,emissive.w):1.0;
+    float3 diffuse=albedo*(1.0-metal)*(1.0-f0)*irradiance*occluded;
+    float shadow=shadowAt(place,saturate(dot(normal,sunDirection.xyz)));
+    float3 zero=float3(0.0,0.0,0.0);
+    float3 direct=litBy(zero,f0,1.0,a2,k,normal,toEye,nv,sunDirection.xyz,sunColor.rgb*shadow);
+    direct+=pointLit(zero,f0,1.0,a2,k,normal,toEye,nv,place);
+    float3 mirrored=skyAt(probeWay(place,reflect(-toEye,normal)),rough);
+    float3 own=emissive.rgb;
+    if(maps.z>0.5)own*=readEmissive(uv).rgb;
+    return diffuse+direct+mirrored*shown(f0,rough,nv)*occluded+own;
+}
+float4 effectMain(LightmapOut input) : SV_Target
+{
+    float4 base=image.Sample(imageSampler,input.uv)*input.color;
+    if(base.a<wind.z)discard;
+    float3 irradiance=bakedImage.SampleLevel(bakedSampler,input.baked,0).rgb;
+    float3 lit=material.w>0.5?bakedPhysical(base.rgb,normalize(input.normal),input.place,input.uv,irradiance):base.rgb*irradiance;
+    if(surface.w>0.5)
+    {
+        float fog=saturate((distance(eye.xyz,input.place)-fogRange.x)*fogRange.y);
+        lit=lerp(lit,fogColor.rgb,fog);
+    }
+    return float4(lit,base.a);
+}
+)";
+                char error[1024]={};
+                m_lightmapVs=compile(vertex,"vs_5_0",error,sizeof(error));
+                if(m_lightmapVs)m_lightmapPs=compile(pixel,"ps_5_0",error,sizeof(error));
+                if(!m_lightmapVs||!m_lightmapPs)
+                {
+                    NX_WARN("d3d12: UV2 lightmaps unavailable: %s",error);
+                    release(m_lightmapVs);release(m_lightmapPs);return false;
+                }
+                // Verify the ordinary raster PSO before advertising support.
+                State state={};
+                state.vs=m_lightmapVs->GetBufferPointer();state.vsSize=static_cast<u32>(m_lightmapVs->GetBufferSize());
+                state.ps=m_lightmapPs->GetBufferPointer();state.psSize=static_cast<u32>(m_lightmapPs->GetBufferSize());
+                state.layout=LayoutLightmap;state.blend=static_cast<u8>(Blend::None);
+                state.depth=DepthWrite;state.raster=RasterBack;
+                state.topology=static_cast<u8>(D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+                state.targets=1;state.samples=1;state.formats[0]=DXGI_FORMAT_R8G8B8A8_UNORM;
+                state.depthFormat=DXGI_FORMAT_D24_UNORM_S8_UINT;
+                auto* trial=makePipeline(state);
+                if(!trial){release(m_lightmapVs);release(m_lightmapPs);return false;}
+                release(trial);return true;
+            }
+
+            Mesh createLightmapMesh(const MeshVertex* vertices,const LightmapUv* uv,u32 vertexCount,const u16* indices,u32 indexCount) override
+            {
+                if(!uv||!supportsLightmapUv())return {};
+                const auto handle=createMesh(vertices,vertexCount,indices,indexCount,false);
+                if(!handle)return {};
+                auto* m=m_meshes.get(handle);
+                const size_t bytes=static_cast<size_t>(vertexCount)*sizeof(LightmapUv);
+                m->lightmapUv=uploadBuffer(bytes,uv);
+                if(!m->lightmapUv){destroyMesh(handle);return {};}
+                m_bufferBytes+=bytes;return handle;
+            }
+
             // Into the part of its own the frames in flight aren't reading.
             void updateMesh(Mesh handle, const MeshVertex* vertices, u32 count) override
             {
@@ -912,6 +1025,7 @@ namespace nx::gpu
                     m_bufferBytes -= m->vertexCount * sizeof(MeshVertex) + m->indexCount * sizeof(u16);
                     throwAway(m->vertices);
                     throwAway(m->indices);
+                    if(m->lightmapUv){m_bufferBytes-=m->vertexCount*sizeof(LightmapUv);throwAway(m->lightmapUv);}
                     m_meshes.remove(handle);
                     for (size_t i = 0; i < m_blas.size();)
                     {
@@ -983,6 +1097,8 @@ namespace nx::gpu
                 const EffectSlot* effect = draw.effect && !m_shadowing ? m_effects.get(draw.effect) : nullptr;
                 effect = effect && effect->kind == EffectKind::Surface ? effect : nullptr;
                 const bool copies = m_copies && !effect;
+                auto* lightmap=draw.lightmap&&draw.lightmap!=m_picture?m_textures.get(draw.lightmap):nullptr;
+                const bool baked=lightmap&&m->lightmapUv&&m_lightmapVs&&m_lightmapPs&&!m_shadowing&&!effect&&!copies;
                 if (m_shadowing)
                 {
                     setShaders(copies ? shaders12::shadowCopiesVs : shaders12::shadowVs, copies ? sizeof(shaders12::shadowCopiesVs) : sizeof(shaders12::shadowVs), nullptr, 0);
@@ -1001,6 +1117,14 @@ namespace nx::gpu
                     }
                 }
                 m_state.layout = copies ? LayoutCopies : LayoutMesh;
+                if(baked)
+                {
+                    // Slots 5/5 are reserved for custom effects otherwise;
+                    // never overlap the DXR root SRVs at t10 and t11.
+                    m_state.layout=LayoutLightmap;
+                    setShaders(m_lightmapVs->GetBufferPointer(),m_lightmapVs->GetBufferSize(),m_lightmapPs->GetBufferPointer(),m_lightmapPs->GetBufferSize());
+                    bind(5,*lightmap);m_sampler[5]=m_linear;m_samplerDirty=true;
+                }
                 if (effect)
                 {
                     setValues(draw.values, m_viewTime, {});
@@ -1058,7 +1182,13 @@ namespace nx::gpu
                 views[1].BufferLocation = copiesAt;
                 views[1].SizeInBytes = m_copyCount * static_cast<UINT>(sizeof(MeshCopy));
                 views[1].StrideInBytes = sizeof(MeshCopy);
-                m_cmd->IASetVertexBuffers(0, copies ? 2 : 1, views);
+                if(baked)
+                {
+                    views[1].BufferLocation=m->lightmapUv->GetGPUVirtualAddress();
+                    views[1].SizeInBytes=m->vertexCount*static_cast<UINT>(sizeof(LightmapUv));
+                    views[1].StrideInBytes=sizeof(LightmapUv);
+                }
+                m_cmd->IASetVertexBuffers(0, copies||baked ? 2 : 1, views);
                 D3D12_INDEX_BUFFER_VIEW indices = { m->indices->GetGPUVirtualAddress(), m->indexCount * static_cast<UINT>(sizeof(u16)), DXGI_FORMAT_R16_UINT };
                 m_cmd->IASetIndexBuffer(&indices);
                 m_cmd->DrawIndexedInstanced(count, copies ? m_copyCount : 1, draw.first, 0, 0);
@@ -3148,6 +3278,13 @@ namespace nx::gpu
                     { "WORLD", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
                     { "TINT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 64, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
                 };
+                static const D3D12_INPUT_ELEMENT_DESC lightmap[] = {
+                    { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(MeshVertex,x), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+                    { "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(MeshVertex,nx), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+                    { "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, offsetof(MeshVertex,r), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+                    { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(MeshVertex,u), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+                    { "TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+                };
                 static const D3D12_INPUT_ELEMENT_DESC fresh[] = {
                     { "TEXCOORD", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
                     { "TEXCOORD", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
@@ -3236,6 +3373,7 @@ namespace nx::gpu
                 case LayoutMesh: d.InputLayout = { mesh, 4 }; break;
                 case LayoutCopies: d.InputLayout = { mesh, 9 }; break;
                 case LayoutFresh: d.InputLayout = { fresh, 2 }; break;
+                case LayoutLightmap: d.InputLayout = { lightmap, 5 }; break;
                 default: break;
                 }
                 d.PrimitiveTopologyType = static_cast<D3D12_PRIMITIVE_TOPOLOGY_TYPE>(s.topology);
@@ -3670,6 +3808,8 @@ namespace nx::gpu
             Scissor m_area;
             float m_viewTime = 0;
             ID3DBlob* m_probeMeshCode=nullptr;
+            ID3DBlob* m_lightmapVs=nullptr,*m_lightmapPs=nullptr;
+            bool m_lightmapTried=false;
             bool m_probeMeshActive=false,m_probeMeshTried=false;
             float m_scene[12] = {};
             bool m_viewDrawn = false;

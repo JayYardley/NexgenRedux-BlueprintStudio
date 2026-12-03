@@ -71,3 +71,5 @@ Record exact commit, export checksum, resolution, console details, baseline/bake
 - Vulkan HDR (NOT RUN): verify RGBA16F capture with ray queries disabled, half-float radiance and orientation, all mip levels and barriers with validation layers, LDR fallback and ordinary target lifecycle.
 
 - Metal HDR (NOT RUN): native macOS build, RGBA16F capture with ray tracing disabled, compare above-white values, mip filtering, aligned row readback and upload, target lifecycle and command buffer validation. Xbox unchanged.
+
+- D3D12 UV2 (NOT RUN): compare textured/PBR static models with D3D11, atlas edges, normal maps, roughness, emissive, live raster specular; toggle DXR and inspect unrelated meshes, custom effects, shadow draws and descriptor lifetime. Check fallback on unavailable shader/PSO; Xbox remains vertex/dynamic.
