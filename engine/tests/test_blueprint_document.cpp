@@ -45,6 +45,8 @@ NX_TEST(nativeStaticPlaneLightmapBake)
     NX_EXPECT(!copy.setSceneLighting("Screen","bakeResolution","24",error));
     NX_EXPECT(copy.setSceneLighting("Screen","bakeResolution","0",error)&&bake(copy,second)&&second.empty());
     NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
+    NX_EXPECT(copy.setVisualActorProperty(plane,0,"skin","asset:picture/ground.png",error)&&bake(copy,second)&&first==second);
+    NX_EXPECT(compileBlueprint(copy,source,error)&&source.find("bakedLightmap")!=std::string::npos&&source.find("ground.png")!=std::string::npos);
     NX_EXPECT(copy.setVisualActorProperty(plane,0,"angles","0,45,0",error)&&bake(copy,second)&&second.empty());
 }
 NX_TEST(nativeReflectionProbeActorRoundTrip)

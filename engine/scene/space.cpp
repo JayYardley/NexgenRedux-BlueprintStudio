@@ -427,6 +427,8 @@ float4 effect(float2 uv, float4 color)
             m_assets.release(a.texture);
         }
         if(a.bakedLightmap){m_assets.release(a.bakedLightmap);a.bakedLightmap=nullptr;}
+        if(a.bakedSurface&&m_solids&&m_solids->device())m_solids->device()->destroyMesh(a.bakedSurface);
+        a.bakedSurface={};
         if (a.sprite)
         {
             m_assets.release(a.sprite);
@@ -1832,15 +1834,18 @@ float4 effect(float2 uv, float4 color)
             boundsOf(a, world, middle, radius);
             pickLights(view, middle, radius, draw);
         }
-        // A baked plane is ordinary tinted texture geometry. No additional
-        // shader, lighting pass or target-side ray cast. Moved/changed surfaces
-        // fall back to dynamic lighting rather than displaying a stale bake.
-        if(!shadow&&a.bakedLightmap&&a.bakedLightmap->ready&&!a.bakedLightmap->failed&&
-            a.solid==Solid::Plane&&!a.model&&!a.custom&&!a.texture&&!a.sprite&&!a.effect&&!a.copies&&
-            a.blend==gpu::Blend::None&&a.glow==0&&memcmp(a.bakedAt.m,world.m,sizeof(world.m))==0)
+        // Baked untextured planes use a small light texture; textured
+        // planes multiply their original skin by prelit vertex colours.
+        // Neither needs an extra pass or a new shader on low-memory targets.
+        const bool bakeValid=!shadow&&a.solid==Solid::Plane&&!a.model&&!a.custom&&!a.sprite&&!a.effect&&!a.copies&&
+            a.blend==gpu::Blend::None&&a.glow==0&&a.sway==0&&!a.impostor&&
+            memcmp(a.bakedAt.m,world.m,sizeof(world.m))==0;
+        const bool bakedSkin=bakeValid&&ownTexture&&a.bakedSurface;
+        const bool bakedPlain=bakeValid&&!a.texture&&a.bakedLightmap&&a.bakedLightmap->ready&&!a.bakedLightmap->failed;
+        if(bakedSkin||bakedPlain)
         {
-            draw.texture=a.bakedLightmap->texture;draw.lit=false;draw.physical=false;
-            draw.glow=1;draw.shine=0;draw.lightCount=0;draw.repeat=false;
+            if(bakedPlain){draw.texture=a.bakedLightmap->texture;draw.repeat=false;}
+            draw.lit=false;draw.physical=false;draw.glow=1;draw.shine=0;draw.lightCount=0;
         }
         const bool through = a.blend != gpu::Blend::None;
         if (a.model)
@@ -1899,7 +1904,7 @@ float4 effect(float2 uv, float4 color)
         {
             return;
         }
-        draw.mesh = a.custom ? a.custom->mesh : a.solid != Solid::None ? m_solids->get(a.solid, detail) : gpu::Mesh();
+        draw.mesh = bakedSkin ? a.bakedSurface : a.custom ? a.custom->mesh : a.solid != Solid::None ? m_solids->get(a.solid, detail) : gpu::Mesh();
         if (draw.mesh)
         {
             drawEach(a, draw, shadow);

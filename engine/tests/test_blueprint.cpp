@@ -8,6 +8,7 @@
 #include "blueprint_fixtures.h"
 #include "scene/world.h"
 #include "scene/reflection_probe.h"
+#include "scene/baked_surface.h"
 #include "scene/hulls.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
@@ -1099,6 +1100,43 @@ NX_TEST(nativeStaticLightmapRuntime)
     auto& world=*r.services.world;const auto entity=world.findNamed("Plane");NX_EXPECT(entity);if(!entity)return;
     const auto* a=world.space().getAppearance(entity);
     NX_EXPECT(a&&a->bakedLightmap&&a->bakedLightmap->ready&&a->bakedLightmap->width==16&&a->bakedLightmap->height==16);
+}
+NX_TEST(nativeTexturedLightmapMesh)
+{
+    u8 pixels[16*16*4]={};
+    for(u32 y=0;y<16;++y)for(u32 x=0;x<16;++x)
+    {
+        const u32 at=(y*16+x)*4;
+        pixels[at]=static_cast<u8>(x*16);pixels[at+1]=static_cast<u8>(y*16);pixels[at+2]=128;pixels[at+3]=255;
+    }
+    MeshData mesh;
+    NX_EXPECT(!bakedSurfaceMesh(pixels,8,mesh));
+    if(!bakedSurfaceMesh(pixels,16,mesh)){NX_EXPECT(false);return;}
+    NX_EXPECT(mesh.vertices.count()==81&&mesh.indices.count()==384);
+    const auto& first=mesh.vertices[0];const auto& middle=mesh.vertices[40];const auto& last=mesh.vertices[80];
+    NX_EXPECT(first.u==0&&first.v==0&&first.x==-0.5f&&first.z==-0.5f&&first.r==0&&first.g==0);
+    NX_EXPECT(middle.u==0.5f&&middle.v==0.5f&&middle.r==120&&middle.g==120&&middle.b==128&&middle.a==255);
+    NX_EXPECT(last.u==1&&last.v==1&&last.x==0.5f&&last.z==0.5f&&last.r==240&&last.g==240);
+    NX_EXPECT(mesh.indices[0]==0&&mesh.indices[1]==9&&mesh.indices[2]==10);
+}
+NX_TEST(nativeTexturedLightmapRuntime)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool built=doc.createPlacedPrimitive("Screen","plane","0,0,0",id,error)&&
+        doc.setVisualActorProperty(id,0,"skin","asset:picture/ground.tga",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built)return;
+    // Uncompressed 2x2 24-bit top-origin TGA.
+    const u8 image[]={0,0,2,0,0,0,0,0,0,0,0,0,2,0,2,0,24,32,255,0,0,0,255,0,0,0,255,255,255,255};
+    r.platform.files["project/main/asset/picture/ground.tga"]=std::string(reinterpret_cast<const char*>(image),sizeof(image));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Textured bake\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(10);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto entity=world.findNamed("Plane");NX_EXPECT(entity);if(!entity)return;
+    const auto* a=world.space().getAppearance(entity);
+    NX_EXPECT(a&&a->texture&&a->bakedSurface&&!a->bakedLightmap);
 }
 NX_TEST(nativeReflectionProbePanorama)
 {

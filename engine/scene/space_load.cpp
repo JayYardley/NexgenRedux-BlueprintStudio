@@ -1,5 +1,6 @@
 #include "scene/space.h"
 #include "scene/hulls.h"
+#include "scene/baked_surface.h"
 #include "scene/world.h"
 #include "platform/platform.h"
 
@@ -444,9 +445,20 @@ namespace nx
                 }
                 pixels[i*4+3]=255;
             }
-            if(auto* a=getAppearance(id);a&&a->solid==Solid::Plane&&!a->model&&!a->texture)
+            if(auto* a=getAppearance(id);a&&a->solid==Solid::Plane&&!a->model)
             {
-                a->bakedLightmap=m_assets.generatedTexture(pixels,side,side);
+                if(a->texture)
+                {
+                    if(m_solids&&m_solids->device())
+                    {
+                        MeshData mesh;
+                        if(bakedSurfaceMesh(pixels,side,mesh))
+                            a->bakedSurface=m_solids->device()->createMesh(mesh.vertices.begin(),mesh.vertices.count(),
+                                mesh.indices.begin(),mesh.indices.count(),false);
+                    }
+                }
+                else
+                    a->bakedLightmap=m_assets.generatedTexture(pixels,side,side);
                 a->bakedAt=getSpatial(id)->world;
             }
         }

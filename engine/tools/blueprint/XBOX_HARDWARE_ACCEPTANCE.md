@@ -35,8 +35,9 @@ Beta 8.2.1 additional cases (NOT RUN): Browse Python/helper/cooker files and ext
 | Case | Acceptance on stock 64 MiB original Xbox |
 |---|---|
 | Static planar bake | Export the same constant scene with bake off, 16 and 32. Compare a plane with an opaque box casting a shadow and point light; check visible baked variation and orientation, not just successful loading. |
-| Dynamic fallback | Move or rotate a baked receiver at runtime; confirm it returns to ordinary dynamic lighting. Verify unsupported textured/mesh receivers retain their original appearance. |
+| Dynamic fallback | Move or rotate a baked receiver at runtime; confirm it returns to ordinary dynamic lighting. Verify unsupported mesh receivers retain their original appearance. |
 | Probe and ray fallback | Place a Reflection Probe and select enhanced/automatic lighting. Confirm no probe capture, SSR or ray allocation on the console; normal raster rendering remains usable. |
 | Resource budget | Record free/peak memory if available, load and frame times at 480p and supported 720p for each bake size; repeat scene transitions and compare against bake-off baseline. Check no texture leak, black screen or crash. |
 
 Record exact commit, export checksum, resolution, console details, baseline/baked measurements and images. Desktop or emulator results cannot close these hardware cases.
+- Textured planar bake (NOT RUN): compare the same patterned skin with bake off/16/32. Confirm texture detail and UV orientation are retained, lighting varies across it, and moving the plane restores dynamic lighting. Record the memory and frame-time delta for multiple textured planes on stock hardware.

@@ -2852,8 +2852,8 @@ namespace nx
             const bool aligned=item["angles"].isNumber()?item["angles"].number()==0:bakeZero(bakeVector(item["angles"]));
             const std::string shape=item["shape"].text();
             const bool opaque=item["color"][3u].number(1)>=1;
-            if(shape=="plane"&&aligned&&opaque&&!item["skin"].exists()&&!item["model"].exists()&&!item["sprite"].exists()&&
-                item["glowing"].number()==0&&extent.x>0&&extent.z>0)
+            if(shape=="plane"&&aligned&&opaque&&!item["model"].exists()&&!item["sprite"].exists()&&
+                item["glowing"].number()==0&&item["sway"].number()==0&&!item["impostor"].flag()&&extent.x>0&&extent.z>0)
             {
                 ++receivers;
                 if(index==node){receiver=place;size=extent;eligible=true;}
