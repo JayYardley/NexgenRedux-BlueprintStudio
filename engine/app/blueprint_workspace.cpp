@@ -8174,6 +8174,7 @@ namespace nx
             size_t nodes[MeshBakeNeighbours::maxMeshes]={};
             bakedIndirect::Patch emitters[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates];
             Vec3 emission[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates];
+            u32 emitterSources[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates]={};
             u32 emitterCounts[MeshBakeNeighbours::maxMeshes]={};
             u32 count=0;
             // Match the runtime model importer, but bound and constrain
@@ -8241,7 +8242,7 @@ namespace nx
                 if(solid&&state.trees[state.count].build(model->mesh,model->parts.begin(),model->parts.count(),world))
                 {
                     state.emitterCounts[state.count]=ModelBake::indirectEmitters(*model,world,
-                        {caster.tint[0],caster.tint[1],caster.tint[2]},state.emitters[state.count],ModelBake::maxEmitterCandidates,state.emission[state.count]);
+                        {caster.tint[0],caster.tint[1],caster.tint[2]},state.emitters[state.count],ModelBake::maxEmitterCandidates,state.emission[state.count],state.emitterSources[state.count]);
                     state.nodes[state.count++]=caster.node;
                 }
                 destroy(model);
@@ -8249,7 +8250,14 @@ namespace nx
         };
         offline.blocked=[](void* user,const Vec3& point,const Vec3& way,float distance,size_t skip)
         {return static_cast<ExportLighting*>(user)->except(skip).blocked(point,way,distance);};
-        offline.emitters=[](void* user,size_t skip,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned capacity)->unsigned
+        offline.emitterBlocked=[](void* user,size_t owner,unsigned sourceTriangle,const Vec3& point,const Vec3& way,float limit)
+        {
+            const auto& state=*static_cast<ExportLighting*>(user);
+            for(u32 i=0;i<state.count;++i)
+                if(state.nodes[i]==owner)return state.trees[i].blocked(point,way,limit,sourceTriangle);
+            return false;
+        };
+        offline.emitters=[](void* user,size_t skip,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned* sources,unsigned capacity)->unsigned
         {
             const auto& state=*static_cast<ExportLighting*>(user);
             unsigned used=0;
@@ -8258,7 +8266,8 @@ namespace nx
                 for(u32 i=0;i<state.count&&used<capacity;++i)
                     if(state.nodes[i]!=skip&&face<state.emitterCounts[i])
                     {
-                        patches[used]=state.emitters[i][face];emission[used]=state.emission[i][face];owners[used++]=state.nodes[i];
+                        patches[used]=state.emitters[i][face];emission[used]=state.emission[i][face];
+                        sources[used]=state.emitterSources[i][face];owners[used++]=state.nodes[i];
                     }
             return used;
         };

@@ -1415,8 +1415,9 @@ NX_TEST(nativeIndirectEmitterPriority)
     ModelPart bright=dark;bright.first[0]=3;bright.color=white;bright.emissive={1,0,0,1};bright.glow=1;
     if(!model.parts.push(dark)||!model.parts.push(bright)){NX_EXPECT(false);return;}
     bakedIndirect::Patch patch[1]={};Vec3 glow[1]={};
-    NX_EXPECT(ModelBake::indirectEmitters(model,Mat4::scale({1,1,1}),{1,1,1},patch,1,glow)==1);
-    NX_EXPECT(patch[0].area==2&&glow[0].x==1&&patch[0].colour.x==1);
+    u32 sources[1]={~0u};
+    NX_EXPECT(ModelBake::indirectEmitters(model,Mat4::scale({1,1,1}),{1,1,1},patch,1,glow,sources)==1);
+    NX_EXPECT(patch[0].area==2&&glow[0].x==1&&patch[0].colour.x==1&&sources[0]==1);
     const bakedIndirect::Patch unlit={{},{0,1,0},{0,0,0},8},lit={{},{0,1,0},{.5f,0,0},2};
     NX_EXPECT(bakedIndirect::illuminatedPriority(lit,{.5f,.5f,.5f})>
         bakedIndirect::illuminatedPriority(unlit,{.5f,.5f,.5f}));

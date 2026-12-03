@@ -2976,12 +2976,18 @@ namespace nx
         const BakeVector sun=BakeVector{0.4f,0.8f,0.45f}*(1.f/std::sqrt(0.4f*0.4f+0.8f*0.8f+0.45f*0.45f));
         const float sunStrength=settings.mode=="inherit"?1.f:settings.sun,ambient=settings.mode=="inherit"?1.f:settings.ambient;
         const float shadow=settings.mode=="inherit"?0.75f:settings.shadows,reach=settings.mode=="inherit"?40.f:settings.shadowDistance;
-        const auto directAt=[&](Vec3 point,Vec3 normal,size_t skip)
+        const auto patchHidden=[&](Vec3 point,Vec3 way,float distance,size_t skip,unsigned sourceTriangle)
+        {
+            return hidden(point,way,distance,skip)||
+                (sourceTriangle!=~0u&&offline&&offline->emitterBlocked&&
+                    offline->emitterBlocked(offline->user,skip,sourceTriangle,point,way,distance));
+        };
+        const auto directAt=[&](Vec3 point,Vec3 normal,size_t skip,unsigned sourceTriangle=~0u)
         {
             const float facing=std::max(0.f,normal.dot(sun));
             const float visible=facing>0&&sunStrength>0&&shadow>0?
                 bakedShadow::visibility(sun,settings.bakeSunRadius,static_cast<unsigned>(settings.bakeQuality),reach,
-                    [&](Vec3 way,float distance){return hidden(point,way,distance,skip);}):1.f;
+                    [&](Vec3 way,float distance){return patchHidden(point,way,distance,skip,sourceTriangle);}):1.f;
             const float direct=facing*sunStrength*(1.f-shadow*(1.f-visible));
             Vec3 rgb=Vec3{0.9f,0.86f,0.78f}*direct;
             for(const auto& light:lights)
@@ -2993,7 +2999,7 @@ namespace nx
                 if(power<=0)continue;
                 if(light.outer>-1.5f)power*=std::clamp((-way.dot(light.forward)-light.outer)/std::max(0.0001f,light.inner-light.outer),0.f,1.f);
                 if(light.shadows&&power>0)power*=bakedShadow::localVisibility(way,distance,light.sourceRadius,static_cast<unsigned>(settings.bakeQuality),
-                    [&](Vec3 ray,float limit){return hidden(point,ray,limit,skip);});
+                    [&](Vec3 ray,float limit){return patchHidden(point,ray,limit,skip,sourceTriangle);});
                 rgb=rgb+light.colour*power;
             }
             return rgb;
@@ -3001,6 +3007,7 @@ namespace nx
         bakedIndirect::Patch patches[bakedIndirect::maxPatches];unsigned patchCount=0;
         Vec3 reflectance[bakedIndirect::maxPatches];
         size_t owners[bakedIndirect::maxPatches]={};
+        unsigned patchSources[bakedIndirect::maxPatches]={};
         // All eligible box faces and the bounded imported shortlist compete
         // for one fixed runtime budget. Never bounce a receiver from itself.
         if(settings.bakeBounce>0)
@@ -3008,6 +3015,8 @@ namespace nx
             bakedIndirect::Patch candidates[bakedIndirect::maxSceneCandidates]={};
             Vec3 candidateReflectance[bakedIndirect::maxSceneCandidates]={};
             size_t candidateOwners[bakedIndirect::maxSceneCandidates]={};
+            unsigned candidateSources[bakedIndirect::maxSceneCandidates];
+            std::fill_n(candidateSources,bakedIndirect::maxSceneCandidates,~0u);
             float scores[bakedIndirect::maxSceneCandidates]={};
             unsigned selected[bakedIndirect::maxPatches]={};
             unsigned count=0;
@@ -3035,13 +3044,13 @@ namespace nx
             {
                 Vec3 emission[bakedIndirect::maxCandidates]={};
                 const unsigned added=std::min(bakedIndirect::maxCandidates,
-                    offline->emitters(offline->user,node,candidates+count,emission,candidateOwners+count,bakedIndirect::maxCandidates));
+                    offline->emitters(offline->user,node,candidates+count,emission,candidateOwners+count,candidateSources+count,bakedIndirect::maxCandidates));
                 for(unsigned i=0;i<added;++i)
                 {
                     const unsigned candidateIndex=count+i;
                     auto& patch=candidates[candidateIndex];
                     const Vec3 albedo=patch.colour;
-                    const Vec3 light=directAt(patch.place,patch.normal,candidateOwners[candidateIndex]);
+                    const Vec3 light=directAt(patch.place,patch.normal,candidateOwners[candidateIndex],candidateSources[candidateIndex]);
                     candidateReflectance[candidateIndex]=albedo*gain;
                     const auto glow=emission[i];
                     patch.colour={std::clamp(light.x*albedo.x+glow.x,0.f,1.f)*gain,
@@ -3101,12 +3110,13 @@ namespace nx
                 const unsigned from=selected[i];
                 patches[patchCount]=candidates[from];
                 reflectance[patchCount]=candidateReflectance[from];
+                patchSources[patchCount]=candidateSources[from];
                 owners[patchCount++]=candidateOwners[from];
             }
             bakedIndirect::accumulateBounces(patches,reflectance,patchCount,static_cast<unsigned>(settings.bakeBounceCount),
                 [&](unsigned i,unsigned j,Vec3 way,float distance)
                 {
-                    return owners[i]!=owners[j]&&!hidden(patches[i].place,way,distance-.005f,owners[i]);
+                    return owners[i]!=owners[j]&&!patchHidden(patches[i].place,way,distance-.005f,owners[i],patchSources[i]);
                 });
         }
         if(modelReceiver)

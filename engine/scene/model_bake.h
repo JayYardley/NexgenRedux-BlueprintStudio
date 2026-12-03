@@ -457,7 +457,7 @@ namespace nx
             });
         }
         static constexpr u32 maxEmitterPatches=bakedIndirect::maxPerModel,maxEmitterCandidates=bakedIndirect::maxCandidatesPerModel;
-        static u32 indirectEmitters(const ModelData& model,const Mat4& world,Vec3 tint,bakedIndirect::Patch* out,u32 capacity,Vec3* emission=nullptr)
+        static u32 indirectEmitters(const ModelData& model,const Mat4& world,Vec3 tint,bakedIndirect::Patch* out,u32 capacity,Vec3* emission=nullptr,u32* sources=nullptr)
         {
             if(!out||!capacity||model.weights.count()||model.animations.count()||!model.parts.count()||
                 !model.mesh.vertices.count()||model.mesh.vertices.count()>maxVertices||
@@ -517,10 +517,15 @@ namespace nx
                     if(at>=capacity)continue;
                     if(used<capacity)++used;
                     for(u32 j=used-1;j>at;--j)
-                    {out[j]=out[j-1];priorities[j]=priorities[j-1];if(emission)emission[j]=emission[j-1];}
+                    {
+                        out[j]=out[j-1];priorities[j]=priorities[j-1];
+                        if(emission)emission[j]=emission[j-1];
+                        if(sources)sources[j]=sources[j-1];
+                    }
                     priorities[at]=priority;
                     out[at]={(p[0]+p[1]+p[2])/3.f+face*.01f,face,reflected,area};
                     if(emission)emission[at]=glow;
+                    if(sources)sources[at]=index/3;
                 }
             }
             return used;

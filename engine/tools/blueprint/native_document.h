@@ -19,7 +19,9 @@ namespace nx
         void (*prepare)(void*,const std::string&,const std::vector<BlueprintBakeCaster>&)=nullptr;
         bool (*blocked)(void*,const Vec3&,const Vec3&,float,size_t)=nullptr;
         std::vector<BlueprintBakeFile> files;
-        unsigned (*emitters)(void*,size_t,bakedIndirect::Patch*,Vec3*,size_t*,unsigned)=nullptr;
+        unsigned (*emitters)(void*,size_t,bakedIndirect::Patch*,Vec3*,size_t*,unsigned*,unsigned)=nullptr;
+        // Test the emitter's own mesh, excluding the originating triangle.
+        bool (*emitterBlocked)(void*,size_t,unsigned,const Vec3&,const Vec3&,float)=nullptr;
         unsigned (*receiverProbes)(void*,const std::string&,const Mat4&,bakedIndirect::ReceiverProbe*,unsigned)=nullptr;
         // Only valid for probes returned by the most recent receiverProbes call.
         bool (*receiverBlocked)(void*,const bakedIndirect::ReceiverProbe&,const Vec3&,float)=nullptr;

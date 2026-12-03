@@ -158,7 +158,7 @@ NX_TEST(nativeMixedGeometryBounceBudget)
         NX_EXPECT(ok);if(!ok)return;
     }
     BlueprintBakeExport offline;
-    offline.emitters=[](void*,size_t,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned capacity)->unsigned
+    offline.emitters=[](void*,size_t,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned*,unsigned capacity)->unsigned
     {
         if(!capacity)return 0;
         patches[0]={{42,1,0},{0,-1,0},{0,0,0},1};emission[0]={1,0,0};owners[0]=999;
@@ -184,6 +184,54 @@ NX_TEST(nativeMixedGeometryBounceBudget)
                 return found;
             };
             NX_EXPECT(!bake(nullptr));NX_EXPECT(bake(&offline));return;
+        }
+    NX_EXPECT(false);
+}
+NX_TEST(nativeEmitterSelfOcclusionSeed)
+{
+    BlueprintDocument doc;doc.create();std::string error,receiver;
+    const bool made=doc.createPlacedPrimitive("Screen","box","0,0,0",receiver,error)&&
+        doc.setVisualActorProperty(receiver,0,"model","asset:model/room.glb",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&
+        doc.setSceneLighting("Screen","mode","raster",error)&&
+        doc.setSceneLighting("Screen","sun","1",error)&&
+        doc.setSceneLighting("Screen","shadows","1",error)&&
+        doc.setSceneLighting("Screen","bakeBounce","1",error);
+    NX_EXPECT(made);if(!made)return;
+    struct State {bool blocked=false;unsigned rays=0;};
+    State state;
+    BlueprintBakeExport offline;offline.user=&state;
+    offline.emitters=[](void*,size_t,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned* sources,unsigned capacity)->unsigned
+    {
+        if(!capacity)return 0;
+        patches[0]={{0,1,0},{0,1,0},{1,0,0},1};emission[0]={0,.2f,0};
+        owners[0]=999;sources[0]=7;return 1;
+    };
+    offline.emitterBlocked=[](void* user,size_t owner,unsigned sourceTriangle,const Vec3&,const Vec3&,float)
+    {
+        auto& context=*static_cast<State*>(user);
+        if(owner==999&&sourceTriangle==7){++context.rays;return context.blocked;}
+        return false;
+    };
+    const auto& graph=doc.graphs[0];
+    for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)
+        if(pin.pin=="id"&&pin.value==receiver)
+        {
+            const auto bake=[&](bool blocked)
+            {
+                state.blocked=blocked;
+                std::string json;JsonTree tree;
+                const bool ok=doc.visualActorInstance(receiver,"Screen",graph.nodes[i].values,json,error)&&
+                    doc.bakeActorLightmap(graph,i,json,error,&offline)&&tree.parse(json.data(),json.size());
+                NX_EXPECT(ok);if(!ok)return Vec3{};
+                const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+                NX_EXPECT(recipe.count()==18&&recipe[7u].number()==1);
+                return Vec3{recipe[14u].number(),recipe[15u].number(),recipe[16u].number()};
+            };
+            const auto lit=bake(false),shadowed=bake(true);
+            NX_EXPECT(state.rays>0&&lit.x>0&&shadowed.x==0);
+            NX_EXPECT(fabsf(lit.y-.1f)<.0001f&&fabsf(shadowed.y-.1f)<.0001f);
+            return;
         }
     NX_EXPECT(false);
 }
