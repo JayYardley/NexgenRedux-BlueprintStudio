@@ -19,7 +19,7 @@ namespace nx
         void (*prepare)(void*,const std::string&,const std::vector<BlueprintBakeCaster>&)=nullptr;
         bool (*blocked)(void*,const Vec3&,const Vec3&,float,size_t)=nullptr;
         std::vector<BlueprintBakeFile> files;
-        unsigned (*emitters)(void*,size_t,bakedIndirect::Patch*,size_t*,unsigned)=nullptr;
+        unsigned (*emitters)(void*,size_t,bakedIndirect::Patch*,Vec3*,size_t*,unsigned)=nullptr;
     };
     struct BlueprintPin { std::string name, type; };
     struct BlueprintNodeSpec

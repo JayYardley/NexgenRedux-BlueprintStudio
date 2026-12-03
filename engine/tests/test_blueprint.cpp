@@ -1228,6 +1228,21 @@ NX_TEST(nativeImportedMeshIndirectEmitters)
     NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,1)==1&&patches[0].area>11.9f);
     model.parts[0].texture=0;
     NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2)==0);
+    // CPU texture data is borrowed only for this test; clear it before
+    // destruction so the importer does not free stack storage.
+    u8 rgba[]={128,64,255,255};
+    ModelTexture texture{};texture.pixels=rgba;texture.width=texture.height=1;
+    if(!model.textures.push(texture)){NX_EXPECT(false);return;}
+    Vec3 emission[2]={};
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2,emission)==2);
+    NX_EXPECT(fabsf(patches[0].colour.x-128.f/255)<.0001f&&fabsf(patches[0].colour.y-32.f/255)<.0001f);
+    NX_EXPECT(emission[0]==Vec3());
+    model.parts[0].emissive={1,.5f,0,1};model.parts[0].emissiveMap=0;model.parts[0].glow=1;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2,emission)==2);
+    NX_EXPECT(fabsf(emission[0].x-128.f/255)<.0001f&&fabsf(emission[0].y-32.f/255)<.0001f&&emission[0].z==0);
+    rgba[3]=128;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2,emission)==0);
+    model.textures[0].pixels=nullptr;
     model.parts[0].texture=-1;model.parts[0].see=true;
     NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2)==0);
 }

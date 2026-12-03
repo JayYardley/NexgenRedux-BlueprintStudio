@@ -8169,6 +8169,7 @@ namespace nx
             MeshBakeOcclusion trees[MeshBakeNeighbours::maxMeshes];
             size_t nodes[MeshBakeNeighbours::maxMeshes]={};
             bakedIndirect::Patch emitters[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterPatches];
+            Vec3 emission[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterPatches];
             u32 emitterCounts[MeshBakeNeighbours::maxMeshes]={};
             u32 count=0;
             // Match the runtime model importer, but bound and constrain
@@ -8236,7 +8237,7 @@ namespace nx
                 if(solid&&state.trees[state.count].build(model->mesh,model->parts.begin(),model->parts.count(),world))
                 {
                     state.emitterCounts[state.count]=ModelBake::indirectEmitters(*model,world,
-                        {caster.tint[0],caster.tint[1],caster.tint[2]},state.emitters[state.count],ModelBake::maxEmitterPatches);
+                        {caster.tint[0],caster.tint[1],caster.tint[2]},state.emitters[state.count],ModelBake::maxEmitterPatches,state.emission[state.count]);
                     state.nodes[state.count++]=caster.node;
                 }
                 destroy(model);
@@ -8244,7 +8245,7 @@ namespace nx
         };
         offline.blocked=[](void* user,const Vec3& point,const Vec3& way,float distance,size_t skip)
         {return static_cast<ExportLighting*>(user)->except(skip).blocked(point,way,distance);};
-        offline.emitters=[](void* user,size_t skip,bakedIndirect::Patch* patches,size_t* owners,unsigned capacity)->unsigned
+        offline.emitters=[](void* user,size_t skip,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned capacity)->unsigned
         {
             const auto& state=*static_cast<ExportLighting*>(user);
             unsigned used=0;
@@ -8253,7 +8254,7 @@ namespace nx
                 for(u32 i=0;i<state.count&&used<capacity;++i)
                     if(state.nodes[i]!=skip&&face<state.emitterCounts[i])
                     {
-                        patches[used]=state.emitters[i][face];owners[used++]=state.nodes[i];
+                        patches[used]=state.emitters[i][face];emission[used]=state.emission[i][face];owners[used++]=state.nodes[i];
                     }
             return used;
         };

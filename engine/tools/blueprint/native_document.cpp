@@ -3016,12 +3016,13 @@ namespace nx
                         std::clamp(light.y*box.colour.y,0.f,1.f)*gain,std::clamp(light.z*box.colour.z,0.f,1.f)*gain},area};
                 }
             }
-            // Native export can supply untextured diffuse mesh faces.
+            // Native export can supply textured diffuse and emissive mesh faces.
             // Keep the legacy box allocation; use only remaining capacity.
             if(offline&&offline->emitters&&patchCount<bakedIndirect::maxPatches)
             {
                 const unsigned remaining=bakedIndirect::maxPatches-patchCount;
-                const unsigned added=std::min(remaining,offline->emitters(offline->user,node,patches+patchCount,owners+patchCount,remaining));
+                Vec3 emission[bakedIndirect::maxPatches]={};
+                const unsigned added=std::min(remaining,offline->emitters(offline->user,node,patches+patchCount,emission,owners+patchCount,remaining));
                 const float gain=settings.bakeBounce*.5f;
                 for(unsigned i=patchCount;i<patchCount+added;++i)
                 {
@@ -3029,8 +3030,9 @@ namespace nx
                     const Vec3 albedo=patch.colour;
                     const Vec3 light=directAt(patch.place,patch.normal,owners[i]);
                     reflectance[i]=albedo*gain;
-                    patch.colour={std::clamp(light.x*albedo.x,0.f,1.f)*gain,
-                        std::clamp(light.y*albedo.y,0.f,1.f)*gain,std::clamp(light.z*albedo.z,0.f,1.f)*gain};
+                    const auto glow=emission[i-patchCount];
+                    patch.colour={std::clamp(light.x*albedo.x+glow.x,0.f,1.f)*gain,
+                        std::clamp(light.y*albedo.y+glow.y,0.f,1.f)*gain,std::clamp(light.z*albedo.z+glow.z,0.f,1.f)*gain};
                 }
                 patchCount+=added;
             }
