@@ -297,6 +297,67 @@ namespace nx
             for(const auto& part:model.parts)if(!diffusePart(part))return false;
             return true;
         }
+        // Authoring-only receiver probes: retain one representative face
+        // in each of six dominant-normal directions and four tangential
+        // spatial quadrants. This spreads probes over large surfaces without
+        // allowing a heavily tessellated region to consume all the slots.
+        static constexpr u32 maxReceiverProbes=24;
+        static u32 receiverProbes(const ModelData& model,const Mat4& world,bakedIndirect::ReceiverProbe* out,u32 capacity)
+        {
+            if(!out||!capacity||!ModelBake{}.staticEligible(model,false))return 0;
+            const Mat4 inverse=world.inverse();
+            const Vec3 center=world.transformPoint((model.low+model.high)*.5f);
+            bakedIndirect::ReceiverProbe buckets[maxReceiverProbes]={};
+            float areas[maxReceiverProbes]={};
+            const auto& mesh=model.mesh;
+            for(const auto& part:model.parts)
+            {
+                const u32 first=part.first[0],count=part.count[0];
+                if(first%3||count%3||first>mesh.indices.count()||count>mesh.indices.count()-first)return 0;
+                for(u32 index=first;index<first+count;index+=3)
+                {
+                    Vec3 p[3],normal{};
+                    for(u32 k=0;k<3;++k)
+                    {
+                        if(mesh.indices[index+k]>=mesh.vertices.count())return 0;
+                        const auto& v=mesh.vertices[mesh.indices[index+k]];
+                        p[k]=world.transformPoint({v.x,v.y,v.z});
+                        normal=normal+Vec3(inverse.m[0]*v.nx+inverse.m[1]*v.ny+inverse.m[2]*v.nz,
+                            inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
+                            inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz);
+                    }
+                    const Vec3 face=(p[1]-p[0]).cross(p[2]-p[0]);
+                    const float area=face.length()*.5f;
+                    if(!(area>1e-6f&&area<=1e12f))continue;
+                    const float length=normal.length();
+                    if(length>1e-6f&&length<1e12f)normal=normal/length;
+                    else normal=face/(2.f*area);
+                    const Vec3 point=(p[0]+p[1]+p[2])/3.f;
+                    const float n[3]={normal.x,normal.y,normal.z};
+                    const Vec3 offset=point-center;
+                    const float d[3]={offset.x,offset.y,offset.z};
+                    const u32 axis=fabsf(n[0])>=fabsf(n[1])&&fabsf(n[0])>=fabsf(n[2])?0u:
+                        fabsf(n[1])>=fabsf(n[2])?1u:2u;
+                    const u32 direction=axis*2u+(n[axis]<0?1u:0u);
+                    const u32 quadrant=(d[(axis+1u)%3u]<0?1u:0u)+(d[(axis+2u)%3u]<0?2u:0u);
+                    const u32 slot=direction*4u+quadrant;
+                    if(area>areas[slot])
+                    {
+                        areas[slot]=area;buckets[slot]={point+normal*.005f,normal};
+                    }
+                }
+            }
+            // Round robin across directions for callers requesting fewer
+            // probes. Equal-area ties retain stable source triangle order.
+            u32 used=0;
+            for(u32 quadrant=0;quadrant<4&&used<capacity;++quadrant)
+                for(u32 direction=0;direction<6&&used<capacity;++direction)
+                {
+                    const u32 slot=direction*4u+quadrant;
+                    if(areas[slot]>0)out[used++]=buckets[slot];
+                }
+            return used;
+        }
         // Select actual world-space face centroids and areas, not a bounding
         // box approximation. Shortlist by area and material energy potential,
         // in stable source order on ties. Output colour is diffuse albedo.

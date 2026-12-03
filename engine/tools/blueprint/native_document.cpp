@@ -2896,6 +2896,7 @@ namespace nx
         std::vector<BakeBox> boxes;std::vector<BakeLight> lights;
         std::vector<BlueprintBakeCaster> casters;
         BakeVector receiver{},size{};Quat rotation;unsigned receiverFaces=0,faces=0,modelReceivers=0;bool modelReceiver=false;
+        std::string receiverModelPath;
         for(size_t index:chain)
         {
             const auto& n=graph.nodes[index];
@@ -2930,7 +2931,13 @@ namespace nx
             if(item["model"].isString()&&opaque&&!item["sprite"].exists()&&!item["animate"].exists()&&
                 item["glowing"].number()==0&&item["sway"].number()==0&&!item["impostor"].flag()&&extent.x>0&&extent.y>0&&extent.z>0)
             {
-                ++modelReceivers;if(index==node){modelReceiver=true;receiver=place;size=extent;rotation=turn;}
+                ++modelReceivers;
+                if(index==node)
+                {
+                    modelReceiver=true;receiver=place;size=extent;rotation=turn;
+                    if(offline&&offline->receiverProbes&&blueprintAssetRoot(assetRoot))
+                        receiverModelPath=bakeModelPath(assetRoot,graph.owner,item["model"].text());
+                }
                 if(offline&&offline->prepare&&blueprintAssetRoot(assetRoot)&&item["shadow"].flag(true)&&casters.size()<4)
                 {
                     const auto modelPath=bakeModelPath(assetRoot,graph.owner,item["model"].text());
@@ -3052,12 +3059,18 @@ namespace nx
             }
             else
             {
-                // Five representative points per known primitive face:
-                // center and four inset corners. Imported model geometry
-                // is not available here; use its origin without a cosine.
+                // Imported receivers use bounded native geometry probes.
+                // Without a readable eligible asset retain the origin
+                // approximation; primitives use five points per face.
                 bakedIndirect::ReceiverProbe probes[30]={};
                 unsigned probeCount=0;
-                if(modelReceiver)probes[probeCount++]={receiver,{}};
+                if(modelReceiver)
+                {
+                    if(offline&&offline->receiverProbes&&!receiverModelPath.empty())
+                        probeCount=std::min(30u,offline->receiverProbes(offline->user,receiverModelPath,
+                            compose(receiver,rotation,size),probes,30u));
+                    if(!probeCount)probes[probeCount++]={receiver,{}};
+                }
                 else
                 {
                     constexpr float uv[5][2]={{.5f,.5f},{.15f,.15f},{.85f,.15f},{.15f,.85f},{.85f,.85f}};

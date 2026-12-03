@@ -8258,6 +8258,14 @@ namespace nx
                     }
             return used;
         };
+        offline.receiverProbes=[](void* user,const std::string& path,const Mat4& world,bakedIndirect::ReceiverProbe* probes,unsigned capacity)->unsigned
+        {
+            auto& state=*static_cast<ExportLighting*>(user);
+            auto* model=ExportLighting::load(*state.platform,path);
+            if(!model)return 0;
+            const unsigned count=ModelBake::receiverProbes(*model,world,probes,capacity);
+            destroy(model);return count;
+        };
         offline.bake=[](void* user,const std::string& path,const std::string& json,const Mat4& world,size_t node,std::string& bytes)
         {
             auto& state=*static_cast<ExportLighting*>(user);

@@ -1318,6 +1318,48 @@ NX_TEST(nativeAdaptiveEmitterTextureSampling)
     NX_EXPECT(ModelBake::emitterMappedDiffuse(model,part,uv,colour,4)&&fabsf(colour.x-.0625f)<.0001f&&fabsf(colour.y-.0625f)<.0001f);
     model.textures[0].pixels=nullptr;
 }
+NX_TEST(nativeImportedReceiverProbes)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({2,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    mesh.vertex({10,0,0},{0,1,0},white,0,0);
+    mesh.vertex({12,0,0},{0,1,0},white,1,0);
+    mesh.vertex({10,0,2},{0,1,0},white,0,1);
+    mesh.vertex({10,0,0},{1,0,0},white,0,0);
+    mesh.vertex({10,2,0},{1,0,0},white,1,0);
+    mesh.vertex({10,0,2},{1,0,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);mesh.triangle(6,7,8);
+    ModelPart part{};part.count[0]=9;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    model.low={0,0,0};model.high={12,2,2};
+    bakedIndirect::ReceiverProbe probes[ModelBake::maxReceiverProbes]={};
+    const Mat4 world=Mat4::scale({2,3,4});
+    const u32 count=ModelBake::receiverProbes(model,world,probes,ModelBake::maxReceiverProbes);
+    NX_EXPECT(count==3);
+    bool left=false,right=false,wall=false;
+    for(u32 i=0;i<count;++i)
+    {
+        const auto& p=probes[i];
+        if(p.normal.y>.99f&&fabsf(p.place.y-.005f)<.0001f)
+        {
+            left=left||fabsf(p.place.x-4.f/3.f)<.0001f;
+            right=right||fabsf(p.place.x-64.f/3.f)<.0001f;
+        }
+        wall=wall||(p.normal.x>.99f&&fabsf(p.place.x-20.005f)<.0001f);
+    }
+    NX_EXPECT(left&&right&&wall);
+    const bakedIndirect::Patch nearPatch={{64.f/3.f,1,8.f/3.f},{0,-1,0},{.3f,0,0},1};
+    const bakedIndirect::Patch farPatch={{0,1,0},{0,-1,0},{.5f,0,0},1};
+    const auto visible=[](Vec3,Vec3,float){return true;};
+    NX_EXPECT(bakedIndirect::receiverPriority(nearPatch,{},probes,count,visible)>
+        bakedIndirect::receiverPriority(farPatch,{},probes,count,visible));
+    NX_EXPECT(ModelBake::receiverProbes(model,world,probes,1)==1);
+    model.parts[0].see=true;
+    NX_EXPECT(ModelBake::receiverProbes(model,world,probes,ModelBake::maxReceiverProbes)==0);
+}
 NX_TEST(nativeIndirectEmitterPriority)
 {
     ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
