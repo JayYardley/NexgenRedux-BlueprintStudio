@@ -820,6 +820,7 @@ struct LightmapOut
     float2 uv : TEXCOORD0;
     float3 place : TEXCOORD1;
     float2 baked : TEXCOORD2;
+    float3 normal : NORMAL;
     float4 position : SV_Position;
 };
 )";
@@ -829,17 +830,54 @@ LightmapOut effectMain(MeshIn input,float2 baked : TEXCOORD1)
     MeshOut m=meshVs(input);
     LightmapOut o;
     o.position=m.position;o.place=m.place;o.uv=m.uv;o.color=m.color;o.baked=baked;
+    // Inverse transpose (up to normalisation) for nonuniform instance scales.
+    float3 x=float3(world[0][0],world[1][0],world[2][0]);
+    float3 y=float3(world[0][1],world[1][1],world[2][1]);
+    float3 z=float3(world[0][2],world[1][2],world[2][2]);
+    float3 cof=cross(y,z)*input.normal.x+cross(z,x)*input.normal.y+cross(x,y)*input.normal.z;
+    float determinant=dot(x,cross(y,z));
+    o.normal=abs(determinant)>1e-12?cof*sign(determinant):m.normal;
     return o;
 }
 )";
                 const std::string pixel=shared+R"(
 Texture2D bakedImage : register(t11);
 SamplerState bakedSampler : register(s7);
+// Baked irradiance already includes diffuse sun, ambient, point lights and
+// occluded bounce. Never add their diffuse lobes a second time.
+// Scalar RGB irradiance is non-directional; normal maps drive the live
+// specular and environment terms rather than fabricating baked directions.
+float3 bakedPhysical(float3 albedo,float3 normal,float3 place,float2 uv,float3 irradiance)
+{
+    if(maps.x>0.5)normal=mapped(normal,place,uv);
+    float metal=material.x;
+    float rough=material.y;
+    if(maps.y>0.5)
+    {
+        float4 m=readMaterial(uv);metal*=m.b;rough*=m.g;
+    }
+    metal=saturate(metal);rough=clamp(rough,0.045,1.0);
+    float a=rough*rough,a2=a*a,k=(rough+1.0)*(rough+1.0)/8.0;
+    float3 toEye=normalize(eye.xyz-place);
+    float nv=max(dot(normal,toEye),0.0001);
+    float3 f0=lerp(float3(0.04,0.04,0.04),albedo,metal);
+    float occluded=maps.w>0.5?lerp(1.0,readOcclusion(uv).r,emissive.w):1.0;
+    float3 diffuse=albedo*(1.0-metal)*(1.0-f0)*irradiance*occluded;
+    float shadow=shadowAt(place,saturate(dot(normal,sunDirection.xyz)));
+    float3 zero=float3(0.0,0.0,0.0);
+    float3 direct=litBy(zero,f0,1.0,a2,k,normal,toEye,nv,sunDirection.xyz,sunColor.rgb*shadow);
+    direct+=pointLit(zero,f0,1.0,a2,k,normal,toEye,nv,place);
+    float3 mirrored=skyAt(probeWay(place,reflect(-toEye,normal)),rough);
+    float3 own=emissive.rgb;
+    if(maps.z>0.5)own*=readEmissive(uv).rgb;
+    return diffuse+direct+mirrored*shown(f0,rough,nv)*occluded+own;
+}
 float4 effectMain(LightmapOut input) : SV_Target
 {
     float4 base=image.Sample(imageSampler,input.uv)*input.color;
     if(base.a<wind.z)discard;
-    float3 lit=base.rgb*bakedImage.SampleLevel(bakedSampler,input.baked,0).rgb;
+    float3 irradiance=bakedImage.SampleLevel(bakedSampler,input.baked,0).rgb;
+    float3 lit=material.w>0.5?bakedPhysical(base.rgb,normalize(input.normal),input.place,input.uv,irradiance):base.rgb*irradiance;
     if(surface.w>0.5)
     {
         float fog=saturate((distance(eye.xyz,input.place)-fogRange.x)*fogRange.y);
@@ -852,6 +890,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 ID3DBlob* vs=compile(vertex,"vs_4_0",error,sizeof(error));
                 const D3D11_INPUT_ELEMENT_DESC layout[]={
                     {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(MeshVertex,x),D3D11_INPUT_PER_VERTEX_DATA,0},
+                    {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(MeshVertex,nx),D3D11_INPUT_PER_VERTEX_DATA,0},
                     {"COLOR",0,DXGI_FORMAT_R8G8B8A8_UNORM,0,offsetof(MeshVertex,r),D3D11_INPUT_PER_VERTEX_DATA,0},
                     {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(MeshVertex,u),D3D11_INPUT_PER_VERTEX_DATA,0},
                     {"TEXCOORD",1,DXGI_FORMAT_R32G32_FLOAT,1,0,D3D11_INPUT_PER_VERTEX_DATA,0}

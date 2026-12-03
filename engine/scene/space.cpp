@@ -1798,7 +1798,7 @@ float4 effect(float2 uv, float4 color)
             auto* recipe=a.modelBake;a.modelBake=nullptr;
             const auto part=m_world.m_entities[a.owner].parts3[0];
             const auto* model=a.model->model;
-            if(model&&part!=kNone&&!a.model->failed&&recipe->eligible(*model)&&
+            if(model&&part!=kNone&&!a.model->failed&&recipe->staticEligible(*model)&&
                 !a.custom&&!a.sprite&&!a.effect&&!a.copies&&!a.impostor&&!a.sway&&!a.glow&&a.blend==gpu::Blend::None&&
                 memcmp(a.bakedAt.m,m_spatials[part].world.m,sizeof(a.bakedAt.m))==0)
             {
@@ -1824,7 +1824,7 @@ float4 effect(float2 uv, float4 color)
                         }
                     }
                 }
-                if(!a.bakedModelReady)
+                if(!a.bakedModelReady&&recipe->eligible(*model))
                 {
                     GrowArray<u8,MemTag::General> unusedPixels;GrowArray<gpu::LightmapUv,MemTag::General> unusedUv;u32 unusedSide=0;
                     const bool decoded=haveCache&&OfflineModelBake::decode(cached.data,cached.size,*model,a.bakedAt,false,false,mesh,unusedPixels,unusedUv,unusedSide);
@@ -1958,8 +1958,12 @@ float4 effect(float2 uv, float4 color)
                 d.materialMap = map(part.materialMap);
                 d.emissiveMap = map(part.emissiveMap);
                 d.occlusionMap = map(part.occlusionMap);
-                if(prelit){d.lit=false;d.physical=false;d.glow=1;d.shine=0;d.lightCount=0;
-                    if(atlas){if(a.bakedModelUv2)d.lightmap=a.bakedLightmap->texture;else{d.texture=a.bakedLightmap->texture;d.repeat=false;}}}
+                if(prelit)
+                {
+                    const bool physicalAtlas=atlas&&a.bakedModelUv2&&!ModelBake::diffusePart(part);
+                    if(!physicalAtlas){d.lit=false;d.physical=false;d.glow=1;d.shine=0;d.lightCount=0;}
+                    if(atlas){if(a.bakedModelUv2)d.lightmap=a.bakedLightmap->texture;else{d.texture=a.bakedLightmap->texture;d.repeat=false;}}
+                }
                 drawEach(a, d, shadow);
             }
             return;

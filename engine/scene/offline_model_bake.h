@@ -46,18 +46,23 @@ namespace nx
         }
         static bool encode(const ModelBake& recipe,const ModelData& model,const Mat4& world,std::string& result,const MeshBakeNeighbours* neighbours=nullptr)
         {
-            if(!recipe.eligible(model,false))return false;
+            const bool diffuse=recipe.eligible(model,false);
+            const bool canAtlas=recipe.atlasEligible(model,true,false);
+            if(!diffuse&&!canAtlas)return false;
             MeshData vertices,atlas;
-            if(!recipe.mesh(model.mesh,world,vertices,neighbours))return false;
+            if(diffuse&&!recipe.mesh(model.mesh,world,vertices,neighbours))return false;
             GrowArray<u8,MemTag::General> pixels;
             GrowArray<gpu::LightmapUv,MemTag::General> uv;
             u32 side=0;
-            if(recipe.atlasEligible(model,true,false)&&!recipe.atlas(model.mesh,world,atlas,pixels,side,&uv,&model,neighbours))
+            if(canAtlas&&!recipe.atlas(model.mesh,world,atlas,pixels,side,&uv,&model,neighbours))
             {side=0;uv.clear();pixels.clear();}
-            if(!side){uv.clear();pixels.clear();}
+            if(!side){if(!diffuse)return false;uv.clear();pixels.clear();}
+            // Preserve the file layout. Complex materials carry original
+            // colours in the unused vertex section and must never use it as a bake.
+            const auto& fallback=diffuse?vertices.vertices:model.mesh.vertices;
             std::string payload;
-            payload.reserve(vertices.vertices.count()*3+uv.count()*8+pixels.count());
-            for(const auto& v:vertices.vertices)
+            payload.reserve(fallback.count()*3+uv.count()*8+pixels.count());
+            for(const auto& v:fallback)
             {payload.push_back(static_cast<char>(v.r));payload.push_back(static_cast<char>(v.g));payload.push_back(static_cast<char>(v.b));}
             for(const auto& t:uv){putFloat(payload,t.u);putFloat(payload,t.v);}
             if(pixels.count())payload.append(reinterpret_cast<const char*>(pixels.begin()),pixels.count());
@@ -95,6 +100,10 @@ namespace nx
             if(checksum!=hash(body,payloadBytes))return false;
             for(u16 index:source.indices)if(index>=vc)return false;
             const bool atlas=wantAtlas&&size;
+            // An atlas-only PBR material must not silently become unlit
+            // vertex colour on an unsupported device or failed atlas upload.
+            ModelBake eligibility;
+            if(atlas?!eligibility.atlasEligible(model,separate,false):!eligibility.eligible(model,false))return false;
             const u32 count=atlas?ic:vc;
             if(!out.vertices.reserve(count)||!out.indices.reserve(ic))return false;
             if(atlas)

@@ -59,3 +59,5 @@ Record exact commit, export checksum, resolution, console details, baseline/bake
 - Connected planar pairs (NOT RUN): export a quad and tiled wall/floor meshes; compare shared-edge UV and lighting seam, folds and material boundaries, atlas size, and precomputed vertex fallback on Xbox.
 
 - Offline formats (NOT RUN): compare local/shared GLB, embedded and external-buffer glTF, OBJ+MTL+texture, STL, PLY and desktop FBX export; verify missing dependencies and invalid references fall back. Check cooked geometry fingerprint and precomputed vertex fallback on Xbox; FBX requires cooking or conversion.
+
+- PBR UV2 (NOT RUN): D3D11 GLB with roughness/metallic and normal/AO/emissive maps, point highlights and raster probe reflections; compare normal-map response, diffuse shadow and indirect bounce, metallic reflection, independent emissive and no double diffuse. Verify fallback on Xbox or unavailable UV2 is dynamically lit rather than flattened. Non-directional diffuse bake limitation intentional.

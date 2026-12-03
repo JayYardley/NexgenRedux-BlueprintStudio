@@ -231,15 +231,24 @@ namespace nx
             if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(way,distance-.005f);});
             return {clamp(rgb.x,0,1),clamp(rgb.y,0,1),clamp(rgb.z,0,1)};
         }
-        bool eligible(const ModelData& model,bool requireGpu=true)const
+        static bool diffusePart(const ModelPart& part)
+        {
+            return part.metal<=.05f&&part.rough>=.5f&&part.emissive.r<=0&&part.emissive.g<=0&&part.emissive.b<=0&&
+                part.normalMap<0&&part.materialMap<0&&part.emissiveMap<0&&part.occlusionMap<0;
+        }
+        bool staticEligible(const ModelData& model,bool requireGpu=true)const
         {
             if((requireGpu&&!model.gpuMesh)||model.weights.count()||model.animations.count()||!model.parts.count()||
                 !model.mesh.vertices.count()||model.mesh.vertices.count()>maxVertices||
                 !model.mesh.indices.count()||model.mesh.indices.count()>maxIndices)return false;
             for(const auto& part:model.parts)
-                if(part.see||part.indoors||part.twoSided||part.color.a<1||part.metal>.05f||part.rough<.5f||
-                    part.glow>0||part.emissive.r>0||part.emissive.g>0||part.emissive.b>0||
-                    part.normalMap>=0||part.materialMap>=0||part.emissiveMap>=0||part.occlusionMap>=0)return false;
+                if(part.see||part.indoors||part.twoSided||part.color.a<1||part.glow>0)return false;
+            return true;
+        }
+        bool eligible(const ModelData& model,bool requireGpu=true)const
+        {
+            if(!staticEligible(model,requireGpu))return false;
+            for(const auto& part:model.parts)if(!diffusePart(part))return false;
             return true;
         }
         // An independent triangle chart for every index triplet, including LODs.
@@ -340,7 +349,8 @@ namespace nx
         }
         bool atlasEligible(const ModelData& model,bool separateUv=false,bool requireGpu=true)const
         {
-            if(!eligible(model,requireGpu)||model.mesh.indices.count()%3||model.mesh.indices.count()/3>maxAtlasTriangles)return false;
+            if(!(separateUv?staticEligible(model,requireGpu):eligible(model,requireGpu))||
+                model.mesh.indices.count()%3||model.mesh.indices.count()/3>maxAtlasTriangles)return false;
             if(!separateUv)for(const auto& part:model.parts)if(part.texture>=0)return false;
             return true;
         }

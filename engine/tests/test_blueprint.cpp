@@ -1310,6 +1310,29 @@ NX_TEST(nativeOfflineModelBake)
     NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,true,true,mesh,pixels,uv,side));
     NX_EXPECT(OfflineModelBake::validName("bp-lightmap-12.bin")&&!OfflineModelBake::validName("bp-lightmap-../x.bin"));
 }
+NX_TEST(nativePhysicalLightmapEligibility)
+{
+    ModelData model;ModelBake recipe;
+    const gpu::Color white{1,1,1,1};
+    model.mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    model.mesh.vertex({1,0,0},{0,1,0},white,1,0);
+    model.mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    model.mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;part.color=white;part.rough=.2f;part.metal=.8f;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    model.parts.push(part);
+    NX_EXPECT(!recipe.eligible(model,false)&&recipe.staticEligible(model,false));
+    NX_EXPECT(recipe.atlasEligible(model,true,false)&&!recipe.atlasEligible(model,false,false));
+    std::string blob;const Mat4 world;
+    NX_EXPECT(OfflineModelBake::encode(recipe,model,world,blob));
+    MeshData mesh;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const auto* bytes=reinterpret_cast<const u8*>(blob.data());
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,true,true,mesh,pixels,uv,side)&&side==8);
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,false,false,mesh,pixels,uv,side));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,true,false,mesh,pixels,uv,side));
+    model.parts[0].see=true;
+    NX_EXPECT(!recipe.atlasEligible(model,true,false)&&!OfflineModelBake::encode(recipe,model,world,blob));
+}
 NX_TEST(nativeBakedBoxMesh)
 {
     u8 pixels[16*16*4];
