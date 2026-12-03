@@ -350,17 +350,39 @@ namespace nx
         }
 
         // Grow small islands only within one material/LOD range.
-        // Exact shared indices and a common projection preserve shared UVs.
+        // Shared indices (or exact smooth seam duplicates for UV2) and a
+        // common projection preserve shared lightmap UVs.
         // Desktop UV2 may use a gently curved patch: the seed plane bounds
         // projection compression, while real 3D positions/normals are baked.
         static constexpr u32 maxIslandTriangles=8;
         struct IslandTriangle {u32 leader=~0u,next=~0u,chart=~0u;Vec2 uv[3];};
         static float cross2(Vec2 a,Vec2 b){return a.x*b.y-a.y*b.x;}
-        static bool sharedEdge(const MeshData& mesh,u32 first,u32 second)
+        // Bake-only equivalence: join UV seam duplicates with exactly equal
+        // object-space positions and normals, never weld the actual mesh.
+        // Exact matching avoids bridging small gaps or hard normal seams.
+        // The vertex count is already bounded by maxVertices at the caller.
+        static void chartVertexIds(const MeshData& mesh,u16* ids)
+        {
+            for(u32 i=0;i<mesh.vertices.count();++i)
+            {
+                ids[i]=static_cast<u16>(i);
+                const auto& a=mesh.vertices[i];
+                for(u32 j=0;j<i;++j)
+                {
+                    const auto& b=mesh.vertices[j];
+                    if(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.nx==b.nx&&a.ny==b.ny&&a.nz==b.nz)
+                    {ids[i]=ids[j];break;}
+                }
+            }
+        }
+        static bool sharedEdge(const MeshData& mesh,u32 first,u32 second,const u16* ids=nullptr)
         {
             u32 common=0;
             for(u32 i=0;i<3;++i)for(u32 j=0;j<3;++j)
-                if(mesh.indices[first*3+i]==mesh.indices[second*3+j])++common;
+            {
+                const u16 a=mesh.indices[first*3+i],b=mesh.indices[second*3+j];
+                if(ids?ids[a]==ids[b]:a==b)++common;
+            }
             return common==2;
         }
         static bool interiorsOverlap(const Vec2 (&a)[3],const Vec2 (&b)[3])
@@ -389,7 +411,7 @@ namespace nx
                 positions[k]=world.transformPoint({v.x,v.y,v.z});
             }
         }
-        static void growIsland(const MeshData& mesh,const Mat4& world,u32 seed,u32 end,IslandTriangle* islands,bool allowCurved=false)
+        static void growIsland(const MeshData& mesh,const Mat4& world,u32 seed,u32 end,IslandTriangle* islands,bool allowCurved=false,const u16* ids=nullptr)
         {
             if(islands[seed].leader!=~0u)return;
             islands[seed].leader=seed;
@@ -414,7 +436,7 @@ namespace nx
                 {
                     if(islands[candidate].leader!=~0u)continue;
                     bool adjacent=false;
-                    for(u32 i=0;i<memberCount&&!adjacent;++i)adjacent=sharedEdge(mesh,members[i],candidate);
+                    for(u32 i=0;i<memberCount&&!adjacent;++i)adjacent=sharedEdge(mesh,members[i],candidate,ids);
                     if(!adjacent)continue;
                     Vec3 positions[3];worldTriangle(mesh,world,candidate,positions);
                     const Vec3 face=(positions[1]-positions[0]).cross(positions[2]-positions[0]);
@@ -434,7 +456,7 @@ namespace nx
                         // Split at local creases as well as the seed limit.
                         const Vec3 candidateNormal=face.normalized();
                         bool crease=false;
-                        for(u32 i=0;i<memberCount&&!crease;++i)if(sharedEdge(mesh,members[i],candidate))
+                        for(u32 i=0;i<memberCount&&!crease;++i)if(sharedEdge(mesh,members[i],candidate,ids))
                         {
                             Vec3 other[3];worldTriangle(mesh,world,members[i],other);
                             const Vec3 otherNormal=(other[1]-other[0]).cross(other[2]-other[0]).normalized();
@@ -511,12 +533,21 @@ namespace nx
             {
                 if(!charts.reserve(triangles)||!islands.reserve(triangles))return false;
                 for(u32 tri=0;tri<triangles;++tri)islands.push(IslandTriangle{});
+                // Optional bounded scratch storage; allocation failure keeps
+                // the previous indexed-only grouping rather than failing a bake.
+                GrowArray<u16,MemTag::General> chartIds;
+                const u16* ids=nullptr;
+                if(uv2&&chartIds.reserve(source.vertices.count()))
+                {
+                    chartIds.resize(source.vertices.count());
+                    chartVertexIds(source,chartIds.begin());ids=chartIds.begin();
+                }
                 for(const auto& part:model->parts)for(u32 lod=0;lod<kModelDetails;++lod)
                 {
                     const u32 first=part.first[lod],length=part.count[lod];
                     if(first%3||length%3||first>count||length>count-first)continue;
                     const u32 end=(first+length)/3;
-                    for(u32 tri=first/3;tri<end;++tri)growIsland(source,world,tri,end,islands.begin(),uv2!=nullptr);
+                    for(u32 tri=first/3;tri<end;++tri)growIsland(source,world,tri,end,islands.begin(),uv2!=nullptr,ids);
                 }
                 float total=0;
                 for(u32 tri=0;tri<triangles;++tri)

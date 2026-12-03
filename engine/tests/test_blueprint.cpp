@@ -1351,6 +1351,42 @@ NX_TEST(nativeGentlyCurvedLightmapIsland)
     ModelBake::growIsland(mesh,world,0,2,overlap,true);
     NX_EXPECT(overlap[0].next==~0u);
 }
+NX_TEST(nativeLightmapDuplicatedUvSeam)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({1,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    mesh.vertex({1,0,0},{0,1,0},white,0,.25f);
+    mesh.vertex({1,0,1},{0,1,0},white,1,1);
+    mesh.vertex({0,0,1},{0,1,0},white,1,.25f);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    u16 ids[6]={};ModelBake::chartVertexIds(mesh,ids);
+    NX_EXPECT(ids[1]==ids[3]&&ids[2]==ids[5]&&ids[0]!=ids[4]);
+    NX_EXPECT(!ModelBake::sharedEdge(mesh,0,1)&&ModelBake::sharedEdge(mesh,0,1,ids));
+    const Mat4 world=Mat4::scale({1,1,1});
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v&&uv[2].u==uv[5].u&&uv[2].v==uv[5].v);
+    NX_EXPECT(out.vertices[1].u==1&&out.vertices[3].u==0&&out.vertices[3].v==.25f);
+    // Legacy path retains its original index-only policy.
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model));
+    NX_EXPECT(out.vertices[1].u!=out.vertices[3].u||out.vertices[1].v!=out.vertices[3].v);
+    // Do not cross hard normals, tiny physical gaps or material boundaries.
+    mesh.vertices[3].ny=0;mesh.vertices[3].nx=1;
+    ModelBake::chartVertexIds(mesh,ids);
+    NX_EXPECT(!ModelBake::sharedEdge(mesh,0,1,ids));
+    mesh.vertices[3].ny=1;mesh.vertices[3].nx=0;mesh.vertices[3].x=1.00001f;
+    ModelBake::chartVertexIds(mesh,ids);
+    NX_EXPECT(!ModelBake::sharedEdge(mesh,0,1,ids));
+    mesh.vertices[3].x=1;
+    model.parts[0].count[0]=3;part.first[0]=3;part.count[0]=3;model.parts.push(part);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model));
+    NX_EXPECT(uv[1].u!=uv[3].u||uv[1].v!=uv[3].v);
+}
 NX_TEST(nativeLightmapChartBudget)
 {
     // Two large charts cannot both fit in a 32-square atlas with
