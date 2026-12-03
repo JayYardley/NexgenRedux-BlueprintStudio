@@ -87,6 +87,12 @@ namespace nx
         unsigned m_appearanceTheme=0,m_appearanceVision=0,m_appearanceAccent=0,m_appearanceWireWidth=1;
         bool m_appearanceShapes=false;
         void openActorGraph(bool construction);
+        std::string classPanelActor() const;
+        std::string classPanelOwner() const;
+        void openClassGraph(const std::string& name,bool construction);
+        bool compileOnly(Services& s);
+        size_t m_compileRevision=static_cast<size_t>(-1);
+        bool m_compileSucceeded=false;
         void loadLayout(Services& s);
         void saveLayout(Services& s);
         int m_studioMenu=-1;

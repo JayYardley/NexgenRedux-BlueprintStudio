@@ -5620,6 +5620,34 @@ namespace nx
         graphs.erase(std::remove_if(graphs.begin(),graphs.end(),[&](const Graph& g){return g.owner==owner;}),graphs.end());
         error.clear();return true;
     }
+    bool BlueprintDocument::openOwnerEvent(const std::string& owner,const std::string& event,size_t& index,std::string& error)
+    {
+        if(!ownerEvent(owner,event)||std::none_of(graphs.begin(),graphs.end(),[&](const Graph& g){return g.owner==owner;}))
+        {error="Event unavailable for this class.";return false;}
+        for(size_t i=0;i<graphs.size();++i)if(graphs[i].owner==owner&&graphs[i].name==event&&graphs[i].kind=="event")
+        {index=i;error.clear();return true;}
+        if(graphs.size()>=kMaxGraphs){error="Graph limit reached.";return false;}
+        recordGraphList();
+        Graph g;g.owner=owner;g.name=event;g.kind="event";g.nodes.push_back({"entry","entry","",24,60});
+        index=graphs.size();graphs.push_back(std::move(g));error.clear();return true;
+    }
+    bool BlueprintDocument::setBehaviourParent(const std::string& owner,const std::string& parent,std::string& error)
+    {
+        if(!behaviourOwner(owner)||(!parent.empty()&&!identifier(parent))){error="Select a Behaviour and a valid parent name.";return false;}
+        // Actor asset inheritance and its generated Behaviour chain must agree.
+        for(const auto& asset:m_visualAssets)if(asset.kind=="actor"&&actorBehaviour(asset.id)==owner)
+        {error="Actor inheritance follows its asset parent. Create a derived actor in Class Settings.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;staged.m_target=m_target;staged.m_debugWatches=m_debugWatches;
+        auto at=std::find_if(staged.graphs.begin(),staged.graphs.end(),[&](const Graph& g){return g.owner==owner&&g.name=="start";});
+        if(at==staged.graphs.end()){error="Unknown Behaviour.";return false;}
+        if(at->parentBehaviour==parent){error.clear();return true;}
+        at->parentBehaviour=parent;
+        std::string checked;
+        if(!staged.validateBehaviourInheritance(error)||!staged.serialize(checked,error))return false;
+        BlueprintDocument verified;if(!verified.load(checked.data(),checked.size(),error))return false;
+        recordGraphList();graphs.swap(staged.graphs);error.clear();return true;
+    }
     bool BlueprintDocument::addLevelEvents(const std::string& owner,std::string& error)
     {
         const auto owners=screens();

@@ -258,6 +258,8 @@ namespace nx
         std::string functionSignature(size_t graph) const;
         bool addScreen(const std::string& id,std::string& error);
         bool addLevelEvents(const std::string& owner,std::string& error);
+        bool openOwnerEvent(const std::string& owner,const std::string& event,size_t& index,std::string& error);
+        bool setBehaviourParent(const std::string& owner,const std::string& parent,std::string& error);
         bool removeScreen(const std::string& id,std::string& error);
         std::vector<std::string> screens() const;
         std::vector<std::string> behaviours() const;

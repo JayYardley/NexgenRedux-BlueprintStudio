@@ -3669,6 +3669,24 @@ NX_TEST(nativeFlowResetAndGateIsolationAcrossBehaviourInstances)
     NX_EXPECT(strcmp(r.save.get("FlowFirst","missing"),"ok")==0&&strcmp(r.save.get("FlowSecond","missing"),"ok")==0);
 }
 
+NX_TEST(nativeContextualEventsAndClassParentEditing)
+{
+    BlueprintDocument doc;doc.create();std::string error;size_t at=0;
+    NX_EXPECT(doc.addBehaviour("Parent",error)&&doc.addBehaviour("Child",error));
+    const auto original=doc.graphs.size();
+    NX_EXPECT(doc.openOwnerEvent("behaviour:Child","onHit",at,error)&&doc.graphs.size()==original);
+    NX_EXPECT(doc.graphs[at].name=="onHit");
+    NX_EXPECT(!doc.openOwnerEvent("behaviour:Child","onEnter",at,error));
+    NX_EXPECT(doc.openOwnerEvent("Screen","onLevelTouch",at,error)&&doc.graphs.size()==original+1);
+    const auto eventIndex=at;
+    NX_EXPECT(doc.openOwnerEvent("Screen","onLevelTouch",at,error)&&at==eventIndex&&doc.graphs.size()==original+1);
+    NX_EXPECT(doc.setBehaviourParent("behaviour:Child","Parent",error));
+    NX_EXPECT(doc.parentBehaviour("behaviour:Child")=="behaviour:Parent");
+    NX_EXPECT(!doc.setBehaviourParent("behaviour:Parent","Child",error));
+    NX_EXPECT(doc.parentBehaviour("behaviour:Parent").empty());
+    NX_EXPECT(doc.undo()&&doc.parentBehaviour("behaviour:Child").empty());
+    NX_EXPECT(doc.redo()&&doc.parentBehaviour("behaviour:Child")=="behaviour:Parent");
+}
 NX_TEST(nativeActorClassOverridesAndConstructionExecuteBeforeStart)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;

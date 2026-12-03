@@ -447,7 +447,7 @@ namespace nx
         if(group==0)return {"Projects / new / open","Save    Ctrl+S","Save as...","Export project","Return to Nexgen Redux"};
         if(group==1)return {"Undo    Ctrl+Z","Redo    Ctrl+Y",graph?"Graph layout and commands":"Graph commands (Graph tab)","Function signature / level events","Toggle public / private","Editor settings..."};
         if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight))};
-        if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled))};
+        if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint"};
         return {"Editor controls","About Blueprint Studio (Beta)"};
     }
     bool BlueprintWorkspace::updateStudioMenu(Services& s,float x,float y,bool click)
@@ -530,6 +530,12 @@ namespace nx
             else if(row==4&&graphOnly()){m_edit.clear();m_focus=8;s.input->setTyping(true);m_status="Type a behaviour name, then Enter.";}
             else if(row==5&&graphOnly()){if(m_document.toggleWatch(m_graph,m_selection)){m_traceEnabled=true;m_status="Toggled node watch.";}else m_status="Select an execution node to watch.";}
             else if(row==6){if(m_device.ready())toggleRemoteTrace();else{m_traceEnabled=!m_traceEnabled;m_status=m_traceEnabled?"Trace enabled.":"Trace disabled.";}}
+            else if(row==7&&graphOnly())openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Graphs));
+            else if(row==8)openFloatingPanel(s,static_cast<unsigned>(StudioPanel::ClassDefaults));
+            else if(row==9)openFloatingPanel(s,static_cast<unsigned>(StudioPanel::ClassSettings));
+            else if(row==10)openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Events));
+            else if(row==11)openClassGraph("Construction",true);
+            else if(row==12&&graphOnly())compileOnly(s);
         }
         else if(row==0)m_notice="Scene: WASD flies in view direction; Shift accelerates; wheel while flying changes speed; wheel at rest zooms. Right drag looks/orbits; middle drag pans; Space focuses actor; E cycles gizmos. Drag gizmo handles to transform; Shift snaps. Ctrl+S saves, Ctrl+Z/Y undoes/redoes, Ctrl+Shift+P opens floating panels.";
         else m_notice="Nexgen Redux Blueprint Studio — Beta. Native graph, scene and widget authoring. Keep project backups and test exported projects on the target hardware.";
@@ -623,6 +629,7 @@ namespace nx
     {return m_assetBrowser||m_browsing||m_focus==5||m_focus==6||m_focus==9||m_focus==10||m_focus==11||m_focus==12||m_focus==13||m_focus==14||m_focus==15||m_focus==17||m_focus==18||m_focus==20||m_focus==21||m_focus==22||m_focus==23||m_focus==24||m_focus==25||m_focus==26||m_focus==27||m_focus==28||m_focus==29||m_focus==30||m_focus==31;}
     void BlueprintWorkspace::resetGraphTabs()
     {
+        m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
         m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneScriptView=false;m_sceneScriptFirst=0;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
     }
@@ -6213,6 +6220,45 @@ namespace nx
         dx=scale*(-ax*s+bx*c)*0.01745329252f;dy=scale*(-ay*s+by*c)*0.01745329252f;
         return std::isfinite(x)&&std::isfinite(y);
     }
+    std::string BlueprintWorkspace::classPanelActor() const
+    {
+        if(m_actorEditor)
+        {
+            const auto* asset=m_document.visualAsset(m_visualSelection);
+            return asset&&asset->kind=="actor"?asset->id:std::string{};
+        }
+        if(visualTabOpen()||m_graph>=m_document.graphs.size())return {};
+        const auto& owner=m_document.graphs[m_graph].owner;
+        if(owner.rfind("behaviour:",0)!=0)return {};
+        if(!m_actorTabId.empty()&&m_document.actorBehaviour(m_actorTabId)==owner)return m_actorTabId;
+        std::string result;
+        for(const auto& asset:m_document.visualAssets())if(asset.kind=="actor"&&m_document.actorBehaviour(asset.id)==owner)
+        {if(!result.empty())return {};result=asset.id;}
+        return result;
+    }
+    std::string BlueprintWorkspace::classPanelOwner() const
+    {
+        const auto actor=classPanelActor();
+        if(!actor.empty())return m_document.actorBehaviour(actor);
+        return !visualTabOpen()&&!m_actorEditor&&m_graph<m_document.graphs.size()?m_document.graphs[m_graph].owner:std::string{};
+    }
+    void BlueprintWorkspace::openClassGraph(const std::string& graphName,bool construction)
+    {
+        const auto actor=classPanelActor();auto owner=classPanelOwner();
+        if(!actor.empty()&&!m_document.ensureActorBehaviour(actor,owner,m_status))return;
+        size_t at=static_cast<size_t>(-1);
+        if(construction)
+        {
+            if(owner.rfind("behaviour:",0)!=0){m_status="Select an actor or Behaviour class for Construction.";return;}
+            for(size_t i=0;i<m_document.graphs.size();++i)if(m_document.graphs[i].owner==owner&&m_document.graphs[i].name=="Construction"){at=i;break;}
+            if(at>=m_document.graphs.size())
+            {if(!m_document.addFunction("Construction",m_status,owner))return;at=m_document.graphs.size()-1;}
+        }
+        else if(!m_document.openOwnerEvent(owner,graphName,at,m_status))return;
+        if(m_actorEditor)leaveActorViewport(false);
+        if(!actor.empty()){m_actorTabId=actor;if(m_document.visualAsset(actor)&&std::none_of(m_actorTabs.begin(),m_actorTabs.end(),[&](const ActorTab& tab){return tab.id==actor;})){openActorViewport(actor);leaveActorViewport(false);}}
+        selectGraph(at);m_status=construction?"Construction runs before Start at actor spawn.":"Opened native event: "+graphName;
+    }
     void BlueprintWorkspace::openActorGraph(bool construction)
     {
         std::string owner;
@@ -7614,6 +7660,15 @@ namespace nx
         }
     }
 
+    bool BlueprintWorkspace::compileOnly(Services& s)
+    {
+        BlueprintLocation location;m_diagnostic={};
+        std::vector<BlueprintScreenOutput> outputs;
+        m_compileRevision=m_document.revision();m_compileSucceeded=false;
+        if(!compileBlueprintProject(m_document,outputs,m_status,&location)){focusDiagnostic(location);return false;}
+        if(!validateProject(s,outputs))return false;
+        m_compileSucceeded=true;m_status="Compiled and validated. No export or playtest started.";return true;
+    }
     bool BlueprintWorkspace::validateProject(Services& s,const std::vector<BlueprintScreenOutput>& screens)
     {
         for(const auto& screen:screens)
@@ -9821,7 +9876,7 @@ namespace nx
     {
         StudioPanelView view;
         const auto kind=static_cast<StudioPanel>(panel);
-        const char* labels[]={"Window / Floating panels","My Blueprint","Components","Variables","Node Library","Node Details","Content Browser","Widget Hierarchy","Widget Palette","Widget Details","Scene Outliner","Sequence Key Editor","Scene Instance Details","Actor Components","Actor Component Details","Widget Animation","Editor Settings","Preview Lighting"};
+        const char* labels[]={"Window / Floating panels","My Blueprint","Components","Variables","Node Library","Node Details","Content Browser","Widget Hierarchy","Widget Palette","Widget Details","Scene Outliner","Sequence Key Editor","Scene Instance Details","Actor Components","Actor Component Details","Widget Animation","Editor Settings","Preview Lighting","Class Defaults","Class Settings","Events"};
         view.title=labels[panel];
         view.context=m_document.name+"/"+m_document.assetRoot+"/"+std::to_string(m_document.revision())+"/"+std::to_string(m_graph)+"/"+std::to_string(m_selection)+"/"+m_visualSelection+"/"+m_widgetSelection;
         const bool graphReady=m_graph<m_document.graphs.size();
@@ -9829,6 +9884,67 @@ namespace nx
         const bool widgetEditing=m_widgetDesigner&&m_assetBrowser&&!m_visualInput&&!m_rgbOpen&&!m_playing&&!m_widgetDragging&&!m_widgetPreviewDrag;
         const auto add=[&](std::string key,std::string label,std::string value={},bool editable=false)
         {view.rows.push_back({std::move(key),std::move(label),std::move(value),editable});};
+        if(kind==StudioPanel::ClassDefaults||kind==StudioPanel::ClassSettings||kind==StudioPanel::Events)
+        {
+            const auto actor=classPanelActor(),owner=classPanelOwner();
+            const auto* asset=m_document.visualAsset(actor);
+            view.context+="/"+actor+"/"+owner;view.enabled=!m_playing&&!m_focus&&!modalOpen()&&!m_visualInput&&(graphEditing||m_actorEditor);
+            if(kind==StudioPanel::ClassDefaults)
+            {
+                view.enabled=view.enabled&&asset;view.action="Reset inherited root overrides";
+                view.help="Edit the actor class root, not a placed instance. Values update linked instances; blank values use the engine default where supported.";
+                if(asset)
+                {
+                    std::string source,error;JsonTree tree;
+                    if(m_document.visualActorRoot(actor,source,error)&&tree.parse(source.data(),source.size()))
+                    {
+                        const auto item=tree.root();
+                        for(const char* key:{"place","angles","size"})add(key,std::string("Transform / ")+key,actorVector(item[key],key),true);
+                        for(const auto& prop:sceneClassProperties)add(prop.key,std::string(scenePropertyGroups[prop.group])+" / "+prop.label,sceneClassValue(item,prop.key),true);
+                        if(!asset->dependencies.empty())add("resetInherited","Reset inherited root overrides");
+                    }
+                }
+                else view.help="Open an actor viewport or its unambiguous class graph.";
+            }
+            else if(kind==StudioPanel::ClassSettings)
+            {
+                view.action="Open / create";view.help="Actor parents follow asset inheritance; standalone Behaviour parents can be edited after validation.";
+                if(asset)
+                {
+                    const auto* parent=asset->dependencies.empty()?nullptr:m_document.visualAsset(asset->dependencies.front());
+                    add("identity",asset->title,parent?parent->title:"Root actor");
+                    add("derive","Create derived actor");
+                    if(parent)add("parentActor","Open parent actor",parent->title);
+                    add("construction","Open Construction Script");
+                }
+                if(owner.rfind("behaviour:",0)==0)
+                {
+                    const auto parent=m_document.parentBehaviour(owner);
+                    add("parentBehaviour","Parent Behaviour (name or blank)",parent.empty()?"":parent.substr(10),!asset);
+                    if(!asset)
+                    {
+                        add("construction","Open Construction Script");
+                        for(const auto& candidate:m_document.behaviours())if("behaviour:"+candidate!=owner)add("base:"+candidate,"Parent candidate / "+candidate);
+                    }
+                }
+                if(!asset&&owner.rfind("behaviour:",0)!=0){view.enabled=false;view.help="Select an actor or Behaviour class.";}
+            }
+            else
+            {
+                view.action="Add / open event";view.help="Only supported native callbacks are listed. Existing events open rather than duplicating.";
+                const bool behaviour=asset||owner.rfind("behaviour:",0)==0;
+                if(owner.empty()&&!asset)view.enabled=false;
+                if(graphReady&&!m_actorEditor&&!m_document.widgetGraphAssets()[m_graph].empty()){view.enabled=false;view.help="Use the widget designer Events controls for widget callbacks.";}
+                const auto eventRow=[&](const char* event)
+                {
+                    const bool exists=std::any_of(m_document.graphs.begin(),m_document.graphs.end(),[&](const BlueprintDocument::Graph& g){return g.owner==owner&&g.name==event&&g.kind=="event";});
+                    add(event,std::string(exists?"Open / ":"+ ")+event,exists?"Existing":"Available");
+                };
+                if(behaviour)for(const char* event:{"start","update","onHit","onLeave","onGone"})eventRow(event);
+                else for(const char* event:{"onEnter","update","draw","onSuspend","onResume","onExit","onLevelTouch","onLevelAgent"})eventRow(event);
+            }
+            return view;
+        }
         if(kind==StudioPanel::Lighting)
         {
             view.context="preview-lighting";view.enabled=!m_playing;view.action="Toggle / preset";
@@ -9914,8 +10030,21 @@ namespace nx
         }
         if(kind==StudioPanel::Graphs)
         {
-            view.enabled=graphEditing;view.action="Open graph";view.help="Search or double-click a graph to open it in the main editor.";
-            for(size_t i=0;i<m_document.graphs.size();++i){const auto& graph=m_document.graphs[i];add(std::to_string(i),graph.owner+" / "+graph.name);}
+            view.enabled=graphEditing;view.action="Open / add";view.help="Search the project graph tree, events, functions, macros, variables and dispatchers. Select a row to open or add.";
+            const char* groups[]={"Events","Construction Script","Functions","Macros","Event dispatchers","Shared library","Types"};
+            for(unsigned group=0;group<7;++group)for(size_t i=0;i<m_document.graphs.size();++i)
+            {
+                const auto& graph=m_document.graphs[i];
+                const unsigned kindAt=graph.dataRole=="enum"||graph.dataRole=="struct"?6u:graph.sharedLibrary?5u:graph.inlineMacro?3u:graph.name=="Construction"?1u:graph.dataRole=="event"?4u:graph.kind=="event"?0u:2u;
+                if(kindAt==group)add(std::to_string(i),std::string(groups[group])+" / "+graph.owner+" / "+graph.name);
+            }
+            if(graphReady)
+            {
+                const auto vars=variableRows();
+                for(size_t i=0;i<vars.size();++i)add("var:"+std::to_string(i),"Variables / "+vars[i].field.name+" : "+vars[i].field.type,vars[i].field.value);
+                add("newFunction","+ Function");add("newVariable","+ Variable");add("events","Events inspector");
+                if(m_document.graphs[m_graph].owner.rfind("behaviour:",0)==0)add("construction","Construction Script");
+            }
         }
         else if(kind==StudioPanel::Components&&graphReady)
         {
@@ -10113,6 +10242,29 @@ namespace nx
             if(command.action==StudioPanelAction::None)continue;
             if(!studioPanelCommandMatches(command,view))
             {m_status="Panel selection changed or editor is busy. Select the item again.";continue;}
+            if(kind==StudioPanel::ClassDefaults||kind==StudioPanel::ClassSettings||kind==StudioPanel::Events)
+            {
+                const auto actor=classPanelActor(),owner=classPanelOwner();
+                if(kind==StudioPanel::ClassDefaults)
+                {
+                    bool ok=false;
+                    if(command.action==StudioPanelAction::Apply)ok=m_document.setVisualActorProperty(actor,0,command.key,command.value,m_status);
+                    else if(command.key=="resetInherited")ok=m_document.resetVisualActorOverrides(actor,m_status,0);
+                    if(ok){releasePlacementPreview();rebuildPins();filterCatalogue();}
+                }
+                else if(kind==StudioPanel::ClassSettings)
+                {
+                    if(command.key=="derive"){std::string child;if(m_document.createVisualActorChild(actor,child,m_status))openActorViewport(child);}
+                    else if(command.key=="parentActor"){const auto* asset=m_document.visualAsset(actor);if(asset&&!asset->dependencies.empty())openActorViewport(asset->dependencies.front());}
+                    else if(command.key=="construction")openClassGraph("Construction",true);
+                    else if(command.key=="parentBehaviour"&&command.action==StudioPanelAction::Apply)
+                    {if(m_document.setBehaviourParent(owner,command.value,m_status)){rebuildPins();filterCatalogue();}}
+                    else if(command.key.rfind("base:",0)==0&&actor.empty())
+                    {if(m_document.setBehaviourParent(owner,command.key.substr(5),m_status)){rebuildPins();filterCatalogue();}}
+                }
+                else if(command.action==StudioPanelAction::Activate)openClassGraph(command.key,false);
+                continue;
+            }
             if(kind==StudioPanel::Lighting)
             {
                 const auto& key=command.key;
@@ -10265,7 +10417,23 @@ namespace nx
             float py=((graphAreaTop()+tabTop())*0.5f-kTop-m_y)/m_zoom;
             if(m_graph<m_document.graphs.size())for(const auto& node:m_document.graphs[m_graph].nodes)if(std::abs(node.x-px)<640.f&&std::abs(node.y-py)<200.f)py=node.y+200.f;
             if(kind==StudioPanel::Graphs)
-            {for(size_t i=0;i<m_document.graphs.size();++i)if(command.key==std::to_string(i)){selectGraph(i);break;}}
+            {
+                if(command.key=="newFunction"){m_edit.clear();m_focus=4;s.input->setTyping(true);}
+                else if(command.key=="newVariable"){m_variableFirst=0;resetVariableEditor();m_focus=10;s.input->setTyping(true);}
+                else if(command.key=="events")openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Events));
+                else if(command.key=="construction")openClassGraph("Construction",true);
+                else if(command.key.rfind("var:",0)==0)
+                {
+                    const auto vars=variableRows();
+                    for(size_t i=0;i<vars.size();++i)if(command.key=="var:"+std::to_string(i))
+                    {
+                        const auto widget=m_document.widgetGraphAssets()[m_graph];
+                        const bool ok=widget.empty()?m_document.addVariableNode(m_graph,vars[i].field.name,vars[i].global,false,px,py,m_status):m_document.addWidgetVariableNode(m_graph,vars[i].field.name,false,px,py,m_status);
+                        if(ok){clearWire();rebuildPins();filterCatalogue();}break;
+                    }
+                }
+                else for(size_t i=0;i<m_document.graphs.size();++i)if(command.key==std::to_string(i)){selectGraph(i);break;}
+            }
             else if(kind==StudioPanel::Components)
             {
                 const auto rows=componentNavigation();for(size_t i=0;i<rows.size();++i)if(command.key==std::to_string(i))
@@ -11483,12 +11651,14 @@ namespace nx
                 }
                 m_left=left;return;
             }
+            if(click&&in(x,y,748,39,858,69)){compileOnly(s);m_left=left;return;}
             if(click&&in(x,y,610,39,742,69))compileAndExport(s);
             if(pressed&1u){saveCurrent(s,true);m_left=left;return;}
             if(((pressed&2u)||(click&&in(x,y,864,39,948,69)))&&m_document.undo()){selectGraph(std::min(m_graph,m_document.graphs.size()-1));m_status="Undid graph change.";}
             if(((pressed&4u)||(click&&in(x,y,954,39,1038,69)))&&m_document.redo()){selectGraph(std::min(m_graph,m_document.graphs.size()-1));m_status="Redid graph change.";}
             if(click&&in(x,y,1044,39,1128,69))fitGraph();
         }
+        if(!graphLeftHidden()&&click&&in(x,y,0,kNavTop-29,kLeft-83,kNavTop-2)){openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Graphs));m_left=left;return;}
         if(!graphLeftHidden()&&click&&in(x,y,kLeft-82,kNavTop-29,kLeft-4,kNavTop-2)){openSceneBrowser(input);m_left=left;return;}
         if(!graphLeftHidden()&&in(x,y,0,kTop,kLeft,kNavTop-30))
         {
@@ -11930,7 +12100,12 @@ namespace nx
             c.clip(x+22,39,width-25,30);c.text(*m_font,label,x+width*0.5f+9,44,enabled?text:muted,Align::Center);c.noClip();
         };
         drawWorkspaceAction(c,504,100,"Play test",true,!m_document.graphs.empty());
-        button(610,132,"Export project",!m_document.graphs.empty());button(864,84,"Undo",m_document.canUndo());
+        button(610,132,"Export project",!m_document.graphs.empty());
+        const bool compileCurrent=m_compileRevision==m_document.revision();
+        const char* compileLabel=compileCurrent?(m_compileSucceeded?"Compiled":"Compile error"):"Compile *";
+        studioButton(c,748,39,110,30,studioRaised,compileCurrent?(m_compileSucceeded?Color{0.2f,0.65f,0.39f,1}:Color{0.85f,0.32f,0.35f,1}):studioBorder);
+        c.text(*m_font,compileLabel,803,44,compileCurrent?(m_compileSucceeded?Color{0.45f,0.90f,0.59f,1}:Color{0.95f,0.45f,0.48f,1}):text,Align::Center);
+        button(864,84,"Undo",m_document.canUndo());
         button(954,84,"Redo",m_document.canRedo());button(1044,84,"Fit",!m_document.graphs.empty());button(1134,132,"Return",true);
         if(kWidth>1500)
         {
