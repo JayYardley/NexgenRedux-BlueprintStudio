@@ -2144,6 +2144,29 @@ NX_TEST(nativeSceneMultiPropertyAtomicAndMaterial)
     NX_EXPECT(doc.visualActorSource(id,after,error)&&after.find("shine")!=std::string::npos&&after.find("color")!=std::string::npos);
 }
 
+NX_TEST(nativeActorIndividualRootOverrideReset)
+{
+    BlueprintDocument doc;doc.create();std::string parent,child,grand,error,source,bytes;
+    NX_EXPECT(doc.createVisualAsset("actor",parent,error)&&doc.createVisualActorChild(parent,child,error)&&doc.createVisualActorChild(child,grand,error));
+    NX_EXPECT(doc.setVisualActorProperty(parent,0,"mass","7",error)&&doc.setVisualActorProperty(child,0,"mass","2",error));
+    NX_EXPECT(doc.setVisualActorProperty(child,0,"size","2,3,4",error));
+    NX_EXPECT(doc.hasActorRootOverride(child,"mass")&&doc.hasActorRootOverride(child,"size")&&!doc.hasActorRootOverride(grand,"mass"));
+    NX_EXPECT(!doc.supportsActorRootOverride("skin")&&!doc.resetActorRootOverride(child,"behaviour",error));
+    NX_EXPECT(!doc.resetActorRootOverride(parent,"mass",error));
+    NX_EXPECT(doc.resetActorRootOverride(child,"mass",error)&&!doc.hasActorRootOverride(child,"mass")&&doc.hasActorRootOverride(child,"size"));
+    NX_EXPECT(doc.undo()&&doc.hasActorRootOverride(child,"mass"));
+    NX_EXPECT(doc.redo()&&!doc.hasActorRootOverride(child,"mass"));
+    NX_EXPECT(doc.setVisualActorProperty(parent,0,"mass","9",error)&&doc.visualActorRoot(grand,source,error));
+    JsonTree tree;NX_EXPECT(tree.parse(source.data(),source.size()));
+    NX_EXPECT(tree.root()["mass"].number()==9&&tree.root()["size"][0u].number()==2);
+    NX_EXPECT(doc.setVisualActorProperty(parent,0,"collision","sphere:2",error)&&doc.setVisualActorProperty(child,0,"collision","box:1,1,1",error));
+    NX_EXPECT(doc.hasActorRootOverride(child,"collision")&&doc.resetActorRootOverride(child,"collision",error));
+    NX_EXPECT(doc.visualActorRoot(child,source,error)&&tree.parse(source.data(),source.size())&&tree.root()["sphere"].exists()&&!tree.root()["cube"].exists());
+    const auto revision=doc.revision();
+    NX_EXPECT(doc.resetActorRootOverride(child,"collision",error)&&doc.revision()==revision);
+    NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument copy;
+    NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&!copy.hasActorRootOverride(child,"collision")&&copy.hasActorRootOverride(child,"size"));
+}
 NX_TEST(nativeActorClassInheritancePropagatesAndResetsRootOverrides)
 {
     BlueprintDocument doc;doc.create();std::string parent,child,grand,error,source,bytes;

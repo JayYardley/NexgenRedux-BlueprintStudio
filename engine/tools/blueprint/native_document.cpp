@@ -2407,6 +2407,50 @@ namespace nx
         if(!replaceVisualAssets(assets,error))return false;
         id=nextId;return true;
     }
+    namespace
+    {
+        std::vector<std::string> actorOverrideKeys(const std::string& property)
+        {
+            if(property=="collision")return {"cube","sphere","capsule","exact","convex","colliderAt"};
+            if(property=="simpleCollision"||property=="convexCollision")return {"cube","sphere","capsule","exact","convex","colliderAt","wall"};
+            if(property=="model"||property=="shape")return {"model","shape","animate"};
+            return {property};
+        }
+    }
+    bool BlueprintDocument::supportsActorRootOverride(const std::string& property)
+    {
+        // Only inspector-facing fields supported by the existing inheritance resolver.
+        static const std::string allowed="|name|place|angles|size|model|animate|camera|mass|friction|bounce|gravity|drag|collision|wall|group|hits|";
+        return !property.empty()&&property.find('|')==std::string::npos&&allowed.find("|"+property+"|")!=std::string::npos;
+    }
+    bool BlueprintDocument::hasActorRootOverride(const std::string& id,const std::string& property) const
+    {
+        const auto* asset=visualAsset(id);
+        if(!asset||asset->kind!="actor"||asset->dependencies.size()!=1||!supportsActorRootOverride(property))return false;
+        std::string error;JsonValue delta;
+        if(!delta.parse(asset->source.data(),asset->source.size(),error))return false;
+        const auto* root=delta.find("rootOverrides");
+        if(!root)return false;
+        for(const auto& key:actorOverrideKeys(property))if(root->find(key.c_str()))return true;
+        return false;
+    }
+    bool BlueprintDocument::resetActorRootOverride(const std::string& id,const std::string& property,std::string& error)
+    {
+        if(!supportsActorRootOverride(property)){error="Property does not support inherited root reset.";return false;}
+        auto assets=m_visualAssets;
+        for(auto& asset:assets)if(asset.id==id&&asset.kind=="actor"&&asset.dependencies.size()==1)
+        {
+            JsonValue delta;if(!delta.parse(asset.source.data(),asset.source.size(),error))return false;
+            auto* root=delta.find("rootOverrides");
+            if(!root||root->type()!=JsonValue::Type::Object){error="Invalid child actor overrides.";return false;}
+            bool changed=false;
+            for(const auto& key:actorOverrideKeys(property))if(root->find(key.c_str())){root->remove(key.c_str());changed=true;}
+            if(!changed){error.clear();return true;}
+            asset.source=delta.write(true);
+            return replaceVisualAssets(assets,error);
+        }
+        error="Select a derived actor.";return false;
+    }
     bool BlueprintDocument::resetVisualActorOverrides(const std::string& id,std::string& error,size_t component)
     {
         std::string resolved;std::vector<std::string> keys;
@@ -2450,11 +2494,7 @@ namespace nx
                 auto* table=delta.put("componentOverrides");if(!table)return false;
                 overrides=table->put(keyId);if(!overrides)return false;
             }
-            std::vector<std::string> keys;
-            if(property=="collision")keys={"cube","sphere","capsule","exact","convex","colliderAt"};
-            else if(property=="simpleCollision"||property=="convexCollision")keys={"cube","sphere","capsule","exact","convex","colliderAt","wall"};
-            else if(property=="model"||property=="shape")keys={"model","shape","animate"};
-            else keys={property};
+            const auto keys=actorOverrideKeys(property);
             for(const auto& key:keys)
             {
                 auto* target=overrides->put(key);if(!target)return false;

@@ -10080,15 +10080,24 @@ namespace nx
             if(kind==StudioPanel::ClassDefaults)
             {
                 view.enabled=view.enabled&&asset;view.action="Reset inherited root overrides";
-                view.help="Edit the actor class root, not a placed instance. Values update linked instances; blank values use the engine default where supported.";
+                view.help="Edit the actor class root, not a placed instance. Reset removes a local override to inherit future parent changes. Parent-only fields must be edited in the parent.";
                 if(asset)
                 {
                     std::string source,error;JsonTree tree;
                     if(m_document.visualActorRoot(actor,source,error)&&tree.parse(source.data(),source.size()))
                     {
                         const auto item=tree.root();
-                        for(const char* key:{"place","angles","size"})add(key,std::string("Transform / ")+key,actorVector(item[key],key),true);
-                        for(const auto& prop:sceneClassProperties)add(prop.key,std::string(scenePropertyGroups[prop.category])+" / "+prop.label,sceneClassValue(item,prop.key),true);
+                        const bool derived=!asset->dependencies.empty();
+                        const auto property=[&](const std::string& key,const std::string& label,const std::string& value)
+                        {
+                            const bool editable=!derived||BlueprintDocument::supportsActorRootOverride(key);
+                            const bool overridden=derived&&m_document.hasActorRootOverride(actor,key);
+                            const std::string state=!derived?"":!editable?" [parent only]":overridden?" [override]":" [inherited]";
+                            add(key,label+state,value,editable);
+                            if(overridden)add("reset:"+key,"Reset / "+label+(key=="model"?" (mesh + animation)":""));
+                        };
+                        for(const char* key:{"place","angles","size"})property(key,std::string("Transform / ")+key,actorVector(item[key],key));
+                        for(const auto& prop:sceneClassProperties)property(prop.key,std::string(scenePropertyGroups[prop.category])+" / "+prop.label,sceneClassValue(item,prop.key));
                         if(!asset->dependencies.empty())add("resetInherited","Reset inherited root overrides");
                     }
                 }
@@ -10467,7 +10476,9 @@ namespace nx
             bool ok=false;
             if(command.action==StudioPanelAction::Apply)ok=m_document.setVisualActorProperty(actor,0,command.key,command.value,m_status);
             else if(command.key=="resetInherited")ok=m_document.resetVisualActorOverrides(actor,m_status,0);
-            if(ok){releasePlacementPreview();rebuildPins();filterCatalogue();}
+            else if(command.action==StudioPanelAction::Activate&&command.key.rfind("reset:",0)==0)
+                ok=m_document.resetActorRootOverride(actor,command.key.substr(6),m_status);
+            if(ok){releasePlacementPreview();rebuildPins();filterCatalogue();m_status="Class root updated. Undo restores the previous definition.";}
         }
         else if(kind==StudioPanel::ClassSettings)
         {
@@ -10516,10 +10527,17 @@ namespace nx
                 const auto& row=rows[i];
                 if(row.editable)
                 {
+                    if(m_dockedClass==static_cast<unsigned>(StudioPanel::ClassDefaults)&&(row.value=="true"||row.value=="false")&&
+                        (row.key=="wall"||row.key=="twoSided"||row.key=="shadow"||row.key=="lightShadows"))
+                    {
+                        const StudioPanelCommand command{StudioPanelAction::Apply,view.context,row.key,row.value=="true"?"false":"true"};
+                        if(studioPanelCommandMatches(command,view))applyClassCommand(StudioPanel::ClassDefaults,command);
+                        return true;
+                    }
                     m_classEditKey=row.key;m_classEditLabel=row.label;m_classEditValue=row.value;m_classEditContext=view.context;
                     m_classReplace=true;s.input->setTyping(true);
                 }
-                else if(row.key!="identity"&&row.key!="parentBehaviour")
+                else if(row.key!="identity"&&row.key!="parentBehaviour"&&(m_dockedClass!=static_cast<unsigned>(StudioPanel::ClassDefaults)||row.key=="resetInherited"||row.key.rfind("reset:",0)==0))
                 {
                     const StudioPanelCommand command{StudioPanelAction::Activate,view.context,row.key,{}};
                     if(studioPanelCommandMatches(command,view))applyClassCommand(static_cast<StudioPanel>(m_dockedClass),command);
@@ -10588,13 +10606,18 @@ namespace nx
         for(size_t i=0;i<visible&&first+i<rows.size();++i)
         {
             const auto& row=rows[first+i];const float yy=top+46.f*static_cast<float>(i);
-            const bool actionable=row.editable||(row.key!="identity"&&row.key!="parentBehaviour");
+            const bool actionable=row.editable||(row.key!="identity"&&row.key!="parentBehaviour"&&
+                (m_dockedClass!=static_cast<unsigned>(StudioPanel::ClassDefaults)||row.key=="resetInherited"||row.key.rfind("reset:",0)==0));
             const bool hover=view.enabled&&actionable&&in(m_studioPointerX,m_studioPointerY,right+7,yy,kWidth-7,yy+44);
             c.rect(right+8,yy,width-16,44,hover?studioSelected:studioRaised);
             c.clip(right+12,yy,width-28,22);c.text(*m_font,row.label.c_str(),right+13,yy+2,view.enabled?text:muted);c.noClip();
             const std::string value=row.editable?(row.value.empty()?"Default / empty":row.value):row.value.empty()?(actionable?"Open / apply":""):row.value;
             if(row.editable)studioButton(c,right+12,yy+22,width-24,20,studioField);
-            c.clip(right+15,yy+21,width-34,22);c.text(*m_font,value.c_str(),right+16,yy+22,row.editable?text:muted);c.noClip();
+            const bool checkbox=row.editable&&m_dockedClass==static_cast<unsigned>(StudioPanel::ClassDefaults)&&(row.value=="true"||row.value=="false")&&
+                (row.key=="wall"||row.key=="twoSided"||row.key=="shadow"||row.key=="lightShadows");
+            if(checkbox){c.roundLine(right+17,yy+25,14,14,2,1,accent);if(row.value=="true"){c.line(right+20,yy+32,right+23,yy+36,2,accent);c.line(right+23,yy+36,right+28,yy+28,2,accent);}}
+            const float valueX=checkbox?right+37:right+16;
+            c.clip(valueX,yy+21,kWidth-valueX-12,22);c.text(*m_font,value.c_str(),valueX,yy+22,row.editable?text:muted);c.noClip();
         }
         if(rows.empty())c.paragraph(*m_font,(m_classFilter.empty()?view.help:"No matching properties.").c_str(),right+12,top,width-24,muted);
         if(maxFirst){const float track=std::max(1.f,kBottom-top-6),thumb=std::max(14.f,track*static_cast<float>(visible)/static_cast<float>(rows.size()));c.rect(kWidth-5,top+(track-thumb)*static_cast<float>(first)/static_cast<float>(maxFirst),3,thumb,accent);}
