@@ -3393,6 +3393,39 @@ NX_TEST(nativeWorkspaceWatchPausesAtBoundaryAndStepsWithoutRunningWhilePaused)
 }
 #endif
 
+NX_TEST(nativeImportedVectorArithmeticMatchesOriginal)
+{
+    const std::string original=R"(class VectorDemo : Screen {
+        void onEnter() {
+            Vec2 p=Vec2();
+            p+=Vec2(3,4);
+            p*=2;
+            Vec2 q=p/2;
+            Vec3 a=Vec3(6,8,0)-Vec3(3,4,0);
+            Vec3 b=a.normalized();
+            Vec3 c=a/2;
+            float length=a.length();
+            float dot=b.dot(Vec3(0,1,0));
+            float distance=c.distance(Vec3());
+            if(q.length()>4.99f && q.length()<5.01f && length>4.99f && length<5.01f &&
+                dot>0.79f && dot<0.81f && distance>2.49f && distance<2.51f)
+                Save::set("vector","ok");
+        }
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Vector runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto* code:std::vector<const std::string*>{&original,&generated})
+    {
+        Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+        rig.platform.files["showcase/imported/screen.json"]="{\"title\":\"Vector import\"}";
+        rig.platform.files["showcase/imported/main.as"]=*code;
+        if(!rig.screens.init(rig.services,"showcase","imported")){NX_EXPECT(false);return;}
+        rig.step(3);
+        NX_EXPECT(!rig.screens.failed()&&strcmp(rig.save.get("vector",""),"ok")==0);
+    }
+}
+
 NX_TEST(nativeImportedScreenAndOriginalProduceSameState)
 {
     const std::string original=R"(class Original : Screen {
@@ -5938,7 +5971,7 @@ NX_TEST(beta31BouncingSphereEditableProject)
 #ifdef NX_DESKTOP_BLUEPRINT
     BlueprintDocument starter;std::string starterSource;
     NX_EXPECT(blueprintProjectTemplate("bouncing-sphere",starter,error)&&compileBlueprint(starter,starterSource,error));
-    NX_EXPECT(starterSource.find("Height mark 3")!=std::string::npos);
+    NX_EXPECT(starterSource.find("Height mark 3")!=std::string::npos&&starterSource.find(".length()")!=std::string::npos);
     if(!starterSource.empty())source=starterSource;
 #endif
     Rig r; NX_EXPECT(r.ok); if (!r.ok) return;
@@ -5975,6 +6008,11 @@ NX_TEST(beta31BouncingSphereEditableProject)
     }
     NX_INFO("Bounce summary: minimum y=%.3f, rebound apex=%.3f",low,highAfter);
     NX_EXPECT(fell && bounced && low>0.2f && low<0.8f && highAfter>1.5f);
+#ifdef NX_DESKTOP_BLUEPRINT
+    r.platform.state.keys[static_cast<size_t>(Key::Space)]=true;r.step(1);
+    r.platform.state.keys[static_cast<size_t>(Key::Space)]=false;r.step(1);
+    NX_EXPECT(!r.screens.failed()&&world.space().getSpatial(ball)->place.y>3.3f);
+#endif
 }
 
 #ifdef NX_DESKTOP_BLUEPRINT

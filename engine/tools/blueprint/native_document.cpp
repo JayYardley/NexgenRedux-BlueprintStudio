@@ -45,6 +45,15 @@ namespace nx
             {"vec3:x","Get X (Vec3)","Math / Vector","target:Vec3","result:float","get_x","get","member","pure","float"},
             {"vec3:y","Get Y (Vec3)","Math / Vector","target:Vec3","result:float","get_y","get","member","pure","float"},
             {"vec3:z","Get Z (Vec3)","Math / Vector","target:Vec3","result:float","get_z","get","member","pure","float"},
+            {"vec3:length","Length (Vec3)","Math / Vector","target:Vec3","result:float","length","","member","pure","float","","",""},
+            {"vec3:lengthSquared","Length squared (Vec3)","Math / Vector","target:Vec3","result:float","lengthSquared","","member","pure","float","","",""},
+            {"vec3:normalized","Normalize (Vec3)","Math / Vector","target:Vec3","result:Vec3","normalized","","member","pure","Vec3","","",""},
+            {"vec3:dot","Dot product (Vec3)","Math / Vector","target:Vec3|other:Vec3","result:float","dot","","member","pure","float","","in:other",""},
+            {"vec3:cross","Cross product (Vec3)","Math / Vector","target:Vec3|other:Vec3","result:Vec3","cross","","member","pure","Vec3","","in:other",""},
+            {"vec3:distance","Distance (Vec3)","Math / Vector","target:Vec3|other:Vec3","result:float","distance","","member","pure","float","","in:other",""},
+            {"vec3:lerp","Interpolate (Vec3)","Math / Vector","target:Vec3|to:Vec3|t:float","result:Vec3","lerp","","member","pure","Vec3","","in:to|in:t",""},
+            {"vec3:moveTowards","Move towards (Vec3)","Math / Vector","target:Vec3|to:Vec3|most:float","result:Vec3","moveTowards","","member","pure","Vec3","","in:to|in:most",""},
+            {"vec3:reflect","Reflect (Vec3)","Math / Vector","target:Vec3|normal:Vec3","result:Vec3","reflect","","member","pure","Vec3","","in:normal",""},
             {"make:Vec3","Make Vec3","Values","x:float|y:float|z:float","result:Vec3"},
             {"make:Color","Make Color","Values","r:float|g:float|b:float|a:float","result:Color"},
             {"constant:color:White","White (Color)","Values / Colors","","result:Color","","","","pure","Color"},
@@ -635,9 +644,15 @@ namespace nx
                 for(const std::string target:{"int","uint","int64","uint64","float","double"})
                     if(target!=type)operation("cast:"+type+":"+target,"Convert "+type+" to "+target,"Conversions",type,target,"cast",true);
             }
-            operation("add:Vec3","Add (Vec3)","Math / Vector","Vec3","Vec3","+");
-            operation("multiply:Vec3","Scale (Vec3)","Math / Vector","Vec3","Vec3","*");
-            result.back().inputs[1].type="float";
+            for(const std::string vector:{"Vec2","Vec3"})
+            {
+                operation("add:"+vector,"Add ("+vector+")","Math / Vector",vector,vector,"+");
+                operation("subtract:"+vector,"Subtract ("+vector+")","Math / Vector",vector,vector,"-");
+                operation("multiply:"+vector,"Scale ("+vector+")","Math / Vector",vector,vector,"*");
+                result.back().inputs[1].type="float";
+                operation("divide:"+vector,"Divide by scalar ("+vector+")","Math / Vector",vector,vector,"/");
+                result.back().inputs[1].type="float";
+            }
             for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Model@"})
             {
                 BlueprintNodeSpec spec;

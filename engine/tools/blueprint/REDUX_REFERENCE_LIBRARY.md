@@ -69,3 +69,6 @@ The local audit on media 6f4235ee found 2 direct imports (Tiles and Melt), 0 ada
 ### Direct Forest import
 
 The Windows audit now records three direct graph imports (Forest, Melt and Tiles), zero adapted imports and 97 blocked entries. Forest supports its original procedural generator, numeric HUD and camera controls. Choose the Forest row for its editable project or Preview forest for temporary scene experiments. The focused Windows runtime test is named nativeReduxForestReferenceMatchesOriginal.
+
+### Beta 9 reference-driven coverage
+Windows development exposes the existing 100-screen audit from CTest's LastTest.log, validates coverage and reports grouped first blockers on the Actions summary. Previous documented baseline remains Forest, Melt and Tiles; the next exact audit determines current counts. Native vector arithmetic, zero constructors and Vec3 geometry methods are shared capabilities useful to Lights, Physics, Shooter, Topple and camera/navigation examples, not a claim that these demos now import. Remaining known gaps include readonly reference-parameter representation, chained member access, typed enum and vector array initializers, nested loops, effectful calls and general object/behaviour interactions. Bundled source and media remain read-only; any authored copy is saved separately under a new project name.

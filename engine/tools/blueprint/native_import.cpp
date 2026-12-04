@@ -508,6 +508,8 @@ namespace nx
                     if(id=="Vec2"||id=="Vec3"||id=="Color")
                     {
                         const auto kind="make:"+id;const auto* spec=blueprintSpec(kind);
+                        if((id=="Vec2"||id=="Vec3")&&args.empty()&&spec)
+                            args.resize(spec->inputs.size(),Value{"float","0","",static_cast<size_t>(-1)});
                         if(id=="Color"&&args.size()==3)args.push_back({"float","1","",static_cast<size_t>(-1)});
                         if(!spec||args.size()!=spec->inputs.size())return fail("Constructor requires all typed components.");
                         size_t n;if(!add(kind,n))return false;
@@ -587,7 +589,7 @@ namespace nx
                     const auto op=peek().text;const int p=precedence(op);++at;
                     Value b;if(!expression(b,p+1))return false;
                     std::string operandType=v.type;
-                    if(v.type!=b.type&&!(v.type=="Vec3"&&op=="*"&&conversionRank(b,"float")>=0))
+                    if(v.type!=b.type&&!((v.type=="Vec3"||v.type=="Vec2")&&(op=="*"||op=="/")&&conversionRank(b,"float")>=0))
                     {
                         // Match native promotion when the integer literal fits exactly.
                         const Value& integer=v.type=="int"?v:b;
@@ -943,7 +945,9 @@ namespace nx
                         const char* operation=op[0]=='+'?"add":op[0]=='-'?"subtract":op[0]=='*'?"multiply":op[0]=='/'?"divide":"mod";
                         const auto kind=std::string(operation)+":"+before.type;
                         const auto* spec=blueprintSpec(kind);
-                        if(!spec||v.type!=before.type||spec->result!=before.type)return fail("Unsupported compound assignment types.");
+                        const bool vectorScale=(before.type=="Vec2"||before.type=="Vec3")&&operation==std::string("multiply")&&conversionRank(v,"float")>=0;
+                        // Native vector bindings implement +=, -= and *=, but not /=.
+                        if(!spec||(!vectorScale&&v.type!=before.type)||spec->result!=before.type)return fail("Unsupported compound assignment types.");
                         size_t n;if(!add(kind,n)||!bind(n,"a",before)||!bind(n,"b",v))return false;
                         v={spec->result,"","result",n};
                     }

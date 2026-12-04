@@ -508,14 +508,18 @@ namespace nx
             ;
             if(!candidate.load(project,sizeof(project)-1,error))return false;
             // Preserve the historical fixture; extend only the new starter.
-            bool ok=true;
+            bool ok=candidate.editVariableDeclaration("Screen","field ball:Entity@",error);
             const auto add=[&](size_t g,const char* kind,float x,float y)
             {const auto n=candidate.graphs[g].nodes.size();if(ok)ok=candidate.addNode(g,kind,x,y,error);return n;};
             const auto val=[&](size_t g,size_t n,const char* pin,const char* value){if(ok)ok=candidate.setInputValue(g,n,pin,value,error);};
             const auto wire=[&](size_t g,size_t a,const char* out,size_t b,const char* in){if(ok)ok=candidate.connect(g,a,out,b,in,error);};
             const auto chain=[&](size_t g,size_t a,size_t b){wire(g,a,"then",b,"in");};
+            const auto variable=[&](size_t g,const char* name,bool set,float x,float y)
+            {const auto n=candidate.graphs[g].nodes.size();if(ok)ok=candidate.addVariableNode(g,name,false,set,x,y,error);return n;};
             size_t tail=candidate.graphs[0].nodes.size()-1;
-            const auto sky=add(0,"api:Space:Space::sky:Color,Color",2120,60);
+            const auto keepBall=variable(0,"ball",true,2120,60);
+            chain(0,tail,keepBall);wire(0,2,"result",keepBall,"value");tail=keepBall;
+            const auto sky=add(0,"api:Space:Space::sky:Color,Color",2480,60);
             chain(0,tail,sky);val(0,sky,"top","0.08,0.16,0.28,1");val(0,sky,"horizon","0.32,0.49,0.61,1");tail=sky;
             struct Accent{const char* name;const char* place;const char* size;const char* color;};
             constexpr Accent accents[]={
@@ -531,8 +535,46 @@ namespace nx
                 {"Height mark 3","-1.72,3,-2","0.55,0.04,0.16","0.96,0.65,0.2,1"}};
             for(size_t i=0;i<sizeof(accents)/sizeof(accents[0]);++i)
             {
-                const auto box=add(0,"spawn:box",2480+float(i)*360,60);
+                const auto box=add(0,"spawn:box",2840+float(i)*360,60);
                 chain(0,tail,box);tail=box;val(0,box,"name",accents[i].name);val(0,box,"place",accents[i].place);val(0,box,"size",accents[i].size);val(0,box,"color",accents[i].color);
+            }
+            // Reset without replacing the native body; the historic default
+            // drop remains identical when no controls are pressed.
+            const auto ball=variable(1,"ball",false,24,250),accept=add(1,"api:Input:Input::pressed:string",340,250),branch=add(1,"branch",340,60),reset=add(1,"api:Entity:set_place:Entity@,Vec3",700,60),stop=add(1,"api:Entity:set_motion:Entity@,Vec3",1060,60);
+            val(1,accept,"action","accept");chain(1,0,branch);wire(1,accept,"result",branch,"condition");
+            wire(1,branch,"true",reset,"in");wire(1,ball,"value",reset,"target");val(1,reset,"value","0,3.5,0");
+            chain(1,reset,stop);wire(1,ball,"value",stop,"target");val(1,stop,"value","0,0,0");
+            const auto alternate=add(1,"api:Input:Input::pressed:string",340,460),launch=add(1,"branch",1420,60),impulse=add(1,"api:Entity:push:Entity@,Vec3",1780,60);
+            val(1,alternate,"action","alternate");wire(1,branch,"then",launch,"in");wire(1,alternate,"result",launch,"condition");
+            wire(1,launch,"true",impulse,"in");wire(1,ball,"value",impulse,"target");val(1,impulse,"impulse","0,4,0");
+            const auto canvas=add(2,"event:canvas",24,250),design=add(2,"api:Canvas:design:Canvas@,float,float",340,260);
+            // The original draw entry already links to render:space. Insert
+            // the virtual-canvas setup after rendering, before the HUD.
+            chain(2,1,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");
+            const auto readBall=variable(2,"ball",false,24,460),motion=add(2,"api:Entity:get_motion:Entity@",340,460),speed=add(2,"vec3:length",700,460),place=add(2,"api:Entity:get_place:Entity@",340,660),height=add(2,"vec3:y",700,660);
+            wire(2,readBall,"value",motion,"target");wire(2,motion,"result",speed,"target");wire(2,readBall,"value",place,"target");wire(2,place,"result",height,"target");
+            const auto font=add(2,"api:Assets:Assets::font:string,uint",700,60);chain(2,design,font);val(2,font,"name","engine:freesans.sfn");val(2,font,"size","22");
+            size_t drawTail=font;
+            const auto text=[&](const char* label,const char* x,const char* y)
+            {
+                const auto n=add(2,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1060+float(candidate.graphs[2].nodes.size())*50,60);
+                chain(2,drawTail,n);drawTail=n;wire(2,canvas,"value",n,"target");wire(2,font,"result",n,"font");val(2,n,"text",label);val(2,n,"x",x);val(2,n,"y",y);val(2,n,"color","0.92,0.96,1,1");return n;
+            };
+            text("BOUNCE LAB | Accept: reset drop / Alternate: upward impulse","28","24");
+            text("HEIGHT (0-6 m)","28","62");text("SPEED (0-12 m/s)","28","112");
+            const auto bar=[&](size_t sample,const char* upper,const char* y,const char* color,float nodeY)
+            {
+                const auto scale=add(2,"multiply:float",1060,nodeY),clamp=add(2,"api:Maths:clamp:float,float,float",1420,nodeY);
+                wire(2,sample,"result",scale,"a");val(2,scale,"b",upper);wire(2,scale,"result",clamp,"value");val(2,clamp,"low","0");val(2,clamp,"high","240");
+                const auto bg=add(2,"api:Canvas:rect:Canvas@,float,float,float,float,Color",1780,nodeY),fg=add(2,"api:Canvas:rect:Canvas@,float,float,float,float,Color",2140,nodeY);
+                for(size_t n:{bg,fg}){chain(2,drawTail,n);drawTail=n;wire(2,canvas,"value",n,"target");val(2,n,"x","28");val(2,n,"y",y);val(2,n,"w","240");val(2,n,"h","12");val(2,n,"color",n==bg?"0.15,0.22,0.3,0.9":color);}
+                wire(2,clamp,"result",fg,"w");
+            };
+            bar(height,"40","90","0.15,0.8,0.9,1",460);bar(speed,"20","140","1,0.65,0.2,1",660);
+            for(size_t g=0;g<candidate.graphs.size()&&ok;++g)
+            {
+                std::vector<size_t> members;for(size_t n=0;n<candidate.graphs[g].nodes.size();++n)members.push_back(n);
+                ok=candidate.addComment(g,members,g==0?"LAB | Spawn the original physics bodies and visual measurement rig.":g==1?"CONTROLS | Reset the drop or apply an upward impulse.":g==2?"TELEMETRY | Measure native position and velocity; display height and speed magnitude.":"LIFECYCLE | Native screen handles suspension and teardown.",error);
             }
             if(!ok)return false;
             std::string code,bytes;

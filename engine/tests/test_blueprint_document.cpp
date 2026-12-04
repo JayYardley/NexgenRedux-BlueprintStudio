@@ -3284,6 +3284,37 @@ NX_TEST(nativeImportLiteralVectorFieldsAndMixedArithmetic)
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen {float f(float x){return x+16777217;}}",doc,error));
 }
 
+NX_TEST(nativeImportVectorArithmeticAndNativeMethods)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const char* original=R"(class VectorDemo : Screen {
+        void onEnter() {
+            Vec2 p=Vec2();
+            p+=Vec2(3,4);
+            p*=2;
+            Vec2 q=p/2;
+            Vec3 a=Vec3(6,8,0)-Vec3(3,4,0);
+            Vec3 b=a.normalized();
+            Vec3 c=a/2;
+            float length=a.length();
+            float dot=b.dot(Vec3(0,1,0));
+            float distance=c.distance(Vec3());
+            if(q.length()>4.9f && length>4.9f && dot>0.7f && distance>2.4f)
+                Save::set("vector","ok");
+        }
+    })";
+    if(!importBlueprintScreen(original,doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Vector arithmetic import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const char* kind:{"add:Vec2","multiply:Vec2","divide:Vec2","subtract:Vec3","divide:Vec3","vec3:normalized","vec3:length","vec3:dot","vec3:distance"})
+    {
+        bool found=false;
+        for(const auto& graph:doc.graphs)for(const auto& node:graph.nodes)if(node.kind==kind)found=true;
+        NX_EXPECT(found);
+    }
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {void onEnter(){Vec3 a=Vec3(1,2,3);a/=2;}}",doc,error));
+    std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+}
+
 NX_TEST(nativeImportNamedReduxColorsStayTypedAndRespectLocalScope)
 {
     BlueprintDocument doc,reopened;std::string error,source,bytes;

@@ -65,6 +65,22 @@ jobs:
           }
       - name: Focused Windows runtime and document regression
         run: ctest --test-dir build-dev -C Release --output-on-failure --timeout 180 -R '^(blueprint_runtime|blueprint_native_document|blueprint_platform_files)$'
+      - name: Report pinned Redux reference import results
+        if: ${{ !cancelled() }}
+        run: |
+          $log = "build-dev/Testing/Temporary/LastTest.log"
+          if (-not (Test-Path $log)) { throw "Missing native CTest audit log." }
+          $rows = @(Get-Content $log | ForEach-Object { if ($_ -match 'REFERENCE AUDIT ([^\r\n]+)') { $Matches[1] } })
+          $totals = @($rows | Where-Object { $_ -like 'TOTAL *' })
+          $screens = @($rows | Where-Object { $_ -notlike 'TOTAL *' })
+          $ids = @($screens | ForEach-Object { ($_ -split ' \| ', 3)[0] })
+          $catalog = (Get-Content engine/tools/blueprint/studio_reference_catalog.inc -Raw) -split 'studioReferenceMedia', 2
+          $expected = @([regex]::Matches($catalog[0], '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+          if ($totals.Count -ne 1 -or $ids.Count -ne $expected.Count -or @($ids | Sort-Object -Unique).Count -ne $expected.Count -or @(Compare-Object ($ids | Sort-Object) ($expected | Sort-Object)).Count -ne 0) { throw "Incomplete or duplicate reference audit rows." }
+          $rows | ForEach-Object { Write-Host "REFERENCE AUDIT $_" }
+          $blockers = @($screens | ForEach-Object { $parts = $_ -split ' \| ', 3; if ($parts[1] -like '*blocked*') { $parts[2] -replace '^Source line \d+:\s*','' } } | Group-Object | Sort-Object Count -Descending)
+          $report = @("## Redux educational reference audit", "", $totals[0], "", "| Count | First blocker |", "| ---: | --- |") + @($blockers | ForEach-Object { "| $($_.Count) | $($_.Name.Replace('|','\|')) |" })
+          $report | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
       - name: Smoke test Studio startup
         run: |
           $studio = Join-Path $PWD "build-dev/showcase/Release/nexgen-blueprint-studio.exe"
