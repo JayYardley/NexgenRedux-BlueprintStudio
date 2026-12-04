@@ -870,3 +870,7 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 ### Beta 9 opt-in Xbox visual evidence groundwork
 
 - 382ddca passed Quick 47337425462 and Windows Development 47337425453. Add private-display xemu screenshot harness, explicit 64/128 MiB configuration, isolated EEPROM/config and HDD snapshot, time-bounded checkpoint capture, frame statistics and JSON/log evidence; add opt-in separate self-hosted Actions workflow consuming an existing successful Xbox package and quick host-independent tests. No emulator/firmware runner is provisioned, guest boot and texture evidence remain unverified, and no new release or change to educational reference data. Callback sculpting remains outstanding. See XEMU_EVIDENCE.md.
+
+### Xbox evidence HDD attribution
+
+Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt Borgerson (mborgerson) and contributors (https://github.com/xemu-project/xemu-hdd-image/releases) as the disposable emulator disk template. Preserve upstream attribution; private MCPX/BIOS requirements and physical hardware testing remain unchanged. Documentation only, no release.

@@ -33,3 +33,5 @@ New pushes to an integration branch cancel its older upstream-sync run, so corre
 ### Optional Xbox emulator visual evidence
 
 See [XEMU_EVIDENCE.md](XEMU_EVIDENCE.md). Keep this isolated from Quick/Windows development and release publication; it consumes an existing Xbox package on a separately configured trusted runner. Capture failures and suspected visual anomalies retain diagnostic evidence. No physical Xbox or guest boot acceptance is inferred. The normal workflow cadence is unchanged.
+
+The recommended test disk is the [Copyright-Free Xbox HDD Image](https://github.com/xemu-project/xemu-hdd-image/releases), credited to the xemu project, Matt Borgerson (mborgerson) and contributors. The operator supplies MCPX/BIOS separately; keep all emulator inputs outside repository artifacts.
