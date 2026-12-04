@@ -971,7 +971,7 @@ namespace nx::gpu
                 }
             }
 
-            bool applyEffect(Effect handle, const float (&values)[16], float time, const Scissor& area) override
+            bool applyEffect(Effect handle, const float (&values)[kEffectValues], float time, const Scissor& area) override
             {
                 const EffectSlot* slot = m_effects.get(handle);
                 if (!readable() || slot == nullptr || slot->kind != EffectKind::Picture || !copyTargets())
@@ -1000,7 +1000,7 @@ namespace nx::gpu
                 const Scissor all;
                 const auto step = [&](float what, u32 width, u32 height)
                 {
-                    const float values[16] = { what, 0, 1, 0, 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height) };
+                    const float values[kEffectValues] = { what, 0, 1, 0, 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height) };
                     return setValues(values, 0, all);
                 };
                 const VkShaderModule (&blurs)[2] = m_passModules[static_cast<u32>(Pass::Blur)];
@@ -1036,7 +1036,7 @@ namespace nx::gpu
                     return false;
                 }
                 copyPicture();
-                const float values[16] = { strength, static_cast<float>(t->info.width) };
+                const float values[kEffectValues] = { strength, static_cast<float>(t->info.width) };
                 Images images = imagesOf(m_copy);
                 images[6] = { sampler(Filter::Linear, Wrap::Clamp, 0, false), t->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
                 pass(m_passModules[static_cast<u32>(Pass::Grade)], images, setValues(values, 0, {}), nullptr, {}, kReplace, area);
@@ -1054,7 +1054,7 @@ namespace nx::gpu
                 }
                 const float scale = static_cast<float>(m_height) / 720.0f;
                 const auto modules = [&](Pass which) -> const VkShaderModule (&)[2] { return m_passModules[static_cast<u32>(which)]; };
-                const auto run = [&](Pass which, const float (&values)[16], const Work* extra)
+                const auto run = [&](Pass which, const float (&values)[kEffectValues], const Work* extra)
                 {
                     copyPicture();
                     const u32 at = setValues(values, 0, area);
@@ -1063,7 +1063,7 @@ namespace nx::gpu
                 };
                 if (look.occlusion > 0)
                 {
-                    const float values[16] = { look.occlusion, look.occlusionRadius };
+                    const float values[kEffectValues] = { look.occlusion, look.occlusionRadius };
                     copyPicture();
                     const u32 at = setValues(values, 0, area);
                     seeDepth();
@@ -1072,22 +1072,22 @@ namespace nx::gpu
                 }
                 if (look.reflections > 0)
                 {
-                    const float values[16] = { look.reflections };
+                    const float values[kEffectValues] = { look.reflections };
                     run(Pass::Reflect, values, nullptr);
                 }
                 if (look.focus > 0 && look.focusBlur > 0)
                 {
-                    const float values[16] = { look.focus, look.focusDepth, look.focusFalloff, look.focusBlur * scale, look.bokeh };
+                    const float values[kEffectValues] = { look.focus, look.focusDepth, look.focusFalloff, look.focusBlur * scale, look.bokeh };
                     run(Pass::Focus, values, nullptr);
                 }
                 if (look.exposure > 0)
                 {
                     // How bright it is, a little of the way there each frame; all of the way the first.
-                    const float measure[16] = { m_metered ? look.exposureAdapt : 1.0f };
+                    const float measure[kEffectValues] = { m_metered ? look.exposureAdapt : 1.0f };
                     copyPicture();
                     pass(modules(Pass::Meter), spaceImages(nullptr), setValues(measure, 0, area), &m_meter, {}, kMix);
                     m_metered = true;
-                    const float values[16] = { 0, look.exposure, look.exposureRange > 1 ? look.exposureRange : 1 };
+                    const float values[kEffectValues] = { 0, look.exposure, look.exposureRange > 1 ? look.exposureRange : 1 };
                     run(Pass::Expose, values, &m_meter);
                 }
                 else
@@ -1134,7 +1134,7 @@ namespace nx::gpu
                 {
                     spill(m_hdr, &m_hdr, hdr.threshold, hdr.spread, hdr.bloom, area);
                 }
-                const float values[16] = { hdr.exposure > 0 ? hdr.exposure : 1 };
+                const float values[kEffectValues] = { hdr.exposure > 0 ? hdr.exposure : 1 };
                 pass(m_passModules[static_cast<u32>(Pass::Tonemap)], imagesOf(m_hdr), setValues(values, 0, {}), nullptr, {}, kReplace, area);
             }
 
@@ -4686,7 +4686,7 @@ namespace nx::gpu
                 const Scissor all;
                 const auto step = [&](float what, u32 width, u32 height, float amount)
                 {
-                    const float values[16] = { what, threshold, amount, 0, spread / static_cast<float>(width), spread / static_cast<float>(height) };
+                    const float values[kEffectValues] = { what, threshold, amount, 0, spread / static_cast<float>(width), spread / static_cast<float>(height) };
                     return setValues(values, 0, all);
                 };
                 const VkShaderModule (&blurs)[2] = m_passModules[static_cast<u32>(Pass::Blur)];
