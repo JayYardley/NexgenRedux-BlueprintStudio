@@ -1,4 +1,5 @@
 #include "tools/blueprint/native_compile.h"
+#include "tools/blueprint/studio_script_objects.h"
 #include "base/json_value.h"
 #include <algorithm>
 #include <cstdio>
@@ -1935,6 +1936,52 @@ uint bp_audio_normalize(Samples@ s, uint start, uint frames, float peak)
         const auto owners=document.screens();
         if(owners.size()!=1){error="Choose a screen or compile the complete project.";if(location)*location={};return false;}
         return compileBlueprintOwner(document,owners.front(),source,error,location,map);
+    }
+    bool compileBlueprintTerrainPreview(const BlueprintDocument& document,size_t graphIndex,size_t nodeIndex,std::string& source,std::string& error)
+    {
+        if(graphIndex>=document.graphs.size()||nodeIndex>=document.graphs[graphIndex].nodes.size())
+        {error="Select a terrain generator.";return false;}
+        const auto& graph=document.graphs[graphIndex];
+        const auto& node=graph.nodes[nodeIndex];
+        const bool region=node.kind=="space:sourced-region";
+        if((!region&&node.kind!="space:sourced-land")||graph.kind!="event"||graph.name!="onEnter"||
+            !graph.widgetAsset.empty()||graph.owner.starts_with("behaviour:")||!studioScriptEntryChain(graph)[nodeIndex])
+        {error="Preview requires a direct screen On Enter terrain callback.";return false;}
+        size_t generators=0;
+        for(const auto& g:document.graphs)if(g.owner==graph.owner)
+            for(const auto& n:g.nodes)if(studioSeededTerrain(n.kind)||n.kind=="space:sourced-land"||n.kind=="space:sourced-region")++generators;
+        if(generators!=1){error="Preview requires a unique terrain generator.";return false;}
+        if(std::any_of(graph.links.begin(),graph.links.end(),[&](const Link& l){return l.to==nodeIndex&&l.input!="in";}))
+        {error="Preview requires literal terrain inputs; use Play for wired inputs.";return false;}
+        float spacing=0,reach=0;
+        if(!studioScriptNumber(terrainInput(node,"spacing","2"),spacing)||spacing<0.25f||spacing>100.f||
+            !studioScriptNumber(terrainInput(node,"reach","2"),reach)||reach<1.f||reach>12.f||std::floor(reach)!=reach)
+        {error="Terrain preview spacing or reach is outside the supported range.";return false;}
+        // Reuse the production callback validator and compiler, but start from
+        // a fresh screen: no project fields, lifecycle actions, assets or behaviours.
+        BlueprintDocument preview;preview.create();
+        const auto copyFunction=[&](const std::string& name,const std::string& type)
+        {
+            if(!(region?terrainRegionFunction(document,graph,name,error):terrainFunction(document,graph,name,type,error)))return false;
+            auto function=*document.function(graph.owner,name);
+            function.owner="Screen";function.fields.clear();function.globals.clear();function.moduleOwner.clear();function.parentBehaviour.clear();
+            preview.graphs.push_back(std::move(function));return true;
+        };
+        if(region)
+        {
+            if(!copyFunction(terrainInput(node,"regionFunction","FillRegion"),"void"))return false;
+        }
+        else
+        {
+            if(!copyFunction(terrainInput(node,"heightFunction","Height"),"float"))return false;
+            const auto color=terrainInput(node,"colorFunction","");
+            if(!color.empty()&&!copyFunction(color,"Color"))return false;
+        }
+        if(!preview.addNode(0,node.kind,0,0,error)||!preview.connect(0,0,"then",1,"in",error))return false;
+        for(const auto& value:node.values)
+            if(!preview.setInputValue(0,1,value.pin,value.value,error))return false;
+        if(!preview.setInputValue(0,1,"reach",std::to_string(static_cast<unsigned>(std::min(reach,3.f))),error))return false;
+        return compileBlueprint(preview,source,error);
     }
     std::string blueprintPausedPinLocal(const BlueprintDocument& doc,size_t graphIndex,size_t nodeIndex,const std::string& pin)
     {

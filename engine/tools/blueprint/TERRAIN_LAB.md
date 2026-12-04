@@ -43,3 +43,7 @@ The Terrain generator button switches the left palette to an inspector for a sin
 ### Terrain bounds and regeneration safety
 
 The document brush command enforces the same finite/seeded streamed authoring envelope as the viewport. If any dab is outside it, the whole stroke is rejected. Changing spacing or finite size in the generator inspector cannot strand existing replayable brush centers outside the new envelope; remove or reposition those brush graph actions first, or keep a larger terrain. No brush is silently deleted. These checks apply to the scene authoring commands, not arbitrary graph-only dynamic terrain actions.
+
+### Isolated callback preview groundwork
+
+The native compiler can now generate a separate terrain-only screen from a unique direct On Enter sourced generator with literal spacing and reach. Only its validated stateless height/biome or region graph is included; preview reach is capped at three, and gameplay actions are omitted. The scene viewport does not yet invoke this compiler. Play remains necessary until the isolated native world/delegate lifetime and brush replay are connected and verified.

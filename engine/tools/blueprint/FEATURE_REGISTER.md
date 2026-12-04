@@ -854,3 +854,7 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 ### Beta 9 terrain bounds and regeneration safety (development)
 
 - Quick 47320988979 passed on 03bdba4; Windows 47320988916 was in progress at inspection. Enforce the scene viewport's finite/seeded streamed terrain bounds in the native document stroke transaction, including mixed valid/invalid strokes. Reject inspector spacing or finite size changes that would strand existing replayable brush centers; preserve exact document and undo history on rejection. Add finite and streamed document regressions, including successful enlargement and undo. Existing graph-only dynamic edits remain outside this guarantee. No release, callback preview or hardware acceptance claim; exact revision CI pending.
+
+### Beta 9 isolated callback terrain preview compiler (development)
+
+- ecbc1d5 passed Quick 47321677746 and Windows Development 47321677677. Add a restricted native preview compiler for a unique direct screen startup height/biome or region callback with literal inputs. Reuse production stateless callback validation and code emission in a fresh document, excluding authored project state, assets, behaviours and other lifecycle actions. Cap preview reach to three, reject wired/invalid inputs, leave source/document unchanged on failure. Add document isolation and native runtime height/no-spawn tests. This is the compiler groundwork only; viewport module/world lifetime, brush replay and region-preview runtime acceptance remain outstanding. No release; exact CI pending.

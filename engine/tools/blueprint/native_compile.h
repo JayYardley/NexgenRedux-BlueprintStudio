@@ -13,6 +13,9 @@ namespace nx
     // Generates plain AngelScript. Source and map are unchanged on failure.
     bool compileBlueprint(const BlueprintDocument& document,std::string& source,std::string& error,
         BlueprintLocation* location=nullptr,BlueprintSourceMap* map=nullptr);
+    // Compile only a unique stateless terrain callback and its bounded generator.
+    // Never include authored gameplay events; source is unchanged on failure.
+    bool compileBlueprintTerrainPreview(const BlueprintDocument& document,size_t graph,size_t node,std::string& source,std::string& error);
     struct BlueprintScreenOutput { std::string id,source,manifest; BlueprintSourceMap map; };
     bool compileBlueprintOwner(const BlueprintDocument& document,const std::string& owner,std::string& source,std::string& error,
         BlueprintLocation* location=nullptr,BlueprintSourceMap* map=nullptr,BlueprintBakeExport* offline=nullptr);

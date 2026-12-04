@@ -6682,6 +6682,24 @@ NX_TEST(nativeTerrainRegionBufferCallbackRuntime)
     NX_EXPECT(west.r>0.99f&&west.g<0.01f&&east.r>0.99f&&east.b<0.01f);
 }
 
+NX_TEST(nativeIsolatedTerrainPreviewRuntime)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const bool ok=doc.addFunction("Height",error)&&doc.setFunctionSignature(6,{{"x","float"},{"z","float"}},"float",error)&&
+        doc.addNode(6,"return:function",0,0,error)&&doc.connect(6,0,"then",1,"in",error)&&doc.setInputValue(6,1,"value","7",error)&&
+        doc.addNode(0,"space:sourced-land",0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&
+        doc.addNode(0,"spawn:box",0,0,error)&&doc.setInputValue(0,2,"name","Must not spawn",error)&&doc.connect(0,1,"then",2,"in",error);
+    if(!ok||!compileBlueprintTerrainPreview(doc,0,1,source,error)){NX_ERROR("Isolated terrain: %s",error.c_str());NX_EXPECT(false);return;}
+    Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+    rig.platform.files["project/main/screen.json"]="{\"title\":\"Isolated terrain\"}";
+    rig.platform.files["project/main/main.as"]=source;
+    if(!rig.screens.init(rig.services,"project","main")){NX_EXPECT(false);return;}
+    rig.step(1);NX_EXPECT(!rig.screens.failed()&&rig.services.world);if(rig.screens.failed()||!rig.services.world)return;
+    auto& world=*rig.services.world;auto& space=world.space();
+    NX_EXPECT(space.hasLand()&&fabsf(space.heightAt(13,7)-7.f)<0.01f);
+    NX_EXPECT(!world.findNamed("Must not spawn"));
+}
+
 NX_TEST(nativeSeededStreamTerrainBrushAndPicking)
 {
     BlueprintDocument doc;doc.create();std::string error,source;

@@ -510,6 +510,27 @@ NX_TEST(nativeTerrainCallbackContractAndSource)
     NX_EXPECT(!doc.addNode(1,"space:sourced-land",0,0,error));
 }
 
+NX_TEST(nativeTerrainPreviewCompilerIsolatesGameplay)
+{
+    BlueprintDocument doc;doc.create();std::string error,source,before,after;
+    const bool ok=doc.addFunction("Height",error)&&doc.setFunctionSignature(6,{{"x","float"},{"z","float"}},"float",error)&&
+        doc.addNode(6,"return:function",0,0,error)&&doc.connect(6,0,"then",1,"in",error)&&doc.connect(6,0,"arg_x",1,"value",error)&&
+        doc.addNode(0,"space:sourced-land",0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&doc.setInputValue(0,1,"reach","12",error)&&
+        doc.addNode(0,"api:Save:Save::set:string,string",0,0,error)&&doc.connect(0,1,"then",2,"in",error)&&
+        doc.setInputValue(0,2,"key","preview",error)&&doc.setInputValue(0,2,"value","must not run",error);
+    if(!ok||!doc.serialize(before,error)){NX_ERROR("Terrain preview setup: %s",error.c_str());NX_EXPECT(false);return;}
+    const auto revision=doc.revision();
+    NX_EXPECT(compileBlueprintTerrainPreview(doc,0,1,source,error));
+    NX_EXPECT(source.find("LandRegion(this.bp_land_fill_0_1)")!=std::string::npos&&source.find("bp_fn_Height(px, pz)")!=std::string::npos);
+    NX_EXPECT(source.find("uint(3)")!=std::string::npos&&source.find("Save::set(")==std::string::npos);
+    NX_EXPECT(doc.revision()==revision&&doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.addNode(0,"literal:float",0,0,error)&&doc.setLiteral(0,3,"2",error)&&doc.connect(0,3,"value",1,"spacing",error));
+    const auto previous=source;
+    NX_EXPECT(!compileBlueprintTerrainPreview(doc,0,1,source,error)&&source==previous);
+    NX_EXPECT(doc.disconnect(0,1,"spacing",false)&&doc.addNode(6,"api:Save:Save::set:string,string",0,0,error));
+    NX_EXPECT(!compileBlueprintTerrainPreview(doc,0,1,source,error)&&source==previous);
+}
+
 NX_TEST(nativeBlueprintCreatesConnectsAndRoundTrips)
 {
     BlueprintDocument doc;doc.create();std::string error,result;
