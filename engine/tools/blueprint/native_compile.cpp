@@ -33,6 +33,35 @@ namespace nx
                 for(const auto& n:g.nodes)if(deferredTime(n.kind))return true;
             return false;
         }
+        // Only stateless mathematical functions are evaluated while native terrain
+        // is being streamed or sampled. No entity/world mutation, recursion,
+        // graph state, timer or IO can re-enter the land generator.
+        bool terrainFunction(const BlueprintDocument& doc,const Graph& graph,const std::string& name,const std::string& type,std::string& why)
+        {
+            const auto* f=doc.function(graph.owner,name);
+            if(!f||f->owner!=graph.owner||f->returnType!=type||f->parameters.size()!=2||
+                f->parameters[0].type!="float"||f->parameters[1].type!="float"||
+                f->parameters[0].constRef||f->parameters[1].constRef||f->sharedLibrary||f->inlineMacro||
+                f->collapsed||!f->widgetAsset.empty()||!f->dataRole.empty()||!f->objectType.empty())
+            {why="Terrain requires a local "+type+" function with two float parameters (world X, Z): "+name;return false;}
+            for(const auto& n:f->nodes)
+            {
+                if(n.kind=="entry"||n.kind=="return:function"||n.kind=="branch"||n.kind=="sequence")continue;
+                const auto* spec=blueprintSpec(n.kind);
+                if(spec&&spec->pure&&(!spec->operation.empty()||n.kind.rfind("literal:",0)==0||
+                    n.kind.rfind("constant:",0)==0||n.kind.rfind("make:",0)==0||n.kind.rfind("select:",0)==0||
+                    n.kind.rfind("math:",0)==0||n.kind.rfind("api:Maths:",0)==0||n.kind.rfind("api:Color:",0)==0))continue;
+                why="Terrain function "+name+" must be stateless math; unsupported node: "+n.kind;return false;
+            }
+            return true;
+        }
+        std::string terrainInput(const BlueprintDocument::Node& node,const std::string& pin,const std::string& fallback)
+        {
+            for(const auto& v:node.values)if(v.pin==pin)return v.value;
+            return fallback;
+        }
+        std::string terrainKey(size_t graph,size_t node)
+        {return "bp_land_fill_"+std::to_string(graph)+"_"+std::to_string(node);}
         struct ByteSpan { size_t begin,end; BlueprintLocation location; };
         struct Emitter
         {
@@ -460,6 +489,18 @@ namespace nx
                     mark(start,to);
                     if(n.kind!="time:timer")return true;
                     node=to;pin="then";++depth;continue;
+                }
+                if(n.kind=="space:sourced-land")
+                {
+                    if(graph.owner.rfind("behaviour:",0)==0||graph.name!="onEnter"||!graph.widgetAsset.empty())
+                        return fail(to,"Sourced terrain belongs to the screen On Enter graph.");
+                    if(incoming(to,"heightFunction")||incoming(to,"colorFunction"))return fail(to,"Terrain function names must be constant references.");
+                    const auto height=terrainInput(n,"heightFunction","Height"),color=terrainInput(n,"colorFunction","");
+                    std::string why,spacing,reach;
+                    if(!terrainFunction(document,graph,height,"float",why)||(!color.empty()&&!terrainFunction(document,graph,color,"Color",why)))return fail(to,why);
+                    if(!value(to,"spacing",spacing,0)||!value(to,"reach",reach,0))return false;
+                    source+=pad+"Space::endlessLand(LandRegion(this."+terrainKey(graphIndex,to)+"), "+spacing+", "+reach+");\n";
+                    mark(start,to);node=to;pin="then";++depth;continue;
                 }
                 if(n.kind=="camera:sequence")
                 {
@@ -1331,6 +1372,20 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
                     const auto key=deferredKey(gi,ni);
                     result+="    bool "+key+"_active = false;\n    bool "+key+"_loop = false;\n    float "+key+"_period = 0;\n    float "+key+"_remaining = 0;\n";
                 }
+                else if(kind=="space:sourced-land")
+                {
+                    const auto& n=g.nodes[ni];
+                    if(std::none_of(g.links.begin(),g.links.end(),[&](const Link& l){return l.to==ni&&l.input=="in";}))continue;
+                    const auto height=terrainInput(n,"heightFunction","Height"),color=terrainInput(n,"colorFunction","");
+                    std::string why;
+                    if(!terrainFunction(document,g,height,"float",why)||(!color.empty()&&!terrainFunction(document,g,color,"Color",why)))
+                    {error=g.name+": "+why;if(location)*location={gi,ni};return false;}
+                    result+="    void "+terrainKey(gi,ni)+"(float x, float z, float spacing, uint across, array<float>@ heights, array<Color>@ colors)\n    {\n";
+                    if(!color.empty())result+="        colors.resize(heights.length());\n";
+                    result+="        for (uint j = 0; j < across; ++j)\n        {\n            for (uint i = 0; i < across; ++i)\n            {\n                uint at = j * across + i;\n                float px = x + float(i) * spacing, pz = z + float(j) * spacing;\n                heights[at] = bp_fn_"+height+"(px, pz);\n";
+                    if(!color.empty())result+="                colors[at] = bp_fn_"+color+"(px, pz);\n";
+                    result+="            }\n        }\n    }\n";
+                }
                 else if(kind=="camera:sequence")
                 {const auto state="bp_seq_state_"+std::to_string(gi)+"_"+std::to_string(ni);result+="    float "+state+"_time = 0;\n    float "+state+"_previous = -1;\n    bool "+state+"_held = false;\n    bool "+state+"_running = false;\n";}
                 else if(kind=="time:timeline"||kind=="camera:orbit-timed")
@@ -1476,6 +1531,34 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         // These helpers use stock Redux script APIs, so the exported game needs no editor
         // runtime. Only modules with synthesis nodes receive them. Limit work per call;
         // callers advance their phase/range on successive updates.
+        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false;
+        for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
+        {
+            usesRotation|=node.kind=="effect:rotation";
+            usesAddCopy|=node.kind=="space:add-copy";
+            usesSetCopy|=node.kind=="space:set-copy";
+        }
+        if(usesRotation)result+=R"BP_ROTATION(
+void bp_effect_rotation(Effect@ effect, uint index, Vec3 angles)
+{
+    // Three aligned float4 rows must fit within the 32 native values.
+    if (effect !is null && index <= 20 && index % 4 == 0)
+        effect.set(index, Quat(angles));
+}
+)BP_ROTATION";
+        if(usesAddCopy)result+=R"BP_COPIES(
+int bp_add_copy(Entity@ actor, Vec3 place, Vec3 angles, Vec3 size, Color tint)
+{
+    if (actor is null || !actor.alive) return -1;
+    return actor.addCopy(place, Quat(angles), size, tint);
+}
+)BP_COPIES";
+        if(usesSetCopy)result+=R"BP_COPIES(
+void bp_set_copy(Entity@ actor, uint index, Vec3 place, Vec3 angles, Vec3 size, Color tint)
+{
+    if (actor !is null && actor.alive) actor.setCopy(index, place, Quat(angles), size, tint);
+}
+)BP_COPIES";
         bool usesCubic=false;
         for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
             if(node.kind=="curve:cubic")usesCubic=true;

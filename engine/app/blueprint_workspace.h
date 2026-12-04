@@ -352,6 +352,7 @@ namespace nx
         bool m_sceneSky=true,m_sceneGrid=true,m_sceneInvertYaw=true,m_sceneInvertPitch=false;
         bool m_sceneSelectedCollision=true;
         // Session-only desktop viewport preferences; never written into a game document.
+        bool m_sceneCopyDetail=false; // force LOD in isolated editor preview, never change authored world
         bool m_sceneRayPreview=false,m_sceneRayReflections=true,m_sceneRayOcclusion=true,m_sceneRayTraced=false;
         unsigned m_sceneRaySamples=4;
         float m_sceneRaySunSize=1.5f,m_sceneRayLightSize=0.15f,m_sceneRayRadius=0.8f;

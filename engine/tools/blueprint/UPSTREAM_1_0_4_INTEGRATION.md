@@ -262,3 +262,5 @@ Run 47268712377: 9/10 passed, no frame stream overflow in interaction. The scene
 
 ### December 4 upstream follow-up (0ff0fec)
 - Previous integration f22f198 passed all ten verification jobs in run 47270419699 and was promoted to Beta 9 development and main. Reconcile six subsequent upstream commits: 32 effect values and typed setters, corrected exposure/bloom array sizes, script-sourced endless terrain with per-element Color reads, spatial copy culling/optional per-copy LOD, UWP taskbar icons. Retain Studio's verified equivalent pad registry owner and pointer-stability tests; preserve desktop stream budget, lightmap/probe rendering, editor orthographic projection and Studio script reference extensions. Native callback authoring and real hardware performance are not certified; regenerate catalogue and run exact-revision integration verification before promotion. No numbered release.
+
+Follow-up 17898c4 passed all ten verification jobs in run 47275893382; main and Beta 9 development were fast-forwarded and both compared zero behind upstream. Native catalogue 1452 API / 2029 total before subsequent Studio-specific nodes.

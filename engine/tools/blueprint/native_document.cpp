@@ -76,6 +76,10 @@ namespace nx
             {"string:format-int","Format integer","String","value:int64|options:string|width:uint","result:string","formatInt","","","pure","string","","in:value|in:options|in:width","options:\"\"|width:uint(0)"},
             {"space:drawn-at","Drawn at detail level","Space / Rendering","level:uint","result:uint","Space::drawnAt","","","pure","uint","","in:level"},
             {"space:terrain-height","Terrain height at X/Z","Space / Terrain","x:float|z:float","result:float","Space::height","","","pure","float","","in:x|in:z"},
+            {"space:sourced-land","Endless terrain from functions","Space / Terrain","in:exec|heightFunction:string|colorFunction:string|spacing:float|reach:uint","then:exec","","","","","void","","","heightFunction:\"Height\"|colorFunction:\"\"|spacing:float(2)|reach:uint(2)"},
+            {"effect:rotation","Set shader rotation (degrees)","Space / Rendering","in:exec|effect:Effect@|index:uint|angles:Vec3","then:exec","bp_effect_rotation","","","","void","","in:effect|in:index|in:angles","index:uint(0)|angles:Vec3()"},
+            {"space:add-copy","Add mesh copy (Euler degrees)","Space / Instancing","in:exec|actor:Entity@|place:Vec3|angles:Vec3|size:Vec3|tint:Color","then:exec|result:int","bp_add_copy","","","","int","","in:actor|in:place|in:angles|in:size|in:tint","place:Vec3()|angles:Vec3()|size:Vec3(1,1,1)|tint:White"},
+            {"space:set-copy","Update mesh copy (Euler degrees)","Space / Instancing","in:exec|actor:Entity@|index:uint|place:Vec3|angles:Vec3|size:Vec3|tint:Color","then:exec","bp_set_copy","","","","void","","in:actor|in:index|in:place|in:angles|in:size|in:tint","index:uint(0)|place:Vec3()|angles:Vec3()|size:Vec3(1,1,1)|tint:White"},
             {"math:sin","Sine (radians)","Math","a:float","result:float","sin","","","pure","float","","in:a"},
             {"math:cos","Cosine (radians)","Math","a:float","result:float","cos","","","pure","float","","in:a"},
             {"time:delay","Delay","Time / Async","in:exec|cancel:exec|seconds:float","completed:exec","","","","","void","","","seconds:float(1)"},
@@ -300,6 +304,7 @@ namespace nx
         {
             const bool behaviour=behaviourOwner(owner);
             if(kind=="camera:sequence")return !behaviour&&event=="update";
+            if(kind=="space:sourced-land")return !behaviour&&event=="onEnter";
             if(kind=="time:delay"||kind=="time:retrigger-delay"||kind=="time:timer")return event=="update"||(behaviour?event=="start":event=="onEnter")||(!ownerEvent(owner,event)&&event!="Construction");
             return ((kind!="time:timeline"&&kind!="camera:orbit-timed")||event=="update")&&(kind!="render:space"||(!behaviour&&event=="draw"))&&(kind!="ui:load-asset"||(!behaviour&&event=="onEnter"))&&(kind!="event:delta"||event=="update")&&(kind!="event:canvas"||(!behaviour&&event=="draw"))&&
                 (kind!="event:entity"||behaviour)&&(kind!="event:other"||(behaviour&&(event=="onHit"||event=="onLeave")))&&
@@ -5623,6 +5628,12 @@ namespace nx
         {
             if(blueprintNamedCall(n.kind)&&n.ref==old)n.ref=functionName;
             if(listenerNode(n.kind))for(auto& v:n.values)if(v.pin=="handler"&&v.value==old)v.value=functionName;
+            if(n.kind=="space:sourced-land")
+            {
+                bool explicitHeight=false;
+                for(auto& v:n.values){if(v.pin=="heightFunction")explicitHeight=true;if((v.pin=="heightFunction"||v.pin=="colorFunction")&&v.value==old)v.value=functionName;}
+                if(!explicitHeight&&old=="Height")n.values.push_back({"heightFunction",functionName});
+            }
         }
         error.clear();return true;
     }

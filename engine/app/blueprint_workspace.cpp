@@ -2157,7 +2157,8 @@ namespace nx
     void BlueprintWorkspace::drawLitPreview(Space& space,Canvas& c,float x,float y,float width,float height,bool perspective)
     {
         // Preserve the authored settings of the isolated world, including original procedural demos.
-        const bool oldRays=space.rays(),oldReflections=space.rayReflections();
+        const bool oldRays=space.rays(),oldReflections=space.rayReflections(),oldCopyDetail=space.copyDetail();
+        space.setCopyDetail(oldCopyDetail||m_sceneCopyDetail);
         const auto oldSamples=space.raySamples();
         const float oldSun=space.raySunSize(),oldLight=space.rayLightSize(),oldRadius=space.rayOcclusion();
         const auto oldLook=space.m_editorLighting;
@@ -2183,6 +2184,7 @@ namespace nx
         space.draw(c,x,y,width,height);
         if(perspective){m_sceneRayTraced=space.traced();m_previewDepthAvailable=space.seesDepth();}
         space.m_editorLighting=oldLook;
+        space.setCopyDetail(oldCopyDetail);
         space.setRays(oldRays);space.setRayReflections(oldReflections);space.setRaySamples(oldSamples);
         space.setRaySunSize(oldSun);space.setRayLightSize(oldLight);space.setRayOcclusion(oldRadius);
     }
@@ -10544,6 +10546,7 @@ namespace nx
             add("rasterPreset","Preset: Enhanced raster (no rays)");
             add("autoPreset","Preset: Automatic (rays with raster fallback)");
             add("resetLighting","Preset: Default raster");
+            add("copyDetail","Force per-copy LOD (preview only)",flag(m_sceneCopyDetail));
             add("rays","Hardware ray tracing",flag(m_sceneRayPreview));
             add("rayReflections","Ray-traced reflections",flag(m_sceneRayReflections));
             add("rayAO","Ray ambient occlusion",flag(m_sceneRayOcclusion));
@@ -11202,7 +11205,8 @@ namespace nx
                 }
                 else if(command.action==StudioPanelAction::Activate)
                 {
-                    if(key=="rays")m_sceneRayPreview=!m_sceneRayPreview;
+                    if(key=="copyDetail")m_sceneCopyDetail=!m_sceneCopyDetail;
+                    else if(key=="rays")m_sceneRayPreview=!m_sceneRayPreview;
                     else if(key=="rayReflections")m_sceneRayReflections=!m_sceneRayReflections;
                     else if(key=="rayAO")m_sceneRayOcclusion=!m_sceneRayOcclusion;
                     else if(key=="ssr")m_previewLighting.reflections=!m_previewLighting.reflections;

@@ -2967,6 +2967,49 @@ NX_TEST(nativeLightingLabTemplateUsesNativeMaterialsAndMovingLight)
     BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"lighting-lab.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
 }
 
+
+NX_TEST(nativeVisualTerrainCallbacksAndCopyNodes)
+{
+    BlueprintDocument doc;doc.create();std::string error,source,bytes;
+    bool ok=doc.addFunction("Height",error)&&doc.setFunctionSignature(6,{{"x","float"},{"z","float"}},"float",error);
+    ok=ok&&doc.addNode(6,"multiply:float",0,0,error)&&doc.addNode(6,"multiply:float",0,0,error)&&
+        doc.addNode(6,"add:float",0,0,error)&&doc.addNode(6,"return:function",0,0,error);
+    ok=ok&&doc.connect(6,0,"arg_x",1,"a",error)&&doc.setInputValue(6,1,"b","0.1",error)&&
+        doc.connect(6,0,"arg_z",2,"a",error)&&doc.setInputValue(6,2,"b","0.05",error)&&
+        doc.connect(6,1,"result",3,"a",error)&&doc.connect(6,2,"result",3,"b",error)&&
+        doc.connect(6,0,"then",4,"in",error)&&doc.connect(6,3,"result",4,"value",error);
+    ok=ok&&doc.addFunction("Biome",error)&&doc.setFunctionSignature(7,{{"x","float"},{"z","float"}},"Color",error)&&
+        doc.addNode(7,"less:float",0,0,error)&&doc.addNode(7,"select:Color",0,0,error)&&doc.addNode(7,"return:function",0,0,error)&&
+        doc.connect(7,0,"arg_x",1,"a",error)&&doc.setInputValue(7,1,"b","0",error)&&
+        doc.connect(7,1,"result",2,"condition",error)&&doc.setInputValue(7,2,"true","0,0,1,1",error)&&
+        doc.setInputValue(7,2,"false","1,0,0,1",error)&&doc.connect(7,0,"then",3,"in",error)&&doc.connect(7,2,"result",3,"value",error);
+    ok=ok&&doc.addNode(0,"space:sourced-land",0,0,error)&&doc.setInputValue(0,1,"colorFunction","Biome",error)&&
+        doc.connect(0,0,"then",1,"in",error)&&doc.addNode(0,"api:Space:Space::set_copyDetail:bool",0,0,error)&&
+        doc.connect(0,1,"then",2,"in",error)&&doc.setInputValue(0,2,"value","true",error)&&
+        doc.addNode(0,"spawn:box",0,0,error)&&doc.setInputValue(0,3,"name","Instanced test",error)&&doc.connect(0,2,"then",3,"in",error)&&
+        doc.addNode(0,"space:add-copy",0,0,error)&&doc.connect(0,3,"then",4,"in",error)&&doc.connect(0,3,"result",4,"actor",error)&&
+        doc.setInputValue(0,4,"place","0,3,0",error)&&doc.setInputValue(0,4,"angles","0,45,0",error)&&
+        doc.addNode(2,"render:space",0,0,error)&&doc.connect(2,0,"then",1,"in",error);
+    if(!ok||!doc.serialize(bytes,error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Visual terrain authoring: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(source.find("LandRegion(this.bp_land_fill_0_1)")!=std::string::npos&&source.find("bp_fn_Height(px, pz)")!=std::string::npos&&source.find("Quat(angles)")!=std::string::npos);
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(copy.renameFunction(6,"Slope",error)&&compileBlueprint(copy,source,error)&&source.find("bp_fn_Slope(px, pz)")!=std::string::npos);
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Terrain callback\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+    r.step(30);NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;auto& space=world.space();
+    NX_EXPECT(space.hasLand()&&space.copyDetail());
+    NX_EXPECT(std::abs(space.heightAt(13.5f,7)-1.7f)<0.01f&&std::abs(space.heightAt(-40,0)+4.f)<0.01f);
+    const auto west=space.groundColor(-40,6),east=space.groundColor(20,6);
+    NX_EXPECT(west.b>0.9f&&east.r>0.9f);
+    const auto actor=world.findNamed("Instanced test");
+    const auto* a=actor?space.getAppearance(actor):nullptr;
+    NX_EXPECT(a&&a->copies&&a->copies->each.count()==1);
+}
+
 NX_TEST(nativeStudioPixelFontAndGameSoundPresets)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
