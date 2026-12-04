@@ -2772,7 +2772,7 @@ namespace nx
         if(classPreview)
         {
             std::string json,why;JsonValue root;
-            if(m_document.visualActorSource(previewId,json,why)&&root.parse(json.data(),json.size(),why))
+            if(m_document.visualActorRuntimeSource(previewId,json,why)&&root.parse(json.data(),json.size(),why))
             {
                 if(auto* entities=root.find("entities"))for(u32 i=0;i<entities->count();++i)
                     for(const char* field:{"behaviour","sound","camera","group","hits","onLand","mass","friction","bounce","gravity","drag","walker","animate"})entities->at(i)->remove(field);
@@ -6606,8 +6606,8 @@ namespace nx
                 if(std::string(actorColliderValues[i]).substr(0,std::string(actorColliderValues[i]).find(':'))==shape)return i;
             return actorColliderCount;
         }
-        constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits","light","lightIntensity","range","lightShadows","spotAngle","spotSoftness","bakeSourceRadius","probeRadius","probeAmbient","probeRefresh","probeBox"};
-        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group","Light RGBA","Light intensity","Light radius","Cast light shadows","Spot cone degrees","Spot edge softness","Baked source radius (0 = hard)","Probe influence radius","Probe ambient contribution","Probe refresh seconds (0 = static)","Probe box half extents XYZ"};
+        constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits","light","lightIntensity","range","lightShadows","spotAngle","spotSoftness","bakeSourceRadius","probeRadius","probeAmbient","probeRefresh","probeBox","animationBlueprint"};
+        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group","Light RGBA","Light intensity","Light radius","Cast light shadows","Spot cone degrees","Spot edge softness","Baked source radius (0 = hard)","Probe influence radius","Probe ambient contribution","Probe refresh seconds (0 = static)","Probe box half extents XYZ","Animation Blueprint (click to cycle)"};
         std::string actorVector(JsonTree::Value v,const std::string& property)
         {
             std::string result;const float fallback=property=="size"?1.f:0.f;
@@ -6712,7 +6712,7 @@ namespace nx
     std::vector<BlueprintWorkspace::DetailRow> BlueprintWorkspace::actorDetailRows() const
     {
         // Negative property IDs denote category headings.
-        static constexpr int members[][10]={{0,-1,-1,-1,-1,-1,-1,-1,-1,-1},{1,2,3,-1,-1,-1,-1,-1,-1,-1},{4,12,-1,-1,-1,-1,-1,-1,-1,-1},{5,6,-1,-1,-1,-1,-1,-1,-1,-1},{7,13,14,15,16,8,9,10,11,-1},{17,18,19,20,21,22,23,24,-1,-1}};
+        static constexpr int members[][10]={{0,-1,-1,-1,-1,-1,-1,-1,-1,-1},{1,2,3,-1,-1,-1,-1,-1,-1,-1},{4,12,28,-1,-1,-1,-1,-1,-1,-1},{5,6,-1,-1,-1,-1,-1,-1,-1,-1},{7,13,14,15,16,8,9,10,11,-1},{17,18,19,20,21,22,23,24,-1,-1}};
         std::vector<DetailRow> result;float y=112-m_actorDetailsScroll;
         for(unsigned group=0;group<6;++group)
         {
@@ -6810,7 +6810,7 @@ namespace nx
         if(id!=m_actorAnimationEntity)
         {
             m_actorAnimationEntity=id;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
-            if(!studioAnimationClip(look)&&model->animations.count())studioSelectAnimation(space,id,0);
+            if(!look->poseGraph&&!look->pendingPoseGraph&&!studioAnimationClip(look)&&model->animations.count())studioSelectAnimation(space,id,0);
         }
         if(m_actorBlendPreview&&studioBlendDuration(look)<=0)m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
         if(m_actorAnimationPlaying&&!(m_actorBlendPreview?studioAdvanceBlend(look,delta,m_actorAnimationLoop):studioAdvanceAnimation(look,delta,m_actorAnimationLoop)))m_actorAnimationPlaying=false;
@@ -7355,6 +7355,18 @@ namespace nx
                     return;
                 }
                 if(row==7){m_actorCollisionMenu=true;m_actorCollisionMenuY=item.y+16;return;}
+                if(row==28)
+                {
+                    std::vector<std::string> choices{""};
+                    for(const auto& a:m_document.visualAssets())if(a.kind=="animation")choices.push_back(a.id);
+                    if(choices.size()==1){m_status="Create an Animation Blueprint in the project library first.";return;}
+                    const std::string current=entries[static_cast<u32>(m_visualComponent)]["animationBlueprint"].text();
+                    const auto at=std::find(choices.begin(),choices.end(),current);
+                    const auto next=at==choices.end()||at+1==choices.end()?choices.front():*(at+1);
+                    if(m_document.setVisualActorProperty(m_visualSelection,m_visualComponent,"animationBlueprint",next,m_status))
+                    {releasePlacementPreview();m_status=next.empty()?"Animation Blueprint cleared.":"Animation Blueprint assigned; Ctrl+Z undoes the edit.";}
+                    return;
+                }
                 if(editActorProperty(s,actorProperties[row])&&row>=1&&row<=3&&y>=item.y+15&&blueprintInputComponents("Vec3",m_visualText,m_actorAxisValues))
                 {m_actorAxis=std::clamp(static_cast<int>((x-right-8)/fieldWidth),0,2);m_visualText=m_actorAxisValues[static_cast<size_t>(m_actorAxis)];}
                 return;
@@ -7472,7 +7484,12 @@ namespace nx
                 {
                     std::string value=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
                     if(i==13)value=actorVector(v,"place");
-                    if(i>=17)value=sceneClassValue(item,actorProperties[i]);
+                    if(i>=17&&i!=28)value=sceneClassValue(item,actorProperties[i]);
+                    if(i==28)
+                    {
+                        const auto* graph=m_document.visualAsset(value);
+                        value=graph?graph->title:"None (stock animation)";
+                    }
                     if(i==7)
                     {
                         value=sceneClassValue(item,"collision");
@@ -7627,7 +7644,7 @@ namespace nx
                 }
                 m_contentPreviews.push_back(std::move(item));continue;
             }
-            if(m_document.visualActorSource(id,json,why)&&root.parse(json.data(),json.size(),why))
+            if(m_document.visualActorRuntimeSource(id,json,why)&&root.parse(json.data(),json.size(),why))
             {
                 auto* entities=root.find("entities");
                 if(entities&&entities->count()<=128)

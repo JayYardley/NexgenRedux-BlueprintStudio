@@ -2,6 +2,7 @@
 #include "scene/hulls.h"
 #include "scene/baked_surface.h"
 #include "scene/model_bake.h"
+#include "tools/blueprint/pose_graph_asset.h"
 #include "scene/offline_model_bake.h"
 #include "scene/world.h"
 #include "platform/platform.h"
@@ -181,7 +182,7 @@ namespace nx
         {
             const char* key = v.key();
             const auto is = [key](const char* name) { return strcmp(key, name) == 0; };
-            if (is("place") || is("bakedLightmap") || is("bakedModel") || is("bakedModelCache") || is("probeRadius") || is("probeAmbient") || is("probeRefresh") || is("probeBox") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
+            if (is("place") || is("poseGraph") || is("bakedLightmap") || is("bakedModel") || is("bakedModelCache") || is("probeRadius") || is("probeAmbient") || is("probeRefresh") || is("probeBox") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
             {
                 continue;
             }
@@ -433,6 +434,14 @@ namespace nx
             {
                 return m_world.fail(file, v.line(), "what is \"%s\"?", key);
             }
+        }
+        const auto poseGraph=json["poseGraph"];
+        if(poseGraph.exists())
+        {
+            PoseGraphAsset asset;PoseGraphDraft draft;std::string error;
+            if(!readPoseAssetValue(poseGraph,asset,error)||!lowerPoseAsset(asset,draft,error)||
+               !queuePoseGraph(id,draft,error))
+                return m_world.fail(file,poseGraph.line(),"%s",error.c_str());
         }
         transform(index);
         // Hex RGB is emitted by the desktop compiler only. Validate the

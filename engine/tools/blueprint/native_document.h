@@ -198,6 +198,7 @@ namespace nx
         bool resolveVisualActor(const std::string& id,std::string& json,std::vector<std::string>& keys,std::string& error)const;
         bool visualActorRoot(const std::string& id,std::string& json,std::string& error)const;
         bool visualActorSource(const std::string& id,std::string& json,std::string& error)const;
+        bool visualActorRuntimeSource(const std::string& id,std::string& json,std::string& error)const;
         bool setVisualActorShape(const std::string& id,const std::string& shape,std::string& error,size_t component=0);
         bool appendVisualActorComponent(const std::string& id,size_t parent,const std::string& shape,const std::string& place,std::string& error);
         // Inspector properties use the native entity loader's names and units.

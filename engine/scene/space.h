@@ -262,6 +262,7 @@ namespace nx
         float bentAt;
         struct Moves* moves;     // owned; what more it does, once it is asked for
         PoseGraphInstance* poseGraph; // owned; only allocated for explicitly bound actors
+        PoseGraphDraft* pendingPoseGraph; // owned until the asynchronous model arrives
         Copies* copies;          // owned; drawn at each of these instead of once, if there are any
     };
 
@@ -414,6 +415,7 @@ namespace nx
         // Opt-in native pose graph binding. Failure preserves the previous animation.
         bool setPoseGraph(u32 id,const PoseGraphDraft& graph,std::string& error);
         void clearPoseGraph(u32 id);
+        bool queuePoseGraph(u32 id,const PoseGraphDraft& graph,std::string& error);
         bool seekActorPoseGraph(u32 id,float phase);
         bool actorPoseTransport(u32 id,bool playing,bool loop,float speed);
         // Several animations mixed by a number, as idle, walk and run by speed. False if any isn't there.
@@ -906,6 +908,7 @@ namespace nx
         // Every bone of its model now, ready for the vertices.
         void poseOf(const Appearance& a, Mat4* out) const;
         void posed(const Appearance& a, BonePose* out) const;
+        void resolvePendingPoseGraph(Appearance& a);
         void ragdollPose(const Appearance& a, BonePose* bones) const;
         void reachWith(const Appearance& a, BonePose* bones, u32 lower, const Vec3& place, float amount) const;
         void followRagdoll(Appearance& a);

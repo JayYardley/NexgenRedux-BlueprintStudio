@@ -325,3 +325,7 @@ Bound graphs now share a computed cycle duration across preview and runtime help
 ### Native actor pose graph integration (development)
 
 Space can explicitly bind a compiled graph to an already-loaded model actor and update its independent transport. The graph contributes the base local pose to the established native skinning, mesh queries and bone attachment path. Ownership follows Appearance, and successful ordinary clip/blend requests replace the graph. Existing graph assets still require a persistent actor/component reference, validation, editor assignment and export/loading lifecycle; root-motion extraction, graph crossfades and real console profiling are outstanding. This is native API integration, not yet a user-facing actor assignment feature.
+
+### Persistent actor Animation Blueprint references and loader (development)
+
+Model components can select a stable Animation Blueprint asset reference; resolved runtime actor JSON embeds the latest graph and native loading binds it as soon as the model arrives. Inheritance overrides and undo preserve source IDs; dangling references prevent deletion. Initial actor Details selector cycles available animation assets. Next improve the picker and animation preview transport, verify actual imported skinned models and exported game playback, then state-machine graph authoring. Physical Xbox profiling remains required.

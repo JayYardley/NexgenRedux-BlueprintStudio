@@ -58,13 +58,11 @@ namespace nx
         PoseGraphPlan plan;if(!compilePoseGraph(draft,plan,error))return false;
         out=std::move(draft);return true;
     }
-    inline bool readPoseAsset(const std::string& source,PoseGraphAsset& out,std::string& error)
+    inline bool readPoseAssetValue(JsonTree::Value root,PoseGraphAsset& out,std::string& error)
     {
-        JsonTree tree;
-        if(source.size()>64*1024||!tree.parse(source.data(),source.size())||!tree.root().isObject()||
-           !tree.root()["version"].isNumber()||tree.root()["version"].exact()!=1||!tree.root()["nodes"].isArray())
+        if(!root.isObject()||!root["version"].isNumber()||root["version"].exact()!=1||!root["nodes"].isArray())
         {error="Invalid animation asset schema.";return false;}
-        const auto nodes=tree.root()["nodes"];PoseGraphAsset next;next.count=nodes.count();
+        const auto nodes=root["nodes"];PoseGraphAsset next;next.count=nodes.count();
         if(!next.count||next.count>kPoseGraphNodes){error="Invalid animation asset node count.";return false;}
         for(unsigned i=0;i<next.count;++i)
         {
@@ -82,6 +80,12 @@ namespace nx
         }
         PoseGraphDraft draft;if(!lowerPoseAsset(next,draft,error))return false;
         out=std::move(next);return true;
+    }
+    inline bool readPoseAsset(const std::string& source,PoseGraphAsset& out,std::string& error)
+    {
+        JsonTree tree;
+        if(source.size()>64*1024||!tree.parse(source.data(),source.size())){error="Invalid animation asset JSON.";return false;}
+        return readPoseAssetValue(tree.root(),out,error);
     }
     inline bool writePoseAsset(const PoseGraphAsset& asset,std::string& out,std::string& error)
     {

@@ -947,6 +947,27 @@ namespace nx
                     {error="Invalid visual asset dependency kind: "+a.id;return false;}
                 }
             }
+            // Animation references are separate from the inheritance dependency
+            // list. Validate stored references, including inherited overrides.
+            for(const auto& a:assets)if(a.kind=="actor")
+            {
+                JsonTree tree;if(!tree.parse(a.source.data(),a.source.size()))return false;
+                const auto check=[&](auto&& self,JsonTree::Value value)->bool
+                {
+                    for(auto child=value.first();child.exists();child=child.next())
+                    {
+                        if(std::string(child.key())=="animationBlueprint"&&child.type()!=JsonTree::Type::Null)
+                        {
+                            const auto found=ids.find(child.text());
+                            if(!child.isString()||found==ids.end()||assets[found->second].kind!="animation")
+                            {error="Missing Animation Blueprint reference in "+a.id;return false;}
+                        }
+                        if((child.isObject()||child.isArray())&&!self(self,child))return false;
+                    }
+                    return true;
+                };
+                if(!check(check,tree.root()))return false;
+            }
             // Each definition must have a finite dependency tree. Memoize longest
             // path, not just visitation, so shared subgraphs cannot evade the limit.
             std::vector<unsigned> state(assets.size()),height(assets.size());
@@ -2661,14 +2682,14 @@ namespace nx
         {
             if(property=="collision")return {"cube","sphere","capsule","exact","convex","colliderAt"};
             if(property=="simpleCollision"||property=="convexCollision")return {"cube","sphere","capsule","exact","convex","colliderAt","wall"};
-            if(property=="model"||property=="shape")return {"model","shape","animate"};
+            if(property=="model"||property=="shape")return {"model","shape","animate","animationBlueprint"};
             return {property};
         }
     }
     bool BlueprintDocument::supportsActorRootOverride(const std::string& property)
     {
         // Only inspector-facing fields supported by the existing inheritance resolver.
-        static const std::string allowed="|name|place|angles|size|model|animate|camera|mass|friction|bounce|gravity|drag|collision|wall|group|hits|";
+        static const std::string allowed="|name|place|angles|size|model|animate|animationBlueprint|camera|mass|friction|bounce|gravity|drag|collision|wall|group|hits|";
         return !property.empty()&&property.find('|')==std::string::npos&&allowed.find("|"+property+"|")!=std::string::npos;
     }
     bool BlueprintDocument::hasActorRootOverride(const std::string& id,const std::string& property) const
@@ -2799,7 +2820,7 @@ namespace nx
                     p->setNumber(index);keys.push_back(id+":"+std::to_string(i+1));
                 }
             }
-            const std::string allowed="|name|place|angles|size|shape|model|animate|camera|mass|friction|bounce|gravity|drag|cube|sphere|capsule|exact|convex|colliderAt|wall|group|hits|behaviour|";
+            const std::string allowed="|name|place|angles|size|shape|model|animate|animationBlueprint|camera|mass|friction|bounce|gravity|drag|cube|sphere|capsule|exact|convex|colliderAt|wall|group|hits|behaviour|";
             const auto apply=[&](JsonValue* entity,const JsonValue* fields)->bool
             {
                 if(!entity||!fields||fields->type()!=JsonValue::Type::Object){error="Invalid component overrides.";return false;}
@@ -2927,9 +2948,34 @@ namespace nx
         }
         error="Actor not found.";return false;
     }
-    bool BlueprintDocument::visualActorForOwner(const std::string& id,const std::string& owner,std::string& json,std::string& error)const
+    bool BlueprintDocument::visualActorRuntimeSource(const std::string& id,std::string& json,std::string& error)const
     {
         std::string source;if(!visualActorSource(id,source,error))return false;
+        JsonValue root;if(!root.parse(source.data(),source.size(),error))return false;
+        auto* entities=root.find("entities");bool changed=false;
+        for(u32 i=0;i<entities->count();++i)
+        {
+            auto* item=entities->at(i);
+            const auto* ref=item->find("animationBlueprint");
+            if(!ref)continue;
+            const auto* model=item->find("model");
+            const auto* pose=visualAsset(ref->text());
+            if(ref->type()!=JsonValue::Type::String||!model||model->type()!=JsonValue::Type::String||
+               !pose||pose->kind!="animation")
+            {error="Animation Blueprint requires a valid model and animation asset.";return false;}
+            JsonValue graph;if(!graph.parse(pose->source.data(),pose->source.size(),error))return false;
+            item->remove("animationBlueprint");
+            auto* field=item->put("poseGraph");if(!field||!field->setCopy(graph))return false;
+            changed=true;
+        }
+        json=changed?root.write(true):source;
+        if(json.size()>64*1024){error="Expanded actor exceeds source budget.";return false;}
+        error.clear();return true;
+    }
+
+    bool BlueprintDocument::visualActorForOwner(const std::string& id,const std::string& owner,std::string& json,std::string& error)const
+    {
+        std::string source;if(!visualActorRuntimeSource(id,source,error))return false;
         JsonTree tree;if(!tree.parse(source.data(),source.size()))return false;
         for(auto item=tree.root()["entities"].first();item.exists();item=item.next())
         {
@@ -3606,6 +3652,17 @@ namespace nx
                     if(!number(*item,property.c_str(),n))return false;
                 }
             }
+            else if(property=="animationBlueprint")
+            {
+                if(value.empty())item->remove("animationBlueprint");
+                else
+                {
+                    const auto* pose=visualAsset(value);
+                    if(!item->find("model")||!pose||pose->kind!="animation")
+                    {error="Select a model component and a valid Animation Blueprint.";return false;}
+                    if(!text(*item,"animationBlueprint",value))return false;
+                }
+            }
             else if(property=="animate")
             {
                 if(value.empty())item->remove("animate");
@@ -3655,7 +3712,7 @@ namespace nx
             }
             else if(property=="model"||property=="skin")
             {
-                if(value.empty()){item->remove(property.c_str());if(property=="model")item->remove("animate");}
+                if(value.empty()){item->remove(property.c_str());if(property=="model"){item->remove("animate");item->remove("animationBlueprint");}}
                 else
                 {
                     size_t at=value.rfind("asset:",0)==0?6:(value.rfind("global:",0)==0||value.rfind("shared:",0)==0||value.rfind("engine:",0)==0)?7:0;

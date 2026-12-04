@@ -204,6 +204,17 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(space.setPoseGraph(entity,pose,poseError));
     space.clearPoseGraph(entity);
     NX_EXPECT(!look->poseGraph&&!space.seekActorPoseGraph(entity,0));
+    // A model asset can arrive after actor JSON construction. Pending drafts
+    // are owned until binding, then released, without restarting every frame.
+    asset.model=nullptr;
+    NX_EXPECT(space.queuePoseGraph(entity,pose,poseError)&&look->pendingPoseGraph&&!look->poseGraph);
+    space.update(0.1f);
+    NX_EXPECT(look->pendingPoseGraph&&!look->poseGraph);
+    asset.model=&model;
+    space.update(0.25f);
+    NX_EXPECT(!look->pendingPoseGraph&&look->poseGraph&&space.editorBonePositions(entity,positions)==2);
+    NX_EXPECT(fabsf(positions[1].y-6.5f)<0.001f);
+    space.clearPoseGraph(entity);
     look->model=original;look->animation=-1;
     StudioBonePoint points[3];points[0].screen={10,10};points[0].visible=true;
     points[1].screen={15,10};points[1].visible=true;points[2].screen={14,10};
