@@ -1587,12 +1587,13 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         // These helpers use stock Redux script APIs, so the exported game needs no editor
         // runtime. Only modules with synthesis nodes receive them. Limit work per call;
         // callers advance their phase/range on successive updates.
-        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false;
+        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesAnimationState=false;
         bool usesQuatRotation=false,usesQuatAddCopy=false,usesQuatSetCopy=false;
         for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
         {
             usesRotation|=node.kind=="effect:rotation";
             usesAnimationBlend|=node.kind=="animation:blend-two";
+            usesAnimationState|=node.kind=="animation:state-two";
             usesRegionSamples|=node.kind.starts_with("terrain:");
             usesAddCopy|=node.kind=="space:add-copy";
             usesSetCopy|=node.kind=="space:set-copy";
@@ -1611,6 +1612,16 @@ bool bp_animation_blend_two(Entity@ actor, string clipA, string clipB, float wei
     return true;
 }
 )BP_ANIMATION";
+        if(usesAnimationState)result+=R"BP_ANIM_STATE(
+int bp_animation_state_two(Entity@ actor, string clipA, string clipB, bool stateB, int applied, bool loop, float change)
+{
+    if (actor is null || !actor.alive || clipA == "" || clipB == "" || clipA == clipB) return applied;
+    int desired = stateB ? 1 : 0;
+    if (desired == applied) return applied;
+    if (!actor.animate(stateB ? clipB : clipA, loop, change == change ? clamp(change,0.0f,10.0f) : 0.0f)) return applied;
+    return desired;
+}
+)BP_ANIM_STATE";
         if(usesRegionSamples)result+=R"BP_REGION(
 void bp_terrain_write_height(array<float>@ target, uint index, float value)
 {

@@ -684,6 +684,25 @@ NX_TEST(nativeStudioBlendGraphCompilesAndGuardsMissingEntity)
     NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("null_animation_blend","missing"),"safe")==0);
 }
 
+NX_TEST(nativeStudioAnimationStateGuardsMissingEntity)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const bool ok=doc.addNode(0,"animation:state-two",0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&
+        doc.addNode(0,"null:entity",0,0,error)&&doc.connect(0,2,"value",1,"actor",error)&&
+        doc.setInputValue(0,1,"clipA","Idle",error)&&doc.setInputValue(0,1,"clipB","Walk",error)&&
+        doc.addNode(0,"equal:int",0,0,error)&&doc.connect(0,1,"result",3,"a",error)&&doc.setInputValue(0,3,"b","-1",error)&&
+        doc.addNode(0,"branch",0,0,error)&&doc.connect(0,1,"then",4,"in",error)&&doc.connect(0,3,"result",4,"condition",error)&&
+        doc.addNode(0,"api:Save:Save::set:string,string",0,0,error)&&doc.connect(0,4,"true",5,"in",error)&&
+        doc.setInputValue(0,5,"key","null_animation_state",error)&&doc.setInputValue(0,5,"value","safe",error)&&compileBlueprint(doc,source,error);
+    if(!ok){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.files["showcase/state/screen.json"]="{\"title\":\"Animation state\"}";
+    r.platform.files["showcase/state/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","state")){NX_EXPECT(false);return;}
+    r.step(3);
+    NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("null_animation_state","missing"),"safe")==0);
+}
+
 NX_TEST(nativeBlueprintCompilerRunsThroughReduxScreenLifecycle)
 {
     BlueprintDocument doc;doc.create();
