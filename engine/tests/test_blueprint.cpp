@@ -1400,6 +1400,34 @@ NX_TEST(nativeReceiverSelfOcclusionPriority)
     NX_EXPECT(!self.blocked(floor.place,{0,1,0},.5f,floor.source));
     NX_EXPECT(self.blocked(floor.place,{0,1,0},2.f,floor.source));
 }
+NX_TEST(nativePlanarEmitterAggregation)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({2,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    mesh.vertex({2,0,2},{0,1,0},white,1,1);
+    mesh.vertex({2,2,0},{1,0,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);mesh.triangle(1,4,3);
+    ModelPart part{};part.count[0]=9;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    model.low={0,0,0};model.high={2,2,2};
+    const Mat4 world=Mat4::scale({2,1,3});
+    bakedIndirect::Patch patches[6]={};u32 sources[6]={};
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,6,nullptr,sources)==3);
+    const u32 merged=ModelBake::indirectEmitters(model,world,{1,1,1},patches,6,nullptr,sources,true);
+    NX_EXPECT(merged==2);
+    if(merged!=2)return;
+    NX_EXPECT(fabsf(patches[0].area-24.f)<.0001f&&patches[0].normal.y>.99f);
+    NX_EXPECT(sources[0]<2&&sources[1]==2&&fabsf(patches[1].area-6.f)<.0001f);
+    NX_EXPECT(fabsf(patches[0].place.y-.01f)<.0001f);
+    // The representative must be an actual member centroid, not a
+    // point floating between unrelated surfaces.
+    NX_EXPECT(fabsf(patches[0].place.x-4.f/3.f)<.0001f||fabsf(patches[0].place.x-8.f/3.f)<.0001f);
+    model.parts[0].normalMap=0;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,6,nullptr,sources,true)==3);
+}
 NX_TEST(nativeDiverseImportedEmitters)
 {
     ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};

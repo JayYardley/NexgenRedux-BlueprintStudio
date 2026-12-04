@@ -475,7 +475,7 @@ namespace nx
             });
         }
         static constexpr u32 maxEmitterPatches=bakedIndirect::maxPerModel,maxEmitterCandidates=bakedIndirect::maxCandidatesPerModel;
-        static u32 indirectEmitters(const ModelData& model,const Mat4& world,Vec3 tint,bakedIndirect::Patch* out,u32 capacity,Vec3* emission=nullptr,u32* sources=nullptr)
+        static u32 indirectEmitters(const ModelData& model,const Mat4& world,Vec3 tint,bakedIndirect::Patch* out,u32 capacity,Vec3* emission=nullptr,u32* sources=nullptr,bool mergePlanar=false)
         {
             if(!out||!capacity||model.weights.count()||model.animations.count()||!model.parts.count()||
                 !model.mesh.vertices.count()||model.mesh.vertices.count()>maxVertices||
@@ -498,6 +498,17 @@ namespace nx
             constexpr u32 regionCount=48;
             Candidate regions[regionCount]={};
             const bool diversify=capacity>=6;
+            // Only the native offline caller opts in. Reuse the existing
+            // strict planar chart topology with a bounded temporary array.
+            GrowArray<IslandTriangle,MemTag::General> groups;
+            const u32 triangleCount=mesh.indices.count()/3;
+            bool canMerge=mergePlanar&&mesh.indices.count()%3==0&&triangleCount<=maxAtlasTriangles;
+            if(canMerge)
+            {
+                for(u16 vertexIndex:mesh.indices)if(vertexIndex>=mesh.vertices.count())return 0;
+                canMerge=groups.reserve(triangleCount);
+                if(canMerge)for(u32 tri=0;tri<triangleCount;++tri)groups.push(IslandTriangle{});
+            }
             const Vec3 center=world.transformPoint((model.low+model.high)*.5f);
             u32 used=0;
             for(const auto& part:model.parts)
@@ -510,8 +521,17 @@ namespace nx
                 const u32 first=part.first[0],count=part.count[0];
                 if(first%3||count%3||first>mesh.indices.count()||count>mesh.indices.count()-first)return 0;
                 const Vec3 albedo{clamp(part.color.r*tint.x,0,1),clamp(part.color.g*tint.y,0,1),clamp(part.color.b*tint.z,0,1)};
+                const bool mergePart=canMerge&&part.texture<0&&part.normalMap<0&&part.materialMap<0&&
+                    part.emissiveMap<0&&part.occlusionMap<0;
+                if(mergePart)
+                {
+                    const u32 end=(first+count)/3;
+                    for(u32 tri=first/3;tri<end;++tri)groups[tri]=IslandTriangle{};
+                    for(u32 tri=first/3;tri<end;++tri)growIsland(mesh,world,tri,end,groups.begin());
+                }
                 for(u32 index=first;index<first+count;index+=3)
                 {
+                    if(mergePart&&groups[index/3].leader!=index/3)continue;
                     Vec3 p[3],normal{};Vec2 uv[3];
                     for(u32 k=0;k<3;++k)
                     {
@@ -523,11 +543,72 @@ namespace nx
                             inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz);
                     }
                     Vec3 face=(p[1]-p[0]).cross(p[2]-p[0]);
-                    const float area=face.length()*.5f;
+                    float area=face.length()*.5f;
                     if(!(area>1e-6f&&area<=1e12f))continue;
                     face=face/(area*2.f);
                     if(face.dot(normal)<0)face=face*-1.f;
-                    const Vec3 point=(p[0]+p[1]+p[2])/3.f;
+                    Vec3 point=(p[0]+p[1]+p[2])/3.f;
+                    u32 sourceTriangle=index/3;
+                    if(mergePart&&groups[sourceTriangle].next!=~0u)
+                    {
+                        // Sum true areas, but keep the representative on an
+                        // actual triangle, even for a concave planar island.
+                        u32 members[maxIslandTriangles]={};
+                        Vec3 centroids[maxIslandTriangles]={};
+                        u32 memberCount=0;
+                        float total=0;
+                        Vec3 weighted{};
+                        bool valid=true;
+                        for(u32 member=sourceTriangle;member!=~0u;member=groups[member].next)
+                        {
+                            if(memberCount>=maxIslandTriangles){valid=false;break;}
+                            members[memberCount]=member;
+                            Vec3 positions[3];worldTriangle(mesh,world,member,positions);
+                            Vec3 memberNormal=(positions[1]-positions[0]).cross(positions[2]-positions[0]);
+                            const float memberArea=memberNormal.length()*.5f;
+                            if(!(memberArea>1e-6f&&memberArea<=1e12f)){valid=false;break;}
+                            memberNormal=memberNormal/(memberArea*2.f);
+                            Vec3 authored{};
+                            for(u32 corner=0;corner<3;++corner)
+                            {
+                                const auto& vertex=mesh.vertices[mesh.indices[member*3+corner]];
+                                authored=authored+Vec3(inverse.m[0]*vertex.nx+inverse.m[1]*vertex.ny+inverse.m[2]*vertex.nz,
+                                    inverse.m[4]*vertex.nx+inverse.m[5]*vertex.ny+inverse.m[6]*vertex.nz,
+                                    inverse.m[8]*vertex.nx+inverse.m[9]*vertex.ny+inverse.m[10]*vertex.nz);
+                            }
+                            if(memberNormal.dot(authored)<0)memberNormal=memberNormal*-1.f;
+                            if(!(memberNormal.dot(face)>.99999f)){valid=false;break;}
+                            const Vec3 centroid=(positions[0]+positions[1]+positions[2])/3.f;
+                            centroids[memberCount++]=centroid;
+                            weighted=weighted+centroid*memberArea;
+                            total+=memberArea;
+                        }
+                        if(valid&&memberCount>1&&total<=1e12f)
+                        {
+                            const Vec3 middle=weighted/total;
+                            float nearest=1e30f;
+                            for(u32 memberIndex=0;memberIndex<memberCount;++memberIndex)
+                            {
+                                const Vec3 delta=centroids[memberIndex]-middle;
+                                const float distance=delta.dot(delta);
+                                if(distance<nearest)
+                                {nearest=distance;point=centroids[memberIndex];sourceTriangle=members[memberIndex];}
+                            }
+                            area=total;
+                        }
+                        else
+                        {
+                            // Authored normal reversal or invalid area:
+                            // restore separate candidates for every member.
+                            u32 member=index/3;
+                            while(member!=~0u)
+                            {
+                                const u32 nextMember=groups[member].next;
+                                groups[member].leader=member;groups[member].next=~0u;
+                                member=nextMember;
+                            }
+                        }
+                    }
                     const Vec3 relative=point-center;
                     const float nx=fabsf(face.x),ny=fabsf(face.y),nz=fabsf(face.z);
                     const u32 direction=nx>=ny&&nx>=nz?(face.x<0?1u:0u):
@@ -552,7 +633,7 @@ namespace nx
                     }
                     if(mapped&&reflected==Vec3{}&&glow==Vec3{})continue;
                     const float priority=bakedIndirect::materialPriority(area,reflected,glow);
-                    const Candidate candidate{{point+face*.01f,face,reflected,area},glow,index/3,region,priority};
+                    const Candidate candidate{{point+face*.01f,face,reflected,area},glow,sourceTriangle,region,priority};
                     if(diversify&&priority>regions[region].priority)regions[region]=candidate;
                     u32 at=0;
                     while(at<used&&strongest[at].priority>=priority)++at;

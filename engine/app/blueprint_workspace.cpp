@@ -8242,7 +8242,7 @@ namespace nx
                 if(solid&&state.trees[state.count].build(model->mesh,model->parts.begin(),model->parts.count(),world))
                 {
                     state.emitterCounts[state.count]=ModelBake::indirectEmitters(*model,world,
-                        {caster.tint[0],caster.tint[1],caster.tint[2]},state.emitters[state.count],ModelBake::maxEmitterCandidates,state.emission[state.count],state.emitterSources[state.count]);
+                        {caster.tint[0],caster.tint[1],caster.tint[2]},state.emitters[state.count],ModelBake::maxEmitterCandidates,state.emission[state.count],state.emitterSources[state.count],true);
                     state.nodes[state.count++]=caster.node;
                 }
                 destroy(model);
