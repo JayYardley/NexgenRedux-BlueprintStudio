@@ -8175,6 +8175,7 @@ namespace nx
             bakedIndirect::Patch emitters[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates];
             Vec3 emission[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates];
             u32 emitterSources[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates]={};
+            bakedIndirect::EmitterSamples emitterQuadrature[MeshBakeNeighbours::maxMeshes][ModelBake::maxEmitterCandidates];
             u32 emitterCounts[MeshBakeNeighbours::maxMeshes]={};
             u32 count=0;
             // Match the runtime model importer, but bound and constrain
@@ -8242,7 +8243,7 @@ namespace nx
                 if(solid&&state.trees[state.count].build(model->mesh,model->parts.begin(),model->parts.count(),world))
                 {
                     state.emitterCounts[state.count]=ModelBake::indirectEmitters(*model,world,
-                        {caster.tint[0],caster.tint[1],caster.tint[2]},state.emitters[state.count],ModelBake::maxEmitterCandidates,state.emission[state.count],state.emitterSources[state.count],true);
+                        {caster.tint[0],caster.tint[1],caster.tint[2]},state.emitters[state.count],ModelBake::maxEmitterCandidates,state.emission[state.count],state.emitterSources[state.count],true,state.emitterQuadrature[state.count]);
                     state.nodes[state.count++]=caster.node;
                 }
                 destroy(model);
@@ -8250,6 +8251,15 @@ namespace nx
         };
         offline.blocked=[](void* user,const Vec3& point,const Vec3& way,float distance,size_t skip)
         {return static_cast<ExportLighting*>(user)->except(skip).blocked(point,way,distance);};
+        offline.emitterSamples=[](void* user,size_t owner,unsigned sourceTriangle,bakedIndirect::EmitterSamples& samples)
+        {
+            const auto& state=*static_cast<ExportLighting*>(user);
+            for(u32 i=0;i<state.count;++i)if(state.nodes[i]==owner)
+                for(u32 face=0;face<state.emitterCounts[i];++face)
+                    if(state.emitterSources[i][face]==sourceTriangle)
+                    {samples=state.emitterQuadrature[i][face];return samples.count>0;}
+            return false;
+        };
         offline.emitterBlocked=[](void* user,size_t owner,unsigned sourceTriangle,const Vec3& point,const Vec3& way,float limit)
         {
             const auto& state=*static_cast<ExportLighting*>(user);

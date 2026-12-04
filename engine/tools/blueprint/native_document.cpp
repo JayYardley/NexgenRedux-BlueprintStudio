@@ -3061,11 +3061,14 @@ namespace nx
                     }
                     auto& patch=candidates[candidateIndex];
                     const Vec3 albedo=patch.colour;
-                    const Vec3 light=directAt(patch.place,patch.normal,candidateOwners[candidateIndex],candidateSources[candidateIndex]);
+                    const size_t owner=candidateOwners[candidateIndex];
+                    const unsigned sourceTriangle=candidateSources[candidateIndex];
+                    bakedIndirect::EmitterSamples samples{};
+                    if(offline->emitterSamples&&sourceTriangle!=~0u&&
+                        !offline->emitterSamples(offline->user,owner,sourceTriangle,samples))samples.count=0;
                     candidateReflectance[candidateIndex]=albedo*gain;
-                    const auto glow=emission[i];
-                    patch.colour={std::clamp(light.x*albedo.x+glow.x,0.f,1.f)*gain,
-                        std::clamp(light.y*albedo.y+glow.y,0.f,1.f)*gain,std::clamp(light.z*albedo.z+glow.z,0.f,1.f)*gain};
+                    patch.colour=bakedIndirect::seedRadiance(patch,albedo,emission[i],gain,sourceTriangle,samples,
+                        [&](Vec3 point,Vec3 normal,unsigned triangle){return directAt(point,normal,owner,triangle);});
                 }
                 count+=retained;
             }

@@ -231,6 +231,18 @@ NX_TEST(nativeEmitterSelfOcclusionSeed)
             const auto lit=bake(false),shadowed=bake(true);
             NX_EXPECT(state.rays>0&&lit.x>0&&shadowed.x==0);
             NX_EXPECT(fabsf(lit.y-.1f)<.0001f&&fabsf(shadowed.y-.1f)<.0001f);
+            // A single aggregate has one shadowed quarter and three lit
+            // quarters. The source ID must follow each individual sample.
+            offline.emitterSamples=[](void*,size_t owner,unsigned sourceTriangle,bakedIndirect::EmitterSamples& samples)
+            {
+                if(owner!=999||sourceTriangle!=7)return false;
+                samples.count=2;
+                samples.points[0]={{0,1,0},{0,1,0},1,7};
+                samples.points[1]={{1,1,0},{0,1,0},3,8};
+                return true;
+            };
+            const auto partial=bake(true);
+            NX_EXPECT(fabsf(partial.x-lit.x*.75f)<.0001f&&fabsf(partial.y-.1f)<.0001f);
             return;
         }
     NX_EXPECT(false);

@@ -1416,11 +1416,18 @@ NX_TEST(nativePlanarEmitterAggregation)
     const Mat4 world=Mat4::scale({2,1,3});
     bakedIndirect::Patch patches[6]={};u32 sources[6]={};
     NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,6,nullptr,sources)==3);
-    const u32 merged=ModelBake::indirectEmitters(model,world,{1,1,1},patches,6,nullptr,sources,true);
+    bakedIndirect::EmitterSamples samples[6]={};
+    const u32 merged=ModelBake::indirectEmitters(model,world,{1,1,1},patches,6,nullptr,sources,true,samples);
     NX_EXPECT(merged==2);
     if(merged!=2)return;
     NX_EXPECT(fabsf(patches[0].area-24.f)<.0001f&&patches[0].normal.y>.99f);
     NX_EXPECT(sources[0]<2&&sources[1]==2&&fabsf(patches[1].area-6.f)<.0001f);
+    NX_EXPECT(samples[0].count==2&&samples[1].count==0);
+    NX_EXPECT(samples[0].points[0].source==0&&samples[0].points[1].source==1);
+    NX_EXPECT(fabsf(samples[0].points[0].area-12.f)<.0001f&&fabsf(samples[0].points[1].area-12.f)<.0001f);
+    const auto seed=bakedIndirect::seedRadiance(patches[0],{1,1,1},{0,.2f,0},.5f,sources[0],samples[0],
+        [](Vec3,Vec3,unsigned triangle){return triangle==0?Vec3(1,0,0):Vec3{};});
+    NX_EXPECT(fabsf(seed.x-.25f)<.0001f&&fabsf(seed.y-.1f)<.0001f);
     NX_EXPECT(fabsf(patches[0].place.y-.01f)<.0001f);
     // The representative must be an actual member centroid, not a
     // point floating between unrelated surfaces.

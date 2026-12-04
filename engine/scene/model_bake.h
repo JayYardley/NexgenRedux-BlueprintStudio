@@ -475,7 +475,7 @@ namespace nx
             });
         }
         static constexpr u32 maxEmitterPatches=bakedIndirect::maxPerModel,maxEmitterCandidates=bakedIndirect::maxCandidatesPerModel;
-        static u32 indirectEmitters(const ModelData& model,const Mat4& world,Vec3 tint,bakedIndirect::Patch* out,u32 capacity,Vec3* emission=nullptr,u32* sources=nullptr,bool mergePlanar=false)
+        static u32 indirectEmitters(const ModelData& model,const Mat4& world,Vec3 tint,bakedIndirect::Patch* out,u32 capacity,Vec3* emission=nullptr,u32* sources=nullptr,bool mergePlanar=false,bakedIndirect::EmitterSamples* samples=nullptr)
         {
             if(!out||!capacity||model.weights.count()||model.animations.count()||!model.parts.count()||
                 !model.mesh.vertices.count()||model.mesh.vertices.count()>maxVertices||
@@ -490,6 +490,7 @@ namespace nx
                 Vec3 glow;
                 u32 source=~0u,region=0;
                 float priority=0;
+                bakedIndirect::EmitterSamples samples;
             };
             Candidate strongest[maxEmitterCandidates]={};
             // World-space spatial octants crossed with six dominant normal
@@ -549,6 +550,7 @@ namespace nx
                     if(face.dot(normal)<0)face=face*-1.f;
                     Vec3 point=(p[0]+p[1]+p[2])/3.f;
                     u32 sourceTriangle=index/3;
+                    bakedIndirect::EmitterSamples quadrature{};
                     if(mergePart&&groups[sourceTriangle].next!=~0u)
                     {
                         // Sum true areas, but keep the representative on an
@@ -579,7 +581,9 @@ namespace nx
                             if(memberNormal.dot(authored)<0)memberNormal=memberNormal*-1.f;
                             if(!(memberNormal.dot(face)>.99999f)){valid=false;break;}
                             const Vec3 centroid=(positions[0]+positions[1]+positions[2])/3.f;
-                            centroids[memberCount++]=centroid;
+                            centroids[memberCount]=centroid;
+                            if(samples)quadrature.points[memberCount]={centroid+memberNormal*.01f,memberNormal,memberArea,member};
+                            ++memberCount;
                             weighted=weighted+centroid*memberArea;
                             total+=memberArea;
                         }
@@ -595,6 +599,7 @@ namespace nx
                                 {nearest=distance;point=centroids[memberIndex];sourceTriangle=members[memberIndex];}
                             }
                             area=total;
+                            if(samples)quadrature.count=memberCount;
                         }
                         else
                         {
@@ -633,7 +638,7 @@ namespace nx
                     }
                     if(mapped&&reflected==Vec3{}&&glow==Vec3{})continue;
                     const float priority=bakedIndirect::materialPriority(area,reflected,glow);
-                    const Candidate candidate{{point+face*.01f,face,reflected,area},glow,sourceTriangle,region,priority};
+                    const Candidate candidate{{point+face*.01f,face,reflected,area},glow,sourceTriangle,region,priority,quadrature};
                     if(diversify&&priority>regions[region].priority)regions[region]=candidate;
                     u32 at=0;
                     while(at<used&&strongest[at].priority>=priority)++at;
@@ -677,6 +682,7 @@ namespace nx
                 out[i]=chosen[i].patch;
                 if(emission)emission[i]=chosen[i].glow;
                 if(sources)sources[i]=chosen[i].source;
+                if(samples)samples[i]=chosen[i].samples;
             }
             return selected;
         }

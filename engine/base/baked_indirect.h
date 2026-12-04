@@ -21,6 +21,33 @@ namespace nx::bakedIndirect
         return patch.area*(peak(patch.colour)+.1f*peak(reflectance));
     }
     struct ReceiverProbe {Vec3 place,normal;unsigned source=~0u;};
+    // Offline-only quadrature for an aggregated planar patch.
+    constexpr unsigned maxEmitterSamples=8;
+    struct EmitterSample {Vec3 place,normal;float area=0;unsigned source=~0u;};
+    struct EmitterSamples {EmitterSample points[maxEmitterSamples]={};unsigned count=0;};
+    template<class Direct>
+    Vec3 seedRadiance(const Patch& patch,Vec3 albedo,Vec3 glow,float gain,unsigned source,
+        const EmitterSamples& samples,Direct direct)
+    {
+        const auto evaluate=[&](Vec3 place,Vec3 normal,unsigned triangle)
+        {
+            const Vec3 light=direct(place,normal,triangle);
+            return Vec3{fminf(1,fmaxf(0,light.x*albedo.x+glow.x)),
+                fminf(1,fmaxf(0,light.y*albedo.y+glow.y)),
+                fminf(1,fmaxf(0,light.z*albedo.z+glow.z))};
+        };
+        Vec3 sum{};
+        float total=0;
+        if(samples.count<=maxEmitterSamples)
+            for(unsigned i=0;i<samples.count;++i)
+            {
+                const auto& sample=samples.points[i];
+                if(!(sample.area>0&&sample.area<=1e12f))continue;
+                sum=sum+evaluate(sample.place,sample.normal,sample.source)*sample.area;
+                total+=sample.area;
+            }
+        return total>0?sum*(gain/total):evaluate(patch.place,patch.normal,source)*gain;
+    }
     // Use the same finite patch solid-angle and cosine approximation as
     // runtime sampling, but keep a small bounded global transport reserve.
     // A zero receiver normal denotes an unknown imported mesh orientation.
