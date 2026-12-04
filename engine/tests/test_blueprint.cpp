@@ -1601,6 +1601,34 @@ NX_TEST(nativeBakedIndirectPatch)
     NX_EXPECT(tree.parse(versionTwo,sizeof(versionTwo)-1)&&recipe.read(tree.root())&&recipe.patchCount==1);
     NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0}).x>0.2f);
 }
+NX_TEST(nativeExpandedFinalLightmapSamples)
+{
+    using namespace bakedIndirect;
+    const Patch patch={{0,1,0},{0,-1,0},{.25f,0,0},4};
+    EmitterSamples quadrature{};
+    quadrature.count=2;
+    quadrature.points[0]={{0,1,0},{0,-1,0},1,0};
+    quadrature.points[1]={{2,1,0},{0,-1,0},3,1};
+    ExpandedPatches expanded;
+    const unsigned ownTag=1;
+    expanded.build(&patch,1,&quadrature,&ownTag);
+    NX_EXPECT(expanded.count==2&&expanded.selfSource[0]==1&&expanded.selfSource[1]==2);
+    NX_EXPECT(expanded.patches[0].area==1&&expanded.patches[1].area==3);
+    const auto partial=sample({0,0,0},{0,1,0},expanded.patches,expanded.count,
+        [](unsigned index,Vec3,float){return index==0;});
+    NX_EXPECT(fabsf(partial.x-.25f/(3.14159265f+1.f))<.0001f);
+    ModelBake recipe;recipe.sun=recipe.ambient=0;recipe.patchCount=1;recipe.patches[0]=patch;recipe.selfPatchSource[0]=ownTag;
+    // Without a self-occlusion tree neither internal child may contribute.
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},nullptr,0,nullptr,nullptr,nullptr,true,&expanded)==Vec3());
+    expanded.build(&patch,1,&quadrature);
+    recipe.selfPatchSource[0]=0;
+    const Vec3 sampled=recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,nullptr,true,&expanded);
+    NX_EXPECT(sampled.x>0&&sampled.x<recipe.lightAt({0,0,0},{0,1,0}).x);
+    quadrature.count=0;
+    expanded.build(&patch,1,&quadrature);
+    NX_EXPECT(expanded.count==1&&expanded.patches[0].area==patch.area&&expanded.patches[0].colour==patch.colour);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,nullptr,true,&expanded)==recipe.lightAt({0,0,0},{0,1,0}));
+}
 NX_TEST(nativeInternalBounceRecipe)
 {
     ModelBake recipe;JsonTree tree;

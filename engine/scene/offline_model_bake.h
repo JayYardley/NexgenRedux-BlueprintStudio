@@ -88,7 +88,8 @@ namespace nx
             while(*p>='0'&&*p<='9'){++p;++digits;}
             return digits>0&&digits<=8&&strcmp(p,".bin")==0;
         }
-        static bool encode(const ModelBake& recipe,const ModelData& model,const Mat4& world,std::string& result,const MeshBakeNeighbours* neighbours=nullptr)
+        static bool encode(const ModelBake& recipe,const ModelData& model,const Mat4& world,std::string& result,const MeshBakeNeighbours* neighbours=nullptr,
+            const bakedIndirect::ExpandedPatches* expanded=nullptr)
         {
             if(!boundedRecipe(recipe))return false;
             const bool diffuse=recipe.eligible(model,false);
@@ -99,7 +100,7 @@ namespace nx
             GrowArray<u8,MemTag::General> pixels;
             GrowArray<gpu::LightmapUv,MemTag::General> uv;
             u32 side=0;
-            if(canAtlas&&!recipe.atlas(model.mesh,world,atlas,pixels,side,&uv,&model,neighbours))
+            if(canAtlas&&!recipe.atlas(model.mesh,world,atlas,pixels,side,&uv,&model,neighbours,expanded))
             {side=0;uv.clear();pixels.clear();}
             if(!side){if(!diffuse)return false;uv.clear();pixels.clear();}
             // Preserve the file layout. Complex materials carry original

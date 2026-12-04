@@ -233,7 +233,7 @@ namespace nx
             }
             return false;
         }
-        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr,float* sunStrength=nullptr,Vec3* gradient=nullptr,bool softShadows=true)const
+        Vec3 lightAt(Vec3 point,Vec3 normal,const MeshBakeOcclusion* mesh=nullptr,u32 skip=~0u,const MeshBakeNeighbours* neighbours=nullptr,float* sunStrength=nullptr,Vec3* gradient=nullptr,bool softShadows=true,const bakedIndirect::ExpandedPatches* expanded=nullptr)const
         {
             const Vec3 direction=Vec3(.4f,.8f,.45f).normalized();
             const float sky=clamp(normal.y*.5f+.5f,0,1);
@@ -270,10 +270,10 @@ namespace nx
                     gradient[2]=gradient[2]+way*(a.colour.z*coefficient);
                 }
             }
-            if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,patches,patchCount,
+            if(patchCount)rgb=rgb+bakedIndirect::sample(point,normal,expanded?expanded->patches:patches,expanded?expanded->count:patchCount,
                 [&](unsigned patchIndex,Vec3 way,float distance)
                 {
-                    const u32 tag=selfPatchSource[patchIndex];
+                    const u32 tag=expanded?expanded->selfSource[patchIndex]:selfPatchSource[patchIndex];
                     // Never apply internal patches on a vertex/no-tree
                     // fallback or back onto their originating triangle.
                     return (!tag||(mesh&&mesh->nodes.count()&&skip!=~0u&&tag-1!=skip))&&
@@ -1100,7 +1100,7 @@ namespace nx
         // barycentric samples per face, with no extra texture storage.
         float chartLightVariation(const MeshData& source,const Mat4& world,const Mat4& inverse,
             const IslandTriangle* islands,u32 leader,const MeshBakeOcclusion* occlusion,
-            const MeshBakeNeighbours* neighbours)const
+            const MeshBakeNeighbours* neighbours,const bakedIndirect::ExpandedPatches* expanded=nullptr)const
         {
             Vec3 low{1,1,1},high{0,0,0};
             constexpr float samples[7][3]={
@@ -1123,7 +1123,7 @@ namespace nx
                     Vec3 n=normals[0]*w[0]+normals[1]*w[1]+normals[2]*w[2];
                     if(n.dot(n)<1e-10f)n=(positions[1]-positions[0]).cross(positions[2]-positions[0]);
                     if(n.dot(n)<1e-10f)n={0,1,0};
-                    const Vec3 rgb=lightAt(point,n.normalized(),occlusion,member,neighbours);
+                    const Vec3 rgb=lightAt(point,n.normalized(),occlusion,member,neighbours,nullptr,nullptr,true,expanded);
                     low=MeshBakeOcclusion::low(low,rgb);high=MeshBakeOcclusion::high(high,rgb);
                 }
             }
@@ -1185,7 +1185,8 @@ namespace nx
         }
 
         bool atlas(const MeshData& source,const Mat4& world,MeshData& out,
-            GrowArray<u8,MemTag::General>& pixels,u32& side,GrowArray<gpu::LightmapUv,MemTag::General>* uv2=nullptr,const ModelData* model=nullptr,const MeshBakeNeighbours* neighbours=nullptr)const
+            GrowArray<u8,MemTag::General>& pixels,u32& side,GrowArray<gpu::LightmapUv,MemTag::General>* uv2=nullptr,const ModelData* model=nullptr,const MeshBakeNeighbours* neighbours=nullptr,
+            const bakedIndirect::ExpandedPatches* expanded=nullptr)const
         {
             side=0;out.clear();pixels.clear();if(uv2)uv2->clear();
             const u32 count=source.indices.count();
@@ -1264,7 +1265,7 @@ namespace nx
                 selfShadow=occlusion.build(source,model->parts.begin(),model->parts.count(),world);
                 if(uv2&&quality!=0)for(u32 tri=0;tri<triangles;++tri)if(islands[tri].leader==tri)
                     charts[islands[tri].chart].complexity=chartLightVariation(source,world,inverse,islands.begin(),tri,
-                        selfShadow?&occlusion:nullptr,neighbours);
+                        selfShadow?&occlusion:nullptr,neighbours,expanded);
                 // Try a larger power-of-two atlas without exceeding the old maximum.
                 while(!packCharts(charts.begin(),chartCount,size))
                 {
@@ -1364,7 +1365,7 @@ namespace nx
                     if(n.dot(n)<1e-10f)n=(pos[1]-pos[0]).cross(pos[2]-pos[0]);
                     if(n.dot(n)<1e-10f)n={0,1,0};
                     TexelLighting result{};
-                    result.rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&result.sun:nullptr,directional?result.gradient:nullptr,model&&uv2);
+                    result.rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&result.sun:nullptr,directional?result.gradient:nullptr,model&&uv2,expanded);
                     return result;
                 };
                 for(u32 y=0;y<chartH;++y)for(u32 x=0;x<chartW;++x)

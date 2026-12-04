@@ -8,14 +8,14 @@ namespace nx
 {
     struct Mat4;
     struct Vec3;
-    namespace bakedIndirect {struct Patch;struct ReceiverProbe;struct EmitterSamples;}
+    namespace bakedIndirect {struct Patch;struct ReceiverProbe;struct EmitterSamples;struct ExpandedPatches;}
     struct BlueprintBakeCaster {std::string path;size_t node;float world[16];float tint[3]={1,1,1};};
     struct BlueprintBakeFile {std::string screen,name,bytes;};
     // The application supplies the model importer; standalone document tools do not link it.
     struct BlueprintBakeExport
     {
         void* user=nullptr;
-        bool (*bake)(void*,const std::string&,const std::string&,const Mat4&,size_t,std::string&)=nullptr;
+        bool (*bake)(void*,const std::string&,const std::string&,const Mat4&,size_t,std::string&,const bakedIndirect::ExpandedPatches*)=nullptr;
         void (*prepare)(void*,const std::string&,const std::vector<BlueprintBakeCaster>&)=nullptr;
         bool (*blocked)(void*,const Vec3&,const Vec3&,float,size_t)=nullptr;
         std::vector<BlueprintBakeFile> files;

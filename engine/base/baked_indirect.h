@@ -25,6 +25,48 @@ namespace nx::bakedIndirect
     constexpr unsigned maxEmitterSamples=8;
     struct EmitterSample {Vec3 place,normal;float area=0;unsigned source=~0u;};
     struct EmitterSamples {EmitterSample points[maxEmitterSamples]={};unsigned count=0;};
+    // Transient final-bake geometry. Never serialized or retained by
+    // runtime receivers. Each child inherits the aggregate's radiance.
+    struct ExpandedPatches
+    {
+        static constexpr unsigned capacity=maxPatches*maxEmitterSamples;
+        Patch patches[capacity]={};
+        unsigned selfSource[capacity]={}; // zero external, triangle+1 internal
+        unsigned count=0;
+        void build(const Patch* input,unsigned length,const EmitterSamples* samples,const unsigned* selfTags=nullptr)
+        {
+            count=0;
+            if(!input||length>maxPatches)return;
+            for(unsigned i=0;i<length;++i)
+            {
+                const unsigned tag=selfTags?selfTags[i]:0;
+                float total=0;
+                unsigned valid=0;
+                if(samples&&samples[i].count<=maxEmitterSamples)
+                    for(unsigned k=0;k<samples[i].count;++k)
+                    {
+                        const auto& item=samples[i].points[k];
+                        if(!(item.area>0&&item.area<=1e12f))continue;
+                        if(tag&&item.source==~0u){valid=0;break;}
+                        total+=item.area;++valid;
+                    }
+                if(valid>1&&total>0)
+                {
+                    for(unsigned k=0;k<samples[i].count;++k)
+                    {
+                        const auto& item=samples[i].points[k];
+                        if(!(item.area>0&&item.area<=1e12f))continue;
+                        patches[count]={item.place,item.normal,input[i].colour,input[i].area*(item.area/total)};
+                        selfSource[count++]=tag?item.source+1u:0u;
+                    }
+                }
+                else
+                {
+                    patches[count]=input[i];selfSource[count++]=tag;
+                }
+            }
+        }
+    };
     template<class Direct>
     Vec3 seedRadiance(const Patch& patch,Vec3 albedo,Vec3 glow,float gain,unsigned source,
         const EmitterSamples& samples,Direct direct)

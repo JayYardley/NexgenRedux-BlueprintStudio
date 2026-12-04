@@ -8296,7 +8296,7 @@ namespace nx
             const auto& state=*static_cast<ExportLighting*>(user);
             return state.receiverTreeReady&&state.receiverTree.blocked(probe.place,way,limit,probe.source);
         };
-        offline.bake=[](void* user,const std::string& path,const std::string& json,const Mat4& world,size_t node,std::string& bytes)
+        offline.bake=[](void* user,const std::string& path,const std::string& json,const Mat4& world,size_t node,std::string& bytes,const bakedIndirect::ExpandedPatches* expanded)
         {
             auto& state=*static_cast<ExportLighting*>(user);
             auto& platform=*state.platform;
@@ -8305,7 +8305,7 @@ namespace nx
             auto* model=ExportLighting::load(platform,path);
             if(!model)return false;
             const auto neighbours=state.except(node);
-            const bool success=OfflineModelBake::encode(recipe,*model,world,bytes,&neighbours);
+            const bool success=OfflineModelBake::encode(recipe,*model,world,bytes,&neighbours,expanded);
             destroy(model);return success;
         };
         if(!compileBlueprintProject(m_document,screens,m_status,&location,&offline)){focusDiagnostic(location);appendOutput("Export",m_status,true,location);return false;}

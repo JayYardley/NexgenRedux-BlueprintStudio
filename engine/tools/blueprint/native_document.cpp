@@ -3008,6 +3008,7 @@ namespace nx
         Vec3 reflectance[bakedIndirect::maxPatches];
         size_t owners[bakedIndirect::maxPatches]={};
         unsigned patchSources[bakedIndirect::maxPatches]={};
+        bakedIndirect::EmitterSamples selectedSamples[bakedIndirect::maxPatches]={};
         // All eligible box faces and the bounded imported shortlist compete
         // for one fixed runtime budget. Imported receivers may also use
         // tagged own-model patches where native self-visibility is available.
@@ -3120,7 +3121,6 @@ namespace nx
                         });
                 chosen=bakedIndirect::selectCandidates(scores,candidateOwners,count,bakedIndirect::maxPatches,selected);
             }
-            bakedIndirect::EmitterSamples selectedSamples[bakedIndirect::maxPatches]={};
             for(unsigned i=0;i<chosen;++i)
             {
                 const unsigned from=selected[i];
@@ -3128,7 +3128,7 @@ namespace nx
                 reflectance[patchCount]=candidateReflectance[from];
                 patchSources[patchCount]=candidateSources[from];
                 owners[patchCount]=candidateOwners[from];
-                if(settings.bakeBounceCount>1&&offline&&offline->emitterSamples&&patchSources[patchCount]!=~0u&&
+                if(offline&&offline->emitterSamples&&patchSources[patchCount]!=~0u&&
                     !offline->emitterSamples(offline->user,owners[patchCount],patchSources[patchCount],selectedSamples[patchCount]))
                     selectedSamples[patchCount].count=0;
                 ++patchCount;
@@ -3142,6 +3142,11 @@ namespace nx
                         !patchHidden(receiving.place,way,distance-.005f,owners[i],receiving.source);
                 });
         }
+        bakedIndirect::ExpandedPatches expanded;
+        unsigned selfTags[bakedIndirect::maxPatches]={};
+        for(unsigned i=0;i<patchCount;++i)
+            if(modelReceiver&&owners[i]==node&&patchSources[i]!=~0u)selfTags[i]=patchSources[i]+1u;
+        expanded.build(patches,patchCount,selectedSamples,selfTags);
         if(modelReceiver)
         {
             // The native model loader owns actual vertex/LOD geometry. Export
@@ -3187,7 +3192,7 @@ namespace nx
                     if(!path.empty())
                     {
                         std::string bytes;
-                        if(offline->bake(offline->user,path,json,compose(receiver,rotation,size),node,bytes))
+                        if(offline->bake(offline->user,path,json,compose(receiver,rotation,size),node,bytes,&expanded))
                         {
                             const auto filename="bp-lightmap-"+std::to_string(node)+".bin";
                             if(text(*root.find("entities")->at(0),"bakedModelCache",filename))
@@ -3227,7 +3232,7 @@ namespace nx
             {
                 const auto local=bakedGeometry::point(surface,(static_cast<float>(x)+.5f)/static_cast<float>(resolution),(static_cast<float>(y)+.5f)/static_cast<float>(resolution));
                 const Vec3 point=receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*.005f;
-                sum=sum+bakedIndirect::sample(point,normal,patches,patchCount,[&](unsigned,Vec3 way,float distance){return !hidden(point,way,distance-.005f,node);})*static_cast<float>(sampleGrid*sampleGrid);
+                sum=sum+bakedIndirect::sample(point,normal,expanded.patches,expanded.count,[&](unsigned,Vec3 way,float distance){return !hidden(point,way,distance-.005f,node);})*static_cast<float>(sampleGrid*sampleGrid);
             }
             for(float channel:{sum.x,sum.y,sum.z})
             {
