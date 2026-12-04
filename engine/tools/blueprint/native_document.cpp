@@ -4671,10 +4671,10 @@ namespace nx
             std::any_of(points.begin(),points.end(),[](const Point& p){return !std::isfinite(p.x)||!std::isfinite(p.y);}))
         {error="Invalid terrain brush.";return false;}
         const auto sites=studioScriptObjects(*this,graphs[graph].owner);
-        if(std::count_if(sites.begin(),sites.end(),[](const StudioScriptObject& s){return s.terrain;})!=1||
-            std::none_of(sites.begin(),sites.end(),[&](const StudioScriptObject& s){return s.terrain&&s.graph==graph&&s.node==terrain;}))
-        {error="Select one literal seeded terrain generator.";return false;}
-        const auto generator=std::find_if(sites.begin(),sites.end(),[&](const StudioScriptObject& s){return s.terrain&&s.graph==graph&&s.node==terrain;});
+        if(std::count_if(sites.begin(),sites.end(),[](const StudioScriptObject& s){return s.terrain||s.callbackTerrain;})!=1||
+            std::none_of(sites.begin(),sites.end(),[&](const StudioScriptObject& s){return studioEditableTerrain(s)&&s.graph==graph&&s.node==terrain;}))
+        {error="Select one eligible literal terrain generator.";return false;}
+        const auto generator=std::find_if(sites.begin(),sites.end(),[&](const StudioScriptObject& s){return studioEditableTerrain(s)&&s.graph==graph&&s.node==terrain;});
         if(generator==sites.end()||std::any_of(points.begin(),points.end(),[&](const Point& p){return !terrainAuthoringContains(*generator,p.x,p.y);}))
         {error="Brush is outside the terrain.";return false;}
         std::vector<StudioTerrainBrush> brushes;size_t last=0;

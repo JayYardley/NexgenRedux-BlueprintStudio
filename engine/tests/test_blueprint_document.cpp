@@ -531,6 +531,24 @@ NX_TEST(nativeTerrainPreviewCompilerIsolatesGameplay)
     NX_EXPECT(!compileBlueprintTerrainPreview(doc,0,1,source,error)&&source==previous);
 }
 
+NX_TEST(nativeCallbackTerrainBrushTransaction)
+{
+    BlueprintDocument doc;doc.create();std::string error,source,before,after;
+    NX_EXPECT(doc.addFunction("Height",error)&&doc.setFunctionSignature(6,{{"x","float"},{"z","float"}},"float",error));
+    NX_EXPECT(doc.addNode(6,"return:function",0,0,error)&&doc.connect(6,0,"then",1,"in",error)&&doc.setInputValue(6,1,"value","7",error));
+    NX_EXPECT(doc.addNode(0,"space:sourced-land",0,0,error)&&doc.connect(0,0,"then",1,"in",error));
+    NX_EXPECT(doc.serialize(before,error));
+    const auto revision=doc.revision();
+    NX_EXPECT(!doc.appendTerrainStroke(0,1,1,{{0,0},{100001,0}},8,2,"",error)&&doc.revision()==revision);
+    NX_EXPECT(doc.appendTerrainStroke(0,1,1,{{0,0},{4,0}},8,2,"",error)&&compileBlueprint(doc,source,error));
+    NX_EXPECT(source.find("Space::raise(")!=std::string::npos);
+    std::vector<StudioTerrainBrush> brushes;size_t last=0;
+    NX_EXPECT(studioTerrainBrushes(doc.graphs[0],1,brushes,last)&&brushes.size()==2);
+    NX_EXPECT(doc.serialize(after,error));BlueprintDocument restored;
+    NX_EXPECT(restored.load(after.data(),after.size(),error)&&studioTerrainBrushes(restored.graphs[0],1,brushes,last)&&brushes.size()==2);
+    NX_EXPECT(doc.undo()&&doc.serialize(after,error)&&before==after);
+}
+
 NX_TEST(nativeBlueprintCreatesConnectsAndRoundTrips)
 {
     BlueprintDocument doc;doc.create();std::string error,result;

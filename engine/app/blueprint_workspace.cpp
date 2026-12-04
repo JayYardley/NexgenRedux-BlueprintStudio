@@ -2748,6 +2748,8 @@ namespace nx
                 m_sceneCallbackTerrain=true;
                 m_sceneScriptTerrain=startStudioTerrainPreview(s,*m_placementWorld,m_document,terrain->graph,terrain->node,
                     m_placementTerrainHost,m_sceneTerrainPreviewError);
+                std::vector<StudioTerrainBrush> brushes;size_t last=0;
+                m_sceneTerrainEditable=m_sceneScriptTerrain&&studioEditableTerrain(*terrain)&&studioTerrainBrushes(m_document.graphs[terrain->graph],terrain->node,brushes,last);
                 if(m_sceneScriptTerrain)NX_INFO("Blueprint Studio: isolated callback terrain preview ready");
                 else NX_ERROR("Blueprint Studio: terrain preview: %s",m_sceneTerrainPreviewError.c_str());
             }
@@ -4105,7 +4107,7 @@ namespace nx
             {startRGB(blueprintRGBHex(m_sceneTerrainColor),true,m_sceneTerrainAlpha);m_visualInput=28;return;}
             if(in(gx,gy,8,490,m_sceneLeftWidth-4,518))
             {
-                if(!m_sceneTerrainEditable){m_sceneTerrainBrush=0;m_status=m_sceneCallbackTerrain?"Callback terrain preview is graph-editable; sculpting is not enabled yet.":"Terrain brushes require one literal seeded land generator with supported startup edits.";return;}
+                if(!m_sceneTerrainEditable){m_sceneTerrainBrush=0;m_status="Terrain brushes require one eligible literal generator with supported startup edits.";return;}
                 m_sceneTerrainBrush=(m_sceneTerrainBrush+1)%5;
                 if(m_sceneTerrainBrush){m_sceneFourViews=false;if(m_sceneView>1)setSceneView(1);m_placementReady=false;m_status="Drag in Perspective or Top view; release commits one undoable stroke.";}
                 else m_status="Terrain brush disabled.";
@@ -4163,10 +4165,10 @@ namespace nx
             in(x,y,layout.left,layout.top,layout.right,layout.bottom))
         {
             if(!m_sceneTerrainEditable||!m_placementWorld||m_sceneView>1||m_sceneFourViews)
-            {m_status="Use a single Perspective or Top view and eligible seeded terrain for brushes.";return;}
+            {m_status="Use a single Perspective or Top view and eligible terrain for brushes.";return;}
             float point[3]={};if(!terrainBrushPoint(x,y,point))return;
             const auto sites=studioScriptObjects(m_document,owner);
-            for(const auto& site:sites)if(site.terrain)
+            for(const auto& site:sites)if(studioEditableTerrain(site))
             {
                 const float half=site.endless?std::min(99999.f,30000.f*site.spacing):static_cast<float>(site.squares)*site.spacing*0.5f;
                 if(std::abs(point[0])>half||std::abs(point[2])>half){m_status="Brush is outside the terrain.";return;}
@@ -4219,7 +4221,7 @@ namespace nx
             const auto found=std::find_if(terrainSites.begin(),terrainSites.end(),[](const StudioScriptObject& site){return site.terrain;});
             if(m_sceneCallbackTerrain)
             {
-                c.paragraph(*m_font,m_sceneScriptTerrain?"Callback terrain is live in the viewport. Edit its height, biome or region function in the graph. Brush editing is not enabled yet.":m_sceneTerrainPreviewError.c_str(),12,112,m_sceneLeftWidth-24,muted);
+                c.paragraph(*m_font,m_sceneScriptTerrain?(m_sceneTerrainEditable?"Callback terrain is live. Sculpt or paint using the terrain brushes; edit its source functions in the graph.":"Callback terrain is live, but unsupported startup edits disable brushes."):m_sceneTerrainPreviewError.c_str(),12,112,m_sceneLeftWidth-24,muted);
             }
             else if(found==terrainSites.end())c.paragraph(*m_font,m_sceneTerrainPreviewError.empty()?"No eligible terrain. Add a terrain generator in On Enter.":m_sceneTerrainPreviewError.c_str(),12,112,m_sceneLeftWidth-24,muted);
             else

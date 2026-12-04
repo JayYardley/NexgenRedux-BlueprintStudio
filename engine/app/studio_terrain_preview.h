@@ -2,6 +2,7 @@
 #include "bindings/bindings.h"
 #include "script/script_host.h"
 #include "tools/blueprint/native_compile.h"
+#include "tools/blueprint/studio_script_objects.h"
 #include <angelscript.h>
 
 namespace nx
@@ -35,6 +36,16 @@ namespace nx
         moduleHost->release(object);
         if(!ok||!world.space().hasLand())
         {error="Could not initialize the isolated terrain preview.";return false;}
+        // Replay bounded native brush actions without invoking the authored continuation.
+        std::vector<StudioTerrainBrush> brushes;size_t last=0;
+        if(studioTerrainBrushes(document.graphs[graph],node,brushes,last))
+            for(const auto& b:brushes)
+            {
+                auto& space=world.space();
+                if(b.mode==1)space.raise(b.x,b.z,b.radius,b.amount);
+                else if(b.mode==2)space.smooth(b.x,b.z,b.radius,b.amount);
+                else space.paint(b.x,b.z,b.radius,{b.color[0],b.color[1],b.color[2],b.color[3]},b.amount);
+            }
         error.clear();return true;
     }
 

@@ -81,6 +81,10 @@ namespace nx
     }
     inline bool studioSeededTerrain(const std::string& k)
     {return k=="api:Space:Space::land:uint,uint,float,float,float,bool"||k=="api:Space:Space::endlessLand:uint,float,float,float,uint";}
+    inline bool studioCallbackTerrain(const std::string& k)
+    {return k=="space:sourced-land"||k=="space:sourced-region";}
+    inline bool studioEditableTerrain(const StudioScriptObject& site)
+    {return site.terrain||(site.callbackTerrain&&site.endless);}
     struct StudioTerrainBrush
     {
         unsigned mode=0; // 1 raise/lower, 2 smooth, 3 paint
@@ -94,12 +98,12 @@ namespace nx
         if(kind=="api:Space:Space::paint:float,float,float,Color,float")return 3;
         return 0;
     }
-    // Only literal consecutive brush actions immediately following the unique finite land
+    // Only literal consecutive brush actions immediately following the unique land
     // generator can be replayed without executing user code. Other terrain edits remain graph-only.
     inline bool studioTerrainBrushes(const BlueprintDocument::Graph& g,size_t terrain,std::vector<StudioTerrainBrush>& brushes,size_t& last)
     {
         brushes.clear();last=terrain;
-        if(terrain>=g.nodes.size()||!studioSeededTerrain(g.nodes[terrain].kind))return false;
+        if(terrain>=g.nodes.size()||(!studioSeededTerrain(g.nodes[terrain].kind)&&!studioCallbackTerrain(g.nodes[terrain].kind)))return false;
         const auto direct=studioScriptEntryChain(g);
         if(!direct[terrain])return false;
         for(size_t i=0;i<512;++i)
@@ -127,7 +131,7 @@ namespace nx
             const auto& k=g.nodes[i].kind;
             if(studioTerrainBrushMode(k)&&std::none_of(brushes.begin(),brushes.end(),[&](const StudioTerrainBrush& b){return b.node==i;}))return false;
             if(k=="api:Space:Space::level:float,float,float,float,float"||k=="api:Space:Space::hole:float,float,float,bool"||
-                k=="space:sourced-land"||k=="space:sourced-region"||(i!=terrain&&studioSeededTerrain(k))||k.starts_with("api:Space:Space::flatten:"))return false;
+                (i!=terrain&&(studioCallbackTerrain(k)||studioSeededTerrain(k)))||k.starts_with("api:Space:Space::flatten:"))return false;
         }
         return true;
     }
@@ -170,6 +174,15 @@ namespace nx
                 else if(k=="space:sourced-land"||k=="space:sourced-region")
                 {
                     row.callbackTerrain=true;
+                    // Direct, literal callback inputs permit isolated brush replay.
+                    float reach=0;
+                    const bool literal=std::none_of(g.links.begin(),g.links.end(),[&](const auto& l){return l.to==ni&&l.input!="in";});
+                    std::string spacingText="2",reachText="2";
+                    studioScriptInput(g,ni,"spacing",spacingText);studioScriptInput(g,ni,"reach",reachText);
+                    if(startup&&g.kind=="event"&&g.widgetAsset.empty()&&!g.owner.starts_with("behaviour:")&&literal&&
+                        studioScriptNumber(spacingText,row.spacing)&&row.spacing>=0.25f&&row.spacing<=100.f&&
+                        studioScriptNumber(reachText,reach)&&reach>=1&&reach<=12&&std::floor(reach)==reach)
+                    {row.endless=true;row.reach=static_cast<unsigned>(reach);}
                     row.reason=startup?"Callback terrain; isolated preview candidate":"Conditional callback; Play to evaluate";
                 }
                 else if(k=="space:add-copy"||k=="space:set-copy")row.reason="Native mesh copies; not independent actors";

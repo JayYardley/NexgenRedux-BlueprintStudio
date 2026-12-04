@@ -874,3 +874,7 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 ### Xbox evidence HDD attribution
 
 Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt Borgerson (mborgerson) and contributors (https://github.com/xemu-project/xemu-hdd-image/releases) as the disposable emulator disk template. Preserve upstream attribution; private MCPX/BIOS requirements and physical hardware testing remain unchanged. Documentation only, no release.
+
+### Beta 9 callback terrain brush authoring (development)
+
+- Extend bounded native terrain brush transactions to direct literal height/biome and region callbacks; replay their native startup brush actions in the isolated editor world without running gameplay. Preserve one undo per stroke, existing bounds and limits, graph export and read-only unsupported cases. Add document round-trip/rollback and native preview height/color/isolation regressions. Exact Quick and Windows verification pending; no numbered release or hardware acceptance.

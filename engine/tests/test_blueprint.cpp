@@ -6682,6 +6682,9 @@ NX_TEST(nativeTerrainRegionBufferCallbackRuntime)
     const auto west=space.groundColor(-40,6),east=space.groundColor(20,6);
     NX_EXPECT(west.r>0.99f&&west.g<0.01f&&east.r>0.99f&&east.b<0.01f);
 
+    // Edit only the isolated editor document; gameplay must remain unchanged.
+    NX_EXPECT(doc.appendTerrainBrush(0,1,1,0,0,8,3,"",error));
+    NX_EXPECT(doc.appendTerrainBrush(0,1,3,0,0,8,1,"0,1,0,1",error));
     // Exercise the actual editor path while a separate gameplay world is alive.
     auto* gameplay=rig.services.world;
     World* preview=create<World>(MemTag::Scene,rig.assets,rig.host,"region-editor",64,0);
@@ -6699,8 +6702,12 @@ NX_TEST(nativeTerrainRegionBufferCallbackRuntime)
         NX_EXPECT(isolated.regions()>=2&&fabsf(isolated.heightAt(-40,6)-7.f)<0.01f);
         const auto tint=isolated.groundColor(-40,6);
         NX_EXPECT(tint.r>0.99f&&tint.g<0.01f&&tint.b<0.01f);
+        NX_EXPECT(isolated.heightAt(0,0)>9.9f&&isolated.groundColor(0,0).g>0.9f);
         isolated.streamEditorLand({2048,0,2048});
         NX_EXPECT(fabsf(isolated.heightAt(2048,2048)-7.f)<0.01f);
+        isolated.streamEditorLand({0,0,0});
+        NX_EXPECT(isolated.heightAt(0,0)>9.9f);
+        NX_EXPECT(fabsf(space.heightAt(0,0)-7.f)<0.01f);
     }
     releaseStudioPlacementWorld(preview,moduleHost);
     NX_EXPECT(!preview&&!moduleHost&&rig.services.world==gameplay);
@@ -6733,7 +6740,7 @@ NX_TEST(nativeStudioTerrainPreviewLifetime)
         doc.addNode(6,"return:function",0,0,error)&&doc.connect(6,0,"then",1,"in",error)&&doc.setInputValue(6,1,"value","7",error)&&
         doc.addNode(0,"space:sourced-land",0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&
         doc.addNode(0,"spawn:box",0,0,error)&&doc.setInputValue(0,2,"name","Must not spawn",error)&&doc.connect(0,1,"then",2,"in",error);
-    if(!ok){NX_ERROR("Terrain preview lifetime: %s",error.c_str());NX_EXPECT(false);return;}
+    if(!ok||!doc.appendTerrainStroke(0,1,1,{{0,0},{4,0}},8,2,"",error)){NX_ERROR("Terrain preview lifetime: %s",error.c_str());NX_EXPECT(false);return;}
     Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
     World gameplay(rig.assets,rig.host,"terrain-gameplay",32,0);
     gameplay.space().init(&rig.solids);rig.services.world=&gameplay;
@@ -6753,6 +6760,7 @@ NX_TEST(nativeStudioTerrainPreviewLifetime)
             auto& space=preview->space();
             space.streamEditorLand({0,0,0});NX_EXPECT(space.regions()>0);
             NX_EXPECT(fabsf(space.heightAt(13,7)-(pass?11.f:7.f))<0.01f);
+            NX_EXPECT(space.heightAt(0,0)>(pass?12.9f:8.9f));
             space.streamEditorLand({2048,0,2048});
             NX_EXPECT(fabsf(space.heightAt(2048,2048)-(pass?11.f:7.f))<0.01f);
             NX_EXPECT(!preview->findNamed("Must not spawn")&&!gameplay.space().hasLand());
