@@ -928,6 +928,13 @@ NX_TEST(padMappingsReadAndMap)
     const Gamepad pad = mapPad(*found, raw);
     NX_EXPECT(pad.down(Button::A) && !pad.down(Button::B) && pad.down(Button::Up) && pad.down(Button::Left) && !pad.down(Button::Start));
     NX_EXPECT(pad.leftX > 0.99f && pad.leftY > 0.99f && pad.rightTrigger > 0.99f && pad.leftTrigger == 0);
+    // Replacing a mapping must update the same object held by a live pad.
+    const char* replacement = "03000000aaaa0000bbbb000001000000,Updated Pad,a:b0";
+    NX_EXPECT(addPadMappings(replacement) == 1);
+    NX_EXPECT(findPadMapping(guid) == found && !strcmp(found->name, "Updated Pad"));
+    // Adding unrelated mappings cannot invalidate pointers or change their data.
+    NX_EXPECT(addPadMappings("03000000aaaa0000cccc000001000000,Other Pad,a:b1") == 1);
+    NX_EXPECT(findPadMapping(guid) == found && found->from[PadMapping::A].index == 0);
     // The engine's own: a PS4 pad's cross is A, its triangle Y.
     padGuid(3, 0x054c, 0x09cc, 0, guid);
     const PadMapping* ps4 = findPadMapping(guid);

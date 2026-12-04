@@ -24,10 +24,24 @@ namespace nx
             "lefttrigger:a3,leftx:a0,lefty:a1,rightshoulder:b5,rightstick:b11,righttrigger:a4,rightx:a2,righty:a5,start:b9,x:b0,y:b3,platform:Windows",
         };
 
-        // Each on its own, never freed: a pad keeps a pointer to its mapping (findPadMapping), which adding more mustn't move.
+        // Keep each mapping at a stable address for connected pads. The registry
+        // owns the tagged allocations and releases them at process shutdown.
+        struct MappingStore
+        {
+            std::vector<PadMapping*> entries;
+            ~MappingStore()
+            {
+                for (PadMapping* mapping : entries)
+                {
+                    destroy(mapping);
+                }
+            }
+        };
+
         std::vector<PadMapping*>& mappings()
         {
-            static std::vector<PadMapping*> all;
+            static MappingStore store;
+            auto& all = store.entries;
             static bool filled = false;
             if (!filled)
             {

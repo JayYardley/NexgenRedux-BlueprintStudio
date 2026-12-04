@@ -251,3 +251,7 @@ All tracked source conflict resolutions are staged. Record the real upstream par
 Catalogue regeneration at 37513318 passed 53 compiler tests, 1448 API nodes and 2025 total native catalogue entries. First native run 47262915280 exposed relocated formats/formats.h (fixed bcc08625) and MSVC C2360/C2361: scoped WM_SYSKEYDOWN/UP handler now prevents jumps across altKey initialization. Reverification required; no release or production promotion.
 
 The original sanitizer run also failed on the relocated formats header, already corrected. Integration verification was queued behind the obsolete run; enable same-branch supersession for upstream integration pushes only, retaining all jobs and release gates.
+
+## Verification corrections
+
+Run 47264247856: eight of ten jobs passed. The engine unit suite reported 221 tests and 29075 checks with zero assertion failures, then LeakSanitizer found a 237-byte allocation from addPadMappings. Fix registry ownership without invalidating live pad pointers or bypassing tagged allocation accounting; regression covers replacement and addition. The first-person GUI shard created the expanded starter successfully but stopped on stale Beta 8-era graph and actor counts. Update its checks to 15 graphs, 26 placed actors, weapon functions and named expanded arena actors; preserve interaction and export checks. All release gates remain enabled. Reverification required before promotion.

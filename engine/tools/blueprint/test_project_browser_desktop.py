@@ -201,7 +201,9 @@ with log.open("wb") as out:
         path=own/"blueprint-project-First Person Test.bp.json"
         wait_for(lambda:path.is_file() and logged("Created First Person Test from first-person"),"compile and save named template")
         project=json.loads(path.read_text())
-        assert len(project["graphs"])==13
+        # Beta 9 adds the weapon and magazine state functions to the starter.
+        assert len(project["graphs"])==15
+        assert {"UpdateWeapon", "UpdateWeaponState"} <= {g["name"] for g in project["graphs"]}
         assert all(g.get("comments") for g in project["graphs"])
         assert (own/project["assetRoot"]/"_global/model/robot.glb").stat().st_size>0
         capture("03-initial-graph")
@@ -228,10 +230,13 @@ with log.open("wb") as out:
         wait_for(lambda:logged("Opened "+path.name),"reopen saved project")
         assert json.loads(path.read_text())==project
         # Integrated tabs must be reachable directly from the graph toolbar.
-        assert len([a for a in project.get("visualAssets",[]) if a["kind"]=="actor"])==8
+        actors=[a for a in project.get("visualAssets",[]) if a["kind"]=="actor"]
+        assert len(actors)==26, "Expanded Beta 9 arena must retain its floor and 25 linked obstacles"
+        assert {"Arena floor", "Range target A", "Range target B", "Traversal platform"} <= {a["name"] for a in actors}
+        initial_placed=len(actors)
         def placed_count():
             return sum(n["kind"]=="actor:spawn-asset" for g in json.loads(path.read_text())["graphs"] for n in g["nodes"])
-        assert placed_count()==8
+        assert placed_count()==initial_placed
         click(373,53)
         wait_for(lambda:logged("Framed scene actors."),"integrated scene viewport")
         capture("08-integrated-scene")
@@ -271,7 +276,7 @@ with log.open("wb") as out:
         # Save only after the editor confirms the document mutation.
         xdo("keydown","ctrl+s")
         try:
-            wait_for(lambda:placed_count()==9,"primitive placement saved from scene")
+            wait_for(lambda:placed_count()==initial_placed+1,"primitive placement saved from scene")
         finally:
             xdo("keyup","ctrl+s")
         time.sleep(0.5)
