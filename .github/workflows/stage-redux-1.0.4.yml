@@ -1,15 +1,15 @@
-name: Stage Redux 1.0.4 baseline-aware merge (temporary)
+name: Inspect Redux 1.0.4 remaining conflicts (temporary)
 on:
   push:
     branches: [blueprint/upstream-1.0.4-integration]
     paths: [.github/workflows/stage-redux-1.0.4.yml]
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: redux-1-0-4-staging
   cancel-in-progress: false
 jobs:
-  stage:
+  inspect:
     if: github.repository == 'JayYardley/NexgenRedux-BlueprintStudio'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -18,62 +18,54 @@ jobs:
         with:
           fetch-depth: 0
           submodules: false
-      - name: Reconcile pending files using the documented previously integrated baseline
+          persist-credentials: false
+      - name: Report exact remaining conflict hunks
         shell: bash
         run: |
           set -euo pipefail
-          upstream=e583a07b224f39614eaee3b00f72cbf9ae4b5ca3
-          baseline=bbe4102b6bfe1e7e1301c8b3431b6e44dcd060f0
-          branch=blueprint/upstream-1.0.4-integration
-          start=$(git rev-parse HEAD)
-          test "$start" = "$GITHUB_SHA"
-          git fetch --no-tags https://github.com/Team-Resurgent/NexgenRedux.git "$upstream" "$baseline"
-          git merge-base --is-ancestor "$baseline" "$upstream"
+          git fetch --no-tags https://github.com/Team-Resurgent/NexgenRedux.git e583a07b224f39614eaee3b00f72cbf9ae4b5ca3 bbe4102b6bfe1e7e1301c8b3431b6e44dcd060f0
           python3 - <<'PY'
-          import os, re, subprocess, tempfile
+          import os,re,subprocess,tempfile
           from pathlib import Path
-          start = os.environ["GITHUB_SHA"]
-          base = "bbe4102b6bfe1e7e1301c8b3431b6e44dcd060f0"
-          head = "e583a07b224f39614eaee3b00f72cbf9ae4b5ca3"
-          doc = Path("engine/tools/blueprint/UPSTREAM_1_0_4_INTEGRATION.md")
-          lines = doc.read_text().splitlines()
-          report = []
-          for i, line in enumerate(lines):
-              m = re.fullmatch(r"- \[ \] `([^`]+)`", line)
-              if not m:
-                  continue
-              path = m.group(1)
-              if path == "NexgenRedux-Media":
-                  continue
-              def get(ref):
-                  return subprocess.run(["git", "show", ref+":"+path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-              blobs = [get(ref) for ref in (start, base, head)]
-              if any(b.returncode or b"\0" in b.stdout for b in blobs):
-                  print("Non-text or missing version:", path)
-                  continue
+          start=os.environ["GITHUB_SHA"]
+          base="bbe4102b6bfe1e7e1301c8b3431b6e44dcd060f0"
+          head="e583a07b224f39614eaee3b00f72cbf9ae4b5ca3"
+          doc=Path("engine/tools/blueprint/UPSTREAM_1_0_4_INTEGRATION.md")
+          for line in doc.read_text().splitlines():
+              m=re.fullmatch(r"- \[ \] `([^`]+)`",line)
+              if not m: continue
+              path=m.group(1)
+              print("CONFLICT-BEGIN "+path, flush=True)
               with tempfile.TemporaryDirectory() as temp:
-                  files = [Path(temp, n) for n in ("studio", "baseline", "upstream")]
-                  for f, b in zip(files, blobs):
-                      f.write_bytes(b.stdout)
-                  r = subprocess.run(["git","merge-file","-p","-L","studio","-L","baseline","-L","upstream",*[str(f) for f in files]],stdout=subprocess.PIPE)
-                  if r.returncode != 0:
-                      print("Manual conflict:", path, r.returncode)
-                      continue
-                  Path(path).write_bytes(r.stdout)
-                  subprocess.run(["git","add","--",path],check=True)
-                  lines[i] = line.replace("- [ ]", "- [x]", 1) + " — baseline-aware native three-way text merge succeeded; semantic review and compile pending"
-                  report.append(path)
-          lines += ["", "## Baseline-aware native text merge", "", "Previously integrated upstream baseline bbe4102 is an ancestor of e583a07b. Nonconflicting text merges against this baseline applied to pending paths; manual conflicts retained unchanged.", ""]
-          lines += ["- `"+p+"`" for p in report]
-          doc.write_text("\n".join(lines)+"\n")
-          print("Additional clean merges:",len(report))
+                  files=[Path(temp,n) for n in ("studio","baseline","upstream")]
+                  for f,ref in zip(files,(start,base,head)):
+                      f.write_bytes(subprocess.check_output(["git","show",ref+":"+path]))
+                  r=subprocess.run(["git","merge-file","-p","--diff3","-L","studio","-L","baseline","-L","upstream",*[str(f) for f in files]],stdout=subprocess.PIPE)
+                  text=r.stdout.decode("utf-8",errors="replace")
+                  chunks=re.findall(r"^<<<<<<< studio\n.*?^>>>>>>> upstream$",text,re.M|re.S)
+                  print("Hunks:",len(chunks))
+                  for i,chunk in enumerate(chunks):
+                      print("HUNK",i+1,"LINES",len(chunk.splitlines()))
+                      if len(chunk.splitlines())<=180: print(chunk)
+                      else: print("\n".join(chunk.splitlines()[:60])+"\n[large hunk truncated]\n"+"\n".join(chunk.splitlines()[-40:]))
+              print("CONFLICT-END "+path, flush=True)
           PY
-          git add -- engine/tools/blueprint/UPSTREAM_1_0_4_INTEGRATION.md
-          git diff --cached --stat
-          git diff --cached --check || echo 'Whitespace diagnostics require review.'
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "Reconcile pending shared files against last integrated upstream baseline"
-          git fetch origin "$branch"
-          test "$(git rev-parse FETCH_HEAD)" = "$start"
-          git push origin HEAD:refs/heads/"$branch"
+      - name: Evaluate new native catalogue without changing the branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp engine/tools/blueprint/catalog.js "$RUNNER_TEMP/old-catalog.js"
+          python3 engine/tools/blueprint/generate_catalog.py
+          python3 engine/tools/blueprint/generate_native_catalog.py
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          def load(p):
+              return json.loads(Path(p).read_text().split("const catalog=",1)[1].split(";if(typeof module",1)[0])
+          a=load(Path(os.environ["RUNNER_TEMP"],"old-catalog.js"))
+          b=load("engine/tools/blueprint/catalog.js")
+          x={n["id"] for n in a["nodes"]};y={n["id"] for n in b["nodes"]}
+          print("CATALOGUE OLD",len(x),"NEW",len(y))
+          print("CATALOGUE ADDED",json.dumps(sorted(y-x)))
+          print("CATALOGUE REMOVED",json.dumps(sorted(x-y)))
+          PY
