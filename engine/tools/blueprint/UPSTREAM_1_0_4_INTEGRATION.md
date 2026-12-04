@@ -241,3 +241,7 @@ Remaining engine overlaps have explicit reviewed resolutions. Review generated g
 ## Saved graph compatibility
 
 Preserved original convex ID with native follow=false default, legacy global Tray/XboxText types and read-only Xbox360 information properties. Legacy tray nodes call explicitly named compatibility accessors instead of the new scoped enum APIs. Native audio preview keeps the byte budget through decodeAllBytes. Scoped console enum authoring remains a future capability; regenerate catalogue and run native checks before claiming compatibility.
+
+## Merge candidate
+
+All tracked source conflict resolutions are staged. Record the real upstream parent in the isolated integration branch, then regenerate catalogues and run verification. Neither production branch is to be promoted before verification; the historical native conflict inventory is not an outstanding checklist.

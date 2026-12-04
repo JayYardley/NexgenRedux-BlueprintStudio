@@ -795,3 +795,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Beta 9 live constraint visualization (development)
 - Physics Playground now refreshes native Space::debugLine guides between current body positions and world anchors, plus the hinge axis, each update. Reusable editable DrawLink graph exercises the new const &in Vec3/Color signature metadata; round-trip regression checks the exact generated signature and native API. Diagnostic lines are not physical mesh ropes/coils. No source changes to bundled demos; visual acceptance and Xbox verification remain outstanding. No release.
+
+### Redux 1.0.4 integration candidate
+- Reconciled upstream e583a07b against Beta 9 development, including native engine, platform, input, rendering, UI, audio and script changes. Preserve Studio features and release gates; retain legacy graph IDs, byte-budget audio and private media paths. Updated reference media pin with all 100 IDs and 243 catalogued paths preserved. See UPSTREAM_1_0_4_INTEGRATION.md for reconciliation details. Generated catalogue and exact native build/runtime checks pending. Web/Android Studio authoring and hardware acceptance are not certified. No numbered release.
