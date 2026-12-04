@@ -3833,6 +3833,15 @@ NX_TEST(nativeTerrainBrushAuthoringIsAtomicAndRoundTrips)
     NX_EXPECT(copy.undo()&&copy.serialize(source,error)&&source==baseline);
     NX_EXPECT(copy.redo()&&copy.serialize(source,error)&&source==stroke);
     NX_EXPECT(compileBlueprint(copy,source,error)&&source.find("Space::smooth(")<source.find("Save::set("));
+    // The document API must enforce the same finite envelope as the viewport.
+    const auto boundedRevision=copy.revision();
+    NX_EXPECT(!copy.appendTerrainStroke(0,1,1,{{0,0},{65,0}},4,1,"",error)&&copy.revision()==boundedRevision);
+    NX_EXPECT(copy.serialize(source,error)&&source==stroke);
+    NX_EXPECT(copy.appendTerrainBrush(0,1,1,60,0,4,1,"",error)&&copy.serialize(after,error));
+    const auto edgeRevision=copy.revision();
+    NX_EXPECT(!copy.editTerrainGenerator(0,1,"spacing","1",error)&&copy.revision()==edgeRevision);
+    NX_EXPECT(copy.serialize(source,error)&&source==after);
+    NX_EXPECT(copy.editTerrainGenerator(0,1,"spacing","3",error)&&copy.undo()&&copy.serialize(source,error)&&source==after);
 }
 
 NX_TEST(nativeSeededStreamTerrainAuthoring)
@@ -3847,4 +3856,10 @@ NX_TEST(nativeSeededStreamTerrainAuthoring)
     NX_EXPECT(doc.appendTerrainStroke(0,1,1,{{0,0},{4,0}},8,2,"",error)&&compileBlueprint(doc,source,error));
     NX_EXPECT(source.find("Space::endlessLand(")<source.find("Space::raise("));
     std::vector<StudioTerrainBrush> brushes;size_t last=0;NX_EXPECT(studioTerrainBrushes(doc.graphs[0],1,brushes,last)&&brushes.size()==2);
+    NX_EXPECT(doc.serialize(after,error));
+    const auto revision=doc.revision();
+    NX_EXPECT(!doc.appendTerrainBrush(0,1,1,60001,0,4,1,"",error)&&doc.revision()==revision);
+    NX_EXPECT(doc.serialize(before,error)&&before==after);
+    NX_EXPECT(doc.appendTerrainBrush(0,1,1,59999,0,4,1,"",error)&&doc.serialize(after,error));
+    NX_EXPECT(!doc.editTerrainGenerator(0,1,"spacing","1",error)&&doc.serialize(before,error)&&before==after);
 }

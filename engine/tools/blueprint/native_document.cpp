@@ -4631,6 +4631,13 @@ namespace nx
         for(size_t n=g.nodes.size();n>0;--n)if(removed[n-1])g.nodes.erase(g.nodes.begin()+static_cast<std::ptrdiff_t>(n-1));
         error.clear();return true;
     }
+    // Match the scene viewport's editable terrain envelope. Finite squares
+    // have already been rounded by studioScriptObjects to the native grid.
+    static bool terrainAuthoringContains(const StudioScriptObject& site,float x,float z)
+    {
+        const float half=site.endless?std::min(99999.f,30000.f*site.spacing):static_cast<float>(site.squares)*site.spacing*0.5f;
+        return std::isfinite(x)&&std::isfinite(z)&&std::abs(x)<=half&&std::abs(z)<=half;
+    }
     bool BlueprintDocument::editTerrainGenerator(size_t graph,size_t terrain,const std::string& pin,const std::string& value,std::string& error)
     {
         if(graph>=graphs.size()||terrain>=graphs[graph].nodes.size()||!studioSeededTerrain(graphs[graph].nodes[terrain].kind))
@@ -4646,8 +4653,14 @@ namespace nx
         BlueprintDocument staged;staged.graphs=graphs;staged.name=name;staged.assetRoot=assetRoot;staged.manifests=manifests;
         if(!staged.setInputValue(graph,terrain,pin,value,error))return false;
         const auto changed=studioScriptObjects(staged,graphs[graph].owner);
-        if(std::none_of(changed.begin(),changed.end(),[&](const StudioScriptObject& s){return s.terrain&&s.graph==graph&&s.node==terrain;}))
+        const auto generator=std::find_if(changed.begin(),changed.end(),[&](const StudioScriptObject& s){return s.terrain&&s.graph==graph&&s.node==terrain;});
+        if(generator==changed.end())
         {error="Terrain property is outside the supported generator range.";return false;}
+        // Never silently discard or strand persistent literal brush edits.
+        std::vector<StudioTerrainBrush> brushes;size_t last=0;
+        if((pin=="squares"||pin=="spacing")&&studioTerrainBrushes(graphs[graph],terrain,brushes,last)&&
+            std::any_of(brushes.begin(),brushes.end(),[&](const StudioTerrainBrush& b){return !terrainAuthoringContains(*generator,b.x,b.z);}))
+        {error="Terrain size would leave existing brush strokes outside the terrain; edit the strokes first.";return false;}
         record(graph);graphs[graph]=std::move(staged.graphs[graph]);error.clear();return true;
     }
     bool BlueprintDocument::appendTerrainBrush(size_t graph,size_t terrain,unsigned mode,float x,float z,float radius,float amount,const std::string& color,std::string& error)
@@ -4661,6 +4674,9 @@ namespace nx
         if(std::count_if(sites.begin(),sites.end(),[](const StudioScriptObject& s){return s.terrain;})!=1||
             std::none_of(sites.begin(),sites.end(),[&](const StudioScriptObject& s){return s.terrain&&s.graph==graph&&s.node==terrain;}))
         {error="Select one literal seeded terrain generator.";return false;}
+        const auto generator=std::find_if(sites.begin(),sites.end(),[&](const StudioScriptObject& s){return s.terrain&&s.graph==graph&&s.node==terrain;});
+        if(generator==sites.end()||std::any_of(points.begin(),points.end(),[&](const Point& p){return !terrainAuthoringContains(*generator,p.x,p.y);}))
+        {error="Brush is outside the terrain.";return false;}
         std::vector<StudioTerrainBrush> brushes;size_t last=0;
         if(!studioTerrainBrushes(graphs[graph],terrain,brushes,last)||brushes.size()+points.size()>512)
         {error="Terrain has dynamic or unsupported edits, or reached 512 brushes.";return false;}
