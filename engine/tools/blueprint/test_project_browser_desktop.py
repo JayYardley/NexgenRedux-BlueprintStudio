@@ -300,6 +300,7 @@ with log.open("wb") as out:
         assert placement_values()["place"]==original_place,"Actor-body drag unexpectedly moved actor"
         click(385,90)
         live_count=log.read_text(errors="replace").count("scene transform live preview mode 0")
+        transform_commit_count=log.read_text(errors="replace").count("scene transform committed mode 0")
         xdo("mousemove","--window",window,600,260)
         xdo("mousedown",1)
         try:
@@ -310,9 +311,18 @@ with log.open("wb") as out:
             assert json.loads(path.read_text())==before_transform,"Drag wrote the saved document before release"
         finally:
             xdo("mouseup",1)
+        # A release can trigger an expensive synchronous preview rebuild.
+        # A fixed 200 ms Ctrl+S pulse may occur entirely inside that frame.
+        # First require a real document mutation, then hold Save until the
+        # changed placement is observed on disk (not merely in the preview).
+        wait_for(lambda:log.read_text(errors="replace").count("scene transform committed mode 0")>transform_commit_count,
+                 "commit released scene transform")
+        xdo("keydown","ctrl+s")
+        try:
+            wait_for(lambda:placement_values()["place"]!=original_place,"save transformed scene actor")
+        finally:
+            xdo("keyup","ctrl+s")
         time.sleep(0.5)
-        key("ctrl+s")
-        wait_for(lambda:placement_values()["place"]!=original_place,"save transformed scene actor")
         # The actual visual rotation/scale geometry is captured for review.
         click(385,90)
         key("e")

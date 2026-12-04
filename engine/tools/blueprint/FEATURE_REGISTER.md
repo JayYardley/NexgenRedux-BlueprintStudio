@@ -804,3 +804,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Redux 1.0.4 four-viewport verification
 - Run 47267248009: nine of ten jobs passed, including the prior leak fix and native platform builds. The expanded first-person project passed creation/play and scene edits, then four simultaneous views exhausted the 65536-vertex stream before popup rendering. Increase desktop stream capacity to 262144 (6 MiB per buffer); retain 65536 on console/mobile/web. Add a four-pane plus menu draw regression and scale the existing overflow test to the configured bound. No GUI assertions removed; exact candidate verification pending.
+
+### Redux 1.0.4 scene transform save synchronization
+- Run 47268712377 passed nine of ten jobs, including the desktop stream regression; no frame overflow warnings in the interaction log. The interaction shard stopped at saving a released actor drag after observing live preview and a scene rebuild. Log actual transform commit/rejection and require the commit acknowledgement before holding Ctrl+S until saved placement changes. Keep the unchanged-on-hold assertion and all subsequent UI checks. This addresses the observed fixed-pulse race; exact verification remains outstanding.

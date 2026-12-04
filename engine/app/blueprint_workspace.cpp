@@ -3227,7 +3227,13 @@ namespace nx
                     {
                         const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
                         bool changed=false;for(unsigned i=0;i<3;++i)changed|=std::abs(m_sceneDragValues[i]-m_gizmoInitial[i])>0.0001f;
-                        if(changed)ok=applySceneProperty(assetScreen(),marker.id,mode,-1,"",true);
+                        if(changed)
+                        {
+                            ok=applySceneProperty(assetScreen(),marker.id,mode,-1,"",true);
+                            if(ok)NX_INFO("Blueprint Studio: scene transform committed mode %u",mode);
+                            else NX_WARN("Blueprint Studio: scene transform rejected: %s",m_status.c_str());
+                        }
+                        else NX_INFO("Blueprint Studio: scene transform unchanged");
                         break;
                     }
                 }
