@@ -98,6 +98,52 @@ def summarize(frames):
     return "visual_evidence_collected"
 
 
+def compare_baseline(report, baseline):
+    """Compare against an operator-reviewed run without claiming guest boot."""
+    if not isinstance(baseline, dict) or baseline.get("schema") != "redux-xemu-evidence-v1":
+        raise ValueError("Expected a Redux xemu evidence report as baseline.")
+    if baseline.get("status") != "visual_evidence_collected":
+        raise ValueError("Baseline must contain successful visual evidence.")
+    for key in ("ram_mib", "renderer", "emulator_sha256"):
+        if not report.get(key) or report[key] != baseline.get(key):
+            raise ValueError("Baseline environment differs: " + key)
+    def checkpoints(data):
+        frames = data.get("frames")
+        if not isinstance(frames, list) or not 1 <= len(frames) <= 20:
+            raise ValueError("Invalid baseline checkpoint list.")
+        result = {}
+        for frame in frames:
+            if not isinstance(frame, dict):
+                raise ValueError("Invalid baseline checkpoint.")
+            name = frame.get("checkpoint")
+            pixel_hash = frame.get("pixel_sha256")
+            if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name)
+                    or name in result or not isinstance(pixel_hash, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", pixel_hash)
+                    or any(type(frame.get(k)) is not int or not 1 <= frame[k] <= 4096
+                           for k in ("width", "height"))):
+                raise ValueError("Invalid baseline checkpoint metadata.")
+            result[name] = frame
+        return result
+    expected, observed = checkpoints(baseline), checkpoints(report)
+    comparisons = []
+    for name in sorted(expected.keys() | observed.keys()):
+        old, new = expected.get(name), observed.get(name)
+        if old is None or new is None:
+            status = "unexpected_checkpoint" if old is None else "missing_checkpoint"
+        elif (old["width"], old["height"]) != (new["width"], new["height"]):
+            status = "dimensions_changed"
+        elif old["pixel_sha256"] == new["pixel_sha256"]:
+            status = "exact_pixel_match"
+        else:
+            status = "pixels_changed"
+        comparisons.append({"checkpoint": name, "status": status})
+    return {"baseline_revision": baseline.get("revision"),
+            "baseline_iso_sha256": baseline.get("iso_sha256"),
+            "all_exact": all(row["status"] == "exact_pixel_match" for row in comparisons),
+            "checkpoints": comparisons, "guest_boot_verified": False}
+
+
 def process_alive(process):
     if process.poll() is not None:
         raise RuntimeError("xemu exited before capture (exit %s)." % process.returncode)
@@ -216,6 +262,9 @@ def run(options):
                         frame["checkpoint"] = checkpoint["name"]
                         report["frames"].append(frame)
                     report["status"] = summarize(report["frames"])
+                    if options.baseline and report["status"] == "visual_evidence_collected":
+                        baseline = json.loads(options.baseline.read_text(encoding="utf-8"))
+                        report["baseline_comparison"] = compare_baseline(report, baseline)
                 finally:
                     if process.poll() is None:
                         process.terminate()
@@ -240,6 +289,7 @@ def main():
     parser.add_argument("--firmware", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--plan", type=Path)
+    parser.add_argument("--baseline", type=Path, help="Reviewed evidence report for exact checkpoint comparison")
     parser.add_argument("--ram", type=int, choices=[64, 128], default=64)
     parser.add_argument("--renderer", choices=["OPENGL", "VULKAN"], default="OPENGL")
     parser.add_argument("--xemu", default="xemu")

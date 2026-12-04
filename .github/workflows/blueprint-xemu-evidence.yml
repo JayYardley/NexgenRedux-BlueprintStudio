@@ -52,7 +52,10 @@ jobs:
           mapfile -d '' images < <(find "$PACKAGE" -type f -name '*.iso' -print0)
           [[ "${#images[@]}" == 1 ]]
           revision="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.head_sha')"
-          python3 engine/tools/blueprint/xemu_evidence.py --iso "${images[0]}" --firmware "$XEMU_FIRMWARE_DIR" --ram "$RAM" --revision "$revision" --output "$EVIDENCE"
+          extra=()
+          if [[ -n "${XEMU_PLAN_PATH:-}" ]]; then extra+=(--plan "$XEMU_PLAN_PATH"); fi
+          if [[ -n "${XEMU_BASELINE_PATH:-}" ]]; then extra+=(--baseline "$XEMU_BASELINE_PATH"); fi
+          python3 engine/tools/blueprint/xemu_evidence.py --iso "${images[0]}" --firmware "$XEMU_FIRMWARE_DIR" --ram "$RAM" --revision "$revision" --output "$EVIDENCE" "${extra[@]}"
       - name: Upload diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v6

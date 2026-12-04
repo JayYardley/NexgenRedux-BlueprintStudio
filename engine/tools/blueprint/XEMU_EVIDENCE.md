@@ -22,6 +22,18 @@ Use a dedicated trusted Linux x64 self-hosted runner with label `redux-xemu`, it
 
 A nonblack changing screenshot may still be a BIOS animation or dashboard. The report deliberately leaves `guest_boot_verified` and `hardware_verified` false. A black, flat or unchanged screen is flagged for review, not silently accepted. Capture failures include missing native screenshots or early emulator exit. The report contains exact ISO and emulator hashes. Logs may contain local paths; review before sharing externally. Only owned/authorized Redux images should be used for repository artifacts.
 
-Next: verified game checkpoint/boot marker, repeatable controller injection, baseline visual comparisons, automatic run after eligible Xbox package creation, and native guest-renderer RenderDoc captures (F11, not RenderDoc's host F12) with texture/render-target inventory. Validate guest draw calls before treating a capture as texture evidence. Current harness does **not** extract textures or claim guest render-target capture.
+Next: verified game checkpoint/boot marker, repeatable controller injection, baseline visual comparisons, automatic run after eligible Xbox package creation, and native guest-renderer RenderDoc captures (use the xemu build's guest capture shortcut, not RenderDoc's host F12) with texture/render-target inventory. Validate guest draw calls before treating a capture as texture evidence. Current harness does **not** extract textures or claim guest render-target capture.
 
 References: https://xemu.app/docs/cli/ and https://xemu.app/docs/dev/debug/graphics/ .
+
+### Baselines and GPU inventory
+
+Supply `--baseline /private/reviewed/report.json` to compare checkpoint dimensions and exact RGB pixel hashes with a previously reviewed successful run on the same emulator binary, renderer and RAM configuration. Changes, missing or extra checkpoints are reported rather than treated as boot failure; different revisions and ISOs are allowed. An exact match alone never sets guest_boot_verified. The private runner may set XEMU_PLAN_PATH and XEMU_BASELINE_PATH to operator-reviewed local files.
+
+For offline GPU evidence, launch a RenderDoc-enabled xemu using RenderDoc, capture a guest frame using the shortcut documented for that xemu build (commonly F10; see https://github.com/abaire/nxdk_pgraph_tests/wiki/xemu-debugging-with-RenderDoc), then save the capture as a local .rdc. Run:
+
+```sh
+python3 engine/tools/blueprint/xemu_renderdoc_inventory.py /private/frame.rdc --output /private/inventory.json
+```
+
+Use a Python environment with compatible RenderDoc bindings and replay drivers. The tool records the capture hash, NV097 action marker count, texture sizes/formats/creation flags and aggregated usage, including render-target usages where exposed. An unmarked host/UI capture is flagged for review, not accepted as guest evidence. Marker presence is not proof of title boot or correctness. No automatic RDC acquisition, texture export, or hardware acceptance is asserted; real replay and guest capture must still be validated on the configured runner. Keep captures private unless authorized.

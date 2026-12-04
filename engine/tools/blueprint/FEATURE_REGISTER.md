@@ -878,3 +878,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Beta 9 callback terrain brush authoring (development)
 
 - Extend bounded native terrain brush transactions to direct literal height/biome and region callbacks; replay their native startup brush actions in the isolated editor world without running gameplay. Preserve one undo per stroke, existing bounds and limits, graph export and read-only unsupported cases. Add document round-trip/rollback and native preview height/color/isolation regressions. Exact Quick and Windows verification pending; no numbered release or hardware acceptance.
+
+### Beta 9 Xbox evidence comparison and offline GPU inventory (development)
+
+- Add optional reviewed checkpoint report comparison (same emulator hash/RAM/renderer), private runner plan/baseline selection, and a separate RenderDoc replay inventory for local guest captures with NV097 marker checks and texture format/dimension/usage summaries. Host-independent baseline and mock replay regression tests. Actual xemu boot, controller injection, guest RDC acquisition/replay, texture export and physical Xbox remain unverified; no firmware or capture distributed, no numbered release.
