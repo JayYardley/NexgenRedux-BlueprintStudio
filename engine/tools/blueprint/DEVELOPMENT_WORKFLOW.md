@@ -29,3 +29,7 @@ Push an exact development revision to a branch named `blueprint/beta-8.9-candida
 
 ### Superseded upstream integration runs
 New pushes to an integration branch cancel its older upstream-sync run, so corrected candidates do not wait behind obsolete builds. Standalone Native Blueprint and numbered release verification retain their existing cancellation policy and test coverage. Catalogue refresh uses non-forced pushes; promotion still requires exact-revision verification.
+
+### Optional Xbox emulator visual evidence
+
+See [XEMU_EVIDENCE.md](XEMU_EVIDENCE.md). Keep this isolated from Quick/Windows development and release publication; it consumes an existing Xbox package on a separately configured trusted runner. Capture failures and suspected visual anomalies retain diagnostic evidence. No physical Xbox or guest boot acceptance is inferred. The normal workflow cadence is unchanged.

@@ -866,3 +866,7 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 ### Beta 9 callback preview dependency boundary
 
 - dc094c9 Windows Development 47332516664 passed compilation, focused regressions and startup; Quick 47332516594 failed CheckSelfContained because an AngelScript runtime header was placed in the document tools directory. Move the native world/delegate integration to app/studio_terrain_preview.h, leaving the tools compiler independent of the runtime and retaining the existing dependency audit unchanged. Add direct region-buffer editor-world streaming/color/lifetime coverage alongside a separate live gameplay world. No release; exact revised verification pending. Callback brush authoring remains outstanding.
+
+### Beta 9 opt-in Xbox visual evidence groundwork
+
+- 382ddca passed Quick 47337425462 and Windows Development 47337425453. Add private-display xemu screenshot harness, explicit 64/128 MiB configuration, isolated EEPROM/config and HDD snapshot, time-bounded checkpoint capture, frame statistics and JSON/log evidence; add opt-in separate self-hosted Actions workflow consuming an existing successful Xbox package and quick host-independent tests. No emulator/firmware runner is provisioned, guest boot and texture evidence remain unverified, and no new release or change to educational reference data. Callback sculpting remains outstanding. See XEMU_EVIDENCE.md.

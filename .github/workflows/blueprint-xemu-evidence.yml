@@ -1,0 +1,68 @@
+name: Blueprint Studio Xbox visual evidence
+on:
+  workflow_dispatch:
+    inputs:
+      package_run:
+        description: Successful Engine workflow run ID with Nexgen-xbox-og artifact
+        required: true
+        type: string
+      ram:
+        description: Xbox RAM (MiB)
+        type: choice
+        options: ['64', '128']
+        default: '64'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: studio-xemu-private
+  cancel-in-progress: false
+jobs:
+  evidence:
+    if: vars.XEMU_RUNNER_ENABLED == 'true'
+    runs-on: [self-hosted, linux, x64, redux-xemu]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate source run
+        env:
+          RUN_ID: ${{ inputs.package_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.conclusion' | grep -Fx success
+      - uses: actions/download-artifact@v7
+        with:
+          name: Nexgen-xbox-og
+          run-id: ${{ inputs.package_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/redux-xemu-package-${{ github.run_id }}
+      - name: Run isolated xemu evidence
+        env:
+          PACKAGE: ${{ runner.temp }}/redux-xemu-package-${{ github.run_id }}
+          EVIDENCE: ${{ runner.temp }}/redux-xemu-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          RAM: ${{ inputs.ram }}
+          RUN_ID: ${{ inputs.package_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          : "${XEMU_FIRMWARE_DIR:?Configure the runner's private firmware directory}"
+          mapfile -d '' images < <(find "$PACKAGE" -type f -name '*.iso' -print0)
+          [[ "${#images[@]}" == 1 ]]
+          revision="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.head_sha')"
+          python3 engine/tools/blueprint/xemu_evidence.py --iso "${images[0]}" --firmware "$XEMU_FIRMWARE_DIR" --ram "$RAM" --revision "$revision" --output "$EVIDENCE"
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: Xbox-visual-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/redux-xemu-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Remove downloaded package
+        if: always()
+        env:
+          PACKAGE: ${{ runner.temp }}/redux-xemu-package-${{ github.run_id }}
+        run: rm -rf -- "$PACKAGE"
