@@ -321,3 +321,7 @@ Animation Blueprint canvas now evaluates its draft against a selectable imported
 ### Pose graph playback and skinning contract (development)
 
 Bound graphs now share a computed cycle duration across preview and runtime helpers; independent instance clocks can seek, pause, loop or stop at the end. The native evaluator exposes distinct component-joint and inverse-bind skin outputs, keeping caller-owned scratch. Next integrate explicit actor asset assignment and lifetime-safe binding with native Appearance/renderer, then export and verify actual skinned preview and console resource use. This slice does not activate pose graphs in gameplay.
+
+### Native actor pose graph integration (development)
+
+Space can explicitly bind a compiled graph to an already-loaded model actor and update its independent transport. The graph contributes the base local pose to the established native skinning, mesh queries and bone attachment path. Ownership follows Appearance, and successful ordinary clip/blend requests replace the graph. Existing graph assets still require a persistent actor/component reference, validation, editor assignment and export/loading lifecycle; root-motion extraction, graph crossfades and real console profiling are outstanding. This is native API integration, not yet a user-facing actor assignment feature.

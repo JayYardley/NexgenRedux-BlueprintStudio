@@ -112,12 +112,17 @@ namespace nx
         return true;
     }
 
-    // A synchronized normalized phase is supplied by the owning instance.
-    // Component output is model-space joint transforms, NOT world transforms
-    // or inverse-bind skin matrices. Inputs must be a successfully bound graph.
-    inline bool evaluatePoseGraph(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,Mat4 (&component)[kModelBones])
+    struct PoseGraphInstance
     {
-        if(!graph.model||!graph.count||graph.count>kPoseGraphNodes||!std::isfinite(phase))return false;
+        BoundPoseGraph graph;
+        PoseGraphPlayback playback;
+    };
+
+    // Expose the terminal local pose to the native actor's existing pose path.
+    // Returned storage is borrowed from scratch until the next evaluation.
+    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch)
+    {
+        if(!graph.model||!graph.count||graph.count>kPoseGraphNodes||!std::isfinite(phase))return nullptr;
         const auto& model=*graph.model;
         phase=std::clamp(phase,0.f,1.f);
         for(unsigned i=0;i<graph.count;++i)
@@ -136,10 +141,20 @@ namespace nx
                     break;
                 }
                 case PoseGraphKind::LocalToComponent:
-                    model.place(scratch.locals[step.a],component);break;
+                    return scratch.locals[step.a];
                 case PoseGraphKind::Output:break;
             }
         }
+        return nullptr;
+    }
+
+    // Component output is model-space joint transforms, NOT world transforms
+    // or inverse-bind skin matrices. Inputs must be a successfully bound graph.
+    inline bool evaluatePoseGraph(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,Mat4 (&component)[kModelBones])
+    {
+        const auto* locals=evaluatePoseGraphLocals(graph,phase,scratch);
+        if(!locals)return false;
+        graph.model->place(locals,component);
         return true;
     }
 

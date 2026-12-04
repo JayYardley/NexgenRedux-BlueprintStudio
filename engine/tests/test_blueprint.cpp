@@ -179,6 +179,31 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(draft.remove(1)&&draft.add(&model,selected)&&selected==1&&draft.points[1]==0.5f);
     NX_EXPECT(draft.apply(space,entity,0.5f,0.5f));
     NX_EXPECT(studioSelectAnimation(space,entity,0)&&studioAnimationClip(look)&&studioBlendDuration(look)==0);
+    // Bind a saved graph draft to an actual native actor. The ordinary renderer,
+    // editor bounds and skeleton all consume Space::posed, not a separate preview.
+    NX_EXPECT(space.setPoseGraph(entity,pose,poseError));
+    NX_EXPECT(space.seekActorPoseGraph(entity,0.5f)&&space.editorBonePositions(entity,positions)==2);
+    NX_EXPECT(fabsf(positions[1].y-7)<0.001f);
+    gpu::MeshVertex vertex{};vertex.y=2;model.mesh.vertices.push(vertex);
+    ModelWeight weight{};weight.bones[0]=1;weight.weights[0]=255;model.weights.push(weight);
+    Vec3 low,high;
+    NX_EXPECT(space.editorMeshBounds(entity,low,high)&&fabsf(low.y-7)<0.001f&&fabsf(high.y-7)<0.001f);
+    auto invalid=pose;invalid.nodes[0].clip="absent";
+    NX_EXPECT(!space.setPoseGraph(entity,invalid,poseError));
+    NX_EXPECT(!space.seekActorPoseGraph(entity,NAN)&&!space.actorPoseTransport(entity,true,true,-1));
+    NX_EXPECT(space.actorPoseTransport(entity,false,false,1));
+    space.update(0.25f);
+    NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-7)<0.001f&&!space.played(entity));
+    NX_EXPECT(space.actorPoseTransport(entity,true,false,2));
+    space.update(0.25f);
+    NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-8)<0.001f&&space.played(entity));
+    NX_EXPECT(!space.play(entity,"absent",true,0)&&look->poseGraph);
+    NX_EXPECT(space.play(entity,"Move",true,0)&&!look->poseGraph);
+    NX_EXPECT(space.setPoseGraph(entity,pose,poseError));
+    NX_EXPECT(studioSelectBlend(space,entity,0,1,0.5f,0.5f)&&!look->poseGraph);
+    NX_EXPECT(space.setPoseGraph(entity,pose,poseError));
+    space.clearPoseGraph(entity);
+    NX_EXPECT(!look->poseGraph&&!space.seekActorPoseGraph(entity,0));
     look->model=original;look->animation=-1;
     StudioBonePoint points[3];points[0].screen={10,10};points[0].visible=true;
     points[1].screen={15,10};points[1].visible=true;points[2].screen={14,10};

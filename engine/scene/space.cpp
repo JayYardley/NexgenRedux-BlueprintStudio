@@ -1,6 +1,7 @@
 #include "scene/space.h"
 #include "scene/reflection_probe.h"
 #include "scene/model_bake.h"
+#include "scene/pose_graph_runtime.h"
 #include "scene/offline_model_bake.h"
 #include "base/log.h"
 #include "scene/world.h"
@@ -424,6 +425,7 @@ float4 effect(float2 uv, float4 color)
 
     void Space::freeAppearance(Appearance& a)
     {
+        destroy(a.poseGraph);a.poseGraph=nullptr;
         if (a.model)
         {
             m_assets.release(a.model);
@@ -556,6 +558,7 @@ float4 effect(float2 uv, float4 color)
         if (Appearance* a = appearance(id))
         {
             m_assets.addRef(model);
+            destroy(a->poseGraph);a->poseGraph=nullptr;
             destroy(a->modelBake);a->modelBake=nullptr;a->bakedModelReady=a->bakedModelUv2=false;
             if(a->bakedLightmap){m_assets.release(a->bakedLightmap);a->bakedLightmap=nullptr;}
             if(a->bakedSurface&&m_solids&&m_solids->device())m_solids->device()->destroyMesh(a->bakedSurface);
@@ -654,6 +657,7 @@ float4 effect(float2 uv, float4 color)
         {
             return false;
         }
+        if(a->poseGraph)clearPoseGraph(id);
         if (animation != a->animation || (!loop && a->time >= a->model->model->animations[static_cast<u32>(animation)].length))
         {
             a->before = a->animation;
@@ -663,6 +667,47 @@ float4 effect(float2 uv, float4 color)
             a->time = 0;
         }
         a->loop = loop;
+        return true;
+    }
+
+    bool Space::setPoseGraph(u32 id,const PoseGraphDraft& graph,std::string& error)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->model||!a->model->model){error="Actor model is not loaded.";return false;}
+        BoundPoseGraph candidate;
+        if(!bindPoseGraph(graph,*a->model->model,candidate,error))return false;
+        auto* instance=a->poseGraph;
+        if(!instance)instance=create<PoseGraphInstance>(MemTag::Scene);
+        if(!instance){error="Not enough memory for actor pose graph.";return false;}
+        instance->graph=candidate;instance->playback=PoseGraphPlayback{};
+        a->poseGraph=instance;
+        a->animation=a->before=-1;
+        a->waiting[0]=0;a->time=a->beforeTime=a->change=a->changeFor=0;
+        a->bentReady=false;
+        error.clear();return true;
+    }
+
+    void Space::clearPoseGraph(u32 id)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->poseGraph)return;
+        destroy(a->poseGraph);a->poseGraph=nullptr;
+        a->bentReady=false;
+    }
+
+    bool Space::seekActorPoseGraph(u32 id,float phase)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->poseGraph||!seekPoseGraph(a->poseGraph->playback,phase))return false;
+        a->bentReady=false;return true;
+    }
+
+    bool Space::actorPoseTransport(u32 id,bool playing,bool loop,float speed)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->poseGraph||!std::isfinite(speed)||speed<0)return false;
+        auto& playback=a->poseGraph->playback;
+        playback.playing=playing;playback.loop=loop;playback.speed=speed;
         return true;
     }
 
@@ -677,6 +722,11 @@ float4 effect(float2 uv, float4 color)
     bool Space::played(u32 id) const
     {
         const Appearance* a = const_cast<Space*>(this)->getAppearance(id);
+        if(a&&a->poseGraph)
+        {
+            const auto& p=*a->poseGraph;
+            return p.graph.duration==0||(!p.playback.loop&&p.playback.phase>=1);
+        }
         if (a && a->animation == kBlended)
         {
             return false;
@@ -854,9 +904,11 @@ float4 effect(float2 uv, float4 color)
             {
                 const int found = a.model->model->findAnimation(a.waiting);
                 a.waiting[0] = 0;
-                a.animation = found;
-                a.time = 0;
-                a.loop = true;
+                if(found>=0||!a.poseGraph)
+                {
+                    destroy(a.poseGraph);a.poseGraph=nullptr;
+                    a.animation=found;a.time=0;a.loop=true;a.bentReady=false;
+                }
             }
             if (a.model == nullptr || a.model->model == nullptr)
             {
@@ -897,6 +949,17 @@ float4 effect(float2 uv, float4 color)
                     }
                     m->ragdoll->leaving -= m->ragdoll->leaving > 0 ? dt : 0;
                 }
+            }
+            if(a.poseGraph)
+            {
+                auto& instance=*a.poseGraph;
+                if(instance.graph.model==a.model->model)
+                    advancePoseGraph(instance.graph,instance.playback,dt);
+                // Preserve the native near/mid/far skinning cadence. Even a
+                // paused base pose can have a moving native layer or controller.
+                const u32 every=a.detail==0?1u:a.detail==1?2u:4u;
+                a.bentReady=a.bentReady&&(m_animFrame+a.owner)%every!=0;
+                continue;
             }
             if (a.animation == -1)
             {
@@ -1083,8 +1146,16 @@ float4 effect(float2 uv, float4 color)
     void Space::posed(const Appearance& a, BonePose* bones) const
     {
         const ModelData& model = *a.model->model;
-        sampleTrack(a, a.animation, a.time, bones);
-        if (a.change > 0 && a.changeFor > 0)
+        const bool graph=a.poseGraph&&a.poseGraph->graph.model==&model;
+        if(graph)
+        {
+            PoseGraphScratch scratch;
+            const auto* local=evaluatePoseGraphLocals(a.poseGraph->graph,a.poseGraph->playback.phase,scratch);
+            if(local)memcpy(bones,local,sizeof(BonePose)*model.bones.count());
+            else model.sample(-1,0,bones);
+        }
+        else sampleTrack(a, a.animation, a.time, bones);
+        if (!graph&&a.change > 0 && a.changeFor > 0)
         {
             BonePose was[kModelBones];
             sampleTrack(a, a.before, a.beforeTime, was);
@@ -1092,7 +1163,7 @@ float4 effect(float2 uv, float4 color)
             memcpy(bones, was, sizeof(BonePose) * model.bones.count());
         }
         const Moves* m = a.moves;
-        if (m && m->root)
+        if (!graph&&m && m->root)
         {
             // Where the animation has carried it, the whole thing now is: the bone stays over the middle.
             int done = -1;
@@ -1244,6 +1315,7 @@ float4 effect(float2 uv, float4 color)
         {
             return false;
         }
+        if(a->poseGraph)clearPoseGraph(id);
         // Kept in order of where they are.
         for (u32 i = 0; i < count; i++)
         {

@@ -221,6 +221,8 @@ namespace nx
     };
 
     struct ModelBake;
+    struct PoseGraphDraft;
+    struct PoseGraphInstance;
 
     struct Appearance
     {
@@ -259,6 +261,7 @@ namespace nx
         bool bentReady;
         float bentAt;
         struct Moves* moves;     // owned; what more it does, once it is asked for
+        PoseGraphInstance* poseGraph; // owned; only allocated for explicitly bound actors
         Copies* copies;          // owned; drawn at each of these instead of once, if there are any
     };
 
@@ -408,6 +411,11 @@ namespace nx
         // Nothing if it is already playing.
         bool play(u32 id, const char* animation, bool loop, float change);
         bool played(u32 id) const;
+        // Opt-in native pose graph binding. Failure preserves the previous animation.
+        bool setPoseGraph(u32 id,const PoseGraphDraft& graph,std::string& error);
+        void clearPoseGraph(u32 id);
+        bool seekActorPoseGraph(u32 id,float phase);
+        bool actorPoseTransport(u32 id,bool playing,bool loop,float speed);
         // Several animations mixed by a number, as idle, walk and run by speed. False if any isn't there.
         bool blend(u32 id, const char* const* names, const float* at, u32 count, float change);
         // One over a bone and those under it, as a wave while walking. False if either isn't there.
