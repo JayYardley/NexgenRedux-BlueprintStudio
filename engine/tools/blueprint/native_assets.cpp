@@ -6,7 +6,7 @@
 #include "base/json_value.h"
 #include "assets/decode.h"
 #include "assets/bitmap_font.h"
-#include "assets/formats.h"
+#include "formats/formats.h"
 #include "audio/audio.h"
 #include "audio/decoder.h"
 #include <limits>
