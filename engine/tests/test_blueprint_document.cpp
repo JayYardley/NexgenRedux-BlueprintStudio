@@ -487,7 +487,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2056);
+    NX_EXPECT(blueprintCatalogue().size()==2061);
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
@@ -3780,4 +3780,28 @@ NX_TEST(nativeImportQuaternionConstructorsAndOperators)
         NX_EXPECT(!importBlueprintScreen(bad,doc,error));
         std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
     }
+}
+
+NX_TEST(nativeTerrainRegionBufferCallbackContract)
+{
+    BlueprintDocument doc;doc.create();std::string error,source,bytes;
+    bool ok=doc.addFunction("FillRegion",error)&&doc.setFunctionSignature(6,{{"x","float"},{"z","float"},{"spacing","float"},{"across","uint"},{"heights","array<float>@"},{"colors","array<Color>@"}},"void",error);
+    ok=ok&&doc.addNode(6,"multiply:uint",0,0,error)&&doc.connect(6,0,"arg_across",1,"a",error)&&doc.connect(6,0,"arg_across",1,"b",error)&&
+        doc.addNode(6,"flow:for-uint",0,0,error)&&doc.connect(6,0,"then",2,"in",error)&&doc.connect(6,1,"result",2,"limit",error)&&
+        doc.addNode(6,"terrain:write-height",0,0,error)&&doc.connect(6,2,"body",3,"in",error)&&doc.connect(6,0,"arg_heights",3,"target",error)&&
+        doc.connect(6,2,"index",3,"index",error)&&doc.setInputValue(6,3,"value","7",error)&&
+        doc.addNode(6,"terrain:write-color",0,0,error)&&doc.connect(6,3,"then",4,"in",error)&&doc.connect(6,0,"arg_colors",4,"target",error)&&
+        doc.connect(6,2,"index",4,"index",error)&&doc.setInputValue(6,4,"value","1,0,0,1",error)&&
+        doc.addNode(0,"space:sourced-region",0,0,error)&&doc.setInputValue(0,1,"colors","true",error)&&doc.connect(0,0,"then",1,"in",error)&&
+        doc.addNode(2,"render:space",0,0,error)&&doc.connect(2,0,"then",1,"in",error);
+    if(!ok||!doc.serialize(bytes,error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Region callback: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(source.find("bp_fn_FillRegion(x, z, spacing, across, heights, colors)")!=std::string::npos);
+    NX_EXPECT(source.find("bp_arg_across * bp_arg_across")!=std::string::npos);
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(copy.renameFunction(6,"Region",error)&&compileBlueprint(copy,source,error)&&source.find("bp_fn_Region(x, z, spacing, across, heights, colors)")!=std::string::npos);
+    NX_EXPECT(!copy.setFunctionSignature(6,{},"void",error));
+    NX_EXPECT(!copy.setSharedLibrary(6,true,error));
+    NX_EXPECT(!copy.setInlineMacro(6,true,error));
+    NX_EXPECT(copy.addNode(6,"api:Save:Save::set:string,string",0,0,error)&&!compileBlueprint(copy,source,error));
 }

@@ -55,6 +55,33 @@ namespace nx
             }
             return true;
         }
+        bool terrainRegionFunction(const BlueprintDocument& doc,const Graph& graph,const std::string& name,std::string& why)
+        {
+            const auto* f=doc.function(graph.owner,name);
+            const char* types[]={"float","float","float","uint","array<float>@","array<Color>@"};
+            if(!f||f->owner!=graph.owner||f->returnType!="void"||f->parameters.size()!=6||
+                f->sharedLibrary||f->inlineMacro||f->collapsed||!f->widgetAsset.empty()||!f->dataRole.empty()||!f->objectType.empty())
+            {why="Terrain region requires a local void(float,float,float,uint,array<float>@,array<Color>@) function: "+name;return false;}
+            for(size_t i=0;i<6;++i)if(f->parameters[i].type!=types[i]||f->parameters[i].constRef)
+            {why="Terrain region has an incompatible parameter type: "+name;return false;}
+            for(size_t i=0;i<f->nodes.size();++i)
+            {
+                const auto& n=f->nodes[i];
+                if(n.kind=="entry"||n.kind=="return:function"||n.kind=="branch"||n.kind=="sequence"||n.kind=="flow:for-uint")continue;
+                if(n.kind=="terrain:read-height"||n.kind=="terrain:write-height"||n.kind=="terrain:read-color"||n.kind=="terrain:write-color")
+                {
+                    const auto pin="arg_"+f->parameters[n.kind.ends_with("height")?4u:5u].name;
+                    if(std::any_of(f->links.begin(),f->links.end(),[&](const Link& l){return l.to==i&&l.input=="target"&&l.from==0&&l.output==pin;}))continue;
+                    why="Region sample nodes must use their corresponding entry buffer.";return false;
+                }
+                const auto* spec=blueprintSpec(n.kind);
+                if(spec&&spec->pure&&(!spec->operation.empty()||n.kind.starts_with("literal:")||n.kind.starts_with("constant:")||
+                    n.kind.starts_with("make:")||n.kind.starts_with("select:")||n.kind.starts_with("math:")||
+                    n.kind.starts_with("api:Maths:")||n.kind.starts_with("api:Color:")))continue;
+                why="Terrain region callback must use only bounded samples and math; unsupported node: "+n.kind;return false;
+            }
+            return true;
+        }
         std::string terrainInput(const BlueprintDocument::Node& node,const std::string& pin,const std::string& fallback)
         {
             for(const auto& v:node.values)if(v.pin==pin)return v.value;
@@ -489,6 +516,17 @@ namespace nx
                     mark(start,to);
                     if(n.kind!="time:timer")return true;
                     node=to;pin="then";++depth;continue;
+                }
+                if(n.kind=="space:sourced-region")
+                {
+                    if(graph.owner.rfind("behaviour:",0)==0||graph.name!="onEnter"||!graph.widgetAsset.empty())
+                        return fail(to,"Sourced region belongs to the screen On Enter graph.");
+                    if(incoming(to,"regionFunction")||incoming(to,"colors"))return fail(to,"Region function and color-buffer option must be constant.");
+                    std::string why,spacing,reach;
+                    if(!terrainRegionFunction(document,graph,terrainInput(n,"regionFunction","FillRegion"),why))return fail(to,why);
+                    if(!value(to,"spacing",spacing,0)||!value(to,"reach",reach,0))return false;
+                    source+=pad+"Space::endlessLand(LandRegion(this."+terrainKey(graphIndex,to)+"), "+spacing+", "+reach+");\n";
+                    mark(start,to);node=to;pin="then";++depth;continue;
                 }
                 if(n.kind=="space:sourced-land")
                 {
@@ -1018,7 +1056,12 @@ namespace nx
                     const auto outer=available;
                     // Reevaluate the bound on every condition, as the source loop did.
                     // Never silently clamp a live-bound loop; VM statement limits still apply.
-                    source+=pad+"for ("+type+" "+index+" = 0; "+index+" < "+limit+"; ++"+index+")\n"+pad+"{\n";
+                    bool region=false;
+                    for(const auto& ownerGraph:document.graphs)if(ownerGraph.owner==graph.owner)
+                        for(const auto& site:ownerGraph.nodes)if(site.kind=="space:sourced-region"&&terrainInput(site,"regionFunction","FillRegion")==graph.name)region=true;
+                    const auto bound=region&&graph.parameters.size()==6&&type=="uint"?
+                        " && "+index+" < bp_arg_"+graph.parameters[3].name+" * bp_arg_"+graph.parameters[3].name:std::string();
+                    source+=pad+"for ("+type+" "+index+" = 0; "+index+" < "+limit+bound+"; ++"+index+")\n"+pad+"{\n";
                     mark(start,to);available[to]=true;
                     if(!flow(to,"body",indent+1,depth+1))return false;
                     available=outer;source+=pad+"}\n";
@@ -1372,6 +1415,18 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
                     const auto key=deferredKey(gi,ni);
                     result+="    bool "+key+"_active = false;\n    bool "+key+"_loop = false;\n    float "+key+"_period = 0;\n    float "+key+"_remaining = 0;\n";
                 }
+                else if(kind=="space:sourced-region")
+                {
+                    const auto& n=g.nodes[ni];
+                    if(std::none_of(g.links.begin(),g.links.end(),[&](const Link& l){return l.to==ni&&l.input=="in";}))continue;
+                    const auto region=terrainInput(n,"regionFunction","FillRegion"),colors=terrainInput(n,"colors","false");
+                    std::string why;
+                    if(!terrainRegionFunction(document,g,region,why)||(colors!="true"&&colors!="false"))
+                    {error=g.name+": "+(why.empty()?"Invalid region color-buffer option.":why);if(location)*location={gi,ni};return false;}
+                    result+="    void "+terrainKey(gi,ni)+"(float x, float z, float spacing, uint across, array<float>@ heights, array<Color>@ colors)\n    {\n";
+                    if(colors=="true")result+="        colors.resize(heights.length());\n        for (uint i = 0; i < colors.length(); ++i) colors[i] = Color(1,1,1,1);\n";
+                    result+="        bp_fn_"+region+"(x, z, spacing, across, heights, colors);\n    }\n";
+                }
                 else if(kind=="space:sourced-land")
                 {
                     const auto& n=g.nodes[ni];
@@ -1531,17 +1586,43 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         // These helpers use stock Redux script APIs, so the exported game needs no editor
         // runtime. Only modules with synthesis nodes receive them. Limit work per call;
         // callers advance their phase/range on successive updates.
-        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false;
+        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false;
         bool usesQuatRotation=false,usesQuatAddCopy=false,usesQuatSetCopy=false;
         for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
         {
             usesRotation|=node.kind=="effect:rotation";
+            usesRegionSamples|=node.kind.starts_with("terrain:");
             usesAddCopy|=node.kind=="space:add-copy";
             usesSetCopy|=node.kind=="space:set-copy";
             usesQuatRotation|=node.kind=="effect:rotation-quat";
             usesQuatAddCopy|=node.kind=="space:add-copy-quat";
             usesQuatSetCopy|=node.kind=="space:set-copy-quat";
         }
+        if(usesRegionSamples)result+=R"BP_REGION(
+void bp_terrain_write_height(array<float>@ target, uint index, float value)
+{
+    if (target !is null && index < target.length())
+        target[index] = value == value ? clamp(value, -100000.0f, 100000.0f) : 0.0f;
+}
+void bp_terrain_write_color(array<Color>@ target, uint index, Color value)
+{
+    if (target !is null && index < target.length())
+        target[index] = Color(value.r == value.r ? clamp(value.r,0.0f,1.0f) : 0.0f,
+            value.g == value.g ? clamp(value.g,0.0f,1.0f) : 0.0f,
+            value.b == value.b ? clamp(value.b,0.0f,1.0f) : 0.0f,
+            value.a == value.a ? clamp(value.a,0.0f,1.0f) : 1.0f);
+}
+float bp_terrain_read_height(array<float>@ target, uint index)
+{
+    if (target is null || index >= target.length()) return 0;
+    return target[index];
+}
+Color bp_terrain_read_color(array<Color>@ target, uint index)
+{
+    if (target is null || index >= target.length()) return Color(1,1,1,1);
+    return target[index];
+}
+)BP_REGION";
         if(usesRotation)result+=R"BP_ROTATION(
 void bp_effect_rotation(Effect@ effect, uint index, Vec3 angles)
 {

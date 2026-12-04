@@ -88,6 +88,11 @@ namespace nx
             {"space:drawn-at","Drawn at detail level","Space / Rendering","level:uint","result:uint","Space::drawnAt","","","pure","uint","","in:level"},
             {"space:terrain-height","Terrain height at X/Z","Space / Terrain","x:float|z:float","result:float","Space::height","","","pure","float","","in:x|in:z"},
             {"space:sourced-land","Endless terrain from functions","Space / Terrain","in:exec|heightFunction:string|colorFunction:string|spacing:float|reach:uint","then:exec","","","","","void","","","heightFunction:\"Height\"|colorFunction:\"\"|spacing:float(2)|reach:uint(2)"},
+            {"space:sourced-region","Endless terrain from region callback","Space / Terrain","in:exec|regionFunction:string|colors:bool|spacing:float|reach:uint","then:exec","","","","","void","","","regionFunction:\"FillRegion\"|colors:false|spacing:float(2)|reach:uint(2)"},
+            {"terrain:write-height","Write region height sample","Space / Terrain","in:exec|target:array<float>@|index:uint|value:float","then:exec","bp_terrain_write_height","","","","void","","in:target|in:index|in:value","index:uint(0)|value:float(0)"},
+            {"terrain:write-color","Write region color sample","Space / Terrain","in:exec|target:array<Color>@|index:uint|value:Color","then:exec","bp_terrain_write_color","","","","void","","in:target|in:index|in:value","index:uint(0)|value:White"},
+            {"terrain:read-height","Read region height sample","Space / Terrain","target:array<float>@|index:uint","result:float","bp_terrain_read_height","","","pure","float","","in:target|in:index","index:uint(0)"},
+            {"terrain:read-color","Read region color sample","Space / Terrain","target:array<Color>@|index:uint","result:Color","bp_terrain_read_color","","","pure","Color","","in:target|in:index","index:uint(0)"},
             {"effect:rotation","Set shader rotation (degrees)","Space / Rendering","in:exec|effect:Effect@|index:uint|angles:Vec3","then:exec","bp_effect_rotation","","","","void","","in:effect|in:index|in:angles","index:uint(0)|angles:Vec3()"},
             {"effect:rotation-quat","Set shader quaternion rotation","Space / Rendering","in:exec|effect:Effect@|index:uint|rotation:Quat","then:exec","bp_effect_rotation_quat","","","","void","","in:effect|in:index|in:rotation","index:uint(0)|rotation:Quat()"},
             {"space:add-copy","Add mesh copy (Euler degrees)","Space / Instancing","in:exec|actor:Entity@|place:Vec3|angles:Vec3|size:Vec3|tint:Color","then:exec|result:int","bp_add_copy","","","","int","","in:actor|in:place|in:angles|in:size|in:tint","place:Vec3()|angles:Vec3()|size:Vec3(1,1,1)|tint:White"},
@@ -322,7 +327,7 @@ namespace nx
         {
             const bool behaviour=behaviourOwner(owner);
             if(kind=="camera:sequence")return !behaviour&&event=="update";
-            if(kind=="space:sourced-land")return !behaviour&&event=="onEnter";
+            if(kind=="space:sourced-land"||kind=="space:sourced-region")return !behaviour&&event=="onEnter";
             if(kind=="time:delay"||kind=="time:retrigger-delay"||kind=="time:timer")return event=="update"||(behaviour?event=="start":event=="onEnter")||(!ownerEvent(owner,event)&&event!="Construction");
             return ((kind!="time:timeline"&&kind!="camera:orbit-timed")||event=="update")&&(kind!="render:space"||(!behaviour&&event=="draw"))&&(kind!="ui:load-asset"||(!behaviour&&event=="onEnter"))&&(kind!="event:delta"||event=="update")&&(kind!="event:canvas"||(!behaviour&&event=="draw"))&&
                 (kind!="event:entity"||behaviour)&&(kind!="event:other"||(behaviour&&(event=="onHit"||event=="onLeave")))&&
@@ -352,7 +357,7 @@ namespace nx
         {
             if(parameters.size()>limit||(result!="void"&&!signatureType(result)))return false;
             std::unordered_set<std::string> names;
-            for(const auto& p:parameters)if(!identifier(p.name)||!(p.constRef?constReferenceType(p.type):signatureType(p.type))||!names.insert(p.name).second)return false;
+            for(const auto& p:parameters)if(!identifier(p.name)||!(p.constRef?constReferenceType(p.type):(signatureType(p.type)||p.type=="array<float>@"||p.type=="array<Color>@"))||!names.insert(p.name).second)return false;
             return true;
         }
         bool validText(JsonTree::Value v){return v.isString()&&v.text()[0]&&std::strlen(v.text())<=512;}
@@ -2055,8 +2060,14 @@ namespace nx
     }
     bool BlueprintDocument::terrainUsesFunction(const std::string& owner,const std::string& functionName)const
     {
-        for(const auto& g:graphs)if(g.owner==owner)for(const auto& n:g.nodes)if(n.kind=="space:sourced-land")
+        for(const auto& g:graphs)if(g.owner==owner)for(const auto& n:g.nodes)
         {
+            if(n.kind=="space:sourced-region")
+            {
+                std::string region="FillRegion";for(const auto& v:n.values)if(v.pin=="regionFunction")region=v.value;
+                if(region==functionName)return true;
+            }
+            if(n.kind!="space:sourced-land")continue;
             std::string height="Height",color;
             for(const auto& v:n.values){if(v.pin=="heightFunction")height=v.value;else if(v.pin=="colorFunction")color=v.value;}
             if(height==functionName||(!color.empty()&&color==functionName))return true;
@@ -5428,6 +5439,9 @@ namespace nx
             (g.returnType=="float"||g.returnType=="Color")&&(g.returnType!=returnType||parameters.size()!=2||
             parameters[0].type!="float"||parameters[1].type!="float"||parameters[0].constRef||parameters[1].constRef))
         {error="Unbind the terrain callback before changing its signature.";return false;}
+        if(terrainUsesFunction(g.owner,g.name)&&g.returnType=="void"&&g.parameters.size()==6&&g.parameters[4].type=="array<float>@"&&g.parameters[5].type=="array<Color>@"&&
+            (returnType!="void"||parameters.size()!=g.parameters.size()||!std::equal(g.parameters.begin(),g.parameters.end(),parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.type==b.type&&a.constRef==b.constRef;})))
+        {error="Unbind the region callback before changing its signature.";return false;}
         if(g.inlineMacro&&(returnType!="void"||std::any_of(parameters.begin(),parameters.end(),[](const BlueprintPin& p){return p.constRef;}))){error="Inline macros require a void, value-parameter signature.";return false;}
         const auto old=g.parameters;const auto oldReturn=g.returnType;
         if(oldReturn==returnType&&old.size()==parameters.size()&&
@@ -5671,6 +5685,12 @@ namespace nx
                 bool explicitHeight=false;
                 for(auto& v:n.values){if(v.pin=="heightFunction")explicitHeight=true;if((v.pin=="heightFunction"||v.pin=="colorFunction")&&v.value==old)v.value=functionName;}
                 if(!explicitHeight&&old=="Height")n.values.push_back({"heightFunction",functionName});
+            }
+            if(n.kind=="space:sourced-region")
+            {
+                bool explicitRegion=false;
+                for(auto& v:n.values)if(v.pin=="regionFunction"){explicitRegion=true;if(v.value==old)v.value=functionName;}
+                if(!explicitRegion&&old=="FillRegion")n.values.push_back({"regionFunction",functionName});
             }
         }
         error.clear();return true;

@@ -6654,3 +6654,30 @@ NX_TEST(nativeImportedQuaternionRotationMatchesOriginal)
         rig.step(3);NX_EXPECT(!rig.screens.failed()&&strcmp(rig.save.get("quaternion",""),"ok")==0);
     }
 }
+
+NX_TEST(nativeTerrainRegionBufferCallbackRuntime)
+{
+    BlueprintDocument doc;doc.create();std::string error,source,bytes;
+    bool ok=doc.addFunction("FillRegion",error)&&doc.setFunctionSignature(6,{{"x","float"},{"z","float"},{"spacing","float"},{"across","uint"},{"heights","array<float>@"},{"colors","array<Color>@"}},"void",error);
+    ok=ok&&doc.addNode(6,"multiply:uint",0,0,error)&&doc.connect(6,0,"arg_across",1,"a",error)&&doc.connect(6,0,"arg_across",1,"b",error)&&
+        doc.addNode(6,"flow:for-uint",0,0,error)&&doc.connect(6,0,"then",2,"in",error)&&doc.connect(6,1,"result",2,"limit",error)&&
+        doc.addNode(6,"terrain:write-height",0,0,error)&&doc.connect(6,2,"body",3,"in",error)&&doc.connect(6,0,"arg_heights",3,"target",error)&&
+        doc.connect(6,2,"index",3,"index",error)&&doc.setInputValue(6,3,"value","7",error)&&
+        doc.addNode(6,"terrain:write-color",0,0,error)&&doc.connect(6,3,"then",4,"in",error)&&doc.connect(6,0,"arg_colors",4,"target",error)&&
+        doc.connect(6,2,"index",4,"index",error)&&doc.setInputValue(6,4,"value","1,0,0,1",error)&&
+        doc.addNode(0,"space:sourced-region",0,0,error)&&doc.setInputValue(0,1,"colors","true",error)&&doc.connect(0,0,"then",1,"in",error)&&
+        doc.addNode(2,"render:space",0,0,error)&&doc.connect(2,0,"then",1,"in",error);
+    if(!ok||!doc.serialize(bytes,error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Region callback: %s",error.c_str());NX_EXPECT(false);return;}
+    Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+    rig.platform.files["project/main/screen.json"]="{\"title\":\"Region callback\"}";
+    rig.platform.files["project/main/main.as"]=source;
+    if(!rig.screens.init(rig.services,"project","main")){NX_EXPECT(false);return;}
+    rig.step(1);NX_EXPECT(!rig.screens.failed()&&rig.services.world);if(rig.screens.failed()||!rig.services.world)return;
+    auto& space=rig.services.world->space();
+    for(int frame=1;frame<30;++frame){space.setCamera({0,10,10},{0,0,0},60);rig.step(1);}
+    NX_EXPECT(!rig.screens.failed()&&space.hasLand()&&space.regions()>=2);
+    NX_EXPECT(fabsf(space.heightAt(-40,6)-7.f)<0.01f&&fabsf(space.heightAt(20,6)-7.f)<0.01f);
+    const auto west=space.groundColor(-40,6),east=space.groundColor(20,6);
+    NX_EXPECT(west.r>0.99f&&west.g<0.01f&&east.r>0.99f&&east.b<0.01f);
+}

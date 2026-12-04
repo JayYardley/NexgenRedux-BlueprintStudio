@@ -96,7 +96,7 @@ namespace nx
                 const bool spawn2=call=="Scene::spawn";
                 const bool asset=k=="actor:spawn-asset";
                 const bool land=call=="Space::land";
-                const bool generator=land||k=="space:sourced-land"||k=="space:add-copy"||k=="space:set-copy"||call=="Space::endlessLand"||call=="Space::voxelHills"||call=="Space::voxels"||call=="Space::grass";
+                const bool generator=land||k=="space:sourced-land"||k=="space:sourced-region"||k=="space:add-copy"||k=="space:set-copy"||call=="Space::endlessLand"||call=="Space::voxelHills"||call=="Space::voxels"||call=="Space::grass";
                 const bool load=call=="Scene::load"||call=="Space::load";
                 const bool drawing=k.starts_with("api:Canvas:")&&spec&&!spec->pure&&
                     (call=="rect"||call=="rectLine"||call=="roundRect"||call=="line"||call=="circle"||call=="image"||call=="imagePart"||call=="text"||call=="triangle"||call=="polygon");
@@ -116,6 +116,7 @@ namespace nx
                 if(drawing)row.reason="Draw command; no actor identity";
                 else if(load)row.reason="Scene asset; inspect native scene";
                 else if(k=="space:sourced-land")row.reason="Height / biome functions; Play to evaluate";
+                else if(k=="space:sourced-region")row.reason="Region buffer callback; Play to evaluate";
                 else if(k=="space:add-copy"||k=="space:set-copy")row.reason="Native mesh copies; not independent actors";
                 else if(!startup)row.reason="Dynamic / conditional / runtime site";
                 else if(spawn3&&studioScriptPosition(g,ni,row.xyz))
