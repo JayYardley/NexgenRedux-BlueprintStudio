@@ -703,6 +703,23 @@ NX_TEST(nativeStudioAnimationStateGuardsMissingEntity)
     NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("null_animation_state","missing"),"safe")==0);
 }
 
+NX_TEST(nativeStudioNamedAnimationStatePreservesAppliedOnMissingEntity)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const bool ok=doc.addNode(0,"animation:state-named",0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&
+        doc.addNode(0,"null:entity",0,0,error)&&doc.connect(0,2,"value",1,"actor",error)&&
+        doc.setInputValue(0,1,"desired","Run",error)&&doc.setInputValue(0,1,"applied","Walk",error)&&
+        doc.addNode(0,"api:Save:Save::set:string,string",0,0,error)&&doc.connect(0,1,"then",3,"in",error)&&
+        doc.connect(0,1,"result",3,"value",error)&&doc.setInputValue(0,3,"key","applied_animation",error)&&compileBlueprint(doc,source,error);
+    if(!ok){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.files["showcase/namedstate/screen.json"]="{\"title\":\"Named animation state\"}";
+    r.platform.files["showcase/namedstate/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","namedstate")){NX_EXPECT(false);return;}
+    r.step(3);
+    NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("applied_animation","missing"),"Walk")==0);
+}
+
 NX_TEST(nativeBlueprintCompilerRunsThroughReduxScreenLifecycle)
 {
     BlueprintDocument doc;doc.create();

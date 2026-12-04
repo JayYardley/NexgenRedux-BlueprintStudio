@@ -487,7 +487,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2063);
+    NX_EXPECT(blueprintCatalogue().size()==2064);
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
@@ -2859,6 +2859,21 @@ NX_TEST(nativeStudioAuthorTwoStateAnimationTransaction)
         source.find("bp_var_appliedAnimationState")!=std::string::npos&&source.find("bp_var_transitionSeconds")!=std::string::npos);
     NX_EXPECT(doc.serialize(after,error));BlueprintDocument loaded;NX_EXPECT(loaded.load(after.data(),after.size(),error)&&compileBlueprint(loaded,source,error));
     NX_EXPECT(!doc.authorActorBlend(actor,0,"Idle","Run",0.0f,graph,error,true));
+    NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
+}
+
+NX_TEST(nativeStudioAuthorNamedAnimationStates)
+{
+    BlueprintDocument doc;doc.create();std::string actor,error,before,after,source;
+    NX_EXPECT(doc.createVisualAsset("actor",actor,error)&&doc.setVisualActorProperty(actor,0,"model","asset:robot.glb",error));
+    NX_EXPECT(doc.serialize(before,error));size_t graph=0;
+    NX_EXPECT(!doc.authorActorAnimationStates(actor,0,"",graph,error)&&doc.serialize(after,error)&&before==after);
+    if(!doc.authorActorAnimationStates(actor,0,"Idle",graph,error)){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(graph<doc.graphs.size()&&doc.graphs[graph].name=="update");
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("actor.animate(desired, loop")!=std::string::npos&&
+        source.find("bp_var_desiredAnimation")!=std::string::npos&&source.find("bp_var_appliedAnimation")!=std::string::npos);
+    NX_EXPECT(doc.serialize(after,error));BlueprintDocument loaded;NX_EXPECT(loaded.load(after.data(),after.size(),error)&&compileBlueprint(loaded,source,error));
+    NX_EXPECT(!doc.authorActorAnimationStates(actor,0,"Run",graph,error));
     NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
 }
 

@@ -6843,7 +6843,7 @@ namespace nx
             return false;
         }
         if(!click)return true;
-        const float width=(panelRight-panelLeft-12)/(m_actorBlendPreview?8.f:7.f);
+        const float width=(panelRight-panelLeft-12)/8.f;
         if(width<=0)return true;
         if(y>=top+91&&y<top+113&&m_actorAnimationSkeleton&&model->bones.count())
         {
@@ -6910,6 +6910,17 @@ namespace nx
             return true;
         }
         if(!clip)return true;
+        if(control==7)
+        {
+            size_t graph=0;
+            if(m_document.authorActorAnimationStates(m_visualSelection,m_visualComponent,clip->name,graph,m_status))
+            {
+                saveActorTab();m_actorEditor=false;m_assetBrowser=false;m_actorAnimationOpen=false;
+                releasePlacementPreview();selectGraph(graph);
+                m_status="Named animation controller authored. Set desiredAnimation to a clip name from gameplay.";
+            }
+            return true;
+        }
         if(control==0||control==1)
         {
             const auto count=model->animations.count(),current=static_cast<u32>(look->animation);
@@ -6977,9 +6988,9 @@ namespace nx
         const bool blending=m_actorBlendPreview&&studioBlendDuration(look)>0;
         const std::string heading=blending?std::string("BLEND / ")+model->animations[m_actorBlendA].name+" + "+model->animations[m_actorBlendB].name:clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
         c.text(*m_font,heading.c_str(),left+6,top+3,accent);
-        const unsigned controls=blending?8u:7u;
+        const unsigned controls=8u;
         const float cell=(width-12)/static_cast<float>(controls);
-        const char* labels[]={blending?"Clip A":"Previous",blending?"Clip B":"Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off",blending?"Build graph":"Set default",m_actorAnimationSkeleton?"Bones on":"Bones off",blending?"Single clip":"Blend","States"};
+        const char* labels[]={blending?"Clip A":"Previous",blending?"Clip B":"Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off",blending?"Build graph":"Set default",m_actorAnimationSkeleton?"Bones on":"Bones off",blending?"Single clip":"Blend",blending?"States":"Clip graph"};
         for(unsigned i=0;i<controls;++i)
         {
             const float xx=left+6+cell*static_cast<float>(i);
