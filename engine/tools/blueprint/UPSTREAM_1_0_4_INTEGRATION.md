@@ -35,7 +35,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `engine/canvas/canvas.cpp`
 - [x] `engine/canvas/canvas.h` — non-overlapping line changes combined; compile pending
 - [ ] `engine/cmake/CheckSelfContained.cmake`
-- [ ] `engine/cmake/Xbox360.cmake`
+- [x] `engine/cmake/Xbox360.cmake` — upstream xcam library added to existing link list; compile pending
 - [ ] `engine/gpu/d3d11/d3d11_device.cpp`
 - [ ] `engine/gpu/d3d11/shaders/mesh.hlsl`
 - [ ] `engine/gpu/d3d11/shaders/mesh_source.h`
@@ -64,7 +64,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `engine/platform/uwp/platform_uwp.cpp`
 - [ ] `engine/platform/win32/platform_win32.cpp`
 - [ ] `engine/platform/windows/platform_windows.cpp`
-- [ ] `engine/platform/windows/platform_windows.h`
+- [x] `engine/platform/windows/platform_windows.h` — non-overlapping line changes combined; compile pending
 - [ ] `engine/platform/xbox360/machine_xbox360.cpp`
 - [ ] `engine/platform/xbox360/platform_xbox360.cpp`
 - [ ] `engine/platform/xboxog/console_xboxog.cpp`
@@ -100,7 +100,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `engine/ui/ui.cpp`
 - [ ] `engine/ui/ui.h`
 - [ ] `engine/video/video.cpp`
-- [ ] `engine/video/video.h`
+- [x] `engine/video/video.h` — non-overlapping line changes combined; compile pending
 - [ ] `engine/gpu/d3d12/d3d12_device.cpp`
 - [ ] `engine/gpu/metal/metal_device.mm`
 - [ ] `engine/gpu/spirv/shader_compiler.cpp`
@@ -117,3 +117,5 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 ## Acceptance before promotion
 
 Reconcile submodule ancestry and CMake; retain Studio renderer/lighting, native editor, branding, beta CI and all template behavior. Update the generated native API catalogue and reference media inventory, preserving permanent educational originals and private Save As copies. Run Quick and Windows development verification on exact integrated candidate, including native reference audit and template regressions. No numbered release. Compare upstream ancestry after a genuine two-parent merge.
+
+Decoder conflict: Studio `decodeAll` caps bytes (`size_t maxBytes`); upstream 1.0.4 caps frames (`u32 most`). Reconcile implementation and all call sites before selecting an API; do not silently reinterpret byte caps as frame counts.
