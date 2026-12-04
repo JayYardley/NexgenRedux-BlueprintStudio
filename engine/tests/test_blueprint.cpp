@@ -19,6 +19,7 @@
 #include "scene/hulls.h"
 #include "tools/blueprint/native_compile.h"
 #include "app/studio_terrain_preview.h"
+#include "app/studio_animation_preview.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/graph_geometry.h"
 #include "tools/blueprint/studio_appearance.h"
@@ -48,6 +49,23 @@ namespace
     {
         return host.compile("blueprint", "blueprint.as", text, strlen(text));
     }
+}
+
+NX_TEST(nativeStudioAnimationClipScrub)
+{
+    ModelData model;
+    ModelAnimation clip{};snprintf(clip.name,sizeof(clip.name),"Walk");clip.length=2;
+    model.animations.push(clip);
+    Asset asset;asset.model=&model;Appearance look{};look.model=&asset;look.animation=0;look.speed=1;look.change=0.5f;look.bentReady=true;
+    NX_EXPECT(studioAnimationClip(&look)&&studioSeekAnimation(&look,1.5f));
+    NX_EXPECT(look.time==1.5f&&look.speed==0&&look.change==0&&!look.bentReady&&!look.loop);
+    NX_EXPECT(studioSeekAnimation(&look,99)&&look.time==2);
+    NX_EXPECT(!studioAdvanceAnimation(&look,0.05f,false)&&look.time==2);
+    NX_EXPECT(studioAdvanceAnimation(&look,0.05f,true)&&fabsf(look.time-0.05f)<0.001f);
+    NX_EXPECT(studioSeekAnimation(&look,-1)&&look.time==0);
+    NX_EXPECT(!studioSeekAnimation(&look,NAN)&&look.time==0);
+    look.animation=-1;NX_EXPECT(!studioSeekAnimation(&look,1)&&!studioAnimationClip(&look));
+    NX_EXPECT(model.animations[0].length==2&&std::string(model.animations[0].name)=="Walk");
 }
 
 NX_TEST(blueprintSavedSnapshotDiff)

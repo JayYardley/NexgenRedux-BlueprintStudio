@@ -271,3 +271,7 @@ The navigator and node library/details dock can independently hide or restore vi
 ## Beta 3 release regression fixes
 
 Regenerated the legacy compiler fixture using the repository generator. Corrected borrowed Entity handle ownership in Space::activateActorCamera, actorComponent and validEntity using the established @+ registration convention; added a direct reference-count test. The release sanitizer reported eight 72-byte allocations (consistent with EntityRef allocation size), so the normal native CI now also runs a symbolized ASan runtime job with leak detection and the generated fixture/legacy compiler consistency check. Full verification is required before release.
+
+## Animation Studio first native slice (development)
+
+The actor viewport now exposes a clip preview panel based on loaded ModelData and the existing Space::play and native skinning path. Preview transport is editor-only; Set default explicitly saves the selected component animation through the normal undoable actor property command. Next: clip list/search, bone/socket display and state machine/1D blend authoring using the existing native engine rather than a replacement animation system. See FEATURE_REGISTER.md for exact verification and limitations.

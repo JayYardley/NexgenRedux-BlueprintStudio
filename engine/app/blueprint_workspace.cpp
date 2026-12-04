@@ -12,6 +12,7 @@
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_script_objects.h"
 #include "app/studio_terrain_preview.h"
+#include "app/studio_animation_preview.h"
 #include "tools/blueprint/studio_forest_preview.h"
 #include "tools/blueprint/studio_procedural_preview.h"
 #include "script/script_host.h"
@@ -2664,6 +2665,7 @@ namespace nx
         releaseStudioPlacementWorld(m_placementWorld,m_placementTerrainHost);
         m_sceneScriptTerrain=false;m_sceneTerrainEditable=false;m_sceneCallbackTerrain=false;m_sceneTerrainPreviewError.clear();
         m_placementReady=false;m_placementRevision=static_cast<size_t>(-1);m_placementScreen.clear();m_actorPreviewId.clear();m_actorPreviewRoot=0;
+        m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationClock=0;
     }
     void BlueprintWorkspace::runConstructionPreview(Services& s,const std::string& owner,const std::string& id,const std::string& actorJson,const std::string& folder)
     {
@@ -6665,7 +6667,7 @@ namespace nx
     }
     void BlueprintWorkspace::leaveActorViewport(bool library)
     {
-        saveActorTab();cancelActorDrag();m_actorOrbit=false;m_actorCollisionMenu=false;m_actorEditor=false;m_assetBrowser=library;releasePlacementPreview();
+        saveActorTab();cancelActorDrag();m_actorOrbit=false;m_actorCollisionMenu=false;m_actorAnimationOpen=false;m_actorEditor=false;m_assetBrowser=library;releasePlacementPreview();
         for(const auto& tab:m_actorTabs)if(tab.id==m_actorTabId)
         {
             const auto found=std::find_if(m_document.graphs.begin(),m_document.graphs.end(),[&](const BlueprintDocument::Graph& g){return g.owner==tab.returnGraph.first&&g.name==tab.returnGraph.second;});
@@ -6776,6 +6778,105 @@ namespace nx
         {saveActorTab();m_actorEditor=false;m_assetBrowser=false;releasePlacementPreview();selectGraph(i);m_status=construction?"Construction runs at actor spawn, before Start.":"Actor event graph. Return to viewport with the Actor viewport tab.";return;}
         m_status="Class graph not found.";
     }
+    bool BlueprintWorkspace::updateActorAnimation(Services& s,float x,float y,bool left,bool click,float right)
+    {
+        if(click&&in(x,y,474,39,610,69))
+        {
+            m_actorAnimationOpen=!m_actorAnimationOpen;
+            m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;
+            if(!m_actorAnimationOpen)releasePlacementPreview();
+            return true;
+        }
+        if(!m_actorAnimationOpen)return false;
+        const float panelLeft=kLeft+8,panelRight=right-8,top=kBottom-92;
+        const bool inside=in(x,y,panelLeft,top,panelRight,kBottom-4);
+        const double now=s.platform->seconds();
+        const float delta=static_cast<float>(std::clamp(now-m_actorAnimationClock,0.0,0.1));
+        m_actorAnimationClock=now;
+        const auto id=actorPreviewEntity();
+        auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
+        const auto* model=studioAnimationModel(look);
+        if(!model||!model->animations.count())
+        {m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;return inside;}
+        auto& space=m_placementWorld->space();
+        if(id!=m_actorAnimationEntity)
+        {
+            m_actorAnimationEntity=id;m_actorAnimationPlaying=m_actorAnimationScrub=false;
+            if(!studioAnimationClip(look))studioSelectAnimation(space,id,0);
+        }
+        if(m_actorAnimationPlaying&&!studioAdvanceAnimation(look,delta,m_actorAnimationLoop))m_actorAnimationPlaying=false;
+        const auto* clip=studioAnimationClip(look);
+        if(!clip)return inside;
+        const float trackLeft=panelLeft+10,trackRight=panelRight-10;
+        if(m_actorAnimationScrub|| (click&&in(x,y,trackLeft,top+48,trackRight,top+76)))
+        {
+            if(left&&trackRight>trackLeft)
+            {
+                m_actorAnimationPlaying=false;m_actorAnimationScrub=true;
+                studioSeekAnimation(look,std::clamp((x-trackLeft)/(trackRight-trackLeft),0.f,1.f)*clip->length);
+            }
+            else m_actorAnimationScrub=false;
+            return true;
+        }
+        if(!inside)return false;
+        if(!click)return true;
+        const float width=(panelRight-panelLeft-12)/5.f;
+        if(width<=0||y<top+22||y>=top+46)return true;
+        const int control=static_cast<int>((x-panelLeft-6)/width);
+        if(control==0||control==1)
+        {
+            const auto count=model->animations.count(),current=static_cast<u32>(look->animation);
+            const u32 index=control==0?(current?current-1:count-1):(current+1)%count;
+            m_actorAnimationPlaying=false;studioSelectAnimation(space,id,index);
+        }
+        else if(control==2)
+        {
+            if(!m_actorAnimationPlaying&&look->time>=clip->length)studioSeekAnimation(look,0);
+            m_actorAnimationPlaying=!m_actorAnimationPlaying;
+        }
+        else if(control==3)m_actorAnimationLoop=!m_actorAnimationLoop;
+        else if(control==4)
+        {
+            const std::string name=clip->name;
+            if(m_document.setVisualActorProperty(m_visualSelection,m_visualComponent,"animate",name,m_status))
+            {m_status="Default animation saved. Ctrl+Z undoes it.";m_actorAnimationPlaying=false;}
+        }
+        return true;
+    }
+
+    void BlueprintWorkspace::drawActorAnimation(Canvas& c,float right)
+    {
+        if(!m_actorAnimationOpen)return;
+        const float left=kLeft+8,end=right-8,top=kBottom-92,width=end-left;
+        if(width<40)return;
+        c.rect(left,top,width,88,studioPanel);c.rectLine(left,top,width,88,1,studioBorder);
+        const auto id=actorPreviewEntity();
+        const auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
+        const auto* model=studioAnimationModel(look);
+        const auto* clip=studioAnimationClip(look);
+        c.clip(left+6,top,width-12,88);
+        if(!clip)
+        {
+            c.text(*m_font,"ANIMATION STUDIO",left+6,top+3,accent);
+            c.text(*m_font,model?"No playable clip on this component.":"Select a component with a loaded animated model.",left+6,top+30,muted);c.noClip();return;
+        }
+        c.text(*m_font,(std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")").c_str(),left+6,top+3,accent);
+        const float cell=(width-12)/5.f;
+        const char* labels[]={"Previous","Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off","Set default"};
+        for(unsigned i=0;i<5;++i)
+        {
+            const float xx=left+6+cell*static_cast<float>(i);
+            studioButton(c,xx,top+22,cell-3,24,studioRaised,studioBorder);
+            c.text(*m_font,labels[i],xx+(cell-3)*0.5f,top+25,text,Align::Center);
+        }
+        const float a=left+10,z=end-10;
+        const float part=clip->length>0?std::clamp(look->time/clip->length,0.f,1.f):0.f;
+        c.rect(a,top+55,z-a,8,studioField);c.rect(a,top+55,(z-a)*part,8,accent);
+        c.circle(a+(z-a)*part,top+59,5,text);
+        c.text(*m_font,(sceneNumber(look->time)+" / "+sceneNumber(clip->length)+" s | "+std::to_string(model->bones.count())+" bones | Preview only").c_str(),a,top+68,muted);
+        c.noClip();
+    }
+
     void BlueprintWorkspace::updateActorEditor(Services& s,float x,float y,bool left,bool click,unsigned pressed)
     {
         auto& input=*s.input;
@@ -6889,6 +6990,7 @@ namespace nx
         }
         const float right=kWidth-m_actorRightPanel;
         const float fieldWidth=(m_actorRightPanel-16.f)/3.f;
+        if(updateActorAnimation(s,x,y,left,click,right))return;
         const bool orbit=input.raw().mouseButtons[1]||input.raw().mouseButtons[2];
         if(m_actorOrbit&&orbit)
         {
@@ -7078,6 +7180,7 @@ namespace nx
             c.clip(12,24,kWidth-270,15);c.text(*m_font,m_actorConstructionStatus.c_str(),12,24,muted);c.noClip();
         }
         button(12,39,138,"Content");button(158,39,150,"Event graph");button(316,39,150,"Add to screen");
+        button(474,39,136,m_actorAnimationOpen?"Animation: ON":"Animation Studio");
         const float right=kWidth-m_actorRightPanel;
         const float fieldWidth=(m_actorRightPanel-16.f)/3.f;
         // Compact independent transform tools, with selected state and glyphs.
@@ -7220,6 +7323,7 @@ namespace nx
         button(kLeft+12,kTop+8,90,"Orbit L");button(kLeft+108,kTop+8,90,"Orbit R");button(kLeft+204,kTop+8,90,"Reset");button(kLeft+300,kTop+8,90,"Focus");
         if(right-kLeft>=510)button(kLeft+396,kTop+8,102,"Lighting...");
         if(right-kLeft>640)c.text(*m_font,"Perspective",right-12,kTop+14,muted,Align::Right);
+        drawActorAnimation(c,right);
         c.rect(kLeft-2,kTop,4,kBottom-kTop,studioBorder);c.rect(right-2,kTop,4,kBottom-kTop,studioBorder);
         c.rect(0,kBottom,kWidth,kHeight-kBottom,studioChrome);
         c.clip(10,kBottom+4,kWidth-20,34);c.text(*m_font,(previewLightingStatus(true)+" | "+(m_placementOmitted?"Preview unavailable for this definition; "+m_status:m_status)).c_str(),12,kBottom+10,text);c.noClip();
@@ -11720,7 +11824,7 @@ namespace nx
             if(m_widgetSplitter||m_splitter||m_sceneSplitter){m_widgetSplitter=m_splitter=m_sceneSplitter=0;saveLayout(s);return;}
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
-            if(m_actorEditor){if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
+            if(m_actorEditor){if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_actorAnimationOpen&&!m_visualInput&&m_actorDragAxis<0){m_actorAnimationOpen=false;releasePlacementPreview();return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
             if(!m_sceneTerrainStroke.empty()){releasePlacementPreview();m_status="Terrain stroke cancelled.";return;}
             if(m_assetBrowser){if(m_widgetDesigner&&!m_widgetChoiceProperty.empty()){m_widgetChoiceProperty.clear();return;}if(m_widgetDesigner&&m_targetResolutionMenu){m_targetResolutionMenu=false;return;}if(m_sceneCollisionMenu){m_sceneCollisionMenu=false;return;}if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}

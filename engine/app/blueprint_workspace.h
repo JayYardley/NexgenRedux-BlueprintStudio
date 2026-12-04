@@ -312,6 +312,11 @@ namespace nx
         std::vector<std::string> m_actorAxisValues;
         bool m_actorCollision=true,m_actorOrbit=false;
         bool m_actorCollisionMenu=false;
+        bool m_actorAnimationOpen=false,m_actorAnimationPlaying=false,m_actorAnimationLoop=true,m_actorAnimationScrub=false;
+        unsigned m_actorAnimationEntity=0;
+        double m_actorAnimationClock=0;
+        bool updateActorAnimation(Services& services,float x,float y,bool left,bool click,float right);
+        void drawActorAnimation(Canvas& canvas,float right);
         float m_actorCollisionMenuY=0;
         float m_actorPitch=0.576375f,m_actorOrbitX=0,m_actorOrbitY=0;
         float m_actorFocus[3]={};
