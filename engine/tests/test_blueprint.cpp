@@ -3452,6 +3452,32 @@ NX_TEST(nativeImportedVectorArithmeticMatchesOriginal)
     }
 }
 
+NX_TEST(nativeImportedPureMemberChainsMatchOriginal)
+{
+    const std::string original=R"(class MemberDemo : Screen {
+        void onEnter() {
+            Vec3 a=Vec3(3,4,0);
+            float x=a.normalized().x;
+            float y=(a+Vec3(0,1,0)).normalized().y;
+            float len=Vec3(6,8,0).normalized().length();
+            float trigger=Input::padTriggers(0).x;
+            if(x>0.59f && x<0.61f && y>0.85f && y<0.87f && len>0.99f && len<1.01f && trigger>=0)
+                Save::set("chain","ok");
+        }
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Pure member runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto* code:std::vector<const std::string*>{&original,&generated})
+    {
+        Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+        rig.platform.files["showcase/imported/screen.json"]="{\"title\":\"Member chains\"}";
+        rig.platform.files["showcase/imported/main.as"]=*code;
+        if(!rig.screens.init(rig.services,"showcase","imported")){NX_EXPECT(false);return;}
+        rig.step(3);NX_EXPECT(!rig.screens.failed()&&strcmp(rig.save.get("chain",""),"ok")==0);
+    }
+}
+
 NX_TEST(nativeImportedScreenAndOriginalProduceSameState)
 {
     const std::string original=R"(class Original : Screen {

@@ -487,7 +487,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1943);
+    NX_EXPECT(blueprintCatalogue().size()==1958);
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
@@ -823,10 +823,10 @@ NX_TEST(nativeBuiltinOperatorsHaveConsistentTypedPinsAndCompile)
         bool authored=doc.addNode(0,spec.id,0,0,error)&&doc.addNode(0,setter,0,0,error)&&
             doc.connect(0,0,"then",2,"in",error)&&doc.connect(0,1,"result",2,"value",error);
         for(const auto& p:spec.inputs)
-            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"hello":p.type=="bool"?"true":p.type=="Vec3"?"1,2,3":"2",error);
+            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"hello":p.type=="bool"?"true":p.type=="Vec3"?"1,2,3":p.type=="Vec2"?"1,2":"2",error);
         NX_EXPECT(authored&&compileBlueprint(doc,source,error));
     }
-    NX_EXPECT(operators==108);
+    NX_EXPECT(operators==114);
 }
 
 NX_TEST(nativeProjectScreensOwnTheirStateAndFunctions)
@@ -3313,6 +3313,32 @@ NX_TEST(nativeImportVectorArithmeticAndNativeMethods)
     }
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen {void onEnter(){Vec3 a=Vec3(1,2,3);a/=2;}}",doc,error));
     std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+}
+
+NX_TEST(nativeImportChainedPureMemberReads)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const char* original=R"(class MemberDemo : Screen {
+        void onEnter() {
+            Vec3 a=Vec3(3,4,0);
+            float x=a.normalized().x;
+            float y=(a+Vec3(0,1,0)).normalized().y;
+            float len=Vec3(6,8,0).normalized().length();
+            float trigger=Input::padTriggers(0).x;
+            if(x>0.59f && y>0.8f && len>0.99f && trigger>=0)
+                Save::set("chain","ok");
+        }
+    })";
+    if(!importBlueprintScreen(original,doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Pure member chains: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(source.find("Input::padTriggers(")!=std::string::npos&&source.find(".normalized()")!=std::string::npos&&source.find(".length()")!=std::string::npos);
+    for(const char* bad:{"class Bad : Screen {void onEnter(){float x=Vec3().unknown().x;}}",
+        "class Bad : Screen {void onEnter(){Entity@ e=Space::spawn(Vec3());float x=e.place.x;e.place.x=4;}}",
+        "class Bad : Screen {void onEnter(){float x=Space::spawn(Vec3()).place.x;}}"})
+    {
+        NX_EXPECT(!importBlueprintScreen(bad,doc,error));
+        std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+    }
 }
 
 NX_TEST(nativeImportNamedReduxColorsStayTypedAndRespectLocalScope)

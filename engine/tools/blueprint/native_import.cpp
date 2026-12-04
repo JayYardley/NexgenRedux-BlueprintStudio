@@ -552,12 +552,37 @@ namespace nx
                 }
                 return field(id,v,instanceOnly);
             }
+            // Consume further typed read-only member operations on an expression result.
+            // Do not lift an action call or turn a mutable lvalue chain into a copy.
+            bool postfix(Value& v)
+            {
+                unsigned count=0;
+                while(take("."))
+                {
+                    if(++count>16)return fail("Member chain limit exceeded.");
+                    std::string member;if(!name(member))return false;
+                    Value receiver=v;
+                    if(is("("))
+                    {
+                        std::vector<Value> args;if(!arguments(args))return false;
+                        if(!blueprintArrayElement(receiver.type).empty())
+                        {if(!arrayMethod(member,receiver,args,v,nullptr))return false;}
+                        else if(!blueprintObjectTypeName(receiver.type).empty())
+                        {if(!objectCall(receiver,member,args,v,nullptr))return false;}
+                        else if(!api(member,args,&receiver,true,"",v,nullptr))return false;
+                    }
+                    else if(!blueprintObjectTypeName(receiver.type).empty())
+                    {if(!objectRead(receiver,member,v))return false;}
+                    else if(!api(member,{},&receiver,true,"get",v,nullptr))return false;
+                }
+                return true;
+            }
             struct Depth {unsigned& n;explicit Depth(unsigned& d):n(d){++n;}~Depth(){--n;}};
             bool unary(Value& v)
             {
                 Depth d(nesting);if(nesting>64)return fail("Expression nesting limit exceeded.");
                 const bool neg=take("-"),notOp=!neg&&take("!");
-                if(!neg&&!notOp)return primary(v);
+                if(!neg&&!notOp)return primary(v)&&postfix(v);
                 if(neg&&peek().kind==Kind::Number)
                 {
                     if(!numeric(v))return false;
