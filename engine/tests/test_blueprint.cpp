@@ -6619,3 +6619,38 @@ NX_TEST(blueprintSceneActorSetEditsPreserveExecutionAndUndo)
     for(const char* kind:{"light","camera","trigger"})NX_EXPECT(doc.createPlacedPrimitive("Screen",kind,"0,1,0",actor,error));
     NX_EXPECT(compileBlueprint(doc,source,error));
 }
+
+NX_TEST(nativeImportedQuaternionRotationMatchesOriginal)
+{
+    const std::string original=R"(Quat globalTurn = Quat();
+    class RotationDemo : Screen {
+        Quat base = Quat(0,0,0,1);
+        Quat turn(const Quat &in start, const Quat &in finish) {
+            return start.slerp(finish,0.5f).normalized();
+        }
+        void onEnter() {
+            Quat yaw=Quat(Vec3(0,90,0));
+            Quat axis=Quat(Vec3(0,1,0),90);
+            Quat combined=yaw*axis.inverse();
+            Quat half=turn(base,yaw);
+            globalTurn=half;
+            Vec3 rotated=yaw*Vec3(0,0,1);
+            float x=rotated.x;
+            float angle=globalTurn.angleTo(yaw);
+            float originalAngle=combined.angleTo(Quat());
+            if(x*x>0.99f && angle>44.9f && angle<45.1f && originalAngle<0.1f)
+                Save::set("quaternion","ok");
+        }
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Quaternion runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto* code:std::vector<const std::string*>{&original,&generated})
+    {
+        Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+        rig.platform.files["showcase/imported/screen.json"]="{\"title\":\"Quaternion import\"}";
+        rig.platform.files["showcase/imported/main.as"]=*code;
+        if(!rig.screens.init(rig.services,"showcase","imported")){NX_EXPECT(false);return;}
+        rig.step(3);NX_EXPECT(!rig.screens.failed()&&strcmp(rig.save.get("quaternion",""),"ok")==0);
+    }
+}

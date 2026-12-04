@@ -209,7 +209,7 @@ namespace nx
                     if(!expect("&")||!expect("in"))return false;
                     const auto element=blueprintArrayElement(pin.type);
                     const auto& value=element.empty()?pin.type:element;
-                    if(value!="string"&&value!="Vec2"&&value!="Vec3"&&value!="Color"&&value!="int"&&value!="uint"&&
+                    if(value!="string"&&value!="Vec2"&&value!="Vec3"&&value!="Color"&&value!="Quat"&&value!="int"&&value!="uint"&&
                         value!="int64"&&value!="uint64"&&value!="float"&&value!="double"&&value!="bool")
                         return fail("Unsupported read-only reference parameter type.");
                 }
@@ -328,7 +328,7 @@ namespace nx
                 const BlueprintNodeSpec* selected=nullptr;int best=0;bool ambiguous=false;
                 for(const auto& spec:blueprintCatalogue())
                 {
-                    if((spec.id.rfind("api:",0)!=0&&spec.id!="create:playlist"&&spec.id!="create:websocket"&&spec.id!="space:terrain-height"&&spec.id!="space:drawn-at"&&spec.id!="string:format-int"&&!spec.id.starts_with("vec3:")&&spec.id!="vec2:x"&&spec.id!="vec2:y"&&spec.id!="math:sin"&&spec.id!="math:cos")||spec.member!=(target!=nullptr)||spec.property!=property||spec.hasOut||spec.pure!=pure)continue;
+                    if((spec.id.rfind("api:",0)!=0&&spec.id!="create:playlist"&&spec.id!="create:websocket"&&spec.id!="space:terrain-height"&&spec.id!="space:drawn-at"&&spec.id!="string:format-int"&&!spec.id.starts_with("vec3:")&&!spec.id.starts_with("quat:")&&spec.id!="vec2:x"&&spec.id!="vec2:y"&&spec.id!="math:sin"&&spec.id!="math:cos")||spec.member!=(target!=nullptr)||spec.property!=property||spec.hasOut||spec.pure!=pure)continue;
                     if((property.empty()?spec.call:propertyName(spec))!=id)continue;
                     // Never guess an overload or silently introduce a numeric/handle conversion.
                     if(!pure&&spec.result!="void"&&!blueprintSpec("capture:"+spec.result))continue;
@@ -526,11 +526,18 @@ namespace nx
                         size_t n;if(!add("cast:"+args[0].type+":"+id,n)||!bind(n,"a",args[0]))return false;
                         v={id,"","result",n};return true;
                     }
-                    if(id=="Vec2"||id=="Vec3"||id=="Color")
+                    if(id=="Quat"&&(args.size()==1||args.size()==2))
+                        return api(id,args,nullptr,true,"",v,nullptr);
+                    if(id=="Vec2"||id=="Vec3"||id=="Color"||id=="Quat")
                     {
                         const auto kind="make:"+id;const auto* spec=blueprintSpec(kind);
                         if((id=="Vec2"||id=="Vec3")&&args.empty()&&spec)
                             args.resize(spec->inputs.size(),Value{"float","0","",static_cast<size_t>(-1)});
+                        if(id=="Quat"&&args.empty())
+                        {
+                            args.resize(4,Value{"float","0","",static_cast<size_t>(-1)});
+                            args[3].literal="1";
+                        }
                         if(id=="Color"&&args.size()==3)args.push_back({"float","1","",static_cast<size_t>(-1)});
                         if(!spec||args.size()!=spec->inputs.size())return fail("Constructor requires all typed components.");
                         size_t n;if(!add(kind,n))return false;
@@ -635,7 +642,8 @@ namespace nx
                     const auto op=peek().text;const int p=precedence(op);++at;
                     Value b;if(!expression(b,p+1))return false;
                     std::string operandType=v.type;
-                    if(v.type!=b.type&&!((v.type=="Vec3"||v.type=="Vec2")&&(op=="*"||op=="/")&&conversionRank(b,"float")>=0))
+                    const bool quatVector=v.type=="Quat"&&b.type=="Vec3"&&op=="*";
+                    if(v.type!=b.type&&!quatVector&&!((v.type=="Vec3"||v.type=="Vec2")&&(op=="*"||op=="/")&&conversionRank(b,"float")>=0))
                     {
                         // Match native promotion when the integer literal fits exactly.
                         const Value& integer=v.type=="int"?v:b;
@@ -646,7 +654,7 @@ namespace nx
                         operandType=other.type;
                     }
                     const std::unordered_map<std::string,std::string> kinds={{"+","add"},{"-","subtract"},{"*","multiply"},{"/","divide"},{"%","mod"},{"==","equal"},{"!=","not_equal"},{"<","less"},{"<=","less_equal"},{">","greater"},{">=","greater_equal"},{"&&","and"},{"||","or"}};
-                    const auto kind=kinds.at(op)+":"+operandType;const auto* spec=blueprintSpec(kind);
+                    const auto kind=quatVector?std::string("quat:rotate-vector"):kinds.at(op)+":"+operandType;const auto* spec=blueprintSpec(kind);
                     size_t n;if(!spec)return fail("Unsupported typed operator.");
                     if(!add(kind,n)||!bind(n,"a",v)||!bind(n,"b",b))return false;
                     v={spec->result,"","result",n};
@@ -995,7 +1003,7 @@ namespace nx
                         const auto* spec=blueprintSpec(kind);
                         const bool vectorScale=(before.type=="Vec2"||before.type=="Vec3")&&operation==std::string("multiply")&&conversionRank(v,"float")>=0;
                         // Native vector bindings implement +=, -= and *=, but not /=.
-                        if(!spec||(!vectorScale&&v.type!=before.type)||spec->result!=before.type)return fail("Unsupported compound assignment types.");
+                        if(before.type=="Quat"||!spec||(!vectorScale&&v.type!=before.type)||spec->result!=before.type)return fail("Unsupported compound assignment types.");
                         size_t n;if(!add(kind,n)||!bind(n,"a",before)||!bind(n,"b",v))return false;
                         v={spec->result,"","result",n};
                     }
@@ -1123,6 +1131,7 @@ namespace nx
             bool componentDefault(const std::string& type,std::string& value)
             {
                 if(!expect("("))return false;
+                if(type=="Quat"&&take(")")){value="0,0,0,1";return true;}
                 do
                 {
                     const bool negative=take("-");
@@ -1163,7 +1172,7 @@ namespace nx
                     auto& declaredFields=classFields[owner];
                     const bool behaviour=owner.rfind("behaviour:",0)==0;
                     std::string type,id;if(!declaredType(type)||!name(id))return false;
-                    const bool componentType=type=="Vec2"||type=="Vec3"||type=="Color";
+                    const bool componentType=type=="Vec2"||type=="Vec3"||type=="Color"||type=="Quat";
                     // A numeric first argument distinguishes a constructor initializer from a method signature.
                     if(is(";")||is("=")||is(",")||(is("(")&&(!blueprintArrayElement(type).empty()||
                         (componentType&&(tokens[at+1].kind==Kind::Number||tokens[at+1].text=="-")))))
@@ -1253,7 +1262,7 @@ namespace nx
                     {
                         // Preserve only types supported by the native function signature model.
                         const auto supported=[](const std::string& t)
-                        {return blueprintLiteralType(t)||t=="Vec2"||t=="Vec3"||t=="Color"||supportedHandle(t)||!blueprintObjectTypeName(t).empty();};
+                        {return blueprintLiteralType(t)||t=="Vec2"||t=="Vec3"||t=="Color"||t=="Quat"||supportedHandle(t)||!blueprintObjectTypeName(t).empty();};
                         if(type!="void"&&!supported(type))return fail("Unsupported function return type.");
                         std::vector<BlueprintPin> parameters;
                         if(!is(")"))

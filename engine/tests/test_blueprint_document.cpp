@@ -3743,3 +3743,41 @@ NX_TEST(nativeQuaternionPinsAndFieldsRoundTrip)
     NX_EXPECT(restored.serialize(bytes,error)&&compileBlueprint(restored,source,error));
     NX_EXPECT(source.find("Quat bp_global_orientation")!=std::string::npos&&source.find("bp_global_orientation = bp_var_rotation")!=std::string::npos);
 }
+
+NX_TEST(nativeImportQuaternionConstructorsAndOperators)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const char* original=R"(Quat globalTurn = Quat();
+    class RotationDemo : Screen {
+        Quat base = Quat(0,0,0,1);
+        Quat turn(const Quat &in start, const Quat &in finish) {
+            return start.slerp(finish,0.5f).normalized();
+        }
+        void onEnter() {
+            Quat yaw=Quat(Vec3(0,90,0));
+            Quat axis=Quat(Vec3(0,1,0),90);
+            Quat combined=yaw*axis.inverse();
+            Quat half=turn(base,yaw);
+            globalTurn=half;
+            Vec3 rotated=yaw*Vec3(0,0,1);
+            float x=rotated.x;
+            float angle=globalTurn.angleTo(yaw);
+            float originalAngle=combined.angleTo(Quat());
+            if(x*x>0.99f && angle>44.9f && angle<45.1f && originalAngle<0.1f)
+                Save::set("quaternion","ok");
+        }
+    })";
+    if(!importBlueprintScreen(original,doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Quaternion import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const char* kind:{"make:Quat","quat:from-euler","quat:axis-angle","multiply:Quat","quat:rotate-vector","quat:inverse","quat:slerp","quat:normalized","quat:angle-to","global:set:Quat"})
+    {
+        bool found=false;for(const auto& graph:reopened.graphs)for(const auto& node:graph.nodes)if(node.kind==kind)found=true;
+        NX_EXPECT(found);
+    }
+    NX_EXPECT(source.find("const Quat &in bp_arg_start")!=std::string::npos);
+    for(const char* bad:{"class Bad : Screen {void f(Quat &out q){}}","class Bad : Screen {void f(const Quat &in q){q=Quat();}}","class Bad : Screen {void onEnter(){Quat q=Quat(1,2,3);}}","class Bad : Screen {void onEnter(){Quat q=Quat();q*=Quat();}}"})
+    {
+        NX_EXPECT(!importBlueprintScreen(bad,doc,error));
+        std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+    }
+}

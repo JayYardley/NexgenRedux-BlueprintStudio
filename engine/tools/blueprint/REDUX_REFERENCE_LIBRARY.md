@@ -90,3 +90,6 @@ Beta 9 read-only reference parameters now have a native signature representation
 
 ### Upstream 1.0.4 media reconciliation (staging)
 All 100 permanent reference IDs and 243 asset paths were compared against the complete new pinned Git tree; no additions/removals. Fourteen demo script blobs changed. Prior pin `6f4235eec315a32f4bb4f7eee2f7a6805360a819` remains recorded for historical reproducibility. Rerun original/generated native reference audit on the exact integrated candidate; no import or behavioral parity claimed.
+
+### Beta 9 quaternion importer
+Native quaternion constructors, literal identity/XYZW defaults, value variables and read-only function parameters, pure rotation methods and typed multiplication now have graph mappings. Arbitrary initializer expressions, quaternion component mutation, compound assignment and unsupported native APIs remain explicit diagnostics. The permanent media and educational reference policy are unchanged. The exact audit and original/generated runtime comparison must pass before claiming demo conversion improvements.
