@@ -2733,13 +2733,24 @@ namespace nx
         auto& space=m_placementWorld->space();space.init(s.solids);
         const auto folder="own/"+m_document.assetRoot+"/"+owner;
         unsigned shown=0,failed=0;
-        m_sceneScriptTerrain=false;
+        m_sceneScriptTerrain=false;m_sceneTerrainEditable=false;
         if(!classPreview&&m_visualWorkspace)
         {
             const auto sites=studioScriptObjects(m_document,owner);
             const StudioScriptObject* terrain=nullptr;unsigned count=0;
             for(const auto& site:sites)if(site.terrain){terrain=&site;++count;}
-            if(count==1&&terrain)m_sceneScriptTerrain=space.makeLand(terrain->seed,terrain->squares,terrain->spacing,terrain->height,terrain->roughness,terrain->island);
+            if(count==1&&terrain)
+            {
+                m_sceneScriptTerrain=space.makeLand(terrain->seed,terrain->squares,terrain->spacing,terrain->height,terrain->roughness,terrain->island);
+                std::vector<StudioTerrainBrush> brushes;size_t last=0;
+                m_sceneTerrainEditable=m_sceneScriptTerrain&&studioTerrainBrushes(m_document.graphs[terrain->graph],terrain->node,brushes,last);
+                if(m_sceneTerrainEditable)for(const auto& b:brushes)
+                {
+                    if(b.mode==1)space.raise(b.x,b.z,b.radius,b.amount);
+                    else if(b.mode==2)space.smooth(b.x,b.z,b.radius,b.amount);
+                    else space.paint(b.x,b.z,b.radius,{b.color[0],b.color[1],b.color[2],b.color[3]},b.amount);
+                }
+            }
         }
         if(classPreview)
         {
@@ -4006,6 +4017,15 @@ namespace nx
             if(in(gx,gy,8,314,m_sceneLeftWidth-4,344)){openWidgetWorkspace(s,true);return;}
             if(in(gx,gy,8,346,m_sceneLeftWidth-4,378)){std::string id;if(m_document.createLaunchpadActor(id,m_status)){m_sceneContentFirst=m_document.visualAssets().size()-1;m_status="Launch Pad added to Content. Drag into a player template; edit its Trigger event graph.";}return;}
             if(in(gx,gy,8,456,m_sceneLeftWidth-4,488)){launchSceneEditor(s);return;}
+            if(in(gx,gy,8,490,m_sceneLeftWidth-4,518))
+            {
+                if(!m_sceneTerrainEditable){m_sceneTerrainBrush=0;m_status="Terrain brushes require one literal finite land generator with supported startup edits.";return;}
+                m_sceneTerrainBrush=(m_sceneTerrainBrush+1)%5;
+                if(m_sceneTerrainBrush){m_sceneFourViews=false;setSceneView(1);m_placementReady=false;m_status="Click terrain in Top view; each dab is an undoable graph edit.";}
+                else m_status="Terrain brush disabled.";
+                return;
+            }
+            if(in(gx,gy,8,520,m_sceneLeftWidth-4,546)){m_sceneTerrainRadius=(m_sceneTerrainRadius+1)%4;return;}
             if(in(gx,gy,8,548,m_sceneLeftWidth-4,580)){openTileEditor(s);return;}
             if(in(gx,gy,(m_sceneLeftWidth+4),76,layout.right+ox,108))
             {
@@ -4053,6 +4073,26 @@ namespace nx
                 return;
             }
         }
+        if(m_sceneTerrainBrush&&click&&!m_sceneOrbit&&!m_scenePan&&!raw.mouseButtons[1]&&
+            in(x,y,layout.left,layout.top,layout.right,layout.bottom))
+        {
+            if(!m_sceneTerrainEditable||!m_placementWorld||m_placement3D||m_sceneView!=1||m_sceneFourViews)
+            {m_status="Use a single Top view and eligible finite terrain for brushes.";return;}
+            float point[3]={};if(!sceneWorldPoint(x,y,0,point))return;
+            const auto sites=studioScriptObjects(m_document,owner);
+            for(const auto& site:sites)if(site.terrain)
+            {
+                const float half=static_cast<float>(site.squares)*site.spacing*0.5f;
+                if(std::abs(point[0])>half||std::abs(point[2])>half){m_status="Brush is outside the terrain.";return;}
+                const float radii[]={4,8,16,32};
+                const unsigned mode=m_sceneTerrainBrush<=2?1u:m_sceneTerrainBrush==3?2u:3u;
+                const float amount=m_sceneTerrainBrush==1?1.f:m_sceneTerrainBrush==2?-1.f:0.5f;
+                if(m_document.appendTerrainBrush(site.graph,site.node,mode,point[0],point[2],radii[m_sceneTerrainRadius],amount,"0.24,0.55,0.20,1",m_status))
+                {m_placementReady=false;m_status="Terrain brush committed; Ctrl+Z to undo.";}
+                return;
+            }
+            return;
+        }
         if(in(x,y,layout.left,layout.top,layout.right,layout.bottom)||m_sceneOrbit||m_scenePan)updateVisualPlacement(s,x,y,left,click);
         else m_sceneCameraMoving=false;
     }
@@ -4079,7 +4119,10 @@ namespace nx
         c.paragraph(*m_font,"Drag actors into the viewport. Select an instance to edit its class or graph.",12,388,m_sceneLeftWidth-24,muted);
         button(8,420,m_sceneLeftWidth-12,m_sceneScriptView?"Show placed actors":"Script objects / audit");
         button(8,456,m_sceneLeftWidth-12,"Edit native scene file");
-        c.paragraph(*m_font,"Save in Redux's scene editor, then Escape to return.",12,494,m_sceneLeftWidth-24,muted);
+        const char* brushNames[]={"Terrain: Off","Terrain: Raise","Terrain: Lower","Terrain: Smooth","Terrain: Paint green"};
+        const unsigned radii[]={4,8,16,32};
+        button(8,490,m_sceneLeftWidth-12,m_sceneTerrainEditable?brushNames[m_sceneTerrainBrush]:"Terrain brush unavailable");
+        button(8,520,m_sceneLeftWidth-12,"Brush radius: "+std::to_string(radii[m_sceneTerrainRadius])+" m");
         button(8,548,m_sceneLeftWidth-12,"Paint native tile map");
         c.rect(right,76,m_sceneRightWidth,kBottom-76,studioPanel);studioSection(c,right+1,76,m_sceneRightWidth-1,30);c.clip(right+8,76,m_sceneRightWidth-94,30);c.text(*m_font,m_sceneScriptView?"SCRIPT OBJECTS":m_sceneLayerView?"LAYERS":"WORLD OUTLINER",right+8,84,accent);c.noClip();button(kWidth-82,77,76,m_sceneScriptView?"Folders":m_sceneLayerView?"Script":"Layers");button(right+6,108,m_sceneRightWidth-12,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
         const auto allMarkers=actorMarkers(m_document,assetScreen());

@@ -242,6 +242,7 @@ namespace nx
         bool setLiteral(size_t graph,size_t node,const std::string& value,std::string& error);
         bool toggleWatch(size_t graph,size_t node);
         bool setWatchCondition(size_t graph,size_t node,const std::string& condition,std::string& error);
+        bool appendTerrainBrush(size_t graph,size_t terrain,unsigned mode,float x,float z,float radius,float amount,const std::string& color,std::string& error);
         bool setInputValue(size_t graph,size_t node,const std::string& pin,const std::string& value,std::string& error);
         bool editNodeValues(size_t graph,size_t node,const std::vector<InputValue>& values,const std::string* literalValue,std::string& error,const std::string* displayName=nullptr,const std::string* comment=nullptr,const unsigned* colour=nullptr);
         bool disconnectNode(size_t graph,size_t node);

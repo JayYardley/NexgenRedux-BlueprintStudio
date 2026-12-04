@@ -3805,3 +3805,23 @@ NX_TEST(nativeTerrainRegionBufferCallbackContract)
     NX_EXPECT(!copy.setInlineMacro(6,true,error));
     NX_EXPECT(copy.addNode(6,"api:Save:Save::set:string,string",0,0,error)&&!compileBlueprint(copy,source,error));
 }
+
+NX_TEST(nativeTerrainBrushAuthoringIsAtomicAndRoundTrips)
+{
+    BlueprintDocument doc;doc.create();std::string error,before,after,source;
+    const char* land="api:Space:Space::land:uint,uint,float,float,float,bool";
+    bool ok=doc.addNode(0,land,0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&
+        doc.setInputValue(0,1,"seed","4",error)&&doc.setInputValue(0,1,"squares","64",error)&&
+        doc.setInputValue(0,1,"spacing","2",error)&&doc.setInputValue(0,1,"height","0",error)&&
+        doc.setInputValue(0,1,"roughness","0",error)&&doc.setInputValue(0,1,"island","false",error)&&
+        doc.addNode(0,"api:Save:Save::set:string,string",300,0,error)&&doc.setInputValue(0,2,"key","terrain",error)&&doc.setInputValue(0,2,"value","ok",error)&&doc.connect(0,1,"then",2,"in",error);
+    if(!ok||!doc.serialize(before,error)){NX_ERROR("Terrain setup: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(doc.appendTerrainBrush(0,1,1,0,0,8,2,"",error)&&doc.serialize(after,error));
+    NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before&&doc.redo()&&doc.serialize(source,error)&&source==after);
+    NX_EXPECT(!doc.appendTerrainBrush(0,1,1,0,0,-1,2,"",error)&&doc.serialize(source,error)&&source==after);
+    NX_EXPECT(doc.appendTerrainBrush(0,1,3,0,0,8,1,"1,0,0,1",error)&&doc.serialize(after,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(after.data(),after.size(),error)&&compileBlueprint(copy,source,error));
+    std::vector<StudioTerrainBrush> brushes;size_t last=0;
+    NX_EXPECT(studioTerrainBrushes(copy.graphs[0],1,brushes,last)&&brushes.size()==2&&last==4);
+    NX_EXPECT(source.find("Space::raise(")<source.find("Space::paint(")&&source.find("Space::paint(")<source.find("Save::set("));
+}

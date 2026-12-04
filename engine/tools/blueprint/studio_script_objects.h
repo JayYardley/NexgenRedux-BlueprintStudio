@@ -79,6 +79,56 @@ namespace nx
         }
         return direct;
     }
+    struct StudioTerrainBrush
+    {
+        unsigned mode=0; // 1 raise/lower, 2 smooth, 3 paint
+        float x=0,z=0,radius=0,amount=0,color[4]={};
+        size_t node=0;
+    };
+    inline unsigned studioTerrainBrushMode(const std::string& kind)
+    {
+        if(kind=="api:Space:Space::raise:float,float,float,float")return 1;
+        if(kind=="api:Space:Space::smooth:float,float,float,float")return 2;
+        if(kind=="api:Space:Space::paint:float,float,float,Color,float")return 3;
+        return 0;
+    }
+    // Only literal consecutive brush actions immediately following the unique finite land
+    // generator can be replayed without executing user code. Other terrain edits remain graph-only.
+    inline bool studioTerrainBrushes(const BlueprintDocument::Graph& g,size_t terrain,std::vector<StudioTerrainBrush>& brushes,size_t& last)
+    {
+        brushes.clear();last=terrain;
+        if(terrain>=g.nodes.size()||g.nodes[terrain].kind!="api:Space:Space::land:uint,uint,float,float,float,bool")return false;
+        const auto direct=studioScriptEntryChain(g);
+        if(!direct[terrain])return false;
+        for(size_t i=0;i<256;++i)
+        {
+            size_t next=g.nodes.size();
+            for(const auto& l:g.links)if(l.from==last&&l.output=="then"&&l.input=="in")next=l.to;
+            if(next>=g.nodes.size())break;
+            const auto mode=studioTerrainBrushMode(g.nodes[next].kind);
+            if(!mode)break;
+            StudioTerrainBrush b;b.mode=mode;b.node=next;
+            if(!direct[next]||!studioScriptScalar(g,next,"x",b.x)||!studioScriptScalar(g,next,"z",b.z)||
+                !studioScriptScalar(g,next,"radius",b.radius)||!studioScriptScalar(g,next,mode==1?"by":"amount",b.amount)||
+                std::abs(b.x)>100000||std::abs(b.z)>100000||b.radius<=0||b.radius>100||
+                (mode==1?std::abs(b.amount)>100:b.amount<0||b.amount>1))return false;
+            if(mode==3)
+            {
+                std::string raw;std::vector<std::string> parts;
+                if(!studioScriptInput(g,next,"color",raw)||!blueprintInputComponents("Color",raw,parts)||parts.size()!=4)return false;
+                for(size_t j=0;j<4;++j)if(!studioScriptNumber(parts[j],b.color[j])||b.color[j]<0||b.color[j]>1)return false;
+            }
+            brushes.push_back(b);last=next;
+        }
+        for(size_t i=0;i<g.nodes.size();++i)
+        {
+            const auto& k=g.nodes[i].kind;
+            if(studioTerrainBrushMode(k)&&std::none_of(brushes.begin(),brushes.end(),[&](const StudioTerrainBrush& b){return b.node==i;}))return false;
+            if(k=="api:Space:Space::level:float,float,float,float,float"||k=="api:Space:Space::hole:float,float,float,bool"||
+                k=="space:sourced-land"||k=="space:sourced-region"||(i!=terrain&&k=="api:Space:Space::land:uint,uint,float,float,float,bool"))return false;
+        }
+        return true;
+    }
     inline std::vector<StudioScriptObject> studioScriptObjects(const BlueprintDocument& doc,const std::string& owner)
     {
         std::vector<StudioScriptObject> rows;
