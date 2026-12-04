@@ -297,3 +297,7 @@ User-selected technical reference: [Epic Games, Animation Node Technical Guide](
 | Editor metadata | Node categories, meaningful titles, contextual descriptions and menus; indexed pure queries for animation state/time without restarting evaluation. | Existing catalogue is foundation; dedicated animation presentation pending. |
 
 Implement incrementally: validated blend assets and authoring, then typed pose graph/compiler boundary, state-machine visual editor, layers/controllers and event crossings. Preserve existing graph documents, educational reference demos, and stock Redux export. Original Xbox is a required bounded target: no unbounded per-frame pose copies or unsupported features silently enabled; measure peak memory and frame cost on 64 MiB hardware. Every slice requires document round-trip, invalid-link/rollback, native runtime and eventual interactive acceptance. This is a planned architecture, not a completed pose graph implementation.
+
+### Variable blend sample authoring (development)
+
+Actor Animation Studio now has a bounded 2–8 sample preview draft with fixed endpoints and editable interior positions. Build Graph saves the sample arrays into an ordinary native Behaviour; a separately reusable blend asset and dedicated pose workspace remain future work. See FEATURE_REGISTER.md for verification scope.

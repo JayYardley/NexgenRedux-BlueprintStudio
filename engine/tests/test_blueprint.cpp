@@ -111,6 +111,13 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(fabsf(studioBlendDuration(look)-1.5f)<0.001f&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-7)<0.001f);
     NX_EXPECT(studioSeekBlend(look,0.5f,0.5f)&&fabsf(studioBlendDuration(look)-1)<0.001f&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
     NX_EXPECT(studioSeekBlend(look,0.5f,0.75f)&&fabsf(studioBlendDuration(look)-2.5f)<0.001f);
+    StudioBlendDraft draft;NX_EXPECT(draft.read(look)&&draft.count==3);
+    NX_EXPECT(!draft.remove(0)&&!draft.remove(2)&&!draft.move(2,0.2f));
+    NX_EXPECT(draft.move(1,0.25f)&&draft.apply(space,entity,0.5f,0.25f));
+    NX_EXPECT(fabsf(studioBlendDuration(look)-1)<0.001f&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
+    u32 selected=0;NX_EXPECT(!draft.add(&model,selected)); // all three clips are used
+    NX_EXPECT(draft.remove(1)&&draft.add(&model,selected)&&selected==1&&draft.points[1]==0.5f);
+    NX_EXPECT(draft.apply(space,entity,0.5f,0.5f));
     NX_EXPECT(studioSelectAnimation(space,entity,0)&&studioAnimationClip(look)&&studioBlendDuration(look)==0);
     look->model=original;look->animation=-1;
     StudioBonePoint points[3];points[0].screen={10,10};points[0].visible=true;

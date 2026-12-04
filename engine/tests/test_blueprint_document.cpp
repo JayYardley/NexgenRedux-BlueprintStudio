@@ -2875,6 +2875,19 @@ NX_TEST(nativeStudioBlendSpaceArrayContract)
     NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument restored;NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
 }
 
+NX_TEST(nativeStudioAuthorEditableBlendSpace)
+{
+    BlueprintDocument doc;doc.create();std::string actor,error,before,after,source;
+    NX_EXPECT(doc.createVisualAsset("actor",actor,error)&&doc.setVisualActorProperty(actor,0,"model","asset:robot.glb",error));
+    NX_EXPECT(doc.serialize(before,error));size_t graph=0;
+    const std::vector<std::string> clips={"Idle","Walk","Jog","Run"};
+    NX_EXPECT(!doc.authorActorBlend(actor,0,"Idle","Run",0.5f,graph,error,false,"",clips,{0,0.5f,0.5f,1})&&doc.serialize(after,error)&&before==after);
+    if(!doc.authorActorBlend(actor,0,"Idle","Run",0.5f,graph,error,false,"",clips,{0,0.2f,0.7f,1})){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("bp_var_blendClips")!=std::string::npos&&source.find("bp_var_blendPoints")!=std::string::npos);
+    NX_EXPECT(doc.serialize(after,error));BlueprintDocument restored;NX_EXPECT(restored.load(after.data(),after.size(),error)&&compileBlueprint(restored,source,error));
+    NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
+}
+
 NX_TEST(nativeStudioAuthorThreeClipBlend)
 {
     BlueprintDocument doc;doc.create();std::string actor,error,before,after,source;

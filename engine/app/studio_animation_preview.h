@@ -89,6 +89,82 @@ namespace nx
         return space.blend(entity,names,at,count,0)&&studioSeekBlend(look,phase,weight);
     }
 
+    // Bounded draft of the native line blend. Editing a copy is transactional:
+    // invalid layouts never replace the evaluated preview.
+    struct StudioBlendDraft
+    {
+        u32 count=0;
+        u32 clips[Moves::kBlends]{};
+        float points[Moves::kBlends]{};
+        bool valid(const ModelData* model) const
+        {
+            if(count<2||count>Moves::kBlends||points[0]!=0||points[count-1]!=1)return false;
+            for(u32 i=1;i<count;++i)
+            {
+                if(!std::isfinite(points[i])||points[i]<=points[i-1])return false;
+                for(u32 j=0;j<i;++j)if(!studioBlendAvailable(model,clips[j],clips[i]))return false;
+            }
+            return true;
+        }
+        bool read(const Appearance* look)
+        {
+            if(!look||!look->moves||look->animation>=-1||!studioBlendLayout(studioAnimationModel(look),*look->moves))return false;
+            count=look->moves->blendCount;
+            for(u32 i=0;i<count;++i){clips[i]=look->moves->blend[i];points[i]=look->moves->blendAt[i];}
+            return true;
+        }
+        bool apply(Space& space,u32 entity,float phase,float weight) const
+        {
+            const auto* model=studioAnimationModel(space.getAppearance(entity));
+            if(!valid(model)||!std::isfinite(phase)||!std::isfinite(weight))return false;
+            const char* names[Moves::kBlends]{};
+            for(u32 i=0;i<count;++i)names[i]=model->animations[clips[i]].name;
+            return space.blend(entity,names,points,count,0)&&studioSeekBlend(space.getAppearance(entity),phase,weight);
+        }
+        bool unused(const ModelData* model,u32 candidate,u32 except=Moves::kBlends) const
+        {
+            for(u32 i=0;i<count;++i)if(i!=except&&!studioBlendAvailable(model,clips[i],candidate))return false;
+            return true;
+        }
+        bool cycle(const ModelData* model,u32 index)
+        {
+            if(!valid(model)||index>=count)return false;
+            const u32 limit=std::min(256u,model->animations.count());
+            for(u32 n=1;n<limit;++n)
+            {
+                const u32 candidate=(clips[index]+n)%limit;
+                if(unused(model,candidate,index)){clips[index]=candidate;return true;}
+            }
+            return false;
+        }
+        bool add(const ModelData* model,u32& selected)
+        {
+            if(!valid(model)||count>=Moves::kBlends)return false;
+            u32 candidate=0;
+            while(candidate<std::min(256u,model->animations.count())&&!unused(model,candidate))++candidate;
+            if(candidate>=std::min(256u,model->animations.count()))return false;
+            u32 at=1;
+            for(u32 i=2;i<count;++i)if(points[i]-points[i-1]>points[at]-points[at-1])at=i;
+            const float middle=(points[at]+points[at-1])*0.5f;
+            if(points[at]-points[at-1]<0.02f)return false;
+            for(u32 i=count;i>at;--i){clips[i]=clips[i-1];points[i]=points[i-1];}
+            clips[at]=candidate;points[at]=middle;++count;selected=at;return true;
+        }
+        bool remove(u32 index)
+        {
+            if(count<=2||index==0||index>=count-1)return false;
+            for(u32 i=index;i+1<count;++i){clips[i]=clips[i+1];points[i]=points[i+1];}
+            --count;return true;
+        }
+        bool move(u32 index,float point)
+        {
+            if(index==0||index>=count-1||!std::isfinite(point))return false;
+            const float low=points[index-1]+0.01f,high=points[index+1]-0.01f;
+            if(low>high)return false;
+            points[index]=std::clamp(point,low,high);return true;
+        }
+    };
+
     inline float studioBlendDuration(const Appearance* look)
     {
         const auto* model=studioAnimationModel(look);

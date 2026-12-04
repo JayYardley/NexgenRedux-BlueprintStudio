@@ -317,8 +317,8 @@ namespace nx
         bool m_actorAnimationSkeleton=false;
         int m_actorAnimationBone=-1;
         bool m_actorBlendPreview=false,m_actorBlendDrag=false;
-        unsigned m_actorBlendA=0,m_actorBlendB=1;
-        int m_actorBlendMiddle=-1;
+        unsigned m_actorBlendSelected=0;
+        bool m_actorBlendPointDrag=false;
         float m_actorBlendWeight=0.5f;
         void drawActorSkeleton(Canvas& canvas,float right);
         double m_actorAnimationClock=0;

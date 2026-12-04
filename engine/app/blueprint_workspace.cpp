@@ -2665,7 +2665,7 @@ namespace nx
         releaseStudioPlacementWorld(m_placementWorld,m_placementTerrainHost);
         m_sceneScriptTerrain=false;m_sceneTerrainEditable=false;m_sceneCallbackTerrain=false;m_sceneTerrainPreviewError.clear();
         m_placementReady=false;m_placementRevision=static_cast<size_t>(-1);m_placementScreen.clear();m_actorPreviewId.clear();m_actorPreviewRoot=0;
-        m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationClock=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=false;
+        m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationClock=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
     }
     void BlueprintWorkspace::runConstructionPreview(Services& s,const std::string& owner,const std::string& id,const std::string& actorJson,const std::string& folder)
     {
@@ -6783,12 +6783,12 @@ namespace nx
         if(click&&in(x,y,474,39,610,69))
         {
             m_actorAnimationOpen=!m_actorAnimationOpen;
-            m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=false;
+            m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
             if(!m_actorAnimationOpen)releasePlacementPreview();
             return true;
         }
         if(!m_actorAnimationOpen)return false;
-        const float panelLeft=kLeft+8,panelRight=right-8,top=kBottom-(m_actorBlendPreview?148.f:118.f);
+        const float panelLeft=kLeft+8,panelRight=right-8,top=kBottom-(m_actorBlendPreview?188.f:118.f);
         const bool inside=in(x,y,panelLeft,top,panelRight,kBottom-4);
         const double now=s.platform->seconds();
         const float delta=static_cast<float>(std::clamp(now-m_actorAnimationClock,0.0,0.1));
@@ -6797,18 +6797,36 @@ namespace nx
         auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
         const auto* model=studioAnimationModel(look);
         if(!model)
-        {m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=false;return inside;}
+        {m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;return inside;}
         auto& space=m_placementWorld->space();
         if(id!=m_actorAnimationEntity)
         {
-            m_actorAnimationEntity=id;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=false;
+            m_actorAnimationEntity=id;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
             if(!studioAnimationClip(look)&&model->animations.count())studioSelectAnimation(space,id,0);
         }
-        if(m_actorBlendPreview&&studioBlendDuration(look)<=0)m_actorBlendPreview=m_actorBlendDrag=false;
+        if(m_actorBlendPreview&&studioBlendDuration(look)<=0)m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
         if(m_actorAnimationPlaying&&!(m_actorBlendPreview?studioAdvanceBlend(look,delta,m_actorAnimationLoop):studioAdvanceAnimation(look,delta,m_actorAnimationLoop)))m_actorAnimationPlaying=false;
         if(m_actorAnimationBone>=0&&static_cast<u32>(m_actorAnimationBone)>=model->bones.count())m_actorAnimationBone=-1;
         const auto* clip=studioAnimationClip(look);
+        StudioBlendDraft draft;
+        const bool hasDraft=m_actorBlendPreview&&draft.read(look);
         const float trackLeft=panelLeft+10,trackRight=panelRight-10;
+        if(hasDraft&&trackRight>trackLeft&&(m_actorBlendPointDrag||(click&&in(x,y,trackLeft,top+140,trackRight,top+160))))
+        {
+            const float fraction=std::clamp((x-trackLeft)/(trackRight-trackLeft),0.f,1.f);
+            if(!m_actorBlendPointDrag)
+            {
+                m_actorBlendSelected=0;
+                for(u32 i=1;i<draft.count;++i)if(std::fabs(draft.points[i]-fraction)<std::fabs(draft.points[m_actorBlendSelected]-fraction))m_actorBlendSelected=i;
+            }
+            if(left)
+            {
+                m_actorBlendPointDrag=true;
+                if(draft.move(m_actorBlendSelected,fraction))draft.apply(space,id,look->time,m_actorBlendWeight);
+            }
+            else m_actorBlendPointDrag=false;
+            return true;
+        }
         if(m_actorBlendPreview&&(m_actorBlendDrag||(click&&in(x,y,trackLeft,top+117,trackRight,top+139))))
         {
             if(left&&trackRight>trackLeft)
@@ -6843,7 +6861,21 @@ namespace nx
             return false;
         }
         if(!click)return true;
-        const float width=(panelRight-panelLeft-12)/(m_actorBlendPreview?9.f:8.f);
+        if(hasDraft&&in(x,y,panelLeft+6,top+160,panelRight-6,top+182))
+        {
+            const float cell=(panelRight-panelLeft-12)/3.f;
+            if(cell<=0)return true;
+            const int action=static_cast<int>((x-panelLeft-6)/cell);
+            u32 selected=std::min(m_actorBlendSelected,draft.count-1);
+            bool changed=false;
+            if(action==0)changed=draft.add(model,selected);
+            else if(action==1){changed=draft.remove(selected);if(changed)selected=std::min(selected,draft.count-1);}
+            else if(action==2)changed=draft.cycle(model,selected);
+            if(changed&&draft.apply(space,id,look->time,m_actorBlendWeight))m_actorBlendSelected=selected;
+            else if(!changed)m_status="No available sample, or endpoint is protected (maximum eight samples).";
+            return true;
+        }
+        const float width=(panelRight-panelLeft-12)/8.f;
         if(width<=0)return true;
         if(y>=top+91&&y<top+113&&m_actorAnimationSkeleton&&model->bones.count())
         {
@@ -6861,34 +6893,27 @@ namespace nx
         if(control==5){m_actorAnimationSkeleton=!m_actorAnimationSkeleton;return true;}
         if(control==6)
         {
-            m_actorAnimationPlaying=m_actorAnimationScrub=m_actorBlendDrag=false;
-            if(m_actorBlendPreview){m_actorBlendPreview=false;studioSelectAnimation(space,id,m_actorBlendA);return true;}
+            m_actorAnimationPlaying=m_actorAnimationScrub=m_actorBlendDrag=m_actorBlendPointDrag=false;
+            if(hasDraft){m_actorBlendPreview=false;studioSelectAnimation(space,id,draft.clips[0]);return true;}
             if(!clip)return true;
-            m_actorBlendMiddle=-1;
-            m_actorBlendA=static_cast<unsigned>(look->animation);
+            const auto first=static_cast<unsigned>(look->animation);
+            m_actorBlendSelected=0;
             for(u32 i=0;i<std::min(256u,model->animations.count());++i)
-                if(studioBlendAvailable(model,m_actorBlendA,i))
+                if(studioBlendAvailable(model,first,i))
                 {
-                    m_actorBlendB=i;m_actorBlendWeight=0.5f;
-                    m_actorBlendPreview=studioSelectBlend(space,id,m_actorBlendA,m_actorBlendB,0,m_actorBlendWeight);
+                    m_actorBlendWeight=0.5f;
+                    m_actorBlendPreview=studioSelectBlend(space,id,first,i,0,m_actorBlendWeight);
                     break;
                 }
             if(!m_actorBlendPreview)m_status="Blend preview requires two distinct valid nonempty clips.";
             return true;
         }
-        if(m_actorBlendPreview)
+        if(hasDraft)
         {
             if(control==0||control==1)
             {
-                const auto count=std::min(256u,model->animations.count());
-                const auto old=control==0?m_actorBlendA:m_actorBlendB;
-                for(u32 n=1;n<count;++n)
-                {
-                    const auto candidate=(old+n)%count;
-                    const auto a=control==0?candidate:m_actorBlendA,b=control==1?candidate:m_actorBlendB;
-                    if(studioSelectBlend(space,id,a,b,look->time,m_actorBlendWeight,m_actorBlendMiddle))
-                    {m_actorBlendA=a;m_actorBlendB=b;break;}
-                }
+                m_actorBlendSelected=control==0?0:draft.count-1;
+                if(draft.cycle(model,m_actorBlendSelected))draft.apply(space,id,look->time,m_actorBlendWeight);
             }
             else if(control==2)
             {
@@ -6896,26 +6921,19 @@ namespace nx
                 m_actorAnimationPlaying=!m_actorAnimationPlaying;
             }
             else if(control==3)m_actorAnimationLoop=!m_actorAnimationLoop;
-            else if(control==8)
-            {
-                const int count=static_cast<int>(std::min(256u,model->animations.count()));
-                for(int candidate=m_actorBlendMiddle+1;candidate<count;++candidate)
-                    if(studioSelectBlend(space,id,m_actorBlendA,m_actorBlendB,look->time,m_actorBlendWeight,candidate))
-                    {m_actorBlendMiddle=candidate;return true;}
-                if(m_actorBlendMiddle>=0&&studioSelectBlend(space,id,m_actorBlendA,m_actorBlendB,look->time,m_actorBlendWeight))m_actorBlendMiddle=-1;
-                else if(m_actorBlendMiddle<0)m_status="A third distinct valid clip is required.";
-            }
             else if(control==4||control==7)
             {
                 size_t graph=0;
                 const bool stateMachine=control==7;
-                const std::string a=model->animations[m_actorBlendA].name,b=model->animations[m_actorBlendB].name;
-                const std::string middle=!stateMachine&&m_actorBlendMiddle>=0?model->animations[static_cast<u32>(m_actorBlendMiddle)].name:"";
-                if(m_document.authorActorBlend(m_visualSelection,m_visualComponent,a,b,m_actorBlendWeight,graph,m_status,stateMachine,middle))
+                std::vector<std::string> names;std::vector<float> points;
+                for(u32 i=0;i<draft.count;++i){names.emplace_back(model->animations[draft.clips[i]].name);points.push_back(draft.points[i]);}
+                const bool authored=stateMachine?m_document.authorActorBlend(m_visualSelection,m_visualComponent,names.front(),names.back(),m_actorBlendWeight,graph,m_status,true):
+                    m_document.authorActorBlend(m_visualSelection,m_visualComponent,names.front(),names.back(),m_actorBlendWeight,graph,m_status,false,"",names,points);
+                if(authored)
                 {
                     saveActorTab();m_actorEditor=false;m_assetBrowser=false;m_actorAnimationOpen=false;
                     releasePlacementPreview();selectGraph(graph);
-                    m_status=stateMachine?"Two-state controller authored. Drive animationStateB from gameplay; edit transitionSeconds. Ctrl+Z undoes creation.":"Animation blend authored. Drive blendWeight from gameplay. Ctrl+Z undoes the creation.";
+                    m_status=stateMachine?"Two endpoint states authored. Drive animationStateB from gameplay.":"Blend space authored. Edit blendClips, blendPoints and blendWeight in the graph.";
                 }
             }
             return true;
@@ -6959,7 +6977,7 @@ namespace nx
         const auto id=actorPreviewEntity();auto& space=m_placementWorld->space();
         const auto* model=studioAnimationModel(id?space.getAppearance(id):nullptr);
         if(!model)return;
-        const float top=kTop+44,bottom=kBottom-(m_actorBlendPreview?148.f:118.f);
+        const float top=kTop+44,bottom=kBottom-(m_actorBlendPreview?188.f:118.f);
         StudioBonePoint points[kModelBones];
         const auto count=studioProjectSkeleton(space,id,points,kLeft,top,right,bottom);
         if(!count||bottom<=top)return;
@@ -6987,7 +7005,7 @@ namespace nx
     void BlueprintWorkspace::drawActorAnimation(Canvas& c,float right)
     {
         if(!m_actorAnimationOpen)return;
-        const float height=m_actorBlendPreview?144.f:114.f;
+        const float height=m_actorBlendPreview?184.f:114.f;
         const float left=kLeft+8,end=right-8,top=kBottom-height-4,width=end-left;
         if(width<40)return;
         c.rect(left,top,width,height,studioPanel);c.rectLine(left,top,width,height,1,studioBorder);
@@ -6997,11 +7015,13 @@ namespace nx
         const auto* clip=studioAnimationClip(look);
         c.clip(left+6,top,width-12,height);
         const bool blending=m_actorBlendPreview&&studioBlendDuration(look)>0;
-        const std::string heading=blending?std::string("BLEND / ")+model->animations[m_actorBlendA].name+(m_actorBlendMiddle>=0?std::string(" + ")+model->animations[static_cast<u32>(m_actorBlendMiddle)].name:"")+" + "+model->animations[m_actorBlendB].name:clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
+        StudioBlendDraft draft;
+        const bool hasDraft=blending&&draft.read(look);
+        const std::string heading=hasDraft?std::string("BLEND SPACE / ")+std::to_string(draft.count)+" samples":clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
         c.text(*m_font,heading.c_str(),left+6,top+3,accent);
-        const unsigned controls=blending?9u:8u;
+        const unsigned controls=8u;
         const float cell=(width-12)/static_cast<float>(controls);
-        const char* labels[]={blending?"Clip A":"Previous",blending?"Clip B":"Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off",blending?"Build graph":"Set default",m_actorAnimationSkeleton?"Bones on":"Bones off",blending?"Single clip":"Blend",blending?"States":"Clip graph",m_actorBlendMiddle>=0?"Mid clip":"+ Middle"};
+        const char* labels[]={blending?"Clip A":"Previous",blending?"Clip B":"Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off",blending?"Build graph":"Set default",m_actorAnimationSkeleton?"Bones on":"Bones off",blending?"Single clip":"Blend",blending?"States":"Clip graph"};
         for(unsigned i=0;i<controls;++i)
         {
             const float xx=left+6+cell*static_cast<float>(i);
@@ -7035,9 +7055,23 @@ namespace nx
         if(blending)
         {
             c.rect(a,top+124,z-a,8,studioField);c.rect(a,top+124,(z-a)*m_actorBlendWeight,8,accent);
-            if(m_actorBlendMiddle>=0)c.rect(a+(z-a)*0.5f-1,top+120,2,16,muted);
             c.circle(a+(z-a)*m_actorBlendWeight,top+128,5,text);
-            c.text(*m_font,(std::string(m_actorBlendMiddle>=0?"A / Mid / ":"A / ")+"Blend "+sceneNumber(m_actorBlendWeight*100.f)+"% / B").c_str(),left+width*0.5f,top+111,text,Align::Center);
+            c.text(*m_font,("Blend "+sceneNumber(m_actorBlendWeight*100.f)+"%").c_str(),left+width*0.5f,top+111,text,Align::Center);
+            if(hasDraft)
+            {
+                const u32 selected=std::min(m_actorBlendSelected,draft.count-1);
+                c.rect(a,top+149,z-a,2,studioBorder);
+                for(u32 i=0;i<draft.count;++i)c.circle(a+(z-a)*draft.points[i],top+150,i==selected?6.f:4.f,i==selected?accent:muted);
+                const float button=(width-12)/3.f;
+                const std::string sample=std::string(model->animations[draft.clips[selected]].name)+" @ "+sceneNumber(draft.points[selected]);
+                const char* actions[]={"+ Sample","Remove",sample.c_str()};
+                for(unsigned i=0;i<3;++i)
+                {
+                    const float xx=left+6+button*static_cast<float>(i);
+                    studioButton(c,xx,top+160,button-3,22,studioRaised,studioBorder);
+                    c.text(*m_font,actions[i],xx+(button-3)*0.5f,top+162,text,Align::Center);
+                }
+            }
         }
         c.noClip();
     }

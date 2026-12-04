@@ -2300,7 +2300,7 @@ namespace nx
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;owner="behaviour:"+local;error.clear();return true;
     }
-    bool BlueprintDocument::authorActorBlend(const std::string& id,size_t component,const std::string& clipA,const std::string& clipB,float weight,size_t& graph,std::string& error,bool stateMachine,const std::string& middleClip)
+    bool BlueprintDocument::authorActorBlend(const std::string& id,size_t component,const std::string& clipA,const std::string& clipB,float weight,size_t& graph,std::string& error,bool stateMachine,const std::string& middleClip,const std::vector<std::string>& blendClips,const std::vector<float>& blendPoints)
     {
         const auto* asset=visualAsset(id);
         const auto validName=[](const std::string& v){return !v.empty()&&v.size()<=64&&std::none_of(v.begin(),v.end(),[](unsigned char c){return c<32||c==127;});};
@@ -2308,6 +2308,26 @@ namespace nx
         {error="Select an independent actor and two different valid clips.";return false;}
         if(!middleClip.empty()&&(stateMachine||!validName(middleClip)||middleClip==clipA||middleClip==clipB))
         {error="The middle blend clip must be different from both endpoints.";return false;}
+        const bool arrayBlend=!blendClips.empty()||!blendPoints.empty();
+        std::string clipsJson="[",pointsJson="[";
+        if(arrayBlend)
+        {
+            if(stateMachine||!middleClip.empty()||blendClips.size()<2||blendClips.size()>8||blendPoints.size()!=blendClips.size()||
+               blendClips.front()!=clipA||blendClips.back()!=clipB||blendPoints.front()!=0||blendPoints.back()!=1)
+            {error="A blend space needs two to eight ordered samples with fixed endpoints.";return false;}
+            for(size_t i=0;i<blendClips.size();++i)
+            {
+                if(!validName(blendClips[i])||!std::isfinite(blendPoints[i])||
+                   (i&&blendPoints[i]-blendPoints[i-1]<0.00001f)||
+                   std::find(blendClips.begin(),blendClips.begin()+static_cast<std::ptrdiff_t>(i),blendClips[i])!=blendClips.begin()+static_cast<std::ptrdiff_t>(i))
+                {error="Blend samples require unique names and strictly increasing finite positions.";return false;}
+                if(i){clipsJson+=",";pointsJson+=",";}
+                clipsJson+="\"";
+                for(char ch:blendClips[i]){if(ch=='"'||ch=='\\')clipsJson+='\\';clipsJson+=ch;}
+                clipsJson+="\"";pointsJson+=std::to_string(blendPoints[i]);
+            }
+            clipsJson+="]";pointsJson+="]";
+        }
         std::string resolved;JsonTree tree;
         if(!visualActorSource(id,resolved,error)||!tree.parse(resolved.data(),resolved.size()))return false;
         const auto items=tree.root()["entities"];
@@ -2333,6 +2353,8 @@ namespace nx
         }
         else if(!staged.editVariableDeclaration(owner,"field blendStarted:bool=false",error)||
                 !staged.editVariableDeclaration(owner,"field blendWeight:float="+std::to_string(weight),error))return false;
+        if(arrayBlend&&(!staged.editVariableDeclaration(owner,"field blendClips:array<string>="+clipsJson,error)||
+           !staged.editVariableDeclaration(owner,"field blendPoints:array<float>="+pointsJson,error)))return false;
         bool ok=true;
         const auto add=[&](const char* kind,float x,float y){const auto n=staged.graphs[gi].nodes.size();if(ok)ok=staged.addNode(gi,kind,x,y,error);return n;};
         const auto field=[&](const char* name,bool setter,float x,float y){const auto n=staged.graphs[gi].nodes.size();if(ok)ok=staged.addVariableNode(gi,name,false,setter,x,y,error);return n;};
@@ -2353,12 +2375,20 @@ namespace nx
         else
         {
         const auto branch=add("branch",300,60),started=field("blendStarted",false,20,250),actor=add("event:entity",20,370);
-        const auto blend=add(middleClip.empty()?"animation:blend-two":"animation:blend-three",560,60),weightNode=field("blendWeight",false,300,380),remember=field("blendStarted",true,840,60);
+        const auto blend=add(arrayBlend?"animation:blend-space":middleClip.empty()?"animation:blend-two":"animation:blend-three",560,60),weightNode=field("blendWeight",false,300,380),remember=field("blendStarted",true,840,60);
         const auto adjust=add("api:Entity:set_blendBy:Entity@,float",560,380);
         wire(0,"then",branch,"in");wire(started,"value",branch,"condition");
         wire(branch,"false",blend,"in");wire(actor,"value",blend,"actor");wire(weightNode,"value",blend,"weight");
-        value(blend,"clipA",clipA);value(blend,"clipB",clipB);
-        if(!middleClip.empty())value(blend,"middle",middleClip);
+        if(arrayBlend)
+        {
+            const auto names=field("blendClips",false,20,500),points=field("blendPoints",false,20,620);
+            if(ok)ok=staged.connectCompatible(gi,names,"value",blend,"names",error)&&staged.connectCompatible(gi,points,"value",blend,"points",error);
+        }
+        else
+        {
+            value(blend,"clipA",clipA);value(blend,"clipB",clipB);
+            if(!middleClip.empty())value(blend,"middle",middleClip);
+        }
         wire(blend,"then",remember,"in");wire(blend,"result",remember,"value");
         wire(branch,"true",adjust,"in");wire(actor,"value",adjust,"target");wire(weightNode,"value",adjust,"value");
         if(!ok||!staged.addComment(gi,{0,branch,started,actor,blend,weightNode,remember,adjust},
