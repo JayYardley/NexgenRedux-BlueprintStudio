@@ -2999,12 +2999,21 @@ NX_TEST(nativeVisualTerrainCallbacksAndCopyNodes)
     r.platform.files["project/main/screen.json"]="{\"title\":\"Terrain callback\"}";
     r.platform.files["project/main/main.as"]=source;
     if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
-    r.step(30);NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    r.step(1);NX_EXPECT(!r.screens.failed()&&r.services.world);if(r.screens.failed()||!r.services.world)return;
     auto& world=*r.services.world;auto& space=world.space();
-    NX_EXPECT(space.hasLand()&&space.copyDetail());
+    // Unlike heightAt, groundColor reads sourced colors only from resident regions.
+    // This minimal graph has no camera node; supply a camera focus each update.
+    for(int frame=1;frame<30;++frame)
+    {
+        space.setCamera({0,10,10},{0,0,0},60);
+        r.step(1);
+    }
+    NX_EXPECT(!r.screens.failed()&&space.hasLand()&&space.copyDetail());
+    NX_EXPECT(space.regions()>=2);
     NX_EXPECT(std::abs(space.heightAt(13.5f,7)-1.7f)<0.01f&&std::abs(space.heightAt(-40,0)+4.f)<0.01f);
     const auto west=space.groundColor(-40,6),east=space.groundColor(20,6);
     NX_EXPECT(west.b>0.9f&&east.r>0.9f);
+    NX_EXPECT(west.r<0.1f&&west.g<0.1f&&east.b<0.1f&&east.g<0.1f);
     const auto actor=world.findNamed("Instanced test");
     const auto* a=actor?space.getAppearance(actor):nullptr;
     NX_EXPECT(a&&a->copies&&a->copies->each.count()==1);

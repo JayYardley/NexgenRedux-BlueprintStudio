@@ -21,3 +21,5 @@ Use **Add mesh copy (Euler degrees)** on one entity with a shape/model, then use
 ## Validation
 
 Test the actual Play view, terrain borders during camera movement, two biome bands, native copy visibility and the HUD LOD state. Compare desktop and original Xbox performance; the 144-copy starter is not a measured benchmark. All educational reference projects retain their original data and read-only treatment.
+
+For headless regression fixtures, explicitly set a camera focus before advancing the world. Endless terrain streams around camera focus; height queries can sample nonresident regions, while groundColor uses callback colors from resident regions. The Terrain Lab itself already has an authored orbit camera.
