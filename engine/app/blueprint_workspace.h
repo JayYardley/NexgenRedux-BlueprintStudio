@@ -190,7 +190,12 @@ namespace nx
         bool m_sceneClassDetails=false,m_sceneDeleteConfirm=false,m_sceneFourViews=false,m_sceneTransformCollapsed=false;
         unsigned m_sceneDetailsCollapsed=0;
         bool m_sceneScriptView=false,m_sceneScriptTerrain=false,m_sceneTerrainEditable=false;
-        unsigned m_sceneTerrainBrush=0,m_sceneTerrainRadius=1;
+        unsigned m_sceneTerrainBrush=0,m_sceneTerrainRadius=1,m_sceneTerrainStrength=1;
+        unsigned m_sceneTerrainColor=0x1000000u|0x3D8C33u;
+        float m_sceneTerrainAlpha=1.f,m_sceneTerrainHalf=0;
+        size_t m_sceneTerrainGraph=0,m_sceneTerrainNode=0,m_sceneTerrainRevision=0,m_sceneTerrainDabLimit=0;
+        std::vector<BlueprintDocument::Point> m_sceneTerrainStroke;
+        void updateTerrainStroke(float x,float y,bool left);
         size_t m_sceneScriptFirst=0;
         bool m_sceneLayerView=false,m_sceneLocalAxes=false,m_sceneContinuousSnap=false,m_sceneSurfaceSnap=false;
         float m_sceneAngleDelta=0,m_scenePreviewAngle=0;

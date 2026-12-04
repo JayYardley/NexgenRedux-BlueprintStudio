@@ -2658,6 +2658,7 @@ namespace nx
     }
     void BlueprintWorkspace::releasePlacementPreview()
     {
+        m_sceneTerrainStroke.clear();
         m_placementRoots.clear();m_sceneNativeEntities.clear();m_sceneNativeShown=m_sceneNativeOmitted=0;m_sceneNativeError.clear();m_sceneOrbit=m_scenePan=m_sceneCameraMoving=false;
         if(m_placementWorld){destroy(m_placementWorld);m_placementWorld=nullptr;}
         m_placementReady=false;m_placementRevision=static_cast<size_t>(-1);m_placementScreen.clear();m_actorPreviewId.clear();m_actorPreviewRoot=0;
@@ -3756,8 +3757,45 @@ namespace nx
         }
         c.clip(12,kHeight-36,kWidth-24,28);c.text(*m_font,m_status.c_str(),12,kHeight-32,muted);c.noClip();
     }
+    void BlueprintWorkspace::updateTerrainStroke(float x,float y,bool left)
+    {
+        if(m_sceneTerrainStroke.empty())return;
+        if(!m_placementWorld||m_sceneTerrainRevision!=m_document.revision()||m_sceneView!=1||m_placement3D||m_sceneFourViews)
+        {releasePlacementPreview();m_status="Terrain stroke cancelled: viewport or document changed.";return;}
+        const float radii[]={4,8,16,32},strengths[]={0.25f,0.5f,0.75f,1.f};
+        const float radius=radii[m_sceneTerrainRadius],strength=strengths[m_sceneTerrainStrength];
+        const unsigned mode=m_sceneTerrainBrush<=2?1u:m_sceneTerrainBrush==3?2u:3u;
+        const float amount=mode==1?strength*2.f*(m_sceneTerrainBrush==2?-1.f:1.f):strength;
+        const auto color=rgbColour(m_sceneTerrainColor,{1,1,1,1});
+        if(!left)
+        {
+            const auto value=sceneNumber(color.r)+","+sceneNumber(color.g)+","+sceneNumber(color.b)+","+sceneNumber(m_sceneTerrainAlpha);
+            const bool committed=m_document.appendTerrainStroke(m_sceneTerrainGraph,m_sceneTerrainNode,mode,m_sceneTerrainStroke,radius,amount,value,m_status);
+            releasePlacementPreview();
+            if(committed)m_status="Terrain stroke committed; Ctrl+Z undoes the entire stroke.";
+            return;
+        }
+        const auto layout=sceneLayout();
+        if(!in(x,y,layout.left,layout.top,layout.right,layout.bottom))return;
+        float point[3]={};if(!sceneWorldPoint(x,y,0,point)||std::abs(point[0])>m_sceneTerrainHalf||std::abs(point[2])>m_sceneTerrainHalf)return;
+        const float step=radius*0.5f;
+        // Resample in world units, not at frame rate. Bound work per frame and per stroke.
+        for(unsigned i=0;i<4&&m_sceneTerrainStroke.size()<m_sceneTerrainDabLimit;++i)
+        {
+            const auto last=m_sceneTerrainStroke.back();
+            const float dx=point[0]-last.x,dz=point[2]-last.y,distance=std::sqrt(dx*dx+dz*dz);
+            if(distance<step)break;
+            const float bx=last.x+dx*step/distance,bz=last.y+dz*step/distance;
+            auto& space=m_placementWorld->space();
+            if(mode==1)space.raise(bx,bz,radius,amount);
+            else if(mode==2)space.smooth(bx,bz,radius,amount);
+            else space.paint(bx,bz,radius,{color.r,color.g,color.b,m_sceneTerrainAlpha},amount);
+            m_sceneTerrainStroke.push_back({bx,bz});
+        }
+    }
     void BlueprintWorkspace::updateSceneWorkspace(Services& s,float x,float y,bool left,bool click)
     {
+        if(!m_sceneTerrainStroke.empty()){updateTerrainStroke(x,y,left);return;}
         const auto layout=sceneLayout(true);const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
         const float viewWidth=(layout.right+ox-(m_sceneLeftWidth+4))/7.f;
         if(m_sceneDeleteConfirm){if(click){if(in(gx,gy,kWidth*0.5f+10,kHeight*0.5f+30,kWidth*0.5f+150,kHeight*0.5f+64))editSceneSelection(false);m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;}return;}
@@ -4017,15 +4055,17 @@ namespace nx
             if(in(gx,gy,8,314,m_sceneLeftWidth-4,344)){openWidgetWorkspace(s,true);return;}
             if(in(gx,gy,8,346,m_sceneLeftWidth-4,378)){std::string id;if(m_document.createLaunchpadActor(id,m_status)){m_sceneContentFirst=m_document.visualAssets().size()-1;m_status="Launch Pad added to Content. Drag into a player template; edit its Trigger event graph.";}return;}
             if(in(gx,gy,8,456,m_sceneLeftWidth-4,488)){launchSceneEditor(s);return;}
+            if(m_sceneTerrainBrush==4&&in(gx,gy,m_sceneLeftWidth-43,490,m_sceneLeftWidth-4,518))
+            {startRGB(blueprintRGBHex(m_sceneTerrainColor),true,m_sceneTerrainAlpha);m_visualInput=28;return;}
             if(in(gx,gy,8,490,m_sceneLeftWidth-4,518))
             {
                 if(!m_sceneTerrainEditable){m_sceneTerrainBrush=0;m_status="Terrain brushes require one literal finite land generator with supported startup edits.";return;}
                 m_sceneTerrainBrush=(m_sceneTerrainBrush+1)%5;
-                if(m_sceneTerrainBrush){m_sceneFourViews=false;setSceneView(1);m_placementReady=false;m_status="Click terrain in Top view; each dab is an undoable graph edit.";}
+                if(m_sceneTerrainBrush){m_sceneFourViews=false;setSceneView(1);m_placementReady=false;m_status="Drag on terrain in Top view; release commits one undoable stroke.";}
                 else m_status="Terrain brush disabled.";
                 return;
             }
-            if(in(gx,gy,8,520,m_sceneLeftWidth-4,546)){m_sceneTerrainRadius=(m_sceneTerrainRadius+1)%4;return;}
+            if(in(gx,gy,8,520,m_sceneLeftWidth-4,546)){if(gx<m_sceneLeftWidth*0.5f)m_sceneTerrainRadius=(m_sceneTerrainRadius+1)%4;else m_sceneTerrainStrength=(m_sceneTerrainStrength+1)%4;return;}
             if(in(gx,gy,8,548,m_sceneLeftWidth-4,580)){openTileEditor(s);return;}
             if(in(gx,gy,(m_sceneLeftWidth+4),76,layout.right+ox,108))
             {
@@ -4084,11 +4124,19 @@ namespace nx
             {
                 const float half=static_cast<float>(site.squares)*site.spacing*0.5f;
                 if(std::abs(point[0])>half||std::abs(point[2])>half){m_status="Brush is outside the terrain.";return;}
-                const float radii[]={4,8,16,32};
-                const unsigned mode=m_sceneTerrainBrush<=2?1u:m_sceneTerrainBrush==3?2u:3u;
-                const float amount=m_sceneTerrainBrush==1?1.f:m_sceneTerrainBrush==2?-1.f:0.5f;
-                if(m_document.appendTerrainBrush(site.graph,site.node,mode,point[0],point[2],radii[m_sceneTerrainRadius],amount,"0.24,0.55,0.20,1",m_status))
-                {m_placementReady=false;m_status="Terrain brush committed; Ctrl+Z to undo.";}
+                std::vector<StudioTerrainBrush> existing;size_t last=0;
+                if(!studioTerrainBrushes(m_document.graphs[site.graph],site.node,existing,last)||existing.size()>=256)
+                {m_status="Terrain brush limit reached or unsupported edits.";return;}
+                const float radii[]={4,8,16,32},strengths[]={0.25f,0.5f,0.75f,1.f};
+                const float radius=radii[m_sceneTerrainRadius],strength=strengths[m_sceneTerrainStrength];
+                const auto color=rgbColour(m_sceneTerrainColor,{1,1,1,1});
+                auto& space=m_placementWorld->space();
+                if(m_sceneTerrainBrush<=2)space.raise(point[0],point[2],radius,strength*2.f*(m_sceneTerrainBrush==2?-1.f:1.f));
+                else if(m_sceneTerrainBrush==3)space.smooth(point[0],point[2],radius,strength);
+                else space.paint(point[0],point[2],radius,{color.r,color.g,color.b,m_sceneTerrainAlpha},strength);
+                m_sceneTerrainGraph=site.graph;m_sceneTerrainNode=site.node;m_sceneTerrainHalf=half;
+                m_sceneTerrainRevision=m_document.revision();m_sceneTerrainDabLimit=std::min<size_t>(32,256-existing.size());
+                m_sceneTerrainStroke={{point[0],point[2]}};m_status="Terrain stroke: release to commit, Escape to cancel.";
                 return;
             }
             return;
@@ -4119,10 +4167,18 @@ namespace nx
         c.paragraph(*m_font,"Drag actors into the viewport. Select an instance to edit its class or graph.",12,388,m_sceneLeftWidth-24,muted);
         button(8,420,m_sceneLeftWidth-12,m_sceneScriptView?"Show placed actors":"Script objects / audit");
         button(8,456,m_sceneLeftWidth-12,"Edit native scene file");
-        const char* brushNames[]={"Terrain: Off","Terrain: Raise","Terrain: Lower","Terrain: Smooth","Terrain: Paint green"};
+        const char* brushNames[]={"Terrain: Off","Terrain: Raise","Terrain: Lower","Terrain: Smooth","Terrain: Paint"};
         const unsigned radii[]={4,8,16,32};
-        button(8,490,m_sceneLeftWidth-12,m_sceneTerrainEditable?brushNames[m_sceneTerrainBrush]:"Terrain brush unavailable");
-        button(8,520,m_sceneLeftWidth-12,"Brush radius: "+std::to_string(radii[m_sceneTerrainRadius])+" m");
+        const float brushWidth=m_sceneLeftWidth-12;
+        button(8,490,brushWidth-(m_sceneTerrainBrush==4?40.f:0.f),m_sceneTerrainEditable?brushNames[m_sceneTerrainBrush]:"Terrain brush unavailable");
+        if(m_sceneTerrainBrush==4)
+        {
+            button(m_sceneLeftWidth-43,490,39,"");
+            const auto color=rgbColour(m_sceneTerrainColor,{1,1,1,1});
+            c.rect(m_sceneLeftWidth-37,496,27,18,{color.r,color.g,color.b,1});
+        }
+        button(8,520,brushWidth*0.5f-2,"R "+std::to_string(radii[m_sceneTerrainRadius])+"m");
+        button(m_sceneLeftWidth*0.5f,520,brushWidth*0.5f-2,std::to_string((m_sceneTerrainStrength+1)*25)+"% strength");
         button(8,548,m_sceneLeftWidth-12,"Paint native tile map");
         c.rect(right,76,m_sceneRightWidth,kBottom-76,studioPanel);studioSection(c,right+1,76,m_sceneRightWidth-1,30);c.clip(right+8,76,m_sceneRightWidth-94,30);c.text(*m_font,m_sceneScriptView?"SCRIPT OBJECTS":m_sceneLayerView?"LAYERS":"WORLD OUTLINER",right+8,84,accent);c.noClip();button(kWidth-82,77,76,m_sceneScriptView?"Folders":m_sceneLayerView?"Script":"Layers");button(right+6,108,m_sceneRightWidth-12,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
         const auto allMarkers=actorMarkers(m_document,assetScreen());
@@ -4302,7 +4358,7 @@ namespace nx
             c.pop();
         }
         if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const std::string menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual",m_sceneRayPreview?"Ray preview: On":"Ray preview: Off",m_sceneRayReflections?"Reflections: On":"Reflections: Off","Ray samples: "+std::to_string(m_sceneRaySamples),m_sceneRayOcclusion?"Ray occlusion: On":"Ray occlusion: Off","Lighting inspector..."};c.rect(m_sceneLeftWidth+4,108,200,392,studioChrome);for(unsigned i=0;i<14;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:i==8?m_sceneSharedPivot:i==9?m_sceneRayPreview:i==10?m_sceneRayReflections:i==11?m_sceneRayPreview:i==12?m_sceneRayOcclusion:false;const float yy=108+28.f*i;studioComboOption(c,*m_font,m_sceneLeftWidth+4,yy,200,menuNames[i],enabled,in(m_studioPointerX,m_studioPointerY,m_sceneLeftWidth+4,yy,m_sceneLeftWidth+204,yy+28),28);}c.pop();}
-        if(m_visualInput==26){drawRGB(c);return;}
+        if(m_visualInput==26||m_visualInput==28){drawRGB(c);return;}
         if(m_visualInput==27)
         {
             c.roundRect(370,125,540,460,6,studioChrome);c.text(*m_font,"TEXTURE / SKIN PICKER",390,140,accent);
@@ -5961,6 +6017,16 @@ namespace nx
     void BlueprintWorkspace::updateVisualLibrary(Services& s,float x,float y,bool left,bool click,unsigned pressed)
     {
         auto& input=*s.input;
+        if(m_visualInput==28)
+        {
+            unsigned colour=0;updateRGB(input,x,y,left,click,colour);
+            if(!m_rgbOpen)
+            {
+                if(m_rgbApplied){m_sceneTerrainColor=colour?colour:0x1000000u|0x3D8C33u;m_sceneTerrainAlpha=colour?m_rgbAlpha:1.f;}
+                m_visualInput=0;input.setTyping(false);
+            }
+            return;
+        }
         if(m_visualInput==26)
         {
             unsigned colour=0;updateRGB(input,x,y,left,click,colour);
@@ -6153,6 +6219,7 @@ namespace nx
             }
             return;
         }
+        if(!m_sceneTerrainStroke.empty()){updateTerrainStroke(x,y,left);return;}
         if(m_placementDragging){updateVisualPlacement(s,x,y,left,click);return;}
         if(m_widgetPreviewDrag||m_widgetMarquee||m_widgetPanning){updateWidgetDesigner(s,x,y,left,click);return;}
         if(pressed&1u){saveCurrent(s,true);return;}
@@ -11565,6 +11632,7 @@ namespace nx
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
+            if(!m_sceneTerrainStroke.empty()){releasePlacementPreview();m_status="Terrain stroke cancelled.";return;}
             if(m_assetBrowser){if(m_widgetDesigner&&!m_widgetChoiceProperty.empty()){m_widgetChoiceProperty.clear();return;}if(m_widgetDesigner&&m_targetResolutionMenu){m_targetResolutionMenu=false;return;}if(m_sceneCollisionMenu){m_sceneCollisionMenu=false;return;}if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}

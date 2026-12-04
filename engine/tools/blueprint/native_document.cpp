@@ -4632,19 +4632,24 @@ namespace nx
         error.clear();return true;
     }
     bool BlueprintDocument::appendTerrainBrush(size_t graph,size_t terrain,unsigned mode,float x,float z,float radius,float amount,const std::string& color,std::string& error)
+    {return appendTerrainStroke(graph,terrain,mode,{{x,z}},radius,amount,color,error);}
+    bool BlueprintDocument::appendTerrainStroke(size_t graph,size_t terrain,unsigned mode,const std::vector<Point>& points,float radius,float amount,const std::string& color,std::string& error)
     {
-        if(graph>=graphs.size()||mode<1||mode>3||!std::isfinite(x)||!std::isfinite(z)||!std::isfinite(radius)||!std::isfinite(amount))
+        if(graph>=graphs.size()||mode<1||mode>3||points.empty()||points.size()>32||!std::isfinite(radius)||!std::isfinite(amount)||
+            std::any_of(points.begin(),points.end(),[](const Point& p){return !std::isfinite(p.x)||!std::isfinite(p.y);}))
         {error="Invalid terrain brush.";return false;}
         const auto sites=studioScriptObjects(*this,graphs[graph].owner);
         if(std::count_if(sites.begin(),sites.end(),[](const StudioScriptObject& s){return s.terrain;})!=1||
             std::none_of(sites.begin(),sites.end(),[&](const StudioScriptObject& s){return s.terrain&&s.graph==graph&&s.node==terrain;}))
         {error="Select one literal finite terrain generator.";return false;}
         std::vector<StudioTerrainBrush> brushes;size_t last=0;
-        if(!studioTerrainBrushes(graphs[graph],terrain,brushes,last)||brushes.size()>=256)
+        if(!studioTerrainBrushes(graphs[graph],terrain,brushes,last)||brushes.size()+points.size()>256)
         {error="Terrain has dynamic or unsupported edits, or reached 256 brushes.";return false;}
         BlueprintDocument staged;staged.graphs=graphs;staged.name=name;staged.assetRoot=assetRoot;staged.manifests=manifests;
         staged.m_visualAssets=m_visualAssets;staged.m_nextId=m_nextId;
         auto& g=staged.graphs[graph];
+        for(const auto& point:points)
+        {
         const auto node=g.nodes.size();
         const auto continuation=std::find_if(g.links.begin(),g.links.end(),[&](const Link& l){return l.from==last&&l.output=="then";});
         size_t next=g.nodes.size();std::string input;
@@ -4653,12 +4658,13 @@ namespace nx
         const auto number=[](float value){char text[48];std::snprintf(text,sizeof(text),"%.9g",static_cast<double>(value));return std::string(text);};
         const float nx=std::min(100000.f,g.nodes[last].x+260.f),ny=g.nodes[last].y;
         if(!staged.addNode(graph,kinds[mode],nx,ny,error)||
-            !staged.setInputValue(graph,node,"x",number(x),error)||!staged.setInputValue(graph,node,"z",number(z),error)||
+            !staged.setInputValue(graph,node,"x",number(point.x),error)||!staged.setInputValue(graph,node,"z",number(point.y),error)||
             !staged.setInputValue(graph,node,"radius",number(radius),error)||!staged.setInputValue(graph,node,mode==1?"by":"amount",number(amount),error)||
             (mode==3&&!staged.setInputValue(graph,node,"color",color,error))||!staged.connect(graph,last,"then",node,"in",error)||
             (next<node&&!staged.connect(graph,node,"then",next,input,error)))return false;
         if(!studioTerrainBrushes(g,terrain,brushes,last)){error="Brush is outside the supported terrain editing range.";return false;}
         g.nodes[node].displayName=mode==1?(amount<0?"Terrain lower":"Terrain raise"):mode==2?"Terrain smooth":"Terrain paint";
+        }
         record(graph);graphs[graph]=std::move(g);m_nextId=staged.m_nextId;error.clear();return true;
     }
     bool BlueprintDocument::connect(size_t graph,size_t from,const std::string& output,size_t to,const std::string& input,std::string& error)

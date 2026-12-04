@@ -3824,4 +3824,13 @@ NX_TEST(nativeTerrainBrushAuthoringIsAtomicAndRoundTrips)
     std::vector<StudioTerrainBrush> brushes;size_t last=0;
     NX_EXPECT(studioTerrainBrushes(copy.graphs[0],1,brushes,last)&&brushes.size()==2&&last==4);
     NX_EXPECT(source.find("Space::raise(")<source.find("Space::paint(")&&source.find("Space::paint(")<source.find("Save::set("));
+    const auto revision=copy.revision();std::string baseline,stroke;
+    NX_EXPECT(copy.serialize(baseline,error));
+    NX_EXPECT(!copy.appendTerrainStroke(0,1,1,{{2,2},{100001,0}},4,1,"",error)&&copy.revision()==revision);
+    NX_EXPECT(copy.serialize(stroke,error)&&stroke==baseline);
+    NX_EXPECT(copy.appendTerrainStroke(0,1,2,{{2,2},{4,2},{6,2}},4,0.5f,"",error)&&copy.serialize(stroke,error));
+    NX_EXPECT(studioTerrainBrushes(copy.graphs[0],1,brushes,last)&&brushes.size()==5);
+    NX_EXPECT(copy.undo()&&copy.serialize(source,error)&&source==baseline);
+    NX_EXPECT(copy.redo()&&copy.serialize(source,error)&&source==stroke);
+    NX_EXPECT(compileBlueprint(copy,source,error)&&source.find("Space::smooth(")<source.find("Save::set("));
 }

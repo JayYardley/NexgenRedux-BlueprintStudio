@@ -31,3 +31,7 @@ For algorithms that need the whole native region, use **Endless terrain from reg
 ## Finite terrain scene brushes
 
 For a screen with one literal finite Space.land generator, Scene > Terrain cycles Off, Raise, Lower, Smooth and Paint green. Radius cycles 4/8/16/32 metres. The brush switches to single Top view; click within the terrain for one undoable dab. Brush actions are saved as ordinary native graph nodes immediately after the generator, before its previous continuation, and replayed in the native preview and game. The first pass supports up to 256 literal dabs; unsupported or dynamic terrain edits disable brush authoring. Terrain Lab's streamed callback terrain still requires Play; freehand strokes, custom colors and live callback terrain editing remain outstanding.
+
+### Brush stroke controls
+
+Drag in Top view, release to save one stroke, Escape to discard. Each stroke is bounded to 32 dabs and the total to 256; repeat strokes to continue. Sampling uses half the radius in world units. Strength cycles 25/50/75/100%, applied as up to 2 metres of raise/lower or as smooth/paint blend. The Paint mode exposes the existing RGB/alpha picker through its swatch. Perspective and streamed callback terrain remain separate outstanding work.
