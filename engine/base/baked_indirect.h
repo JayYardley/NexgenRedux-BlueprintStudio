@@ -152,8 +152,8 @@ namespace nx::bakedIndirect
     }
 
     // Propagate only the previous reflection order, synchronously.
-    template<class Visible>
-    void accumulateBounces(Patch* patches,const Vec3* reflectance,unsigned count,unsigned bounces,Visible visible)
+    template<class Incoming>
+    void propagateBounces(Patch* patches,const Vec3* reflectance,unsigned count,unsigned bounces,Incoming incomingAt)
     {
         if(!patches||!reflectance||!count||count>maxPatches||bounces<2)return;
         if(bounces>4)bounces=4;
@@ -165,8 +165,7 @@ namespace nx::bakedIndirect
             for(unsigned i=0;i<count;++i)
             {
                 const auto& p=patches[i];
-                const Vec3 incoming=sample(p.place,p.normal,previous,count,
-                    [&](unsigned j,Vec3 way,float distance){return i!=j&&visible(i,j,way,distance);},nullptr,true);
+                const Vec3 incoming=incomingAt(i,previous);
                 const auto& r=reflectance[i];
                 const Vec3 added{fminf(.5f-p.colour.x,incoming.x*fminf(.5f,fmaxf(0,r.x))),
                     fminf(.5f-p.colour.y,incoming.y*fminf(.5f,fmaxf(0,r.y))),
@@ -182,5 +181,91 @@ namespace nx::bakedIndirect
                 previous[i]=next[i];
             }
         }
+    }
+    template<class Visible>
+    void accumulateBounces(Patch* patches,const Vec3* reflectance,unsigned count,unsigned bounces,Visible visible)
+    {
+        propagateBounces(patches,reflectance,count,bounces,[&](unsigned i,const Patch* previous)
+        {
+            return sample(patches[i].place,patches[i].normal,previous,count,
+                [&](unsigned j,Vec3 way,float distance){return i!=j&&visible(i,j,way,distance);},nullptr,true);
+        });
+    }
+
+    // Offline transport only: integrate both endpoints of selected planar
+    // aggregates, using a constant previous-order radiance per patch.
+    template<class Visible>
+    void accumulateSampledBounces(Patch* patches,const Vec3* reflectance,unsigned count,unsigned bounces,
+        const unsigned* sources,const EmitterSamples* samples,Visible visible)
+    {
+        if(!patches||!reflectance||!sources||!samples||!count||count>maxPatches||bounces<2)return;
+        EmitterSamples valid[maxPatches]={};
+        bool aggregated=false;
+        for(unsigned i=0;i<count;++i)
+        {
+            float total=0;
+            if(samples[i].count<=maxEmitterSamples)
+                for(unsigned k=0;k<samples[i].count;++k)
+                {
+                    const auto& item=samples[i].points[k];
+                    if(!(item.area>0&&item.area<=1e12f))continue;
+                    valid[i].points[valid[i].count++]=item;total+=item.area;
+                }
+            if(valid[i].count>1&&total>0)
+            {
+                aggregated=true;
+                // Retain the exported patch's total area.
+                for(unsigned k=0;k<valid[i].count;++k)valid[i].points[k].area*=patches[i].area/total;
+            }
+            else
+            {
+                valid[i].count=1;
+                valid[i].points[0]={patches[i].place,patches[i].normal,patches[i].area,sources[i]};
+            }
+        }
+        if(!aggregated)
+        {
+            accumulateBounces(patches,reflectance,count,bounces,[&](unsigned i,unsigned j,Vec3 way,float distance)
+            {return visible(i,j,valid[i].points[0],valid[j].points[0],way,distance);});
+            return;
+        }
+        // Cache geometry-only weights once, normalized per receiving
+        // sample. At most 24*8*24 weights and 24*23*8*8 ray pairs.
+        float weights[maxPatches][maxEmitterSamples][maxPatches]={};
+        for(unsigned i=0;i<count;++i)
+            for(unsigned k=0;k<valid[i].count;++k)
+            {
+                const auto& receiver=valid[i].points[k];
+                float total=0;
+                for(unsigned j=0;j<count;++j)if(i!=j)
+                    for(unsigned m=0;m<valid[j].count;++m)
+                    {
+                        const auto& emitter=valid[j].points[m];
+                        const Vec3 delta=emitter.place-receiver.place;
+                        const float d2=delta.dot(delta);
+                        if(!(d2>=.0001f&&emitter.area>0))continue;
+                        const float distance=sqrtf(d2);
+                        const Vec3 way=delta/distance;
+                        const float cosine=fmaxf(0,receiver.normal.dot(way))*fmaxf(0,-emitter.normal.dot(way));
+                        const float weight=cosine*emitter.area/(3.14159265f*d2+emitter.area);
+                        if(weight<.0001f||!visible(i,j,receiver,emitter,way,distance))continue;
+                        weights[i][k][j]+=weight;total+=weight;
+                    }
+                if(total>1)for(unsigned j=0;j<count;++j)weights[i][k][j]/=total;
+            }
+        propagateBounces(patches,reflectance,count,bounces,[&](unsigned i,const Patch* previous)
+        {
+            Vec3 sum{};
+            float total=0;
+            for(unsigned k=0;k<valid[i].count;++k)
+            {
+                Vec3 incoming{};
+                for(unsigned j=0;j<count;++j)incoming=incoming+previous[j].colour*weights[i][k][j];
+                const float area=valid[i].points[k].area;
+                sum=sum+Vec3{fminf(.35f,incoming.x),fminf(.35f,incoming.y),fminf(.35f,incoming.z)}*area;
+                total+=area;
+            }
+            return total>0?sum/total:Vec3{};
+        });
     }
 }

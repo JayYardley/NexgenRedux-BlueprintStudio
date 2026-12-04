@@ -3120,20 +3120,26 @@ namespace nx
                         });
                 chosen=bakedIndirect::selectCandidates(scores,candidateOwners,count,bakedIndirect::maxPatches,selected);
             }
+            bakedIndirect::EmitterSamples selectedSamples[bakedIndirect::maxPatches]={};
             for(unsigned i=0;i<chosen;++i)
             {
                 const unsigned from=selected[i];
                 patches[patchCount]=candidates[from];
                 reflectance[patchCount]=candidateReflectance[from];
                 patchSources[patchCount]=candidateSources[from];
-                owners[patchCount++]=candidateOwners[from];
+                owners[patchCount]=candidateOwners[from];
+                if(settings.bakeBounceCount>1&&offline&&offline->emitterSamples&&patchSources[patchCount]!=~0u&&
+                    !offline->emitterSamples(offline->user,owners[patchCount],patchSources[patchCount],selectedSamples[patchCount]))
+                    selectedSamples[patchCount].count=0;
+                ++patchCount;
             }
-            bakedIndirect::accumulateBounces(patches,reflectance,patchCount,static_cast<unsigned>(settings.bakeBounceCount),
-                [&](unsigned i,unsigned j,Vec3 way,float distance)
+            bakedIndirect::accumulateSampledBounces(patches,reflectance,patchCount,static_cast<unsigned>(settings.bakeBounceCount),
+                patchSources,selectedSamples,[&](unsigned i,unsigned j,const bakedIndirect::EmitterSample& receiving,
+                    const bakedIndirect::EmitterSample& emitting,Vec3 way,float distance)
                 {
-                    return bakedIndirect::exchangeAllowed(owners[i],owners[j],patchSources[i],patchSources[j],
+                    return bakedIndirect::exchangeAllowed(owners[i],owners[j],receiving.source,emitting.source,
                         offline&&offline->emitterBlocked)&&
-                        !patchHidden(patches[i].place,way,distance-.005f,owners[i],patchSources[i]);
+                        !patchHidden(receiving.place,way,distance-.005f,owners[i],receiving.source);
                 });
         }
         if(modelReceiver)

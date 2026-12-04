@@ -1524,6 +1524,41 @@ NX_TEST(nativeLinearDiffuseTransportBudget)
         [](unsigned,unsigned,Vec3,float){return true;});
     NX_EXPECT(fabsf(patches[0].colour.x-.1f)<.0001f&&fabsf(patches[0].colour.y-.05f)<.0001f);
 }
+NX_TEST(nativeSampledDiffuseTransport)
+{
+    using namespace bakedIndirect;
+    const Patch seed[]={
+        {{0,0,0},{0,1,0},{0,0,0},4},
+        {{0,1,0},{0,-1,0},{.25f,0,0},4}};
+    Patch patches[]={seed[0],seed[1]};
+    const Vec3 reflectance[]={{.5f,.5f,.5f},{0,0,0}};
+    const unsigned sources[]={1,3};
+    EmitterSamples samples[2]={};
+    samples[0].count=2;
+    samples[0].points[0]={{0,0,0},{0,1,0},1,1};
+    samples[0].points[1]={{0,0,0},{0,1,0},3,2};
+    samples[1].count=2;
+    samples[1].points[0]={{0,1,0},{0,-1,0},2,3};
+    samples[1].points[1]={{0,1,0},{0,-1,0},2,4};
+    unsigned rays=0;
+    const auto visible=[&](unsigned,unsigned,const EmitterSample& receiver,const EmitterSample& emitter,Vec3,float)
+    {++rays;return receiver.source==2&&emitter.source==3;};
+    accumulateSampledBounces(patches,reflectance,2,2,sources,samples,visible);
+    const float expected=.25f*.5f*.75f*2.f/(3.14159265f+2.f);
+    NX_EXPECT(fabsf(patches[0].colour.x-expected)<.0001f);
+    NX_EXPECT(patches[0].colour.y==0&&patches[1].colour.x==.25f&&rays==8);
+    patches[0]=seed[0];patches[1]=seed[1];rays=0;
+    accumulateSampledBounces(patches,reflectance,2,4,sources,samples,visible);
+    NX_EXPECT(fabsf(patches[0].colour.x-expected)<.0001f&&rays==8);
+    // Empty quadrature retains the legacy path exactly.
+    samples[0].count=samples[1].count=0;
+    patches[0]=seed[0];patches[1]=seed[1];
+    Patch legacy[]={seed[0],seed[1]};
+    accumulateBounces(legacy,reflectance,2,2,[](unsigned,unsigned,Vec3,float){return true;});
+    accumulateSampledBounces(patches,reflectance,2,2,sources,samples,
+        [](unsigned,unsigned,const EmitterSample&,const EmitterSample&,Vec3,float){return true;});
+    NX_EXPECT(patches[0].colour==legacy[0].colour);
+}
 NX_TEST(nativeMultiBounceDiffuseTransfer)
 {
     const bakedIndirect::Patch seed[]={
