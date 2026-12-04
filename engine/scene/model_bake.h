@@ -1097,16 +1097,21 @@ namespace nx
             return best;
         }
         // Sample actual shaded RGB across the chart, including occlusion,
-        // local lights, normal variation and indirect patches. Seven fixed
-        // barycentric samples per face, with no extra texture storage.
+        // local lights, normal variation and indirect patches. Native offline
+        // export adds six edge quarters and three interior samples to the
+        // legacy seven probes, with no extra texture storage.
         float chartLightVariation(const MeshData& source,const Mat4& world,const Mat4& inverse,
             const IslandTriangle* islands,u32 leader,const MeshBakeOcclusion* occlusion,
             const MeshBakeNeighbours* neighbours,const bakedIndirect::ExpandedPatches* expanded=nullptr)const
         {
             Vec3 low{1,1,1},high{0,0,0};
-            constexpr float samples[7][3]={
+            constexpr float samples[16][3]={
                 {1,0,0},{0,1,0},{0,0,1},{.5f,.5f,0},{.5f,0,.5f},{0,.5f,.5f},
-                {1.f/3,1.f/3,1.f/3}};
+                {1.f/3,1.f/3,1.f/3},
+                {.75f,.25f,0},{.25f,.75f,0},{.75f,0,.25f},{.25f,0,.75f},
+                {0,.75f,.25f},{0,.25f,.75f},
+                {.5f,.25f,.25f},{.25f,.5f,.25f},{.25f,.25f,.5f}};
+            const u32 sampleCount=expanded?16u:7u;
             for(u32 member=leader;member!=~0u;member=islands[member].next)
             {
                 Vec3 positions[3],normals[3];
@@ -1118,8 +1123,9 @@ namespace nx
                         inverse.m[4]*v.nx+inverse.m[5]*v.ny+inverse.m[6]*v.nz,
                         inverse.m[8]*v.nx+inverse.m[9]*v.ny+inverse.m[10]*v.nz};
                 }
-                for(const auto& w:samples)
+                for(u32 sampleIndex=0;sampleIndex<sampleCount;++sampleIndex)
                 {
+                    const auto& w=samples[sampleIndex];
                     const Vec3 point=positions[0]*w[0]+positions[1]*w[1]+positions[2]*w[2];
                     Vec3 n=normals[0]*w[0]+normals[1]*w[1]+normals[2]*w[2];
                     if(n.dot(n)<1e-10f)n=(positions[1]-positions[0]).cross(positions[2]-positions[0]);

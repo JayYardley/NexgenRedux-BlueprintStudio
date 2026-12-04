@@ -2100,6 +2100,36 @@ NX_TEST(nativeLightingAwareChartResolution)
     NX_EXPECT(ModelBake::promoteLitCharts(tight,4,16)&&tight[0].tile==8);
     NX_EXPECT(tight[0].x!=tight[1].x||tight[0].y!=tight[1].y);
 }
+NX_TEST(nativeOfflineChartLocalizedLighting)
+{
+    ModelData model;ModelBake recipe;recipe.sun=recipe.ambient=0;
+    const gpu::Color white{1,1,1,1};
+    auto& mesh=model.mesh;
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,4},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);
+    ModelBake::IslandTriangle island{};
+    const Mat4 world=Mat4::scale({1,1,1}),inverse=world.inverse();
+    bakedIndirect::ExpandedPatches expanded{};
+    recipe.lightCount=1;
+    // A small pool of light at an interior quarter, then at an edge
+    // quarter. Neither intersects any of the original seven probes.
+    const Vec3 spots[]={{1,.05f,1},{1,.05f,0}};
+    for(const auto& spot:spots)
+    {
+        recipe.lights[0]={spot,{1,1,1},{0,-1,0},.4f,-2,-2,false};
+        const float legacy=recipe.chartLightVariation(mesh,world,inverse,&island,0,nullptr,nullptr);
+        const float offline=recipe.chartLightVariation(mesh,world,inverse,&island,0,nullptr,nullptr,&expanded);
+        NX_EXPECT(legacy==0&&offline>.7f);
+        NX_EXPECT(ModelBake::adaptiveIndirectChart(true,true,offline,false));
+        ModelBake::Chart charts[]={{0,0,8,1},{0,0,8,1}};
+        charts[0].complexity=offline;
+        NX_EXPECT(ModelBake::promoteLitCharts(charts,2,32)&&charts[0].tile==16&&charts[1].tile==8);
+    }
+    recipe.lightCount=0;
+    NX_EXPECT(recipe.chartLightVariation(mesh,world,inverse,&island,0,nullptr,nullptr,&expanded)==0);
+}
 NX_TEST(nativeFiniteLocalShadowDisk)
 {
     const Vec3 direction{0,1,0};
