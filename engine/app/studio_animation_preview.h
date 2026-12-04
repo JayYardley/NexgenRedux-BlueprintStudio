@@ -51,36 +51,57 @@ namespace nx
             model->findAnimation(y.name)==static_cast<int>(b)&&std::isfinite(x.length)&&std::isfinite(y.length)&&x.length>0&&y.length>0;
     }
 
+    inline bool studioBlendLayout(const ModelData* model,const Moves& m)
+    {
+        if(m.blendCount<2||m.blendCount>Moves::kBlends||m.blendAt[0]!=0||m.blendAt[m.blendCount-1]!=1)return false;
+        for(u32 i=1;i<m.blendCount;++i)
+        {
+            if(!std::isfinite(m.blendAt[i])||m.blendAt[i]<=m.blendAt[i-1])return false;
+            for(u32 j=0;j<i;++j)if(!studioBlendAvailable(model,m.blend[j],m.blend[i]))return false;
+        }
+        return true;
+    }
+
     inline bool studioSeekBlend(Appearance* look,float phase,float weight)
     {
         const auto* model=studioAnimationModel(look);
-        if(!model||!look->moves||look->moves->blendCount!=2||studioAnimationClip(look)||
-            look->animation>=-1||!std::isfinite(phase)||!std::isfinite(weight))return false;
+        if(!model||!look->moves||look->animation>=-1||!std::isfinite(phase)||!std::isfinite(weight))return false;
         auto& m=*look->moves;
-        if(!studioBlendAvailable(model,m.blend[0],m.blend[1]))return false;
+        if(!studioBlendLayout(model,m))return false;
         look->time=std::clamp(phase,0.f,1.f);m.blendBy=std::clamp(weight,0.f,1.f);
         look->change=0;look->speed=0;look->bentReady=false;
         return true;
     }
 
-    inline bool studioSelectBlend(Space& space,u32 entity,u32 a,u32 b,float phase,float weight)
+    inline bool studioSelectBlend(Space& space,u32 entity,u32 a,u32 b,float phase,float weight,int middle=-1)
     {
         auto* look=space.getAppearance(entity);
         const auto* model=studioAnimationModel(look);
         if(!studioBlendAvailable(model,a,b)||!std::isfinite(phase)||!std::isfinite(weight))return false;
-        const char* names[]={model->animations[a].name,model->animations[b].name};
-        const float at[]={0,1};
-        return space.blend(entity,names,at,2,0)&&studioSeekBlend(look,phase,weight);
+        const char* names[]={model->animations[a].name,model->animations[b].name,nullptr};
+        float at[]={0,1,1};u32 count=2;
+        if(middle>=0)
+        {
+            const auto mid=static_cast<u32>(middle);
+            if(!studioBlendAvailable(model,a,mid)||!studioBlendAvailable(model,mid,b))return false;
+            names[2]=names[1];names[1]=model->animations[mid].name;at[1]=0.5f;count=3;
+        }
+        return space.blend(entity,names,at,count,0)&&studioSeekBlend(look,phase,weight);
     }
 
     inline float studioBlendDuration(const Appearance* look)
     {
         const auto* model=studioAnimationModel(look);
-        if(!model||!look->moves||look->moves->blendCount!=2||look->animation>=-1)return 0;
+        if(!model||!look->moves||look->animation>=-1)return 0;
         const auto& m=*look->moves;
-        if(!studioBlendAvailable(model,m.blend[0],m.blend[1])||!std::isfinite(m.blendBy))return 0;
-        const float a=model->animations[m.blend[0]].length,b=model->animations[m.blend[1]].length;
-        return a+(b-a)*std::clamp(m.blendBy,0.f,1.f);
+        if(!studioBlendLayout(model,m)||!std::isfinite(m.blendBy))return 0;
+        const float weight=std::clamp(m.blendBy,0.f,1.f);
+        for(u32 i=1;i<m.blendCount;++i)if(weight<=m.blendAt[i])
+        {
+            const float a=model->animations[m.blend[i-1]].length,b=model->animations[m.blend[i]].length;
+            return a+(b-a)*(weight-m.blendAt[i-1])/(m.blendAt[i]-m.blendAt[i-1]);
+        }
+        return model->animations[m.blend[m.blendCount-1]].length;
     }
 
     inline bool studioAdvanceBlend(Appearance* look,float delta,bool loop)

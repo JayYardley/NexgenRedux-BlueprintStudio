@@ -95,6 +95,7 @@ namespace nx
             {"terrain:read-height","Read region height sample","Space / Terrain","target:array<float>@|index:uint","result:float","bp_terrain_read_height","","","pure","float","","in:target|in:index","index:uint(0)"},
             {"terrain:read-color","Read region color sample","Space / Terrain","target:array<Color>@|index:uint","result:Color","bp_terrain_read_color","","","pure","Color","","in:target|in:index","index:uint(0)"},
             {"animation:blend-two","Play two-clip animation blend","Animation / Model","in:exec|actor:Entity@|clipA:string|clipB:string|weight:float|change:float","then:exec|result:bool","bp_animation_blend_two","","","","bool","","in:actor|in:clipA|in:clipB|in:weight|in:change","weight:float(0.5)|change:float(0.25)"},
+            {"animation:blend-three","Play three-clip animation blend","Animation / Model","in:exec|actor:Entity@|clipA:string|middle:string|clipB:string|weight:float|change:float","then:exec|result:bool","bp_animation_blend_three","","","","bool","","in:actor|in:clipA|in:middle|in:clipB|in:weight|in:change","weight:float(0.5)|change:float(0.25)"},
             {"animation:state-two","Apply two-state animation transition","Animation / Model","in:exec|actor:Entity@|clipA:string|clipB:string|stateB:bool|applied:int|loop:bool|change:float","then:exec|result:int","bp_animation_state_two","","","","int","","in:actor|in:clipA|in:clipB|in:stateB|in:applied|in:loop|in:change","stateB:false|applied:int(-1)|loop:true|change:float(0.25)"},
             {"animation:state-named","Apply named animation state","Animation / Model","in:exec|actor:Entity@|desired:string|applied:string|loop:bool|change:float","then:exec|result:string","bp_animation_state_named","","","","string","","in:actor|in:desired|in:applied|in:loop|in:change","applied:\"\"|loop:true|change:float(0.25)"},
             {"effect:rotation","Set shader rotation (degrees)","Space / Rendering","in:exec|effect:Effect@|index:uint|angles:Vec3","then:exec","bp_effect_rotation","","","","void","","in:effect|in:index|in:angles","index:uint(0)|angles:Vec3()"},
@@ -2297,12 +2298,14 @@ namespace nx
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;owner="behaviour:"+local;error.clear();return true;
     }
-    bool BlueprintDocument::authorActorBlend(const std::string& id,size_t component,const std::string& clipA,const std::string& clipB,float weight,size_t& graph,std::string& error,bool stateMachine)
+    bool BlueprintDocument::authorActorBlend(const std::string& id,size_t component,const std::string& clipA,const std::string& clipB,float weight,size_t& graph,std::string& error,bool stateMachine,const std::string& middleClip)
     {
         const auto* asset=visualAsset(id);
         const auto validName=[](const std::string& v){return !v.empty()&&v.size()<=64&&std::none_of(v.begin(),v.end(),[](unsigned char c){return c<32||c==127;});};
         if(!asset||asset->kind!="actor"||!asset->dependencies.empty()||!validName(clipA)||!validName(clipB)||clipA==clipB||!std::isfinite(weight)||weight<0||weight>1)
         {error="Select an independent actor and two different valid clips.";return false;}
+        if(!middleClip.empty()&&(stateMachine||!validName(middleClip)||middleClip==clipA||middleClip==clipB))
+        {error="The middle blend clip must be different from both endpoints.";return false;}
         std::string resolved;JsonTree tree;
         if(!visualActorSource(id,resolved,error)||!tree.parse(resolved.data(),resolved.size()))return false;
         const auto items=tree.root()["entities"];
@@ -2348,11 +2351,12 @@ namespace nx
         else
         {
         const auto branch=add("branch",300,60),started=field("blendStarted",false,20,250),actor=add("event:entity",20,370);
-        const auto blend=add("animation:blend-two",560,60),weightNode=field("blendWeight",false,300,380),remember=field("blendStarted",true,840,60);
+        const auto blend=add(middleClip.empty()?"animation:blend-two":"animation:blend-three",560,60),weightNode=field("blendWeight",false,300,380),remember=field("blendStarted",true,840,60);
         const auto adjust=add("api:Entity:set_blendBy:Entity@,float",560,380);
         wire(0,"then",branch,"in");wire(started,"value",branch,"condition");
         wire(branch,"false",blend,"in");wire(actor,"value",blend,"actor");wire(weightNode,"value",blend,"weight");
         value(blend,"clipA",clipA);value(blend,"clipB",clipB);
+        if(!middleClip.empty())value(blend,"middle",middleClip);
         wire(blend,"then",remember,"in");wire(blend,"result",remember,"value");
         wire(branch,"true",adjust,"in");wire(actor,"value",adjust,"target");wire(weightNode,"value",adjust,"value");
         if(!ok||!staged.addComment(gi,{0,branch,started,actor,blend,weightNode,remember,adjust},

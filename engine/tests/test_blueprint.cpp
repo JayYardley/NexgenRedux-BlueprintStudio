@@ -85,6 +85,7 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     const float values[]={0,2,0,0,6,0};memcpy(channel.values,values,sizeof(values));
     model.channels.push(channel);snprintf(clip.name,sizeof(clip.name),"Move");model.animations.push(clip);
     ModelAnimation rest{};snprintf(rest.name,sizeof(rest.name),"Rest");rest.length=1;rest.root=-1;model.animations.push(rest);
+    ModelAnimation third=rest;snprintf(third.name,sizeof(third.name),"Third");third.length=4;model.animations.push(third);
     Asset asset;asset.model=&model;
     BlueprintDocument doc;doc.create();std::string id,error,source;
     if(!doc.createVisualAsset("actor",id,error)||!doc.visualActorSource(id,source,error)){NX_EXPECT(false);return;}
@@ -105,6 +106,11 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(studioSeekBlend(look,0.5f,1)&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
     NX_EXPECT(studioSeekBlend(look,0.95f,1)&&studioAdvanceBlend(look,0.1f,true)&&fabsf(look->time-0.05f)<0.001f);
     NX_EXPECT(!studioSeekBlend(look,NAN,0.5f));
+    NX_EXPECT(!studioSelectBlend(space,entity,0,1,0.5f,0.5f,0));
+    NX_EXPECT(studioSelectBlend(space,entity,0,2,0.5f,0.25f,1));
+    NX_EXPECT(fabsf(studioBlendDuration(look)-1.5f)<0.001f&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-7)<0.001f);
+    NX_EXPECT(studioSeekBlend(look,0.5f,0.5f)&&fabsf(studioBlendDuration(look)-1)<0.001f&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
+    NX_EXPECT(studioSeekBlend(look,0.5f,0.75f)&&fabsf(studioBlendDuration(look)-2.5f)<0.001f);
     NX_EXPECT(studioSelectAnimation(space,entity,0)&&studioAnimationClip(look)&&studioBlendDuration(look)==0);
     look->model=original;look->animation=-1;
     StudioBonePoint points[3];points[0].screen={10,10};points[0].visible=true;
@@ -682,6 +688,24 @@ NX_TEST(nativeStudioBlendGraphCompilesAndGuardsMissingEntity)
     if(!r.screens.init(r.services,"showcase","blend")){NX_EXPECT(false);return;}
     r.step(3);
     NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("null_animation_blend","missing"),"safe")==0);
+}
+
+NX_TEST(nativeStudioThreeClipBlendGuardsMissingEntity)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const bool ok=doc.addNode(0,"animation:blend-three",0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&
+        doc.addNode(0,"null:entity",0,0,error)&&doc.connect(0,2,"value",1,"actor",error)&&
+        doc.setInputValue(0,1,"clipA","Idle",error)&&doc.setInputValue(0,1,"middle","Walk",error)&&doc.setInputValue(0,1,"clipB","Run",error)&&
+        doc.addNode(0,"branch",0,0,error)&&doc.connect(0,1,"then",3,"in",error)&&doc.connect(0,1,"result",3,"condition",error)&&
+        doc.addNode(0,"api:Save:Save::set:string,string",0,0,error)&&doc.connect(0,3,"false",4,"in",error)&&
+        doc.setInputValue(0,4,"key","null_three_blend",error)&&doc.setInputValue(0,4,"value","safe",error)&&compileBlueprint(doc,source,error);
+    if(!ok){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.files["showcase/threeblend/screen.json"]="{\"title\":\"Three clip blend\"}";
+    r.platform.files["showcase/threeblend/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","threeblend")){NX_EXPECT(false);return;}
+    r.step(3);
+    NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("null_three_blend","missing"),"safe")==0);
 }
 
 NX_TEST(nativeStudioAnimationStateGuardsMissingEntity)

@@ -1587,12 +1587,13 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         // These helpers use stock Redux script APIs, so the exported game needs no editor
         // runtime. Only modules with synthesis nodes receive them. Limit work per call;
         // callers advance their phase/range on successive updates.
-        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesAnimationState=false,usesNamedAnimationState=false;
+        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesThreeAnimationBlend=false,usesAnimationState=false,usesNamedAnimationState=false;
         bool usesQuatRotation=false,usesQuatAddCopy=false,usesQuatSetCopy=false;
         for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
         {
             usesRotation|=node.kind=="effect:rotation";
             usesAnimationBlend|=node.kind=="animation:blend-two";
+            usesThreeAnimationBlend|=node.kind=="animation:blend-three";
             usesAnimationState|=node.kind=="animation:state-two";
             usesNamedAnimationState|=node.kind=="animation:state-named";
             usesRegionSamples|=node.kind.starts_with("terrain:");
@@ -1613,6 +1614,18 @@ bool bp_animation_blend_two(Entity@ actor, string clipA, string clipB, float wei
     return true;
 }
 )BP_ANIMATION";
+        if(usesThreeAnimationBlend)result+=R"BP_BLEND_THREE(
+bool bp_animation_blend_three(Entity@ actor, string clipA, string middle, string clipB, float weight, float change)
+{
+    if (actor is null || !actor.alive || clipA == "" || middle == "" || clipB == "" ||
+        clipA == middle || clipA == clipB || middle == clipB) return false;
+    array<string> names = {clipA, middle, clipB};
+    array<float> points = {0.0f, 0.5f, 1.0f};
+    if (!actor.animateBlend(names, points, change == change ? clamp(change,0.0f,10.0f) : 0.0f)) return false;
+    actor.blendBy = weight == weight ? clamp(weight,0.0f,1.0f) : 0.0f;
+    return true;
+}
+)BP_BLEND_THREE";
         if(usesAnimationState)result+=R"BP_ANIM_STATE(
 int bp_animation_state_two(Entity@ actor, string clipA, string clipB, bool stateB, int applied, bool loop, float change)
 {
