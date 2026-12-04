@@ -17,7 +17,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `engine/README.md`
 - [ ] `engine/app/main.cpp`
 - [ ] `engine/assets/assets.cpp`
-- [ ] `engine/assets/assets.h`
+- [x] `engine/assets/assets.h` — non-overlapping line changes combined; compile pending
 - [ ] `engine/audio/audio.cpp`
 - [ ] `engine/audio/audio.h`
 - [ ] `engine/audio/decoder.cpp`
@@ -33,7 +33,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `engine/bindings/bindings.cpp`
 - [ ] `engine/bindings/bindings.h`
 - [ ] `engine/canvas/canvas.cpp`
-- [ ] `engine/canvas/canvas.h`
+- [x] `engine/canvas/canvas.h` — non-overlapping line changes combined; compile pending
 - [ ] `engine/cmake/CheckSelfContained.cmake`
 - [ ] `engine/cmake/Xbox360.cmake`
 - [ ] `engine/gpu/d3d11/d3d11_device.cpp`
