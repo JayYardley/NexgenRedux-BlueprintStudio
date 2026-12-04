@@ -47,3 +47,7 @@ The document brush command enforces the same finite/seeded streamed authoring en
 ### Isolated callback preview groundwork
 
 The native compiler can now generate a separate terrain-only screen from a unique direct On Enter sourced generator with literal spacing and reach. Only its validated stateless height/biome or region graph is included; preview reach is capped at three, and gameplay actions are omitted. The scene viewport does not yet invoke this compiler. Play remains necessary until the isolated native world/delegate lifetime and brush replay are connected and verified.
+
+### Callback terrain in the scene viewport
+
+The Scene workspace now initializes a unique eligible height/biome or region callback in a dedicated terrain-only script module attached to its isolated preview world. The native land streams around the viewport camera; changing a graph rebuilds its delegate and landscape. The Terrain generator inspector displays callback status and the Script objects inventory identifies the live preview. No project gameplay events run. Invalid or ambiguous generators require Play; brush authoring for callback terrain is not yet enabled. Preview reach remains capped at three. Interactive and physical Xbox acceptance remain separate.

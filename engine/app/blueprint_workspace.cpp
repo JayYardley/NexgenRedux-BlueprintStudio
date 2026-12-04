@@ -11,6 +11,7 @@
 #include "tools/blueprint/studio_appearance.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_script_objects.h"
+#include "tools/blueprint/studio_terrain_preview.h"
 #include "tools/blueprint/studio_forest_preview.h"
 #include "tools/blueprint/studio_procedural_preview.h"
 #include "script/script_host.h"
@@ -2660,7 +2661,8 @@ namespace nx
     {
         m_sceneTerrainStroke.clear();
         m_placementRoots.clear();m_sceneNativeEntities.clear();m_sceneNativeShown=m_sceneNativeOmitted=0;m_sceneNativeError.clear();m_sceneOrbit=m_scenePan=m_sceneCameraMoving=false;
-        if(m_placementWorld){destroy(m_placementWorld);m_placementWorld=nullptr;}
+        releaseStudioPlacementWorld(m_placementWorld,m_placementTerrainHost);
+        m_sceneScriptTerrain=false;m_sceneTerrainEditable=false;m_sceneCallbackTerrain=false;m_sceneTerrainPreviewError.clear();
         m_placementReady=false;m_placementRevision=static_cast<size_t>(-1);m_placementScreen.clear();m_actorPreviewId.clear();m_actorPreviewRoot=0;
     }
     void BlueprintWorkspace::runConstructionPreview(Services& s,const std::string& owner,const std::string& id,const std::string& actorJson,const std::string& folder)
@@ -2739,8 +2741,17 @@ namespace nx
         {
             const auto sites=studioScriptObjects(m_document,owner);
             const StudioScriptObject* terrain=nullptr;unsigned count=0;
-            for(const auto& site:sites)if(site.terrain){terrain=&site;++count;}
-            if(count==1&&terrain)
+            for(const auto& site:sites)if(site.terrain||site.callbackTerrain){terrain=&site;++count;}
+            if(count>1)m_sceneTerrainPreviewError="Multiple terrain generators; use Play.";
+            if(count==1&&terrain&&terrain->callbackTerrain)
+            {
+                m_sceneCallbackTerrain=true;
+                m_sceneScriptTerrain=startStudioTerrainPreview(s,*m_placementWorld,m_document,terrain->graph,terrain->node,
+                    m_placementTerrainHost,m_sceneTerrainPreviewError);
+                if(m_sceneScriptTerrain)NX_INFO("Blueprint Studio: isolated callback terrain preview ready");
+                else NX_ERROR("Blueprint Studio: terrain preview: %s",m_sceneTerrainPreviewError.c_str());
+            }
+            else if(count==1&&terrain)
             {
                 m_sceneScriptTerrain=terrain->endless?space.makeEndlessLand(terrain->seed,terrain->spacing,terrain->height,terrain->roughness,std::min(terrain->reach,3u)):
                     space.makeLand(terrain->seed,terrain->squares,terrain->spacing,terrain->height,terrain->roughness,terrain->island);
@@ -4094,7 +4105,7 @@ namespace nx
             {startRGB(blueprintRGBHex(m_sceneTerrainColor),true,m_sceneTerrainAlpha);m_visualInput=28;return;}
             if(in(gx,gy,8,490,m_sceneLeftWidth-4,518))
             {
-                if(!m_sceneTerrainEditable){m_sceneTerrainBrush=0;m_status="Terrain brushes require one literal seeded land generator with supported startup edits.";return;}
+                if(!m_sceneTerrainEditable){m_sceneTerrainBrush=0;m_status=m_sceneCallbackTerrain?"Callback terrain preview is graph-editable; sculpting is not enabled yet.":"Terrain brushes require one literal seeded land generator with supported startup edits.";return;}
                 m_sceneTerrainBrush=(m_sceneTerrainBrush+1)%5;
                 if(m_sceneTerrainBrush){m_sceneFourViews=false;if(m_sceneView>1)setSceneView(1);m_placementReady=false;m_status="Drag in Perspective or Top view; release commits one undoable stroke.";}
                 else m_status="Terrain brush disabled.";
@@ -4206,7 +4217,11 @@ namespace nx
         {
             const auto terrainSites=studioScriptObjects(m_document,assetScreen());
             const auto found=std::find_if(terrainSites.begin(),terrainSites.end(),[](const StudioScriptObject& site){return site.terrain;});
-            if(found==terrainSites.end())c.paragraph(*m_font,"No literal seeded terrain. Add Space.land or Space.endlessLand in On Enter.",12,112,m_sceneLeftWidth-24,muted);
+            if(m_sceneCallbackTerrain)
+            {
+                c.paragraph(*m_font,m_sceneScriptTerrain?"Callback terrain is live in the viewport. Edit its height, biome or region function in the graph. Brush editing is not enabled yet.":m_sceneTerrainPreviewError.c_str(),12,112,m_sceneLeftWidth-24,muted);
+            }
+            else if(found==terrainSites.end())c.paragraph(*m_font,m_sceneTerrainPreviewError.empty()?"No eligible terrain. Add a terrain generator in On Enter.":m_sceneTerrainPreviewError.c_str(),12,112,m_sceneLeftWidth-24,muted);
             else
             {
                 const auto& site=*found;
@@ -4335,10 +4350,11 @@ namespace nx
                 c.rect(right+6,yy,m_sceneRightWidth-12,40,studioRaised);
                 c.clip(right+10,yy,m_sceneRightWidth-20,40);
                 c.text(*m_font,(site.label+" / "+m_document.graphs[site.graph].name).c_str(),right+12,yy+2,text);
-                c.text(*m_font,site.reason.c_str(),right+12,yy+21,site.marker||(site.terrain&&m_sceneScriptTerrain)?accent:Color{1.f,0.72f,0.32f,1.f});c.noClip();
+                const bool liveCallback=site.callbackTerrain&&m_sceneCallbackTerrain&&m_sceneScriptTerrain;
+                c.text(*m_font,liveCallback?"Isolated callback preview; graph editable":site.reason.c_str(),right+12,yy+21,site.marker||liveCallback||(site.terrain&&m_sceneScriptTerrain)?accent:Color{1.f,0.72f,0.32f,1.f});c.noClip();
             }
             if(sites.empty())c.paragraph(*m_font,"No recognized script object sites. Unsupported script may still draw or spawn objects.",right+12,166,m_sceneRightWidth-24,muted);
-            c.paragraph(*m_font,"Preview only: no script execution, no baked actors. Unresolved sites retain runtime code.",right+9,kBottom-48,m_sceneRightWidth-18,muted);
+            c.paragraph(*m_font,"Preview only: validated terrain callbacks may run in isolation. No gameplay events or baked actors.",right+9,kBottom-48,m_sceneRightWidth-18,muted);
         }
         const char* viewNames[]={"Perspective","Top","Front","Right"};
         const char* tools[]={m_sceneFourViews?"Four views":viewNames[m_placement3D?0u:std::max(1u,m_sceneView)],"Focus Actor",m_gizmoMode==0?"Move (E)":m_gizmoMode==1?"Rotate (E)":"Scale (E)",sceneSnapLabels[m_gizmoMode][m_sceneSnap[m_gizmoMode]],m_sceneActorSnap?"Actor snap on":"Actor snap off"};
@@ -4382,7 +4398,7 @@ namespace nx
         {
             const auto viewport=sceneLayout(true);const auto& target=m_document.target();
             const auto sites=studioScriptObjects(m_document,assetScreen());
-            const auto budget=std::to_string(allMarkers.size())+" placed | "+std::to_string(sites.size())+" script sites"+(m_sceneScriptTerrain?" | terrain preview":"")+
+            const auto budget=std::to_string(allMarkers.size())+" placed | "+std::to_string(sites.size())+" script sites"+(m_sceneScriptTerrain?(m_sceneCallbackTerrain?" | callback terrain":" | terrain preview"):"")+
                 (sites.empty()?"":" | inspect Script objects")+(target.xbox()?" | "+std::to_string(target.ram)+" MiB":"")+
                 " | "+previewLightingStatus(m_placement3D||m_sceneFourViews);
             c.rect(viewport.left,viewport.bottom-22,viewport.right-viewport.left,22,{0.11f,0.15f,0.20f,0.92f});

@@ -22,6 +22,7 @@ namespace nx
     class Space;
     struct Asset;
     class ScriptDebugger;
+    class ScriptHost;
 
     // A desktop-only workspace in the existing Redux window.
     class BlueprintWorkspace
@@ -375,6 +376,9 @@ namespace nx
         void beginSceneTransform(double now);
         void previewSceneTransform(float x,float y,double now,bool coarse);
         World* m_placementWorld=nullptr;
+        ScriptHost* m_placementTerrainHost=nullptr;
+        bool m_sceneCallbackTerrain=false;
+        std::string m_sceneTerrainPreviewError;
         size_t m_placementRevision=static_cast<size_t>(-1);
         std::string m_placementScreen;
         float m_placementYaw=0.65f,m_placementDistance=25,m_placementHeight=0;

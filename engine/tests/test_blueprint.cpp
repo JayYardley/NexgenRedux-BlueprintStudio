@@ -18,6 +18,7 @@
 #include "scene/offline_model_bake.h"
 #include "scene/hulls.h"
 #include "tools/blueprint/native_compile.h"
+#include "tools/blueprint/studio_terrain_preview.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/graph_geometry.h"
 #include "tools/blueprint/studio_appearance.h"
@@ -6698,6 +6699,43 @@ NX_TEST(nativeIsolatedTerrainPreviewRuntime)
     auto& world=*rig.services.world;auto& space=world.space();
     NX_EXPECT(space.hasLand()&&fabsf(space.heightAt(13,7)-7.f)<0.01f);
     NX_EXPECT(!world.findNamed("Must not spawn"));
+}
+
+NX_TEST(nativeStudioTerrainPreviewLifetime)
+{
+    BlueprintDocument doc;doc.create();std::string error;
+    const bool ok=doc.addFunction("Height",error)&&doc.setFunctionSignature(6,{{"x","float"},{"z","float"}},"float",error)&&
+        doc.addNode(6,"return:function",0,0,error)&&doc.connect(6,0,"then",1,"in",error)&&doc.setInputValue(6,1,"value","7",error)&&
+        doc.addNode(0,"space:sourced-land",0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&
+        doc.addNode(0,"spawn:box",0,0,error)&&doc.setInputValue(0,2,"name","Must not spawn",error)&&doc.connect(0,1,"then",2,"in",error);
+    if(!ok){NX_ERROR("Terrain preview lifetime: %s",error.c_str());NX_EXPECT(false);return;}
+    Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+    World gameplay(rig.assets,rig.host,"terrain-gameplay",32,0);
+    gameplay.space().init(&rig.solids);rig.services.world=&gameplay;
+    for(unsigned pass=0;pass<2;++pass)
+    {
+        NX_EXPECT(doc.setInputValue(6,1,"value",pass?"11":"7",error));
+        World* preview=create<World>(MemTag::Scene,rig.assets,rig.host,"terrain-editor",64,0);
+        ScriptHost* moduleHost=nullptr;
+        NX_EXPECT(preview!=nullptr);
+        if(!preview)break;
+        preview->space().init(&rig.solids);
+        const bool started=startStudioTerrainPreview(rig.services,*preview,doc,0,1,moduleHost,error);
+        if(!started)NX_ERROR("Terrain preview initialization: %s",error.c_str());
+        NX_EXPECT(started&&rig.services.world==&gameplay&&moduleHost==&rig.host);
+        if(started)
+        {
+            auto& space=preview->space();
+            space.streamEditorLand({0,0,0});NX_EXPECT(space.regions()>0);
+            NX_EXPECT(fabsf(space.heightAt(13,7)-(pass?11.f:7.f))<0.01f);
+            space.streamEditorLand({2048,0,2048});
+            NX_EXPECT(fabsf(space.heightAt(2048,2048)-(pass?11.f:7.f))<0.01f);
+            NX_EXPECT(!preview->findNamed("Must not spawn")&&!gameplay.space().hasLand());
+        }
+        releaseStudioPlacementWorld(preview,moduleHost);
+        NX_EXPECT(!preview&&!moduleHost&&!rig.host.findType(studioTerrainPreviewModule,"BP_NativeScreen"));
+    }
+    rig.services.world=nullptr;
 }
 
 NX_TEST(nativeSeededStreamTerrainBrushAndPicking)

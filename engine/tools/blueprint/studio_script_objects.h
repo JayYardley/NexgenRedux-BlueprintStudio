@@ -12,7 +12,7 @@ namespace nx
     {
         size_t graph=0,node=0;
         std::string label,reason;
-        bool marker=false,terrain=false,endless=false;
+        bool marker=false,terrain=false,endless=false,callbackTerrain=false;
         float xyz[3]={};
         unsigned seed=0,squares=0,reach=2;
         float spacing=1,height=0,roughness=0.5f;
@@ -167,8 +167,11 @@ namespace nx
                 const bool startup=g.owner==owner&&g.name=="onEnter"&&direct[ni];
                 if(drawing)row.reason="Draw command; no actor identity";
                 else if(load)row.reason="Scene asset; inspect native scene";
-                else if(k=="space:sourced-land")row.reason="Height / biome functions; Play to evaluate";
-                else if(k=="space:sourced-region")row.reason="Region buffer callback; Play to evaluate";
+                else if(k=="space:sourced-land"||k=="space:sourced-region")
+                {
+                    row.callbackTerrain=true;
+                    row.reason=startup?"Callback terrain; isolated preview candidate":"Conditional callback; Play to evaluate";
+                }
                 else if(k=="space:add-copy"||k=="space:set-copy")row.reason="Native mesh copies; not independent actors";
                 else if(!startup)row.reason="Dynamic / conditional / runtime site";
                 else if(spawn3&&studioScriptPosition(g,ni,row.xyz))
