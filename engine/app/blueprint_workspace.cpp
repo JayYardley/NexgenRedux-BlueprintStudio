@@ -157,6 +157,14 @@ namespace nx
                 for(unsigned i=0;i<7;++i)c.rect(14+10.5f*i,16,8,8,i<5?green:studioBorder);
                 c.roundRect(14,32,30,16,3,studioRaised);c.roundRect(50,32,36,16,3,studioAction);
             }
+            else if(type==12)
+            {
+                c.circle(80,12,6,gold);
+                c.triangle({0,56},{24,20},{60,56},green,studioRaised,green);
+                c.triangle({36,56},{68,30},{100,56},green,cyan,studioRaised);
+                c.rect(0,56,100,8,studioChrome);
+                for(unsigned i=0;i<4;++i)c.circle(12+22.f*i,49-3.f*(i%2),3,studioBorder);
+            }
             else if(type==11)
             {
                 c.rect(0,54,100,10,studioChrome);c.line(10,8,90,8,3,studioRaised);c.line(22,8,33,40,2,cyan);c.circle(33,40,7,cyan);
@@ -12058,8 +12066,8 @@ namespace nx
                 if(!m_browsing){m_projectCreate=0;input.setTyping(false);}
                 m_left=left;return;
             }
-            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles","digger","lighting-lab","physics-playground"};
-            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles","Digger","Lighting Lab","Physics Playground"};
+            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles","digger","lighting-lab","physics-playground","terrain-lab"};
+            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles","Digger","Lighting Lab","Physics Playground","Terrain Lab"};
             if(click&&in(x,y,28,166,250,302))
             {
                 if(y<206)m_projectPage=0;else if(y>=214&&y<254)m_projectPage=1;else if(y>=262)m_projectPage=2;else {m_left=left;return;}
@@ -12117,8 +12125,10 @@ namespace nx
             {selectTemplate(12);m_left=left;return;}
             if(m_projectPage==1&&click&&in(x,y,980,502,1235,537))
             {selectTemplate(11);m_left=left;return;}
-            if(m_projectPage==1&&click&&in(x,y,610,502,965,537))
+            if(m_projectPage==1&&click&&in(x,y,610,502,790,537))
             {selectTemplate(10);m_left=left;return;}
+            if(m_projectPage==1&&click&&in(x,y,800,502,965,537))
+            {selectTemplate(13);m_left=left;return;}
             if(m_projectPage==1&&click&&in(x,y,280,166,1240,508))
             {
                 const unsigned column=static_cast<unsigned>((x-280)/320),row=static_cast<unsigned>((y-166)/114);
@@ -13561,9 +13571,12 @@ namespace nx
                         c.text(*m_font,names[i],x+14,y+17,text);
                         c.paragraph(*m_font,descriptions[i],x+14,y+45,150,muted);c.noClip();
                     }
-                    c.roundRect(610,502,355,35,5,m_projectCreate==10?Color{0.18f,0.29f,0.41f,1}:studioPanel);
-                    c.roundLine(610,502,355,35,5,1,m_projectCreate==10?accent:Color{0.22f,0.25f,0.29f,1});
-                    studioTemplateThumbnail(c,9,910,506,46,26);c.text(*m_font,"Digger | Dig, collect, escape",624,510,text);
+                    c.roundRect(610,502,180,35,5,m_projectCreate==10?Color{0.18f,0.29f,0.41f,1}:studioPanel);
+                    c.roundLine(610,502,180,35,5,1,m_projectCreate==10?accent:Color{0.22f,0.25f,0.29f,1});
+                    studioTemplateThumbnail(c,9,735,506,46,26);c.text(*m_font,"Digger",624,510,text);
+                    c.roundRect(800,502,165,35,5,m_projectCreate==13?Color{0.18f,0.29f,0.41f,1}:studioPanel);
+                    c.roundLine(800,502,165,35,5,1,m_projectCreate==13?accent:Color{0.22f,0.25f,0.29f,1});
+                    studioTemplateThumbnail(c,12,911,506,46,26);c.text(*m_font,"Terrain Lab",809,510,text);
                     c.roundRect(980,502,255,35,5,m_projectCreate==11?Color{0.18f,0.29f,0.41f,1}:studioPanel);
                     c.roundLine(980,502,255,35,5,1,m_projectCreate==11?accent:Color{0.22f,0.25f,0.29f,1});
                     studioTemplateThumbnail(c,10,1180,506,46,26);c.text(*m_font,"Lighting Lab",994,510,text);

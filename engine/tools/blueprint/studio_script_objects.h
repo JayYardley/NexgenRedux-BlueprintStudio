@@ -96,7 +96,7 @@ namespace nx
                 const bool spawn2=call=="Scene::spawn";
                 const bool asset=k=="actor:spawn-asset";
                 const bool land=call=="Space::land";
-                const bool generator=land||call=="Space::endlessLand"||call=="Space::voxelHills"||call=="Space::voxels"||call=="Space::grass";
+                const bool generator=land||k=="space:sourced-land"||k=="space:add-copy"||k=="space:set-copy"||call=="Space::endlessLand"||call=="Space::voxelHills"||call=="Space::voxels"||call=="Space::grass";
                 const bool load=call=="Scene::load"||call=="Space::load";
                 const bool drawing=k.starts_with("api:Canvas:")&&spec&&!spec->pure&&
                     (call=="rect"||call=="rectLine"||call=="roundRect"||call=="line"||call=="circle"||call=="image"||call=="imagePart"||call=="text"||call=="triangle"||call=="polygon");
@@ -134,6 +134,8 @@ namespace nx
                     }
                     else row.reason="Terrain inputs not statically resolved";
                 }
+                else if(k=="space:sourced-land")row.reason="Height / biome functions; isolated runtime preview only";
+                else if(k=="space:add-copy"||k=="space:set-copy")row.reason="Native mesh copies; not independent actors";
                 else if(generator)row.reason="Generator; requires isolated execution";
                 else if(spawn2)row.reason="2D spawn; requires 2D preview";
                 else row.reason="Unresolved position / asset; no fake actor";

@@ -786,6 +786,61 @@ namespace nx
             BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;
             document=std::move(checked);error.clear();return true;
         }
+        if(id=="terrain-lab")
+        {
+            candidate.name="Terrain Lab";
+            bool ok=candidate.addFunction("Height",error)&&candidate.setFunctionSignature(6,{{"x","float"},{"z","float"}},"float",error)&&
+                candidate.addFunction("Biome",error)&&candidate.setFunctionSignature(7,{{"x","float"},{"z","float"}},"Color",error);
+            const auto add=[&](size_t g,const char* kind,float x,float y,const char* target="")
+            {const auto n=candidate.graphs[g].nodes.size();if(ok)ok=candidate.addNode(g,kind,x,y,error,target);return n;};
+            const auto val=[&](size_t g,size_t n,const char* pin,const char* v){if(ok)ok=candidate.setInputValue(g,n,pin,v,error);};
+            const auto wire=[&](size_t g,size_t a,const char* out,size_t b,const char* in){if(ok)ok=candidate.connect(g,a,out,b,in,error);};
+            const auto chain=[&](size_t g,size_t a,size_t b){wire(g,a,"then",b,"in");};
+            const auto note=[&](size_t g,const char* text)
+            {if(!ok)return;std::vector<size_t> nodes;for(size_t n=0;n<candidate.graphs[g].nodes.size();++n)nodes.push_back(n);ok=candidate.addComment(g,nodes,text,error);};
+            // Continuous world-space waves: adjacent regions agree on every shared sample.
+            const auto xs=add(6,"multiply:float",340,60),zs=add(6,"multiply:float",340,260),xwave=add(6,"math:sin",700,60),zwave=add(6,"math:cos",700,260);
+            wire(6,0,"arg_x",xs,"a");val(6,xs,"b","0.045");wire(6,0,"arg_z",zs,"a");val(6,zs,"b","0.055");
+            wire(6,xs,"result",xwave,"a");wire(6,zs,"result",zwave,"a");
+            const auto xamp=add(6,"multiply:float",1060,60),zamp=add(6,"multiply:float",1060,260),sum=add(6,"add:float",1420,60),ret=add(6,"return:function",1780,60);
+            wire(6,xwave,"result",xamp,"a");val(6,xamp,"b","6");wire(6,zwave,"result",zamp,"a");val(6,zamp,"b","4");
+            wire(6,xamp,"result",sum,"a");wire(6,zamp,"result",sum,"b");chain(6,0,ret);wire(6,sum,"result",ret,"value");
+            // An independent biome graph deliberately does not call Height: callback graphs are stateless.
+            const auto bz=add(7,"multiply:float",340,60),wave=add(7,"math:sin",700,60),compare=add(7,"greater:float",1060,60),color=add(7,"select:Color",1420,60),bret=add(7,"return:function",1780,60);
+            wire(7,0,"arg_z",bz,"a");val(7,bz,"b","0.035");wire(7,bz,"result",wave,"a");wire(7,wave,"result",compare,"a");val(7,compare,"b","0");
+            wire(7,compare,"result",color,"condition");val(7,color,"true","0.28,0.48,0.24,1");val(7,color,"false","0.53,0.42,0.27,1");chain(7,0,bret);wire(7,color,"result",bret,"value");
+            const auto terrain=add(0,"space:sourced-land",340,60),sky=add(0,"api:Space:Space::sky:Color,Color",700,60),sun=add(0,"api:Space:Space::sun:Vec3,Color",1060,60),far=add(0,"api:Space:Space::farthest:float",1420,60),lod=add(0,"api:Space:Space::set_copyDetail:bool",1780,60);
+            chain(0,0,terrain);val(0,terrain,"heightFunction","Height");val(0,terrain,"colorFunction","Biome");val(0,terrain,"spacing","2");val(0,terrain,"reach","2");
+            chain(0,terrain,sky);val(0,sky,"top","0.26,0.5,0.8,1");val(0,sky,"horizon","0.81,0.86,0.86,1");chain(0,sky,sun);val(0,sun,"direction","0.5,0.7,0.3");val(0,sun,"color","1,0.94,0.82,1");
+            chain(0,sun,far);val(0,far,"distance","200");chain(0,far,lod);val(0,lod,"value","true");
+            const auto root=add(0,"spawn:box",2140,60),loop=add(0,"flow:for-uint",2500,60);
+            chain(0,lod,root);val(0,root,"name","Boulder instances");val(0,root,"place","0,0,0");val(0,root,"size","1,1,1");val(0,root,"color","0.59,0.56,0.48,1");
+            chain(0,root,loop);val(0,loop,"limit","144");
+            const auto col=add(0,"mod:uint",2500,340),row=add(0,"divide:uint",2500,540),cx=add(0,"cast:uint:float",2860,340),cz=add(0,"cast:uint:float",2860,540);
+            wire(0,loop,"index",col,"a");val(0,col,"b","12");wire(0,loop,"index",row,"a");val(0,row,"b","12");wire(0,col,"result",cx,"a");wire(0,row,"result",cz,"a");
+            const auto dx=add(0,"multiply:float",3220,340),dz=add(0,"multiply:float",3220,540),x=add(0,"subtract:float",3580,340),z=add(0,"subtract:float",3580,540);
+            wire(0,cx,"result",dx,"a");val(0,dx,"b","8");wire(0,cz,"result",dz,"a");val(0,dz,"b","8");wire(0,dx,"result",x,"a");val(0,x,"b","44");wire(0,dz,"result",z,"a");val(0,z,"b","44");
+            const auto sample=add(0,"call:function",2860,60,"Height"),lift=add(0,"add:float",3940,340),position=add(0,"make:Vec3",4300,340),copy=add(0,"space:add-copy",4660,60);
+            wire(0,loop,"body",sample,"in");wire(0,x,"result",sample,"arg_x");wire(0,z,"result",sample,"arg_z");
+            wire(0,sample,"result",lift,"a");val(0,lift,"b","0.8");wire(0,x,"result",position,"x");wire(0,lift,"result",position,"y");wire(0,z,"result",position,"z");
+            chain(0,sample,copy);wire(0,root,"result",copy,"actor");wire(0,position,"result",copy,"place");val(0,copy,"angles","0,35,0");val(0,copy,"size","1.7,1.6,1.2");val(0,copy,"tint","1,1,1,1");
+            const auto camera=add(0,"api:Space:Space::camera:Vec3,Vec3,float",2860,860);chain(0,loop,camera);val(0,camera,"from","75,43,75");val(0,camera,"to","0,0,0");val(0,camera,"angle","60");
+            const auto old=add(1,"api:Space:Space::get_copyDetail:",24,260),pressed=add(1,"api:Input:Input::pressed:string",24,460),invert=add(1,"not:bool",340,260),choose=add(1,"select:bool",700,260),set=add(1,"api:Space:Space::set_copyDetail:bool",700,60),orbit=add(1,"camera:orbit-timed",1060,60);
+            val(1,pressed,"action","alternate");wire(1,old,"result",invert,"a");wire(1,pressed,"result",choose,"condition");wire(1,invert,"result",choose,"true");wire(1,old,"result",choose,"false");chain(1,0,set);wire(1,choose,"result",set,"value");
+            chain(1,set,orbit);val(1,orbit,"name","Boulder instances");val(1,orbit,"radius","92");val(1,orbit,"height","42");val(1,orbit,"duration","36");val(1,orbit,"turns","1");val(1,orbit,"loop","true");
+            const auto canvas=add(2,"event:canvas",24,260),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60),font=add(2,"api:Assets:Assets::font:string,uint",1060,60),label=add(2,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1420,60);
+            chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);chain(2,render,font);val(2,font,"name","engine:freesans.sfn");val(2,font,"size","24");
+            chain(2,font,label);wire(2,canvas,"value",label,"target");wire(2,font,"result",label,"font");val(2,label,"text","TERRAIN LAB | 144 native mesh copies | Alternate: copy LOD");val(2,label,"x","24");val(2,label,"y","24");val(2,label,"color","1,1,1,1");
+            const auto active=add(2,"api:Space:Space::get_copyDetail:",24,460),status=add(2,"select:string",340,460),statusLabel=add(2,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1780,60);
+            wire(2,active,"result",status,"condition");val(2,status,"true","PER-COPY LOD ON");val(2,status,"false","PER-COPY LOD OFF");chain(2,label,statusLabel);wire(2,canvas,"value",statusLabel,"target");wire(2,font,"result",statusLabel,"font");wire(2,status,"result",statusLabel,"text");val(2,statusLabel,"x","24");val(2,statusLabel,"y","55");val(2,statusLabel,"color","0.55,0.95,0.85,1");
+            note(0,"START | Stream continuous terrain and scatter a bounded 12 x 12 grid of native mesh copies.");note(1,"UPDATE | Orbit the landscape and compare per-copy LOD live.");note(2,"DRAW | Report the actual native LOD switch.");
+            note(6,"HEIGHT | Editable world-space sine/cosine waves, shared exactly at chunk borders.");note(7,"BIOME | Editable continuous world-coordinate color selection.");
+            for(size_t g:{size_t(3),size_t(4),size_t(5)})note(g,"LIFECYCLE | The native screen owns the generator and instances.");
+            if(!ok)return false;
+            std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
+            BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;
+            document=std::move(checked);error.clear();return true;
+        }
         if(id=="lighting-lab")
         {
             candidate.name="Lighting Lab";
@@ -1494,7 +1549,7 @@ namespace nx
     }
     bool blueprintStageTemplateMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
     {
-        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"||id=="digger"||id=="lighting-lab"||id=="physics-playground"){error.clear();return true;}
+        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"||id=="digger"||id=="lighting-lab"||id=="physics-playground"||id=="terrain-lab"){error.clear();return true;}
         if(id=="redux-tiles")
         {
             if(!blueprintAssetRoot(root)||!ensure(p,root+"/Screen")||!ensure(p,root+"/Screen/asset")||!ensure(p,root+"/Screen/asset/reference"))

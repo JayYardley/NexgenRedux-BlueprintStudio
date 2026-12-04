@@ -3010,6 +3010,27 @@ NX_TEST(nativeVisualTerrainCallbacksAndCopyNodes)
     NX_EXPECT(a&&a->copies&&a->copies->each.count()==1);
 }
 
+NX_TEST(nativeTerrainLabTemplateStreamsAndInstances)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    BlueprintDocument doc;std::string source,error,bytes;
+    if(!blueprintProjectTemplate("terrain-lab",doc,error)||!doc.serialize(bytes,error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Terrain Lab: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,doc.assetRoot,"terrain-lab",error));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Terrain Lab\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+    r.step(30);NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;auto& space=world.space();
+    const auto actor=world.findNamed("Boulder instances");const auto* a=actor?space.getAppearance(actor):nullptr;
+    NX_EXPECT(a&&a->copies&&a->copies->each.count()==144&&space.copyDetail()&&space.hasLand());
+    NX_EXPECT(std::abs(space.heightAt(0,0)-4.f)<0.01f);
+    const auto north=space.groundColor(0,20),south=space.groundColor(0,-20);
+    NX_EXPECT(north.g>north.r&&south.r>south.g);
+    NX_EXPECT(blueprintExportPackage(r.platform,doc,"terrain-lab.bp.zip",error));
+    BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"terrain-lab.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
+}
+
 NX_TEST(nativeStudioPixelFontAndGameSoundPresets)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
