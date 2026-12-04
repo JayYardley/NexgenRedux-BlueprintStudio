@@ -6,6 +6,7 @@
 #include "tools/blueprint/studio_tile_edit.h"
 #include "tools/blueprint/studio_sequence_curve.h"
 #include "tools/blueprint/pose_graph_asset.h"
+#include "app/studio_pose_preview.h"
 #include "audio/audio.h"
 #include "canvas/canvas.h"
 #include "platform/platform.h"
@@ -709,6 +710,15 @@ namespace nx
         int m_poseSelected=-1,m_poseWire=-1,m_poseDrag=-1;
         float m_poseDragX=0,m_poseDragY=0;
         bool m_poseTyping=false,m_poseWeightDrag=false;
+        StudioPosePreview m_posePreview;
+        std::vector<std::string> m_poseModels;
+        std::string m_posePreviewError;
+        size_t m_poseModelIndex=0;
+        float m_posePhase=0;
+        double m_poseClock=0;
+        bool m_poseModelsListed=false,m_posePlaying=false,m_poseScrubbing=false;
+        void refreshPosePreview(Services& s);
+        void drawPosePreview(Canvas& c);
         bool beginPoseAsset(const std::string& id,Input& input);
         void updatePoseEditor(Services& s,float x,float y,bool left,bool click);
         void drawPoseEditor(Canvas& c);

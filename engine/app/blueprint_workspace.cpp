@@ -9748,12 +9748,107 @@ namespace nx
         if(!m_document.animationPoseAsset(id,m_poseDraft,m_status))return false;
         m_poseAsset=id;m_poseSource=m_document.visualAsset(id)->source;
         m_poseSelected=m_poseWire=m_poseDrag=-1;m_poseTyping=m_poseWeightDrag=false;
+        m_poseModels.clear();m_poseModelIndex=0;m_poseModelsListed=m_posePlaying=m_poseScrubbing=false;
+        m_posePreview={};m_posePreviewError.clear();m_posePhase=0;m_poseClock=0;
         m_focus=32;input.setTyping(false);clearWire();m_status="Edit the pose graph, then Apply. Actor assignment is not available yet.";return true;
+    }
+    void BlueprintWorkspace::refreshPosePreview(Services& s)
+    {
+        const double now=s.platform->seconds();
+        const float dt=m_poseClock>0?static_cast<float>(std::clamp(now-m_poseClock,0.0,0.1)):0.f;
+        m_poseClock=now;
+        if(!m_poseModelsListed)
+        {
+            m_poseModelsListed=true;m_poseModels.clear();
+            std::vector<std::string> files;std::string why;
+            const auto base="own/"+m_document.assetRoot+"/";
+            const auto append=[&](const std::string& folder)
+            {
+                for(const auto& file:files)
+                {
+                    const auto dot=file.find_last_of('.');
+                    if(dot==std::string::npos)continue;
+                    auto extension=file.substr(dot);
+                    for(auto& ch:extension)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                    if((extension==".glb"||extension==".gltf"||extension==".fbx")&&m_poseModels.size()<256)
+                        m_poseModels.push_back(folder+file);
+                }
+            };
+            if(blueprintListSharedAssets(*s.platform,m_document.assetRoot,files,why))append(base+"_global/");
+            for(const auto& screen:m_document.screens())
+            {
+                files.clear();
+                if(blueprintListAssets(*s.platform,m_document.assetRoot,screen,files,why))append(base+screen+"/asset/");
+            }
+            m_poseModelIndex=0;
+        }
+        if(m_poseModels.empty()||!s.assets)
+        {m_posePreview={};m_posePreviewError="Import a skeletal model in Media.";return;}
+        if(m_posePlaying&&m_posePreview.duration>0)
+            m_posePhase=std::fmod(m_posePhase+dt/m_posePreview.duration,1.f);
+        auto* asset=s.assets->model(m_poseModels[m_poseModelIndex].c_str());
+        if(!asset){m_posePreview={};m_posePreviewError="Could not request model.";return;}
+        StudioPosePreview next;
+        if(asset->failed)m_posePreviewError="Model failed to load.";
+        else if(!asset->ready||!asset->model)m_posePreviewError="Loading model...";
+        else studioEvaluatePosePreview(m_poseDraft,*asset->model,m_posePhase,next,m_posePreviewError);
+        // No borrowed model pointer survives this frame or project switch.
+        s.assets->release(asset);
+        m_posePreview=next;
+    }
+    void BlueprintWorkspace::drawPosePreview(Canvas& c)
+    {
+        const auto& preview=m_posePreview;
+        c.rect(934,347,224,178,studioCanvas);
+        c.text(*m_font,"LIVE SKELETON / GRAPH OUTPUT",940,350,accent);
+        if(preview.count)
+        {
+            float minX=preview.joints[0].x,maxX=minX,minY=preview.joints[0].y,maxY=minY;
+            for(u32 i=1;i<preview.count;++i)
+            {
+                minX=std::min(minX,preview.joints[i].x);maxX=std::max(maxX,preview.joints[i].x);
+                minY=std::min(minY,preview.joints[i].y);maxY=std::max(maxY,preview.joints[i].y);
+            }
+            const float scale=std::min(188.f/std::max(0.001f,maxX-minX),128.f/std::max(0.001f,maxY-minY));
+            const auto at=[&](u32 i){return Vec2{1046+(preview.joints[i].x-(minX+maxX)*0.5f)*scale,445+(preview.joints[i].y-(minY+maxY)*0.5f)*scale};};
+            c.clip(938,375,216,146);
+            for(u32 i=0;i<preview.count;++i)
+            {
+                const auto a=at(i);const int parent=preview.parents[i];
+                if(parent>=0&&static_cast<u32>(parent)<preview.count)
+                {const auto b=at(static_cast<u32>(parent));c.line(a.x,a.y,b.x,b.y,1.5f,accent);}
+            }
+            for(u32 i=0;i<preview.count;++i){const auto a=at(i);c.circle(a.x,a.y,2.5f,text);}
+            c.noClip();
+        }
+        else
+        {
+            c.clip(940,380,210,130);c.text(*m_font,m_posePreviewError.c_str(),942,385,muted);c.noClip();
+        }
+        studioButton(c,940,532,64,28,studioRaised,studioBorder);
+        c.text(*m_font,m_posePlaying?"Pause":"Play",972,536,text,Align::Center);
+        c.rect(1010,541,140,6,studioField);c.circle(1010+140*m_posePhase,544,5,accent);
+        c.text(*m_font,(sceneNumber(m_posePhase*100.f)+"% | "+std::to_string(preview.count)+" bones").c_str(),940,565,muted);
+        c.text(*m_font,"Preview only",940,584,muted);
     }
     void BlueprintWorkspace::updatePoseEditor(Services& s,float x,float y,bool left,bool click)
     {
         auto& input=*s.input;
-        const auto close=[&](){m_focus=0;input.setTyping(false);m_poseTyping=false;m_poseDrag=m_poseWire=-1;m_poseWeightDrag=false;m_assetBrowser=true;m_assetLibrary=true;};
+        refreshPosePreview(s);
+        const auto close=[&](){m_focus=0;input.setTyping(false);m_poseTyping=false;m_poseDrag=m_poseWire=-1;m_poseWeightDrag=m_posePlaying=m_poseScrubbing=false;m_posePreview={};m_assetBrowser=true;m_assetLibrary=true;};
+        if(click&&in(x,y,810,115,1150,150))
+        {
+            if(!m_poseModels.empty()){m_poseModelIndex=(m_poseModelIndex+1)%m_poseModels.size();m_posePhase=0;}
+            else m_poseModelsListed=false;
+            return;
+        }
+        if(click&&in(x,y,940,532,1004,560)){m_posePlaying=!m_posePlaying;return;}
+        if(m_poseScrubbing||(click&&in(x,y,1010,532,1150,560)))
+        {
+            if(left){m_poseScrubbing=true;m_posePlaying=false;m_posePhase=std::clamp((x-1010.f)/140.f,0.f,1.f);}
+            else m_poseScrubbing=false;
+            return;
+        }
         if(click&&in(x,y,1040,610,1160,646)){close();return;}
         if(click&&in(x,y,910,610,1030,646))
         {
@@ -9845,6 +9940,13 @@ namespace nx
         {studioButton(c,x,y,w,33,studioRaised,studioBorder);c.text(*m_font,label,x+w*0.5f,y+7,text,Align::Center);};
         const char* actions[]={"Rest pose","Clip player","Blend poses","Convert space","Delete node"};
         for(unsigned i=0;i<5;++i)button(120+136.f*static_cast<float>(i),115,130,actions[i]);
+        std::string modelLabel="Select preview model";
+        if(!m_poseModels.empty())
+        {
+            const auto& path=m_poseModels[m_poseModelIndex];
+            modelLabel="Model: "+path.substr(path.find_last_of('/')+1)+" >";
+        }
+        c.clip(810,115,340,34);button(810,115,340,modelLabel.c_str());c.noClip();
         c.rect(112,158,802,449,studioCanvas);
         const Color local{0.25f,0.85f,0.64f,1},component{0.38f,0.66f,0.95f,1};
         const auto xpos=[](const PoseAssetNode& n){return 120+std::clamp(n.x,0.f,645.f);};
@@ -9894,10 +9996,9 @@ namespace nx
                 c.rect(950,309,190,6,studioField);c.circle(950+190*n.weight,312,6,local);
             }
         }
-        c.text(*m_font,"Green: local pose",940,380,local);c.text(*m_font,"Blue: component pose",940,405,component);
-        c.text(*m_font,"Click output, then input.",940,455,muted);
-        c.text(*m_font,"Click input to disconnect.",940,480,muted);
-        c.text(*m_font,"Drag nodes to arrange.",940,505,muted);
+        drawPosePreview(c);
+        c.text(*m_font,"Green: local | Blue: component",120,91,muted);
+        c.text(*m_font,"Click output then input; drag node to move",640,91,muted);
         PoseGraphDraft draft;std::string why;
         const bool valid=lowerPoseAsset(m_poseDraft,draft,why);
         c.clip(120,610,775,34);c.text(*m_font,(valid?std::string("Valid pose graph | ")+std::to_string(m_poseDraft.count)+" nodes":why).c_str(),120,616,valid?local:Color{0.95f,0.56f,0.35f,1});c.noClip();

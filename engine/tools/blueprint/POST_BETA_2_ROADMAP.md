@@ -313,3 +313,7 @@ Add versioned animation visual assets with stable node identifiers and positions
 ### Animation Blueprint authoring canvas (development)
 
 Project library creates and opens Animation Blueprint assets in a native graph editor. Supports the initial five typed node kinds, stable-ID wiring, position edits, clip/weight details, validation and explicit transactional Apply. It is a modal workspace rather than the final dockable tab; runtime actor binding, live preview and the broader node library remain next.
+
+### Live pose graph inspection (development)
+
+Animation Blueprint canvas now evaluates its draft against a selectable imported model and shows actual joint output, with synchronized phase playback/scrubbing and missing-clip diagnostics. This is editor-only skeletal inspection, not yet a skinned actor preview or gameplay asset binding.

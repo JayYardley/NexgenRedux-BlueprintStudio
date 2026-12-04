@@ -21,6 +21,7 @@
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
 #include "scene/pose_graph_runtime.h"
+#include "app/studio_pose_preview.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/graph_geometry.h"
 #include "tools/blueprint/studio_appearance.h"
@@ -106,6 +107,13 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
         NX_EXPECT(!bindPoseGraph(bad,model,bound,poseError)&&bound.model==&model);
         NX_EXPECT(evaluatePoseGraph(bound,1,scratch,component)&&fabsf(component[1].transformPoint({0,0,0}).y-4)<0.001f);
     }
+    auto previewAsset=defaultPoseAsset();
+    previewAsset.nodes[0].kind=PoseGraphKind::Clip;previewAsset.nodes[0].clip="Move";
+    StudioPosePreview preview;
+    NX_EXPECT(studioEvaluatePosePreview(previewAsset,model,0.5f,preview,poseError)&&preview.count==2&&preview.duration==2);
+    NX_EXPECT(fabsf(preview.joints[1].y+3.85f)<0.001f&&preview.parents[1]==0);
+    previewAsset.nodes[0].clip="missing";
+    NX_EXPECT(!studioEvaluatePosePreview(previewAsset,model,0.5f,preview,poseError)&&preview.count==2);
     Asset asset;asset.model=&model;
     BlueprintDocument doc;doc.create();std::string id,error,source;
     if(!doc.createVisualAsset("actor",id,error)||!doc.visualActorSource(id,source,error)){NX_EXPECT(false);return;}
