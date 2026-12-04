@@ -6895,6 +6895,17 @@ namespace nx
                 m_actorAnimationPlaying=!m_actorAnimationPlaying;
             }
             else if(control==3)m_actorAnimationLoop=!m_actorAnimationLoop;
+            else if(control==4)
+            {
+                size_t graph=0;
+                const std::string a=model->animations[m_actorBlendA].name,b=model->animations[m_actorBlendB].name;
+                if(m_document.authorActorBlend(m_visualSelection,m_visualComponent,a,b,m_actorBlendWeight,graph,m_status))
+                {
+                    saveActorTab();m_actorEditor=false;m_assetBrowser=false;m_actorAnimationOpen=false;
+                    releasePlacementPreview();selectGraph(graph);
+                    m_status="Animation blend authored. Drive blendWeight from gameplay. Ctrl+Z undoes the creation.";
+                }
+            }
             return true;
         }
         if(!clip)return true;
@@ -6966,11 +6977,11 @@ namespace nx
         const std::string heading=blending?std::string("BLEND / ")+model->animations[m_actorBlendA].name+" + "+model->animations[m_actorBlendB].name:clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
         c.text(*m_font,heading.c_str(),left+6,top+3,accent);
         const float cell=(width-12)/7.f;
-        const char* labels[]={blending?"Clip A":"Previous",blending?"Clip B":"Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off",blending?"Preview only":"Set default",m_actorAnimationSkeleton?"Bones on":"Bones off",blending?"Single clip":"Blend"};
+        const char* labels[]={blending?"Clip A":"Previous",blending?"Clip B":"Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off",blending?"Build graph":"Set default",m_actorAnimationSkeleton?"Bones on":"Bones off",blending?"Single clip":"Blend"};
         for(unsigned i=0;i<7;++i)
         {
             const float xx=left+6+cell*static_cast<float>(i);
-            const bool available=i==5?model&&model->bones.count():i==6?blending|| (model&&model->animations.count()>1):blending?i!=4:clip!=nullptr;
+            const bool available=i==5?model&&model->bones.count():i==6?blending|| (model&&model->animations.count()>1):blending?true:clip!=nullptr;
             studioButton(c,xx,top+22,cell-3,24,available?studioRaised:studioField,i==5&&m_actorAnimationSkeleton?accent:studioBorder);
             c.text(*m_font,labels[i],xx+(cell-3)*0.5f,top+25,available?text:muted,Align::Center);
         }

@@ -94,6 +94,7 @@ namespace nx
             {"terrain:write-color","Write region color sample","Space / Terrain","in:exec|target:array<Color>@|index:uint|value:Color","then:exec","bp_terrain_write_color","","","","void","","in:target|in:index|in:value","index:uint(0)|value:White"},
             {"terrain:read-height","Read region height sample","Space / Terrain","target:array<float>@|index:uint","result:float","bp_terrain_read_height","","","pure","float","","in:target|in:index","index:uint(0)"},
             {"terrain:read-color","Read region color sample","Space / Terrain","target:array<Color>@|index:uint","result:Color","bp_terrain_read_color","","","pure","Color","","in:target|in:index","index:uint(0)"},
+            {"animation:blend-two","Play two-clip animation blend","Animation / Model","in:exec|actor:Entity@|clipA:string|clipB:string|weight:float|change:float","then:exec|result:bool","bp_animation_blend_two","","","","bool","","in:actor|in:clipA|in:clipB|in:weight|in:change","weight:float(0.5)|change:float(0.25)"},
             {"effect:rotation","Set shader rotation (degrees)","Space / Rendering","in:exec|effect:Effect@|index:uint|angles:Vec3","then:exec","bp_effect_rotation","","","","void","","in:effect|in:index|in:angles","index:uint(0)|angles:Vec3()"},
             {"effect:rotation-quat","Set shader quaternion rotation","Space / Rendering","in:exec|effect:Effect@|index:uint|rotation:Quat","then:exec","bp_effect_rotation_quat","","","","void","","in:effect|in:index|in:rotation","index:uint(0)|rotation:Quat()"},
             {"space:add-copy","Add mesh copy (Euler degrees)","Space / Instancing","in:exec|actor:Entity@|place:Vec3|angles:Vec3|size:Vec3|tint:Color","then:exec|result:int","bp_add_copy","","","","int","","in:actor|in:place|in:angles|in:size|in:tint","place:Vec3()|angles:Vec3()|size:Vec3(1,1,1)|tint:White"},
@@ -2294,6 +2295,50 @@ namespace nx
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;owner="behaviour:"+local;error.clear();return true;
     }
+    bool BlueprintDocument::authorActorBlend(const std::string& id,size_t component,const std::string& clipA,const std::string& clipB,float weight,size_t& graph,std::string& error)
+    {
+        const auto* asset=visualAsset(id);
+        const auto validName=[](const std::string& v){return !v.empty()&&v.size()<=64&&std::none_of(v.begin(),v.end(),[](unsigned char c){return c<32||c==127;});};
+        if(!asset||asset->kind!="actor"||!asset->dependencies.empty()||!validName(clipA)||!validName(clipB)||clipA==clipB||!std::isfinite(weight)||weight<0||weight>1)
+        {error="Select an independent actor and two different valid clips.";return false;}
+        std::string resolved;JsonTree tree;
+        if(!visualActorSource(id,resolved,error)||!tree.parse(resolved.data(),resolved.size()))return false;
+        const auto items=tree.root()["entities"];
+        if(component>=items.count()||!items[static_cast<u32>(component)]["model"].isString())
+        {error="Select a model component.";return false;}
+        // Do not silently change a preexisting or shared Behaviour. The graph node
+        // is independently available in the palette for those projects.
+        if(items[static_cast<u32>(component)]["behaviour"].exists())
+        {error="Component already has a Behaviour. Add Play two-clip animation blend manually to its graph.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        std::string owner;
+        if(!staged.ensureActorComponentBehaviour(id,component,owner,error))return false;
+        size_t gi=staged.graphs.size();
+        for(size_t i=0;i<staged.graphs.size();++i)if(staged.graphs[i].owner==owner&&staged.graphs[i].name=="update"){gi=i;break;}
+        if(gi==staged.graphs.size()||staged.graphs[gi].nodes.size()!=1||!staged.parentBehaviour(owner).empty())
+        {error="Automatic authoring requires an empty independent Update graph.";return false;}
+        if(!staged.editVariableDeclaration(owner,"field blendStarted:bool=false",error)||
+           !staged.editVariableDeclaration(owner,"field blendWeight:float="+std::to_string(weight),error))return false;
+        bool ok=true;
+        const auto add=[&](const char* kind,float x,float y){const auto n=staged.graphs[gi].nodes.size();if(ok)ok=staged.addNode(gi,kind,x,y,error);return n;};
+        const auto field=[&](const char* name,bool setter,float x,float y){const auto n=staged.graphs[gi].nodes.size();if(ok)ok=staged.addVariableNode(gi,name,false,setter,x,y,error);return n;};
+        const auto wire=[&](size_t from,const char* out,size_t to,const char* in){if(ok)ok=staged.connect(gi,from,out,to,in,error);};
+        const auto value=[&](size_t n,const char* pin,const std::string& v){if(ok)ok=staged.setInputValue(gi,n,pin,v,error);};
+        const auto branch=add("branch",300,60),started=field("blendStarted",false,20,250),actor=add("event:entity",20,370);
+        const auto blend=add("animation:blend-two",560,60),weightNode=field("blendWeight",false,300,380),remember=field("blendStarted",true,840,60);
+        const auto adjust=add("api:Entity:set_blendBy:Entity@,float",560,380);
+        wire(0,"then",branch,"in");wire(started,"value",branch,"condition");
+        wire(branch,"false",blend,"in");wire(actor,"value",blend,"actor");wire(weightNode,"value",blend,"weight");
+        value(blend,"clipA",clipA);value(blend,"clipB",clipB);
+        wire(blend,"then",remember,"in");wire(blend,"result",remember,"value");
+        wire(branch,"true",adjust,"in");wire(actor,"value",adjust,"target");wire(weightNode,"value",adjust,"value");
+        if(!ok||!staged.addComment(gi,{0,branch,started,actor,blend,weightNode,remember,adjust},
+            "Animation blend | Retry initialization until the model is ready. Drive blendWeight (0 to 1) from gameplay; each actor owns its own state.",error))return false;
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;
+    }
+
     bool BlueprintDocument::createLaunchpadActor(std::string& id,std::string& error)
     {
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;

@@ -666,6 +666,18 @@ NX_TEST(blueprintMixedScriptsKeepOriginalBehaviour)
     }
 }
 
+NX_TEST(nativeStudioBlendGraphCompilesAndGuardsMissingEntity)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const bool ok=doc.addNode(0,"animation:blend-two",0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&
+        doc.setInputValue(0,1,"clipA","Idle",error)&&doc.setInputValue(0,1,"clipB","Walk",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(ok);if(!ok)return;
+    Rig r;NX_EXPECT(r.ok);if(!r.ok||!compile(r.host,source.c_str())){NX_EXPECT(false);return;}
+    auto* type=r.host.findClass("blueprint","Screen");auto* object=type?r.host.create(type):nullptr;
+    NX_EXPECT(object!=nullptr);if(!object)return;
+    NX_EXPECT(r.host.callMethod(object,type->GetMethodByDecl("void onEnter()")));r.host.release(object);
+}
+
 NX_TEST(nativeBlueprintCompilerRunsThroughReduxScreenLifecycle)
 {
     BlueprintDocument doc;doc.create();

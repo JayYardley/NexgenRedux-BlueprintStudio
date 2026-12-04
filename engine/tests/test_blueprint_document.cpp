@@ -2833,6 +2833,20 @@ NX_TEST(nativeEditorConstructionChecksVirtualHelpersAndParentCalls)
     NX_EXPECT(doc.deleteNode(hi,1,error)&&doc.validateEditorConstruction(derived,error));
 }
 
+NX_TEST(nativeStudioAuthorActorBlendTransaction)
+{
+    BlueprintDocument doc;doc.create();std::string actor,error,before,after,source;
+    NX_EXPECT(doc.createVisualAsset("actor",actor,error)&&doc.setVisualActorProperty(actor,0,"model","asset:robot.glb",error));
+    NX_EXPECT(doc.serialize(before,error));size_t graph=0;
+    NX_EXPECT(!doc.authorActorBlend(actor,0,"Walk","Walk",0.5f,graph,error)&&doc.serialize(after,error)&&before==after);
+    if(!doc.authorActorBlend(actor,0,"Idle","Walk",0.5f,graph,error)){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(graph<doc.graphs.size()&&doc.graphs[graph].name=="update");
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("actor.animateBlend(")!=std::string::npos&&source.find("bp_var_blendStarted")!=std::string::npos);
+    NX_EXPECT(doc.serialize(after,error));BlueprintDocument loaded;NX_EXPECT(loaded.load(after.data(),after.size(),error)&&compileBlueprint(loaded,source,error));
+    NX_EXPECT(!doc.authorActorBlend(actor,0,"Idle","Run",0.2f,graph,error));
+    NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
+}
+
 NX_TEST(nativeEditorConstructionChecksSharedLibraryAndTypedGeometry)
 {
     BlueprintDocument doc;doc.create();std::string actor,owner,error;
