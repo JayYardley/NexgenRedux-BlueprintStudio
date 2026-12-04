@@ -275,3 +275,7 @@ Regenerated the legacy compiler fixture using the repository generator. Correcte
 ## Animation Studio first native slice (development)
 
 The actor viewport now exposes a clip preview panel based on loaded ModelData and the existing Space::play and native skinning path. Preview transport is editor-only; Set default explicitly saves the selected component animation through the normal undoable actor property command. Next: clip list/search, bone/socket display and state machine/1D blend authoring using the existing native engine rather than a replacement animation system. See FEATURE_REGISTER.md for exact verification and limitations.
+
+### Evaluated skeleton inspection (development)
+
+Animation Studio adds native evaluated bone positions, selectable overlay joints and parent inspection with sequential selection. Rest-pose skeletons are supported even without clips. This is inspection, not rigging or socket authoring. The next authoring slice should expose existing state-machine nodes and blend controls visually; preserve native engine playback and project undo semantics.

@@ -762,6 +762,8 @@ namespace nx
         struct SurfaceTriangle {Vec3 a,b,c;};
         bool pickSurface(u32 id,const Vec3& from,const Vec3& direction,float& distance,SurfaceTriangle* triangle=nullptr);
         bool editorMeshBounds(u32 id,Vec3& low,Vec3& high);
+        // Read-only editor skeleton inspection, evaluated by the same pose path as skinning.
+        u32 editorBonePositions(u32 id,Vec3 (&out)[kModelBones]);
         Vec3 cameraPlace() const { return m_from; }
         // Select one unambiguous camera under this specific live actor, not by global name.
         bool activateActorCamera(u32 actor,const char* componentName);

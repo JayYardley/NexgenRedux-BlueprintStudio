@@ -1589,6 +1589,21 @@ float4 effect(float2 uv, float4 color)
         return intersect(mesh,mesh.vertices.begin(),mesh.vertices.count(),0,mesh.indices.count(),a->twoSided);
     }
 
+    u32 Space::editorBonePositions(u32 id,Vec3 (&out)[kModelBones])
+    {
+        const auto* a=getAppearance(id);
+        const auto* spatial=getSpatial(id);
+        const auto* model=a&&a->model?a->model->model:nullptr;
+        if(!spatial||!model||!model->bones.count()||model->bones.count()>kModelBones)return 0;
+        BonePose locals[kModelBones];
+        Mat4 transforms[kModelBones];
+        posed(*a,locals);
+        model->place(locals,transforms);
+        for(u32 i=0;i<model->bones.count();++i)
+            out[i]=spatial->world.transformPoint(transforms[i].transformPoint({0,0,0}));
+        return model->bones.count();
+    }
+
     bool Space::editorMeshBounds(u32 id,Vec3& low,Vec3& high)
     {
         auto* a=getAppearance(id);const auto* spatial=getSpatial(id);

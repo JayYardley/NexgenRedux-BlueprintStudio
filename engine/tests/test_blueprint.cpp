@@ -68,6 +68,42 @@ NX_TEST(nativeStudioAnimationClipScrub)
     NX_EXPECT(model.animations[0].length==2&&std::string(model.animations[0].name)=="Walk");
 }
 
+NX_TEST(nativeStudioSkeletonProjectionAndPose)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    ModelData model;ModelBone root{},child{};
+    root.parent=-1;root.turn={0,0,0,1};root.size={1,1,1};root.place={1,0,0};
+    child.parent=0;child.turn={0,0,0,1};child.size={1,1,1};child.place={0,2,0};
+    model.bones.push(root);model.bones.push(child);
+    ModelAnimation clip{};clip.length=2;clip.count=1;clip.root=-1;
+    ModelChannel channel{};channel.bone=1;channel.path=ModelPath::Place;channel.count=2;
+    channel.times=static_cast<float*>(memAlloc(2*sizeof(float),MemTag::General));
+    channel.values=static_cast<float*>(memAlloc(6*sizeof(float),MemTag::General));
+    NX_EXPECT(channel.times&&channel.values);
+    if(!channel.times||!channel.values){memFree(channel.times);memFree(channel.values);return;}
+    channel.times[0]=0;channel.times[1]=2;
+    const float values[]={0,2,0,0,6,0};memcpy(channel.values,values,sizeof(values));
+    model.channels.push(channel);model.animations.push(clip);
+    Asset asset;asset.model=&model;
+    BlueprintDocument doc;doc.create();std::string id,error,source;
+    if(!doc.createVisualAsset("actor",id,error)||!doc.visualActorSource(id,source,error)){NX_EXPECT(false);return;}
+    JsonTree tree;if(!tree.parse(source.data(),source.size())){NX_EXPECT(false);return;}
+    World world(r.assets,r.host,"blueprint",64,0);auto& space=world.space();space.init(&r.solids);
+    const auto entity=space.makeActor(tree.root(),"showcase/main",{3,4,5});
+    auto* look=entity?space.getAppearance(entity):nullptr;NX_EXPECT(look!=nullptr);if(!look)return;
+    // Borrow the fixture only for pose inspection; restore the owned model before destruction.
+    auto* original=look->model;look->model=&asset;look->animation=0;look->change=0;
+    Vec3 positions[kModelBones];
+    NX_EXPECT(studioSeekAnimation(look,1)&&space.editorBonePositions(entity,positions)==2);
+    NX_EXPECT(fabsf(positions[0].x-4)<0.001f&&fabsf(positions[0].y-4)<0.001f&&fabsf(positions[1].y-8)<0.001f);
+    NX_EXPECT(studioSeekAnimation(look,2)&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-10)<0.001f);
+    look->model=original;look->animation=-1;
+    StudioBonePoint points[3];points[0].screen={10,10};points[0].visible=true;
+    points[1].screen={15,10};points[1].visible=true;points[2].screen={14,10};
+    NX_EXPECT(studioPickBone(points,3,14,10)==1&&studioPickBone(points,3,100,100)==-1);
+    NX_EXPECT(studioPickBone(points,3,NAN,0)==-1);
+}
+
 NX_TEST(blueprintSavedSnapshotDiff)
 {
     const std::string saved=R"({"graphs":[{"owner":"Screen","name":"update","nodes":[{"id":"a","x":1,"kind":"entry"},{"id":"b","kind":"literal:int","value":"4"}],"links":[{"from":"a","to":"b","output":"then","input":"in"}]}]})";

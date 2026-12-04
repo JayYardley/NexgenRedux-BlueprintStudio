@@ -42,6 +42,35 @@ namespace nx
         return studioSeekAnimation(look,0);
     }
 
+    // Project each real joint once; skip points behind the camera or outside the viewport.
+    struct StudioBonePoint {Vec2 screen;bool visible=false;};
+    inline u32 studioProjectSkeleton(Space& space,u32 entity,StudioBonePoint (&points)[kModelBones],
+        float left,float top,float right,float bottom)
+    {
+        Vec3 joints[kModelBones];
+        const auto count=space.editorBonePositions(entity,joints);
+        for(u32 i=0;i<count;++i)
+        {
+            auto& point=points[i];
+            point.visible=space.toScreen(joints[i],point.screen)&&
+                std::isfinite(point.screen.x)&&std::isfinite(point.screen.y)&&
+                point.screen.x>=left&&point.screen.x<right&&point.screen.y>=top&&point.screen.y<bottom;
+        }
+        return count;
+    }
+
+    inline int studioPickBone(const StudioBonePoint* points,u32 count,float x,float y,float radius=10.f)
+    {
+        if(!points||count>kModelBones||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(radius)||radius<=0)return -1;
+        float best=radius*radius;int selected=-1;
+        for(u32 i=0;i<count;++i)if(points[i].visible)
+        {
+            const float dx=points[i].screen.x-x,dy=points[i].screen.y-y,distance=dx*dx+dy*dy;
+            if(distance<best){best=distance;selected=static_cast<int>(i);}
+        }
+        return selected;
+    }
+
     inline bool studioAdvanceAnimation(Appearance* look,float delta,bool loop)
     {
         const auto* clip=studioAnimationClip(look);

@@ -314,6 +314,9 @@ namespace nx
         bool m_actorCollisionMenu=false;
         bool m_actorAnimationOpen=false,m_actorAnimationPlaying=false,m_actorAnimationLoop=true,m_actorAnimationScrub=false;
         unsigned m_actorAnimationEntity=0;
+        bool m_actorAnimationSkeleton=false;
+        int m_actorAnimationBone=-1;
+        void drawActorSkeleton(Canvas& canvas,float right);
         double m_actorAnimationClock=0;
         bool updateActorAnimation(Services& services,float x,float y,bool left,bool click,float right);
         void drawActorAnimation(Canvas& canvas,float right);
