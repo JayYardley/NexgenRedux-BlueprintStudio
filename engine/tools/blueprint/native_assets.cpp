@@ -871,7 +871,7 @@ namespace nx
         field("field hero:Entity@");field("field yaw:float=0");field("field pitch:float=0");
         field("field walkSpeed:float=4.6");field("field jumpSpeed:float=6.4");field("field eyeHeight:float=1.55");
         field("field mouseSensitivity:float=0.2");field("field gamepadYawSpeed:float=130");field("field gamepadPitchSpeed:float=100");
-        field("field groundGrip:float=14");field("field airGrip:float=4");field("field weapon:Entity@");field("field aimFov:float=48");field("field hipFov:float=72");field("field shotRange:float=60");if(third){field("field cameraDistance:float=5");field("field modelYawOffset:float=180");}
+        field("field groundGrip:float=14");field("field airGrip:float=4");field("field weapon:Entity@");field("field aimFov:float=48");field("field hipFov:float=72");field("field shotRange:float=60");field("field rounds:float=8");field("field cooldown:float=0");field("field reloadTime:float=1.4");field("field shotInterval:float=0.2");field("field hitFlash:float=0");if(third){field("field cameraDistance:float=5");field("field modelYawOffset:float=180");}
         const auto fn=[&](const char* name,bool delta=false)
         {
             const auto index=candidate.graphs.size();
@@ -880,7 +880,7 @@ namespace nx
             return index;
         };
         const auto arena=fn("BuildArena"),spawn=fn("SpawnCharacter"),look=fn("UpdateLook",true),
-            movement=fn("UpdateMovement",true),camera=fn("UpdateCamera"),hud=fn("DrawHUD"),obstacle=fn("AddObstacle"),weapon=fn("UpdateWeapon");
+            movement=fn("UpdateMovement",true),camera=fn("UpdateCamera"),hud=fn("DrawHUD"),obstacle=fn("AddObstacle"),weapon=fn("UpdateWeapon"),weaponState=fn("UpdateWeaponState",true);
         ok=ok&&candidate.setFunctionSignature(hud,{{"surface","Canvas@"}},"void",error)&&
             candidate.setFunctionSignature(obstacle,{{"name","string"},{"place","Vec3"},{"size","Vec3"},{"color","Color"}},"void",error);
         // Each function owns one compact, documented task. World-space layout leaves
@@ -908,7 +908,7 @@ namespace nx
             view=add(1,"call:function",1020,60,"UpdateCamera"),dt=add(1,"event:delta",24,250);
         chain(1,0,inputLook);chain(1,inputLook,move);chain(1,move,view);
         wire(1,dt,"value",inputLook,"arg_dt");wire(1,dt,"value",move,"arg_dt");
-        const auto arm=add(1,"call:function",1360,60,"UpdateWeapon");chain(1,view,arm);
+        const auto armState=add(1,"call:function",1360,60,"UpdateWeaponState"),arm=add(1,"call:function",1720,60,"UpdateWeapon");chain(1,view,armState);chain(1,armState,arm);wire(1,dt,"value",armState,"arg_dt");
         note(1,"FRAME UPDATE | Apply mouse/right-stick look, calculate physics motion from left-stick/WASD and jump, then update the camera and weapon. Delta time keeps movement frame-rate independent.");
         const auto canvasPin=add(2,"event:canvas",24,240),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),
             draw=add(2,"render:space",700,60),overlay=add(2,"call:function",1040,60,"DrawHUD");
@@ -1060,7 +1060,28 @@ namespace nx
             value(hud,line,"x1",line==horizontal?"632":"640");value(hud,line,"x2",line==horizontal?"648":"640");
             value(hud,line,"y1",line==horizontal?"360":"352");value(hud,line,"y2",line==horizontal?"360":"368");
         }
-        note(hud,"HUD | Native Canvas draws the central crosshair at 640,360. The weapon ray follows the same camera heading. Hold alternate to narrow FOV.");
+        const auto flash=variable(hud,"hitFlash",false,24,300),flashing=add(hud,"greater:float",340,300),reticleColor=add(hud,"select:Color",700,300);
+        wire(hud,flash,"value",flashing,"a");value(hud,flashing,"b","0");wire(hud,flashing,"result",reticleColor,"condition");value(hud,reticleColor,"true","0.15,1,0.4,1");value(hud,reticleColor,"false","1,1,1,0.9");
+        wire(hud,reticleColor,"result",horizontal,"color");wire(hud,reticleColor,"result",vertical,"color");
+        const auto ammo=variable(hud,"rounds",false,24,540);size_t hudTail=vertical;
+        for(size_t i=0;i<8;++i)
+        {
+            const auto loaded=add(hud,"greater:float",340+float(i)*700,540),tint=add(hud,"select:Color",700+float(i)*700,540),segment=add(hud,"api:Canvas:rect:Canvas@,float,float,float,float,Color",1300+float(i)*700,60);
+            wire(hud,ammo,"value",loaded,"a");value(hud,loaded,"b",std::to_string(i).c_str());wire(hud,loaded,"result",tint,"condition");value(hud,tint,"true","0.2,0.8,0.95,1");value(hud,tint,"false","0.12,0.18,0.23,0.8");
+            chain(hud,hudTail,segment);hudTail=segment;wire(hud,0,"arg_surface",segment,"target");value(hud,segment,"x",std::to_string(974+i*30).c_str());value(hud,segment,"y","640");value(hud,segment,"w","24");value(hud,segment,"h","22");wire(hud,tint,"result",segment,"color");
+        }
+        note(hud,"HUD | Central crosshair flashes green on target hit. Eight segments show rounds in the magazine; empty during automatic reload.");
+        const auto decay=[&](const char* name,size_t prev,float px)
+        {
+            const auto old=variable(weaponState,name,false,24,220+px/4),subtract=add(weaponState,"subtract:float",px,260),clamp=add(weaponState,"api:Maths:clamp:float,float,float",px+350,260),store=variable(weaponState,name,true,px+700,60);
+            wire(weaponState,old,"value",subtract,"a");wire(weaponState,0,"arg_dt",subtract,"b");wire(weaponState,subtract,"result",clamp,"value");value(weaponState,clamp,"low","0");value(weaponState,clamp,"high","60");
+            chain(weaponState,prev,store);wire(weaponState,clamp,"result",store,"value");return store;
+        };
+        const auto decayCooldown=decay("cooldown",0,340),decayFlash=decay("hitFlash",decayCooldown,1420);
+        const auto stateRounds=variable(weaponState,"rounds",false,24,760),stateCooldown=variable(weaponState,"cooldown",false,24,920),empty=add(weaponState,"less_equal:float",340,760),ready=add(weaponState,"less_equal:float",340,920),reloading=add(weaponState,"and:bool",700,760),reloadBranch=add(weaponState,"branch",2500,60),refill=variable(weaponState,"rounds",true,2860,60);
+        wire(weaponState,stateRounds,"value",empty,"a");value(weaponState,empty,"b","0");wire(weaponState,stateCooldown,"value",ready,"a");value(weaponState,ready,"b","0");
+        wire(weaponState,empty,"result",reloading,"a");wire(weaponState,ready,"result",reloading,"b");chain(weaponState,decayFlash,reloadBranch);wire(weaponState,reloading,"result",reloadBranch,"condition");wire(weaponState,reloadBranch,"true",refill,"in");value(weaponState,refill,"value","8");
+        note(weaponState,"MAGAZINE | Decrease shot/reload and hit-flash timers by delta time. Refill eight rounds when the empty magazine reload timer finishes.");
         // Shared editable training blaster. Use native camera-aligned picking and
         // change only range targets, not scenery or arbitrary actors.
         const auto shooter=variable(weapon,"hero",false,24,260),gunRef=variable(weapon,"weapon",false,24,440);
@@ -1081,8 +1102,14 @@ namespace nx
         const auto position=add(weapon,"api:Entity:set_place:Entity@,Vec3",2550,60),orient=add(weapon,"api:Entity:face:Entity@,Vec3,float",2910,60);
         chain(weapon,0,position);wire(weapon,gunRef,"value",position,"target");wire(weapon,offset3,"result",position,"value");
         chain(weapon,position,orient);wire(weapon,gunRef,"value",orient,"target");wire(weapon,direction,"result",orient,"direction");
-        const auto pressed=add(weapon,"api:Input:Input::pressed:string",2550,440),fire=add(weapon,"branch",3270,60);
-        value(weapon,pressed,"action","fire");chain(weapon,orient,fire);wire(weapon,pressed,"result",fire,"condition");
+        const auto mouseFire=add(weapon,"api:Input:Input::mouseDown:uint",2550,440),padFire=add(weapon,"api:Input:Input::padTriggers:uint",2550,900),trigger=add(weapon,"vec2:y",2910,900),triggerDown=add(weapon,"greater:float",3270,900),keyFire=add(weapon,"api:Input:Input::key:string",2550,1100),inputEither=add(weapon,"or:bool",3630,900),inputAny=add(weapon,"or:bool",3990,900);
+        value(weapon,mouseFire,"button","0");value(weapon,padFire,"pad","0");wire(weapon,padFire,"result",trigger,"target");wire(weapon,trigger,"result",triggerDown,"a");value(weapon,triggerDown,"b","0.4");value(weapon,keyFire,"name","F");
+        wire(weapon,mouseFire,"result",inputEither,"a");wire(weapon,triggerDown,"result",inputEither,"b");wire(weapon,inputEither,"result",inputAny,"a");wire(weapon,keyFire,"result",inputAny,"b");
+        const auto shotCooldown=variable(weapon,"cooldown",false,2550,1300),shotRounds=variable(weapon,"rounds",false,2550,1480),canFire=add(weapon,"less_equal:float",2910,1300),loaded=add(weapon,"greater:float",2910,1480),available=add(weapon,"and:bool",3270,1300),wantsShot=add(weapon,"and:bool",4350,900),fire=add(weapon,"branch",3270,60);
+        wire(weapon,shotCooldown,"value",canFire,"a");value(weapon,canFire,"b","0");wire(weapon,shotRounds,"value",loaded,"a");value(weapon,loaded,"b","0");wire(weapon,canFire,"result",available,"a");wire(weapon,loaded,"result",available,"b");wire(weapon,available,"result",wantsShot,"a");wire(weapon,inputAny,"result",wantsShot,"b");chain(weapon,orient,fire);wire(weapon,wantsShot,"result",fire,"condition");
+        const auto subtractRound=add(weapon,"subtract:float",3630,1300),consume=variable(weapon,"rounds",true,3630,60),noRounds=add(weapon,"less_equal:float",3990,1300),reloadDelay=variable(weapon,"reloadTime",false,3630,1480),shotDelay=variable(weapon,"shotInterval",false,3990,1480),delay=add(weapon,"select:float",4350,1300),setDelay=variable(weapon,"cooldown",true,3990,60);
+        wire(weapon,shotRounds,"value",subtractRound,"a");value(weapon,subtractRound,"b","1");wire(weapon,fire,"true",consume,"in");wire(weapon,subtractRound,"result",consume,"value");
+        wire(weapon,shotRounds,"value",noRounds,"a");value(weapon,noRounds,"b","0");wire(weapon,noRounds,"result",delay,"condition");wire(weapon,reloadDelay,"value",delay,"true");wire(weapon,shotDelay,"value",delay,"false");chain(weapon,consume,setDelay);wire(weapon,delay,"result",setDelay,"value");
         size_t origin=eyeAt;
         if(third)
         {
@@ -1092,8 +1119,8 @@ namespace nx
         }
         const auto range=variable(weapon,"shotRange",false,1810,650),ray=add(weapon,"multiply:Vec3",2170,650),end=add(weapon,"add:Vec3",2550,650);
         wire(weapon,direction,"result",ray,"a");wire(weapon,range,"value",ray,"b");wire(weapon,origin,"result",end,"a");wire(weapon,ray,"result",end,"b");
-        const auto pick=add(weapon,"api:Space:Space::pick:Vec3,Vec3,uint,Entity@:Vec3 out",3630,60);
-        wire(weapon,fire,"true",pick,"in");wire(weapon,origin,"result",pick,"from");wire(weapon,end,"result",pick,"to");wire(weapon,shooter,"value",pick,"except");
+        const auto pick=add(weapon,"api:Space:Space::pick:Vec3,Vec3,uint,Entity@:Vec3 out",4350,60);
+        chain(weapon,setDelay,pick);wire(weapon,origin,"result",pick,"from");wire(weapon,end,"result",pick,"to");wire(weapon,shooter,"value",pick,"except");
         const auto valid=add(weapon,"actor:valid",3630,400),hit=add(weapon,"branch",4070,60);
         wire(weapon,pick,"result",valid,"entity");chain(weapon,pick,hit);wire(weapon,valid,"result",hit,"condition");
         const auto hitName=add(weapon,"api:Entity:get_name:Entity@",4070,400),eqA=add(weapon,"equal:string",4450,400),eqB=add(weapon,"equal:string",4450,620),eqC=add(weapon,"equal:string",4450,840),either=add(weapon,"or:bool",4820,400),any=add(weapon,"or:bool",5180,400);
@@ -1104,7 +1131,8 @@ namespace nx
         const auto targetHit=add(weapon,"branch",5520,60),paint=add(weapon,"api:Entity:set_color:Entity@,Color",5880,60);
         wire(weapon,hit,"true",targetHit,"in");wire(weapon,any,"result",targetHit,"condition");
         wire(weapon,targetHit,"true",paint,"in");wire(weapon,pick,"result",paint,"target");value(weapon,paint,"value","0.12,0.9,0.42,1");
-        note(weapon,"TRAINING BLASTER | Position the simple weapon visual, then fire one camera-aligned native pick per fire action. Ignore the player collider; only named range targets turn green. Walls occlude the shot. Hold alternate to aim via camera FOV.");
+        const auto markFlash=variable(weapon,"hitFlash",true,6240,60),haptic=add(weapon,"api:Input:Input::rumble:float,float,int",6600,60);chain(weapon,paint,markFlash);value(weapon,markFlash,"value","0.18");chain(weapon,markFlash,haptic);value(weapon,haptic,"strength","0.35");value(weapon,haptic,"seconds","0.1");
+        note(weapon,"TRAINING BLASTER | Mouse left, F or right trigger fire at the editable shot interval. Consume rounds and start automatic reload on empty. Ignore the player collider; range targets turn green and flash the HUD. Walls occlude the shot. Jump is independent.");
         if(!ok)return false;
         std::string source,bytes;
         if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;

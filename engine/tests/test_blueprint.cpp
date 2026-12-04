@@ -1132,7 +1132,7 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     BlueprintDocument doc;std::string source,error,bytes;
     if(!blueprintProjectTemplate("first-person",doc,error)||!compileBlueprint(doc,source,error)||!doc.serialize(bytes,error))
     {NX_ERROR("First-person template: %s",error.c_str());NX_EXPECT(false);return;}
-    NX_EXPECT(doc.graphs.size()==14&&source.find("bp_player_motion(")!=std::string::npos);
+    NX_EXPECT(doc.graphs.size()==15&&source.find("bp_player_motion(")!=std::string::npos);
     for(const auto& g:doc.graphs)NX_EXPECT(!g.comments.empty());
     NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error));
     NX_EXPECT(blueprintStageTemplateMedia(r.platform,doc.assetRoot,"first-person",error));
@@ -1147,7 +1147,8 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     const u32 hero=world.findNamed("Player"),marker=world.findNamed("Orange marker");
     NX_EXPECT(hero&&marker);if(!hero||!marker)return;
     NX_EXPECT(world.findNamed("Training blaster")&&world.findNamed("Range target A")&&world.findNamed("Traversal platform"));
-    NX_EXPECT(source.find("Space::pick(")!=std::string::npos&&source.find("bp_fn_UpdateWeapon(")!=std::string::npos);
+    NX_EXPECT(source.find("Space::pick(")!=std::string::npos&&source.find("bp_fn_UpdateWeapon(")!=std::string::npos&&source.find("bp_fn_UpdateWeaponState(")!=std::string::npos);
+    NX_EXPECT(source.find("Input::padTriggers(")!=std::string::npos);
     const auto* shape=world.space().getCollider(hero);
     const auto* appearance=world.space().getAppearance(hero);
     NX_EXPECT(shape&&appearance&&appearance->model&&world.space().getCollider(marker));

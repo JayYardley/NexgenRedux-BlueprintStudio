@@ -768,3 +768,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Beta 9 interactive course systems (development)
 - Prior 0783a489 Quick 47245960516 and Windows development 47245960493 succeeded. Flight/rolling courses gain ordered volume checkpoints, elapsed timer, completion HUD, reset, flight boost and grounded ball jump. Existing runtime and round-trip checks extended; exact new source build and interactive acceptance pending. No new engine runtime, no reference changes, no numbered release. Upstream main unchanged at bbe4102; integration remains separate.
+
+### Beta 9 magazine and input feedback (development)
+- Add independent shooter input (mouse/F/right trigger), eight-round auto-reload, cooldown, hit flash, segmented HUD and rumble. Preserve native picking and existing player movement. Existing runtime tests extended with generated graph assertions; exact new source build and interactive acceptance pending. No release.

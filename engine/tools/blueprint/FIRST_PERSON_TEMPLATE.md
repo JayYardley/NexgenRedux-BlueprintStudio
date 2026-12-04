@@ -30,10 +30,13 @@ Each graph includes an editable comment group. The character math nodes expose a
 
 ## Editable settings
 
-`walkSpeed` 4.6 m/s, `jumpSpeed` 6.4 m/s, `eyeHeight` 1.55 m, `mouseSensitivity` 0.2 degrees/pixel, `gamepadYawSpeed` 130 and `gamepadPitchSpeed` 100 degrees/second, `groundGrip` 14 and `airGrip` 4 per second. `yaw`, `pitch` and `hero` retain per-screen state. Change the FOV on the camera node. The first-person view uses the attached body model, not a separate animated arms rig. Beta 9 development adds a simple blaster visual, alternate-action aim FOV (48 degrees by default), and single-shot native picking on the fire action. The crosshair is camera aligned in both perspectives; designated range targets turn green on hit. No damage, ammunition, recoil, reload, skeletal weapon animation or sound yet.
+`walkSpeed` 4.6 m/s, `jumpSpeed` 6.4 m/s, `eyeHeight` 1.55 m, `mouseSensitivity` 0.2 degrees/pixel, `gamepadYawSpeed` 130 and `gamepadPitchSpeed` 100 degrees/second, `groundGrip` 14 and `airGrip` 4 per second. `yaw`, `pitch` and `hero` retain per-screen state. Change the FOV on the camera node. The first-person view uses the attached body model, not a separate animated arms rig. Beta 9 development adds a simple blaster visual, alternate-action aim FOV (48 degrees by default), and native picking on mouse left, F or right trigger. The crosshair is camera aligned in both perspectives; designated range targets turn green on hit. No damage, recoil, skeletal weapon animation or sound yet.
 
 The arena is deliberately small for original Xbox memory and rendering budgets. This is a starter, not a full FPS game. Hardware performance and visual quality require real hardware testing.
 
 ## Beta 9 development
 
 The modular arena now has cover, elevated traversal steps, range targets and a gate structure. Existing controller, marker and collision behavior is preserved. UpdateWeapon is an editable graph using native Space::pick and the existing input actions. The weapon visual is a simple primitive, not a rigged model. The development source requires native compile and interactive testing before release.
+
+### Weapon iteration
+Eight rounds, 0.2-second shot interval and 1.4-second automatic reload; left mouse, F or right trigger fires (not jump). Alternate narrows FOV. Native hit flash and controller rumble accompany successful target hits. Segmented ammo indicator uses native Canvas. Editable cooldown, range, reload time and shot interval. No sound or rigged animation yet.
