@@ -786,3 +786,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Beta 9 Physics Playground starter (development)
 - New editable native workshop distinct from permanent Physics/Contraptions/Topple educational demos. Three live rigid bodies with world-anchored rope, spring and limited hinge, independent impulse controls and native vector speed HUD. Use existing Space constraints and no parallel simulation. Add compact project picker entry, thumbnail, native joint-count and rope impulse regression plus package round-trip. Frame geometry is illustrative; no dynamic rope line or spring mesh yet, and visual/hardware acceptance remains open. No release.
+
+### Beta 9 Windows audit follow-up
+- 318c02e6 Windows 47257392205 completed the 100-demo audit: 3 direct / 0 adapted / 97 blocked, with Bouncing Sphere, Lighting Lab and vector original/generated playback passing. Native runtime all-operator test also had four scalar literals for Vec2 input pins; fix alongside previous document test corrections. Report grouped diagnostic counts and inspect real const &in parameter sources in REDUX_REFERENCE_LIBRARY.md. No release; next candidate exact verification outstanding.

@@ -76,3 +76,12 @@ Windows development exposes the existing 100-screen audit from CTest's LastTest.
 The new Lighting Lab starter is an independently authored project, not a replacement or conversion of the permanent Materials, Lights, Probe, Solids or Rays screens. Its native material and light graphs can be edited immediately; reference demos continue to require a private named Save As copy.
 
 Beta 9 pure expression chaining addresses pinned Topple (Input::padTriggers(0).x), Shooter (nested position/color reads), and geometry calculations in other demos. Chained writes, arbitrary effectful receivers and out parameters are not implemented. No direct-import count claimed until audit completes.
+
+### Windows development audit 47257392205 (318c02e6)
+All 100 exact pinned screens reported; 3 direct, 0 adapted, 97 blocked. Top grouped first diagnostics:
+- 47: Unsupported character or directive; source was not converted.
+- 13: Expected '('.
+- 12: Only unique supported primitive or array declarations are supported.
+- 3: Unsupported function return type.
+- 2: Unsupported string escape.
+Source checks for Arena, Blend, Gauges, Contraptions, Physics, Platformer, Rally, Shooter and Topple show const &in parameter syntax at the first lexer blocker. Priority: represent read-only reference parameters in the actual graph signature and generated AngelScript (including arrays), retaining alias semantics; do not silently substitute pass-by-value. The remaining lexer group must be inspected individually. The Windows job failed only operator test fixtures (four native runtime and six document assertions); Bouncing Sphere, vector playback, Lighting Lab and the audit itself passed. Both suites' Vec2 inputs corrected in subsequent commits. No change to original media or reference policy.

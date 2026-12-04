@@ -849,7 +849,7 @@ NX_TEST(nativeBuiltinOperatorsCompileThroughAngelScript)
         bool authored=doc.addNode(0,spec.id,0,0,error)&&doc.addNode(0,"var:set:"+spec.result,0,0,error)&&
             doc.connect(0,0,"then",2,"in",error)&&doc.connect(0,1,"result",2,"value",error);
         for(const auto& p:spec.inputs)
-            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"test":p.type=="bool"?"true":p.type=="Vec3"?"1,2,3":"2",error);
+            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"test":p.type=="bool"?"true":p.type=="Vec3"?"1,2,3":p.type=="Vec2"?"1,2":"2",error);
         NX_EXPECT(authored&&compileBlueprint(doc,source,error));
         if(authored&&!source.empty())
         {
