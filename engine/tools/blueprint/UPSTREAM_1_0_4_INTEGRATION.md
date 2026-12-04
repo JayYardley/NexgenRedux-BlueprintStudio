@@ -9,8 +9,8 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 ## Remaining overlapping paths (105)
 
 - [ ] `.github/workflows/engine.yml`
-- [ ] `NexgenRedux-Media`
-- [ ] `README.md`
+- [x] `NexgenRedux-Media` — all 100 demo IDs and 243 asset paths verified identical; pin advanced, native audit pending
+- [x] `README.md` — retained canonical Studio README; updated exact upstream archive
 - [x] `docs/Guide.md` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `docs/ScriptReference.md` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [ ] `engine/CMakeLists.txt`
@@ -231,3 +231,5 @@ Previously integrated upstream baseline bbe4102 is an ancestor of e583a07b. Nonc
 - `engine/tests/test_space.cpp`
 - `engine/gpu/metal/metal_device.mm`
 - `engine/gpu/vulkan/vulkan_device.cpp`
+
+Media reconciliation: the prior pin is historical and remains recoverable at 6f4235eec315a32f4bb4f7eee2f7a6805360a819. All 100 permanent IDs and all 243 catalogued assets exist at bd51a2a45aa57558f651600d5bf2297c1567ba4b; 14 demo scripts differ, so behavioral/import certification requires the new native audit. Original upstream demos stay read-only; private editable templates and Save As policy unchanged.

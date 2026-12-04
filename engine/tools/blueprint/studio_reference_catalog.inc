@@ -1,4 +1,4 @@
-// Pinned media tree 6f4235eec315a32f4bb4f7eee2f7a6805360a819. Generated from actual main.as and asset paths.
+// Pinned media tree bd51a2a45aa57558f651600d5bf2297c1567ba4b. Generated from actual main.as and asset paths.
 // Includes showcase navigation and editor screens, not just the game demos.
 inline constexpr const char* studioReferenceIds[]={
     "arena",

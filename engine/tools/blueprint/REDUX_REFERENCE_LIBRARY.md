@@ -1,6 +1,6 @@
 # Permanent Redux reference library
 
-Pinned media revision: `6f4235eec315a32f4bb4f7eee2f7a6805360a819`. All 100 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
+Pinned media revision: `bd51a2a45aa57558f651600d5bf2297c1567ba4b`. All 100 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
 
 ## Acceptance states
 
@@ -87,3 +87,6 @@ All 100 exact pinned screens reported; 3 direct, 0 adapted, 97 blocked. Top grou
 Source checks for Arena, Blend, Gauges, Contraptions, Physics, Platformer, Rally, Shooter and Topple show const &in parameter syntax at the first lexer blocker. Priority: represent read-only reference parameters in the actual graph signature and generated AngelScript (including arrays), retaining alias semantics; do not silently substitute pass-by-value. The remaining lexer group must be inspected individually. The Windows job failed only operator test fixtures (four native runtime and six document assertions); Bouncing Sphere, vector playback, Lighting Lab and the audit itself passed. Both suites' Vec2 inputs corrected in subsequent commits. No change to original media or reference policy.
 
 Beta 9 read-only reference parameters now have a native signature representation (constRef metadata) and generated const Type &in, not a by-value approximation. Supported types are native numeric/bool/string/Vec2/Vec3/Color and existing arrays of value types; mutable/out/inout and handle reference parameters remain explicitly unsupported. The Windows audit must be rerun to determine the next blockers; originals are untouched.
+
+### Upstream 1.0.4 media reconciliation (staging)
+All 100 permanent reference IDs and 243 asset paths were compared against the complete new pinned Git tree; no additions/removals. Fourteen demo script blobs changed. Prior pin `6f4235eec315a32f4bb4f7eee2f7a6805360a819` remains recorded for historical reproducibility. Rerun original/generated native reference audit on the exact integrated candidate; no import or behavioral parity claimed.
