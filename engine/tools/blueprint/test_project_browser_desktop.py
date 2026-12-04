@@ -232,7 +232,7 @@ with log.open("wb") as out:
         # Integrated tabs must be reachable directly from the graph toolbar.
         actors=[a for a in project.get("visualAssets",[]) if a["kind"]=="actor"]
         assert len(actors)==26, "Expanded Beta 9 arena must retain its floor and 25 linked obstacles"
-        assert {"Arena floor", "Range target A", "Range target B", "Traversal platform"} <= {a["name"] for a in actors}
+        assert {"Arena floor", "Range target A", "Range target B", "Traversal platform"} <= {a["title"] for a in actors}
         initial_placed=len(actors)
         def placed_count():
             return sum(n["kind"]=="actor:spawn-asset" for g in json.loads(path.read_text())["graphs"] for n in g["nodes"])
