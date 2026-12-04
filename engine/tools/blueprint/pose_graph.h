@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -16,12 +15,12 @@ namespace nx
     {
         PoseGraphKind kind=PoseGraphKind::Rest;
         int a=-1,b=-1;
-        std::string clip;
+        std::string clip{};
         float weight=0.5f;
     };
     struct PoseGraphDraft
     {
-        std::array<PoseGraphNode,kPoseGraphNodes> nodes{};
+        PoseGraphNode nodes[kPoseGraphNodes]{};
         unsigned count=0;
     };
     struct PoseGraphStep
@@ -33,7 +32,7 @@ namespace nx
     };
     struct PoseGraphPlan
     {
-        std::array<PoseGraphStep,kPoseGraphNodes> steps{};
+        PoseGraphStep steps[kPoseGraphNodes]{};
         unsigned count=0,slots=0;
     };
 
@@ -50,7 +49,7 @@ namespace nx
         if(!graph.count||graph.count>kPoseGraphNodes){error="Invalid pose graph size.";return false;}
         const int count=static_cast<int>(graph.count);
         int output=-1;
-        std::array<unsigned,kPoseGraphNodes> uses{};
+        unsigned uses[kPoseGraphNodes]{};
         for(int i=0;i<count;++i)
         {
             const auto& n=graph.nodes[static_cast<unsigned>(i)];
@@ -85,8 +84,8 @@ namespace nx
             }
         }
         if(output<0){error="Missing output pose.";return false;}
-        std::array<unsigned,kPoseGraphNodes> marks{};
-        std::array<int,kPoseGraphNodes> order{};
+        unsigned marks[kPoseGraphNodes]{};
+        int order[kPoseGraphNodes]{};
         unsigned ordered=0;
         const auto visit=[&](auto&& self,int i)->bool
         {
@@ -101,8 +100,8 @@ namespace nx
         if(!visit(visit,output)){error="Pose graph contains a cycle.";return false;}
         if(ordered!=graph.count){error="Disconnected pose nodes must be connected or removed.";return false;}
         PoseGraphPlan plan;
-        std::array<int,kPoseGraphNodes> slots;slots.fill(-1);
-        std::array<bool,kPoseGraphSlots> live{};
+        int slots[kPoseGraphNodes];for(auto& slot:slots)slot=-1;
+        bool live[kPoseGraphSlots]{};
         for(unsigned i=0;i<ordered;++i)
         {
             const auto index=static_cast<unsigned>(order[i]);

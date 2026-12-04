@@ -15,6 +15,7 @@
 #include "tools/blueprint/studio_procedural_preview.h"
 #include "tools/blueprint/studio_sequence_curve.h"
 #include "tools/blueprint/pose_graph.h"
+#include "tools/blueprint/pose_graph_asset.h"
 #include <cstring>
 #include <algorithm>
 
@@ -52,6 +53,29 @@ NX_TEST(nativeTypedPoseGraphValidationAndScratchBudget)
     crowded.nodes[7]={PoseGraphKind::Blend,1,6};crowded.nodes[8]={PoseGraphKind::Blend,0,7};
     crowded.nodes[9]={PoseGraphKind::LocalToComponent,8};crowded.nodes[10]={PoseGraphKind::Output,9};
     NX_EXPECT(!compilePoseGraph(crowded,plan,error)&&plan.count==6);
+}
+NX_TEST(nativeReusableAnimationPoseAssetRoundTrip)
+{
+    BlueprintDocument doc;doc.create();std::string id,error,before,after,source;
+    NX_EXPECT(doc.createVisualAsset("animation",id,error));
+    PoseGraphAsset pose;
+    if(!doc.animationPoseAsset(id,pose,error)){NX_EXPECT(false);return;}
+    NX_EXPECT(pose.count==3&&pose.nodes[2].a=="convert");
+    NX_EXPECT(doc.serialize(before,error));
+    pose.nodes[0].kind=PoseGraphKind::Clip;pose.nodes[0].clip="Walk";
+    pose.nodes[0].x=125;
+    // Node order may change, but stable links continue resolving by ID.
+    std::swap(pose.nodes[0],pose.nodes[2]);
+    NX_EXPECT(doc.setAnimationPoseAsset(id,pose,error)&&doc.serialize(after,error));
+    auto invalid=pose;invalid.nodes[0].a="missing";
+    NX_EXPECT(!doc.setAnimationPoseAsset(id,invalid,error)&&doc.serialize(source,error)&&source==after);
+    invalid=pose;invalid.nodes[1].id=invalid.nodes[0].id;
+    NX_EXPECT(!doc.setAnimationPoseAsset(id,invalid,error));
+    BlueprintDocument restored;PoseGraphAsset copy;
+    NX_EXPECT(restored.load(after.data(),after.size(),error)&&restored.animationPoseAsset(id,copy,error));
+    NX_EXPECT(copy.nodes[0].id=="output"&&copy.nodes[2].clip=="Walk"&&copy.nodes[2].x==125);
+    NX_EXPECT(compileBlueprint(restored,source,error));
+    NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
 }
 NX_TEST(nativeStaticPlaneLightmapBake)
 {

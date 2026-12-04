@@ -305,3 +305,7 @@ Actor Animation Studio now has a bounded 2–8 sample preview draft with fixed e
 ### Typed pose graph foundation (development)
 
 The new engine-independent pose draft/compiler validates local and component-space links and lowers a maximum 16-node graph into a four-local-buffer plan. Native model binding resolves clips and the evaluator uses native sampling, mixing and component transforms with caller-owned scratch. Next: stable-ID serialized asset, undoable authoring canvas and integration with the actual actor pose/render lifecycle; component-to-local conversion, layered controllers, notifications and runtime scheduling are not implemented by this slice. Do not expose these graph types as executable gameplay pins until their export/runtime lifecycle is integrated.
+
+### Persistent Animation Blueprint assets (development)
+
+Add versioned animation visual assets with stable node identifiers and positions, strict graph validation and undoable document updates. The editor/runtime compiler is reused, but asset-to-actor binding, canvas and gameplay export are still outstanding; do not treat saved assets as live animation controllers yet.

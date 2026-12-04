@@ -16,7 +16,7 @@ namespace nx
     struct BoundPoseGraph
     {
         const ModelData* model=nullptr; // borrowed; caller owns model lifetime
-        std::array<BoundPoseStep,kPoseGraphNodes> steps{};
+        BoundPoseStep steps[kPoseGraphNodes]{};
         unsigned count=0;
     };
     struct PoseGraphScratch
