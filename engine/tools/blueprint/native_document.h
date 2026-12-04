@@ -6,7 +6,29 @@
 
 namespace nx
 {
-    struct BlueprintPin { std::string name, type; };
+    struct Mat4;
+    struct Vec3;
+    namespace bakedIndirect {struct Patch;struct ReceiverProbe;struct EmitterSamples;struct ExpandedPatches;}
+    struct BlueprintBakeCaster {std::string path;size_t node;float world[16];float tint[3]={1,1,1};};
+    struct BlueprintBakeFile {std::string screen,name,bytes;};
+    // The application supplies the model importer; standalone document tools do not link it.
+    struct BlueprintBakeExport
+    {
+        void* user=nullptr;
+        bool (*bake)(void*,const std::string&,const std::string&,const Mat4&,size_t,std::string&,const bakedIndirect::ExpandedPatches*)=nullptr;
+        void (*prepare)(void*,const std::string&,const std::vector<BlueprintBakeCaster>&)=nullptr;
+        bool (*blocked)(void*,const Vec3&,const Vec3&,float,size_t)=nullptr;
+        std::vector<BlueprintBakeFile> files;
+        unsigned (*emitters)(void*,size_t,bakedIndirect::Patch*,Vec3*,size_t*,unsigned*,unsigned)=nullptr;
+        // Optional area quadrature for a shortlisted aggregate, keyed by its representative triangle.
+        bool (*emitterSamples)(void*,size_t,unsigned,bakedIndirect::EmitterSamples&)=nullptr;
+        // Test the emitter's own mesh, excluding the originating triangle.
+        bool (*emitterBlocked)(void*,size_t,unsigned,const Vec3&,const Vec3&,float)=nullptr;
+        unsigned (*receiverProbes)(void*,const std::string&,const Mat4&,bakedIndirect::ReceiverProbe*,unsigned)=nullptr;
+        // Only valid for probes returned by the most recent receiverProbes call.
+        bool (*receiverBlocked)(void*,const bakedIndirect::ReceiverProbe&,const Vec3&,float)=nullptr;
+    };
+    struct BlueprintPin { std::string name, type; bool constRef=false; };
     struct BlueprintNodeSpec
     {
         std::string id, title, category;
@@ -54,6 +76,19 @@ namespace nx
 
     // Native version 2: one canonical model. Node indices are internal; persisted links use stable IDs.
     // The pre-release browser format is deliberately not supported.
+    struct BlueprintSceneLighting
+    {
+        std::string mode="inherit"; // inherit, raster, enhanced, automatic
+        float reflections=0.6f,ao=0.65f,aoRadius=0.6f,exposure=0.4f,exposureRange=2.5f;
+        float sun=1.f,ambient=1.f,shadows=0.75f,shadowDistance=40.f;
+        float bakeResolution=0; // 0, 16 or 32; generated offline for primitives
+        float bakeSunRadius=0; // baked angular radius in degrees (0 = hard)
+        float bakeQuality=1; // 0 Fast, 1 Balanced, 2 High, 3 Ultra
+        float bakeBounceCount=1; // total diffuse reflection orders (1-4)
+        float bakeBounce=0; // optional bounded diffuse colour transfer, 0 to 1
+        bool valid() const;
+        bool set(const std::string& key,const std::string& value);
+    };
     struct BlueprintDocument
     {
         struct InputValue { std::string pin,value; };
@@ -80,6 +115,9 @@ namespace nx
             std::vector<Comment> comments{};
             std::string moduleOwner{}; // optional screen scope on Behaviour start graph
             std::string parentBehaviour{}; // shared parent class, on start only
+            std::string widgetAsset{}; // stable authoring owner; runtime module remains owner
+            bool widgetPrivate=false; // optional, legacy functions remain public
+            BlueprintSceneLighting sceneLighting{}; // optional screen onEnter authoring defaults
         };
         const BlueprintTarget& target()const{return m_target;}
         const std::vector<std::string>& debugWatches()const{return m_debugWatches;}
@@ -92,6 +130,8 @@ namespace nx
         // Original screen.json bytes, optional for backwards-compatible v2 documents.
         std::vector<ScreenManifest> manifests;
         const std::string* screenManifest(const std::string& owner) const;
+        const BlueprintSceneLighting* sceneLighting(const std::string& owner) const;
+        bool setSceneLighting(const std::string& owner,const std::string& key,const std::string& value,std::string& error);
         bool importScreenManifest(const std::string& owner,const std::string& source,std::string& error);
         // Project-level reusable definitions. Native JSON source remains lossless;
         // the specific actor/widget editors will interpret it in later stages.
@@ -99,6 +139,8 @@ namespace nx
         {
             std::string id,kind,title,source;
             std::vector<std::string> dependencies;
+            std::vector<Field> widgetFields{};
+            bool independentScript=false;
         };
         const std::vector<VisualAsset>& visualAssets()const{return m_visualAssets;}
         const VisualAsset* visualAsset(const std::string& id)const;
@@ -115,17 +157,29 @@ namespace nx
         bool wrapVisualWidget(const std::string& id,const std::string& widget,const std::string& container,std::string& error);
         bool replaceVisualWidgetContainer(const std::string& id,const std::string& widget,const std::string& container,std::string& error);
         bool visualWidgetPage(const std::string& id,std::string& source,std::string& error)const;
+        bool deleteVisualWidget(const std::string& id,const std::string& widget,std::string& error);
         bool removeVisualWidgetComponent(const std::string& id,const std::string& widget,std::string& error);
         bool setVisualWidgetProperty(const std::string& id,const std::string& widget,const std::string& property,const std::string& value,std::string& error);
         bool setWidgetKey(const std::string& id,const std::string& widget,const std::string& track,const std::string& value,float time,std::string& error);
         bool positionVisualWidget(const std::string& id,const std::string& widget,const std::string& anchor,float x,float y,std::string& error);
-        bool reparentVisualWidget(const std::string& id,const std::string& widget,const std::string& parent,std::string& error);
+        bool reparentVisualWidget(const std::string& id,const std::string& widget,const std::string& parent,std::string& error,int drop=0,bool flexible=false);
+        struct WidgetPosition {std::string id;float x=0,y=0;};
+        bool translateVisualWidgets(const std::string& id,const std::vector<WidgetPosition>& positions,std::string& error);
+        bool translateVisualWidget(const std::string& id,const std::string& widget,float x,float y,std::string& error);
+        struct WidgetDimensions {std::string id;float x=0,y=0,width=1,height=1;};
+        bool resizeVisualWidgets(const std::string& id,const std::vector<WidgetDimensions>& dimensions,std::string& error);
+        bool resizeVisualWidget(const std::string& id,const std::string& widget,float x,float y,float width,float height,std::string& error);
         bool duplicateVisualWidget(const std::string& id,const std::string& widget,std::string& created,std::string& error);
         bool moveVisualWidget(const std::string& id,const std::string& widget,int direction,std::string& error);
         // Native callbacks are ordinary typed screen function graphs.
         bool openVisualWidgetEvent(const std::string& owner,const std::string& id,const std::string& widget,const std::string& event,size_t& graph,std::string& error);
         bool clearVisualWidgetEvent(const std::string& id,const std::string& widget,const std::string& event,std::string& error);
         bool visualWidgetForOwner(const std::string& id,const std::string& owner,std::string& json,std::string& error)const;
+        // Resolve explicit owners and migrate legacy callbacks/helpers without rewriting runtime symbols.
+        std::vector<std::string> widgetGraphAssets() const;
+        std::string widgetScriptClass(const std::string& asset) const;
+        bool setWidgetIndependent(const std::string& asset,bool enabled,std::string& error);
+        bool validateIndependentWidgets(std::string& error) const;
         bool visualWidgetUsesFunction(const std::string& owner,const std::string& functionName)const;
         bool setVisualTheme(const std::string& page,const std::string& theme,std::string& error);
         bool visualWidgetTheme(const std::string& page,std::string& source,std::string& error)const;
@@ -134,6 +188,9 @@ namespace nx
         // Linked actor definitions use native entity JSON and a parent-first hierarchy.
         bool createVisualActorChild(const std::string& parentId,std::string& id,std::string& error);
         bool resetVisualActorOverrides(const std::string& id,std::string& error,size_t component=0);
+        static bool supportsActorRootOverride(const std::string& property);
+        bool hasActorRootOverride(const std::string& id,const std::string& property) const;
+        bool resetActorRootOverride(const std::string& id,const std::string& property,std::string& error);
         bool resolveVisualActor(const std::string& id,std::string& json,std::vector<std::string>& keys,std::string& error)const;
         bool visualActorRoot(const std::string& id,std::string& json,std::string& error)const;
         bool visualActorSource(const std::string& id,std::string& json,std::string& error)const;
@@ -142,10 +199,16 @@ namespace nx
         // Inspector properties use the native entity loader's names and units.
         bool setVisualActorProperty(const std::string& id,size_t component,const std::string& property,const std::string& value,std::string& error);
         bool visualActorInstance(const std::string& id,const std::string& owner,const std::vector<InputValue>& overrides,std::string& json,std::string& error)const;
+        // Optional offline bake for a constant actor in a simple static scene. Does not mutate assets.
+        bool bakeActorLightmap(const Graph& graph,size_t node,std::string& json,std::string& error,BlueprintBakeExport* offline=nullptr)const;
         bool visualActorForOwner(const std::string& id,const std::string& owner,std::string& json,std::string& error)const;
         bool editVisualActorPlacement(const std::string& owner,const std::string& nodeId,const std::string& property,const std::string& value,std::string& error);
+        struct SceneActorEdit {std::string id,property,value;};
+        bool editSceneActorTransforms(const std::string& owner,const std::vector<SceneActorEdit>& edits,std::string& error);
+        bool editSceneActorProperties(const std::string& owner,const std::vector<std::pair<std::string,std::string>>& edits,const std::string& property,std::string& error);
         bool createPlacedPrimitive(const std::string& owner,const std::string& shape,const std::string& place,std::string& id,std::string& error);
         bool placeVisualActor(const std::string& owner,const std::string& id,const std::string& place,std::string& error);
+        bool editSceneActorSet(const std::string& owner,const std::vector<std::string>& ids,bool duplicate,std::vector<std::string>& created,std::string& error);
         void create();
         bool load(const char* data,size_t size,std::string& error);
         bool serialize(std::string& result,std::string& error) const;
@@ -168,6 +231,8 @@ namespace nx
         bool connectCompatible(size_t graph,size_t from,const std::string& output,size_t to,const std::string& input,std::string& error);
         bool canCallFunction(size_t graph,const std::string& target) const;
         bool addConnectedNode(size_t graph,size_t from,const std::string& output,const std::string& kind,float x,float y,std::string& error);
+        bool editWidgetVariable(const std::string& asset,const std::string& command,std::string& error);
+        bool addWidgetVariableNode(size_t graph,const std::string& name,bool setter,float x,float y,std::string& error);
         bool addVariableNode(size_t graph,const std::string& variableName,bool global,bool setter,float x,float y,std::string& error);
         bool deleteNode(size_t graph,size_t node,std::string& error);
         bool deleteNodes(size_t graph,const std::vector<size_t>& nodes,std::string& error);
@@ -190,14 +255,17 @@ namespace nx
         struct InputActionBinding { std::string name,key; unsigned button=14; };
         std::vector<InputActionBinding> inputActions() const;
         bool setInputAction(const std::string& action,const std::string& key,unsigned button,std::string& error);
-        bool addFunction(const std::string& name,std::string& error,const std::string& owner="Screen");
+        bool addFunction(const std::string& name,std::string& error,const std::string& owner="Screen",const std::string& widgetAsset="");
         const Graph* function(const std::string& owner,const std::string& name) const;
+        std::vector<size_t> availableFunctionOverrides(const std::string& owner,const std::string& actor={}) const;
+        bool createFunctionOverride(const std::string& owner,const std::string& actor,const std::string& name,size_t& index,std::string& error);
         const Graph* libraryFunction(const std::string& name) const;
         const Graph* dataType(const std::string& name) const;
         const Graph* objectMethod(const std::string& type,const std::string& method) const;
         const Graph* objectMethodGraph(const std::string& graphName) const;
         std::vector<const Graph*> dispatcherListeners(const std::string& owner,const std::string& signal) const;
         bool setSharedLibrary(size_t graph,bool enabled,std::string& error);
+        bool setWidgetFunctionPrivate(size_t graph,bool enabled,std::string& error);
         bool exportLibrary(std::string& result,std::string& error) const;
         bool importLibrary(const char* bytes,size_t count,const std::string& owner,std::string& error);
         bool classAssignable(const std::string& from,const std::string& to) const;
@@ -207,6 +275,8 @@ namespace nx
         std::string functionSignature(size_t graph) const;
         bool addScreen(const std::string& id,std::string& error);
         bool addLevelEvents(const std::string& owner,std::string& error);
+        bool openOwnerEvent(const std::string& owner,const std::string& event,size_t& index,std::string& error);
+        bool setBehaviourParent(const std::string& owner,const std::string& parent,std::string& error);
         bool removeScreen(const std::string& id,std::string& error);
         std::vector<std::string> screens() const;
         std::vector<std::string> behaviours() const;

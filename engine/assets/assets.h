@@ -14,6 +14,11 @@ namespace nx
     constexpr u32 kLastGlyph = 255;  // Latin-1
     constexpr u32 kGlyphCount = kLastGlyph - kFirstGlyph + 1;
 
+    // An asset's name as a path under media/: engine:, shared: (the game's shared folder), asset: (the running screen's
+    // folder `folder`), own: (the player's files) or an http(s):// address, as it is. False for anything else, for a name
+    // that climbs out of its folder with "..", names a drive or stream with ':', or is too long for `out`.
+    bool resolveAssetName(const char* folder, const char* name, char* out, size_t size);
+
     struct Glyph
     {
         float u0, v0, u1, v1;
@@ -76,6 +81,8 @@ namespace nx
         SoundData* sound = nullptr;
         ModelData* model = nullptr;
         gpu::Effect effect;
+        gpu::Wrap wrap = gpu::Wrap::Usual;   // how its texture is read, as a script asked
+        u8 anisotropy = 0;
         u32 refs = 0;
         size_t bytes = 0;
         u64 lastUsed = 0;
@@ -118,9 +125,11 @@ namespace nx
         Asset* texture(const char* path);
         // A picture to draw into, of its own: nobody else can ask for it, and it goes when it is let go. nullptr where
         // the GPU can't.
-        Asset* target(u32 width, u32 height);
+        Asset* target(u32 width, u32 height, bool hdrProbe=false);
         // The same, for pixels that change often, given to the device's updateTexture: a video's. Black to begin with.
         Asset* dynamicTexture(u32 width, u32 height);
+        // Small immutable generated images, accounted and released like render targets.
+        Asset* generatedTexture(const u8* rgba,u32 width,u32 height);
         gpu::Device& device() { return *m_device; }
         Asset* sound(const char* path);
         // glTF. Arrives like a texture; until then there is nothing to draw.
@@ -192,6 +201,7 @@ namespace nx
         Asset* request(const char* path, AssetType type);
         Asset* find(const char* key, u64 hash);
         Asset* add(const char* key, u64 hash, AssetType type);
+        Asset* addMade(gpu::Texture texture, u32 width, u32 height, const char* kind, u32& made);
         void startLoad(Asset& asset);
         void takeIn(size_t bytes);
         void finishLoad(Load& load);

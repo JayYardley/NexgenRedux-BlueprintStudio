@@ -2,6 +2,7 @@
 #include "base/log.h"
 #include "base/memory.h"
 #include "base/thread.h"
+#include "platform/xbox360/natives.h"
 
 #include <xtl.h>
 #include <xaudio2.h>
@@ -36,6 +37,7 @@ namespace nx
                     NX_ERROR("audio: no output");
                     return false;
                 }
+                xbox360::g_xaudio2 = m_audio;   // films and chat voices play through it too
                 WAVEFORMATEX format = {};
                 format.wFormatTag = WAVE_FORMAT_PCM;
                 format.nChannels = 2;
@@ -76,6 +78,10 @@ namespace nx
                 }
                 if (m_audio)
                 {
+                    if (xbox360::g_xaudio2 == m_audio)
+                    {
+                        xbox360::g_xaudio2 = nullptr;   // not left for films and chat to use once it is gone
+                    }
                     m_audio->Release();
                     m_audio = nullptr;
                 }

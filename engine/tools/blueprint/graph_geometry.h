@@ -5,6 +5,36 @@
 #include <limits>
 namespace nx
 {
+    // Keep the selected nodes and their directed ancestors/descendants.
+    // Traverse each direction separately: a shared source does not make every
+    // sibling branch relevant. Invalid indices and cycles are harmless.
+    inline std::vector<bool> blueprintRelatedNodes(const BlueprintDocument::Graph& graph,const std::vector<size_t>& seeds)
+    {
+        const size_t count=graph.nodes.size();
+        std::vector<bool> related(count,false);
+        std::vector<std::vector<size_t>> upstream(count),downstream(count);
+        for(const auto& link:graph.links)if(link.from<count&&link.to<count)
+        {
+            upstream[link.to].push_back(link.from);
+            downstream[link.from].push_back(link.to);
+        }
+        const auto visit=[&](const std::vector<std::vector<size_t>>& edges)
+        {
+            std::vector<bool> seen(count,false);
+            std::vector<size_t> queue;
+            for(const auto seed:seeds)if(seed<count&&!seen[seed])
+            {seen[seed]=true;queue.push_back(seed);}
+            for(size_t i=0;i<queue.size();++i)
+            {
+                const auto node=queue[i];related[node]=true;
+                for(const auto next:edges[node])if(!seen[next])
+                {seen[next]=true;queue.push_back(next);}
+            }
+        };
+        visit(upstream);visit(downstream);
+        return related;
+    }
+
     inline std::vector<BlueprintDocument::Point> blueprintGraphWire(
         const std::vector<BlueprintDocument::Point>& anchors,unsigned style,float zoom,
         float top,float bottom,std::vector<size_t>* segments,

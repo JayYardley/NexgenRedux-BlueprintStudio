@@ -54,9 +54,9 @@ with log.open("wb") as output:
             time.sleep(0.15)
             xdo("mouseup",1)
             time.sleep(0.3)
-        def key(name):
+        def key(name, duration=0.18):
             xdo("keydown",name)
-            time.sleep(0.18)
+            time.sleep(duration)
             xdo("keyup",name)
             time.sleep(0.3)
         def drag(x1,y1,x2,y2,button=1):
@@ -81,7 +81,7 @@ with log.open("wb") as output:
         click(1780,130)
         enter("literal:int")
         click(1780,167)
-        click(850,18)
+        click(77,18); click(77,48)
         # The library is centered in a 1920x1080 logical canvas (+320,+180).
         click(1075,313)  # Save copy; preserve the already authored graph.
         enter("Compact Layout")
@@ -98,7 +98,7 @@ with log.open("wb") as output:
         wait_for(lambda:"graph navigator categorized" in log.read_text(errors="replace"),"categorized navigation restored")
         click(208,529)
         before_overview=json.loads(project.read_text())
-        click(352,18)
+        click(112,18); click(112,104)
         click(425,470)
         wait_for(lambda:"minimap enabled" in log.read_text(errors="replace"),"graph overview enabled")
         shot("graph-overview-1920.png")
@@ -106,24 +106,24 @@ with log.open("wb") as output:
         wait_for(lambda:"minimap navigation completed" in log.read_text(errors="replace"),"overview drag")
         key("ctrl+s")
         assert json.loads(project.read_text())==before_overview
-        click(352,18)
+        click(112,18); click(112,104)
         click(425,470)
         wait_for(lambda:"minimap hidden" in log.read_text(errors="replace"),"graph overview hidden")
-        click(352,18)
+        click(112,18); click(112,104)
         click(425,500)
         wait_for(lambda:"Navigator hidden." in log.read_text(errors="replace"),"navigator collapse")
-        click(352,18)
+        click(112,18); click(112,104)
         click(425,530)
         wait_for(lambda:"Node library hidden." in log.read_text(errors="replace"),"node library collapse")
         shot("graph-focus-1920.png")
-        click(352,18)
+        click(112,18); click(112,104)
         click(425,500)
         wait_for(lambda:"Navigator shown." in log.read_text(errors="replace"),"navigator restore")
-        click(352,18)
+        click(112,18); click(112,104)
         click(425,530)
         wait_for(lambda:"Node library shown." in log.read_text(errors="replace"),"node library restore")
         # Centered legacy content modal has offset (320,180).
-        click(1027,18)
+        click(243,18); click(243,48)
         click(774,313)
         click(679,352)
         click(765,780)
@@ -136,12 +136,13 @@ with log.open("wb") as output:
         enter("1.25")
         click(1862,218)
         enter("-0.5")
-        click(540,54)
+        key("ctrl+s")
         def place():
             assets=json.loads(project.read_text())["visualAssets"]
             actor=next(a for a in assets if a["kind"]=="actor")
             return json.loads(actor["source"])["entities"][1]["place"]
         wait_for(lambda: place()==[2.5,1.25,-0.5],"saved XYZ values")
+        assert place()==[2.5,1.25,-0.5], place()
         shot("actor-1920.png")
         # Collapse and expand the Transform category without altering the asset.
         click(1760,181)
@@ -156,12 +157,12 @@ with log.open("wb") as output:
         time.sleep(0.4)
         original=actor_root().get("place",[0,0,0])
         drag(929,525,929,475)
-        click(540,54)
+        key("ctrl+s")
         wait_for(lambda:actor_root().get("place",[0,0,0])!=original,"native transform drag")
         moved=actor_root()["place"]
         assert moved[0]==original[0] and moved[1]>original[1] and moved[2]==original[2]
         key("ctrl+z")
-        click(540,54)
+        key("ctrl+s")
         wait_for(lambda:actor_root().get("place",[0,0,0])==original,"one-step gizmo undo")
         # Divider is a real hit target; resize the right panel and then restore it.
         drag(1610,700,1540,700)
@@ -174,7 +175,7 @@ with log.open("wb") as output:
         time.sleep(0.5)
         click(1026,218)
         enter("4.25")
-        click(540,54)
+        key("ctrl+s")
         wait_for(lambda:place()==[4.25,1.25,-0.5],"resized actor edit")
         # Jump from the class viewport to Construction and back, without closing the project.
         click(978,54)
@@ -223,7 +224,7 @@ with log.open("wb") as output:
         xdo("windowsize","--sync",window,1920,1080)
         wait_for(lambda:(win.get_geometry().width,win.get_geometry().height)==(1920,1080),"widget 1080p client")
         time.sleep(0.5)
-        click(55,145)  # Vertical Box in persistent palette
+        click(55,169)  # Vertical Box in persistent palette
         key("ctrl+s")
         def widget_has_column():
             assets=json.loads(project.read_text())["visualAssets"]
@@ -231,6 +232,23 @@ with log.open("wb") as output:
             return "column" in widget["source"]
         wait_for(widget_has_column,"wide widget hierarchy authoring")
         shot("widget-designer-1920.png")
+        # The labeled inspector exposes the width in its first property row.
+        click(1770,229)
+        xdo("type","240")
+        key("Return")
+        key("ctrl+s")
+        def widget_width_edited():
+            assets=json.loads(project.read_text())["visualAssets"]
+            widget=next(a for a in assets if a["kind"]=="widget")
+            def has_width(value):
+                if isinstance(value,dict):
+                    return value.get("width")==240 or any(has_width(v) for v in value.values())
+                if isinstance(value,list):
+                    return any(has_width(v) for v in value)
+                return False
+            return has_width(json.loads(widget["source"]))
+        wait_for(widget_width_edited,"labeled widget inspector width edit")
+        shot("widget-inspector-wide-1920.png")
         click(1812,110)
         shot("widget-designer-4x3-1920.png")
         click(1812,110)
@@ -271,8 +289,13 @@ with log.open("wb") as output:
         click(525,25)
         wait_for(lambda:"native scene editor opened: Screen" in log.read_text(errors="replace"),"native scene tool")
         shot("native-scene-editor-1920.png")
-        key("Escape")
-        key("Return")
+        # Native chrome switches while entering the embedded editor; refocus the
+        # same window and verify the actual confirmation before accepting it.
+        xdo("windowfocus","--sync",window)
+        key("Escape",0.6)
+        wait_for(lambda:"native scene return confirmation opened" in log.read_text(errors="replace"),"open native scene return confirmation")
+        shot("native-scene-return-confirmation-1920.png")
+        key("Return",0.6)
         wait_for(lambda:"restored scene placement tab" in log.read_text(errors="replace"),"return to placement")
         shot("scene-returned-tab-1920.png")
         # A close request exercises normal release of the isolated world.

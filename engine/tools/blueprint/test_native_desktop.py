@@ -146,7 +146,7 @@ def run_session(index):
                 assert contender.returncode != 0
                 assert "save directory is busy or unavailable" in contender.stdout
                 assert recovery.read_bytes() == before_recovery
-                click(850, 18)
+                click(77, 18); click(77, 48)
                 click(755, 133)
                 xdo("type", "--delay", 100, "Desktop Smoke")
                 key("Return")
@@ -157,13 +157,13 @@ def run_session(index):
                 assert saved["assetRoot"] != asset_root
                 assert (own / saved["assetRoot"] / "Screen" / "asset" / "data.bin").read_bytes() == payload
             elif index == 2:
-                click(794, 18)
+                click(77, 18); click(77, 48)
                 click(500, 180)
                 wait_for(lambda: "Opened " + project.name in log.read_text(errors="replace"),
                          "open saved project", process)
             else:
                 assert "Recovered unsaved Blueprint" in log.read_text(errors="replace")
-                click(850, 18)
+                click(77, 18); click(77, 48)
                 click(755, 133)
                 xdo("type", "--delay", 100, "Desktop Recovered")
                 key("Return")
@@ -254,7 +254,7 @@ with menu_log.open("wb") as out:
     try:
         def menu_window():
             try:
-                return int(xdo("search", "--onlyvisible", "--name", "^Nexgen$").splitlines()[0])
+                return int(xdo("search", "--onlyvisible", "--name", "^Nexgen( Redux)?$").splitlines()[0])
             except (subprocess.CalledProcessError, IndexError, ValueError):
                 return None
 
@@ -310,7 +310,7 @@ with menu_log.open("wb") as out:
         enter_text("native_authoring")
         click(630, 397, window)
         enter_text("first")
-        click(850, 18, window)
+        click(77, 18, window); click(77, 48, window)
         click(755, 133, window)
         enter_text("Authored Desktop")
         authored_own = menu_root / "own"
@@ -333,11 +333,11 @@ with menu_log.open("wb") as out:
         enter_text("inline")
         wait_for(lambda: "inline input applied: value" in menu_log.read_text(errors="replace"),
                  "inline scalar edit", process)
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: json.loads(authored.read_text())["graphs"][0]["nodes"][1]["values"]["value"].replace("inline", "", 1) == "first" and "inline" in json.loads(authored.read_text())["graphs"][0]["nodes"][1]["values"]["value"],
                  "inline typing preserves existing characters", process)
         key("ctrl+z")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: json.loads(authored.read_text())["graphs"][0]["nodes"][1]["values"]["value"] == "first",
                  "inline edit undone", process)
 
@@ -345,15 +345,15 @@ with menu_log.open("wb") as out:
         click(650, 330, window)
         key("Delete")
         key("Escape")
-        click(800, 53, window)
+        key("ctrl+s")
         assert len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 2
         key("Delete")
         key("Return")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 1,
                  "keyboard node deletion", process)
         key("ctrl+z")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 2,
                  "keyboard deletion undone", process)
 
@@ -361,11 +361,11 @@ with menu_log.open("wb") as out:
         click(630, 375, window, button=3)
         click(700, 375 + 30 + 3 * 30 + 12, window)
         enter_text("promotedKey")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 3,
                  "native pin promotion", process)
         key("ctrl+z")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: len(json.loads(authored.read_text())["graphs"][0]["nodes"]) == 2,
                  "pin promotion undone", process)
 
@@ -377,12 +377,12 @@ with menu_log.open("wb") as out:
         for _ in range(5):
             key("BackSpace")
         enter_text("second")
-        click(800, 53, window)
+        key("ctrl+s")
         wait_for(lambda: "File changed outside Studio" in menu_log.read_text(errors="replace"),
                  "save conflict rejected", process)
         assert authored.read_bytes() == external
         key("Escape")  # Dismiss the save-conflict notice before opening Projects.
-        click(850, 18, window)
+        click(77, 18, window); click(77, 48, window)
         click(755, 133, window)
         enter_text("Authored Copy")
         copy = authored_own / "blueprint-project-Authored Copy.bp.json"
@@ -406,7 +406,7 @@ with menu_log.open("wb") as out:
         assert "Preview error:" not in menu_log.read_text(errors="replace")
         # Author reusable assets through the native Content Browser and persist
         # a native UI page without touching the previously generated graph.
-        click(1027, 18, window)
+        click(243, 18, window); click(243, 48, window)
         click(454, 133, window)
         click(528, 172, window)
         click(810, 249, window)
@@ -417,21 +417,19 @@ with menu_log.open("wb") as out:
         # Open native UI Designer: add a container, nest a label, edit its
         # width, and switch the native-rendered preview to 4:3 and back.
         click(445, 564, window)
-        click(67, 145, window)  # Vertical Box in persistent palette
+        click(67, 169, window)  # Vertical Box in persistent palette
         # New widgets are selected on insertion, so adding Text now nests it
         # directly in the selected column; verify both native edits occurred.
         wait_for(lambda: "(column)" in menu_log.read_text(errors="replace"), "add vertical box", process)
         # Exercise explicit hierarchy selection too; an insertion must not
         # depend on the designer preview retaining keyboard or mouse focus.
-        click(172, 415, window)
+        click(172, 523, window)
         wait_for(lambda: "widget hierarchy selected item-4" in menu_log.read_text(errors="replace"), "select new column", process)
-        # Deliberately hit the region overlapping the underlying graph's
-        # component-row resize handle (y=199). It must reach UMG, not resize
-        # the hidden graph navigator.
-        click(175, 199, window)  # Text palette button
+        # The palette is a vertical list and must remain interactive in UMG.
+        click(100, 334, window)  # Text palette row
         wait_for(lambda: "palette request label, parent item-4" in menu_log.read_text(errors="replace"), "request nested text", process)
         wait_for(lambda: "added widget item-5 (label)" in menu_log.read_text(errors="replace"), "add nested text", process)
-        click(1078, 177, window)
+        click(1110, 255, window)
         enter_text("320")
         click(1178, 112, window)
         click(1080, 221, window)  # 720p preview
@@ -460,7 +458,7 @@ with menu_log.open("wb") as out:
         enter_text("2")
         click(815, 249, window)
         click(815, 564, window)
-        # Drag the actor from the content list onto the plan, then move it.
+        # Drag the actor from the content list onto the plan. Body dragging must only select it; transforms require a gizmo.
         click(445, 564, window)
         def drag_plan(x1, y1, x2, y2):
             geo = display_guard.create_resource_object("window", window).get_geometry()
@@ -479,7 +477,7 @@ with menu_log.open("wb") as out:
         drag_plan(440, 250, 857, 428)
         drag_plan(857, 428, 885, 442)
         click(930, 133, window)
-        click(800, 53, window)
+        key("ctrl+s")
         def saved_library():
             try:
                 return json.loads(copy.read_text(encoding="utf-8")).get("visualAssets", [])
@@ -509,7 +507,7 @@ with menu_log.open("wb") as out:
         placements = [n for n in linked_graphs[0]["nodes"]
                       if n["kind"] == "actor:spawn-asset" and n["values"]["id"] == actor["id"]]
         assert len(placements) == 2
-        assert [float(v) for v in placements[-1]["values"]["place"].split(",")] == [5, 0, 3]
+        assert [float(v) for v in placements[-1]["values"]["place"].split(",")] == [3, 0, 2], "Actor-body drag moved the placed instance"
         assert any(n["kind"] == "api:Ui:Ui::draw:Canvas@" for n in linked_graphs[2]["nodes"])
         # The content drawer must create a real native UI thumbnail from this saved widget.
         click(1200, 688, window)

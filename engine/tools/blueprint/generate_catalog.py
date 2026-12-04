@@ -65,6 +65,8 @@ for line in text.splitlines():
     m=re.fullmatch(r'([\w@<>]+) ([\w:]+)\((.*)\)(?: const)?( property)?',sig)
     if not m: continue
     ret,name,args,prop=m.groups(); ret='void' if ret=='void' else parse_type(ret)
+    # Scoped console Tray types are not yet visual types. Preserve old graph IDs via the explicitly typed legacy accessor.
+    if name in ('Xbox::get_tray','Xbox360::get_tray'): continue
     # Blocking worker-only operations must not become ordinary game-thread nodes.
     if (category == 'Thread' and name in ('wait','Worker::sleep','Worker::get_stopping','Worker::get_inThread')) or (category == 'Channel' and name == 'demand'): continue
     if not ret or (category in {'Vec3','Color'} and not '::' in name and name not in ('hsv','lerp','fade','toLinear','toGamma')): continue
@@ -125,6 +127,15 @@ for n in list(nodes):
     if n['category']=='Canvas' and n['call']=='paragraph' and n['inputs'][-1]['type']=='Align':
         old=dict(n, id=n['id'].removesuffix(',Align'), inputs=n['inputs'][:-1], arguments=n['arguments'][:-1], title='paragraph (legacy)')
         nodes.append(old)
+    # Existing saved graphs use the old two-argument point-light signature.
+    # The new shadows argument defaults to false in native AngelScript.
+    if n['category']=='Entity' and n['call']=='light' and n['inputs'][-1]['name']=='shadows' and n['inputs'][-1].get('default') is False:
+        nodes.append(dict(n, id=n['id'].removesuffix(',bool'), inputs=n['inputs'][:-1], arguments=n['arguments'][:-1], title='light (legacy)'))
+    if n['category']=='Entity' and n['call']=='convex' and n['inputs'][-1]['name']=='follow' and n['inputs'][-1].get('default') is False:
+        nodes.append(dict(n, id=n['id'].removesuffix(',bool'), inputs=n['inputs'][:-1], arguments=n['arguments'][:-1], title='convex (legacy)'))
+    if n['call'] in ('Xbox::get_legacyTray','Xbox360::get_legacyTray'):
+        n['id']=n['id'].replace('get_legacyTray','get_tray')
+        n['title']='Get tray (legacy)'
 # Enums are collected from the same reference, not inferred from name strings.
 enums={}
 for name in values-{'bool','int','uint','int64','uint64','float','double','string','Vec2','Vec3','Color','Voice','Tween'}:

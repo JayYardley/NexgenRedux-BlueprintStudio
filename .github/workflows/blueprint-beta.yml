@@ -1,4 +1,4 @@
-name: Blueprint Studio beta
+name: Blueprint Studio Release
 on:
   push:
     branches: ["blueprint/beta-[0-9]+", "blueprint/beta-[0-9]+.[0-9]+", "blueprint/beta-[0-9]+.[0-9]+.[0-9]+"]
@@ -36,13 +36,21 @@ jobs:
     needs: validate-branch
     if: needs.validate-branch.outputs.valid == 'true'
     uses: ./.github/workflows/blueprint-native.yml
+    with:
+      package_apple_silicon: ${{ github.ref != 'refs/heads/blueprint/beta-8.95' }}
+      windows_only: ${{ github.ref == 'refs/heads/blueprint/beta-8.95' }}
     permissions:
       contents: read
 
   platform-packages:
+    # Independent verification and packaging run concurrently. Publication
+    # still requires both successful exact-commit workflows.
     needs: validate-branch
     if: needs.validate-branch.outputs.valid == 'true'
     uses: ./.github/workflows/engine.yml
+    with:
+      apple_silicon_in_native: ${{ github.ref != 'refs/heads/blueprint/beta-8.95' }}
+      windows_only: ${{ github.ref == 'refs/heads/blueprint/beta-8.95' }}
     permissions:
       contents: write
 
@@ -58,7 +66,7 @@ jobs:
           pattern: Nexgen-*
           path: dist
           merge-multiple: true
-      - name: Verify complete platform matrix and calculate checksums
+      - name: Verify required release packages and calculate checksums
         shell: bash
         run: |
           set -euo pipefail
@@ -80,6 +88,17 @@ jobs:
             Nexgen-cook-macos-x64.zip
             Nexgen-vscode.vsix
           )
+          if [[ "$GITHUB_REF_NAME" == blueprint/beta-8.95 ]]; then
+            expected=(
+              Nexgen-windows-x64.zip
+              Nexgen-windows-arm64.zip
+              Nexgen-cook-windows-x64.zip
+              Nexgen-cook-windows-arm64.zip
+              Nexgen-vscode.vsix
+            )
+            # Reject accidental cross-platform artifacts, not just missing Windows files.
+            test "$(find . -maxdepth 1 -type f | wc -l)" -eq "${#expected[@]}"
+          fi
           for asset in "${expected[@]}"; do
             test -s "$asset" || { echo "Missing or empty: $asset"; exit 1; }
             case "$asset" in
@@ -105,6 +124,31 @@ jobs:
           if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
             echo "Tag already exists: $tag"; exit 1
           fi
+          if [[ "$suffix" == 8.95 ]]; then
+            cat > notes.md <<'EOF'
+          Native Blueprint Studio Beta 8.95 — Windows-only prerelease for Nexgen Redux.
+
+          Windows desktop x64 and ARM64 packages include the separate Studio executable,
+          Nexgen Redux and matching shared media. Matching Windows Cook packages and
+          the VS Code debugger extension are included. No new macOS, Linux, Xbox or UWP
+          runtime distribution is published by this release. Windows binaries are unsigned.
+
+          ## Changes since Beta 8.9
+          - Native class tools, categorized docked inspector, per-property inheritance resets and split vector editing.
+          - Graph Back/Forward, persistent named bookmarks, Hide Unrelated, compiler Output Log and saved-project diff.
+          - Trace run and verified actor identity selection, including remote actor trace support.
+          - Bounded GGX reflection prefilter, independently projected overlapping raster probes, staged capture and publication.
+          - Directional RGB lightmap gradients, metric connected UV islands, adaptive packing and lighting-aware resolution.
+          - Finite-source shadows, quality presets, textured/material-aware multi-bounce lighting, imported mesh self-occlusion and aggregate member-sampled offline lightmaps.
+          - Exact sample caching, both-diagonal adaptive filtering and denser chart probes.
+
+          Re-export and rebake disposable project copies for the new lighting behavior. Version 9 internal-bounce recipes require the matching engine. Old exports remain unchanged.
+          Renderer visuals, bake-time improvements and physical original Xbox behavior remain unverified.
+          Universal docking, full arbitrary scene/script conversion and complete cross-platform editor parity remain partial.
+          New upstream ray-shadow/occlusion changes after the integrated baseline are not included.
+          EOF
+            printf '\n[Beta 8.95 Windows acceptance checklist](%s/%s/blob/%s/engine/tools/blueprint/BETA_8_95_RELEASE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+          else
           cat > notes.md <<'EOF'
           Native Blueprint Studio prerelease for Nexgen Redux.
           Open Blueprint Studio from the desktop engine menu, or run the separate nexgen-blueprint-studio executable alongside Redux.
@@ -121,6 +165,7 @@ jobs:
           The Linux suite exercises real native GUI authoring, camera orbits, save/recovery and preview.
           Desktop and console build coverage does not imply identical interactive testing on every platform.
           EOF
+          fi
           if [[ "$suffix" == 2 ]]; then
             cat >> notes.md <<'EOF'
 
@@ -217,6 +262,74 @@ jobs:
           - Includes Beta 8.2's native custom objects, constructors, methods, arrays and permanent Redux demo reference library.
           Physical original Xbox validation remains outstanding; unrecognised FTP greetings require manual IP.
           EOF
+          fi
+          if [[ "$suffix" == 8.6 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.6 — UMG authoring improvements
+          - Independent widget graphs, local variables and widget lifecycle support.
+          - Searchable palette, hierarchy and inspector; flexible hierarchy reparenting and render-position editing.
+          - Cursor-centred zoom, middle-button pan, multi-selection, marquee, group movement and alignment/distribution.
+          - Smart edge/centre snapping, proportional group resizing with atomic undo, grid and TV safe-area overlays.
+          - Shared inline inspector fields in UMG and Sequencer, and a native Appearance tab for shared theme styles, colours, interaction states, fonts and images.
+          - Persistent palette/hierarchy resizing and native floating tool controls.
+
+          Universal drag-anywhere docking and detachable rendered viewports remain incomplete. Appearance changes apply to matching shared styles, not isolated widget instances. Full inspector migration and physical Xbox testing remain outstanding. See the feature register and UMG usability roadmap for exact scope.
+          EOF
+          fi
+          if [[ "$suffix" == 8.6.1 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.6.1 — UMG panel resizing and detachment hotfix
+          - Retains the complete Beta 8.6 UMG authoring, group resizing, smart guides and Appearance inspector changes.
+          - Palette and Hierarchy can independently float and dock using labelled controls; the corresponding docked list is hidden in the wide layout.
+          - Corrects stretched designer text, glyphs, entry carets and timeline labels when panel widths change.
+          - Corrects search focus consuming the first click on another designer control.
+          - Adds native X11 direct Float/Dock regression coverage.
+
+          Full arbitrary docking, cross-window widget dragging, full-fidelity floating panels and detachable rendered viewports remain outstanding. Interactive Windows acceptance and physical Xbox testing are not certified by CI.
+          EOF
+          fi
+          if [[ "$suffix" == 8.7 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.7 — scene authoring and editor usability
+          - Integrated scene editor with perspective/top/front/right and simultaneous four-view layout, independent session cameras, free-flight navigation and RMB-wheel speed control.
+          - Move/rotate/scale gizmos, group transforms, snapping, actor placement, material controls and native thumbnails.
+          - Searchable World Outliner with folders, layers, visibility/lock, multi-selection, deletion, drag ghost and persistent before/after insertion.
+          - Compact menus, live modeless editor settings, camera presets, save/recovery options, Windows GUI-only launch with optional --cmd, and preview return to the originating tab.
+          - Retains all earlier verified UMG, graph, template, audio and Xbox debugging work.
+
+          Adjustable-polygon simplified collision is deferred to upstream. Arbitrary native scene editing, full universal docking and physical Xbox validation remain incomplete. See the feature register for detailed scope.
+          EOF
+          fi
+          if [[ "$suffix" == 8.8 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.8 — upstream integration and editable Redux references
+          - Integrates Nexgen Redux through e1d3c6b and expands the permanent reference library to 100 demos.
+          - Forest, Melt and Tiles open as editable graphs from their original scripts. The other 97 entries remain available in the library with import diagnostics. Forest also has a temporary procedural preview.
+          - Placed actors gain per-instance box, sphere, capsule and auto-convex collision, with three hull resolution presets.
+          - Selected actor and component collision previews use green engine debug geometry, with editor-only visibility controls.
+          - Compact shared dropdown fields and flat popup rows replace button-like selectors in actor collision, widget properties and graph enum controls.
+          EOF
+          fi
+          if [[ "$suffix" == 8.9 ]]; then
+            cat >> notes.md <<'EOF'
+
+          ## Beta 8.9 — lighting, reflections and editor appearance
+          - Persistent editor themes, accessible graph palettes, custom accents, wire weights and portable appearance profiles.
+          - Modern searchable Windows Editor Settings property grid, dark named choice menus, checkbox controls and per-setting resets; Linux list controls also support individual resets. All 19 persistent preference keys have explicit defaults.
+          - Shared compact scene viewport and Actor Details combo styling, selected engine collider visualisation, and retained native scene and reference-library improvements.
+          - Per-scene lighting, point/spot lights, capability-aware preview, and independent cached raster probes with timed refresh, box projection and overlap blending.
+          - HDR raster capture and spherical roughness filtering implemented on D3D11, D3D12, OpenGL, Vulkan and Metal, subject to device support.
+          - Bounded static primitive and mesh baking, indirect colour bounce, adaptive charts, planar triangle-pair charts, inter-mesh shadows and exported lightmap sidecars.
+          - PBR UV2 atlases on D3D11/D3D12; eligible diffuse vertex fallback for low-memory targets. Original Xbox does not require HDR, UV2 or ray tracing.
+          - Offline staged model import via the native importer: GLB, glTF, OBJ, STL, PLY and desktop FBX.
+
+          Directional baked lightmaps, general connected UV islands, UV2 on OpenGL/Vulkan/Metal and full GGX convolution remain outstanding. Compilation is not native GPU or physical Xbox acceptance. Keep backups and report reproducible issues with the actual backend and hardware.
+          EOF
+            printf '\n[Interactive Beta 8.9 test checklist](%s/%s/blob/%s/engine/tools/blueprint/BETA_8_9_ACCEPTANCE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
           fi
           printf '\nBuilt from commit %s.\n' "$GITHUB_SHA" >> notes.md
           printf '\nVerification: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> notes.md

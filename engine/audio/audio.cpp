@@ -1,4 +1,5 @@
 #include "audio/audio.h"
+#include "base/math.h"
 #include "audio/decoder.h"
 #include "base/log.h"
 #include "base/memory.h"
@@ -15,14 +16,9 @@ namespace nx
         constexpr u32 kSourceChunk = 1024;  // frames decoded at a time
         constexpr float kPi = 3.14159265f;
 
-        float clampFloat(float v, float low, float high)
-        {
-            // Not a number counts as low.
-            return !(v >= low) ? low : v > high ? high : v;
-        }
     }
 
-    enum class Verb : u8 { Play, Stop, Volume, Pan, Pitch, Pause, BusVolume, Master, Effects, GiveReverb, GiveEcho, GiveWaver };
+    enum class Verb : u8 { Play, Stop, Volume, Pan, Pitch, Pause, Seek, Loop, BusVolume, Master, Effects, GiveReverb, GiveEcho, GiveWaver };
 
     struct Audio::Command
     {
@@ -61,9 +57,10 @@ namespace nx
         m_output = output;
         m_channels = static_cast<Channel*>(memAlloc(sizeof(Channel) * kVoices, MemTag::Audio));
         m_commands = static_cast<Command*>(memAlloc(sizeof(Command) * kCommands, MemTag::Audio));
+        m_backlog = static_cast<Command*>(memAlloc(sizeof(Command) * kCommands, MemTag::Audio));
         m_history = static_cast<std::atomic<i16>*>(memAlloc(sizeof(std::atomic<i16>) * kHistory, MemTag::Audio));
         m_busMix = static_cast<float*>(memAlloc(sizeof(float) * kChunk * 2 * static_cast<size_t>(Bus::Count), MemTag::Audio));
-        if (m_channels == nullptr || m_commands == nullptr || m_history == nullptr || m_busMix == nullptr)
+        if (m_channels == nullptr || m_commands == nullptr || m_backlog == nullptr || m_history == nullptr || m_busMix == nullptr)
         {
             return false;
         }
@@ -94,6 +91,10 @@ namespace nx
             destroy(m_output);
             m_output = nullptr;
         }
+        memFree(m_heard);
+        m_heard = nullptr;
+        m_heardSize = m_heardStart = m_heardCount = 0;
+        m_listening = false;
         if (m_channels)
         {
             // The mixing thread has gone, so this one may finish its work.
@@ -113,10 +114,13 @@ namespace nx
         }
         memFree(m_channels);
         memFree(m_commands);
+        memFree(m_backlog);
         memFree(m_history);
         memFree(m_busMix);
         m_channels = nullptr;
         m_commands = nullptr;
+        m_backlog = nullptr;
+        m_backlogCount = 0;
         m_history = nullptr;
         m_busMix = nullptr;
         for (u32 b = 0; b < static_cast<u32>(Bus::Count); b++)
@@ -163,8 +167,130 @@ namespace nx
         return true;
     }
 
+    bool Audio::sendSoon(const Command& command)
+    {
+        // Behind any already kept, so that they all arrive in the order they were asked for.
+        if (m_backlogCount == 0 && send(command))
+        {
+            return true;
+        }
+        if (m_backlog == nullptr || m_backlogCount >= kCommands)
+        {
+            return false;   // a whole ring's worth waiting as well: mixing has stopped, and this one is lost
+        }
+        m_backlog[m_backlogCount++] = command;
+        return true;
+    }
+
+    void Audio::sendBacklog()
+    {
+        u32 sent = 0;
+        while (sent < m_backlogCount && send(m_backlog[sent]))
+        {
+            sent++;
+        }
+        for (u32 i = sent; i < m_backlogCount; i++)
+        {
+            m_backlog[i - sent] = m_backlog[i];
+        }
+        m_backlogCount -= sent;
+    }
+
+    void Audio::suspend(bool asleep)
+    {
+        if (m_output == nullptr || asleep == m_suspended)
+        {
+            return;
+        }
+        m_suspended = asleep;
+        if (asleep)
+        {
+            // The microphone too: it isn't left open behind another app. listening() still says what it was.
+            if (m_listening)
+            {
+                m_output->listen(false);
+            }
+            m_output->stop();
+            return;
+        }
+        if (!m_output->start([](i16* stereo, u32 frames, void* self) { static_cast<Audio*>(self)->mix(stereo, frames); }, this))
+        {
+            NX_WARN("sound didn't start again after sleeping");
+        }
+        if (m_listening)
+        {
+            m_listening = m_output->listen(true);
+        }
+    }
+
+    bool Audio::listen(bool on)
+    {
+        if (m_output == nullptr || on == m_listening)
+        {
+            return on == m_listening;
+        }
+        m_heardStart = m_heardCount = 0;
+        m_hearingLevel = 0;
+        m_listening = m_output->listen(on) && on;
+        if (m_listening && m_heard == nullptr)
+        {
+            m_heardSize = m_output->hearingRate() * 10;
+            m_heard = static_cast<float*>(memAlloc(sizeof(float) * m_heardSize, MemTag::Audio));
+            if (m_heard == nullptr)
+            {
+                m_output->listen(false);
+                m_listening = false;
+            }
+        }
+        return m_listening == on;
+    }
+
+    u32 Audio::takeHeard(float* into, u32 most)
+    {
+        const u32 count = m_heardCount < most ? m_heardCount : most;
+        for (u32 i = 0; i < count; i++)
+        {
+            into[i] = m_heard[(m_heardStart + i) % m_heardSize];
+        }
+        m_heardStart = m_heardSize ? (m_heardStart + count) % m_heardSize : 0;
+        m_heardCount -= count;
+        return count;
+    }
+
     void Audio::update()
     {
+        if (m_output && !m_suspended)
+        {
+            m_output->tend();
+        }
+        sendBacklog();
+        // What the microphone heard since the last update: kept, ten seconds at most, and how loud it was.
+        if (m_listening && m_output)
+        {
+            float chunk[1024];
+            double sum = 0;
+            u32 total = 0;
+            for (u32 got = m_output->heard(chunk, 1024); got; got = m_output->heard(chunk, 1024))
+            {
+                for (u32 i = 0; i < got; i++)
+                {
+                    sum += static_cast<double>(chunk[i]) * chunk[i];
+                    // Kept round and round: once full, the oldest makes room.
+                    m_heard[(m_heardStart + m_heardCount) % m_heardSize] = chunk[i];
+                    if (m_heardCount < m_heardSize)
+                    {
+                        m_heardCount++;
+                    }
+                    else
+                    {
+                        m_heardStart = (m_heardStart + 1) % m_heardSize;
+                    }
+                }
+                total += got;
+            }
+            const float level = total ? static_cast<float>(sqrt(sum / total)) * 1.4f : 0;
+            m_hearingLevel = level > m_hearingLevel ? (level < 1 ? level : 1) : m_hearingLevel * 0.85f;
+        }
         m_clock++;
         for (Slot& slot : m_slots)
         {
@@ -292,7 +418,7 @@ namespace nx
             command.voice = static_cast<u8>(voice.value & 0xFF);
             command.generation = voice.value >> 8;
             command.seconds = fadeOut;
-            send(command);
+            sendSoon(command);
         }
     }
 
@@ -306,7 +432,7 @@ namespace nx
             command.generation = voice.value >> 8;
             command.value = clampFloat(volume, 0, 4);
             command.seconds = seconds;
-            send(command);
+            sendSoon(command);
         }
     }
 
@@ -319,7 +445,7 @@ namespace nx
             command.voice = static_cast<u8>(voice.value & 0xFF);
             command.generation = voice.value >> 8;
             command.value = clampFloat(pan, -1, 1);
-            send(command);
+            sendSoon(command);
         }
     }
 
@@ -332,7 +458,7 @@ namespace nx
             command.voice = static_cast<u8>(voice.value & 0xFF);
             command.generation = voice.value >> 8;
             command.value = clampFloat(pitch, 0.05f, 8);
-            send(command);
+            sendSoon(command);
         }
     }
 
@@ -345,13 +471,53 @@ namespace nx
             command.voice = static_cast<u8>(voice.value & 0xFF);
             command.generation = voice.value >> 8;
             command.value = paused ? 1.0f : 0.0f;
-            send(command);
+            sendSoon(command);
         }
     }
 
     bool Audio::playing(Voice voice) const
     {
         return slotOf(voice) != nullptr;
+    }
+
+    void Audio::seek(Voice voice, float seconds)
+    {
+        if (slotOf(voice))
+        {
+            Command command = {};
+            command.verb = Verb::Seek;
+            command.voice = static_cast<u8>(voice.value & 0xFF);
+            command.generation = voice.value >> 8;
+            command.value = seconds > 0 ? seconds : 0;
+            sendSoon(command);
+        }
+    }
+
+    void Audio::setLoop(Voice voice, bool loop, float start, float end)
+    {
+        if (slotOf(voice))
+        {
+            Command command = {};
+            command.verb = Verb::Loop;
+            command.voice = static_cast<u8>(voice.value & 0xFF);
+            command.generation = voice.value >> 8;
+            command.options.loop = loop;
+            command.value = start > 0 ? start : 0;
+            command.seconds = end > 0 ? end : 0;
+            sendSoon(command);
+        }
+    }
+
+    // The source to a frame, what is buffered left as it is. False if it can't go there.
+    static bool seekSource(const SoundData& sound, SoundDecoder* decoder, u64& played, u64 frame)
+    {
+        frame = frame < sound.frames ? frame : sound.frames;
+        if (decoder && !seekDecoder(*decoder, static_cast<u32>(frame)))
+        {
+            return false;
+        }
+        played = frame;
+        return true;
     }
 
     float Audio::position(Voice voice) const
@@ -368,29 +534,62 @@ namespace nx
             return;
         }
         // Memory for a room or an echo, the first time a bus wants one: made here, so that mixing never makes any.
-        if (settings.reverb > 0 && m_reverbMemory[b] == nullptr && (m_reverbMemory[b] = createReverbMemory()) != nullptr)
+        if (settings.reverb > 0 && m_reverbMemory[b] == nullptr)
         {
-            Command give = {};
-            give.verb = Verb::GiveReverb;
-            give.voice = static_cast<u8>(b);
-            give.memory = m_reverbMemory[b];
-            send(give);
+            if (ReverbMemory* memory = createReverbMemory())
+            {
+                Command give = {};
+                give.verb = Verb::GiveReverb;
+                give.voice = static_cast<u8>(b);
+                give.memory = memory;
+                // Only kept once it is on its way: if it can't be, it is asked for again next time.
+                if (sendSoon(give))
+                {
+                    m_reverbMemory[b] = memory;
+                }
+                else
+                {
+                    destroyReverbMemory(memory);
+                }
+            }
         }
-        if (settings.echo > 0 && m_echoMemory[b] == nullptr && (m_echoMemory[b] = createEchoMemory()) != nullptr)
+        if (settings.echo > 0 && m_echoMemory[b] == nullptr)
         {
-            Command give = {};
-            give.verb = Verb::GiveEcho;
-            give.voice = static_cast<u8>(b);
-            give.memory = m_echoMemory[b];
-            send(give);
+            if (EchoMemory* memory = createEchoMemory())
+            {
+                Command give = {};
+                give.verb = Verb::GiveEcho;
+                give.voice = static_cast<u8>(b);
+                give.memory = memory;
+                // Only kept once it is on its way: if it can't be, it is asked for again next time.
+                if (sendSoon(give))
+                {
+                    m_echoMemory[b] = memory;
+                }
+                else
+                {
+                    destroyEchoMemory(memory);
+                }
+            }
         }
-        if ((settings.chorus > 0 || settings.flanger > 0) && m_waverMemory[b] == nullptr && (m_waverMemory[b] = createWaverMemory()) != nullptr)
+        if ((settings.chorus > 0 || settings.flanger > 0) && m_waverMemory[b] == nullptr)
         {
-            Command give = {};
-            give.verb = Verb::GiveWaver;
-            give.voice = static_cast<u8>(b);
-            give.memory = m_waverMemory[b];
-            send(give);
+            if (WaverMemory* memory = createWaverMemory())
+            {
+                Command give = {};
+                give.verb = Verb::GiveWaver;
+                give.voice = static_cast<u8>(b);
+                give.memory = memory;
+                // Only kept once it is on its way: if it can't be, it is asked for again next time.
+                if (sendSoon(give))
+                {
+                    m_waverMemory[b] = memory;
+                }
+                else
+                {
+                    destroyWaverMemory(memory);
+                }
+            }
         }
         m_effectSettings[b] = settings;
         Command command = {};
@@ -398,7 +597,7 @@ namespace nx
         command.voice = static_cast<u8>(b);
         command.effects = settings;
         command.seconds = seconds;
-        send(command);
+        sendSoon(command);
     }
 
     void Audio::clearEffects(float seconds)
@@ -416,7 +615,7 @@ namespace nx
         command.verb = Verb::BusVolume;
         command.voice = static_cast<u8>(bus);
         command.value = m_busVolume[static_cast<size_t>(bus)];
-        send(command);
+        sendSoon(command);
     }
 
     void Audio::setMasterVolume(float volume)
@@ -425,7 +624,22 @@ namespace nx
         Command command = {};
         command.verb = Verb::Master;
         command.value = m_master;
-        send(command);
+        sendSoon(command);
+    }
+
+    void Audio::keep(Voice voice)
+    {
+        Slot* slot = slotOf(voice);
+        if (slot == nullptr || voice.value == m_kept.value)
+        {
+            return;
+        }
+        if (slotOf(m_kept))
+        {
+            stop(m_kept, 1.0f);
+        }
+        slot->group = 0;   // no screen's
+        m_kept = voice;
     }
 
     void Audio::stopGroup(u32 group, float fadeOut)
@@ -615,6 +829,19 @@ namespace nx
         case Verb::Pause:
             channel.paused = c.value != 0 && !channel.stopping;
             break;
+        case Verb::Seek:
+            if (seekSource(*channel.sound, channel.decoder, channel.played, static_cast<u64>(c.value * channel.sound->rate)))
+            {
+                channel.position = 0;
+                channel.available = 0;
+                channel.ended = false;
+            }
+            break;
+        case Verb::Loop:
+            channel.options.loop = c.options.loop;
+            channel.options.loopStart = c.value;
+            channel.options.loopEnd = c.seconds;
+            break;
         default:
             break;
         }
@@ -647,14 +874,24 @@ namespace nx
                 ch.position -= used;
                 ch.available = keep;
                 u32 got = 0;
-                const u32 room = kSourceChunk + 1 - keep;
+                u32 room = kSourceChunk + 1 - keep;
                 i16* to = ch.samples + static_cast<size_t>(keep) * channels;
+                // A loop's points, in frames: back to its start from its end (the sound's, if it has none).
+                const u64 loopStart = static_cast<u64>(ch.options.loopStart * sound.rate);
+                const u64 loopEnd = ch.options.loopEnd > 0 ? static_cast<u64>(ch.options.loopEnd * sound.rate) : 0;
+                if (ch.options.loop && loopEnd > loopStart && ch.played >= loopEnd)
+                {
+                    seekSource(sound, ch.decoder, ch.played, loopStart);
+                }
+                if (ch.options.loop && loopEnd > loopStart && ch.played < loopEnd && loopEnd - ch.played < room)
+                {
+                    room = static_cast<u32>(loopEnd - ch.played);
+                }
                 if (ch.decoder)
                 {
                     got = decode(*ch.decoder, to, room);
-                    if (got == 0 && ch.options.loop && rewindDecoder(*ch.decoder))
+                    if (got == 0 && ch.options.loop && seekSource(sound, ch.decoder, ch.played, loopStart < sound.frames ? loopStart : 0))
                     {
-                        ch.played = 0;
                         got = decode(*ch.decoder, to, room);
                     }
                 }
@@ -662,7 +899,7 @@ namespace nx
                 {
                     if (ch.played >= sound.frames && ch.options.loop)
                     {
-                        ch.played = 0;
+                        ch.played = loopStart < sound.frames ? loopStart : 0;
                     }
                     const u64 left = sound.frames - ch.played;
                     got = left < room ? static_cast<u32>(left) : room;
@@ -811,6 +1048,7 @@ namespace nx
                 {
                     m_mix = mix;
                     m_user = user;
+                    m_stopping.store(false);   // started again after a stop
                     m_thread = startThread([](void* self) { static_cast<NullAudioOutput*>(self)->run(); }, this, ThreadPriority::Normal);
                 }
                 return true;

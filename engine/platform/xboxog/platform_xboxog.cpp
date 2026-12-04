@@ -1,4 +1,4 @@
-#include "platform/platform.h"
+#include "platform/xdk/platform_xdk.h"
 #include "base/log.h"
 
 #include <xtl.h>
@@ -18,9 +18,12 @@ namespace nx
             DbgPrint("[%s] %s\n", names[static_cast<int>(level)], message);
         }
 
-        class PlatformXboxOG final : public Platform
+        class PlatformXboxOG final : public PlatformXdk
         {
         public:
+            // Saves go in the title's own place on the hard disk; one larger than a megabyte isn't read.
+            PlatformXboxOG() : PlatformXdk("D:\\media", "T:", 0xFFFFF) {}
+
             ~PlatformXboxOG() override
             {
                 for (HANDLE pad : m_pads)
@@ -46,12 +49,13 @@ namespace nx
             bool init()
             {
                 setLogSink(debugSink);
-                QueryPerformanceFrequency(&m_frequency);
-                QueryPerformanceCounter(&m_start);
 
                 // A USB keyboard and mouse too, through an adapter in a controller port or its bottom slot.
-                XDEVICE_PREALLOC_TYPE types[] = { { XDEVICE_TYPE_GAMEPAD, kMaxPads }, { XDEVICE_TYPE_DEBUG_KEYBOARD, 1 }, { XDEVICE_TYPE_DEBUG_MOUSE, 1 } };
-                XInitDevices(3, types);
+                // And the DVD kit's remote, whose receiver goes in a controller port.
+                // And a Communicator headset's microphone, for Microphone::listen.
+                XDEVICE_PREALLOC_TYPE types[] = { { XDEVICE_TYPE_GAMEPAD, kMaxPads }, { XDEVICE_TYPE_DEBUG_KEYBOARD, 1 }, { XDEVICE_TYPE_DEBUG_MOUSE, 1 }, { XDEVICE_TYPE_IR_REMOTE, 1 },
+                                                  { XDEVICE_TYPE_VOICE_MICROPHONE, 1 }, { XDEVICE_TYPE_MEMORY_UNIT, 8 } };
+                XInitDevices(6, types);
                 XINPUT_DEBUG_KEYQUEUE_PARAMETERS queue = {};
                 queue.dwFlags = XINPUT_DEBUG_KEYQUEUE_FLAG_KEYDOWN | XINPUT_DEBUG_KEYQUEUE_FLAG_KEYREPEAT | XINPUT_DEBUG_KEYQUEUE_FLAG_KEYUP;
                 queue.dwQueueSize = 32;
@@ -69,6 +73,27 @@ namespace nx
             // There is one screen, and the GPU device owns it.
             bool openWindow(const WindowDesc&) override { return true; }
             void* nativeWindow() override { return nullptr; }
+
+            int padKind(u32 pad) const override
+            {
+                XINPUT_CAPABILITIES caps;
+                memset(&caps, 0, sizeof(caps));
+                return pad < kMaxPads && m_pads[pad] && XInputGetCapabilities(m_pads[pad], &caps) == ERROR_SUCCESS ? static_cast<int>(caps.SubType) : -1;
+            }
+
+            bool calibrateLightGun(u32 pad, int middleX, int middleY, int cornerX, int cornerY) override
+            {
+                if (pad >= kMaxPads || m_pads[pad] == nullptr)
+                {
+                    return false;
+                }
+                XINPUT_LIGHTGUN_CALIBRATION_OFFSETS offsets;
+                offsets.wCenterX = static_cast<WORD>(middleX);
+                offsets.wCenterY = static_cast<WORD>(middleY);
+                offsets.wUpperLeftX = static_cast<WORD>(cornerX);
+                offsets.wUpperLeftY = static_cast<WORD>(cornerY);
+                return XInputSetLightgunCalibration(m_pads[pad], &offsets) == ERROR_SUCCESS;
+            }
 
             bool pumpEvents() override
             {
@@ -88,10 +113,13 @@ namespace nx
                         m_rumble[i] = PadRumble();
                     }
                     m_input.pads[i] = m_pads[i] ? readPad(m_pads[i]) : Gamepad();
+                    m_input.namePad(i, m_pads[i] ? "Xbox controller" : "");
                     sendRumble(i);
                 }
+                m_input.settle();
                 readKeyboard();
                 readMouse();
+                readRemote();
                 return true;
             }
 
@@ -192,14 +220,37 @@ namespace nx
                 {
                     const bool up = (stroke.Flags & XINPUT_DEBUG_KEYSTROKE_FLAG_KEYUP) != 0;
                     const Key key = keyOf(stroke.VirtualKey);
-                    if (key != Key::None)
-                    {
-                        m_input.keys[static_cast<size_t>(key)] = !up;
-                    }
+                    m_input.press(key, !up);
                     if (!up && stroke.Ascii)
                     {
                         m_input.type(static_cast<u8>(stroke.Ascii));
                     }
+                }
+            }
+
+            // The DVD remote sends a button's code again and again while it is held, and nothing when it is let go: it is
+            // held while they come, and a moment after.
+            void readRemote()
+            {
+                openClose(XDEVICE_TYPE_IR_REMOTE, m_remotes, nullptr);
+                const double now = seconds();
+                for (u32 i = 0; i < kPorts; i++)
+                {
+                    XINPUT_STATE state;
+                    if (m_remotes[i] == nullptr || XInputGetState(m_remotes[i], &state) != ERROR_SUCCESS || state.dwPacketNumber == m_remotePacket[i])
+                    {
+                        continue;
+                    }
+                    m_remotePacket[i] = state.dwPacketNumber;
+                    // After the packet's number: the button's code, then how long since the last.
+                    WORD code = 0;
+                    memcpy(&code, reinterpret_cast<const u8*>(&state) + sizeof(state.dwPacketNumber), sizeof(code));
+                    m_input.remote = code & 0xFF;
+                    m_remoteAt = now;
+                }
+                if (m_input.remote && now - m_remoteAt > 0.15)
+                {
+                    m_input.remote = 0;
                 }
             }
 
@@ -236,157 +287,9 @@ namespace nx
 
             const InputState& input() const override { return m_input; }
 
-            double seconds() override
-            {
-                LARGE_INTEGER now;
-                QueryPerformanceCounter(&now);
-                return static_cast<double>(now.QuadPart - m_start.QuadPart) / static_cast<double>(m_frequency.QuadPart);
-            }
-
-            void sleep(double seconds) override { Sleep(static_cast<DWORD>(seconds * 1000.0)); }
-
-            bool readFile(const char* path, FileData& out, MemTag tag) override
-            {
-                char full[260];
-                if (!mediaPath(path, "", full))
-                {
-                    return false;
-                }
-                const HANDLE file = CreateFileA(full, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (file == INVALID_HANDLE_VALUE)
-                {
-                    NX_ERROR("cannot open %s (%lu)", full, static_cast<unsigned long>(GetLastError()));
-                    return false;
-                }
-                const DWORD size = GetFileSize(file, nullptr);
-                u8* data = size != 0xFFFFFFFF ? static_cast<u8*>(memAlloc(static_cast<size_t>(size) + 1, tag)) : nullptr;
-                DWORD read = 0;
-                const bool ok = data && ReadFile(file, data, size, &read, nullptr) && read == size;
-                CloseHandle(file);
-                if (!ok)
-                {
-                    NX_ERROR("cannot read %s", full);
-                    memFree(data);
-                    return false;
-                }
-                out.take(data, size);
-                return true;
-            }
-
-            // When it was last written, so that live reload sees a script copied over the network.
-            u64 fileTime(const char* path) override
-            {
-                char full[260];
-                WIN32_FILE_ATTRIBUTE_DATA data;
-                if (!mediaPath(path, "", full) || !GetFileAttributesExA(full, GetFileExInfoStandard, &data))
-                {
-                    return 0;
-                }
-                return (static_cast<u64>(data.ftLastWriteTime.dwHighDateTime) << 32) | data.ftLastWriteTime.dwLowDateTime;
-            }
-
-            bool loadSave(const char* name, FileData& out) override
-            {
-                char full[64];
-                if (!savePath(name, "sav", full))
-                {
-                    return false;
-                }
-                const HANDLE file = CreateFileA(full, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (file == INVALID_HANDLE_VALUE)
-                {
-                    return false;
-                }
-                const DWORD size = GetFileSize(file, nullptr);
-                u8* data = size < 0x100000 ? static_cast<u8*>(memAlloc(static_cast<size_t>(size) + 1, MemTag::General)) : nullptr;
-                DWORD read = 0;
-                const bool ok = data && ReadFile(file, data, size, &read, nullptr) && read == size;
-                CloseHandle(file);
-                if (!ok)
-                {
-                    memFree(data);
-                    return false;
-                }
-                out.take(data, size);
-                return true;
-            }
-
-            bool writeSave(const char* name, const void* data, size_t size) override
-            {
-                char full[64];
-                char fresh[64];
-                if (!savePath(name, "sav", full) || !savePath(name, "new", fresh))
-                {
-                    return false;
-                }
-                const HANDLE file = CreateFileA(fresh, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (file == INVALID_HANDLE_VALUE)
-                {
-                    NX_ERROR("cannot save %s (%lu)", name, static_cast<unsigned long>(GetLastError()));
-                    return false;
-                }
-                DWORD written = 0;
-                const bool ok = WriteFile(file, data, static_cast<DWORD>(size), &written, nullptr) && written == size;
-                CloseHandle(file);
-                if (!ok)
-                {
-                    return false;
-                }
-                DeleteFileA(full);
-                return MoveFileA(fresh, full) != 0;
-            }
-
-            void removeSave(const char* name) override
-            {
-                char full[64];
-                if (savePath(name, "sav", full))
-                {
-                    DeleteFileA(full);
-                }
-            }
-
-            bool setSaveFolder(const char* path) override
-            {
-                m_saves = path;
-                return true;
-            }
-
-            void list(const char* path, bool folders, FolderCallback callback, void* user) override
-            {
-                char full[260];
-                if (!mediaPath(path, "\\*", full))
-                {
-                    return;
-                }
-                WIN32_FIND_DATAA found;
-                const HANDLE search = FindFirstFileA(full, &found);
-                if (search == INVALID_HANDLE_VALUE)
-                {
-                    return;
-                }
-                do
-                {
-                    if (((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) == folders && found.cFileName[0] != '.')
-                    {
-                        callback(found.cFileName, user);
-                    }
-                } while (FindNextFileA(search, &found));
-                FindClose(search);
-            }
-
-            u64 totalMemory() override { return memory().dwTotalPhys; }
-            u64 freeMemory() override { return memory().dwAvailPhys; }
+            // The television's: 50 for PAL at 50 Hz, otherwise 60.
+            float refreshRate() override { return m_screenHeight > 500 ? 50.0f : 60.0f; }
             const char* name() const override { return "Original Xbox"; }
-            bool localTime(u32& hour, u32& minute, u32& second) override
-            {
-                // As the dashboard's clock and time zone are set.
-                SYSTEMTIME t;
-                GetLocalTime(&t);
-                hour = t.wHour;
-                minute = t.wMinute;
-                second = t.wSecond;
-                return true;
-            }
 
             std::string locale() override
             {
@@ -396,36 +299,6 @@ namespace nx
             }
 
         private:
-            bool savePath(const char* name, const char* ending, char (&full)[64]) const
-            {
-                return snprintf(full, sizeof(full), "%s\\%s.%s", m_saves, name, ending) < static_cast<int>(sizeof(full));
-            }
-
-            const char* m_saves = "T:";  // the title's own place on the hard disk
-
-            static MEMORYSTATUS memory()
-            {
-                MEMORYSTATUS status = {};
-                status.dwLength = sizeof(status);
-                GlobalMemoryStatus(&status);
-                return status;
-            }
-
-            static bool mediaPath(const char* path, const char* suffix, char (&full)[260])
-            {
-                const int length = snprintf(full, sizeof(full), "D:\\media\\%s%s", path, suffix);
-                if (length < 0 || length >= static_cast<int>(sizeof(full)))
-                {
-                    NX_ERROR("path too long: %s", path);
-                    return false;
-                }
-                for (char* c = full; *c; c++)
-                {
-                    *c = *c == '/' ? '\\' : *c;
-                }
-                return true;
-            }
-
             static Gamepad readPad(HANDLE handle)
             {
                 Gamepad pad;
@@ -468,8 +341,6 @@ namespace nx
                 return pad;
             }
 
-            LARGE_INTEGER m_frequency = {};
-            LARGE_INTEGER m_start = {};
             InputState m_input;
             HANDLE m_pads[kMaxPads] = {};
             struct PadRumble
@@ -482,6 +353,9 @@ namespace nx
             HANDLE m_keyboards[kPorts] = {};
             HANDLE m_mice[kPorts] = {};
             DWORD m_mousePacket[kPorts] = {};
+            HANDLE m_remotes[kPorts] = {};
+            DWORD m_remotePacket[kPorts] = {};
+            double m_remoteAt = 0;
             bool m_keyQueue = false, m_locked = false;
             float m_screenHeight = 480;
         };

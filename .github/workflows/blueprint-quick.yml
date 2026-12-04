@@ -1,0 +1,42 @@
+name: Blueprint Studio Quick
+on:
+  push:
+    branches: ["blueprint/beta-*-development"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: blueprint-quick-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  quick:
+    name: Quick / document and generated files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Enable compiler cache
+        run: echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+      - name: Initialize pinned third-party source headers for dependency audit
+        run: |
+          if git ls-files --stage engine/third_party | grep -q '^160000 '; then
+            git submodule update --init --recursive engine/third_party
+          fi
+      - name: Fast source and catalogue checks
+        run: |
+          cmake -DROOT="$GITHUB_WORKSPACE/engine" -P engine/cmake/CheckSelfContained.cmake
+          python3 engine/tools/blueprint/generate_catalog.py --check
+          python3 engine/tools/blueprint/generate_native_catalog.py --check
+          node engine/tools/blueprint/make_examples.js --check
+          node engine/tools/blueprint/test_compiler.js
+          python3 engine/tools/blueprint/test_deploy_xbox.py
+      - name: Compile and run focused native document tests
+        run: |
+          bash .github/scripts/build-blueprint-document.sh quick /tmp/nx-blueprint-document-tests
+          /tmp/nx-blueprint-document-tests
+      - name: Cache statistics
+        if: always()
+        run: sccache --show-stats

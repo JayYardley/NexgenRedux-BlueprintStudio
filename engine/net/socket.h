@@ -22,6 +22,8 @@ namespace nx
     // False where there is no network. Counted: stop as often as it was started.
     bool netStart();
     void netStop();
+    // Stops the system's network and starts it again, if it is going, so that settings saved meanwhile are used.
+    bool netRestart();
     // This machine's own address, or 0 while it has none.
     u32 netLocalAddress();
     // Directed broadcast for a usable IPv4 broadcast interface; 0 for invalid

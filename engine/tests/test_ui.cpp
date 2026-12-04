@@ -242,6 +242,56 @@ NX_TEST(uiFilesAreChecked)
     NX_EXPECT(!w.screens.failed());
 }
 
+NX_TEST(uiIndependentScriptReceivers)
+{
+    Rig w;
+    w.platform.extraPath="showcase/shapes/main.as";
+    w.platform.extraText=R"AS(class BP_Widget_Test {
+        int count=0;
+        void hit(Widget@ x) { ++count; Save::set(x.id,count==1?"one":"two"); }
+    }
+    class S : Screen { void onEnter() {} void draw(Canvas@ c) { c.designHeight(720); Ui::draw(c); } })AS";
+    w.screens.init(w.services,"showcase","main");w.step(2);w.screens.push("shapes");w.step(4);
+    NX_EXPECT(!w.screens.failed());
+    auto& ui=*w.services.ui;
+    const char* page=R"UI([{"button":"A","id":"a","instanceRoot":true,"scriptClass":"BP_Widget_Test","click":"hit"},{"button":"B","id":"b","instanceRoot":true,"scriptClass":"BP_Widget_Test","click":"hit"}])UI";
+    NX_EXPECT(ui.loadPage(page,strlen(page),ui.root(),w.screens.object()));
+    auto* a=named(w,"a");auto* b=named(w,"b");
+    NX_EXPECT(a&&b&&a->scriptInstance&&b->scriptInstance&&a->scriptInstance!=b->scriptInstance);
+    if(!a||!b)return;
+    ui.queue(*a,UiEvent::Click);ui.queue(*b,UiEvent::Click);w.step(2);
+    NX_EXPECT(is(w,"a","one")&&is(w,"b","one"));
+    ui.queue(*a,UiEvent::Click);w.step(2);
+    NX_EXPECT(is(w,"a","two")&&is(w,"b","one"));
+}
+NX_TEST(uiWidgetInstanceLocalsAndLifecycle)
+{
+    Rig w;
+    NX_EXPECT(openPage(w,"",
+        "void born(Widget@ x) { x.setLocalInt(\"count\", 1); Save::set(x.id, \"created\"); } "
+        "void gone(Widget@ x) { Save::set(x.id, \"removed\"); } "
+        "void hit(Widget@ x) { Widget@ p = x.widgetInstance; if (p !is null) { int n = p.getLocalInt(\"count\", 0); p.setLocalInt(\"count\", n + 1); } }"));
+    auto& ui=*w.services.ui;
+    const char* page=R"UI([{"column":[{"button":"A","id":"aButton","click":"hit"}],"id":"a","widgetLocals":[{"name":"initial","type":"int","value":"150"}],"construct":"born","destruct":"gone"},{"column":[{"button":"B","id":"bButton","click":"hit"}],"id":"b","construct":"born","destruct":"gone"}])UI";
+    NX_EXPECT(ui.loadPage(page,strlen(page),ui.root(),w.screens.object()));
+    w.step(2);
+    auto* a=named(w,"a");auto* b=named(w,"b");
+    NX_EXPECT(a&&b&&is(w,"a","created")&&is(w,"b","created"));
+    if(!a||!b)return;
+    NX_EXPECT(named(w,"aButton")->widgetInstance()==a&&named(w,"bButton")->widgetInstance()==b);
+    ui.queue(*named(w,"aButton"),UiEvent::Click);w.step(2);
+    const auto* av=a->localState("count",Widget::LocalType::Int);
+    const auto* bv=b->localState("count",Widget::LocalType::Int);
+    NX_EXPECT(av&&bv&&av->number==2&&bv->number==1);
+    const auto* initial=a->localState("initial",Widget::LocalType::Int);
+    NX_EXPECT(initial&&initial->number==150&&!b->localState("initial",Widget::LocalType::Int));
+    NX_EXPECT(!a->writableLocalState("count",Widget::LocalType::Text));
+    a->remove();w.step(2);
+    NX_EXPECT(is(w,"a","removed")&&is(w,"b","created")&&named(w,"a")==nullptr&&named(w,"b")==b);
+    const char* broken=R"UI([{"label":"bad","id":"rollback","construct":"born","destruct":"gone"},{"notAWidget":true}])UI";
+    NX_EXPECT(!ui.loadPage(broken,strlen(broken),ui.root(),w.screens.object()));
+    w.step(2);NX_EXPECT(!is(w,"rollback","created")&&!is(w,"rollback","removed"));
+}
 NX_TEST(uiLeavesNothingBehind)
 {
     Rig w;

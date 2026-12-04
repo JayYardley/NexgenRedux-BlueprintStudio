@@ -4,19 +4,22 @@
 // neither) and models of every kind become .glb, under the same names, so scripts don't change. Whatever wouldn't get smaller is copied. Only files that have changed
 // are done again, and files whose originals are gone are removed.
 #include "assets/decode.h"
-#include "assets/formats.h"
 #include "assets/import.h"
 #include "assets/model.h"
 #include "audio/decoder.h"
+#include "base/json_value.h"
 #include "base/log.h"
 #include "base/memory.h"
 #include "base/version.h"
+#include "formats/formats.h"
 
 #include "third_party/stb/stb_dxt.h"
 #include "tools/cook/third_party.h"
+#include "tools/cook/wav.h"
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <stdio.h>
 #include <string.h>
@@ -64,10 +67,11 @@ namespace
         out.push_back(static_cast<u8>(value >> 8));
     }
 
-    void put32(Bytes& out, u32 value)
+    // Room for a header at the end of out, for formats.h's writers to fill.
+    u8* grow(Bytes& out, size_t bytes)
     {
-        put16(out, value);
-        put16(out, value >> 16);
+        out.resize(out.size() + bytes);
+        return out.data() + out.size() - bytes;
     }
 
     u32 powerOfTwo(u32 value)
@@ -90,14 +94,85 @@ namespace
         return extension == ".wav" || extension == ".ogg" || extension == ".mp3" || extension == ".flac";
     }
 
-    // False if the file is broken. Leaves out empty if it is better copied.
-    bool cookImage(const Bytes& in, bool powersOfTwo, Bytes& out)
+    // Made no more than so many pixels a side, its shape kept: each new pixel the average of those it covers.
+    u8* shrink(u8* pixels, u32& width, u32& height, u32 most)
+    {
+        const double scale = static_cast<double>(most) / static_cast<double>(width > height ? width : height);
+        const u32 w = static_cast<u32>(width * scale + 0.5) < 1 ? 1 : static_cast<u32>(width * scale + 0.5);
+        const u32 h = static_cast<u32>(height * scale + 0.5) < 1 ? 1 : static_cast<u32>(height * scale + 0.5);
+        u8* out = static_cast<u8*>(memAlloc(static_cast<size_t>(w) * h * 4, MemTag::General));
+        if (out == nullptr)
+        {
+            freeImage(pixels);
+            return nullptr;
+        }
+        for (u32 y = 0; y < h; y++)
+        {
+            const u32 y0 = static_cast<u32>(static_cast<u64>(y) * height / h), y1 = static_cast<u32>(static_cast<u64>(y + 1) * height / h);
+            for (u32 x = 0; x < w; x++)
+            {
+                const u32 x0 = static_cast<u32>(static_cast<u64>(x) * width / w), x1 = static_cast<u32>(static_cast<u64>(x + 1) * width / w);
+                u64 sum[4] = {}, count = 0;
+                for (u32 sy = y0; sy < (y1 > y0 ? y1 : y0 + 1); sy++)
+                {
+                    for (u32 sx = x0; sx < (x1 > x0 ? x1 : x0 + 1); sx++)
+                    {
+                        const u8* from = pixels + (static_cast<size_t>(sy) * width + sx) * 4;
+                        for (u32 c = 0; c < 4; c++) sum[c] += from[c];
+                        count++;
+                    }
+                }
+                for (u32 c = 0; c < 4; c++) out[(static_cast<size_t>(y) * w + x) * 4 + c] = static_cast<u8>((sum[c] + count / 2) / count);
+            }
+        }
+        freeImage(pixels);
+        width = w;
+        height = h;
+        return out;
+    }
+
+    // False if the file is broken. Leaves out empty if it is better copied. Made no more than `most` a side first, if
+    // it is more and that is said; kept as a PNG rather than compressed, if that is said.
+    bool cookImage(const Bytes& in, bool powersOfTwo, Bytes& out, u32 most = 0, bool compress = true)
     {
         u32 width = 0, height = 0;
-        u8* pixels = imageSize(in.data(), in.size(), width, height) && gpu::validTextureSize(width, height) ? decodeImage(in.data(), in.size(), width, height) : nullptr;
+        const bool known = imageSize(in.data(), in.size(), width, height);
+        const bool fits = known && (gpu::validTextureSize(width, height) || (most && width <= 16384 && height <= 16384));
+        u8* pixels = fits ? decodeImage(in.data(), in.size(), width, height) : nullptr;
         if (pixels == nullptr)
         {
             return false;
+        }
+        const bool smaller = most && (width > most || height > most);
+        Bytes shrunk;   // as a PNG, made smaller: what is written if it isn't compressed
+        if (smaller)
+        {
+            u8* made = shrink(pixels, width, height, most);
+            if (made == nullptr)
+            {
+                return false;
+            }
+            // Kept by the same freeing as a decoded picture's.
+            size_t size = 0;
+            u8* png = encodePng(made, width, height, size);
+            memFree(made);
+            if (png == nullptr)
+            {
+                return false;
+            }
+            pixels = decodeImage(png, size, width, height);
+            shrunk.assign(png, png + size);
+            freeImage(png);
+            if (pixels == nullptr)
+            {
+                return false;
+            }
+        }
+        if (!compress)
+        {
+            freeImage(pixels);
+            out = shrunk;
+            return true;
         }
         bool solid = true;
         for (size_t i = 0; i < static_cast<size_t>(width) * height; i++)
@@ -110,12 +185,7 @@ namespace
         const size_t compressed = gpu::pixelBytes(format, fullWidth, fullHeight);
         if (width * height >= kSmallestCompressed && gpu::validTextureSize(fullWidth, fullHeight) && compressed < static_cast<size_t>(width) * height * 4)
         {
-            put32(out, kTextureMagic);
-            put16(out, width);
-            put16(out, height);
-            put16(out, fullWidth);
-            put16(out, fullHeight);
-            put32(out, static_cast<u32>(format));
+            writeCookedTextureHeader(grow(out, kTextureHeader), width, height, fullWidth, fullHeight, format);
             for (u32 y = 0; y < fullHeight; y += 4)
             {
                 for (u32 x = 0; x < fullWidth; x += 4)
@@ -133,6 +203,10 @@ namespace
                     out.insert(out.end(), packed, packed + (solid ? 8 : 16));
                 }
             }
+        }
+        if (out.empty())
+        {
+            out = shrunk;   // too small to compress: made smaller, if it was, else as it is
         }
         freeImage(pixels);
         return true;
@@ -207,10 +281,7 @@ namespace
 
     void writeAdpcm(const Samples& s, Bytes& out)
     {
-        put32(out, kAdpcmMagic);
-        put32(out, s.rate);
-        put32(out, s.frames);
-        put32(out, s.channels);
+        writeAdpcmHeader(grow(out, kAdpcmHeader), s.rate, s.frames, s.channels);
         int steps[2] = {};
         for (u32 at = 0; at < s.frames; at += kAdpcmFrames)
         {
@@ -222,19 +293,8 @@ namespace
 
     void writeWav(const Samples& s, Bytes& out)
     {
-        const u32 bytes = s.frames * s.channels * 2;
-        out.insert(out.end(), { 'R', 'I', 'F', 'F' });
-        put32(out, 36 + bytes);
-        out.insert(out.end(), { 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ' });
-        put32(out, 16);
-        put16(out, 1);   // PCM
-        put16(out, s.channels);
-        put32(out, s.rate);
-        put32(out, s.rate * s.channels * 2);
-        put16(out, s.channels * 2);
-        put16(out, 16);
-        out.insert(out.end(), { 'd', 'a', 't', 'a' });
-        put32(out, bytes);
+        const std::string header = wavHeader(s.channels, s.rate, s.frames);
+        out.insert(out.end(), header.begin(), header.end());
         for (const i16 v : s.data)
         {
             put16(out, static_cast<u16>(v));
@@ -310,16 +370,29 @@ namespace
         return format == SoundFormat::Wav || format == SoundFormat::Adpcm ? ".wav" : nullptr;
     }
 
+    // Where a model's own files are, and, if asked, each one it asked for: a .bin, an .mtl, its pictures.
+    struct Beside
+    {
+        fs::path folder;
+        std::vector<std::string>* asked = nullptr;
+    };
+
     // What it names is beside it, as it was, not as it is cooked.
     bool readBeside(const char* name, Bytes& out, void* user)
     {
-        return readAll(*static_cast<const fs::path*>(user) / fs::path(name), out);
+        const Beside& beside = *static_cast<const Beside*>(user);
+        if (beside.asked != nullptr)
+        {
+            // Asked for and not there is noted too: when it turns up, the model is made again.
+            beside.asked->push_back(name);
+        }
+        return readAll(beside.folder / fs::path(name), out);
     }
 
-    bool cookModel(const fs::path& source, const Bytes& in, Bytes& out, std::string& why)
+    bool cookModel(const fs::path& source, const Bytes& in, Bytes& out, std::string& why, std::vector<std::string>* asked)
     {
-        fs::path folder = source.parent_path();
-        if (!importModel(source.filename().string().c_str(), in.data(), in.size(), readBeside, &folder, out, why))
+        Beside beside{ source.parent_path(), asked };
+        if (!importModel(source.filename().string().c_str(), in.data(), in.size(), readBeside, &beside, out, why))
         {
             return false;
         }
@@ -350,6 +423,9 @@ namespace
         "  cook [options] <file> [<file or folder>]      one file; a model becomes a .glb\n"
         "  cook font ...                                 an SSFN font from TrueType, OpenType and SSFN fonts: cook font --help\n"
         "  cook new <template> <folder>                  a game to start from: cook new --help\n"
+        "  cook sound \"<line>\" <out.wav>                 a sound from a line saying how it goes: cook sound --help\n"
+        "  cook picture sheet|atlas|colours|scale|cut ...  pictures made ready for a game: cook picture --help\n"
+        "  cook music render <song> <out.wav>            tracker music as the engine plays it: cook music --help\n"
         "\n"
         "  -p, --platform NAME   desktop, or xboxog for the original Xbox (desktop if not said)\n"
         "  -s, --skip WHAT       leave images, sounds or models as they are; can be given again\n"
@@ -364,6 +440,14 @@ namespace
         "Models: glTF (.glb, .gltf), FBX, OBJ, STL, PLY. Images: PNG, JPEG, TGA, BMP, GIF. Sounds: WAV, Ogg, MP3, FLAC.\n"
         "The engine plays WAV, Ogg and ADPCM: MP3 and FLAC always become one of them. In a folder, names stay as they\n"
         "were; one file on its own is named for what it has become, as house.ogg from house.mp3.\n"
+        "\n"
+        "A cook.json beside the media says more about some of its files, the later rules winning; it isn't copied:\n"
+        "  { \"files\": [ { \"match\": \"notes/**\", \"skip\": true },\n"
+        "               { \"match\": \"*.png\", \"size\": 1024 },\n"
+        "               { \"match\": \"ui/**\", \"compress\": false },\n"
+        "               { \"match\": \"music/**\", \"sounds\": \"ogg\" } ] }\n"
+        "  * is anything but /, ** anything at all; a pattern without / is a name in any folder. size is the most\n"
+        "  pixels a side; compress false keeps pictures as they are; sounds is best, ogg, wav, adpcm or keep.\n"
         "0 if all went well, 1 if something failed, 2 if it was asked wrongly.\n";
 
     struct Options
@@ -375,6 +459,155 @@ namespace
     };
 
     Options g_options;
+
+    // What cook.json, beside the media, says about some of its files: each rule whose pattern a file's path matches,
+    // in order, so the later ones win.
+    struct FileSettings
+    {
+        bool skip = false;       // not in what is made at all
+        bool compress = true;    // pictures compressed as usual; false, they stay as they are
+        u32 size = 0;            // pictures made no more than so many pixels a side; 0, as they are
+        int sounds = -1;         // a SoundFormat, or 4 to leave it as it is; -1, as the command says
+    };
+    struct FileRule
+    {
+        std::string match;
+        int skip = -1, compress = -1, sounds = -1;
+        u32 size = 0;
+    };
+
+    // `*` is anything but a slash, `**` anything at all, `?` one letter; a pattern without a slash is a name in any folder.
+    bool matches(const char* pattern, const char* path)
+    {
+        if (*pattern == 0)
+        {
+            return *path == 0;
+        }
+        if (pattern[0] == '*' && pattern[1] == '*')
+        {
+            const char* rest = pattern + 2;
+            if (*rest == '/' && matches(rest + 1, path))
+            {
+                return true;   // no folders at all
+            }
+            for (const char* p = path;; p++)
+            {
+                if (matches(rest, p))
+                {
+                    return true;
+                }
+                if (*p == 0)
+                {
+                    return false;
+                }
+            }
+        }
+        if (*pattern == '*')
+        {
+            for (const char* p = path;; p++)
+            {
+                if (matches(pattern + 1, p))
+                {
+                    return true;
+                }
+                if (*p == 0 || *p == '/')
+                {
+                    return false;
+                }
+            }
+        }
+        if (*path == 0 || (*pattern != '?' && *pattern != *path) || (*pattern == '?' && *path == '/'))
+        {
+            return false;
+        }
+        return matches(pattern + 1, path + 1);
+    }
+
+    // Read from cook.json's text; false, and why, if it says something that can't be done.
+    bool readRules(const std::string& text, std::vector<FileRule>& rules, std::string& why)
+    {
+        JsonValue* json = create<JsonValue>(MemTag::General);
+        if (json == nullptr || !json->parse(text.data(), text.size(), why))
+        {
+            if (json) json->release();
+            why = "cook.json isn't JSON: " + why;
+            return false;
+        }
+        const JsonValue* files = json->find("files");
+        const char* const kinds[] = { "best", "ogg", "wav", "adpcm", "keep" };
+        for (u32 i = 0; files && i < files->count() && why.empty(); i++)
+        {
+            const JsonValue* rule = files->at(i);
+            const JsonValue* match = rule ? rule->find("match") : nullptr;
+            if (match == nullptr || match->type() != JsonValue::Type::String || match->text().empty())
+            {
+                why = "each of cook.json's files has a \"match\", as \"music/**\" or \"*.png\"";
+                break;
+            }
+            FileRule r;
+            r.match = lower(match->text());
+            if (r.match.find('/') == std::string::npos)
+            {
+                r.match = "**/" + r.match;
+            }
+            for (u32 k = 0; k < rule->count(); k++)
+            {
+                const std::string key = rule->key(k);
+                const JsonValue* v = rule->at(k);
+                if (key == "skip" || key == "compress")
+                {
+                    if (v->type() != JsonValue::Type::Bool)
+                    {
+                        why = "\"" + key + "\" is true or false";
+                    }
+                    (key == "skip" ? r.skip : r.compress) = v->flag() ? 1 : 0;
+                }
+                else if (key == "size")
+                {
+                    if (v->type() != JsonValue::Type::Number || v->number() < 4 || v->number() > 2048)
+                    {
+                        why = "\"size\" is the most pixels a side, 4 to 2048";
+                    }
+                    r.size = static_cast<u32>(v->number());
+                }
+                else if (key == "sounds")
+                {
+                    for (u32 n = 0; n < 5; n++)
+                    {
+                        r.sounds = v->text() == kinds[n] ? static_cast<int>(n) : r.sounds;
+                    }
+                    if (r.sounds < 0)
+                    {
+                        why = "\"sounds\" is best, ogg, wav, adpcm or keep";
+                    }
+                }
+                else if (key != "match")
+                {
+                    why = "cook.json's files can say match, skip, compress, size and sounds, not \"" + key + "\"";
+                }
+            }
+            rules.push_back(r);
+        }
+        json->release();
+        return why.empty();
+    }
+
+    FileSettings settingsFor(const std::vector<FileRule>& rules, const std::string& path)
+    {
+        FileSettings s;
+        const std::string name = lower(path);
+        for (const FileRule& r : rules)
+        {
+            if (matches(r.match.c_str(), name.c_str()))
+            {
+                s.skip = r.skip >= 0 ? r.skip == 1 : s.skip;
+                s.compress = r.compress >= 0 ? r.compress == 1 : s.compress;
+                s.size = r.size ? r.size : s.size;
+                s.sounds = r.sounds >= 0 ? r.sounds : s.sounds;
+            }
+        }
+        return s;
+    }
 
     std::string quoted(const std::string& text)
     {
@@ -430,22 +663,60 @@ namespace
         return false;
     }
 
-    // What to do with a file, and what comes of it. Nothing in `out`: it stays as it is.
-    const char* cookOne(const fs::path& source, const Bytes& in, Bytes& out, std::string& why)
+    // A DDS for the original Xbox, whose compressed pictures are powers of two a side: its blocks in the corner of one
+    // that is, the last row and column of them repeated, as a cooked picture. False if it can't be read.
+    bool cookDds(const Bytes& in, Bytes& out)
+    {
+        gpu::TextureData dds;
+        if (!readDdsTexture(in.data(), in.size(), dds))
+        {
+            return false;
+        }
+        const u32 fullWidth = powerOfTwo(dds.fullWidth), fullHeight = powerOfTwo(dds.fullHeight);
+        if (fullWidth == dds.fullWidth && fullHeight == dds.fullHeight)
+        {
+            return true;   // as it is
+        }
+        const size_t block = dds.format == gpu::PixelFormat::Bc1 ? 8 : 16;
+        const u32 across = dds.fullWidth / 4, down = dds.fullHeight / 4;
+        writeCookedTextureHeader(grow(out, kTextureHeader), dds.width, dds.height, fullWidth, fullHeight, dds.format);
+        for (u32 y = 0; y < fullHeight / 4; y++)
+        {
+            for (u32 x = 0; x < fullWidth / 4; x++)
+            {
+                const u8* from = dds.pixels + (static_cast<size_t>(y < down ? y : down - 1) * across + (x < across ? x : across - 1)) * block;
+                out.insert(out.end(), from, from + block);
+            }
+        }
+        return true;
+    }
+
+    // What to do with a file, and what comes of it. Nothing in `out`: it stays as it is. `asked`, if given, gets the
+    // names of the other files that went into it, as they are named beside it.
+    const char* cookOne(const fs::path& source, const Bytes& in, Bytes& out, std::string& why, const FileSettings& settings = {}, std::vector<std::string>* asked = nullptr)
     {
         const std::string extension = lower(utf8(source.extension()));
         if (isImage(extension) && g_options.images && !inFontFolder(source))
         {
-            if (!cookImage(in, g_options.xbox, out))
+            if (!cookImage(in, g_options.xbox, out, settings.size, settings.compress))
             {
                 why = "the image can't be read, or is more than 2048 pixels a side";
                 return "failed";
             }
             return out.empty() ? "copied" : "image";
         }
-        if (isSound(extension) && g_options.sounds)
+        if (extension == ".dds" && g_options.xbox && g_options.images)
         {
-            if (!cookSound(in, extension, g_options.soundsAs, out))
+            if (!cookDds(in, out))
+            {
+                why = "it isn't a DDS the engine can read: DXT1 or DXT5 (BC1 or BC3)";
+                return "failed";
+            }
+            return out.empty() ? "copied" : "image";
+        }
+        if (isSound(extension) && g_options.sounds && !(settings.sounds == 4 && (extension == ".wav" || extension == ".ogg")))
+        {
+            if (!cookSound(in, extension, settings.sounds >= 0 && settings.sounds < 4 ? static_cast<SoundFormat>(settings.sounds) : g_options.soundsAs, out))
             {
                 why = "the sound can't be read";
                 return "failed";
@@ -454,7 +725,7 @@ namespace
         }
         if (modelKindByName(utf8(source).c_str()) > ModelKind::Glb && g_options.models)
         {
-            return cookModel(source, in, out, why) ? "model" : "failed";
+            return cookModel(source, in, out, why, asked) ? "model" : "failed";
         }
         return "copied";
     }
@@ -477,6 +748,98 @@ namespace
         }
         fs::rename(fresh, path, error);
         return !error;
+    }
+
+    // A file's size and time as they are now, or "none" when it isn't there. Only the same is unchanged: a file put
+    // back with an older time (a copy, an unzip) is changed too.
+    std::string fileState(const fs::path& path)
+    {
+        std::error_code sized, timed;
+        const u64 size = fs::file_size(path, sized);
+        const auto time = fs::last_write_time(path, timed);
+        if (sized || timed)
+        {
+            return "none";
+        }
+        return std::to_string(size) + " " + std::to_string(static_cast<long long>(time.time_since_epoch().count()));
+    }
+
+    // What a source was when it was cooked, and each file it read then (a model's .bin, .mtl and pictures, by the
+    // names it gave them), with what that was.
+    struct Noted
+    {
+        std::string state;
+        std::vector<std::pair<std::string, std::string>> read;
+    };
+
+    // A name with a tab or a line break in it can't be kept in the list: that source is cooked every time.
+    bool notable(const std::string& name)
+    {
+        return !name.empty() && name.find_first_of("\t\r\n") == std::string::npos;
+    }
+
+    // The list kept beside the stamp: a line "name<tab>state" for each source, and below it "<tab>name<tab>state" for
+    // each file it read. Anything not in that shape and the whole list is set aside, so that everything is cooked again.
+    std::map<std::string, Noted> readNoted(const fs::path& path)
+    {
+        std::map<std::string, Noted> noted;
+        Bytes bytes;
+        if (!readAll(path, bytes))
+        {
+            return noted;
+        }
+        const std::string text(bytes.begin(), bytes.end());
+        Noted* last = nullptr;
+        for (size_t at = 0; at < text.size();)
+        {
+            size_t end = text.find('\n', at);
+            end = end == std::string::npos ? text.size() : end;
+            const std::string line = text.substr(at, end - at);
+            at = end + 1;
+            const bool read = !line.empty() && line[0] == '\t';
+            const size_t start = read ? 1 : 0;
+            const size_t tab = line.find('\t', start);
+            if (tab == std::string::npos || tab == start || (read && last == nullptr))
+            {
+                return {};
+            }
+            const std::string name = line.substr(start, tab - start), state = line.substr(tab + 1);
+            if (read)
+            {
+                last->read.emplace_back(name, state);
+            }
+            else
+            {
+                last = &noted[name];
+                *last = Noted{ state, {} };
+            }
+        }
+        return noted;
+    }
+
+    void writeNoted(const fs::path& path, const std::map<std::string, Noted>& noted)
+    {
+        std::string text;
+        for (const auto& [name, was] : noted)
+        {
+            text += name + "\t" + was.state + "\n";
+            for (const auto& [other, state] : was.read)
+            {
+                text += "\t" + other + "\t" + state + "\n";
+            }
+        }
+        writeAll(path, Bytes(text.begin(), text.end()));
+    }
+
+    // Windows and macOS find a file whatever the case of its name, so there two names differing only by case are the
+    // same file: one renamed only by case must not take its cooked file away.
+    std::string sameFile(const fs::path& path)
+    {
+#if defined(_WIN32) || defined(__APPLE__)
+        return lower(utf8(path));
+#else
+        return utf8(path);
+#endif
     }
 
     int finish(const Totals& t)
@@ -563,7 +926,19 @@ namespace
         static const char* const kKinds[] = { "", " ogg", " wav", " adpcm" };
         const std::string skips = std::string(g_options.images ? "" : " -images") + (g_options.sounds ? "" : " -sounds") + (g_options.models ? "" : " -models") +
                                   kKinds[static_cast<u32>(g_options.soundsAs)];
-        const std::string stampText = "nexgen cook " + std::to_string(kVersion) + (g_options.xbox ? " xboxog" : " desktop") + skips + "\n";
+        // What cook.json says for each file: when it changes, everything is done again.
+        Bytes said;
+        std::vector<FileRule> rules;
+        const fs::path settingsFile = from / "cook.json";
+        if (readAll(settingsFile, said))
+        {
+            std::string why;
+            if (!readRules(std::string(said.begin(), said.end()), rules, why))
+            {
+                return stop(utf8(settingsFile) + ": " + why);
+            }
+        }
+        const std::string stampText = "nexgen cook " + std::to_string(kVersion) + (g_options.xbox ? " xboxog" : " desktop") + skips + "\n" + std::string(said.begin(), said.end());
         bool again = true;
         Bytes old;
         if (readAll(stamp, old))
@@ -576,13 +951,21 @@ namespace
         }
         if (!g_options.dry)
         {
-            std::ofstream(stamp, std::ios::binary) << stampText;
+            // The folder is marked as this tool's at once. When everything is to be done again, the mark is what it
+            // says only once the run is through: one stopped part way is then done again in full, not taken for new.
+            std::ofstream(stamp, std::ios::binary) << (again ? std::string("nexgen cook unfinished\n") : stampText);
         }
+        // What each source was when it was last cooked, kept beside the stamp. It is written again only at the end, so a
+        // run stopped part way leaves the old list: what it did is then done again, and what it didn't reach still shows
+        // as changed.
+        const fs::path notes = to / ".cooked-files";
+        const std::map<std::string, Noted> noted = again ? std::map<std::string, Noted>() : readNoted(notes);
+        std::map<std::string, Noted> noting;
 
         std::vector<fs::path> sources;
         for (auto it = fs::recursive_directory_iterator(from, error); !error && it != fs::recursive_directory_iterator(); it.increment(error))
         {
-            if (it->is_regular_file(error))
+            if (it->is_regular_file(error) && it->path() != settingsFile && !settingsFor(rules, utf8(fs::relative(it->path(), from, error))).skip)
             {
                 sources.push_back(it->path());
             }
@@ -598,19 +981,28 @@ namespace
         }
 
         Totals totals;
-        std::set<fs::path> made;
+        std::set<std::string> made;
         for (const fs::path& source : sources)
         {
             const fs::path name = fs::relative(source, from, error);
             const fs::path target = to / name;
-            made.insert(target.lexically_normal());
+            made.insert(sameFile(target.lexically_normal()));
             const u64 size = fs::file_size(source, error);
             totals.before += size;
-            const auto sourceTime = fs::last_write_time(source, error);
+            // Unchanged only when it, and each file it read, is just as it was when it was cooked, and what was made is
+            // still there.
+            const std::string key = utf8(name);
+            const std::string state = fileState(source);
+            const auto was = noted.find(key);
             std::error_code missing;
-            const auto targetTime = fs::last_write_time(target, missing);
-            if (!again && !missing && targetTime >= sourceTime)
+            bool same = !again && was != noted.end() && was->second.state == state && fs::is_regular_file(target, missing);
+            for (size_t i = 0; same && i < was->second.read.size(); i++)
             {
+                same = fileState(source.parent_path() / fs::path(was->second.read[i].first)) == was->second.read[i].second;
+            }
+            if (same)
+            {
+                noting[key] = was->second;
                 totals.kept++;
                 const u64 now = fs::file_size(target, error);
                 totals.after += now;
@@ -620,9 +1012,10 @@ namespace
             Bytes in, out;
             std::string why;
             const char* what = "failed";
+            std::vector<std::string> asked;
             if (readAll(source, in))
             {
-                what = cookOne(source, in, out, why);
+                what = cookOne(source, in, out, why, settingsFor(rules, utf8(name)), &asked);
             }
             else
             {
@@ -649,12 +1042,23 @@ namespace
             (out.empty() ? totals.copied : totals.done)++;
             totals.after += write.size();
             tell(name, what, size, write.size());
+            Noted now{ state, {} };
+            bool keep = notable(key);
+            for (const std::string& other : asked)
+            {
+                keep = keep && notable(other);
+                now.read.emplace_back(other, fileState(source.parent_path() / fs::path(other)));
+            }
+            if (keep)
+            {
+                noting[key] = std::move(now);
+            }
         }
 
         std::vector<fs::path> gone;
         for (auto it = fs::recursive_directory_iterator(to, error); !error && it != fs::recursive_directory_iterator(); it.increment(error))
         {
-            if (it->is_regular_file(error) && it->path() != stamp && made.count(it->path().lexically_normal()) == 0)
+            if (it->is_regular_file(error) && it->path() != stamp && it->path() != notes && made.count(sameFile(it->path().lexically_normal())) == 0)
             {
                 gone.push_back(it->path());
             }
@@ -670,6 +1074,14 @@ namespace
             totals.removed++;
             tell(fs::relative(path, to, ignored), "removed", size, 0);
         }
+        if (!g_options.dry)
+        {
+            writeNoted(notes, noting);
+            if (again)
+            {
+                std::ofstream(stamp, std::ios::binary) << stampText;
+            }
+        }
         return finish(totals);
     }
 
@@ -682,6 +1094,9 @@ namespace
 
 int cookFont(int argc, char** argv);
 int cookNew(int argc, char** argv);
+int cookSound(int argc, char** argv);
+int cookPicture(int argc, char** argv);
+int cookMusic(int argc, char** argv);
 
 int main(int argc, char** argv)
 {
@@ -692,6 +1107,18 @@ int main(int argc, char** argv)
     if (argc > 1 && strcmp(argv[1], "new") == 0)
     {
         return cookNew(argc - 2, argv + 2);
+    }
+    if (argc > 1 && strcmp(argv[1], "sound") == 0)
+    {
+        return cookSound(argc - 2, argv + 2);
+    }
+    if (argc > 1 && strcmp(argv[1], "picture") == 0)
+    {
+        return cookPicture(argc - 2, argv + 2);
+    }
+    if (argc > 1 && strcmp(argv[1], "music") == 0)
+    {
+        return cookMusic(argc - 2, argv + 2);
     }
     Options& o = g_options;
     for (int i = 1; i < argc; i++)

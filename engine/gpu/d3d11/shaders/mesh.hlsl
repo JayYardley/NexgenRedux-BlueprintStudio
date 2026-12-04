@@ -21,7 +21,17 @@ cbuffer View : register(b0)
     float4 skyTop;
     float4 skyHorizon;
     float4 lightPlace[kLights];  // w: 1 / range
-    float4 lightColor[kLights];
+    float4 lightColor[kLights];  // w: a spotlight's inner cosine
+    float4 lightAim[kLights];    // a spotlight's way, and its outer cosine; -2, all round
+    float4 skyInfo;              // a sky picture, its mips, the sky's colours drawn
+    float4x4 shadowNear;         // world to the sun's map nearer the camera, its second layer
+    float4x4 spotShadow;         // world to a spotlight's, the third
+    float4 shadowMore;           // whether there is a map near the camera; the light whose shadow is the third; -1 none;
+                                 // the light all round whose faces are in the fourth and fifth, -1 none
+    float4x4 pointShadow[6];     // world to each face of a cube around it: +x, -x, +y, -y, +z, -z
+    float4 rayInfo;              // rays: see gl/mesh_shaders.h
+    float4 rayMore;              // the sun's width, a light's radius, how far occlusion reaches
+    float4 probeCenter, probeHalf;
 };
 
 cbuffer Object : register(b1)
@@ -30,8 +40,12 @@ cbuffer Object : register(b1)
     float4 tint;
     float4 surface;              // glow, shine, lit, fogged
     int4 lights;                 // indices, -1 for none
+    int4 moreLights;
     float4 wind;                 // bend along x and z for each metre of v; cutout
     float4 volume;               // offset of the volume, and its scale; 0 for none
+    float4 material;             // metal, rough, normal strength, physical
+    float4 emissive;             // its own light; w: occlusion strength
+    float4 maps;                 // a normal map, metal and roughness, emissive, occlusion: 1 for each it has
 };
 
 cbuffer Field : register(b2)
@@ -45,11 +59,11 @@ cbuffer Field : register(b2)
 };
 
 Texture2D image : register(t0);
-Texture2D shadowMap : register(t1);
+Texture2DArray shadowMap : register(t1);   // the sun far, the sun near, a spotlight, and a light all round in two
 Texture3D volumeImage : register(t2);
 SamplerState volumeSampler : register(s2);
 SamplerState imageSampler : register(s0);
-SamplerComparisonState shadowSampler : register(s1);
+SamplerState shadowSampler : register(s1);       // the nearest pixel, its edges stretched
 
 struct MeshIn
 {
@@ -68,10 +82,25 @@ struct MeshOut
     float4 position : SV_Position;
 };
 
-MeshOut meshVs(MeshIn input)
+// One of many copies drawn at once: where it is, as the columns of its world, and its tint.
+struct CopyIn
+{
+    float4 column0 : WORLD0;
+    float4 column1 : WORLD1;
+    float4 column2 : WORLD2;
+    float4 column3 : WORLD3;
+    float4 tint : TINT;
+};
+
+float4x4 worldOf(CopyIn copy)
+{
+    return transpose(float4x4(copy.column0, copy.column1, copy.column2, copy.column3));
+}
+
+MeshOut meshVsAt(MeshIn input, float4x4 at, float4 tinted)
 {
     MeshOut output;
-    float4 place = mul(world, float4(input.position, 1.0));
+    float4 place = mul(at, float4(input.position, 1.0));
     // Bent by the wind, more the higher the vertex is: v says how high, in metres. Gusts roll along the way it blows.
     if (wind.x != 0.0 || wind.y != 0.0)
     {
@@ -81,10 +110,20 @@ MeshOut meshVs(MeshIn input)
     }
     output.position = mul(viewProjection, place);
     output.place = place.xyz;
-    output.normal = mul((float3x3)world, input.normal);
-    output.color = input.color * tint;
+    output.normal = mul((float3x3)at, input.normal);
+    output.color = input.color * tinted;
     output.uv = input.uv;
     return output;
+}
+
+MeshOut meshVs(MeshIn input)
+{
+    return meshVsAt(input, world, tint);
+}
+
+MeshOut meshCopiesVs(MeshIn input, CopyIn copy)
+{
+    return meshVsAt(input, worldOf(copy), tint * copy.tint);
 }
 
 float4 shadowVs(MeshIn input) : SV_Position
@@ -92,36 +131,259 @@ float4 shadowVs(MeshIn input) : SV_Position
     return mul(viewProjection, mul(world, float4(input.position, 1.0)));
 }
 
+float4 shadowCopiesVs(MeshIn input, CopyIn copy) : SV_Position
+{
+    return mul(viewProjection, mul(worldOf(copy), float4(input.position, 1.0)));
+}
+
+#ifdef NX_RAYS
+// Ray tracing, on Direct3D 12 (DXR 1.1, shader model 6.5): the scene as rays see it, each thing in it as a ray that hits
+// it sees it, and each mesh's vertices and indices, as raw buffers. As NX_RAYS in gl/mesh_shaders.h: change them together.
+RaytracingAccelerationStructure rayScene : register(t10);
+struct RayThing
+{
+    float4 color;
+    float4 material;   // metal, rough, its first index, -
+    float4 emissive;
+    uint4 where;       // its vertices and indices in rayBuffers; the first vertex's place in its buffer, in bytes
+};
+StructuredBuffer<RayThing> rayThings : register(t11);
+ByteAddressBuffer rayBuffers[4096] : register(t0, space1);
+
+// What hides the light from where is drawn: what is solid (1), and a field's triangles (4), but for the field itself.
+static uint rayHides = 0x05;
+
+// 1 if nothing is between two places, else 0. What glows casts none.
+float rayClear(float3 from, float3 to)
+{
+    float3 d = to - from;
+    float far = length(d);
+    if (far < 0.0001)
+    {
+        return 1.0;
+    }
+    RayDesc ray;
+    ray.Origin = from;
+    ray.Direction = d / far;
+    ray.TMin = 0.0;
+    ray.TMax = far;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> q;
+    q.TraceRayInline(rayScene, RAY_FLAG_NONE, rayHides, ray);
+    q.Proceed();
+    return q.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : 0.0;
+}
+
+// The pixel being drawn: set by finish, for rayNoise.
+static float2 rayPixel;
+
+// A number from 0 to 1 for each pixel, the same each frame, as unlike its neighbours' as can be.
+float rayNoise()
+{
+    return frac(52.9829189 * frac(dot(rayPixel, float2(0.06711056, 0.00583715))));
+}
+
+// Two ways across a way, at right angles to it and each other.
+void rayAcross(float3 way, out float3 side, out float3 up)
+{
+    side = normalize(cross(way, abs(way.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+    up = cross(side, way);
+}
+
+// How much of something round is seen from a place, 0 to 1: rays to points spread over it, as many as rayInfo.z.
+float raySoftClear(float3 from, float3 to, float radius)
+{
+    int n = int(rayInfo.z);
+    if (n <= 1 || radius <= 0.0)
+    {
+        return rayClear(from, to);
+    }
+    float3 side, up;
+    rayAcross(normalize(to - from), side, up);
+    float turn = rayNoise() * 6.2831853;
+    float clear = 0.0;
+    for (int i = 0; i < n; i++)
+    {
+        float r = sqrt((float(i) + 0.5) / float(n)) * radius;
+        float a = float(i) * 2.3999632 + turn;
+        clear += rayClear(from, to + (side * cos(a) + up * sin(a)) * r);
+    }
+    return clear / float(n);
+}
+
+// How open a place is to what is around it, 0 to 1: short rays over the half of all ways its normal faces, each the more
+// hidden the nearer what it meets.
+float rayOpen(float3 place, float3 normal)
+{
+    float reach = rayMore.z;
+    if (rayInfo.x < 0.5 || reach <= 0.0)
+    {
+        return 1.0;
+    }
+    int n = clamp(int(rayInfo.z), 2, 16);
+    float3 side, up;
+    rayAcross(normal, side, up);
+    float turn = rayNoise() * 6.2831853;
+    float open = 0.0;
+    for (int i = 0; i < n; i++)
+    {
+        float u = (float(i) + 0.5) / float(n);
+        float a = float(i) * 2.3999632 + turn;
+        RayDesc ray;
+        ray.Origin = place + normal * 0.02;
+        ray.Direction = normalize((side * cos(a) + up * sin(a)) * sqrt(u) + normal * sqrt(1.0 - u));
+        ray.TMin = 0.0;
+        ray.TMax = reach;
+        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE> q;
+        q.TraceRayInline(rayScene, RAY_FLAG_NONE, rayHides, ray);
+        q.Proceed();
+        open += q.CommittedStatus() == COMMITTED_NOTHING ? 1.0 : q.CommittedRayT() / reach;
+    }
+    return open / float(n);
+}
+#else
+float rayOpen(float3 place, float3 normal)
+{
+    return 1.0;
+}
+#endif
+
+// How much of a layer of the shadow maps sees a place, from 0 to 1, softened over the pixels around it.
+float shadowIn(float3 at, float layer, float bias)
+{
+    float sum = 0.0;
+    [unroll] for (int y = -1; y <= 1; y++)
+    {
+        [unroll] for (int x = -1; x <= 1; x++)
+        {
+            // Read and compared here: a layer can't be compared as it is read on the GPUs this runs on.
+            float depth = shadowMap.SampleLevel(shadowSampler, float3(at.xy + float2(x, y) / 2048.0, layer), 0.0).r;
+            sum += at.z - bias <= depth ? 1.0 : 0.0;
+        }
+    }
+    return sum / 9.0;
+}
+
+// The sun's shadow: from the map near the camera where there is one and it reaches, else from the one further out.
 float shadowAt(float3 place, float facing)
 {
     if (sunDirection.w <= 0.0)
     {
         return 1.0;
     }
+#ifdef NX_RAYS
+    if (rayInfo.x > 0.5)
+    {
+        return lerp(1.0 - sunDirection.w, 1.0, raySoftClear(place + sunDirection.xyz * 0.03, place + sunDirection.xyz * rayInfo.w, rayInfo.w * rayMore.x));
+    }
+#endif
+    float bias = 0.0006 + 0.0016 * (1.0 - facing);
+    if (shadowMore.x > 0.5)
+    {
+        float3 near = mul(shadowNear, float4(place, 1.0)).xyz;
+        float2 inside = abs(near.xy * 2.0 - 1.0);
+        if (max(inside.x, inside.y) < 0.92 && near.z > 0.0 && near.z < 1.0)
+        {
+            return lerp(1.0 - sunDirection.w, 1.0, shadowIn(near, 1.0, bias * 0.6));
+        }
+    }
     float3 at = mul(shadowMatrix, float4(place, 1.0)).xyz;
     if (any(at < 0.0) || any(at > 1.0))
     {
         return 1.0;
     }
-    float sum = 0.0;
-    float bias = 0.0006 + 0.0016 * (1.0 - facing);
-    [unroll] for (int y = -1; y <= 1; y++)
-    {
-        [unroll] for (int x = -1; x <= 1; x++)
-        {
-            sum += shadowMap.SampleCmpLevelZero(shadowSampler, at.xy + float2(x, y) / 2048.0, at.z - bias);
-        }
-    }
     // Fading out at the edge of the map, so its end isn't a line.
     float2 edge = abs(at.xy * 2.0 - 1.0);
     float fade = saturate((max(edge.x, edge.y) - 0.85) / 0.15);
-    return lerp(1.0 - sunDirection.w, 1.0, max(sum / 9.0, fade));
+    return lerp(1.0 - sunDirection.w, 1.0, max(shadowIn(at, 0.0, bias), fade));
+}
+
+// The shadow of the spotlight that casts them, seen from it.
+float spotShadowAt(float3 place)
+{
+    if (shadowMore.y < -0.5)
+    {
+        return 1.0;
+    }
+    float4 seen = mul(spotShadow, float4(place, 1.0));
+    float3 at = seen.xyz / max(seen.w, 0.0001);
+    if (seen.w <= 0.0 || any(at < 0.0) || any(at > 1.0))
+    {
+        return 1.0;
+    }
+    return shadowIn(at, 2.0, 0.00012);
+}
+
+// The shadow of the light all round that casts them: from the face of the cube around it that sees the place, each a
+// quarter of a layer, four in the fourth and two in the fifth.
+float pointShadowAt(float3 place)
+{
+    if (shadowMore.z < -0.5)
+    {
+        return 1.0;
+    }
+    float3 d = place - lightPlace[int(shadowMore.z)].xyz;
+    float3 a = abs(d);
+    uint face = a.x >= a.y && a.x >= a.z ? (d.x > 0.0 ? 0u : 1u) : a.y >= a.z ? (d.y > 0.0 ? 2u : 3u) : (d.z > 0.0 ? 4u : 5u);
+    float4 seen = mul(pointShadow[face], float4(place, 1.0));
+    float3 at = seen.xyz / max(seen.w, 0.0001);
+    if (seen.w <= 0.0 || at.z < 0.0 || at.z > 1.0)
+    {
+        return 1.0;
+    }
+    float tile = float(face & 3u);
+    at.xy = clamp(at.xy, 2.0 / 1024.0, 1.0 - 2.0 / 1024.0) * 0.5 + float2(fmod(tile, 2.0), floor(tile / 2.0)) * 0.5;
+    return shadowIn(at, 3.0 + float(face >> 2u), 0.00012);
+}
+
+// Both, read once for a place before the loops over a mesh's lights: read in them, the shader grows too large to be
+// drawn right.
+float2 lightShadows(float3 place)
+{
+#ifdef NX_RAYS
+    if (rayInfo.x > 0.5)
+    {
+        return float2(1.0, 1.0);   // each light's, by a ray of its own
+    }
+#endif
+    return float2(spotShadowAt(place), pointShadowAt(place));
+}
+
+// The light at a mesh's place in its list, -1 for none.
+int lightAt(int i)
+{
+    int4 four = i < 4 ? lights : moreLights;
+    return four[i & 3];
+}
+
+// How much of a light reaches a place, and the way to it: less the further it is, and, from a spotlight, nothing
+// outside its cone, fading in to where it is full.
+float reachOf(int index, float3 place, float2 shadows, out float3 way)
+{
+    float3 to = lightPlace[index].xyz - place;
+    float far = length(to);
+    way = to / max(far, 0.0001);
+    float reach = saturate(1.0 - far * lightPlace[index].w);
+    reach *= reach;
+    float4 aim = lightAim[index];
+    if (aim.w > -1.5)
+    {
+        reach *= smoothstep(aim.w, lightColor[index].w, dot(-way, aim.xyz));
+    }
+#ifdef NX_RAYS
+    if (rayInfo.x > 0.5)
+    {
+        // Every light's shadow: a ray to it, short of it, so that what it glows in doesn't hide it.
+        return reach > 0.001 ? reach * raySoftClear(place + way * 0.03, lightPlace[index].xyz - way * 0.05, rayMore.y) : reach;
+    }
+#endif
+    reach *= index == int(shadowMore.y) ? shadows.x : index == int(shadowMore.z) ? shadows.y : 1.0;
+    return reach;
 }
 
 float3 shade(float3 albedo, float3 normal, float3 place, float shine, float shadow)
 {
     float3 toEye = normalize(eye.xyz - place);
-    float3 light = lerp(ambientGround.rgb, ambientSky.rgb, normal.y * 0.5 + 0.5);
+    float3 light = lerp(ambientGround.rgb, ambientSky.rgb, normal.y * 0.5 + 0.5) * rayOpen(place, normal);
     float facing = saturate(dot(normal, sunDirection.xyz));
     light += sunColor.rgb * (facing * shadow);
     float3 result = albedo * light;
@@ -142,24 +404,275 @@ float3 sky(float3 direction)
     return color;
 }
 
+Texture2D normalMap : register(t3);
+Texture2D materialMap : register(t4);
+Texture2D emissiveMap : register(t7);
+Texture2D occlusionMap : register(t8);
+Texture2D skyPicture : register(t9);
+SamplerState skySampler : register(s6);
+float4 readNormal(float2 uv) { return normalMap.Sample(imageSampler, uv); }
+float4 readMaterial(float2 uv) { return materialMap.Sample(imageSampler, uv); }
+float4 readEmissive(float2 uv) { return emissiveMap.Sample(imageSampler, uv); }
+float4 readOcclusion(float2 uv) { return occlusionMap.Sample(imageSampler, uv); }
+float3 readSky(float2 at, float lod) { return skyPicture.SampleLevel(skySampler, at, lod).rgb; }
+
+// --- Lit physically, as glTF's metal and roughness: the sun and lights by GGX, the sky shown in what shines. ---
+static const float kPi = 3.14159265;
+
+// A normal map's, as glTF's: across its picture and up it, found from how place and uv change from pixel to pixel.
+float3 mapped(float3 normal, float3 place, float2 uv)
+{
+    float3 dx = ddx(place);
+    float3 dy = ddy(place);
+    float2 tx = ddx(uv);
+    float2 ty = ddy(uv);
+    float3 px = cross(dy, normal);
+    float3 py = cross(normal, dx);
+    // Which way round the screen's rows go, as the GPU draws: the frame turned to match.
+    float side = dot(dx, px) < 0.0 ? -1.0 : 1.0;
+    float3 across = (px * tx.x + py * ty.x) * side;
+    float3 along = (px * tx.y + py * ty.y) * side;
+    float most = max(dot(across, across), dot(along, along));
+    float scale = most > 1e-20 ? rsqrt(most) : 0.0;
+    float3 m = readNormal(uv).xyz * 2.0 - 1.0;
+    m.xy *= material.z * step(1e-20, most);
+    return normalize(across * (m.x * scale) - along * (m.y * scale) + normal * m.z);
+}
+
+// Where a way is in a sky picture: round it across, top to bottom down it.
+float2 skyPlace(float3 way)
+{
+    return float2(frac(atan2(-way.z, -way.x) / (2.0 * kPi)), acos(clamp(way.y, -1.0, 1.0)) / kPi);
+}
+
+// Project the reflected ray to the exit face of the authored local box.
+float3 probeWay(float3 place, float3 way)
+{
+    if (probeHalf.w < 0.5) return way;
+    float3 local = place - probeCenter.xyz;
+    float3 halfSize = probeHalf.xyz;
+    if (any(abs(local) > halfSize)) return way;
+    float3 hit = float3(1e20, 1e20, 1e20);
+    [unroll] for (int axis = 0; axis < 3; ++axis)
+    {
+        if (abs(way[axis]) > 1e-6)
+            hit[axis] = ((way[axis] > 0.0 ? halfSize[axis] : -halfSize[axis]) - local[axis]) / way[axis];
+    }
+    float distanceToWall = min(hit.x, min(hit.y, hit.z));
+    float3 projected = local + way * distanceToWall;
+    return distanceToWall >= 0.0 && distanceToWall < 1e19 && dot(projected, projected) > 1e-10 ? normalize(projected) : way;
+}
+
+// What is seen of the sky a way: its picture, blurred the rougher; its colours; or else the light around.
+float3 skyAt(float3 way, float rough)
+{
+    float3 around = lerp(ambientGround.rgb, ambientSky.rgb, way.y * 0.5 + 0.5);
+    float3 seen = around;
+    if (skyInfo.x > 0.5)
+    {
+        seen = readSky(skyPlace(way), rough * skyInfo.y);
+        // A picture without smaller copies: the rougher, the wider a ring of ways round it, all together.
+        if (skyInfo.y < 1.0 && rough > 0.1)
+        {
+            float3 side = normalize(cross(way, abs(way.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+            float3 other = cross(way, side);
+            float spread = rough * rough * 0.9;
+            for (int i = 0; i < 8; i++)
+            {
+                float turn = float(i) * 0.785398;
+                float3 near = normalize(way + (side * cos(turn) + other * sin(turn)) * spread);
+                seen += readSky(skyPlace(near), 0.0);
+            }
+            seen /= 9.0;
+        }
+    }
+    else if (skyInfo.z > 0.5)
+    {
+        float up = max(way.y + 0.08, 0.0);
+        float3 clear = lerp(skyHorizon.rgb, skyTop.rgb, 1.0 - exp(-3.6 * up * up / (up + 0.2)));
+        clear = way.y < -0.05 ? around : clear;
+        seen = lerp(clear, around, rough);
+    }
+    return seen;
+}
+
+// One light, from a way: what it gives, spread and caught as a surface so rough and so metal does.
+float3 litBy(float3 albedo, float3 f0, float metal, float a2, float k, float3 normal, float3 toEye, float nv, float3 way, float3 light)
+{
+    float nl = saturate(dot(normal, way));
+    float3 h = normalize(way + toEye);
+    float nh = saturate(dot(normal, h));
+    float vh = saturate(dot(toEye, h));
+    float d = nh * nh * (a2 - 1.0) + 1.0;
+    float spread = a2 / (kPi * d * d);
+    float seen = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
+    float3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+    float3 specular = fresnel * (spread * seen / max(4.0 * nv * nl, 0.0001));
+    return ((1.0 - fresnel) * (1.0 - metal) * albedo + specular * kPi) * light * nl;
+}
+
+// How much of the sky a surface shows, all ways at once: Karis's fit.
+float3 shown(float3 f0, float rough, float nv)
+{
+    float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
+    float most = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+    float2 ab = float2(-1.04, 1.04) * most + r.zw;
+    return f0 * ab.x + ab.y;
+}
+
+
+float3 pointLit(float3 albedo, float3 f0, float metal, float a2, float k, float3 normal, float3 toEye, float nv, float3 place)
+{
+    float3 color = float3(0.0, 0.0, 0.0);
+    float2 shadows = lightShadows(place);
+    // A loop as it is: unrolled, NVIDIA's drivers lit what is drawn physically outside a spotlight's cone.
+    [loop] for (int i = 0; i < 8; i++)
+    {
+        int index = lightAt(i);
+        if (index >= 0)
+        {
+            float3 way;
+            float reach = reachOf(index, place, shadows, way);
+            color += litBy(albedo, f0, metal, a2, k, normal, toEye, nv, way, lightColor[index].rgb * reach);
+        }
+    }
+    return color;
+}
+
+#ifdef NX_RAYS
+// What a ray sees: what it hits, lit by the sun (by a ray of its own) and the lights; or else the sky.
+float3 rayColor(float3 from, float3 way, float rough)
+{
+    RayDesc ray;
+    ray.Origin = from;
+    ray.Direction = way;
+    ray.TMin = 0.0;
+    ray.TMax = rayInfo.w;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE> q;
+    q.TraceRayInline(rayScene, RAY_FLAG_NONE, 0xFF, ray);
+    q.Proceed();
+    if (q.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+    {
+        return skyAt(way, rough);
+    }
+    RayThing thing = rayThings[q.CommittedInstanceID()];
+    uint first = asuint(thing.material.z) + q.CommittedPrimitiveIndex() * 3;
+    float2 b = q.CommittedTriangleBarycentrics();
+    float3 weights = float3(1.0 - b.x - b.y, b.x, b.y);
+    float3 normal = float3(0.0, 0.0, 0.0);
+    float4 tint = float4(0.0, 0.0, 0.0, 0.0);
+    // Its three corners: each a vertex of 36 bytes, read through its indices, two to a word.
+    [unroll] for (int k = 0; k < 3; k++)
+    {
+        uint i = first + uint(k);
+        uint pair = rayBuffers[NonUniformResourceIndex(thing.where.y)].Load((i >> 1) * 4);
+        uint v = thing.where.z + ((i & 1) == 0 ? pair & 0xFFFF : pair >> 16) * 36;
+        normal += asfloat(rayBuffers[NonUniformResourceIndex(thing.where.x)].Load3(v + 12)) * weights[k];
+        uint c = rayBuffers[NonUniformResourceIndex(thing.where.x)].Load(v + 24);
+        tint += float4(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF, c >> 24) / 255.0 * weights[k];
+    }
+    normal = normalize(mul((float3x3)q.CommittedObjectToWorld3x4(), normal));
+    normal = dot(normal, way) > 0.0 ? -normal : normal;
+    float3 place = from + way * q.CommittedRayT();
+    float3 albedo = thing.color.rgb * tint.rgb;
+    float3 light = lerp(ambientGround.rgb, ambientSky.rgb, normal.y * 0.5 + 0.5);
+    float facing = max(dot(normal, sunDirection.xyz), 0.0);
+    if (facing > 0.0)
+    {
+        light += sunColor.rgb * facing * lerp(1.0 - max(sunDirection.w, 0.0), 1.0, rayClear(place + normal * 0.03, place + sunDirection.xyz * rayInfo.w));
+    }
+    [loop] for (int l = 0; l < 16; l++)
+    {
+        float3 to = lightPlace[l].xyz - place;
+        float far = length(to);
+        float reach = saturate(1.0 - far * lightPlace[l].w);
+        reach *= reach;
+        float3 w = to / max(far, 0.0001);
+        float4 aim = lightAim[l];
+        if (aim.w > -1.5)
+        {
+            reach *= smoothstep(aim.w, lightColor[l].w, dot(-w, aim.xyz));
+        }
+        light += lightColor[l].rgb * (reach * max(dot(normal, w), 0.0));
+    }
+    return albedo * light + thing.emissive.rgb;
+}
+#endif
+
+float3 physical(float3 albedo, float3 normal, float3 place, float2 uv)
+{
+    if (maps.x > 0.5)
+    {
+        normal = mapped(normal, place, uv);
+    }
+    float metal = material.x;
+    float rough = material.y;
+    if (maps.y > 0.5)
+    {
+        float4 m = readMaterial(uv);
+        metal *= m.b;
+        rough *= m.g;
+    }
+    rough = clamp(rough, 0.045, 1.0);
+    float a = rough * rough;
+    float a2 = a * a;
+    float k = (rough + 1.0) * (rough + 1.0) / 8.0;
+    float3 toEye = normalize(eye.xyz - place);
+    float nv = max(dot(normal, toEye), 0.0001);
+    float3 f0 = lerp(float3(0.04, 0.04, 0.04), albedo, metal);
+    float shadow = shadowAt(place, saturate(dot(normal, sunDirection.xyz)));
+    shadow = surface.z > 1.5 ? 0.0 : shadow;
+    float3 color = litBy(albedo, f0, metal, a2, k, normal, toEye, nv, sunDirection.xyz, sunColor.rgb * shadow);
+    color += pointLit(albedo, f0, metal, a2, k, normal, toEye, nv, place);
+    float occluded = 1.0;
+    if (maps.w > 0.5)
+    {
+        occluded = lerp(1.0, readOcclusion(uv).r, emissive.w);
+    }
+    occluded *= rayOpen(place, normal);
+    float3 around = lerp(ambientGround.rgb, ambientSky.rgb, normal.y * 0.5 + 0.5);
+    float3 mirrored = skyAt(probeWay(place, reflect(-toEye, normal)), rough);
+#ifdef NX_RAYS
+    // What is really there, where it is smooth enough to show it: the rougher, the more only the sky.
+    if (rayInfo.y > 0.5 && rough < 0.7)
+    {
+        mirrored = lerp(rayColor(place + normal * 0.03, reflect(-toEye, normal), rough), mirrored, smoothstep(0.25, 0.7, rough));
+    }
+#endif
+    color += (albedo * (1.0 - metal) * around + mirrored * shown(f0, rough, nv)) * occluded;
+    float3 own = emissive.rgb;
+    if (maps.z > 0.5)
+    {
+        own *= readEmissive(uv).rgb;
+    }
+    return color + own;
+}
+
 float4 finish(MeshOut input, float4 base, float glow)
 {
+#ifdef NX_RAYS
+    rayPixel = input.position.xy;
+#endif
     float3 color = base.rgb;
-    if (surface.z > 0.5)
+    if (surface.z > 0.5 && material.w > 0.5)
+    {
+        color = physical(base.rgb, normalize(input.normal), input.place, input.uv);
+    }
+    else if (surface.z > 0.5)
     {
         float3 normal = normalize(input.normal);
         float shadow = shadowAt(input.place, saturate(dot(normal, sunDirection.xyz)));
         shadow = surface.z > 1.5 ? 0.0 : shadow;
         color = shade(base.rgb, normal, input.place, surface.y, shadow);
-        [unroll] for (int i = 0; i < 4; i++)
+        float2 shadows = lightShadows(input.place);
+        [unroll] for (int i = 0; i < 8; i++)
         {
-            int index = lights[i];
+            int index = lightAt(i);
             if (index >= 0)
             {
-                float3 way = lightPlace[index].xyz - input.place;
-                float far = length(way);
-                float reach = saturate(1.0 - far * lightPlace[index].w);
-                color += base.rgb * lightColor[index].rgb * (saturate(dot(normal, way / max(far, 0.0001))) * reach * reach);
+                float3 way;
+                float reach = reachOf(index, input.place, shadows, way);
+                color += base.rgb * lightColor[index].rgb * (saturate(dot(normal, way)) * reach);
             }
         }
     }
@@ -410,6 +923,13 @@ float3 fieldColor(float3 place, float3 way, Near close, out float3 normal)
 {
     normal = fieldNormal(place, close.mask);
     float shadow = fieldShadow(place + normal * 0.02, sunDirection.xyz);
+#ifdef NX_RAYS
+    // And the shadows of all else, by rays.
+    if (rayInfo.x > 0.5)
+    {
+        shadow *= raySoftClear(place + normal * 0.03, place + sunDirection.xyz * rayInfo.w, rayInfo.w * rayMore.x);
+    }
+#endif
     // Darker where other surfaces are close.
     float open = clamp(fieldDistance(place + normal * 0.25, close.mask) / 0.25, 0.0, 1.0) * 0.5 + 0.5;
     return shade(fieldAlbedo(place, close.mask), normal, place, fieldInfo2.x, shadow) * open;
@@ -424,6 +944,10 @@ struct FieldOut
 FieldOut fieldPs(ScreenOut input)
 {
     FieldOut output;
+#ifdef NX_RAYS
+    rayHides = 0x01;
+    rayPixel = input.position.xy;
+#endif
     float3 way = rayOf(input.at);
     Near close = nearTo(eye.xyz, way, fieldInfo.z);
     float t = march(eye.xyz, way, fieldInfo.z, int(fieldInfo.y), close);

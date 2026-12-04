@@ -1,0 +1,145 @@
+#pragma once
+// Editor-only source-site inventory. Never executes AngelScript or alters the document.
+#include "tools/blueprint/native_document.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <vector>
+
+namespace nx
+{
+    struct StudioScriptObject
+    {
+        size_t graph=0,node=0;
+        std::string label,reason;
+        bool marker=false,terrain=false;
+        float xyz[3]={};
+        unsigned seed=0,squares=0;
+        float spacing=1,height=0,roughness=0.5f;
+        bool island=false;
+    };
+    inline bool studioScriptNumber(const std::string& text,float& value)
+    {
+        char* end=nullptr;value=std::strtof(text.c_str(),&end);
+        return end!=text.c_str()&&*end=='\0'&&std::isfinite(value);
+    }
+    inline bool studioScriptInput(const BlueprintDocument::Graph& g,size_t n,const std::string& pin,std::string& value)
+    {
+        if(n>=g.nodes.size())return false;
+        if(std::any_of(g.links.begin(),g.links.end(),[&](const auto& l){return l.to==n&&l.input==pin;}))return false;
+        for(const auto& v:g.nodes[n].values)if(v.pin==pin){value=v.value;return true;}
+        return false;
+    }
+    inline bool studioScriptScalar(const BlueprintDocument::Graph& g,size_t n,const std::string& pin,float& value)
+    {
+        std::string v;
+        if(studioScriptInput(g,n,pin,v))return studioScriptNumber(v,value);
+        for(const auto& l:g.links)if(l.to==n&&l.input==pin&&l.from<g.nodes.size())
+        {
+            const auto& from=g.nodes[l.from];
+            if(l.output!="value"||!(from.kind=="literal:float"||from.kind=="literal:int"||from.kind=="literal:uint"))return false;
+            return studioScriptNumber(from.ref,value);
+        }
+        return false;
+    }
+    inline bool studioScriptPosition(const BlueprintDocument::Graph& g,size_t n,float* xyz)
+    {
+        std::string v;
+        if(studioScriptInput(g,n,"place",v))
+        {
+            std::vector<std::string> parts;
+            if(!blueprintInputComponents("Vec3",v,parts)||parts.size()!=3)return false;
+            for(size_t i=0;i<3;++i)if(!studioScriptNumber(parts[i],xyz[i]))return false;
+            return true;
+        }
+        for(const auto& l:g.links)if(l.to==n&&l.input=="place"&&l.from<g.nodes.size()&&l.output=="result"&&g.nodes[l.from].kind=="make:Vec3")
+            return studioScriptScalar(g,l.from,"x",xyz[0])&&studioScriptScalar(g,l.from,"y",xyz[1])&&studioScriptScalar(g,l.from,"z",xyz[2]);
+        return false;
+    }
+    // Only the unique, direct entry chain is eligible for static previews.
+    // Branches, loops, disconnected nodes and functions remain source-site rows.
+    inline std::vector<bool> studioScriptEntryChain(const BlueprintDocument::Graph& g)
+    {
+        std::vector<bool> direct(g.nodes.size(),false);
+        if(g.name!="onEnter"||g.nodes.empty()||g.nodes[0].kind!="entry")return direct;
+        size_t current=0;
+        for(size_t i=0;i<g.nodes.size();++i)
+        {
+            if(direct[current])break;
+            direct[current]=true;
+            const auto& k=g.nodes[current].kind;
+            if(k=="branch"||k=="sequence"||k=="repeat"||k.starts_with("flow:"))break;
+            size_t next=g.nodes.size(),count=0;
+            for(const auto& l:g.links)if(l.from==current&&l.output=="then"&&l.input=="in"&&l.to<g.nodes.size()){next=l.to;++count;}
+            if(count!=1)break;
+            size_t incoming=0;
+            for(const auto& l:g.links)if(l.to==next&&l.input=="in")++incoming;
+            if(incoming!=1)break;
+            current=next;
+        }
+        return direct;
+    }
+    inline std::vector<StudioScriptObject> studioScriptObjects(const BlueprintDocument& doc,const std::string& owner)
+    {
+        std::vector<StudioScriptObject> rows;
+        for(size_t gi=0;gi<doc.graphs.size();++gi)
+        {
+            const auto& g=doc.graphs[gi];
+            if(g.owner!=owner&&doc.moduleForOwner(g.owner)!=owner)continue;
+            const auto direct=studioScriptEntryChain(g);
+            for(size_t ni=0;ni<g.nodes.size();++ni)
+            {
+                const auto& n=g.nodes[ni];const auto& k=n.kind;
+                const auto* spec=blueprintSpec(k);
+                const std::string call=spec?spec->call:std::string();
+                const bool spawn3=call=="Space::spawn"||k=="spawn:box"||k=="spawn:plane";
+                const bool spawn2=call=="Scene::spawn";
+                const bool asset=k=="actor:spawn-asset";
+                const bool land=call=="Space::land";
+                const bool generator=land||call=="Space::endlessLand"||call=="Space::voxelHills"||call=="Space::voxels"||call=="Space::grass";
+                const bool load=call=="Scene::load"||call=="Space::load";
+                const bool drawing=k.starts_with("api:Canvas:")&&spec&&!spec->pure&&
+                    (call=="rect"||call=="rectLine"||call=="roundRect"||call=="line"||call=="circle"||call=="image"||call=="imagePart"||call=="text"||call=="triangle"||call=="polygon");
+                if(!(spawn3||spawn2||asset||generator||load||drawing))continue;
+                if(asset&&g.owner==owner&&g.name=="onEnter")
+                {
+                    // Existing authored placement UI already represents valid constant asset sites.
+                    std::string id,place;std::vector<std::string> parts;
+                    const bool noPlaceLink=std::none_of(g.links.begin(),g.links.end(),[&](const auto& l){return l.to==ni&&l.input=="place";});
+                    if(studioScriptInput(g,ni,"id",id)&&doc.visualAsset(id)&&noPlaceLink&&
+                       (!studioScriptInput(g,ni,"place",place)||blueprintInputComponents("Vec3",place,parts)))continue;
+                }
+                StudioScriptObject row;row.graph=gi;row.node=ni;
+                row.label=spec?spec->title:k;
+                if(!n.displayName.empty())row.label=n.displayName;
+                const bool startup=g.owner==owner&&g.name=="onEnter"&&direct[ni];
+                if(drawing)row.reason="Draw command; no actor identity";
+                else if(load)row.reason="Scene asset; inspect native scene";
+                else if(!startup)row.reason="Dynamic / conditional / runtime site";
+                else if(spawn3&&studioScriptPosition(g,ni,row.xyz))
+                {row.marker=true;row.reason="Literal spawn site; graph editable";}
+                else if(land)
+                {
+                    float seed=0,squares=0;std::string island;
+                    if(studioScriptScalar(g,ni,"seed",seed)&&studioScriptScalar(g,ni,"squares",squares)&&
+                       studioScriptScalar(g,ni,"spacing",row.spacing)&&studioScriptScalar(g,ni,"height",row.height)&&
+                       studioScriptScalar(g,ni,"roughness",row.roughness)&&(studioScriptInput(g,ni,"island",island)||
+                        (std::none_of(g.links.begin(),g.links.end(),[&](const auto& l){return l.to==ni&&l.input=="island";})&&(island="false")=="false"))&&
+                       (island=="true"||island=="false")&&seed>=0&&seed<=16777216.f&&std::floor(seed)==seed&&
+                       squares>=32&&squares<=256&&std::fmod(squares,32.f)==0&&row.spacing>0&&row.spacing<=100&&
+                       std::abs(row.height)<=1000&&row.roughness>=0&&row.roughness<=1)
+                    {
+                        row.terrain=true;row.seed=static_cast<unsigned>(seed);row.squares=static_cast<unsigned>(squares);
+                        row.island=island=="true";row.reason="Literal terrain site; preview eligible";
+                    }
+                    else row.reason="Terrain inputs not statically resolved";
+                }
+                else if(generator)row.reason="Generator; requires isolated execution";
+                else if(spawn2)row.reason="2D spawn; requires 2D preview";
+                else row.reason="Unresolved position / asset; no fake actor";
+                rows.push_back(std::move(row));
+            }
+        }
+        return rows;
+    }
+}

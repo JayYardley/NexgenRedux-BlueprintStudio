@@ -33,6 +33,12 @@ public partial class FontWindow : Window
         Sources.ItemsSource = _sources;
         Cells.ItemsSource = _cells;
         AddFont.Click += async (_, _) => await ChooseFonts();
+        AddInstalled.Click += async (_, _) =>
+        {
+            var pick = new InstalledFontWindow();
+            await pick.ShowDialog(this);
+            foreach (InstalledFont f in pick.Chosen) await Add(f.Path, f.Face);
+        };
         RemoveFont.Click += (_, _) => Remove();
         View.SelectionChanged += (_, _) => ShowCells();
         Keep.Click += (_, _) => SetKept(Chosen(), true);
@@ -108,12 +114,37 @@ public partial class FontWindow : Window
             }
         }
         Say($"Reading {Path.GetFileName(path)}…");
+        Busy(+1, $"Reading {Path.GetFileName(path)}…");
+        try
+        {
+            await AddRead(path, face, characters);
+        }
+        finally
+        {
+            Busy(-1);
+        }
+    }
+
+    // While fonts are read, and their glyphs drawn: the spinner over the grid, for as long as any is.
+    private int _busy;
+
+    private void Busy(int by, string? what = null)
+    {
+        _busy = Math.Max(0, _busy + by);
+        if (what is not null) LoadingText.Text = what;
+        Loading.IsVisible = _busy > 0;
+    }
+
+    private async Task AddRead(string path, int face, string? characters)
+    {
         (SourceFont? font, string error) = await FontTool.List(path, face, characters ?? "");
         if (font is null)
         {
             Say($"{Path.GetFileName(path)}: {error}", true);
             return;
         }
+        LoadingText.Text = $"Drawing {font.Name}'s {font.Glyphs.Count} glyphs…";
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Render);   // the words above seen before the drawing
         font.Tint = SolidColorBrush.Parse(Tints[_sources.Count % Tints.Length]);
         _sources.Add(font);
         // All of it, where no font before has a character.
@@ -699,6 +730,6 @@ public partial class FontWindow : Window
     private void Say(string text, bool wrong = false)
     {
         Status.Text = text;
-        Status.Foreground = SolidColorBrush.Parse(wrong ? "#F0625D" : "#E8ECF5");
+        Status.Wrong = wrong;
     }
 }

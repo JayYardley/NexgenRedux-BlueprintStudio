@@ -1,6 +1,7 @@
 #include "assets/assets.h"
+#include "base/thread.h"
 #include "base/endian.h"
-#include "base/json.h"
+#include "base/json_tree.h"
 #include "base/version.h"
 #include "base/log.h"
 #include "bindings/bindings.h"
@@ -10,6 +11,7 @@
 #include "net/secure.h"
 #include "gpu/gpu.h"
 #include "input/input.h"
+#include "input/pad_mapping.h"
 #include "platform/platform.h"
 #include "screens/screens.h"
 #include "script/debugger.h"
@@ -19,10 +21,12 @@
 #if defined(NX_DESKTOP_BLUEPRINT) && !defined(NX_STUDIO_EXECUTABLE)
 #include "app/studio_launcher.h"
 #endif
+#include "video/video.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
 
 // The showcase: a main screen that opens the others.
 //
@@ -40,6 +44,9 @@
 //                   it first, and --debug-remote lets one on another machine connect
 //   --saves FOLDER  keep saves there, and keep them with --demo too
 //   --size W H      window size
+//   --reset         the engine's settings back to how they start: the GPU, window, volume, bindings and the rest
+//   --gpu NAME      draw with that GPU (d3d11, vulkan, opengl): the best there is, or the one chosen with App::gpu,
+//                   otherwise
 //   --hidden (and silent), --silent (visible window without audio), --null, --menu (open the engine's menu for a capture)
 //   --clean         with --demo: no captions over the demos, for footage
 //   --meeting PORT  be a meeting place for rooms on the internet, with no window, until stopped
@@ -49,9 +56,120 @@ namespace
 
     constexpr float kStep = 1.0f / 60.0f;
 
+    // The touch pad's two fonts, kept from frame to frame: each holds a reference, given back when the pad's size
+    // changes and when the program ends.
+    struct TouchPadFont
+    {
+        Asset* asset = nullptr;
+        u32 size = 0;
+    };
+    TouchPadFont g_touchPadFonts[2];
+
+    const Asset* touchPadFont(Assets& assets, u32 which, u32 size)
+    {
+        TouchPadFont& f = g_touchPadFonts[which];
+        if (f.asset == nullptr || f.size != size)
+        {
+            Asset* asset = assets.font("engine/freesans.sfn", size);
+            if (f.asset)
+            {
+                assets.release(f.asset);
+            }
+            f.asset = asset;
+            f.size = size;
+        }
+        return f.asset;
+    }
+
+    void forgetTouchPadFonts(Assets& assets)
+    {
+        for (TouchPadFont& f : g_touchPadFonts)
+        {
+            if (f.asset)
+            {
+                assets.release(f.asset);
+            }
+            f = TouchPadFont();
+        }
+    }
+
+    // The pad on a touch screen, over everything the game draws: faint, and brighter where it is held. A, B, X and Y in
+    // their usual colours.
+    void drawTouchPad(Canvas& canvas, Assets& assets, const TouchPad& pad, float width, float height)
+    {
+        canvas.design(width, height);
+        canvas.push();
+        canvas.setAlpha(canvas.alpha() * pad.opacity());
+        const float u = pad.unit(), line = 0.006f * u;
+        const Asset* font = touchPadFont(assets, 0, static_cast<u32>(0.04f * u));
+        const Asset* small = touchPadFont(assets, 1, static_cast<u32>(0.026f * u));
+        const gpu::Color edge = { 1, 1, 1, 0.4f }, fill = { 1, 1, 1, 0.1f }, held = { 1, 1, 1, 0.35f };
+        for (u32 i = 0; i < pad.count(); i++)
+        {
+            const TouchPad::Control& c = pad.controls()[i];
+            if (c.kind == TouchPad::Kind::Stick)
+            {
+                canvas.circle(c.x, c.y, c.radius, fill);
+                canvas.ring(c.x, c.y, c.radius, line, edge);
+                canvas.circle(c.x + c.knobX * c.radius * 0.55f, c.y + c.knobY * c.radius * 0.55f, c.radius * 0.45f, c.held ? held : edge);
+                continue;
+            }
+            if (c.kind == TouchPad::Kind::Menu)
+            {
+                // Three lines: the engine's menu.
+                canvas.circle(c.x, c.y, c.radius, c.held ? held : gpu::Color{ 0, 0, 0, 0.35f });
+                canvas.ring(c.x, c.y, c.radius, line, edge);
+                const float w = c.radius * 0.95f, t = c.radius * 0.13f;
+                for (int k = -1; k <= 1; k++)
+                {
+                    canvas.rect(c.x - w * 0.5f, c.y + static_cast<float>(k) * c.radius * 0.32f - t * 0.5f, w, t, { 1, 1, 1, 0.85f });
+                }
+                continue;
+            }
+            if (c.kind == TouchPad::Kind::Dpad)
+            {
+                canvas.circle(c.x, c.y, c.radius, fill);
+                canvas.ring(c.x, c.y, c.radius, line, edge);
+                // An arrow each way, lit while that way is held.
+                const float dirs[4][2] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
+                for (const float (&d)[2] : dirs)
+                {
+                    const bool on = (d[0] != 0 && d[0] == c.knobX) || (d[1] != 0 && d[1] == c.knobY);
+                    const gpu::Color color = on ? gpu::Color{ 1, 1, 1, 0.85f } : edge;
+                    const float tipX = c.x + d[0] * c.radius * 0.8f, tipY = c.y + d[1] * c.radius * 0.8f;
+                    const float baseX = c.x + d[0] * c.radius * 0.45f, baseY = c.y + d[1] * c.radius * 0.45f, w = c.radius * 0.28f;
+                    canvas.triangle({ tipX, tipY }, { baseX - d[1] * w, baseY + d[0] * w }, { baseX + d[1] * w, baseY - d[0] * w }, color, color, color);
+                }
+                continue;
+            }
+            gpu::Color tint = { 1, 1, 1, 1 };
+            switch (c.button)
+            {
+            case Button::A: tint = { 0.35f, 0.85f, 0.35f, 1 }; break;
+            case Button::B: tint = { 0.95f, 0.35f, 0.3f, 1 }; break;
+            case Button::X: tint = { 0.3f, 0.55f, 1, 1 }; break;
+            case Button::Y: tint = { 1, 0.85f, 0.25f, 1 }; break;
+            default: break;
+            }
+            canvas.circle(c.x, c.y, c.radius, { tint.r, tint.g, tint.b, c.held ? 0.55f : 0.14f });
+            canvas.ring(c.x, c.y, c.radius, line, { tint.r, tint.g, tint.b, 0.6f });
+            const char* label = touchPadLabel(c.button);
+            const Asset* f = label[1] && label[2] ? small : font;
+            if (f && f->ready)
+            {
+                // From the top of the line, which has room above the capitals: these put them in the middle.
+                const float size = label[1] && label[2] ? 0.026f * u : 0.04f * u;
+                canvas.text(*f, label, c.x, c.y - size * 0.41f, { 1, 1, 1, c.held ? 1.0f : 0.7f }, Align::Center);
+            }
+        }
+        canvas.pop();
+    }
+
     struct Options
     {
         const char* screen = nullptr;
+        const char* gpu = nullptr;     // --gpu: which GPU to draw with
+        bool reset = false;            // --reset: the engine's settings back to how they start
         const char* capture = nullptr;
         const char* docs = nullptr;
         const char* saves = nullptr;
@@ -64,6 +182,7 @@ namespace
         bool bench = false;
         size_t budget = 0;
         u32 width = 1280, height = 720;
+        bool sized = false;        // the size was given: not the one the window was left at
         bool hidden = false;
         bool silent = false;
         bool clean = false;        // demos without their captions, for footage
@@ -358,7 +477,7 @@ namespace
         const char* m_only;
         float m_left = kAtHome;
         u32 m_next = 0;
-        char m_script[400] = {};
+        char m_script[Screens::kMostDemo] = {};
         float m_length = 0;
         const char* m_at = m_script;
         float m_hold = 0;
@@ -503,7 +622,7 @@ namespace
     // kept by too) and the screen it opens on. Without one, the showcase.
     struct Game
     {
-        char title[64] = "Nexgen";
+        char title[64] = "Nexgen Redux";
         char folder[64] = "showcase";
         char home[64] = "main";
     };
@@ -519,16 +638,23 @@ namespace
         {
             return game;
         }
-        const char* text = reinterpret_cast<const char*>(file.data);
-        char folder[64] = "", home[64] = "";
-        jsonString(text, "title", game.title, sizeof(game.title));
+        // What was read whole is kept even if the file goes wrong further on.
+        JsonTree tree;
+        tree.parse(reinterpret_cast<const char*>(file.data), file.size);
+        const JsonTree::Value top = tree.root();
+        if (top["title"].isString())
+        {
+            snprintf(game.title, sizeof(game.title), "%s", top["title"].text());
+        }
         // A folder's name alone: nothing above the media, nor in another folder.
         const auto plain = [](const char* name) { return name[0] && name[0] != '.' && !strpbrk(name, "/\\:"); };
-        if (jsonString(text, "folder", folder, sizeof(folder)) && plain(folder))
+        const char* folder = top["folder"].text();
+        if (plain(folder) && strlen(folder) < sizeof(game.folder))
         {
             snprintf(game.folder, sizeof(game.folder), "%s", folder);
         }
-        if (jsonString(text, "home", home, sizeof(home)) && plain(home))
+        const char* home = top["home"].text();
+        if (plain(home) && strlen(home) < sizeof(game.home))
         {
             snprintf(game.home, sizeof(game.home), "%s", home);
         }
@@ -536,9 +662,43 @@ namespace
         return game;
     }
 
+    // Gamepads the engine doesn't know, from SDL's gamecontrollerdb.txt: the engine's own folder's, then the game's
+    // shared folder's, which wins. Looked for first, so that none says nothing.
+    void readPadMappings(Platform& platform, const char* folder)
+    {
+        char shared[96];
+        snprintf(shared, sizeof(shared), "%s/shared", folder);
+        for (const char* where : { "engine", static_cast<const char*>(shared) })
+        {
+            bool there = false;
+            platform.list(where, false, [](const char* name, void* user) { *static_cast<bool*>(user) = *static_cast<bool*>(user) || strcmp(name, "gamecontrollerdb.txt") == 0; }, &there);
+            char path[128];
+            snprintf(path, sizeof(path), "%s/gamecontrollerdb.txt", where);
+            FileData file;
+            if (there && platform.readFile(path, file, MemTag::General))
+            {
+                NX_INFO("%s: %u gamepads", path, addPadMappings(reinterpret_cast<const char*>(file.data)));
+            }
+        }
+    }
+
     bool run(Platform& platform, const Options& options)
     {
         const Game game = readGame(platform);
+        readPadMappings(platform, game.folder);
+        // Which GPU: --gpu, else the one chosen last time (kept with the engine's settings), else the best that starts.
+        char chosenGpu[32] = "";
+        if (options.gpu)
+        {
+            snprintf(chosenGpu, sizeof(chosenGpu), "%s", options.gpu);
+        }
+        else if (!options.null && !options.reset && gpu::backendCount() > 1)
+        {
+            Save settings;
+            settings.setReadOnly();
+            settings.init(platform, game.folder);
+            snprintf(chosenGpu, sizeof(chosenGpu), "%s", settings.get("gpu", ""));
+        }
         WindowDesc window;
 #ifdef NX_STUDIO_EXECUTABLE
         window.title = "Nexgen Blueprint Studio";
@@ -552,7 +712,7 @@ namespace
         {
             return false;
         }
-        gpu::Device* device = options.null ? gpu::createNullDevice(options.width, options.height) : gpu::createDevice(platform.nativeWindow());
+        gpu::Device* device = options.null ? gpu::createNullDevice(options.width, options.height) : gpu::createDevice(platform.nativeWindow(), chosenGpu);
         if (device == nullptr)
         {
             return false;
@@ -565,6 +725,10 @@ namespace
             Canvas canvas;
             SolidMeshes solids;
             Input input;
+            if (platform.handheld())
+            {
+                input.touchPad().setTouchDevice(true);
+            }
             Audio audio;
             Save save;
             Net net;
@@ -609,8 +773,15 @@ namespace
             {
                 save.setReadOnly();
             }
-            loadSettings(services);
+            // The window as it was left, unless this is a run to repeat: a capture, a tour, a demo, a size given.
+            const bool ownWindow = !(options.frames || options.tour || options.demo > 0 || options.docs || options.hidden || options.null || options.sized);
+            if (options.reset)
+            {
+                resetSettings(services);
+            }
+            loadSettings(services, ownWindow);
             services.development = options.dev;
+            services.everyScreen = options.tour > 0;
             services.debugger = &debugger;
             // While scripts are stopped the window still answers, though nothing in it moves.
             debugger.setIdle([](void* user) { static_cast<Platform*>(user)->pumpEvents(); }, &platform);
@@ -671,9 +842,34 @@ namespace
                 double last = platform.seconds();
                 double nextLook = 0;
                 float unspent = 0, between = 0;
+                // Put to sleep: the screen writes what it must, and then the engine, before the system freezes it.
+                struct Sleeper
+                {
+                    Screens* screens;
+                    Services* services;
+                    Save* save;
+                    bool ownWindow;
+                } sleeper = { &screens, &services, &save, ownWindow };
+                platform.onSleep([](void* user, bool asleep)
+                {
+                    Sleeper& s = *static_cast<Sleeper*>(user);
+                    NX_INFO(asleep ? "put to sleep" : "woken");
+                    s.screens->sleep(asleep);
+                    s.services->audio->suspend(asleep);   // no sound, and no listening, while away
+                    if (asleep)
+                    {
+                        saveSettings(*s.services, s.ownWindow);
+                        s.save->flush();
+                    }
+                }, &sleeper);
+                bool keyboardShown = false, awake = false;
                 int frame = 0;
                 while (!done && platform.pumpEvents() && !screens.quitRequested())
                 {
+                    if (platform.takeClose() && screens.closeAsked())
+                    {
+                        break;
+                    }
                     const double now = platform.seconds();
                     if (frame == 30)
                     {
@@ -770,11 +966,41 @@ namespace
                         {
                             platform.rumble(i, heavy, light);
                         }
+                        if (input.triggersChanged(i, heavy, light))
+                        {
+                            platform.rumbleTriggers(i, heavy, light);
+                        }
                     }
+                    // Script threads taking turns with the frame, where there are no threads (the web): a few milliseconds.
+                    takeTurns(0.006);
+                    if (input.touchPad().takeClick())
+                    {
+                        platform.click();
+                    }
+                    // The system's keyboard while something is typed into without a pad.
+                    if (input.typing() != keyboardShown)
+                    {
+                        keyboardShown = input.typing();
+                        platform.showKeyboard(keyboardShown);
+                    }
+                    // The screen kept on while the game asks, or a film plays: the system's own sleep otherwise.
+                    if ((services.keepAwake || Video::anyPlaying()) != awake)
+                    {
+                        awake = !awake;
+                        platform.keepAwake(awake);
+                    }
+
                     const double updated = platform.seconds();
                     updating += updated - now;
                     const double updateMs=(updated-now)*1000.0;
-                    if (device->beginFrame({ 0, 0, 0, 1 }))
+                    // Hidden, nothing is drawn: presenting to a window that can't be seen waits until it can, and on UWP
+                    // that is never, as it is hidden before it is put to sleep.
+                    const bool seen = platform.visible();
+                    if (!seen)
+                    {
+                        platform.sleep(0.03);
+                    }
+                    if (seen && device->beginFrame({ 0, 0, 0, 1 }))
                     {
                         canvas.begin();
 #ifdef NX_STUDIO_EXECUTABLE
@@ -785,8 +1011,29 @@ namespace
 #ifdef NX_STUDIO_EXECUTABLE
                         if(studio.active()&&studio.previewing())studio.drawPreviewOverlay(canvas);
 #endif
-                        // Where nothing else shows the pointer, it is drawn here: an arrow, outlined.
-                        if ((platform.drawsPointer() && input.raw().hasMouse) || input.stickPointing())
+                        // What is drawn over it is laid out in pixels; the screen's own size is put back after, as a
+                        // press is read in it until the next frame.
+                        const float designWidth = canvas.width(), designHeight = canvas.height();
+                        if (input.touchPad().shown() || input.touchPad().menuShown())
+                        {
+                            u32 w = 0, h = 0;
+                            device->size(w, h);
+                            drawTouchPad(canvas, assets, input.touchPad(), static_cast<float>(w), static_cast<float>(h));
+                        }
+                        // Where nothing else shows the pointer, it is drawn here: a script's picture, or an arrow, outlined.
+                        i32 hotX = 0, hotY = 0;
+                        const Asset* picture = drawnPointer(hotX, hotY);
+                        if (picture && (input.raw().hasMouse || input.stickPointing()))
+                        {
+                            u32 w = 0, h = 0;
+                            device->size(w, h);
+                            canvas.design(static_cast<float>(w), static_cast<float>(h));
+                            // Its own pixels on a computer; a console's screen is seen from further away.
+                            const float k = platform.drawsPointer() && h > 480 ? static_cast<float>(h) / 480 : 1;
+                            canvas.image(*picture, input.raw().mouseX - static_cast<float>(hotX) * k, input.raw().mouseY - static_cast<float>(hotY) * k,
+                                         static_cast<float>(picture->width) * k, static_cast<float>(picture->height) * k, { 1, 1, 1, 1 });
+                        }
+                        else if ((platform.drawsPointer() && input.raw().hasMouse) || input.stickPointing())
                         {
                             u32 w = 0, h = 0;
                             device->size(w, h);
@@ -800,6 +1047,7 @@ namespace
                         {
                             demo.caption(services);
                         }
+                        canvas.design(designWidth, designHeight);
                         canvas.end();
                         const double submitted=platform.seconds();
                         drawing += submitted - updated;
@@ -814,6 +1062,11 @@ namespace
                             NX_ERROR("the recording stopped");
                             done = true;
                         }
+                    }
+                    else if (seen)
+                    {
+                        // No frame could be begun (a lost device, a window of no size): not at full speed meanwhile.
+                        platform.sleep(0.03);
                     }
                     host.collectStep();
                     frame++;
@@ -845,29 +1098,34 @@ namespace
                     ok = saveCapture(*device, options.capture) && ok;
                 }
             }
+            platform.onSleep(nullptr, nullptr);   // the sleeper it was given is gone
 #ifdef NX_STUDIO_EXECUTABLE
             studio.stopPreview(services);
             studio.recover(services);
             studio.close(services);
 #endif
             screens.shutdown();
+            forgetPointerPicture();
+            forgetTouchPadFonts(assets);
             // No pad goes on shaking after the program has gone.
             for (u32 i = 0; i < kMaxPads; i++)
             {
                 platform.rumble(i, 0, 0);
+                platform.rumbleTriggers(i, 0, 0);
             }
             coroutines.shutdown();
             host.shutdown();
             audio.shutdown();
-            saveSettings(services);
+            saveSettings(services, ownWindow);
             save.flush();
+            // Web reads are called off first, so trim doesn't sit waiting for a slow server.
+            webStop();
             assets.trim();
             if (ok && assets.stats().inUse)
             {
                 NX_ERROR("%u assets were still held", static_cast<unsigned>(assets.stats().inUse));
                 ok = false;
             }
-            webStop();
             net.shutdown();
             solids.shutdown();
             canvas.shutdown();
@@ -927,15 +1185,28 @@ int main()
 {
     const int argc = 0;  // a title has no command line
     char** argv = nullptr;
+#elif defined(_WIN32) && defined(NX_STUDIO_EXECUTABLE)
+int studioMain(int argc,char** argv)
+{
 #else
 int main(int argc, char** argv)
 {
 #endif
     Options options;
     const auto value = [&](int& i) { return i + 1 < argc ? argv[++i] : ""; };
+    std::vector<std::string> forGame;
     for (int i = 1; i < argc; i++)
     {
         const char* a = argv[i];
+        if (strcmp(a, "--") == 0)
+        {
+            // The rest is the game's own.
+            for (int k = i + 1; k < argc; k++)
+            {
+                forGame.push_back(argv[k]);
+            }
+            break;
+        }
         if (strcmp(a, "--version") == 0)
         {
             printf("Nexgen %s%s%s\n", NX_VERSION, NX_COMMIT[0] ? " " : "", NX_COMMIT);
@@ -951,7 +1222,9 @@ int main(int argc, char** argv)
         else if (strcmp(a, "--tour") == 0) options.tour = atoi(value(i));
         else if (strcmp(a, "--demo") == 0) options.demo = static_cast<float>(atof(value(i)));
         else if (strcmp(a, "--budget") == 0) options.budget = static_cast<size_t>(atof(value(i)) * 1024 * 1024);
-        else if (strcmp(a, "--size") == 0) { options.width = static_cast<u32>(atoi(value(i))); options.height = static_cast<u32>(atoi(value(i))); }
+        else if (strcmp(a, "--gpu") == 0) options.gpu = value(i);
+        else if (strcmp(a, "--reset") == 0) options.reset = true;
+        else if (strcmp(a, "--size") == 0) { options.width = static_cast<u32>(atoi(value(i))); options.height = static_cast<u32>(atoi(value(i))); options.sized = true; }
         else if (strcmp(a, "--hidden") == 0) options.hidden = true;
         else if (strcmp(a, "--silent") == 0) options.silent = true;
         else if (strcmp(a, "--clean") == 0) options.clean = true;
@@ -969,6 +1242,7 @@ int main(int argc, char** argv)
         else if (strcmp(a, "--meeting") == 0) options.meeting = atoi(value(i));
     }
 
+    nx::setGameArguments(forGame);
 #ifdef NX_STUDIO_EXECUTABLE
     // Bare executable opens the project library. Explicit --blueprint-studio
     // remains a direct graph entry for existing automation and recovery tools.
@@ -1016,3 +1290,5 @@ int main(int argc, char** argv)
     NX_INFO("%s", ok ? "EXIT OK" : "EXIT FAILED");
     return ok ? 0 : 1;
 }
+
+

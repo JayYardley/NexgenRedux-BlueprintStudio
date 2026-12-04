@@ -19,7 +19,7 @@ namespace nx::test
     void expect(bool ok, const char* expression, const char* file, int line);
 
     // Returns the number of failed checks.
-    int runAll();
+    int runAll(const char* only = nullptr);
 }
 
 #define NX_TEST(id) \

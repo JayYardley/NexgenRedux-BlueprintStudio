@@ -5,7 +5,8 @@
 
 #include "assets/bitmap_font.h"
 #include "assets/decode.h"
-#include "base/json.h"
+#include "input/pad_mapping.h"
+#include "base/json_tree.h"
 
 using namespace nx;
 using namespace nx::test;
@@ -358,10 +359,30 @@ NX_TEST(canvasBatches)
     w.device->endFrame();
     NX_EXPECT(w.canvas.draws() == 5 && w.device->stats().rejected == 0);
 
+#if defined(NX_GPU_DESKTOP_STREAM)
+    // A busy four-pane authoring frame must not exhaust the old 65536-vertex
+    // stream before its popup menus are drawn. Flush each pane separately.
+    w.device->beginFrame({});
+    w.canvas.begin();
+    for (int pane = 0; pane < 4; ++pane)
+    {
+        for (int i = 0; i < 4000; ++i)
+        {
+            w.canvas.rect(0, 0, 1, 1, {});
+        }
+        w.canvas.clip(0, 0, 1280, 720);
+        w.canvas.noClip();
+    }
+    w.canvas.rect(10, 10, 200, 28, {});
+    w.canvas.end();
+    w.device->endFrame();
+    NX_EXPECT(w.device->stats().vertices == 96006 && w.device->stats().rejected == 0);
+#endif
+
     // Far too much in one frame is left out, not written past the end.
     w.device->beginFrame({});
     w.canvas.begin();
-    for (int i = 0; i < 40000; i++)
+    for (u32 i = 0; i < gpu::kStreamVertices / 6 + 1024; i++)
     {
         w.canvas.rect(0, 0, 1, 1, {});
     }
@@ -390,6 +411,84 @@ NX_TEST(designFitsAnyScreen)
     NX_EXPECT(corner.x == 0 && corner.y == 0);
 }
 
+NX_TEST(onScreenPadIsPadZero)
+{
+    Input input;
+    input.setScreen(1600, 720);
+    input.touchPad().setLayout(TouchLayout::Full);
+    InputState s;
+    // Not unless it is played on a touch device, touched or not.
+    const TouchPad& pad = input.touchPad();
+    s.touch(1, 800, 100, true);
+    input.update(s, 1.0f / 60);
+    s.settle();
+    NX_EXPECT(!pad.shown() && !pad.menuShown() && !input.raw().pads[0].connected && input.raw().touchCount == 1);
+    // On one: drawn at once. A, low on the right: pad 0's A, and not a touch the game sees, nor the mouse's click a first
+    // finger makes.
+    input.touchPad().setTouchDevice(true);
+    input.update(s, 1.0f / 60);
+    s.settle();
+    NX_EXPECT(pad.shown() && input.raw().touchCount == 1);
+    const TouchPad::Control* a = nullptr;
+    const TouchPad::Control* dpad = nullptr;
+    for (u32 i = 0; i < pad.count(); i++)
+    {
+        a = pad.controls()[i].button == Button::A ? &pad.controls()[i] : a;
+        dpad = pad.controls()[i].kind == TouchPad::Kind::Dpad ? &pad.controls()[i] : dpad;
+    }
+    NX_EXPECT(a && dpad && a->x > 800 && dpad->x < 800);
+    s.touch(1, 800, 100, false);
+    s.touch(2, a->x, a->y, true);
+    s.mouseX = a->x;
+    s.mouseY = a->y;
+    s.mouseButtons[0] = true;
+    s.hasMouse = true;
+    input.update(s, 1.0f / 60);
+    s.settle();
+    NX_EXPECT(input.raw().pads[0].connected && input.raw().pads[0].down(Button::A) && input.raw().touchCount == 0 && !input.raw().mouseButtons[0]);
+    NX_EXPECT(input.held(Action::Accept) && input.usingPad());
+    // The d-pad, held above its middle and slid off it: still up, as the thumb keeps it.
+    s.touch(2, a->x, a->y, false);
+    s.touch(3, dpad->x, dpad->y - dpad->radius * 0.8f, true);
+    input.update(s, 1.0f / 60);
+    s.settle();
+    NX_EXPECT(input.raw().pads[0].down(Button::Up) && !input.raw().pads[0].down(Button::A));
+    s.touch(3, dpad->x, dpad->y - dpad->radius * 3, true);
+    input.update(s, 1.0f / 60);
+    s.settle();
+    NX_EXPECT(input.raw().pads[0].down(Button::Up) && input.raw().touchCount == 0);
+    // A key hides it; a real pad does too, and is pad 0 itself.
+    s.touch(3, 0, 0, false);
+    s.keys[static_cast<size_t>(Key::Space)] = true;
+    input.update(s, 1.0f / 60);
+    s.settle();
+    NX_EXPECT(!pad.shown());
+    s.keys[static_cast<size_t>(Key::Space)] = false;
+    s.touch(4, 10, 10, true);
+    s.pads[1].connected = true;
+    input.update(s, 1.0f / 60);
+    s.settle();
+    NX_EXPECT(!pad.shown() && !input.raw().pads[0].connected && input.raw().touchCount == 1);
+    // Off: no pad, but a button for the engine's menu, top right, which is Escape; and none if the game has its own.
+    s.pads[1].connected = false;
+    input.touchPad().setLayout(TouchLayout::Off);
+    input.update(s, 1.0f / 60);
+    s.settle();
+    NX_EXPECT(!pad.shown() && pad.menuShown() && pad.count() == 1 && !input.raw().pads[0].connected);
+    const TouchPad::Control& menu = pad.controls()[0];
+    NX_EXPECT(menu.kind == TouchPad::Kind::Menu && menu.x > 1400 && menu.y < 100);
+    s.touch(4, menu.x, menu.y, true);
+    input.update(s, 1.0f / 60);
+    s.settle();
+    NX_EXPECT(input.raw().keys[static_cast<size_t>(Key::Escape)] && input.raw().touchCount == 0 && pad.menuShown());
+    s.touch(4, 0, 0, false);
+    input.touchPad().setMenuButton(false);
+    s.touch(5, 10, 10, true);
+    input.update(s, 1.0f / 60);
+    s.settle();
+    NX_EXPECT(!pad.menuShown() && !input.raw().keys[static_cast<size_t>(Key::Escape)] && input.raw().touchCount == 1);
+}
+
 NX_TEST(stickMovesAPointer)
 {
     Input input;
@@ -399,24 +498,28 @@ NX_TEST(stickMovesAPointer)
     s.pads[0].leftX = 1;
     // Not unless the player chose it and the screen wants one: until then the stick moves.
     input.update(s, 1.0f / 60);
+    s.settle();
     NX_EXPECT(!input.stickPointing() && input.move().x > 0.9f);
     input.setStickPointer(true);
     input.setWantsPointer(true);
     for (int i = 0; i < 30; i++)
     {
         input.update(s, 1.0f / 60);
+    s.settle();
     }
     NX_EXPECT(input.stickPointing() && input.raw().hasMouse && input.raw().mouseX > 400 && input.raw().mouseX < 640 && input.move().x == 0);
     // A clicks, and is not also Accept.
     s.pads[0].leftX = 0;
     s.pads[0].buttons = 1u << static_cast<u32>(Button::A);
     input.update(s, 1.0f / 60);
+    s.settle();
     NX_EXPECT(input.raw().mouseButtons[0] && !input.held(Action::Accept));
     // Kept on the screen.
     s.pads[0].leftX = 1;
     for (int i = 0; i < 300; i++)
     {
         input.update(s, 1.0f / 60);
+    s.settle();
     }
     NX_EXPECT(input.raw().mouseX <= 639);
     // A mouse that moves takes over.
@@ -425,10 +528,12 @@ NX_TEST(stickMovesAPointer)
     s.mouseX = 100;
     s.mouseY = 50;
     input.update(s, 1.0f / 60);
+    s.settle();
     NX_EXPECT(input.raw().mouseX == 100 && input.raw().mouseY == 50);
     input.setWantsPointer(false);
     s.pads[0].leftX = 1;
     input.update(s, 1.0f / 60);
+    s.settle();
     NX_EXPECT(!input.stickPointing() && input.move().x > 0.9f);
 }
 
@@ -438,6 +543,7 @@ NX_TEST(inputRumble)
     InputState s;
     s.pads[0].connected = s.pads[1].connected = true;
     input.update(s, 1.0f / 60);
+    s.settle();
     float heavy = -1, light = -1;
     NX_EXPECT(!input.rumbleChanged(0, heavy, light));   // still, and the platform already knows
     input.rumble(-1, 0.8f, 0.3f, 0.5f);
@@ -450,6 +556,7 @@ NX_TEST(inputRumble)
     for (int i = 0; i < 40; i++)
     {
         input.update(s, 1.0f / 60);
+    s.settle();
     }
     NX_EXPECT(input.rumbleChanged(0, heavy, light) && heavy == 0 && light == 0);   // its half second is over
     NX_EXPECT(!input.rumbleChanged(1, heavy, light));                              // a second, not over yet
@@ -458,6 +565,14 @@ NX_TEST(inputRumble)
     input.setRumbleOn(true);
     input.stopRumble();
     NX_EXPECT(!input.rumbleChanged(1, heavy, light));
+
+    // On a touch device the first player's rumbles with no pad there: the phone's own.
+    Input phone;
+    phone.touchPad().setTouchDevice(true);
+    phone.update(InputState(), 1.0f / 60);
+    phone.rumble(-1, 0.6f, 0, 0.5f);
+    NX_EXPECT(phone.rumbleChanged(0, heavy, light) && heavy == 0.6f);
+    NX_EXPECT(!phone.rumbleChanged(1, heavy, light));   // the others still need a pad
 }
 
 NX_TEST(inputActions)
@@ -466,23 +581,29 @@ NX_TEST(inputActions)
     InputState s;
     s.keys[static_cast<size_t>(Key::Up)] = true;
     input.update(s, 1.0f / 60);
+    s.settle();
     NX_EXPECT(input.pressed(Action::Up) && input.held(Action::Up) && input.repeated(Action::Up) && input.move().y == -1);
     input.update(s, 1.0f / 60);
+    s.settle();
     NX_EXPECT(!input.pressed(Action::Up) && input.held(Action::Up) && !input.repeated(Action::Up));
     int repeats = 0;
     for (int i = 0; i < 60; i++)
     {
         input.update(s, 1.0f / 60);
+    s.settle();
         repeats += input.repeated(Action::Up);
     }
     NX_EXPECT(repeats >= 4 && repeats <= 6);
     input.consume();
     input.update(s, 1.0f / 60);
+    s.settle();
     NX_EXPECT(!input.held(Action::Up));  // still down, so still ignored
     s = {};
     input.update(s, 1.0f / 60);
+    s.settle();
     s.keys[static_cast<size_t>(Key::Up)] = true;
     input.update(s, 1.0f / 60);
+    s.settle();
     NX_EXPECT(input.pressed(Action::Up));
 
     // Holding Back reaches the menu; tapping it doesn't.
@@ -492,17 +613,20 @@ NX_TEST(inputActions)
     for (int i = 0; i < 20; i++)
     {
         input.update(s, 1.0f / 60);
+    s.settle();
     }
     NX_EXPECT(!input.held(Action::Menu));
     for (int i = 0; i < 20; i++)
     {
         input.update(s, 1.0f / 60);
+    s.settle();
     }
     NX_EXPECT(input.held(Action::Menu) && input.usingPad());
 
     s = {};
     s.keys[static_cast<size_t>(Key::Right)] = s.keys[static_cast<size_t>(Key::Down)] = true;
     input.update(s, 1.0f / 60);
+    s.settle();
     NX_EXPECT(input.move().dot(input.move()) < 1.0001f);  // diagonals are no faster
     Action a;
     NX_EXPECT(Input::parse("fire", a) && a == Action::Fire && !Input::parse("nonsense", a));
@@ -510,26 +634,58 @@ NX_TEST(inputActions)
 
 NX_TEST(jsonReadsWhatItShouldAndNothingElse)
 {
+    // As game.json and screen.json are read: names at the top, with what is inside things passed over.
     const char* text = "{ \"skip\": { \"title\": [1, {\"x\": \"}\"}, true] }, \"title\": \"A \\\"b\\\" \\u00e9\\n\", \"order\": -12.5 }";
-    char out[32];
-    double number = 0;
-    NX_EXPECT(jsonString(text, "title", out, sizeof(out)) && strcmp(out, "A \"b\" \xC3\xA9\n") == 0);
-    NX_EXPECT(jsonNumber(text, "order", number) && number == -12.5);
-    NX_EXPECT(!jsonString(text, "order", out, sizeof(out)) && !jsonNumber(text, "title", number) && !jsonString(text, "none", out, sizeof(out)));
-    NX_EXPECT(jsonString(text, "title", out, 4) && strcmp(out, "A \"") == 0);
-    for (const char* bad : { "", "{", "{\"a\"", "{\"a\":", "{\"a\":\"", "{\"a\":\"\\", "{\"a\":\"\\u12", "[1]", "{\"b\":[[[[,\"a\":\"x\"}", "{\"b\":tru,\"a\":\"x\"}" })
+    JsonTree tree;
+    NX_EXPECT(tree.parse(text, strlen(text)));
+    const JsonTree::Value top = tree.root();
+    NX_EXPECT(strcmp(top["title"].text(), "A \"b\" \xC3\xA9\n") == 0);
+    NX_EXPECT(top["order"].isNumber() && top["order"].exact() == -12.5);
+    NX_EXPECT(!top["order"].isString() && !top["title"].isNumber() && !top["none"].exists());
+    for (const char* bad : { "", "{", "{\"a\"", "{\"a\":", "{\"a\":\"", "{\"a\":\"\\", "{\"a\":\"\\u12", "{\"b\":[[[[,\"a\":\"x\"}", "{\"b\":tru,\"a\":\"x\"}" })
     {
-        NX_EXPECT(!jsonString(bad, "a", out, sizeof(out)));
+        JsonTree broken;
+        NX_EXPECT(!broken.parse(bad, strlen(bad)) && !broken.root()["a"].isString());
     }
     std::string deep = "{\"b\":";
     deep.append(100000, '[');
-    NX_EXPECT(!jsonString(deep.c_str(), "a", out, sizeof(out)));
+    JsonTree tooDeep;
+    NX_EXPECT(!tooDeep.parse(deep.c_str(), deep.size()) && !tooDeep.root()["a"].isString());
 }
 
 NX_TEST(everyScriptCallIsDescribed)
 {
     Rig w;
     NX_EXPECT(w.ok && w.documented > 100);
+}
+
+NX_TEST(menuIsChosenWithAMouseOrFinger)
+{
+    Rig w;
+    NX_EXPECT(w.screens.init(w.services, "showcase", "main"));
+    w.step(5);
+    w.press(Action::Accept);
+    w.step(5);
+    w.press(Action::Menu);
+    NX_EXPECT(w.screens.menuOpen() && w.screens.depth() == 2);
+    InputState& s = w.platform.state;
+    s.hasMouse = true;
+    // Off the items: nothing.
+    s.mouseX = 640;
+    s.mouseY = 100;
+    s.mouseButtons[0] = true;
+    w.step(2);
+    s.mouseButtons[0] = false;
+    w.step(2);
+    NX_EXPECT(w.screens.menuOpen() && w.screens.depth() == 2);
+    // Pressed and let go on Main menu, the third of three, drawn 720 high as engine/menu.as lays them out.
+    s.mouseY = (720 - (110 + 3 * 62)) * 0.5f + 76 + 2 * 62 + 26;
+    s.mouseButtons[0] = true;
+    w.step(2);
+    s.mouseButtons[0] = false;
+    w.step(2);
+    NX_EXPECT(!w.screens.menuOpen() && w.screens.depth() == 1 && strcmp(w.screens.current(), "main") == 0);
+    s.hasMouse = false;
 }
 
 NX_TEST(screensOpenAndComeBack)
@@ -607,6 +763,27 @@ NX_TEST(blueprintStudioIsAnOptionalHomeMenuAction)
     w.press(Action::Accept);
     NX_EXPECT(launched == 2 && w.screens.quitRequested());
 }
+
+#ifdef NX_DESKTOP_BLUEPRINT
+NX_TEST(blueprintStudioIsFirstMachineSpecificShowcaseTile)
+{
+    Rig w;
+    NX_EXPECT(w.screens.init(w.services, "showcase", "main"));
+    w.step(5);
+    const u32 originalCount=w.screens.count();
+    static int launched=0;
+    launched=0;
+    w.screens.setBlueprintProjectLauncher([](){++launched;return true;});
+    NX_EXPECT(w.screens.count()==originalCount+1);
+    const auto* tile=w.screens.info(0);
+    NX_EXPECT(tile&&strcmp(tile->id,"blueprint-projects")==0&&strcmp(tile->category,"This machine")==0);
+    w.screens.push("blueprint-projects");
+    w.step(2);
+    NX_EXPECT(launched==1&&w.screens.depth()==1&&strcmp(w.screens.current(),"main")==0);
+    w.screens.setBlueprintProjectLauncher(nullptr);
+    NX_EXPECT(w.screens.count()==originalCount);
+}
+#endif
 
 NX_TEST(brokenScreensDontStopTheApp)
 {
@@ -704,4 +881,86 @@ NX_TEST(everythingIsGivenBack)
         w.step(10);
     }
     NX_EXPECT(memStatsTotal().count == before);
+}
+
+NX_TEST(fingersComeAndGo)
+{
+    Input input;
+    InputState s;
+    s.touch(7, 10, 20, true);
+    input.update(s, 0.016f);
+    s.settle();
+    NX_EXPECT(input.raw().touchCount == 1 && input.touchStarted(0));
+    s.touch(9, 30, 40, true);
+    s.touch(7, 12, 22, true);   // moved
+    input.update(s, 0.016f);
+    s.settle();
+    NX_EXPECT(input.raw().touchCount == 2 && !input.touchStarted(0) && input.touchStarted(1));
+    NX_EXPECT(input.raw().touches[0].x == 12 && input.raw().touches[1].id == 9);
+    s.touch(7, 0, 0, false);    // the first lifted: the second is first now
+    input.update(s, 0.016f);
+    s.settle();
+    NX_EXPECT(input.raw().touchCount == 1 && input.raw().touches[0].id == 9 && !input.touchStarted(0));
+    for (u32 id = 100; id < 120; id++)
+    {
+        s.touch(id, 1, 1, true);
+    }
+    NX_EXPECT(s.touchCount == InputState::kTouches);
+}
+NX_TEST(quickTapSeenOnce)
+{
+    // Down and up between two frames: the frame sees it, as it does a quick key press, and the next doesn't.
+    Input input;
+    InputState s;
+    s.touch(3, 5, 6, true);
+    s.touch(3, 0, 0, false);
+    input.update(s, 0.016f);
+    NX_EXPECT(input.raw().touchCount == 1 && input.touchStarted(0) && input.raw().touches[0].x == 5);
+    s.settle();
+    input.update(s, 0.016f);
+    NX_EXPECT(input.raw().touchCount == 0);
+}
+
+NX_TEST(padMappingsReadAndMap)
+{
+    PadMapping m;
+    // A line for this system, and one for another, which is left out.
+    char line[300];
+    snprintf(line, sizeof(line), "03000000aaaa0000bbbb000001000000,Test Pad,a:b2,b:b0,start:b9,leftx:a0,lefty:a1~,righttrigger:a5,lefttrigger:+a4,dpup:h0.1,dpleft:-a2,platform:%s", padPlatform());
+    NX_EXPECT(parsePadMapping(line, m) && !strcmp(m.name, "Test Pad"));
+    NX_EXPECT(!parsePadMapping("03000000aaaa0000bbbb000001000000,Elsewhere,a:b0,platform:Nowhere", m));
+    NX_EXPECT(!parsePadMapping("# a comment", m) && !parsePadMapping("short,Pad,a:b0", m));
+    NX_EXPECT(addPadMappings(line) == 1);
+    char guid[33];
+    padGuid(3, 0xaaaa, 0xbbbb, 1, guid);
+    NX_EXPECT(!strcmp(guid, "03000000aaaa0000bbbb000001000000"));
+    padGuid(3, 0xaaaa, 0xbbbb, 7, guid);   // another version: found all the same
+    const PadMapping* found = findPadMapping(guid);
+    NX_EXPECT(found && !strcmp(found->name, "Test Pad"));
+    RawPad raw;
+    raw.buttons[2] = true;     // A
+    raw.axes[0] = 1;           // right
+    raw.axes[1] = 1;           // turned over: up, which is down to SDL, so down to the engine
+    raw.axes[5] = 1;           // a whole axis: all the way
+    raw.axes[4] = -1;          // half of one: none
+    raw.axes[2] = -0.9f;       // the d-pad's left, from an axis
+    raw.hats[0] = 1;
+    const Gamepad pad = mapPad(*found, raw);
+    NX_EXPECT(pad.down(Button::A) && !pad.down(Button::B) && pad.down(Button::Up) && pad.down(Button::Left) && !pad.down(Button::Start));
+    NX_EXPECT(pad.leftX > 0.99f && pad.leftY > 0.99f && pad.rightTrigger > 0.99f && pad.leftTrigger == 0);
+    // Replacing a mapping must update the same object held by a live pad.
+    const char* replacement = "03000000aaaa0000bbbb000001000000,Updated Pad,a:b0";
+    NX_EXPECT(addPadMappings(replacement) == 1);
+    NX_EXPECT(findPadMapping(guid) == found && !strcmp(found->name, "Updated Pad"));
+    // Adding unrelated mappings cannot invalidate pointers or change their data.
+    NX_EXPECT(addPadMappings("03000000aaaa0000cccc000001000000,Other Pad,a:b1") == 1);
+    NX_EXPECT(findPadMapping(guid) == found && found->from[PadMapping::A].index == 0);
+    // The engine's own: a PS4 pad's cross is A, its triangle Y.
+    padGuid(3, 0x054c, 0x09cc, 0, guid);
+    const PadMapping* ps4 = findPadMapping(guid);
+#if defined(_WIN32)
+    NX_EXPECT(ps4 && ps4->from[PadMapping::A].kind == 1 && ps4->from[PadMapping::A].index == 1 && ps4->from[PadMapping::Y].index == 3);
+#else
+    (void)ps4;
+#endif
 }

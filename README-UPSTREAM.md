@@ -130,9 +130,11 @@ a compiler and the platform's SDK, downloads nothing, and uses no SDL or GLFW.
 | Windows 10 and 11 | Working | Direct3D 11 | miniaudio |
 | Original Xbox | Working on a console, and in xemu (64 and 128 MB) | Direct3D 8 | DirectSound |
 | Linux | Working (X11) | OpenGL 3.3 | miniaudio |
-| macOS 11 and later | Builds and passes its tests in CI (Intel and Apple silicon); not yet run on a Mac with a screen | OpenGL 3.3 | miniaudio |
+| macOS 11 and later | Builds and passes its tests in CI (Intel and Apple silicon); run on an M4 Pro | Metal, or OpenGL 3.3 | miniaudio |
 | Xbox 360 | Working in Xenia, built with RXDK-360's clang; not yet tried on a console | Direct3D 9 | XAudio2 |
 | UWP: Xbox One, Series and Windows | Working on Windows; not yet tried on a console | Direct3D 11 | miniaudio |
+| Android 10 and later (arm64) | Runs on a phone (Galaxy S22 Ultra) | Vulkan 1.3, or 1.1 with render passes | miniaudio |
+| Web (WebAssembly) | Runs in Chromium: every demo opens | WebGL 2 | Web Audio, through miniaudio |
 
 ## Download
 
@@ -146,6 +148,8 @@ The [latest release](https://github.com/Team-Resurgent/NexgenRedux/releases/late
 | `Nexgen-macos-arm64`, `-macos-x64` | Unzip and open the app. It isn't notarised: the first time, right-click it and choose Open |
 | `Nexgen-uwp-x64` | Xbox One, Xbox Series or Windows, in Developer Mode: install the `.cer` and then the package, or upload the package in the Xbox Device Portal |
 | `Nexgen-xbox-og` | Copy the folder to the console, or run the `.iso` in xemu or from an ODE |
+| `Nexgen-android-arm64.apk` | An arm64 phone or tablet with Vulkan 1.1 or later: allow installing unknown apps and open it, or `adb install` it |
+| `Nexgen-web` | A browser with WebGL 2: serve the folder from a web server (`python3 -m http.server` in it will do) and open `nexgen.html`; a browser won't run it from the file itself |
 | `Nexgen-vscode.vsix` | Debugs scripts in VS Code: `code --install-extension Nexgen-vscode.vsix` |
 
 To change a demo, edit its `main.as` in `media/showcase` (inside the app on macOS, under `Contents/Resources`). Started with
@@ -207,6 +211,7 @@ The Xbox build needs [RXDK](https://github.com/Team-Resurgent/RXDK-VSCode).
 | `docs/` | [The guide](docs/Guide.md) and [the script reference](docs/ScriptReference.md) |
 | `NexgenRedux-Docs` | The [documentation site](https://team-resurgent.github.io/NexgenRedux-Docs/) (submodule) |
 | `NexgenRedux-Media` | The demos: their scripts, pictures and sounds (submodule; needed to build) |
+| `engine/third_party` | [The libraries the engine is built with](https://github.com/Team-Resurgent/NexgenRedux-ThirdParty) (submodule; needed to build) |
 
 Clone with the submodules:
 
@@ -221,5 +226,6 @@ Nexgen Redux is by Team Resurgent: EqUiNoX, HoRnEyDvL and RetroMura.
 The engine includes unmodified copies of [AngelScript](https://www.angelcode.com/angelscript/),
 [SSFN](https://gitlab.com/bztsrc/scalable-font2), [cgltf](https://github.com/jkuhlmann/cgltf), [ufbx](https://github.com/ufbx/ufbx), [stb](https://github.com/nothings/stb),
 [miniaudio](https://miniaud.io), [dr_libs](https://github.com/mackron/dr_libs), [pl_mpeg](https://github.com/phoboslab/pl_mpeg),
-[Mbed TLS](https://github.com/Mbed-TLS/mbedtls), and [libogg](https://github.com/xiph/ogg), [libvorbis](https://github.com/xiph/vorbis) and [Brotli](https://github.com/google/brotli)'s decoder for the cook tool, under their own licences in
-`engine/third_party`.
+[Mbed TLS](https://github.com/Mbed-TLS/mbedtls), [glslang](https://github.com/KhronosGroup/glslang), [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross),
+[Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers), [volk](https://github.com/zeux/volk), and [libogg](https://github.com/xiph/ogg), [libvorbis](https://github.com/xiph/vorbis) and [Brotli](https://github.com/google/brotli)'s decoder for the cook tool, under their own licences in
+`engine/third_party`, a submodule of its own ([NexgenRedux-ThirdParty](https://github.com/Team-Resurgent/NexgenRedux-ThirdParty)).

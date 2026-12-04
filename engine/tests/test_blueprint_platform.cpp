@@ -140,6 +140,15 @@ int main()
     CHECK(!nx::studioPanelCommandMatches({nx::StudioPanelAction::Activate,panelView.context,"missing",""},panelView));
     panelView.enabled=false;
     CHECK(!nx::studioPanelCommandMatches({nx::StudioPanelAction::Activate,panelView.context,"input",""},panelView));
+    nx::StudioPanelView preferences;preferences.context="editor-settings";preferences.enabled=true;preferences.rows={{"fov","Camera field of view","75",true},{"sky","Editor sky","Off",false},{"reset","Reset editor preferences","",false}};
+    CHECK(nx::studioPanelCommandMatches({nx::StudioPanelAction::Reset,preferences.context,"fov",""},preferences));
+    CHECK(nx::studioPanelCommandMatches({nx::StudioPanelAction::Reset,preferences.context,"sky",""},preferences));
+    CHECK(!nx::studioPanelCommandMatches({nx::StudioPanelAction::Reset,preferences.context,"reset",""},preferences));
+    CHECK(!nx::studioPanelCommandMatches({nx::StudioPanelAction::Reset,panelView.context,"input",""},panelView));
+    CHECK(std::string(nx::studioSettingDefault("fov"))=="55");
+    CHECK(std::string(nx::studioSettingDefault("sky"))=="On");
+    CHECK(nx::studioSettingChoices("appearanceTheme").size()==5);
+    CHECK(nx::studioSettingDisplay({"wires","Graph wires","1",true})=="Orthogonal");
 #if defined(_WIN32)
     // Real Win32 modeless windows: no second editor, document or renderer.
     nx::StudioToolWindow firstTool,secondTool;

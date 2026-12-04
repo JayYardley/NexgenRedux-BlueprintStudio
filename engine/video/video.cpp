@@ -3,6 +3,7 @@
 #include "base/log.h"
 #include "base/memory.h"
 #include "gpu/gpu.h"
+#include "platform/machines.h"
 #include "third_party/pl_mpeg/pl_mpeg.h"
 
 #include <string.h>
@@ -30,21 +31,25 @@ namespace nx
 
         // As plm_frame_to_bgra, but a whole pixel a write, alpha too, which memory that is written to a line at a time
         // (as a texture's often is) takes much better than a byte at a time.
-        void toBgra(const plm_frame_t& frame, u8* dest, u32 pitch)
+        void toBgra(const u8* ys, const u8* cbs, const u8* crs, int yw, int cbw, int crw, u32 width, u32 height, u8* dest, u32 pitch)
         {
             static const Clamp clamp;
-            const int cols = static_cast<int>(frame.width >> 1), rows = static_cast<int>(frame.height >> 1);
-            const int yw = static_cast<int>(frame.y.width), cw = static_cast<int>(frame.cb.width);
+            // Rounded up, so an odd width or height still has its last column and row. The planes are whole macroblocks,
+            // so there is always a pixel to read there; only the writes past the picture are left out.
+            const int cols = static_cast<int>((width + 1) >> 1), rows = static_cast<int>((height + 1) >> 1);
+            const bool oddWidth = (width & 1) != 0, oddHeight = (height & 1) != 0;
             for (int row = 0; row < rows; row++)
             {
-                const u8* y0 = frame.y.data + row * 2 * yw;
+                const u8* y0 = ys + row * 2 * yw;
                 const u8* y1 = y0 + yw;
-                const u8* cb = frame.cb.data + row * cw;
-                const u8* cr = frame.cr.data + row * cw;
+                const u8* cb = cbs + row * cbw;
+                const u8* cr = crs + row * crw;
+                const bool lastRow = oddHeight && row == rows - 1;
                 u32* out0 = reinterpret_cast<u32*>(dest + static_cast<size_t>(row) * 2 * pitch);
                 u32* out1 = reinterpret_cast<u32*>(reinterpret_cast<u8*>(out0) + pitch);
                 for (int col = 0; col < cols; col++)
                 {
+                    const bool lastCol = oddWidth && col == cols - 1;
                     const int u = cb[col] - 128, v = cr[col] - 128;
                     const int r = (v * 104597) >> 16, g = (u * 25674 + v * 53278) >> 16, b = (u * 132201) >> 16;
                     const auto pixel = [&](int luma)
@@ -53,9 +58,18 @@ namespace nx
                         return 0xFF000000u | clamp(y + r) << 16 | clamp(y - g) << 8 | clamp(y + b);
                     };
                     out0[col * 2] = pixel(y0[col * 2]);
-                    out0[col * 2 + 1] = pixel(y0[col * 2 + 1]);
-                    out1[col * 2] = pixel(y1[col * 2]);
-                    out1[col * 2 + 1] = pixel(y1[col * 2 + 1]);
+                    if (!lastCol)
+                    {
+                        out0[col * 2 + 1] = pixel(y0[col * 2 + 1]);
+                    }
+                    if (!lastRow)
+                    {
+                        out1[col * 2] = pixel(y1[col * 2]);
+                        if (!lastCol)
+                        {
+                            out1[col * 2 + 1] = pixel(y1[col * 2 + 1]);
+                        }
+                    }
                 }
             }
         }
@@ -124,6 +138,7 @@ namespace nx
         {
             plm_destroy(m_plm);
         }
+        xbox360::closeXmv(m_xmv);
         if (m_picture)
         {
             m_assets.release(m_picture);
@@ -149,7 +164,8 @@ namespace nx
                 plm_destroy(m_plm);
                 m_plm = nullptr;
             }
-            return false;
+            // Not MPEG-1: on the Xbox 360, perhaps a film its own player plays.
+            return m_picture == nullptr && xbox360::available() && openXmv(size);
         }
         return true;
     }
@@ -197,6 +213,60 @@ namespace nx
         return true;
     }
 
+    bool Video::openXmv(size_t size)
+    {
+        m_size = size;
+        u32 w = 0, h = 0;
+        m_xmv = xbox360::openXmv(m_bytes, size, w, h);
+        if (m_xmv == nullptr)
+        {
+            return false;
+        }
+        if (w > 2048 || h > 2048 || (m_picture = m_assets.target(w, h)) == nullptr)
+        {
+            xbox360::closeXmv(m_xmv);
+            m_xmv = nullptr;
+            return false;
+        }
+        m_width = w;
+        m_height = h;
+        xbox360::setDrawFilms(drawFilms);
+        return true;
+    }
+
+    bool Video::anyPlaying()
+    {
+        for (Video* v = g_videos; v; v = v->m_next)
+        {
+            if (v->m_playing)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void Video::drawFilms()
+    {
+        for (Video* v = g_videos; v; v = v->m_next)
+        {
+            if (v->m_xmv == nullptr || !v->m_playing || v->m_xmvNext > 0)
+            {
+                continue;
+            }
+            gpu::Device& device = v->m_assets.device();
+            if (device.beginTarget(v->m_picture->texture, { 0, 0, 0, 1 }, true))
+            {
+                if (xbox360::drawXmv(v->m_xmv, v->m_width, v->m_height, v->m_xmvNext))
+                {
+                    v->m_frames++;
+                }
+                device.endTarget();
+            }
+        }
+    }
+
+
     // The picture decoded last. Where the device lets it, straight into the texture, as converting it once and copying it
     // again would cost the Original Xbox a frame.
     bool Video::show()
@@ -211,7 +281,8 @@ namespace nx
         u32 pitch = 0;
         if (u8* memory = device.lockTexture(m_picture->texture, pitch))
         {
-            toBgra(frame, memory, pitch);
+            toBgra(frame.y.data, frame.cb.data, frame.cr.data, static_cast<int>(frame.y.width), static_cast<int>(frame.cb.width), static_cast<int>(frame.cr.width),
+                   frame.width, frame.height, memory, pitch);
             device.unlockTexture(m_picture->texture);
         }
         else
@@ -290,6 +361,17 @@ namespace nx
 
     void Video::play()
     {
+        if (m_xmv)
+        {
+            if (m_done)
+            {
+                m_xmvTime = 0;
+                m_done = false;
+            }
+            m_playing = true;
+            xbox360::playXmv(m_xmv, true);
+            return;
+        }
         if (m_plm == nullptr)
         {
             return;
@@ -306,6 +388,12 @@ namespace nx
 
     void Video::pause()
     {
+        if (m_xmv)
+        {
+            m_playing = false;
+            xbox360::playXmv(m_xmv, false);
+            return;
+        }
         if (m_playing && m_newFrame)
         {
             show();
@@ -320,6 +408,17 @@ namespace nx
 
     void Video::stop()
     {
+        if (m_xmv)
+        {
+            // Its own player has no going back: it is made again, from the start.
+            m_playing = false;
+            xbox360::closeXmv(m_xmv);
+            u32 w = 0, h = 0;
+            m_xmv = xbox360::openXmv(m_bytes, m_size, w, h);
+            m_xmvTime = 0;
+            m_done = false;
+            return;
+        }
         pause();
         if (m_plm)
         {
@@ -350,12 +449,23 @@ namespace nx
         }
     }
 
-    float Video::time() const { return m_plm ? static_cast<float>(plm_get_time(m_plm)) : 0; }
-    float Video::duration() const { return m_plm ? static_cast<float>(plm_get_duration(m_plm)) : 0; }
-    float Video::framerate() const { return m_plm ? static_cast<float>(plm_get_framerate(m_plm)) : 0; }
+    float Video::time() const { return m_xmv ? m_xmvTime : m_plm ? static_cast<float>(plm_get_time(m_plm)) : 0; }
+    float Video::duration() const { return m_xmv ? xbox360::xmvDuration(m_xmv) : m_plm ? static_cast<float>(plm_get_duration(m_plm)) : 0; }
+    float Video::framerate() const { return m_xmv ? xbox360::xmvFramerate(m_xmv) : m_plm ? static_cast<float>(plm_get_framerate(m_plm)) : 0; }
 
     void Video::update(float dt)
     {
+        if (m_playing && m_xmv)
+        {
+            m_xmvTime += dt;
+            m_xmvNext -= dt;   // its frames are drawn at the start of a frame, by drawFilms
+            if (xbox360::xmvDone(m_xmv))
+            {
+                m_playing = false;
+                m_done = true;
+            }
+            return;
+        }
         if (!m_playing || m_plm == nullptr)
         {
             return;

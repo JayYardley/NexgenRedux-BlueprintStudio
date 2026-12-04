@@ -1,9 +1,14 @@
 #include "scene/space.h"
+#include "scene/hulls.h"
+#include "scene/baked_surface.h"
+#include "scene/model_bake.h"
+#include "scene/offline_model_bake.h"
 #include "scene/world.h"
 #include "platform/platform.h"
 
 #include <angelscript.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -52,6 +57,11 @@ namespace nx
             u32 id = 0;
             if (!readThing(v, at, streamed, path, id))
             {
+                // The one that failed goes, rather than staying with only some of its parts.
+                if (id)
+                {
+                    m_world.destroyEntity(id);
+                }
                 return -1;
             }
             count++;
@@ -136,6 +146,12 @@ namespace nx
         const u32 index = id & 0xFFFF;
         s->place = at + triple(json["place"], {});
         s->streamed = streamed;
+        s->probeRadius=fminf(1000.f,fmaxf(0.f,json["probeRadius"].number(0)));
+        s->probeAmbient=fminf(1.f,fmaxf(0.f,json["probeAmbient"].number(0.15f)));
+        const float refresh=json["probeRefresh"].number(0);
+        s->probeRefresh=refresh>0?fminf(60.f,fmaxf(1.f,refresh)):0.f;
+        s->probeHalf=triple(json["probeBox"],{});
+        if(!(s->probeHalf.x>0&&s->probeHalf.y>0&&s->probeHalf.z>0&&s->probeHalf.x<=1000&&s->probeHalf.y<=1000&&s->probeHalf.z<=1000))s->probeHalf={};
         if (json["onLand"].flag())
         {
             // Up from the ground there.
@@ -165,7 +181,7 @@ namespace nx
         {
             const char* key = v.key();
             const auto is = [key](const char* name) { return strcmp(key, name) == 0; };
-            if (is("place") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
+            if (is("place") || is("bakedLightmap") || is("bakedModel") || is("bakedModelCache") || is("probeRadius") || is("probeAmbient") || is("probeRefresh") || is("probeBox") || is("onLand") || is("angles") || is("size") || is("group") || is("hits") || is("colliderAt") || is("wall") || is("range") || is("lightIntensity") || is("lightShadows") || is("spotAngle") || is("spotSoftness") || is("rate") || is("reach") || is("volume") || is("seconds") || is("pathTime"))
             {
                 continue;
             }
@@ -297,6 +313,17 @@ namespace nx
                 {
                     l->color = color;
                     l->range = json["range"].number(8);
+                    const float intensity = fminf(16.f,fmaxf(0.f,json["lightIntensity"].number(1)));
+                    l->color.r *= intensity; l->color.g *= intensity; l->color.b *= intensity;
+                    l->shadows = json["lightShadows"].flag();
+                    const float angle = fminf(179.f,fmaxf(0.f,json["spotAngle"].number(0)));
+                    if (angle > 0)
+                    {
+                        const float half = angle * 0.00872664626f;
+                        const float softness = fminf(1.f,fmaxf(0.f,json["spotSoftness"].number(0.3f)));
+                        l->outer = cosf(half); l->inner = cosf(half * (1.f-softness));
+                    }
+                    else l->outer = l->inner = -2.f;
                 }
             }
             else if (is("sphere") || is("cube") || is("capsule"))
@@ -321,6 +348,25 @@ namespace nx
                     c->group = static_cast<u8>(group);
                     c->hits = static_cast<u16>(hits);
                     c->wall = json["wall"].flag();
+                }
+            }
+            else if (is("convex"))
+            {
+                // true, or [corners, pieces, follow]
+                Collider3* c = v.flag() || v[0u].exists() ? collider(id) : nullptr;
+                if (c)
+                {
+                    const float points = v[0u].number(24), pieces = v[1u].number(8);
+                    c->shape = Shape3::Hull;
+                    c->half = { 0.5f, 0.5f, 0.5f };
+                    c->hulls = nullptr;
+                    c->hullPoints = static_cast<u8>(points < 4 ? 4 : points > kHullPointsMost ? kHullPointsMost : points);
+                    c->hullPieces = static_cast<u8>(pieces < 1 ? 1 : pieces > kHullPiecesMost ? kHullPiecesMost : pieces);
+                    c->hullFollows = v[2u].flag();
+                    c->group = static_cast<u8>(group);
+                    c->hits = static_cast<u16>(hits);
+                    c->wall = json["wall"].flag();
+                    c->middle = triple(json["colliderAt"], {});
                 }
             }
             else if (is("mass") || is("friction") || is("bounce") || is("gravity") || is("drag") || is("walker"))
@@ -389,6 +435,65 @@ namespace nx
             }
         }
         transform(index);
+        // Hex RGB is emitted by the desktop compiler only. Validate the
+        // exact bounded length before allocation; a failed GPU upload
+        // leaves the original dynamically lit surface intact.
+        const auto modelBake=json["bakedModel"];
+        if(modelBake.exists())
+        {
+            ModelBake recipe;
+            if(!recipe.read(modelBake))return m_world.fail(file,modelBake.line(),"%s","Invalid static model bake");
+            const auto cache=json["bakedModelCache"];
+            if(cache.isString()&&OfflineModelBake::validName(cache.text()))
+                snprintf(recipe.cachePath,sizeof(recipe.cachePath),"%s/%s",m_world.m_folder,cache.text());
+            if(auto* appearance=getAppearance(id);appearance&&appearance->model)
+            {
+                appearance->modelBake=create<ModelBake>(MemTag::Scene,recipe);
+                appearance->bakedAt=getSpatial(id)->world;
+            }
+        }
+        const auto baked=json["bakedLightmap"];
+        if(baked.exists())
+        {
+            if(!baked.isString())return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap");
+            const char* text=baked.text();const size_t length=strlen(text);
+            const bool box=length==6*16*16*6||length==6*32*32*6;
+            const u32 faces=box?6u:1u;
+            const u32 side=length==faces*16*16*6?16u:length==faces*32*32*6?32u:0u;
+            if(!side)return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap dimensions");
+            const auto digit=[](char c)->int {return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1;};
+            auto* a=getAppearance(id);
+            const bool supported=a&&!a->model&&a->solid==(box?Solid::Box:Solid::Plane);
+            const bool vertices=supported&&(box||a->texture);
+            MeshData mesh;bool meshOk=true;
+            u8 pixels[32*32*4];
+            for(u32 face=0;face<faces;++face)
+            {
+                for(u32 i=0;i<side*side;++i)
+                {
+                    for(u32 k=0;k<3;++k)
+                    {
+                        const u32 byteOffset=(face*side*side+i)*6+k*2;
+                        const int hi=digit(text[byteOffset]),lo=digit(text[byteOffset+1]);
+                        if(hi<0||lo<0)return m_world.fail(file,baked.line(),"%s","Invalid baked lightmap RGB");
+                        pixels[i*4+k]=static_cast<u8>(hi*16+lo);
+                    }
+                    pixels[i*4+3]=255;
+                }
+                if(vertices&&meshOk)meshOk=appendBakedSurface(pixels,side,box?face:6u,mesh);
+            }
+            if(supported)
+            {
+                if(vertices)
+                {
+                    if(meshOk&&m_solids&&m_solids->device())
+                        a->bakedSurface=m_solids->device()->createMesh(mesh.vertices.begin(),mesh.vertices.count(),
+                            mesh.indices.begin(),mesh.indices.count(),false);
+                }
+                else a->bakedLightmap=m_assets.generatedTexture(pixels,side,side);
+                a->bakedAt=getSpatial(id)->world;
+            }
+        }
         return true;
     }
 }

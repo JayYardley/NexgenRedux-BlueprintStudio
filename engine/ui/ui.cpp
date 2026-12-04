@@ -26,6 +26,7 @@ namespace nx
 
     Widget::~Widget()
     {
+        if(scriptInstance){scriptInstance->Release();scriptInstance=nullptr;}
         for (Widget* child : children)
         {
             child->parent = nullptr;
@@ -189,6 +190,30 @@ namespace nx
         return page;
     }
 
+    const Widget::LocalState* Widget::localState(const std::string& name, LocalType type) const
+    {
+        if(!ui)return nullptr;
+        for(const auto& state:locals)if(state.name==name)return state.type==type?&state:nullptr;
+        return nullptr;
+    }
+
+    Widget::LocalState* Widget::writableLocalState(const std::string& name, LocalType type)
+    {
+        if(!ui||name.empty()||name.size()>64)return nullptr;
+        for(char ch:name)if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='_'))return nullptr;
+        for(auto& state:locals)if(state.name==name)return state.type==type?&state:nullptr;
+        if(locals.size()>=32)return nullptr;
+        locals.push_back({name,type,0,{}});
+        return &locals.back();
+    }
+
+    Widget* Widget::widgetInstance()
+    {
+        if(!ui)return nullptr;
+        for(auto* at=this;at;at=at->parent)if(at->instanceRoot)return at;
+        return nullptr;
+    }
+
     void Widget::remove()
     {
         Widget* from = parent;
@@ -196,6 +221,7 @@ namespace nx
         {
             return;
         }
+        if(ui)ui->endLifecycle(*this);
         for (u32 i = 0; i < from->children.count(); i++)
         {
             if (from->children[i] == this)
@@ -327,6 +353,8 @@ namespace nx
             }
             w->children.clear();
             w->style = nullptr;
+            w->locals.clear();w->lifecycleReady=false;
+            if(w->scriptInstance){w->scriptInstance->Release();w->scriptInstance=nullptr;}
             w->ui = nullptr;
         }
         for (u32 i = 0; i < m_layerCount; i++)
@@ -416,6 +444,22 @@ namespace nx
         }
     }
 
+    void Ui::beginLifecycle(Widget& w)
+    {
+        if(w.lifecycleReady)return;
+        w.lifecycleReady=true;
+        queue(w,UiEvent::Construct);
+        for(auto* child:w.children)beginLifecycle(*child);
+    }
+
+    void Ui::endLifecycle(Widget& w)
+    {
+        if(!w.lifecycleReady)return;
+        w.lifecycleReady=false;
+        for(auto* child:w.children)endLifecycle(*child);
+        queue(w,UiEvent::Destruct);
+    }
+
     bool Ui::dispatch()
     {
         bool ok = true;
@@ -424,7 +468,7 @@ namespace nx
         now.swap(m_waiting);
         for (Waiting& w : now)
         {
-            if (ok && (w.widget == nullptr || w.widget->ui))
+            if (ok && (w.widget == nullptr || (w.widget->ui&&(w.event!=UiEvent::Construct||w.widget->lifecycleReady))))
             {
                 ok = m_host.callEvent(w.function, w.widget, nullptr, w.widget ? nullptr : &w.number);
             }
@@ -456,6 +500,10 @@ namespace nx
 
     void Ui::play(Theme::Sound which)
     {
+        if (which == Theme::Accept)
+        {
+            m_input.touchPad().click();   // felt too, when it was a tap
+        }
         Asset* sound = m_theme.sound(which);
         if (sound && sound->sound)
         {
@@ -496,12 +544,12 @@ namespace nx
 
     void Ui::corner(const Widget& w, float& x, float& y) const
     {
-        x = w.x+w.animationValues[0];
-        y = w.y+w.animationValues[1];
+        x = w.x+w.translateX+w.animationValues[0];
+        y = w.y+w.translateY+w.animationValues[1];
         for (const Widget* p = w.parent; p; p = p->parent)
         {
-            x = p->x+p->animationValues[0]+x*p->childScale;
-            y = p->y+p->animationValues[1]+(y-p->scroll)*p->childScale;
+            x = p->x+p->translateX+p->animationValues[0]+x*p->childScale;
+            y = p->y+p->translateY+p->animationValues[1]+(y-p->scroll)*p->childScale;
         }
     }
 
@@ -509,7 +557,7 @@ namespace nx
     {
         corner(w, x, y);
         x += m_x;
-        y += m_y;
+        y += m_y - m_lift;
     }
 
     bool Ui::inside(const Widget& w, const Widget& root) const
@@ -614,7 +662,7 @@ namespace nx
     // Scrolls whatever it is in until it can be seen.
     void Ui::reveal(Widget& w)
     {
-        float y = w.y+w.animationValues[1],tall=w.h;
+        float y = w.y+w.translateY+w.animationValues[1],tall=w.h;
         for (Widget* p = w.parent; p; p = p->parent)
         {
             if (p->kind == WidgetKind::Scroll || p->kind == WidgetKind::List)
@@ -632,7 +680,7 @@ namespace nx
                 p->scrollTo = smaller(larger(p->scrollTo, 0), furthest);
                 y -= p->scrollTo;
             }
-            y=p->y+p->animationValues[1]+y*p->childScale;tall*=p->childScale;
+            y=p->y+p->translateY+p->animationValues[1]+y*p->childScale;tall*=p->childScale;
         }
     }
 
@@ -1189,7 +1237,7 @@ namespace nx
         {
             return nullptr;
         }
-        const float x = px+w.x+w.animationValues[0], y=py+w.y+w.animationValues[1];
+        const float x = px+w.x+w.translateX+w.animationValues[0], y=py+w.y+w.translateY+w.animationValues[1];
         const bool within = mx >= x && my >= y && mx < x + w.w && my < y + w.h;
         if (!within && (w.kind == WidgetKind::Scroll || w.kind == WidgetKind::List || w.scaleMode!=UiScaleMode::None || &w == &top()))
         {
@@ -1226,7 +1274,7 @@ namespace nx
             return;
         }
         const Vec2 at = m_canvas.toDesign(raw.mouseX, raw.mouseY);
-        const float mx = (at.x-m_inputOffsetX)/m_inputScaleX-m_x, my = (at.y-m_inputOffsetY)/m_inputScaleY-m_y;
+        const float mx = (at.x-m_inputOffsetX)/m_inputScaleX-m_x, my = (at.y-m_inputOffsetY)/m_inputScaleY-m_y+m_lift;
         const bool moved = mx != m_mouseX || my != m_mouseY;
         const float movedY = my - m_mouseY;
         m_mouseX = mx;
@@ -1350,6 +1398,20 @@ namespace nx
     bool Ui::update(float dt)
     {
         m_time += dt;
+        // The system's keyboard on the screen covers the bottom of it: what is typed into is moved up above it, and
+        // down again when it goes.
+        float lift = 0;
+        const float cover = m_platform.keyboardCover();
+        if (m_editing && cover > 0)
+        {
+            const float top = m_canvas.toDesign(0, m_canvas.pixelHeight() - cover).y;
+            float x, y;
+            corner(*m_editing, x, y);
+            const float bottom = m_y + y + m_editing->h + 16;
+            lift = bottom > top ? bottom - top : 0;
+        }
+        const float ease = dt * 12 < 1 ? dt * 12 : 1;
+        m_lift = fabsf(lift - m_lift) < 0.5f ? lift : m_lift + (lift - m_lift) * ease;
         for (u32 i = 0; i < m_toastCount;)
         {
             Toast& toast = m_toasts[i];

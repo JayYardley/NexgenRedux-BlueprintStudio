@@ -11,7 +11,18 @@ on:
     paths: [ "engine/**", "NexgenRedux-Media", "VERSION", ".github/workflows/engine.yml" ]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      apple_silicon_in_native:
+        description: Apple Silicon packages produced by the required native verification workflow
+        type: boolean
+        required: false
+        default: false
 
+      windows_only:
+        description: Restrict desktop packaging/portable verification to Windows for the caller
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 
@@ -24,12 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: windows-x64, os: windows-latest }
-          - { name: windows-arm64, os: windows-11-arm }
-          - { name: linux-x64, os: ubuntu-22.04, options: "'-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc'" }
-          - { name: macos-arm64, os: macos-latest }
-          - { name: macos-x64, os: macos-15-intel }
+        include: ${{ fromJSON(inputs.windows_only && '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"}]' || inputs.apple_silicon_in_native && '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"},{"name":"linux-x64","os":"ubuntu-22.04","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel"}]' || '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"},{"name":"linux-x64","os":"ubuntu-22.04","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel"},{"name":"macos-arm64","os":"macos-latest"}]') }}
 
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -45,6 +51,10 @@ jobs:
     - name: Install X11 and OpenGL headers
       if: runner.os == 'Linux'
       run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libgl-dev xvfb libgl1-mesa-dri
+
+    - name: Confirm native Apple Silicon runner
+      if: matrix.name == 'macos-arm64'
+      run: test "$(uname -m)" = arm64
 
     - name: Configure
       run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.options }}
@@ -136,19 +146,92 @@ jobs:
           dist/*.zip
           dist/*.tar.gz
         if-no-files-found: error
+        overwrite: true
+
+    # Keep the same native lease test previously run in a separate ARM64 job.
+    # Full CTest above already runs the three focused native regressions.
+    - name: Verify Apple Silicon native process contention and crash release
+      if: matrix.name == 'macos-arm64'
+      run: python3 engine/tools/blueprint/test_native_lease.py build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio "$RUNNER_TEMP/bp-portable-lease"
+
+    - name: Retain Apple Silicon native process logs
+      if: ${{ always() && matrix.name == 'macos-arm64' }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: native-lease-macos-arm64
+        path: ${{ runner.temp }}/bp-portable-lease/*.log
+        if-no-files-found: ignore
+        overwrite: true
+
+    # Reuse this checkout and CMake build for the other Apple Silicon package.
+    - uses: actions/setup-dotnet@v5
+      if: matrix.name == 'macos-arm64'
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Build Apple Silicon Cook CLI
+      if: matrix.name == 'macos-arm64'
+      run: |
+        cmake --build build --config Release --target cook --parallel 4
+
+    - name: Build Apple Silicon Cook window
+      if: matrix.name == 'macos-arm64'
+      run: dotnet publish engine/tools/cook-ui -c Release -r osx-arm64 -o build-ui
+
+    - name: Test Apple Silicon Cook
+      if: matrix.name == 'macos-arm64'
+      run: |
+        cook="$(find build -name cook.exe -o -name cook -type f -perm -u+x | head -1)"
+        "$cook" --version
+        printf 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n' > one.obj
+        "$cook" one.obj
+        test "$(head -c 4 one.glb)" = glTF
+        "$cook" --quiet --platform xboxog NexgenRedux-Media/media cooked
+        "$cook" --quiet --platform xboxog NexgenRedux-Media/media cooked | grep "^0 cooked, 0 copied"
+        echo "COOK=$cook" >> "$GITHUB_ENV"
+        NEXGEN_COOK="$PWD/$cook" node engine/tools/blueprint/test_cook_package.js
+
+    - name: Package Apple Silicon Cook
+      if: matrix.name == 'macos-arm64'
+      run: |
+        package="Nexgen-cook-macos-arm64"
+        mkdir -p "dist/$package"
+        cp "$COOK" "dist/$package/"
+        case "$RUNNER_OS" in
+          Windows) cp build-ui/nexgen-cook.exe "dist/$package/" ;;
+          Linux)   cp build-ui/nexgen-cook "dist/$package/" ;;
+          macOS)   app="dist/$package/Nexgen Cook.app"
+                   mkdir -p "$app/Contents/MacOS"
+                   cp build-ui/nexgen-cook "$COOK" "$app/Contents/MacOS/"
+                   cp engine/tools/cook-ui/Info.plist "$app/Contents/"
+                   version="$(head -n1 VERSION | tr -d '\r')"
+                   plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+                   plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+                   codesign --force --deep --sign - "$app" ;;
+        esac
+        cp engine/tools/cook-ui/README.md "dist/$package/README.md"
+        if [[ "$RUNNER_OS" == Windows ]]; then cp cook-build-info.txt "dist/$package/BUILDINFO.txt"; fi
+        cd dist
+        case "$RUNNER_OS" in
+          Windows) 7z a -bso0 "$package.zip" "$package" ;;
+          Linux)   tar czf "$package.tar.gz" "$package" ;;
+          macOS)   ditto -c -k --keepParent "$package" "$package.zip" ;;
+        esac
+
+    - uses: actions/upload-artifact@v6
+      if: matrix.name == 'macos-arm64'
+      with:
+        name: Nexgen-cook-macos-arm64
+        path: dist/Nexgen-cook-macos-arm64.zip
+        if-no-files-found: error
+        overwrite: true
 
   # The cook tool by itself, as a command and with a window, for those who make things for the engine.
   cook:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: windows-x64, os: windows-latest, rid: win-x64 }
-          - { name: windows-arm64, os: windows-11-arm, rid: win-arm64 }
-          - { name: linux-x64, os: ubuntu-22.04, rid: linux-x64, options: "'-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc'" }
-          - { name: linux-arm64, os: ubuntu-22.04-arm, rid: linux-arm64, options: "'-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc'" }
-          - { name: macos-arm64, os: macos-latest, rid: osx-arm64 }
-          - { name: macos-x64, os: macos-15-intel, rid: osx-x64 }
+        include: ${{ fromJSON(inputs.windows_only && '[{"name":"windows-x64","os":"windows-latest","rid":"win-x64"},{"name":"windows-arm64","os":"windows-11-arm","rid":"win-arm64"}]' || '[{"name":"windows-x64","os":"windows-latest","rid":"win-x64"},{"name":"windows-arm64","os":"windows-11-arm","rid":"win-arm64"},{"name":"linux-x64","os":"ubuntu-22.04","rid":"linux-x64","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"linux-arm64","os":"ubuntu-22.04-arm","rid":"linux-arm64","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel","rid":"osx-x64"}]') }}
 
     name: cook-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -281,6 +364,7 @@ jobs:
       run: ctest --test-dir build -C Release --output-on-failure --timeout 300
 
   xboxog:
+    if: ${{ !inputs.windows_only }}
     name: xbox-og
     runs-on: windows-latest
 
@@ -334,6 +418,7 @@ jobs:
         if-no-files-found: error
 
   uwp:
+    if: ${{ !inputs.windows_only }}
     name: uwp-x64
     runs-on: windows-latest
 

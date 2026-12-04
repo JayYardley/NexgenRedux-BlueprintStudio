@@ -90,6 +90,28 @@ NX_TEST(jsonPartsAreCopiedAndKept)
     NX_EXPECT(!at->setCopy(*other.v));
 }
 
+NX_TEST(jsonTooDeepIsAnErrorNotCutOff)
+{
+    // As deep as may be (the innermost at kJsonMaxDepth) comes back whole; one more is refused.
+    const std::string deep = std::string(kJsonMaxDepth + 1, '[') + std::string(kJsonMaxDepth + 1, ']');
+    const std::string deeper = std::string(kJsonMaxDepth + 2, '[') + std::string(kJsonMaxDepth + 2, ']');
+    Held j;
+    NX_EXPECT(j.parse(deep.c_str()) && j->write(true) == deep);
+    std::string error;
+    NX_EXPECT(!j->parse(deeper.data(), deeper.size(), error) && error.find("nested too deeply") != std::string::npos && j->type() == JsonValue::Type::Null);
+    // Into a part, it may not go deeper than it could from the top: refused, not left out.
+    JsonValue* inside = j->put("x");
+    NX_EXPECT(!inside->parse(deep.data(), deep.size(), error) && inside->type() == JsonValue::Type::Null && !error.empty());
+    NX_EXPECT(inside->parse("[[1]]", 5, error) && j->write(true) == "{\"x\": [[1]]}");
+    // Written one way everywhere: what must be escaped is, and it reads back the same.
+    const std::string text("a\"\\\n\t\x01" "b", 7);
+    std::string quoted;
+    jsonQuote(quoted, text);
+    NX_EXPECT(quoted == "\"a\\\"\\\\\\n\\t\\u0001b\"");
+    Held back;
+    NX_EXPECT(back.parse(quoted.c_str()) && back->text() == text);
+}
+
 NX_TEST(scriptsHaveJson)
 {
     Rig r;
@@ -211,6 +233,136 @@ NX_TEST(screensIncludeOtherFiles)
     NX_EXPECT(bad.screens.failed() && strstr(bad.screens.error(), "none.as"));
 }
 
+
+NX_TEST(scriptsReadXboxDisks)
+{
+    Rig r;
+    open(r, R"(
+        #include "engine:disk.as"
+        #include "engine:ata.as"
+        #include "engine:settings.as"
+        class A : Screen
+        {
+            int step = 0;
+            void check(bool good) { step++; if (!good) { Save::set("failed", "" + step); array<int> nope; nope[1] = 0; } }
+            void onEnter()
+            {
+                // A picture of a disk, its own table written, read back, and its copy in the last sector.
+                Xbox::Disk image(diskZeros(64 * 512));
+                check(image.isImage && image.sectors == 64 && image.sectorSize == 512 && image.read(63).length() == 512 && image.read(64) == "" && image.read(60, 8) == "");
+                array<XboxPartition@> mine = { XboxPartition("XBOX DATA E", 1, 4, 20), XboxPartition("DRIVE F", 6, 30, 30) };
+                check(xboxPartitions(image).length() == 0);   // too small to be one, without a table
+                check(writeXboxPartitions(image, mine));
+                array<XboxPartition@>@ back = xboxPartitions(image);
+                check(back.length() == 2 && back[0].name == "XBOX DATA E" && back[1].number == 6 && back[1].start == 30 && back[1].sectors == 30);
+                check(back[1].device(0) == "\\Device\\Harddisk0\\Partition6" && image.read(63) == image.read(0));
+                // A big disk: past 32 bits of sectors in the table, and the usual layout, F to the end.
+                array<XboxPartition@>@ usual = xboxUsualPartitions(uint64(0x1D1C0BEB0));
+                check(usual.length() == 6 && usual[5].start == kXboxDriveF && usual[5].sectors == uint64(0x1D1C0BEB0) - kXboxDriveF - 1);
+                string table = xboxPartitionTable(usual);
+                check(table.substr(0, 16) == "****PARTINFO****" && diskNumber(table, 48 + 5 * 32 + 30, 2) == 1);
+                check(fatxClusterBytes(1000) == 16384 && fatxClusterBytes(0x20000001) == 32768 && fatxClusterBytes(uint64(0x1D1C0BEB0)) == 262144);
+                // FATX at a partition's start; one left with no sectors a cluster, put right.
+                string head = diskZeros(512);
+                head[0] = 70; head[1] = 65; head[2] = 84; head[3] = 88;
+                head = diskPutNumber(head, 4, 4, 1234);
+                head = diskPutNumber(head, 12, 4, 1);
+                check(image.write(30, head));
+                FatxInfo@ info = fatxInfo(image, back[1]);
+                check(info !is null && info.volume == 1234 && info.sectorsPerCluster == 0);
+                check(fatxPutRightClusters(image, back[1], 65536) && fatxInfo(image, back[1]).sectorsPerCluster == 128 && !fatxPutRightClusters(image, back[1], 65536));
+                check(fatxInfo(image, back[0]) is null && image.image.length() == 64 * 512);
+                // A disc's sectors of 2 KB: read and written whole, but no Xbox partitions on it.
+                Xbox::Disk disc(diskZeros(8 * 2048), 2048);
+                check(disc.sectorSize == 2048 && disc.sectors == 8 && disc.read(7).length() == 2048 && !disc.write(0, diskZeros(512)) && disc.write(1, diskZeros(4096)));
+                check(xboxPartitions(disc).length() == 0 && !writeXboxPartitions(disc, mine));
+                // Not an Xbox: nothing to open, no disk, and the drive commands answer nothing.
+                check(!Xbox::available && Xbox::open("E:\\a.txt") is null && Xbox::disk(0) is null && !Xbox::exists("E:\\") && Xbox::memoryUnits == 0);
+                check(ataIdentify() is null && ataTemperature() == -1);
+                // The calls do what they are asked, checking nothing; here, off a console, nothing happens.
+                check(Xbox::peek(0x80000000) == 0 && Xbox::portIn(0x1F7) == 0 && !Xbox::format("\\Device\\Harddisk0\\Partition6"));
+                check(ataCommand(0, 0xF1).done == false);   // nothing answers here
+                // Settings: numbers and addresses to and from their bytes, and nothing to read off a console.
+                check(settingNumber(settingBytes(0x12345678)) == 0x12345678 && settingAddress(settingAddressBytes("192.168.1.114")) == "192.168.1.114");
+                check(xboxSettings().language == 0 && xboxLanguageName(3) == "German" && xboxNetwork().address == "0.0.0.0" && xboxNetworkNow().gateway == "0.0.0.0");
+                check(xboxRevision() == "Unknown" && xboxEncoder() == "Unknown" && xboxClocks().cpu == 0 && xboxRefurb() is null);
+                check(Xbox::setting(7) == "" && !Xbox::setSetting(7, settingBytes(1)) && !Xbox::formatMemoryUnit(0, 0) && Xbox::universalTime().length() == 7);
+                // Nor on an Xbox 360's.
+                check(!Xbox360::available && !Xbox360::mount("hdd", "\Device\Harddisk0\Partition1") && Xbox360::driveSize("hdd") == 0 && Xbox360::open("hdd:\a") is null);
+                check(!Xbox360::guideOpen && Xbox360::asked == -1 && !Xbox360::askText("a", "b") && Xbox360::playerPicture(0) is null && Xbox360::padKind(0) == -1 && Xbox360::smc(array<uint>(16)) == "");
+                check(Xbox::tvEncoderOption(6) == 0);
+                uint kind;
+                check(Xbox360::profileSetting(0, 0x10040002, kind) == "" && kind == 0 && Xbox360::compress("abc") == "" && !Xbox360::startKinect() && Xbox360::readKinect() == 0 && Xbox360::joints(0).length() == 0);
+                // The desktops' own, where there is none of it.
+                check(System::arguments.length() == 0 && System::chooseFile("Open", "png") == "" && !System::writeChosen("x") && !System::notify("a", "b"));
+                System::keepAwake = true;
+                check(System::keepAwake && !System::say("hello") && Input::padBattery(0) == -1);
+                System::keepAwake = false;
+                check(Xbox::launchData == "" && Xbox::memoryMegabytes == 0 && Xbox::link == 0 && Xbox::netConfig == "" && !Xbox::restartNetwork() && Xbox::msr(0x2A) == 0);
+                Save::set("done", "y");
+            }
+        }
+    )");
+    NX_EXPECT(!r.screens.failed() && strcmp(r.save.get("done", ""), "y") == 0);
+    if (r.screens.failed())
+    {
+        NX_ERROR("check %s failed", r.save.get("failed", "?"));
+    }
+}
+
+NX_TEST(scriptsChangePixels)
+{
+    Rig r;
+    open(r, R"(
+        class A : Screen
+        {
+            void check(bool good) { if (!good) { array<int> nope; nope[1] = 0; } }
+            bool near(float a, float b) { return abs(a - b) < 0.02f; }
+            void onEnter()
+            {
+                // Red on the left, blue on the right.
+                Pixels p(4, 2, Color(1, 0, 0));
+                p.set(3, 0, Color(0, 0, 1));
+                p.set(3, 1, Color(0, 0, 1));
+                Pixels@ big = p.resized(8, 4);
+                check(big.width == 8 && big.height == 4 && near(big.get(0, 0).r, 1) && near(big.get(7, 3).b, 1));
+                Pixels@ small = Pixels(64, 64, Color(1, 1, 1)).resized(2, 2);
+                check(small.width == 2 && near(small.get(1, 1).r, 1));
+                Pixels@ part = p.part(2, 0, 4, 2);
+                check(part.width == 4 && near(part.get(1, 0).b, 1) && near(part.get(2, 0).a, 0));
+                Pixels@ turned = p.turned(1);
+                check(turned.width == 2 && turned.height == 4 && near(turned.get(0, 3).b, 1) && near(turned.get(0, 0).r, 1));
+                check(near(p.turned(-1).get(0, 0).b, 1) && p.turned(2).width == 4);
+                p.flip();
+                check(near(p.get(0, 0).b, 1) && near(p.get(3, 0).r, 1));
+                p.flip(false);
+                check(near(p.get(0, 1).b, 1));
+                // Blurred: the edge softened, the far side left alone.
+                Pixels edge(32, 1, Color(0, 0, 0));
+                edge.rect(16, 0, 16, 1, Color(1, 1, 1));
+                check(near(edge.get(15, 0).r, 0) && near(edge.get(16, 0).r, 1));
+                edge.blur(4);
+                check(edge.get(15, 0).r > 0.2f && edge.get(16, 0).r < 0.8f && near(edge.get(0, 0).r, 0) && near(edge.get(31, 0).r, 1));
+                // Drawn on, over what is there, by alpha.
+                Pixels d(16, 16, Color(0, 0, 0, 0));
+                d.circle(8, 8, 4, Color(0, 1, 0));
+                check(near(d.get(8, 8).g, 1) && near(d.get(0, 0).a, 0) && d.get(11, 8).a > 0.4f);
+                d.line(0, 0.5f, 16, 0.5f, Color(1, 0, 0, 0.5f), 1);
+                check(near(d.get(5, 0).r, 1) && near(d.get(5, 0).a, 0.5f));
+                d.rect(0, 15, 16, 1, Color(0, 0, 1));
+                check(near(d.get(9, 15).b, 1) && near(d.get(9, 15).a, 1));
+                Save::set("done", "yes");
+            }
+        }
+    )");
+    NX_EXPECT(!r.screens.failed() && strcmp(r.save.get("done", ""), "yes") == 0);
+    for (const char* bad : { "Pixels(4, 4).resized(0, 4);", "Pixels(4, 4).resized(4000, 4);", "Pixels(4, 4).part(0, 0, 0, 1);" })
+    {
+        Rig b;
+        open(b, (std::string("class A : Screen { void onEnter() { ") + bad + " } }").c_str());
+        NX_EXPECT(b.screens.failed());
+    }
+}
 
 NX_TEST(scriptsHavePixelsDataAndRandom)
 {
@@ -441,6 +593,16 @@ NX_TEST(scriptsMakeSound)
                 Samples@ coin = Assets::samples("shared:sound/coin.wav");
                 check(coin !is null && coin.frames > 1000 && coin.rate > 0);
                 check(Assets::samples("shared:sound/none.wav") is null);
+
+                // Kept as a WAV, and read back the same.
+                string wav = stereo.wav();
+                check(wav.length() == 44 + 10 * 4 && wav.substr(0, 4) == "RIFF");
+                Samples@ again = Assets::samplesFrom(wav);
+                check(again !is null && again.frames == 10 && again.channels == 2 && again.rate == 22050 && abs(again.get(3, 1) - 0.25f) < 0.001f);
+                check(beep.save("saved:beep.wav"));
+                Samples@ kept = Assets::samples("saved:beep.wav");
+                check(kept !is null && kept.frames == 4800 && abs(kept.get(12) - beep.get(12)) < 0.001f);
+                check(Assets::samples("saved:none.wav") is null);
 
                 // A stream takes as much as there is room for.
                 AudioStream stream(48000, 2, 0.1f);

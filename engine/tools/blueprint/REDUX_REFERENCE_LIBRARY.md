@@ -1,6 +1,6 @@
 # Permanent Redux reference library
 
-Pinned media revision: `e17946615c49831835c66b2df51850a7ae735fcc`. All 85 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
+Pinned media revision: `bd51a2a45aa57558f651600d5bf2297c1567ba4b`. All 100 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
 
 ## Acceptance states
 
@@ -43,3 +43,50 @@ Object graphs now include native constructors and member functions (typed instan
 
 
 Upstream 1.0.2 media delta changes only showcase/main/main.as (version display); no reference IDs were added or removed. All 85 entries remain permanent. Rerun the native import audit with the new pin; previous audit counts are historical.
+
+### Upstream e1d3c6b / media 6f4235e audit
+The new catalogue is generated from the pinned media tree: all 85 previous IDs and 237 assets remain, plus 15 new IDs and six assets (100 screens, 243 asset/shared paths). Original demos remain permanent educational references; open a private copy to edit. New demos: Bright (HDR and GPU particles), Cameras (orthographic/roll/debug drawing), Console and Disks (read-only Xbox system/storage), Copies (instanced geometry), Desktop (OS integration), Hulls (convex collision), Making (runtime-generated assets), Materials (physical shading), Microphone (audio capture), Ray Hills and Rays (capability-gated tracing), Spotlights, Surfaces (render targets) and Xbox 360 (platform features). The exact native import audit must report all 100 IDs; no conversion parity is assumed. Quat-based copies/debug-box APIs and new complex types require dedicated visual type support; no unsafe storage or microphone automation is added. Retain exact-source forest preview safety guard.
+
+Workflow #32 (bc2ea2c, media 6f4235ee): all 100 entries were audited, 1 direct compile, 1 adapted (Tiles), 98 blocked. This is complete diagnostic coverage, not conversion parity. New Hulls, Cameras, Materials and Rays report parser `Expected '('`; Copies reports unsupported primitive/array declaration; Ray Hills reports no supported type-safe `Space::height` action signature. Forest remains blocked on direct import while its reviewed procedural preview remains separate. Retain originals and address shared importer capabilities in subsequent work.
+
+### Windows direct imports of Tiles and Melt
+
+The library imports each pinned original into editable Blueprint graphs. Tiles now opens directly from its original script. The historical adapted Tiles starter remains available under New project. Melt also imports directly. Its input switches between three native distance-field scenes.
+
+The Windows audit uses a separate validation host under audit/main. The previous showcase/main host masked the real home script, so historical direct counts for main included a test fixture. The native playback regressions exercise both source and generated code, including painting at the brush boundary in Tiles and the field shapes, materials and camera across all three modes in Melt.
+
+From the repository root, build the runtime test target once and run the exact audit or playback test by name in PowerShell.
+
+```powershell
+cmake --build build-studio-local --config Release --target nx_blueprint_tests --parallel
+& '.\build-studio-local\Release\nx_blueprint_tests.exe' nativeReduxPermanentReferenceCatalogueAudit
+& '.\build-studio-local\Release\nx_blueprint_tests.exe' nativeReduxTilesTemplateUsesRealShowcaseFiles
+& '.\build-studio-local\Release\nx_blueprint_tests.exe' nativeReduxMeltReferenceModes
+```
+
+The local audit on media 6f4235ee found 2 direct imports (Tiles and Melt), 0 adapted imports and 98 blocked. Forest now gets through its vector defaults, target-specific count, initial random positions and terrain-height query. The first remaining diagnostic is line 24, where a random sample inside a model-selection expression chooses pine or oak. Preserve one native RNG draw at each original evaluation, including conditional branches.
+
+### Direct Forest import
+
+The Windows audit now records three direct graph imports (Forest, Melt and Tiles), zero adapted imports and 97 blocked entries. Forest supports its original procedural generator, numeric HUD and camera controls. Choose the Forest row for its editable project or Preview forest for temporary scene experiments. The focused Windows runtime test is named nativeReduxForestReferenceMatchesOriginal.
+
+### Beta 9 reference-driven coverage
+Windows development exposes the existing 100-screen audit from CTest's LastTest.log, validates coverage and reports grouped first blockers on the Actions summary. Previous documented baseline remains Forest, Melt and Tiles; the next exact audit determines current counts. Native vector arithmetic, zero constructors and Vec3 geometry methods are shared capabilities useful to Lights, Physics, Shooter, Topple and camera/navigation examples, not a claim that these demos now import. Remaining known gaps include readonly reference-parameter representation, chained member access, typed enum and vector array initializers, nested loops, effectful calls and general object/behaviour interactions. Bundled source and media remain read-only; any authored copy is saved separately under a new project name.
+
+The new Lighting Lab starter is an independently authored project, not a replacement or conversion of the permanent Materials, Lights, Probe, Solids or Rays screens. Its native material and light graphs can be edited immediately; reference demos continue to require a private named Save As copy.
+
+Beta 9 pure expression chaining addresses pinned Topple (Input::padTriggers(0).x), Shooter (nested position/color reads), and geometry calculations in other demos. Chained writes, arbitrary effectful receivers and out parameters are not implemented. No direct-import count claimed until audit completes.
+
+### Windows development audit 47257392205 (318c02e6)
+All 100 exact pinned screens reported; 3 direct, 0 adapted, 97 blocked. Top grouped first diagnostics:
+- 47: Unsupported character or directive; source was not converted.
+- 13: Expected '('.
+- 12: Only unique supported primitive or array declarations are supported.
+- 3: Unsupported function return type.
+- 2: Unsupported string escape.
+Source checks for Arena, Blend, Gauges, Contraptions, Physics, Platformer, Rally, Shooter and Topple show const &in parameter syntax at the first lexer blocker. Priority: represent read-only reference parameters in the actual graph signature and generated AngelScript (including arrays), retaining alias semantics; do not silently substitute pass-by-value. The remaining lexer group must be inspected individually. The Windows job failed only operator test fixtures (four native runtime and six document assertions); Bouncing Sphere, vector playback, Lighting Lab and the audit itself passed. Both suites' Vec2 inputs corrected in subsequent commits. No change to original media or reference policy.
+
+Beta 9 read-only reference parameters now have a native signature representation (constRef metadata) and generated const Type &in, not a by-value approximation. Supported types are native numeric/bool/string/Vec2/Vec3/Color and existing arrays of value types; mutable/out/inout and handle reference parameters remain explicitly unsupported. The Windows audit must be rerun to determine the next blockers; originals are untouched.
+
+### Upstream 1.0.4 media reconciliation (staging)
+All 100 permanent reference IDs and 243 asset paths were compared against the complete new pinned Git tree; no additions/removals. Fourteen demo script blobs changed. Prior pin `6f4235eec315a32f4bb4f7eee2f7a6805360a819` remains recorded for historical reproducibility. Rerun original/generated native reference audit on the exact integrated candidate; no import or behavioral parity claimed.

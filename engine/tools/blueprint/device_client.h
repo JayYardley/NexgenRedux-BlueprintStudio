@@ -101,6 +101,7 @@ namespace nx
         const std::vector<std::string>& watchRows()const{return m_watchRows;}
         void setWatchNames(const std::vector<std::string>& names){if(names!=m_watchNames){m_watchNames=names;m_watchRows.clear();m_watchDirty=true;m_watchOutstanding=0;}}
         bool traceSupported()const{return m_traceSupported;}
+        bool traceActorIdentitySupported()const{return m_traceActorIdentity;}
         struct Actor {u32 id=0,parent=0;std::string name;bool spatial=false;};
         struct ActorProperty {std::string name,value;bool editable=false;};
         struct PinValue{std::string name,type,value;};
@@ -183,7 +184,7 @@ namespace nx
             queue(bytes);m_launchStatus="Launch requested; awaiting runtime response.";return true;
         }
         bool tracing()const{return m_tracing;}
-        struct RemoteHit {std::string file,fingerprint;unsigned line=0,run=0,depth=0;};
+        struct RemoteHit {std::string file,fingerprint;unsigned line=0,run=0,depth=0;u32 epoch=0,entity=0;};
         std::vector<RemoteHit> takeTrace(bool& gap){gap=m_traceGap;m_traceGap=false;std::vector<RemoteHit> result;result.swap(m_hits);return result;}
         void setTrace(bool on){if(!m_ready||!m_traceSupported)return;m_tracing=on;m_hits.clear();m_traceGap=false;m_traceOutstanding=false;queue(on?"{\"cmd\":\"trace\",\"on\":true,\"id\":6}":"{\"cmd\":\"trace\",\"on\":false,\"id\":6}");}
         const std::string& fingerprint()const{return m_fingerprint;}
@@ -200,6 +201,7 @@ namespace nx
             m_in.clear();m_out.clear();m_conditionalBreakpoints=false;m_telemetryOutstanding=false;m_heartbeatSupported=false;m_watchesSupported=false;m_inputSupported=m_inputBusy=false;m_inputStatus.clear();m_inputNext=0;m_watchRows.clear();m_watchDirty=true;m_watchOutstanding=0;m_rows.clear();m_log.clear();m_file.clear();m_fingerprint.clear();m_variables.clear();m_line=0;
             m_previewSupported=m_previewBusy=false;m_previewPixels.clear();m_previewWidth=m_previewHeight=0;m_previewStatus.clear();++m_previewSequence;
             m_pinsSupported=m_pinsCapped=false;m_pinValues.clear();m_actorsSupported=false;m_actorRequest=0;m_actorEpoch=m_actorOffset=m_actorCount=m_actorSelected=0;m_actors.clear();m_actorProperties.clear();m_actorScreen.clear();m_actorStatus.clear();
+            m_traceActorIdentity=false;
             m_status="Disconnected";m_launchId.clear();m_address.clear();m_liveSupported=false;m_liveStage=0;m_liveScreen.clear();m_liveFingerprint.clear();std::string().swap(m_liveBytes);
         }
         bool connect(const std::string& address,double now)
@@ -415,7 +417,7 @@ namespace nx
             if(event=="hello"&&id==1&&!m_ready)
             {
                 if(root["version"].exact()!=1){fail("Unsupported debugger protocol.");return;}
-                m_sourceIdentity=root["sourceIdentity"].flag();m_conditionalBreakpoints=root["conditionalBreakpoints"].flag();m_watchesSupported=root["studioWatches"].flag();m_inputSupported=root["studioInput"].flag();m_heartbeatSupported=root["telemetryHeartbeat"].flag();m_traceSupported=root["remoteTrace"].flag();m_actorsSupported=root["studioActors"].flag();m_pinsSupported=root["studioPins"].flag();m_previewSupported=root["studioPreview"].flag();m_launchId=root["launchId"].text();if(!studioLaunchIdentity(m_launchId))m_launchId.clear();m_liveSupported=root["liveSource"].flag()&&!m_launchId.empty();m_ready=true;m_poll=now;m_status="Connected; waiting for device telemetry.";
+                m_sourceIdentity=root["sourceIdentity"].flag();m_conditionalBreakpoints=root["conditionalBreakpoints"].flag();m_watchesSupported=root["studioWatches"].flag();m_inputSupported=root["studioInput"].flag();m_heartbeatSupported=root["telemetryHeartbeat"].flag();m_traceSupported=root["remoteTrace"].flag();m_traceActorIdentity=root["traceActorIdentity"].flag();m_actorsSupported=root["studioActors"].flag();m_pinsSupported=root["studioPins"].flag();m_previewSupported=root["studioPreview"].flag();m_launchId=root["launchId"].text();if(!studioLaunchIdentity(m_launchId))m_launchId.clear();m_liveSupported=root["liveSource"].flag()&&!m_launchId.empty();m_ready=true;m_poll=now;m_status="Connected; waiting for device telemetry.";
                 queue("{\"cmd\":\"ready\",\"id\":2}");
             }
             else if(event=="stopped"&&m_ready)
@@ -536,7 +538,10 @@ namespace nx
                 {
                     const auto hitLine=item["line"].exact(),run=item["run"].exact(),depth=item["depth"].exact();
                     if(hitLine<1||hitLine>1000000||run<0||run>4294967295.0||depth<0||depth>1000000){m_traceGap=true;continue;}
-                    m_hits.push_back({std::string(item["file"].text()).substr(0,192),std::string(item["fingerprint"].text()).substr(0,32),static_cast<unsigned>(hitLine),static_cast<unsigned>(run),static_cast<unsigned>(depth)});
+                    const auto epoch=item["epoch"].exact(),entity=item["entity"].exact();
+                    const bool identified=m_traceActorIdentity&&item["epoch"].isNumber()&&item["entity"].isNumber()&&epoch>=1&&epoch<=4294967295.0&&entity>=1&&entity<=4294967295.0&&
+                        epoch==static_cast<u32>(epoch)&&entity==static_cast<u32>(entity);
+                    m_hits.push_back({std::string(item["file"].text()).substr(0,192),std::string(item["fingerprint"].text()).substr(0,32),static_cast<unsigned>(hitLine),static_cast<unsigned>(run),static_cast<unsigned>(depth),identified?static_cast<u32>(epoch):0u,identified?static_cast<u32>(entity):0u});
                 }
             }
             else if(id==4&&root["telemetry"].isObject())
@@ -566,7 +571,7 @@ namespace nx
         }
         TcpSocket m_socket;
         bool m_network=false,m_ready=false,m_paused=false,m_hello=false,m_sourceIdentity=false;
-        bool m_traceSupported=false,m_tracing=false,m_traceOutstanding=false,m_traceGap=false;
+        bool m_traceSupported=false,m_tracing=false,m_traceOutstanding=false,m_traceGap=false,m_traceActorIdentity=false;
         bool m_liveSupported=false,m_actorsSupported=false,m_pinsSupported=false,m_pinsCapped=false;
         std::vector<PinValue> m_pinValues;
         bool m_previewSupported=false,m_previewBusy=false,m_inputSupported=false,m_inputBusy=false;

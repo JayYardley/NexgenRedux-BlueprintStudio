@@ -27,7 +27,7 @@ namespace nx
     // Along or across a container.
     enum class UiPlace : u8 { Start, Center, End, Stretch, Spread, Inherit };
 
-    enum class UiEvent : u8 { Click, Change, Focus, Done, Draw, Row, Count };
+    enum class UiEvent : u8 { Click, Change, Focus, Done, Draw, Row, Construct, Destruct, Count };
 
     // One thing on a page. Counted: its parent holds it, and so may scripts. Outlives its Ui, and then does nothing.
     struct Widget : NonCopyable
@@ -45,6 +45,9 @@ namespace nx
         const UiStyle* style = nullptr;
 
         bool visible = true, enabled = true;
+        bool studioLayout = false; // Studio widgets reserve invisible slots; disabled slots collapse.
+        bool participatesInLayout() const {return studioLayout?enabled:visible;}
+        bool paints() const {return visible&&(!studioLayout||enabled);}
         bool sizeBox = false; // Column wrapper with zero or one child
         UiScaleMode scaleMode=UiScaleMode::None;
         float childScale=1; // Scale Box transform, inherited by descendants
@@ -77,11 +80,22 @@ namespace nx
         Color color{ 1, 1, 1, 1 };
         int index = -1;              // of a row in a list
         int tag = 0;                 // whatever a script likes
+        // State is owned by the actual native instance, not by a screen or asset ID.
+        // Storage allocates only when a script writes a local value.
+        enum class LocalType : u8 { Int, Float, Bool, Text };
+        struct LocalState { std::string name; LocalType type; double number=0; std::string text; };
+        std::vector<LocalState> locals;
+        const LocalState* localState(const std::string& name, LocalType type) const;
+        LocalState* writableLocalState(const std::string& name, LocalType type);
+        bool instanceRoot=false,lifecycleReady=false;
+        asIScriptObject* scriptInstance=nullptr; // held by the instance root
+        Widget* widgetInstance();
         asIScriptFunction* events[static_cast<size_t>(UiEvent::Count)] = {};
         void (*native)(Ui& ui, Widget& w) = nullptr;   // instead, for the engine's own
 
         // Where it is: from its parent's corner, before that is scrolled.
         float x = 0, y = 0, w = 0, h = 0;
+        float translateX=0,translateY=0; // render position; independent of parent layout
         float naturalW = 0, naturalH = 0;
         float scroll = 0, scrollTo = 0, contentH = 0;
 
@@ -174,6 +188,9 @@ namespace nx
         void touch() { m_dirty = true; }
         void forget(Widget& w);
         void queue(Widget& w, UiEvent event, int number = 0);
+        // Lifecycle callbacks are queued only after successful JSON load and on explicit removal.
+        void beginLifecycle(Widget& w);
+        void endLifecycle(Widget& w);
         Widget* make(WidgetKind kind, const char* style);
         Assets& assets() { return m_assets; }
         const char* shown(const Widget& w) const;   // its text, in the language chosen
@@ -273,7 +290,7 @@ namespace nx
         bool readFile(const char* name, FileData& out, char (&path)[192]);
         bool fail(const char* file, u32 line, const char* what, const char* name);
         // load.cpp
-        Widget* build(JsonTree::Value v, Widget& into, const char* file, asIScriptObject* screen,bool designOnly);
+        Widget* build(JsonTree::Value v, Widget& into, const char* file, asIScriptObject* screen,bool designOnly,asIScriptObject* receiver=nullptr);
         bool watch(const char* path);
 
         Canvas& m_canvas;
@@ -315,6 +332,7 @@ namespace nx
         float m_x = 0, m_y = 0, m_w = 1280, m_h = 720;
         unsigned m_designResolution=4; // no linked design by default
         float m_inputOffsetX=0,m_inputOffsetY=0,m_inputScaleX=1,m_inputScaleY=1;
+        float m_lift = 0;   // how far it is moved up, to keep what is typed into above the system's keyboard
         bool m_dirty = true;
         bool m_drawn = false;
         float m_time = 0;

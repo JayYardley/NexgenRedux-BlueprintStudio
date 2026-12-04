@@ -7,13 +7,28 @@
 #include "rig.h"
 #include "blueprint_fixtures.h"
 #include "scene/world.h"
+#include "scene/reflection_probe.h"
+#include "scene/probe_capture_schedule.h"
+#include "gpu/mesh_uniforms.h"
+#include "gpu/probe_shaders.h"
+#include "gpu/d3d11/shaders/mesh_source.h"
+#include "gpu/gl/mesh_shaders.h"
+#include "scene/baked_surface.h"
+#include "scene/model_bake.h"
+#include "scene/offline_model_bake.h"
+#include "scene/hulls.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/graph_geometry.h"
+#include "tools/blueprint/studio_appearance.h"
+#include "tools/blueprint/trace_actor_filter.h"
+#include "tools/blueprint/studio_diff.h"
 #ifdef NX_DESKTOP_BLUEPRINT
 #include "app/blueprint_workspace.h"
 #include "script/debugger.h"
 #include "tools/blueprint/native_assets.h"
+#include "tools/blueprint/studio_forest_preview.h"
+#include "tools/blueprint/studio_procedural_preview.h"
 #include "assets/decode.h"
 #endif
 
@@ -32,6 +47,106 @@ namespace
     {
         return host.compile("blueprint", "blueprint.as", text, strlen(text));
     }
+}
+
+NX_TEST(blueprintSavedSnapshotDiff)
+{
+    const std::string saved=R"({"graphs":[{"owner":"Screen","name":"update","nodes":[{"id":"a","x":1,"kind":"entry"},{"id":"b","kind":"literal:int","value":"4"}],"links":[{"from":"a","to":"b","output":"then","input":"in"}]}]})";
+    const std::string changed=R"({"graphs":[{"owner":"Screen","name":"update","nodes":[{"id":"b","kind":"literal:int","value":"5"},{"id":"a","x":2,"kind":"entry"}],"links":[]}]})";
+    StudioDiff diff;
+    NX_EXPECT(compareStudioSnapshots(saved,saved,diff)&&diff.rows.empty());
+    NX_EXPECT(compareStudioSnapshots(saved,changed,diff)&&diff.rows.size()==3);
+    size_t layout=0,values=0,links=0;
+    for(const auto& row:diff.rows)
+    {
+        if(row.layout){++layout;NX_EXPECT(row.node==1);}
+        if(row.path.find("/nodes/b/value")!=std::string::npos){++values;NX_EXPECT(row.node==0&&row.before=="4"&&row.after=="5");}
+        if(row.path.find("/links/")!=std::string::npos)++links;
+    }
+    NX_EXPECT(layout==1&&values==1&&links==1);
+    NX_EXPECT(!compareStudioSnapshots("{}",changed,diff));
+}
+NX_TEST(blueprintRemoteTraceActorFilter)
+{
+    StudioTraceActorFilter filter;
+    NX_EXPECT(filter.matches(0,0)&&filter.matches(4,8));
+    NX_EXPECT(!filter.select(0,8)&&!filter.select(4,0)&&!filter.active());
+    NX_EXPECT(filter.select(4,8)&&filter.active()&&filter.matches(4,8));
+    NX_EXPECT(!filter.matches(4,9)&&!filter.matches(5,8)&&!filter.matches(0,0));
+    NX_EXPECT(!filter.select(0,9)&&filter.matches(4,8));
+    filter.observeWorld(0);filter.observeWorld(4);
+    NX_EXPECT(filter.active());
+    filter.observeWorld(5);
+    NX_EXPECT(!filter.active()&&filter.matches(5,8));
+    NX_EXPECT(filter.select(5,8));filter.clear();
+    NX_EXPECT(filter.matches(0,0)&&!filter.active());
+}
+NX_TEST(blueprintAppearanceProfile)
+{
+    using namespace studioAppearance;
+    unsigned rgb=0;
+    NX_EXPECT(parseAccent("#000000",rgb)&&rgb==1&&accentText(rgb)=="#000000");
+    NX_EXPECT(parseAccent("ff00a0",rgb)&&accentText(rgb)=="#FF00A0");
+    const auto previous=rgb;
+    NX_EXPECT(!parseAccent("#12GG00",rgb)&&rgb==previous);
+    const Profile original{3,2,rgb,3,true};
+    const auto bytes=exportProfile(original);
+    Profile copy;
+    NX_EXPECT(importProfile(bytes.data(),bytes.size(),copy));
+    NX_EXPECT(copy.theme==3&&copy.vision==2&&copy.accent==rgb&&copy.wireWidth==3&&copy.shapes);
+    const std::string bad="{\"version\":1,\"kind\":\"StudioAppearance\",\"theme\":999,\"vision\":0,\"accent\":\"Default\",\"wireWidth\":1,\"shapes\":false}";
+    NX_EXPECT(!importProfile(bad.data(),bad.size(),copy)&&copy.theme==3&&copy.accent==rgb);
+    for(unsigned theme=0;theme<themeCount;++theme)
+    {
+        for(unsigned value:{1u,0x1000000u,rgb})
+        {
+            const auto p=customized(theme,value);
+            NX_EXPECT(contrast(p.accent,p.raised)>=4.5f&&contrast(p.accent,p.canvas)>=4.5f);
+            NX_EXPECT(contrast(p.text,p.action)>=4.5f&&contrast(p.text,p.selected)>=4.5f);
+        }
+    }
+}
+NX_TEST(blueprintAppearancePalettes)
+{
+    using namespace studioAppearance;
+    for(unsigned i=0;i<themeCount;++i)
+    {
+        const auto p=palette(i);
+        NX_EXPECT(contrast(p.text,p.canvas)>=4.5f&&contrast(p.text,p.panel)>=4.5f);
+        NX_EXPECT(contrast(p.text,p.field)>=4.5f&&contrast(p.text,p.raised)>=4.5f);
+        NX_EXPECT(contrast(readable(p.action),p.action)>=4.5f);
+        NX_EXPECT(themeName(i)[0]!=0);
+        for(unsigned v=0;v<visionCount;++v)for(unsigned group=0;group<6;++group)
+        {
+            const auto ink=pin(group,v,i);
+            NX_EXPECT(ink.r>=0&&ink.r<=1&&ink.g>=0&&ink.g<=1&&ink.b>=0&&ink.b<=1&&ink.a==1);
+        }
+    }
+    NX_EXPECT(palette(99).canvas.r==palette(0).canvas.r);
+    NX_EXPECT(pin(0,1,0).g!=pin(0,0,0).g&&pin(0,3,0).g!=pin(0,1,0).g);
+}
+NX_TEST(blueprintPreviewLightingRasterFallback)
+{
+    gpu::EditorLightingLook settings;
+    gpu::SpaceLook authored;authored.focus=3.f;
+    const auto unchanged=settings.effective(authored,true,false,false);
+    NX_EXPECT(unchanged.reflections==0.f&&unchanged.occlusion==0.f&&unchanged.exposure==0.f&&unchanged.focus==3.f);
+    settings.reflections=true;
+    const auto ssr=settings.effective(authored,true,false,false);
+    NX_EXPECT(ssr.reflections==settings.reflectionStrength&&ssr.occlusion==0.f&&ssr.exposure==0.f);
+    settings.smartLighting=true;
+    const auto raster=settings.effective(authored,true,false,false);
+    NX_EXPECT(raster.reflections==settings.reflectionStrength&&raster.occlusion==settings.occlusionStrength&&raster.exposure==settings.exposure&&raster.focus==3.f);
+    const auto traced=settings.effective(authored,true,true,true);
+    NX_EXPECT(traced.reflections==0.f&&traced.occlusion==0.f&&traced.exposure==settings.exposure);
+    const auto rayShadows=settings.effective(authored,true,false,true);
+    NX_EXPECT(rayShadows.reflections==settings.reflectionStrength&&rayShadows.occlusion==0.f);
+    settings.reflections=false;
+    const auto smartOnly=settings.effective(authored,true,false,false);
+    NX_EXPECT(smartOnly.reflections==0.f&&smartOnly.occlusion==settings.occlusionStrength);
+    const auto unsupported=settings.effective(authored,false,false,false);
+    NX_EXPECT(unsupported.reflections==0.f&&unsupported.occlusion==0.f&&unsupported.exposure==0.f&&unsupported.focus==3.f);
+    NX_EXPECT(authored.reflections==0.f&&authored.occlusion==0.f&&authored.exposure==0.f);
 }
 
 NX_TEST(blueprintGraphCurvedWiresAndReroutes)
@@ -384,6 +499,8 @@ NX_TEST(blueprintHierarchySpawnsNative2DAnd3DParentsAndBehaviours)
     const Vec2 worldMuzzle = world.worldPosition(muzzle);
     NX_EXPECT(fabsf(worldMuzzle.x - 160.0f) < 0.001f && fabsf(worldMuzzle.y - 220.0f) < 0.001f);
     NX_EXPECT(world.behaviourAt(weapon, 0) != nullptr && world.behaviourAt(weapon, 1) == nullptr);
+    NX_EXPECT(world.debugBehaviourOwner(world.behaviourAt(weapon,0))==weapon);
+    NX_EXPECT(world.debugBehaviourOwner(object)==0&&world.debugBehaviourOwner(nullptr)==0);
     const u32 root = world.findNamed("Root3D"), child = world.findNamed("Child3D");
     NX_EXPECT(root != 0 && child != 0 && world.parentOf(child) == root);
     const Vec3 worldChild = world.space().worldPlace(child);
@@ -642,7 +759,7 @@ NX_TEST(nativeBlueprintWorkspaceAuthorsSavesAndRunsThroughMouseAndKeyboard)
     // Double-click the node header and stage an edit; Cancel preserves original values.
     click(650,330);click(650,330);click(500,215);
     state.type('x');frame();click(1055,620);
-    click(840,18);click(755,133);type("Workspace Test");
+    click(77,18);click(77,48);click(755,133);type("Workspace Test");
     const std::string path="own/blueprint-project-Workspace Test.bp.json";
     auto found=r.platform.files.find(path);
     NX_EXPECT(found!=r.platform.files.end());
@@ -653,7 +770,7 @@ NX_TEST(nativeBlueprintWorkspaceAuthorsSavesAndRunsThroughMouseAndKeyboard)
     // Import an ordinary native asset through the real workspace and export it with the project.
     NX_EXPECT(!doc.assetRoot.empty());
     r.platform.files["own/test_scene.json"]="{\"objects\":[]}";
-    click(1027,18);r.platform.dropped="test_scene.json";frame();
+    click(243,18);click(243,48);r.platform.dropped="test_scene.json";frame();
     const auto assetPath="own/"+doc.assetRoot+"/Screen/asset/test_scene.json";
     NX_EXPECT(r.platform.files.count(assetPath)&&r.platform.files[assetPath]=="{\"objects\":[]}");
     // The real UI launches the installed editor session and requires confirmation before returning.
@@ -698,7 +815,7 @@ NX_TEST(nativeBlueprintWorkspaceAuthorsSavesAndRunsThroughMouseAndKeyboard)
     click(630,397);
     for(int i=0;i<5;++i){state.type(8);frame();}
     type("second");
-    click(800,53);
+    click(64,18);click(64,76);
     NX_EXPECT(r.platform.files[path]==external);
     studio.close(r.services);
     const auto recovered=r.platform.files.find("own/blueprint-recovery.bp.json");
@@ -732,7 +849,7 @@ NX_TEST(nativeBuiltinOperatorsCompileThroughAngelScript)
         bool authored=doc.addNode(0,spec.id,0,0,error)&&doc.addNode(0,"var:set:"+spec.result,0,0,error)&&
             doc.connect(0,0,"then",2,"in",error)&&doc.connect(0,1,"result",2,"value",error);
         for(const auto& p:spec.inputs)
-            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"test":p.type=="bool"?"true":"2",error);
+            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"test":p.type=="bool"?"true":p.type=="Vec3"?"1,2,3":p.type=="Vec2"?"1,2":"2",error);
         NX_EXPECT(authored&&compileBlueprint(doc,source,error));
         if(authored&&!source.empty())
         {
@@ -767,6 +884,8 @@ NX_TEST(nativeBlueprintProjectPreviewNavigatesWithoutTouchingHostStack)
     NX_EXPECT(!r.screens.startProjectPreview(broken,"Screen",error));
     NX_EXPECT(!r.screens.previewing()&&r.screens.depth()==1&&r.services.save==&r.save);
     NX_EXPECT(r.screens.startProjectPreview(preview,"Screen",error));if(!r.screens.previewing())return;
+    // The preview owns decoded demo text, even after the caller releases all source metadata.
+    preview.clear();preview.shrink_to_fit();
     NX_EXPECT(r.screens.info(0)&&strcmp(r.screens.info(0)->id,"level")==0);
     const auto* meta=r.screens.info(1);
     NX_EXPECT(meta&&strcmp(meta->id,"Screen")==0&&strcmp(meta->title,"Start menu")==0&&
@@ -1013,7 +1132,7 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     BlueprintDocument doc;std::string source,error,bytes;
     if(!blueprintProjectTemplate("first-person",doc,error)||!compileBlueprint(doc,source,error)||!doc.serialize(bytes,error))
     {NX_ERROR("First-person template: %s",error.c_str());NX_EXPECT(false);return;}
-    NX_EXPECT(doc.graphs.size()==13&&source.find("bp_player_motion(")!=std::string::npos);
+    NX_EXPECT(doc.graphs.size()==15&&source.find("bp_player_motion(")!=std::string::npos);
     for(const auto& g:doc.graphs)NX_EXPECT(!g.comments.empty());
     NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error));
     NX_EXPECT(blueprintStageTemplateMedia(r.platform,doc.assetRoot,"first-person",error));
@@ -1027,6 +1146,11 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     World& world=*r.services.world;
     const u32 hero=world.findNamed("Player"),marker=world.findNamed("Orange marker");
     NX_EXPECT(hero&&marker);if(!hero||!marker)return;
+    NX_EXPECT(world.findNamed("Training blaster")&&world.findNamed("Range target A")&&world.findNamed("Traversal platform"));
+    NX_EXPECT(source.find("Space::pick(")!=std::string::npos&&source.find("bp_fn_UpdateWeapon(")!=std::string::npos&&source.find("bp_fn_UpdateWeaponState(")!=std::string::npos);
+    NX_EXPECT(source.find("Input::padTriggers(")!=std::string::npos);
+    r.platform.state.keys[static_cast<size_t>(Key::F)]=true;r.step(6);r.platform.state.keys[static_cast<size_t>(Key::F)]=false;r.step(2);
+    const auto* hitAppearance=world.space().getAppearance(marker);NX_EXPECT(hitAppearance&&hitAppearance->color.g>hitAppearance->color.r);
     const auto* shape=world.space().getCollider(hero);
     const auto* appearance=world.space().getAppearance(hero);
     NX_EXPECT(shape&&appearance&&appearance->model&&world.space().getCollider(marker));
@@ -1054,6 +1178,1684 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     BlueprintDocument restored;
     NX_EXPECT(blueprintImportPackage(r.platform,"first-person.bp.zip",restored,error));
     NX_EXPECT(compileBlueprint(restored,source,error));
+}
+NX_TEST(nativeStaticLightmapRuntime)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool built=doc.createPlacedPrimitive("Screen","plane","0,0,0",id,error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built)return;
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Baked\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(10);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto entity=world.findNamed("Plane");NX_EXPECT(entity);if(!entity)return;
+    const auto* a=world.space().getAppearance(entity);
+    NX_EXPECT(a&&a->bakedLightmap&&a->bakedLightmap->ready&&a->bakedLightmap->width==16&&a->bakedLightmap->height==16);
+}
+NX_TEST(nativeTexturedLightmapMesh)
+{
+    u8 pixels[16*16*4]={};
+    for(u32 y=0;y<16;++y)for(u32 x=0;x<16;++x)
+    {
+        const u32 at=(y*16+x)*4;
+        pixels[at]=static_cast<u8>(x*16);pixels[at+1]=static_cast<u8>(y*16);pixels[at+2]=128;pixels[at+3]=255;
+    }
+    MeshData mesh;
+    NX_EXPECT(!bakedSurfaceMesh(pixels,8,mesh));
+    if(!bakedSurfaceMesh(pixels,16,mesh)){NX_EXPECT(false);return;}
+    NX_EXPECT(mesh.vertices.count()==81&&mesh.indices.count()==384);
+    const auto& first=mesh.vertices[0];const auto& middle=mesh.vertices[40];const auto& last=mesh.vertices[80];
+    NX_EXPECT(first.u==0&&first.v==0&&first.x==-0.5f&&first.z==-0.5f&&first.r==0&&first.g==0);
+    NX_EXPECT(middle.u==0.5f&&middle.v==0.5f&&middle.r==120&&middle.g==120&&middle.b==128&&middle.a==255);
+    NX_EXPECT(last.u==1&&last.v==1&&last.x==0.5f&&last.z==0.5f&&last.r==240&&last.g==240);
+    NX_EXPECT(mesh.indices[0]==0&&mesh.indices[1]==9&&mesh.indices[2]==10);
+}
+NX_TEST(nativeImportedMeshIndirectEmitters)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({2,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    mesh.vertex({4,0,0},{0,1,0},white,0,0);
+    mesh.vertex({5,0,0},{0,1,0},white,1,0);
+    mesh.vertex({4,0,1},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);
+    ModelPart part{};part.first[0]=0;part.count[0]=6;part.color={1,.5f,.25f,1};part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    model.parts.push(part);
+    bakedIndirect::Patch patches[2]={};
+    const Mat4 world=Mat4::scale({2,1,3});
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{.5f,1,1},patches,2)==2);
+    NX_EXPECT(fabsf(patches[0].area-12)<.0001f&&fabsf(patches[1].area-3)<.0001f);
+    NX_EXPECT(patches[0].normal.y>.99f&&patches[0].colour.x==.5f&&patches[0].colour.y==.5f);
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,1)==1&&patches[0].area>11.9f);
+    model.parts[0].texture=0;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2)==0);
+    // CPU texture data is borrowed only for this test; clear it before
+    // destruction so the importer does not free stack storage.
+    u8 rgba[]={128,64,255,255};
+    ModelTexture texture{};texture.pixels=rgba;texture.width=texture.height=1;
+    if(!model.textures.push(texture)){NX_EXPECT(false);return;}
+    Vec3 emission[2]={};
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2,emission)==2);
+    NX_EXPECT(fabsf(patches[0].colour.x-.2158605f)<.0001f&&fabsf(patches[0].colour.y-.0256347f)<.0001f);
+    NX_EXPECT(emission[0]==Vec3());
+    model.parts[0].emissive={1,.5f,0,1};model.parts[0].emissiveMap=0;model.parts[0].glow=1;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2,emission)==2);
+    NX_EXPECT(fabsf(emission[0].x-.2158605f)<.0001f&&fabsf(emission[0].y-.0256347f)<.0001f&&emission[0].z==0);
+    rgba[3]=128;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2,emission)==0);
+    model.textures[0].pixels=nullptr;
+    model.parts[0].texture=-1;model.parts[0].see=true;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,2)==0);
+}
+NX_TEST(nativeMappedDiffuseEmitters)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({2,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;part.color=white;part.rough=1;part.metal=1;
+    part.texture=0;part.materialMap=1;part.normalMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    u8 base[]={255,0,0,255,0,255,0,255};
+    u8 material[]={255,255,0,0,0,255,255,0};
+    ModelTexture texture{};texture.pixels=base;texture.width=2;texture.height=1;
+    if(!model.textures.push(texture)){NX_EXPECT(false);return;}
+    texture.pixels=material;
+    if(!model.textures.push(texture)){model.textures[0].pixels=nullptr;NX_EXPECT(false);return;}
+    const Mat4 world=Mat4::scale({1,1,1});
+    bakedIndirect::Patch patch[1]={};Vec3 emission[1]={};
+    // Three samples hit red dielectric, one hits green metal. Averaging
+    // colour and metallic separately would incorrectly bounce green.
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==1);
+    NX_EXPECT(fabsf(patch[0].colour.x-.75f)<.0001f&&patch[0].colour.y==0);
+    material[2]=128;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==1);
+    NX_EXPECT(fabsf(patch[0].colour.x-.75f*127.f/255.f)<.0001f);
+    material[1]=64;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==0);
+    model.parts[0].emissive={.5f,0,0,1};model.parts[0].glow=1;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==1);
+    NX_EXPECT(patch[0].colour==Vec3()&&emission[0].x==.5f);
+    model.parts[0].materialMap=2;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==1);
+    NX_EXPECT(patch[0].colour==Vec3()&&emission[0].x==.5f);
+    base[3]=128;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patch,1,emission)==0);
+    model.textures[0].pixels=nullptr;model.textures[1].pixels=nullptr;
+}
+NX_TEST(nativeAdaptiveEmitterTextureSampling)
+{
+    ModelData model;
+    u8 rgba[]={0,0,0,255,0,0,0,255,0,0,0,255,255,0,0,255};
+    ModelTexture texture{};texture.pixels=rgba;texture.width=4;texture.height=1;
+    if(!model.textures.push(texture)){NX_EXPECT(false);return;}
+    const Vec2 uv[3]={{0,0},{1,0},{0,1}};
+    const Vec2 shifted[3]={{-1,0},{0,0},{-1,1}};
+    const Vec2 repeat[3]={{0,0},{3,0},{0,1}};
+    NX_EXPECT(ModelBake::emitterGrid(model,uv,0,-1,-1)==4);
+    NX_EXPECT(ModelBake::emitterGrid(model,repeat,0,-1,-1)==8);
+    NX_EXPECT(ModelBake::emitterGrid(model,uv,-1,-1,-1)==0);
+    Vec3 colour{};
+    NX_EXPECT(ModelBake::emitterTexture(model,0,uv,colour,true,0)&&colour==Vec3());
+    // The narrow final stripe is missed by the old four probes. Its
+    // exact area in the triangular UV domain is 1/16.
+    NX_EXPECT(ModelBake::emitterTexture(model,0,uv,colour,true,4)&&fabsf(colour.x-.0625f)<.0001f);
+    NX_EXPECT(ModelBake::emitterTexture(model,0,shifted,colour,true,4)&&fabsf(colour.x-.0625f)<.0001f);
+    rgba[15]=128;
+    NX_EXPECT(!ModelBake::emitterTexture(model,0,uv,colour,true,4));
+    NX_EXPECT(ModelBake::emitterTexture(model,0,uv,colour,false,4)&&fabsf(colour.x-.0625f)<.0001f);
+    for(u32 grid:{0u,4u,8u})
+    {
+        u32 count=0;float weight=0;Vec2 centroid{};
+        NX_EXPECT(ModelBake::emitterSamples(uv,grid,[&](Vec2 p,float w)
+        {++count;weight+=w;centroid=centroid+p*w;return true;}));
+        NX_EXPECT(count==(grid?grid*grid:4u)&&fabsf(weight-1)<.0001f);
+        NX_EXPECT(fabsf(centroid.x-1.f/3.f)<.0001f&&fabsf(centroid.y-1.f/3.f)<.0001f);
+    }
+    // The material map uses the same refined samples as its base.
+    ModelPart part{};part.texture=-1;part.materialMap=0;part.rough=1;part.metal=1;
+    for(u32 i=0;i<4;++i){rgba[i*4+1]=i==3?255:0;rgba[i*4+2]=0;}
+    NX_EXPECT(ModelBake::emitterMappedDiffuse(model,part,uv,colour,4)&&fabsf(colour.x-.0625f)<.0001f&&fabsf(colour.y-.0625f)<.0001f);
+    model.textures[0].pixels=nullptr;
+}
+NX_TEST(nativeImportedReceiverProbes)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({2,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    mesh.vertex({10,0,0},{0,1,0},white,0,0);
+    mesh.vertex({12,0,0},{0,1,0},white,1,0);
+    mesh.vertex({10,0,2},{0,1,0},white,0,1);
+    mesh.vertex({10,0,0},{1,0,0},white,0,0);
+    mesh.vertex({10,2,0},{1,0,0},white,1,0);
+    mesh.vertex({10,0,2},{1,0,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);mesh.triangle(6,7,8);
+    ModelPart part{};part.count[0]=9;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    model.low={0,0,0};model.high={12,2,2};
+    bakedIndirect::ReceiverProbe probes[ModelBake::maxReceiverProbes]={};
+    const Mat4 world=Mat4::scale({2,3,4});
+    const u32 count=ModelBake::receiverProbes(model,world,probes,ModelBake::maxReceiverProbes);
+    NX_EXPECT(count==3);
+    bool left=false,right=false,wall=false;
+    for(u32 i=0;i<count;++i)
+    {
+        const auto& p=probes[i];
+        if(p.normal.y>.99f&&fabsf(p.place.y-.005f)<.0001f)
+        {
+            left=left||fabsf(p.place.x-4.f/3.f)<.0001f;
+            right=right||fabsf(p.place.x-64.f/3.f)<.0001f;
+        }
+        wall=wall||(p.normal.x>.99f&&fabsf(p.place.x-20.005f)<.0001f);
+    }
+    NX_EXPECT(left&&right&&wall);
+    const bakedIndirect::Patch nearPatch={{64.f/3.f,1,8.f/3.f},{0,-1,0},{.3f,0,0},1};
+    const bakedIndirect::Patch farPatch={{0,1,0},{0,-1,0},{.5f,0,0},1};
+    const auto visible=[](const bakedIndirect::ReceiverProbe&,Vec3,float){return true;};
+    NX_EXPECT(bakedIndirect::receiverPriority(nearPatch,{},probes,count,visible)>
+        bakedIndirect::receiverPriority(farPatch,{},probes,count,visible));
+    NX_EXPECT(ModelBake::receiverProbes(model,world,probes,1)==1);
+    model.parts[0].see=true;
+    NX_EXPECT(ModelBake::receiverProbes(model,world,probes,ModelBake::maxReceiverProbes)==0);
+}
+NX_TEST(nativeReceiverSelfOcclusionPriority)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    // Floor probe below an overhang on the same imported model.
+    mesh.vertex({-1,0,-1},{0,1,0},white,0,0);
+    mesh.vertex({1,0,-1},{0,1,0},white,1,0);
+    mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    mesh.vertex({-1,1,-1},{0,-1,0},white,0,0);
+    mesh.vertex({1,1,-1},{0,-1,0},white,1,0);
+    mesh.vertex({0,1,2},{0,-1,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);
+    ModelPart part{};part.count[0]=6;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    model.low={-1,0,-1};model.high={1,1,2};
+    const Mat4 world=Mat4::scale({1,1,1});
+    bakedIndirect::ReceiverProbe probes[ModelBake::maxReceiverProbes]={};
+    const u32 count=ModelBake::receiverProbes(model,world,probes,ModelBake::maxReceiverProbes);
+    NX_EXPECT(count==2);
+    bakedIndirect::ReceiverProbe floor{};
+    bool found=false;
+    for(u32 i=0;i<count;++i)if(probes[i].normal.y>.99f){floor=probes[i];found=true;}
+    NX_EXPECT(found&&floor.source==0);
+    if(!found)return;
+    MeshBakeOcclusion self;
+    const bool built=self.build(mesh,model.parts.begin(),model.parts.count(),world);
+    NX_EXPECT(built);if(!built)return;
+    const bakedIndirect::Patch blocked={{0,2,0},{0,-1,0},{.5f,0,0},1};
+    const bakedIndirect::Patch open={{0,.5f,0},{0,-1,0},{.2f,0,0},1};
+    const auto visible=[](const bakedIndirect::ReceiverProbe&,Vec3,float){return true;};
+    const auto selfVisible=[&](const bakedIndirect::ReceiverProbe& probe,Vec3 way,float distance)
+    {return !self.blocked(probe.place,way,distance-.005f,probe.source);};
+    const float unobstructed=bakedIndirect::receiverPriority(blocked,{},&floor,1,visible);
+    const float obstructed=bakedIndirect::receiverPriority(blocked,{},&floor,1,selfVisible);
+    NX_EXPECT(obstructed>0&&obstructed<unobstructed);
+    NX_EXPECT(bakedIndirect::receiverPriority(open,{},&floor,1,selfVisible)>
+        obstructed);
+    NX_EXPECT(!self.blocked(floor.place,{0,1,0},.5f,floor.source));
+    NX_EXPECT(self.blocked(floor.place,{0,1,0},2.f,floor.source));
+}
+NX_TEST(nativePlanarEmitterAggregation)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({2,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    mesh.vertex({2,0,2},{0,1,0},white,1,1);
+    mesh.vertex({2,2,0},{1,0,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);mesh.triangle(1,4,3);
+    ModelPart part{};part.count[0]=9;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    model.low={0,0,0};model.high={2,2,2};
+    const Mat4 world=Mat4::scale({2,1,3});
+    bakedIndirect::Patch patches[6]={};u32 sources[6]={};
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,6,nullptr,sources)==3);
+    bakedIndirect::EmitterSamples samples[6]={};
+    const u32 merged=ModelBake::indirectEmitters(model,world,{1,1,1},patches,6,nullptr,sources,true,samples);
+    NX_EXPECT(merged==2);
+    if(merged!=2)return;
+    NX_EXPECT(fabsf(patches[0].area-24.f)<.0001f&&patches[0].normal.y>.99f);
+    NX_EXPECT(sources[0]<2&&sources[1]==2&&fabsf(patches[1].area-6.f)<.0001f);
+    NX_EXPECT(samples[0].count==2&&samples[1].count==0);
+    NX_EXPECT(samples[0].points[0].source==0&&samples[0].points[1].source==1);
+    NX_EXPECT(fabsf(samples[0].points[0].area-12.f)<.0001f&&fabsf(samples[0].points[1].area-12.f)<.0001f);
+    const auto seed=bakedIndirect::seedRadiance(patches[0],{1,1,1},{0,.2f,0},.5f,sources[0],samples[0],
+        [](Vec3,Vec3,unsigned triangle){return triangle==0?Vec3(1,0,0):Vec3{};});
+    NX_EXPECT(fabsf(seed.x-.25f)<.0001f&&fabsf(seed.y-.1f)<.0001f);
+    NX_EXPECT(fabsf(patches[0].place.y-.01f)<.0001f);
+    // The representative must be an actual member centroid, not a
+    // point floating between unrelated surfaces.
+    NX_EXPECT(fabsf(patches[0].place.x-4.f/3.f)<.0001f||fabsf(patches[0].place.x-8.f/3.f)<.0001f);
+    model.parts[0].normalMap=0;
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,6,nullptr,sources,true)==3);
+}
+NX_TEST(nativeDiverseImportedEmitters)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    // A dense cluster of large faces on one side of the model previously
+    // filled every slot, excluding a smaller remote floor and wall.
+    for(u32 face=0;face<12;++face)
+    {
+        const float x=static_cast<float>(face)*.1f;
+        mesh.vertex({x,0,0},{0,1,0},white,0,0);
+        mesh.vertex({x+2,0,0},{0,1,0},white,1,0);
+        mesh.vertex({x,0,2},{0,1,0},white,0,1);
+        mesh.triangle(static_cast<u16>(face*3),static_cast<u16>(face*3+1),static_cast<u16>(face*3+2));
+    }
+    mesh.vertex({10,0,0},{0,1,0},white,0,0);
+    mesh.vertex({11,0,0},{0,1,0},white,1,0);
+    mesh.vertex({10,0,1},{0,1,0},white,0,1);
+    mesh.vertex({10,0,0},{1,0,0},white,0,0);
+    mesh.vertex({10,1,0},{1,0,0},white,1,0);
+    mesh.vertex({10,0,1},{1,0,0},white,0,1);
+    mesh.triangle(36,37,38);mesh.triangle(39,40,41);
+    ModelPart part{};part.count[0]=42;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    model.low={0,0,0};model.high={11,1,2};
+    const Mat4 world=Mat4::scale({1,1,1});
+    bakedIndirect::Patch patches[8]={};u32 ids[8]={},repeat[8]={};
+    const u32 count=ModelBake::indirectEmitters(model,world,{1,1,1},patches,8,nullptr,ids);
+    NX_EXPECT(count==8);
+    bool floor=false,wall=false;
+    for(u32 i=0;i<count;++i)
+    {
+        floor=floor||ids[i]==12;wall=wall||ids[i]==13;
+        for(u32 j=0;j<i;++j)NX_EXPECT(ids[i]!=ids[j]);
+        if(ids[i]>=12)NX_EXPECT(fabsf(patches[i].area-.5f)<.0001f);
+    }
+    NX_EXPECT(floor&&wall&&ids[0]==0);
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,8,nullptr,repeat)==count);
+    for(u32 i=0;i<count;++i)NX_EXPECT(ids[i]==repeat[i]);
+    NX_EXPECT(ModelBake::indirectEmitters(model,world,{1,1,1},patches,1,nullptr,ids)==1&&ids[0]==0);
+}
+NX_TEST(nativeIndirectEmitterPriority)
+{
+    ModelData model;auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,4},{0,1,0},white,0,1);
+    mesh.vertex({6,0,0},{0,1,0},white,0,0);
+    mesh.vertex({8,0,0},{0,1,0},white,1,0);
+    mesh.vertex({6,0,2},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);
+    ModelPart dark{};dark.count[0]=3;dark.color={.01f,.01f,.01f,1};dark.rough=1;
+    dark.texture=dark.normalMap=dark.materialMap=dark.emissiveMap=dark.occlusionMap=-1;
+    ModelPart bright=dark;bright.first[0]=3;bright.color=white;bright.emissive={1,0,0,1};bright.glow=1;
+    if(!model.parts.push(dark)||!model.parts.push(bright)){NX_EXPECT(false);return;}
+    bakedIndirect::Patch patch[1]={};Vec3 glow[1]={};
+    u32 sources[1]={~0u};
+    NX_EXPECT(ModelBake::indirectEmitters(model,Mat4::scale({1,1,1}),{1,1,1},patch,1,glow,sources)==1);
+    NX_EXPECT(patch[0].area==2&&glow[0].x==1&&patch[0].colour.x==1&&sources[0]==1);
+    const bakedIndirect::Patch unlit={{},{0,1,0},{0,0,0},8},lit={{},{0,1,0},{.5f,0,0},2};
+    NX_EXPECT(bakedIndirect::illuminatedPriority(lit,{.5f,.5f,.5f})>
+        bakedIndirect::illuminatedPriority(unlit,{.5f,.5f,.5f}));
+    const float scores[]={1,9,9,8,7,6,5,4,3,2};
+    const unsigned owners[]={1,1,1,1,1,1,1,1,2,2};
+    unsigned selected[bakedIndirect::maxPatches]={};
+    NX_EXPECT(bakedIndirect::selectCandidates(scores,owners,10,2,selected)==2&&selected[0]==1&&selected[1]==2);
+    NX_EXPECT(bakedIndirect::selectCandidates(scores,owners,10,24,selected)==8&&selected[5]==6&&selected[6]==8&&selected[7]==9);
+    NX_EXPECT(bakedIndirect::selectCandidates(scores,owners,10,0,selected)==0);
+}
+NX_TEST(nativeLinearDiffuseTransportBudget)
+{
+    NX_EXPECT(ModelBake::emitterLinear(0)==0&&ModelBake::emitterLinear(255)==1);
+    NX_EXPECT(fabsf(ModelBake::emitterLinear(10)-.00303527f)<.000001f);
+    NX_EXPECT(fabsf(ModelBake::emitterLinear(128)-.2158605f)<.000001f);
+    // Three very large facing patches would independently deliver nearly
+    // three times the same radiance. The transport pass limits their sum.
+    bakedIndirect::Patch patches[]={
+        {{0,0,0},{0,1,0},{0,0,0},1},
+        {{0,1,0},{0,-1,0},{.2f,.1f,0},1000},
+        {{0,1,0},{0,-1,0},{.2f,.1f,0},1000},
+        {{0,1,0},{0,-1,0},{.2f,.1f,0},1000}};
+    const auto visible=[](unsigned,Vec3,float){return true;};
+    const auto legacy=bakedIndirect::sample({0,0,0},{0,1,0},patches,4,visible);
+    const auto bounded=bakedIndirect::sample({0,0,0},{0,1,0},patches,4,visible,nullptr,true);
+    NX_EXPECT(legacy.x==.35f&&fabsf(bounded.x-.2f)<.0001f&&fabsf(bounded.y-.1f)<.0001f);
+    const Vec3 reflectance[]={{.5f,.5f,.5f},{0,0,0},{0,0,0},{0,0,0}};
+    bakedIndirect::accumulateBounces(patches,reflectance,4,2,
+        [](unsigned,unsigned,Vec3,float){return true;});
+    NX_EXPECT(fabsf(patches[0].colour.x-.1f)<.0001f&&fabsf(patches[0].colour.y-.05f)<.0001f);
+}
+NX_TEST(nativeSampledDiffuseTransport)
+{
+    using namespace bakedIndirect;
+    const Patch seed[]={
+        {{0,0,0},{0,1,0},{0,0,0},4},
+        {{0,1,0},{0,-1,0},{.25f,0,0},4}};
+    Patch patches[]={seed[0],seed[1]};
+    const Vec3 reflectance[]={{.5f,.5f,.5f},{0,0,0}};
+    const unsigned sources[]={1,3};
+    EmitterSamples samples[2]={};
+    samples[0].count=2;
+    samples[0].points[0]={{0,0,0},{0,1,0},1,1};
+    samples[0].points[1]={{0,0,0},{0,1,0},3,2};
+    samples[1].count=2;
+    samples[1].points[0]={{0,1,0},{0,-1,0},2,3};
+    samples[1].points[1]={{0,1,0},{0,-1,0},2,4};
+    unsigned rays=0;
+    const auto visible=[&](unsigned,unsigned,const EmitterSample& receiver,const EmitterSample& emitter,Vec3,float)
+    {++rays;return receiver.source==2&&emitter.source==3;};
+    accumulateSampledBounces(patches,reflectance,2,2,sources,samples,visible);
+    const float expected=.25f*.5f*.75f*2.f/(3.14159265f+2.f);
+    NX_EXPECT(fabsf(patches[0].colour.x-expected)<.0001f);
+    NX_EXPECT(patches[0].colour.y==0&&patches[1].colour.x==.25f&&rays==8);
+    patches[0]=seed[0];patches[1]=seed[1];rays=0;
+    accumulateSampledBounces(patches,reflectance,2,4,sources,samples,visible);
+    NX_EXPECT(fabsf(patches[0].colour.x-expected)<.0001f&&rays==8);
+    // Empty quadrature retains the legacy path exactly.
+    samples[0].count=samples[1].count=0;
+    patches[0]=seed[0];patches[1]=seed[1];
+    Patch legacy[]={seed[0],seed[1]};
+    accumulateBounces(legacy,reflectance,2,2,[](unsigned,unsigned,Vec3,float){return true;});
+    accumulateSampledBounces(patches,reflectance,2,2,sources,samples,
+        [](unsigned,unsigned,const EmitterSample&,const EmitterSample&,Vec3,float){return true;});
+    NX_EXPECT(patches[0].colour==legacy[0].colour);
+}
+NX_TEST(nativeMultiBounceDiffuseTransfer)
+{
+    const bakedIndirect::Patch seed[]={
+        {{0,0,0},{0,1,0},{.25f,0,0},4},
+        {{0,1,0},{0,-1,0},{0,0,0},4}};
+    const Vec3 reflectance[]={{.5f,.5f,.5f},{.5f,.5f,.5f}};
+    const auto visible=[](unsigned,unsigned,Vec3,float){return true;};
+    const auto blocked=[](unsigned,unsigned,Vec3,float){return false;};
+    bakedIndirect::Patch patches[2]={seed[0],seed[1]};
+    bakedIndirect::accumulateBounces(patches,reflectance,2,1,visible);
+    NX_EXPECT(patches[1].colour.x==0);
+    bakedIndirect::accumulateBounces(patches,reflectance,2,2,visible);
+    NX_EXPECT(patches[1].colour.x>0&&patches[1].colour.y==0&&patches[0].colour.x==.25f);
+    const float second=patches[1].colour.x;
+    patches[0]=seed[0];patches[1]=seed[1];
+    bakedIndirect::accumulateBounces(patches,reflectance,2,3,visible);
+    NX_EXPECT(patches[0].colour.x>.25f&&patches[1].colour.x==second);
+    patches[0]=seed[0];patches[1]=seed[1];
+    bakedIndirect::accumulateBounces(patches,reflectance,2,4,blocked);
+    NX_EXPECT(patches[0].colour.x==.25f&&patches[1].colour.x==0);
+    patches[0]=seed[1];patches[1]=seed[0];
+    bakedIndirect::accumulateBounces(patches,reflectance,2,2,visible);
+    NX_EXPECT(patches[0].colour.x==second&&patches[1].colour.x==.25f);
+    const Vec3 absorb[]={{.5f,.5f,.5f},{0,.5f,.5f}};
+    patches[0]=seed[0];patches[1]=seed[1];
+    bakedIndirect::accumulateBounces(patches,absorb,2,4,visible);
+    NX_EXPECT(patches[1].colour.x==0&&patches[0].colour.x==.25f);
+}
+NX_TEST(nativeBakedIndirectPatch)
+{
+    const bakedIndirect::Patch patch{{0,1,0},{0,-1,0},{.5f,0,0},4};
+    const auto visible=[](unsigned,Vec3,float){return true;};
+    const auto blocked=[](unsigned,Vec3,float){return false;};
+    const auto lit=bakedIndirect::sample({0,0,0},{0,1,0},&patch,1,visible);
+    NX_EXPECT(lit.x>0.2f&&lit.x<=.35f&&lit.y==0&&lit.z==0);
+    NX_EXPECT(bakedIndirect::sample({0,0,0},{0,1,0},&patch,1,blocked)==Vec3());
+    NX_EXPECT(bakedIndirect::sample({0,0,0},{0,-1,0},&patch,1,visible)==Vec3());
+    ModelBake recipe;JsonTree tree;
+    const char versionTwo[]="[2,0,0,0,40,0,0,1,0,1,0,0,-1,0,0.5,0,0,4]";
+    NX_EXPECT(tree.parse(versionTwo,sizeof(versionTwo)-1)&&recipe.read(tree.root())&&recipe.patchCount==1);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0}).x>0.2f);
+}
+NX_TEST(nativeOfflineTexelCacheAndDarkPatchCulling)
+{
+    ModelBake::TexelCacheEntry entries[ModelBake::texelCacheSize]={};
+    const float weights[]={.25f,.5f,.25f};
+    unsigned calls=0;
+    const auto evaluate=[&]()
+    {
+        ++calls;
+        ModelBake::TexelLighting lit{};
+        lit.rgb={.25f,.5f,.75f};lit.sun=.5f;lit.gradient[0]={1,0,0};
+        return lit;
+    };
+    const auto first=ModelBake::cachedTexel(entries,7,weights,evaluate);
+    const auto cached=ModelBake::cachedTexel(entries,7,weights,evaluate);
+    NX_EXPECT(calls==1&&first.rgb==cached.rgb&&first.sun==cached.sun&&first.gradient[0]==cached.gradient[0]);
+    ModelBake::cachedTexel(entries,8,weights,evaluate);
+    const float changed[]={.25f,.25f,.5f};
+    ModelBake::cachedTexel(entries,8,changed,evaluate);
+    NX_EXPECT(calls==3);
+    ModelBake::cachedTexel(nullptr,8,changed,evaluate);
+    NX_EXPECT(calls==4);
+    const bakedIndirect::Patch patches[]={
+        {{0,1,0},{0,-1,0},{0,0,0},100},
+        {{0,1,0},{0,-1,0},{.2f,.1f,0},100}};
+    unsigned rays=0;
+    const auto visible=[&](unsigned,Vec3,float){++rays;return true;};
+    Vec3 gradient[3]={};
+    const auto lit=bakedIndirect::sample({0,0,0},{0,1,0},patches,2,visible,gradient);
+    NX_EXPECT(rays==1&&lit.x>0&&gradient[0].y>0);
+    const auto onlyLit=bakedIndirect::sample({0,0,0},{0,1,0},patches+1,1,visible);
+    NX_EXPECT(onlyLit==lit);
+    rays=0;
+    const auto normalized=bakedIndirect::sample({0,0,0},{0,1,0},patches,2,visible,nullptr,true);
+    NX_EXPECT(rays==2&&fabsf(normalized.x-.1f)<.0001f);
+}
+NX_TEST(nativeExpandedFinalLightmapSamples)
+{
+    using namespace bakedIndirect;
+    const Patch patch={{0,1,0},{0,-1,0},{.25f,0,0},4};
+    EmitterSamples quadrature{};
+    quadrature.count=2;
+    quadrature.points[0]={{0,1,0},{0,-1,0},1,0};
+    quadrature.points[1]={{2,1,0},{0,-1,0},3,1};
+    ExpandedPatches expanded;
+    const unsigned ownTag=1;
+    expanded.build(&patch,1,&quadrature,&ownTag);
+    NX_EXPECT(expanded.count==2&&expanded.selfSource[0]==1&&expanded.selfSource[1]==2);
+    NX_EXPECT(expanded.patches[0].area==1&&expanded.patches[1].area==3);
+    const auto partial=sample({0,0,0},{0,1,0},expanded.patches,expanded.count,
+        [](unsigned index,Vec3,float){return index==0;});
+    NX_EXPECT(fabsf(partial.x-.25f/(3.14159265f+1.f))<.0001f);
+    ModelBake recipe;recipe.sun=recipe.ambient=0;recipe.patchCount=1;recipe.patches[0]=patch;recipe.selfPatchSource[0]=ownTag;
+    // Without a self-occlusion tree neither internal child may contribute.
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},nullptr,0,nullptr,nullptr,nullptr,true,&expanded)==Vec3());
+    expanded.build(&patch,1,&quadrature);
+    recipe.selfPatchSource[0]=0;
+    const Vec3 sampled=recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,nullptr,true,&expanded);
+    NX_EXPECT(sampled.x>0&&sampled.x<recipe.lightAt({0,0,0},{0,1,0}).x);
+    quadrature.count=0;
+    expanded.build(&patch,1,&quadrature);
+    NX_EXPECT(expanded.count==1&&expanded.patches[0].area==patch.area&&expanded.patches[0].colour==patch.colour);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,nullptr,true,&expanded)==recipe.lightAt({0,0,0},{0,1,0}));
+}
+NX_TEST(nativeInternalBounceRecipe)
+{
+    ModelBake recipe;JsonTree tree;
+    const char tagged[]="[9,0,0,0,40,0,0,1,0,1,0,0,-1,0,0.5,0,0,4,2,1,0]";
+    NX_EXPECT(tree.parse(tagged,sizeof(tagged)-1)&&recipe.read(tree.root())&&recipe.patchCount==1&&recipe.selfPatchSource[0]==2);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0})==Vec3());
+    ModelData model;const gpu::Color white{1,1,1,1};
+    model.mesh.vertex({-1,0,-1},{0,1,0},white,0,0);
+    model.mesh.vertex({1,0,-1},{0,1,0},white,1,0);
+    model.mesh.vertex({0,0,2},{0,1,0},white,0,1);
+    model.mesh.vertex({-1,1,-1},{0,-1,0},white,0,0);
+    model.mesh.vertex({1,1,-1},{0,-1,0},white,1,0);
+    model.mesh.vertex({0,1,2},{0,-1,0},white,0,1);
+    model.mesh.triangle(0,1,2);model.mesh.triangle(3,4,5);
+    ModelPart part{};part.count[0]=6;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    if(!model.parts.push(part)){NX_EXPECT(false);return;}
+    const Mat4 world=Mat4::scale({1,1,1});
+    MeshBakeOcclusion self;
+    const bool built=self.build(model.mesh,model.parts.begin(),model.parts.count(),world);
+    NX_EXPECT(built);if(!built)return;
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},&self,0).x>.2f);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},&self,1)==Vec3());
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},&self,~0u)==Vec3());
+    MeshData fallback;
+    NX_EXPECT(recipe.mesh(model.mesh,world,fallback)&&fallback.vertices[0].r==0);
+    const auto fingerprint=OfflineModelBake::fingerprint(recipe,model);
+    recipe.selfPatchSource[0]=0;
+    NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)!=fingerprint);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0}).x>.2f);
+    const char legacy[]="[2,0,0,0,40,0,0,1,0,1,0,0,-1,0,0.5,0,0,4]";
+    NX_EXPECT(tree.parse(legacy,sizeof(legacy)-1)&&recipe.read(tree.root())&&recipe.selfPatchSource[0]==0);
+    const char bad[]="[9,0,0,0,40,0,0,1,0,1,0,0,-1,0,0.5,0,0,4,8193,1,0]";
+    NX_EXPECT(tree.parse(bad,sizeof(bad)-1)&&!recipe.read(tree.root()));
+}
+NX_TEST(nativeStaticModelVertexBake)
+{
+    ModelBake recipe;JsonTree tree;
+    const char valid[]="[1,1,1,0.75,40,0,0]";
+    NX_EXPECT(tree.parse(valid,sizeof(valid)-1)&&recipe.read(tree.root()));
+    const char invalid[]="[1,1,1,0.75,40,9,0]";
+    NX_EXPECT(tree.parse(invalid,sizeof(invalid)-1)&&!recipe.read(tree.root()));
+    MeshData source,output;
+    const gpu::Color white{1,1,1,1};
+    source.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    source.vertex({1,0,0},{0,-1,0},white,.75f,.5f);
+    source.vertex({0,0,1},{0,0,1},white,.25f,.75f);
+    source.triangle(0,1,2);
+    NX_EXPECT(recipe.mesh(source,Mat4::scale({2,1,3}),output));
+    if(output.vertices.count()!=3){NX_EXPECT(false);return;}
+    NX_EXPECT(output.vertices[0].r>output.vertices[1].r&&output.vertices[1].r>0);
+    NX_EXPECT(output.vertices[0].u==.25f&&output.vertices[1].u==.75f&&output.vertices[2].v==.75f);
+    NX_EXPECT(output.indices.count()==3&&output.indices[2]==2&&source.vertices[0].r==255);
+    ModelData model;NX_EXPECT(!recipe.eligible(model));
+}
+NX_TEST(nativeStaticModelLightmapAtlas)
+{
+    ModelBake recipe;recipe.sun=0;recipe.ambient=1;
+    MeshData source,output;const gpu::Color white{1,1,1,1};
+    source.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    source.vertex({1,0,0},{0,1,0},white,.75f,.5f);
+    source.vertex({0,0,1},{0,1,0},white,.25f,.75f);
+    source.vertex({1,0,1},{0,-1,0},white,.8f,.8f);
+    source.triangle(0,1,2);source.triangle(1,3,2);
+    GrowArray<u8,MemTag::General> pixels;u32 side=0;
+    NX_EXPECT(recipe.atlas(source,Mat4::scale({2,1,3}),output,pixels,side));
+    if(side!=16||output.vertices.count()!=6||output.indices.count()!=6){NX_EXPECT(false);return;}
+    NX_EXPECT(output.vertices[0].u==1.5f/16&&output.vertices[3].u==9.5f/16);
+    NX_EXPECT(output.indices[3]==3&&source.indices[3]==1&&source.vertices[0].u==.25f);
+    const u32 upper=(1*side+1)*4,lower=(1*side+14)*4;
+    NX_EXPECT(pixels[upper]>pixels[lower]&&pixels[upper+3]==255&&pixels[lower+3]==255);
+    NX_EXPECT(pixels[0]==pixels[upper]&&pixels[(7*side+7)*4+3]==255);
+    NX_EXPECT(output.vertices[0].r==255);
+    GrowArray<gpu::LightmapUv,MemTag::General> uv2;
+    NX_EXPECT(recipe.atlas(source,Mat4::scale({2,1,3}),output,pixels,side,&uv2));
+    if(uv2.count()!=6||output.vertices.count()!=6){NX_EXPECT(false);return;}
+    NX_EXPECT(output.vertices[0].u==.25f&&output.vertices[0].v==.5f&&output.vertices[3].u==.75f);
+    NX_EXPECT(uv2[0].u==1.5f/16&&uv2[3].u==9.5f/16&&uv2[0].u!=uv2[3].u);
+    source.indices[0]=100;
+    NX_EXPECT(!recipe.atlas(source,Mat4::scale({1,1,1}),output,pixels,side)&&side==0);
+}
+NX_TEST(nativeConnectedLightmapChart)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    const gpu::Color white{1,1,1,1};
+    auto& mesh=model.mesh;
+    mesh.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    mesh.vertex({1,0,0},{0,1,0},white,.75f,.5f);
+    mesh.vertex({0,0,1},{0,1,0},white,.25f,.75f);
+    mesh.vertex({1,0,1},{0,1,0},white,.75f,.75f);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    const Mat4 world=Mat4::scale({2,1,3});
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model));
+    if(side!=16||uv.count()!=6||out.vertices.count()!=6){NX_EXPECT(false);return;}
+    NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v&&uv[2].u==uv[5].u&&uv[2].v==uv[5].v);
+    NX_EXPECT(out.vertices[1].u==.75f&&out.vertices[3].u==.75f&&out.indices[5]==5);
+    for(u32 i=0;i<side*side;++i)NX_EXPECT(pixels[i*4+3]==255);
+    // Sharp folds must remain independent.
+    mesh.vertices[3].y=1;
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model)&&side==16);
+    mesh.vertices[3].y=0;
+    // Material boundaries must remain independent.
+    model.parts[0].count[0]=3;part.first[0]=3;part.count[0]=3;model.parts.push(part);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model)&&side==16);
+}
+NX_TEST(nativeConnectedLightmapIsland)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;
+    const gpu::Color white{1,1,1,1};
+    for(u32 z=0;z<2;++z)for(u32 x=0;x<3;++x)
+        mesh.vertex({static_cast<float>(x),0,static_cast<float>(z)},{0,1,0},white,static_cast<float>(x)*.5f,static_cast<float>(z));
+    mesh.triangle(0,1,3);mesh.triangle(1,4,3);
+    mesh.triangle(1,2,4);mesh.triangle(2,5,4);
+    ModelPart part{};part.count[0]=12;model.parts.push(part);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const Mat4 world=Mat4::scale({1,1,1});
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16||uv.count()!=12)
+    {NX_EXPECT(false);return;}
+    // Shared vertices agree across every triangle, including beyond pairs.
+    for(u32 i=0;i<12;++i)for(u32 j=i+1;j<12;++j)
+        if(mesh.indices[i]==mesh.indices[j])NX_EXPECT(uv[i].u==uv[j].u&&uv[i].v==uv[j].v);
+    for(u32 i=0;i<side*side;++i)NX_EXPECT(pixels[i*4+3]==255);
+    const Vec2 a[3]={{0,0},{1,0},{0,1}},b[3]={{1,0},{1,1},{0,1}},overlap[3]={{0,0},{1,0},{.1f,.8f}};
+    NX_EXPECT(!ModelBake::interiorsOverlap(a,b)&&ModelBake::interiorsOverlap(a,overlap));
+    // Separating by material must not merge the two rectangles.
+    model.parts[0].count[0]=6;part.first[0]=6;part.count[0]=6;model.parts.push(part);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model)&&side==32);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model)&&side==16);
+}
+NX_TEST(nativeGentlyCurvedLightmapIsland)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    mesh.vertex({1,0,0},{0,1,0},white,.75f,.5f);
+    mesh.vertex({0,0,1},{0,1,0},white,.25f,.75f);
+    mesh.vertex({1,.1f,1},{0,1,0},white,.75f,.75f);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    const Mat4 world=Mat4::scale({1,1,1});
+    ModelBake::IslandTriangle planar[2]={},curved[2]={};
+    ModelBake::growIsland(mesh,world,0,2,planar);
+    ModelBake::growIsland(mesh,world,0,2,curved,true);
+    NX_EXPECT(planar[0].next==~0u&&curved[0].next==1&&curved[1].leader==0);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v&&uv[2].u==uv[5].u&&uv[2].v==uv[5].v);
+    NX_EXPECT(out.vertices[4].y==.1f&&out.vertices[4].u==.75f&&out.vertices[4].v==.75f);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model));
+    NX_EXPECT(out.vertices[1].u!=out.vertices[3].u||out.vertices[1].v!=out.vertices[3].v);
+    mesh.vertices[3].y=.5f;
+    ModelBake::IslandTriangle steep[2]={};
+    ModelBake::growIsland(mesh,world,0,2,steep,true);
+    NX_EXPECT(steep[0].next==~0u);
+    // A same-winding projected overlap must never enter the curved chart.
+    mesh.vertices[3].x=.2f;mesh.vertices[3].y=.02f;mesh.vertices[3].z=.2f;
+    mesh.indices[3]=2;mesh.indices[5]=1;
+    ModelBake::IslandTriangle overlap[2]={};
+    ModelBake::growIsland(mesh,world,0,2,overlap,true);
+    NX_EXPECT(overlap[0].next==~0u);
+}
+NX_TEST(nativeLightmapDuplicatedUvSeam)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({1,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    mesh.vertex({1,0,0},{0,1,0},white,0,.25f);
+    mesh.vertex({1,0,1},{0,1,0},white,1,1);
+    mesh.vertex({0,0,1},{0,1,0},white,1,.25f);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    u16 ids[6]={};ModelBake::chartVertexIds(mesh,ids);
+    NX_EXPECT(ids[1]==ids[3]&&ids[2]==ids[5]&&ids[0]!=ids[4]);
+    NX_EXPECT(!ModelBake::sharedEdge(mesh,0,1)&&ModelBake::sharedEdge(mesh,0,1,ids));
+    const Mat4 world=Mat4::scale({1,1,1});
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v&&uv[2].u==uv[5].u&&uv[2].v==uv[5].v);
+    NX_EXPECT(out.vertices[1].u==1&&out.vertices[3].u==0&&out.vertices[3].v==.25f);
+    // Legacy path retains its original index-only policy.
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model));
+    NX_EXPECT(out.vertices[1].u!=out.vertices[3].u||out.vertices[1].v!=out.vertices[3].v);
+    // Do not cross hard normals, tiny physical gaps or material boundaries.
+    mesh.vertices[3].ny=0;mesh.vertices[3].nx=1;
+    ModelBake::chartVertexIds(mesh,ids);
+    NX_EXPECT(!ModelBake::sharedEdge(mesh,0,1,ids));
+    mesh.vertices[3].ny=1;mesh.vertices[3].nx=0;mesh.vertices[3].x=1.00001f;
+    ModelBake::chartVertexIds(mesh,ids);
+    NX_EXPECT(!ModelBake::sharedEdge(mesh,0,1,ids));
+    mesh.vertices[3].x=1;
+    model.parts[0].count[0]=3;part.first[0]=3;part.count[0]=3;model.parts.push(part);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,&uv,&model));
+    NX_EXPECT(uv[1].u!=uv[3].u||uv[1].v!=uv[3].v);
+}
+NX_TEST(nativeIntrinsicCurvedLightmapIsland)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({1,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    mesh.vertex({1,.3f,1},{0,1,0},white,1,1);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    const Mat4 world=Mat4::scale({1,1,1});
+    ModelBake::IslandTriangle islands[2]={};
+    ModelBake::growIsland(mesh,world,0,2,islands,true);
+    if(islands[0].next!=1||islands[1].leader!=0){NX_EXPECT(false);return;}
+    // After uniform chart normalization the two formerly foreshortened
+    // edges must retain their true length relative to the shared edge.
+    const Vec2 shared=islands[1].uv[2]-islands[1].uv[0];
+    const Vec2 lifted=islands[1].uv[1]-islands[1].uv[0];
+    NX_EXPECT(fabsf(lifted.dot(lifted)/shared.dot(shared)-.545f)<.0001f);
+    NX_EXPECT(!ModelBake::interiorsOverlap(islands[0].uv,islands[1].uv));
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v&&uv[2].u==uv[5].u&&uv[2].v==uv[5].v);
+    // A pre-existing edge stretched by 2x must fail the distortion gate.
+    ModelBake::IslandTriangle distorted[2]={};
+    distorted[0].uv[0]={0,0};distorted[0].uv[1]={2,0};distorted[0].uv[2]={0,2};
+    const u32 members[]={0};Vec3 positions[3];Vec2 projected[3];
+    ModelBake::worldTriangle(mesh,world,1,positions);
+    NX_EXPECT(!ModelBake::unfoldFace(mesh,1,positions,members,1,distorted,nullptr,projected));
+    mesh.vertices[3].y=.6f;
+    ModelBake::IslandTriangle steep[2]={};
+    ModelBake::growIsland(mesh,world,0,2,steep,true);
+    NX_EXPECT(steep[0].next==~0u);
+}
+NX_TEST(nativeRectangularLightmapPacking)
+{
+    ModelBake::Chart charts[8]={};
+    for(auto& chart:charts){chart.tile=16;chart.area=1;chart.extentY=.25f;}
+    NX_EXPECT(ModelBake::chartWidth(charts[0])==16&&ModelBake::chartHeight(charts[0])==8);
+    NX_EXPECT(ModelBake::chartDimension(16,.5f)==16);
+    NX_EXPECT(ModelBake::packCharts(charts,8,32));
+    for(u32 i=0;i<8;++i)
+    {
+        const auto& a=charts[i];
+        NX_EXPECT(a.x+16<=32&&a.y+8<=32);
+        for(u32 j=i+1;j<8;++j)
+        {
+            const auto& b=charts[j];
+            NX_EXPECT(a.x+16<=b.x||b.x+16<=a.x||a.y+8<=b.y||b.y+8<=a.y);
+        }
+    }
+    NX_EXPECT(ModelBake::fitChartBudget(charts,8,32));
+    for(const auto& chart:charts)NX_EXPECT(chart.tile==16);
+    ModelBake::Chart mixed[]={{0,0,32,1,1,.1f},{0,0,32,1,.1f,1},{0,0,16,1}};
+    NX_EXPECT(ModelBake::fitChartBudget(mixed,3,32));
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    mesh.vertex({4,0,1},{0,1,0},white,1,1);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const Mat4 world=Mat4::scale({1,1,1});
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(uv[1].u==uv[3].u&&uv[1].v==uv[3].v);
+    NX_EXPECT(fabsf((uv[2].v-uv[0].v)/(uv[1].u-uv[0].u)-.25f)<.0001f);
+    for(u32 y=0;y<16;++y)for(u32 x=0;x<16;++x)
+        NX_EXPECT(pixels[(y*16+x)*4+3]==(y<8?255:0));
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model)&&side==8);
+}
+NX_TEST(nativeRotatedLightmapPacking)
+{
+    ModelBake::Chart charts[]={{0,0,32,1,1,.1f},{0,0,32,1,.1f,1},{0,0,16,1}};
+    NX_EXPECT(!ModelBake::packChartPass(charts,3,32,false));
+    NX_EXPECT(ModelBake::packCharts(charts,3,32));
+    NX_EXPECT(!charts[0].rotated&&charts[1].rotated&&charts[1].tile==32);
+    NX_EXPECT(ModelBake::chartWidth(charts[1])==32&&ModelBake::chartHeight(charts[1])==8);
+    const Vec2 point{.04f,.75f};
+    const auto packed=ModelBake::packedChartUv(charts[1],point);
+    const auto unpacked=ModelBake::unpackedChartUv(charts[1],packed);
+    NX_EXPECT(fabsf(unpacked.x-point.x)<.00001f&&fabsf(unpacked.y-point.y)<.00001f);
+    NX_EXPECT(ModelBake::fitChartBudget(charts,3,32)&&charts[1].tile==32);
+    NX_EXPECT(ModelBake::packCharts(charts,3,64)&&!charts[1].rotated);
+    // Two perpendicular 4:1 islands fit a 16-square atlas after rotation.
+    ModelData model;ModelBake recipe;recipe.sun=0;recipe.ambient=0;
+    recipe.lightCount=1;recipe.lights[0]={{10,1,4},{1,1,1},{0,-1,0},2,-2,-2,false};
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    mesh.vertex({4,0,1},{0,1,0},white,1,1);
+    mesh.vertex({10,0,0},{0,1,0},white,0,0);
+    mesh.vertex({11,0,0},{0,1,0},white,1,0);
+    mesh.vertex({10,0,4},{0,1,0},white,0,1);
+    mesh.vertex({11,0,4},{0,1,0},white,1,1);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    mesh.triangle(4,5,6);mesh.triangle(5,7,6);
+    ModelPart part{};part.count[0]=12;model.parts.push(part);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const Mat4 world=Mat4::scale({1,1,1});
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16||uv.count()!=12)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(uv[7].u==uv[9].u&&uv[7].v==uv[9].v&&uv[8].u==uv[11].u&&uv[8].v==uv[11].v);
+    NX_EXPECT(uv[6].u>uv[8].u&&uv[6].v==uv[8].v);
+    const u32 x=static_cast<u32>(uv[8].u*side),y=static_cast<u32>(uv[8].v*side);
+    const u32 darkX=static_cast<u32>(uv[6].u*side);
+    NX_EXPECT(x<side&&y<side&&darkX<side);
+    if(x<side&&y<side&&darkX<side)
+    {
+        const auto expected=recipe.lightAt({10,0,4},{0,1,0});
+        NX_EXPECT(pixels[(y*side+x)*4]==static_cast<u8>(expected.x*255+.5f));
+        NX_EXPECT(pixels[(y*side+darkX)*4]==0);
+    }
+    NX_EXPECT(out.vertices[8].u==0&&out.vertices[8].v==1);
+}
+NX_TEST(nativeDiagonalLightmapAlignment)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    mesh.vertex({4,0,1},{0,1,0},white,1,1);
+    // Use the diagonal as the initial projection axis.
+    mesh.triangle(0,3,2);mesh.triangle(0,1,3);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    const Mat4 world=Mat4::scale({1,1,1});
+    ModelBake::IslandTriangle legacy[2]={},aligned[2]={};
+    ModelBake::growIsland(mesh,world,0,2,legacy);
+    ModelBake::growIsland(mesh,world,0,2,aligned,true);
+    if(legacy[0].next!=1||aligned[0].next!=1){NX_EXPECT(false);return;}
+    const auto dimensions=[](const ModelBake::IslandTriangle (&islands)[2])
+    {
+        ModelBake::Chart chart{0,0,16,1,0,0};
+        for(const auto& item:islands)for(const auto& uv:item.uv)
+        {chart.extentX=fmaxf(chart.extentX,uv.x);chart.extentY=fmaxf(chart.extentY,uv.y);}
+        return ModelBake::chartWidth(chart)*ModelBake::chartHeight(chart);
+    };
+    NX_EXPECT(dimensions(legacy)==256&&dimensions(aligned)==128);
+    const Vec2 longEdge=aligned[1].uv[1]-aligned[1].uv[0];
+    const Vec2 shortEdge=aligned[0].uv[2]-aligned[0].uv[0];
+    NX_EXPECT(fabsf(longEdge.dot(longEdge)-1)<.0001f);
+    NX_EXPECT(fabsf(shortEdge.dot(shortEdge)-.0625f)<.0001f);
+    NX_EXPECT(fabsf(longEdge.dot(shortEdge))<.0001f);
+    NX_EXPECT(aligned[0].uv[0].x==aligned[1].uv[0].x&&aligned[0].uv[0].y==aligned[1].uv[0].y);
+    NX_EXPECT(aligned[0].uv[1].x==aligned[1].uv[2].x&&aligned[0].uv[1].y==aligned[1].uv[2].y);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    u32 covered=0;
+    for(u32 i=0;i<side*side;++i)if(pixels[i*4+3]==255)++covered;
+    NX_EXPECT(covered==128);
+    NX_EXPECT(out.vertices[1].u==1&&out.vertices[1].v==1);
+}
+NX_TEST(nativeMetricSingleTriangleLightmap)
+{
+    ModelData model;ModelBake recipe;recipe.sun=recipe.ambient=0;
+    recipe.lightCount=1;recipe.lights[0]={{4,1,0},{1,1,1},{0,-1,0},2,-2,-2,false};
+    auto& mesh=model.mesh;const gpu::Color white{1,1,1,1};
+    mesh.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    mesh.vertex({4,0,0},{0,1,0},white,.75f,.5f);
+    mesh.vertex({1,0,1},{0,1,0},white,.25f,.75f);
+    mesh.vertex({10,0,0},{0,1,0},white,0,0);
+    mesh.vertex({10.1f,0,0},{0,1,0},white,1,0);
+    mesh.vertex({10,0,.1f},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);mesh.triangle(3,4,5);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    const Mat4 world=Mat4::scale({1,1,1});
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16||uv.count()!=6)
+    {NX_EXPECT(false);return;}
+    const Vec2 a{uv[1].u-uv[0].u,uv[1].v-uv[0].v},b{uv[2].u-uv[0].u,uv[2].v-uv[0].v};
+    NX_EXPECT(fabsf(b.dot(b)/a.dot(a)-.125f)<.0001f);
+    NX_EXPECT(fabsf(a.dot(b)/a.dot(a)-.25f)<.0001f);
+    NX_EXPECT(out.vertices[0].u==.25f&&out.vertices[2].v==.75f);
+    const u32 x=static_cast<u32>(uv[1].u*side),y=static_cast<u32>(uv[1].v*side);
+    const u32 darkX=static_cast<u32>(uv[0].u*side),darkY=static_cast<u32>(uv[0].v*side);
+    if(x>=side||y>=side||darkX>=side||darkY>=side){NX_EXPECT(false);return;}
+    const auto expected=recipe.lightAt({4,0,0},{0,1,0});
+    NX_EXPECT(pixels[(y*side+x)*4]==static_cast<u8>(expected.x*255+.5f));
+    NX_EXPECT(pixels[(darkY*side+darkX)*4]==0);
+    u32 covered=0;
+    for(u32 i=0;i<side*side;++i)if(pixels[i*4+3]==255)++covered;
+    NX_EXPECT(covered==192); // 16x8 + 8x8
+    if(!recipe.atlas(mesh,world,out,pixels,side,nullptr,&model)||out.vertices.count()!=6)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(out.vertices[1].u-out.vertices[0].u==out.vertices[2].v-out.vertices[0].v);
+    const Vec3 degenerate[3]={{0,0,0},{1,0,0},{2,0,0}};
+    ModelBake::IslandTriangle fallback{};
+    NX_EXPECT(!ModelBake::singleTriangleChart(degenerate,fallback));
+}
+NX_TEST(nativeLightingAwareChartResolution)
+{
+    // Equal geometry areas: retain extra resolution on the high-contrast
+    // chart when the cap requires a reduction.
+    ModelBake::Chart budget[]={{0,0,32,1},{0,0,32,1}};
+    budget[1].complexity=1;
+    NX_EXPECT(ModelBake::fitChartBudget(budget,2,32));
+    NX_EXPECT(budget[0].tile==16&&budget[1].tile==16);
+    ModelBake::Chart priority[]={{0,0,16,1},{0,0,16,1},{0,0,16,1},{0,0,16,1},{0,0,16,1}};
+    priority[0].complexity=1;
+    NX_EXPECT(ModelBake::fitChartBudget(priority,5,32)&&priority[0].tile==16&&priority[1].tile==8);
+    ModelData model;ModelBake recipe;recipe.sun=recipe.ambient=0;
+    recipe.lightCount=1;recipe.lights[0]={{0,.25f,0},{1,1,1},{0,-1,0},1,-2,-2,false};
+    const gpu::Color white{1,1,1,1};
+    auto& mesh=model.mesh;
+    for(u32 i=0;i<5;++i)
+    {
+        const float x=static_cast<float>(i)*4;
+        mesh.vertex({x,0,0},{0,1,0},white,0,0);
+        mesh.vertex({x+1,0,0},{0,1,0},white,1,0);
+        mesh.vertex({x,0,1},{0,1,0},white,0,1);
+        mesh.triangle(static_cast<u16>(i*3),static_cast<u16>(i*3+1),static_cast<u16>(i*3+2));
+    }
+    ModelPart part{};part.count[0]=15;model.parts.push(part);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const Mat4 world=Mat4::scale({1,1,1});
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=32||uv.count()!=15)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(fabsf(uv[1].u-uv[0].u-13.f/32)<.0001f);
+    NX_EXPECT(fabsf(uv[4].u-uv[3].u-5.f/32)<.0001f);
+    recipe.lightCount=0;
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=32||uv.count()!=15)
+    {NX_EXPECT(false);return;}
+    NX_EXPECT(fabsf(uv[1].u-uv[0].u-5.f/32)<.0001f);
+    // No atlas growth or lost packing when an upgrade cannot fit.
+    ModelBake::Chart tight[]={{0,0,8,1},{0,0,8,1},{0,0,8,1},{0,0,8,1}};
+    tight[0].complexity=1;
+    NX_EXPECT(ModelBake::promoteLitCharts(tight,4,16)&&tight[0].tile==8);
+    NX_EXPECT(tight[0].x!=tight[1].x||tight[0].y!=tight[1].y);
+}
+NX_TEST(nativeOfflineChartLocalizedLighting)
+{
+    ModelData model;ModelBake recipe;recipe.sun=recipe.ambient=0;
+    const gpu::Color white{1,1,1,1};
+    auto& mesh=model.mesh;
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,4},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);
+    ModelBake::IslandTriangle island{};
+    const Mat4 world=Mat4::scale({1,1,1}),inverse=world.inverse();
+    bakedIndirect::ExpandedPatches expanded{};
+    recipe.lightCount=1;
+    // A small pool of light at an interior quarter, then at an edge
+    // quarter. Neither intersects any of the original seven probes.
+    const Vec3 spots[]={{1,.05f,1},{1,.05f,0}};
+    for(const auto& spot:spots)
+    {
+        recipe.lights[0]={spot,{1,1,1},{0,-1,0},.4f,-2,-2,false};
+        const float legacy=recipe.chartLightVariation(mesh,world,inverse,&island,0,nullptr,nullptr);
+        const float offline=recipe.chartLightVariation(mesh,world,inverse,&island,0,nullptr,nullptr,&expanded);
+        NX_EXPECT(legacy==0&&offline>.7f);
+        NX_EXPECT(ModelBake::adaptiveIndirectChart(true,true,offline,false));
+        ModelBake::Chart charts[]={{0,0,8,1},{0,0,8,1}};
+        charts[0].complexity=offline;
+        NX_EXPECT(ModelBake::promoteLitCharts(charts,2,32)&&charts[0].tile==16&&charts[1].tile==8);
+    }
+    recipe.lightCount=0;
+    NX_EXPECT(recipe.chartLightVariation(mesh,world,inverse,&island,0,nullptr,nullptr,&expanded)==0);
+}
+NX_TEST(nativeFiniteLocalShadowDisk)
+{
+    const Vec3 direction{0,1,0};
+    u32 calls=0;
+    const auto half=[&](Vec3 ray,float limit)
+    {
+        ++calls;
+        NX_EXPECT(fabsf(ray.dot(ray)-1)<.0001f&&limit>=1.995f);
+        return ray.x+ray.z*.37f>0;
+    };
+    NX_EXPECT(bakedShadow::localVisibility(direction,2,0,3,half)==1&&calls==1);
+    for(u32 quality=1;quality<4;++quality)
+    {
+        calls=0;NX_EXPECT(bakedShadow::localVisibility(direction,2,1,quality,half)==.5f&&calls==(2u<<quality));
+    }
+    ModelBake recipe;recipe.sun=recipe.ambient=0;recipe.quality=3;
+    recipe.lightCount=1;recipe.lights[0]={{0,2,0},{1,1,1},{0,-1,0},8,-2,-2,true};
+    recipe.boxCount=1;recipe.boxes[0]={{.5f,1,0},{.5f,.01f,2},{0,0,0,1}};
+    const auto hard=recipe.lightAt({.001f,0,0},{0,1,0});
+    ModelData model;const auto hash=OfflineModelBake::fingerprint(recipe,model);
+    recipe.lights[0].sourceRadius=1;
+    const auto soft=recipe.lightAt({.001f,0,0},{0,1,0});
+    NX_EXPECT(hard.x==0&&soft.x>0&&soft.x<.57f);
+    NX_EXPECT(recipe.lightAt({.001f,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,nullptr,false).x==hard.x);
+    NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)!=hash);
+    const char* data="[7,1,1,0.75,40,0,1,0,2,0,1,1,1,0,-1,0,8,-2,-2,1,1.5,3,0]";
+    JsonTree tree;
+    NX_EXPECT(tree.parse(data,strlen(data))&&recipe.read(tree.root())&&recipe.lights[0].sourceRadius==1.5f&&recipe.quality==3);
+}
+NX_TEST(nativeFiniteSunShadowDisk)
+{
+    const Vec3 direction{0,1,0};
+    u32 calls=0;
+    const auto half=[&](Vec3 ray,float reach)
+    {
+        ++calls;NX_EXPECT(reach==40&&fabsf(ray.dot(ray)-1)<.0001f);return ray.z>=0;
+    };
+    NX_EXPECT(bakedShadow::visibility(direction,0,3,40,half)==0&&calls==1);
+    calls=0;NX_EXPECT(bakedShadow::visibility(direction,5,0,40,half)==0&&calls==1);
+    // Choose an axis with no exact zero-offset pairs.
+    const auto split=[&](Vec3 ray,float){++calls;return ray.z+ray.x*.37f>0;};
+    for(u32 quality=1;quality<4;++quality)
+    {
+        calls=0;NX_EXPECT(bakedShadow::visibility(direction,5,quality,40,split)==.5f&&calls==(2u<<quality));
+    }
+    const auto clear=[](Vec3,float){return false;};
+    NX_EXPECT(bakedShadow::visibility(direction,5,3,40,clear)==1);
+    ModelBake recipe;
+    JsonTree tree;
+    const char* data="[5,1,1,0.75,40,0,0,3,2.5]";
+    NX_EXPECT(tree.parse(data,strlen(data))&&recipe.read(tree.root())&&recipe.sunRadius==2.5f&&recipe.quality==3);
+    ModelData model;
+    const auto soft=OfflineModelBake::fingerprint(recipe,model);
+    recipe.sunRadius=0;
+    NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)!=soft);
+    const char* old="[1,1,1,0.75,40,0,0]";
+    JsonTree legacy;
+    NX_EXPECT(legacy.parse(old,strlen(old))&&recipe.read(legacy.root())&&recipe.sunRadius==0&&recipe.quality==1);
+    const char* invalid="[5,1,1,0.75,40,0,0,3,11]";
+    JsonTree bad;
+    NX_EXPECT(bad.parse(invalid,strlen(invalid))&&!recipe.read(bad.root()));
+}
+NX_TEST(nativeBakeQualityPresets)
+{
+    u32 calls=0;
+    const auto sample=[&](Vec2 p)
+    {
+        ++calls;ModelBake::TexelLighting lit{};
+        lit.rgb={p.x>=0?1.f:0.f,0,0};lit.sun=lit.rgb.x;lit.gradient[0]={lit.rgb.x,0,0};return lit;
+    };
+    for(u32 preset=0;preset<4;++preset)
+    {
+        calls=0;const auto lit=ModelBake::qualityTexel({0,0},sample,preset,true,true);
+        const u32 expected[]={1,5,4,16};
+        NX_EXPECT(calls==expected[preset]&&lit.rgb.x==(preset==0?1.f:.5f)&&lit.gradient[0].x==lit.rgb.x);
+    }
+    const auto read=[](const char* json,ModelBake& recipe)
+    {
+        JsonTree tree;return tree.parse(json,strlen(json))&&recipe.read(tree.root());
+    };
+    ModelBake recipe;
+    NX_EXPECT(read("[3,1,1,0.75,40,0,0,3]",recipe)&&recipe.quality==3);
+    NX_EXPECT(read("[1,1,1,0.75,40,0,0]",recipe)&&recipe.quality==1);
+    NX_EXPECT(!read("[3,1,1,0.75,40,0,0,1.5]",recipe));
+    NX_EXPECT(!read("[3,1,1,0.75,40,0,0]",recipe));
+    NX_EXPECT(!read("[3,1,1,0.75,40,0,0,4]",recipe));
+    ModelData model;recipe.quality=1;
+    const auto balanced=OfflineModelBake::fingerprint(recipe,model);
+    recipe.quality=3;NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)!=balanced);
+    recipe.quality=1;NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)==balanced);
+}
+NX_TEST(nativeAdaptiveIndirectChartSampling)
+{
+    NX_EXPECT(!ModelBake::adaptiveIndirectChart(false,true,1,true));
+    NX_EXPECT(!ModelBake::adaptiveIndirectChart(true,false,1,true));
+    NX_EXPECT(!ModelBake::adaptiveIndirectChart(true,true,.01f,false));
+    NX_EXPECT(ModelBake::adaptiveIndirectChart(true,true,.03f,false));
+    NX_EXPECT(ModelBake::adaptiveIndirectChart(true,true,0,true));
+    unsigned calls=0;
+    const auto sample=[&](Vec2 p)
+    {
+        ++calls;ModelBake::TexelLighting lit{};
+        lit.rgb={p.x>=0?.2f:0.f,0,0};return lit;
+    };
+    const auto flat=ModelBake::qualityTexel({0,0},sample,1,
+        ModelBake::adaptiveIndirectChart(true,true,.01f,false),false);
+    NX_EXPECT(calls==1&&flat.rgb.x==.2f);
+    calls=0;
+    const auto edge=ModelBake::qualityTexel({0,0},sample,1,
+        ModelBake::adaptiveIndirectChart(true,true,.2f,false),false);
+    NX_EXPECT(calls==5&&fabsf(edge.rgb.x-.1f)<.0001f);
+    calls=0;
+    const auto directional=[&](Vec2 p)
+    {
+        ++calls;ModelBake::TexelLighting lit{};
+        lit.rgb={.1f,0,0};lit.gradient[0]={p.x>=0?1.f:0.f,0,0};return lit;
+    };
+    const auto slope=ModelBake::qualityTexel({0,0},directional,1,
+        ModelBake::adaptiveIndirectChart(true,true,0,true),true);
+    NX_EXPECT(calls==5&&slope.gradient[0].x==.5f);
+}
+NX_TEST(nativeOfflineAdaptiveDiagonalCoverage)
+{
+    unsigned calls=0;
+    const auto corner=[&](Vec2 p)
+    {
+        ++calls;ModelBake::TexelLighting lit{};
+        const float value=p.x>0&&p.y<0?1.f:0.f;
+        lit.rgb={value,0,0};lit.sun=value;lit.gradient[0]={value,0,0};return lit;
+    };
+    const auto legacy=ModelBake::qualityTexel({0,0},corner,1,true,true);
+    NX_EXPECT(calls==3&&legacy.rgb.x==0);
+    calls=0;
+    const auto offline=ModelBake::qualityTexel({0,0},corner,1,true,true,true);
+    NX_EXPECT(calls==5&&offline.rgb.x==.25f&&offline.sun==.25f&&offline.gradient[0].x==.25f);
+    calls=0;
+    const auto flat=[&](Vec2)
+    {
+        ++calls;ModelBake::TexelLighting lit{};lit.rgb={.2f,0,0};return lit;
+    };
+    NX_EXPECT(ModelBake::qualityTexel({0,0},flat,1,true,false,true).rgb.x==.2f&&calls==5);
+    calls=0;
+    NX_EXPECT(ModelBake::qualityTexel({0,0},flat,1,false,false,true).rgb.x==.2f&&calls==1);
+    for(u32 preset=0;preset<4;++preset)
+    {
+        calls=0;ModelBake::qualityTexel({0,0},corner,preset,true,true,true);
+        const u32 expected[]={1,5,4,16};NX_EXPECT(calls==expected[preset]);
+    }
+}
+NX_TEST(nativeAdaptiveShadowLightmapSampling)
+{
+    u32 calls=0;
+    const auto sample=[&](Vec2 p)
+    {
+        ++calls;ModelBake::TexelLighting result{};
+        const float visible=p.x>=0?1.f:0.f;
+        result.rgb={visible,visible,visible};result.sun=visible;
+        result.gradient[0]={visible,0,0};return result;
+    };
+    const auto edge=ModelBake::adaptiveShadowTexel({0,0},sample,true,true);
+    NX_EXPECT(calls==5&&edge.rgb.x==.5f&&edge.sun==.5f&&edge.gradient[0].x==.5f);
+    calls=0;
+    const auto flat=ModelBake::adaptiveShadowTexel({1,0},sample,true,true);
+    NX_EXPECT(calls==3&&flat.rgb.x==1);
+    calls=0;
+    const auto legacy=ModelBake::adaptiveShadowTexel({0,0},sample,false,true);
+    NX_EXPECT(calls==1&&legacy.rgb.x==1);
+    // Real box shadow crosses a texel on a planar UV2 receiver.
+    ModelData model;ModelBake recipe;recipe.sun=1;recipe.ambient=0;recipe.shadow=1;
+    recipe.boxCount=1;recipe.boxes[0]={{2.55f,1,2},{.5f,.01f,10},{0,0,0,1}};
+    const gpu::Color white{1,1,1,1};
+    auto& mesh=model.mesh;
+    mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    mesh.vertex({4,0,0},{0,1,0},white,1,0);
+    mesh.vertex({0,0,4},{0,1,0},white,0,1);
+    mesh.vertex({4,0,4},{0,1,0},white,1,1);
+    mesh.triangle(0,1,2);mesh.triangle(1,3,2);
+    ModelPart part{};part.count[0]=6;model.parts.push(part);
+    MeshData out;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const Mat4 world=Mat4::scale({1,1,1});
+    if(!recipe.atlas(mesh,world,out,pixels,side,&uv,&model)||side!=16)
+    {NX_EXPECT(false);return;}
+    bool lit=false,shadowed=false,partial=false;
+    for(u32 i=0;i<side*side;++i)
+    {
+        const auto alpha=pixels[i*4+3];
+        lit=lit||alpha==191;shadowed=shadowed||alpha==255;partial=partial||(alpha>191&&alpha<255);
+    }
+    NX_EXPECT(lit&&shadowed&&partial);
+    NX_EXPECT(recipe.atlas(mesh,world,out,pixels,side,nullptr,&model));
+    for(u32 i=0;i<side*side;++i)NX_EXPECT(pixels[i*4+3]==255);
+}
+NX_TEST(nativeLightmapChartBudget)
+{
+    // Two large charts cannot both fit in a 32-square atlas with
+    // three small charts. Retain the largest-area chart's detail
+    // and only reduce resolution as far as the budget requires.
+    ModelBake::Chart charts[]={{0,0,32,20},{0,0,32,1},{0,0,8,1},{0,0,8,1},{0,0,8,1}};
+    NX_EXPECT(ModelBake::fitChartBudget(charts,5,32));
+    NX_EXPECT(charts[0].tile==16&&charts[1].tile==8);
+    for(u32 i=0;i<5;++i)
+    {
+        const auto& a=charts[i];
+        NX_EXPECT(a.x+a.tile<=32&&a.y+a.tile<=32);
+        for(u32 j=i+1;j<5;++j)
+        {
+            const auto& b=charts[j];
+            NX_EXPECT(a.x+a.tile<=b.x||b.x+b.tile<=a.x||a.y+a.tile<=b.y||b.y+b.tile<=a.y);
+        }
+    }
+    ModelBake::Chart uneven[]={{0,0,32,40},{0,0,32,2},{0,0,8,1}};
+    NX_EXPECT(ModelBake::fitChartBudget(uneven,3,32));
+    NX_EXPECT(uneven[0].tile==16&&uneven[1].tile==8);
+    NX_EXPECT(!ModelBake::fitChartBudget(uneven,3,8));
+}
+NX_TEST(nativeMeshBakeOcclusion)
+{
+    const gpu::Color white{1,1,1,1};
+    MeshData mesh;
+    mesh.vertex({-2,1,-2},{0,1,0},white,0,0);
+    mesh.vertex({2,1,-2},{0,1,0},white,1,0);
+    mesh.vertex({0,1,2},{0,1,0},white,0,1);
+    mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;
+    MeshBakeOcclusion tree;
+    NX_EXPECT(tree.build(mesh,&part,1,Mat4::scale({1,1,1})));
+    NX_EXPECT(tree.blocked({0,0,0},{0,1,0},2,~0u));
+    NX_EXPECT(!tree.blocked({0,0,0},{0,1,0},.5f,~0u));
+    NX_EXPECT(!tree.blocked({0,0,0},{0,1,0},2,0));
+    NX_EXPECT(!tree.blocked({4,0,0},{0,1,0},2,~0u));
+    ModelBake recipe;recipe.ambient=0;recipe.shadow=1;
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0}).x>0);
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},&tree).x==0);
+    MeshBakeNeighbours neighbours;neighbours.meshes[0]=&tree;neighbours.count=1;
+    NX_EXPECT(neighbours.blocked({0,0,0},{0,1,0},2));
+    NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,&neighbours).x==0);
+    MeshData receiver,baked;receiver.vertex({0,0,0},{0,1,0},white,0,0);
+    receiver.vertex({.1f,0,0},{0,1,0},white,1,0);receiver.vertex({0,0,.1f},{0,1,0},white,0,1);receiver.triangle(0,1,2);
+    NX_EXPECT(recipe.mesh(receiver,Mat4::scale({1,1,1}),baked,&neighbours));
+    NX_EXPECT(baked.vertices.count()==3&&baked.vertices[0].r==0);
+    ModelBake::Chart charts[]={{0,0,32,10},{0,0,16,2},{0,0,8,1}};
+    NX_EXPECT(!ModelBake::packCharts(charts,3,32));
+    NX_EXPECT(ModelBake::packCharts(charts,3,64));
+    NX_EXPECT(charts[0].x==0&&charts[0].y==0&&charts[1].x>=32&&charts[2].x>=32);
+}
+NX_TEST(nativeOfflineModelBake)
+{
+    ModelData model;ModelBake recipe;recipe.sun=0;
+    const gpu::Color white{1,1,1,1};
+    model.mesh.vertex({0,0,0},{0,1,0},white,.25f,.5f);
+    model.mesh.vertex({1,0,0},{0,1,0},white,.75f,.5f);
+    model.mesh.vertex({0,0,1},{0,1,0},white,.25f,.75f);
+    model.mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    model.parts.push(part);
+    const Mat4 world=Mat4::scale({2,1,3});
+    std::string blob;
+    NX_EXPECT(OfflineModelBake::encode(recipe,model,world,blob));
+    MeshData mesh;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const auto* bytes=reinterpret_cast<const u8*>(blob.data());
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,mesh,pixels,uv,side));
+    if(side!=8||mesh.vertices.count()!=3||uv.count()!=3){NX_EXPECT(false);return;}
+    NX_EXPECT(mesh.vertices[0].u==.25f&&uv[0].u==1.5f/8&&pixels.count()==8*8*4);
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,false,false,mesh,pixels,uv,side));
+    NX_EXPECT(side==0&&mesh.vertices.count()==3&&mesh.vertices[0].u==.25f&&mesh.vertices[0].r==static_cast<u8>(recipe.lightAt({0,0,0},{0,1,0}).x*255+.5f));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size()-1,model,world,recipe,true,true,mesh,pixels,uv,side));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,Mat4::scale({3,1,3}),recipe,true,true,mesh,pixels,uv,side));
+    // A changed lighting recipe must never reuse stale irradiance.
+    recipe.ambient=.25f;
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,mesh,pixels,uv,side));
+    recipe.ambient=1;
+    recipe.lightCount=1;recipe.lights[0]={{0,1,0},{1,1,1},{0,-1,0},2,-2,-2,true};
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,false,false,mesh,pixels,uv,side));
+    recipe.lightCount=0;
+    // Old exports remain playable, with the legacy geometry-only check.
+    std::string legacy=blob,header;
+    OfflineModelBake::put(header,OfflineModelBake::legacyVersion);
+    legacy.replace(4,4,header);
+    header.clear();const auto oldHash=OfflineModelBake::geometry(model);
+    OfflineModelBake::put(header,static_cast<u32>(oldHash));OfflineModelBake::put(header,static_cast<u32>(oldHash>>32));
+    legacy.replace(24,8,header);
+    NX_EXPECT(OfflineModelBake::decode(reinterpret_cast<const u8*>(legacy.data()),legacy.size(),model,world,recipe,true,true,mesh,pixels,uv,side));
+    blob.back()^=1;
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,mesh,pixels,uv,side));
+    NX_EXPECT(OfflineModelBake::validName("bp-lightmap-12.bin")&&!OfflineModelBake::validName("bp-lightmap-../x.bin"));
+}
+NX_TEST(nativeDirectionalSunLightmap)
+{
+    ModelBake recipe;recipe.ambient=0;recipe.sun=1;recipe.shadow=1;
+    float strength=0;
+    recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,&strength);
+    NX_EXPECT(strength==1&&ModelBake::encodeSunStrength(strength)==191);
+    recipe.lightAt({0,0,0},{0,-1,0},nullptr,~0u,nullptr,&strength);
+    NX_EXPECT(strength==0&&ModelBake::encodeSunStrength(strength)==255);
+    recipe.boxCount=1;recipe.boxes[0]={{0,1,0},{2,.1f,2},{0,0,0,1}};
+    recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,&strength);
+    NX_EXPECT(strength==0);
+    recipe.boxCount=0;
+    ModelData model;const gpu::Color white{1,1,1,1};
+    model.mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    model.mesh.vertex({1,0,0},{0,1,0},white,1,0);
+    model.mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    model.mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;part.color=white;part.rough=1;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    model.parts.push(part);
+    const Mat4 world;MeshData out;GrowArray<u8,MemTag::General> pixels;
+    GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    if(!recipe.atlas(model.mesh,world,out,pixels,side,&uv,&model)||!pixels.count()){NX_EXPECT(false);return;}
+    NX_EXPECT(pixels[3]==191);
+    std::string blob;
+    if(!OfflineModelBake::encode(recipe,model,world,blob)){NX_EXPECT(false);return;}
+    const auto* bytes=reinterpret_cast<const u8*>(blob.data());
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,out,pixels,uv,side)&&pixels[3]==191);
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,false,out,pixels,uv,side)&&pixels[3]==255);
+}
+NX_TEST(nativeDirectionalLocalLightmap)
+{
+    ModelBake recipe;recipe.sun=recipe.ambient=0;
+    recipe.lightCount=1;recipe.lights[0]={{1,1,0},{1,0,0},{0,-1,0},4,-2,-2,true};
+    Vec3 slope[3]={};
+    const auto rgb=recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,slope);
+    NX_EXPECT(rgb.x>0&&slope[0].x>0&&slope[0].y>0&&slope[1].dot(slope[1])==0);
+    recipe.boxCount=1;recipe.boxes[0]={{.5f,.5f,0},{.2f,.2f,.2f},{0,0,0,1}};
+    recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,slope);
+    NX_EXPECT(slope[0].dot(slope[0])==0);
+    recipe.boxCount=0;recipe.lightCount=0;recipe.patchCount=1;
+    recipe.patches[0]={{1,1,0},{0,-1,0},{0,1,0},1};
+    recipe.lightAt({0,0,0},{0,1,0},nullptr,~0u,nullptr,nullptr,slope);
+    NX_EXPECT(slope[1].x>0&&slope[1].y>0);
+    NX_EXPECT(ModelBake::encodeGradient(0)==128&&ModelBake::encodeGradient(-4)==1&&ModelBake::encodeGradient(4)==255);
+    ModelData model;const gpu::Color white{1,1,1,1};
+    model.mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    model.mesh.vertex({1,0,0},{0,1,0},white,1,0);
+    model.mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    model.mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;part.color=white;part.rough=1;
+    part.texture=part.materialMap=part.emissiveMap=part.occlusionMap=-1;part.normalMap=0;
+    model.parts.push(part);
+    const Mat4 world;MeshData out;GrowArray<u8,MemTag::General> pixels;
+    GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    std::string blob;
+    if(!OfflineModelBake::encode(recipe,model,world,blob)){NX_EXPECT(false);return;}
+    const auto* bytes=reinterpret_cast<const u8*>(blob.data());
+    NX_EXPECT(OfflineModelBake::get(bytes+4)==OfflineModelBake::directionalVersion);
+    if(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,out,pixels,uv,side)){NX_EXPECT(false);return;}
+    NX_EXPECT(side==8&&pixels.count()==8*8*16&&pixels[8*8*8]>128);
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size()-1,model,world,recipe,true,true,out,pixels,uv,side));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,false,false,out,pixels,uv,side));
+}
+NX_TEST(nativePhysicalLightmapEligibility)
+{
+    ModelData model;ModelBake recipe;
+    const gpu::Color white{1,1,1,1};
+    model.mesh.vertex({0,0,0},{0,1,0},white,0,0);
+    model.mesh.vertex({1,0,0},{0,1,0},white,1,0);
+    model.mesh.vertex({0,0,1},{0,1,0},white,0,1);
+    model.mesh.triangle(0,1,2);
+    ModelPart part{};part.count[0]=3;part.color=white;part.rough=.2f;part.metal=.8f;
+    part.texture=part.normalMap=part.materialMap=part.emissiveMap=part.occlusionMap=-1;
+    model.parts.push(part);
+    NX_EXPECT(!recipe.eligible(model,false)&&recipe.staticEligible(model,false));
+    NX_EXPECT(recipe.atlasEligible(model,true,false)&&!recipe.atlasEligible(model,false,false));
+    std::string blob;const Mat4 world;
+    NX_EXPECT(OfflineModelBake::encode(recipe,model,world,blob));
+    MeshData mesh;GrowArray<u8,MemTag::General> pixels;GrowArray<gpu::LightmapUv,MemTag::General> uv;u32 side=0;
+    const auto* bytes=reinterpret_cast<const u8*>(blob.data());
+    NX_EXPECT(OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,true,mesh,pixels,uv,side)&&side==8);
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,false,false,mesh,pixels,uv,side));
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,true,false,mesh,pixels,uv,side));
+    model.parts[0].metal=0;model.parts[0].rough=1;
+    NX_EXPECT(!OfflineModelBake::decode(bytes,blob.size(),model,world,recipe,false,false,mesh,pixels,uv,side));
+    model.parts[0].see=true;
+    NX_EXPECT(!recipe.atlasEligible(model,true,false)&&!OfflineModelBake::encode(recipe,model,world,blob));
+}
+NX_TEST(nativeBakedBoxMesh)
+{
+    u8 pixels[16*16*4];
+    memset(pixels,255,sizeof(pixels));
+    MeshData mesh;
+    for(unsigned face=0;face<6;++face)if(!appendBakedSurface(pixels,16,face,mesh)){NX_EXPECT(false);return;}
+    NX_EXPECT(mesh.vertices.count()==6*81&&mesh.indices.count()==6*384);
+    for(unsigned face=0;face<6;++face)
+    {
+        const auto& first=mesh.vertices[face*81];
+        const auto& a=mesh.vertices[mesh.indices[face*384]],&b=mesh.vertices[mesh.indices[face*384+1]],&c=mesh.vertices[mesh.indices[face*384+2]];
+        const auto normal=Vec3(b.x-a.x,b.y-a.y,b.z-a.z).cross(Vec3(c.x-a.x,c.y-a.y,c.z-a.z));
+        NX_EXPECT(first.u==0&&first.v==0&&normal.dot(bakedGeometry::normal(face))>0);
+    }
+}
+NX_TEST(nativeBakedBoxRuntime)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool built=doc.createPlacedPrimitive("Screen","box","0,0,0",id,error)&&
+        doc.setVisualActorProperty(id,0,"angles","0,35,0",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built)return;
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Baked box\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(10);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto entity=world.findNamed("Cube");NX_EXPECT(entity);if(!entity)return;
+    const auto* a=world.space().getAppearance(entity);
+    NX_EXPECT(a&&a->bakedSurface&&!a->bakedLightmap);
+}
+NX_TEST(nativeTexturedLightmapRuntime)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool built=doc.createPlacedPrimitive("Screen","plane","0,0,0",id,error)&&
+        doc.setVisualActorProperty(id,0,"skin","asset:picture/ground.tga",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built)return;
+    // Uncompressed 2x2 24-bit top-origin TGA.
+    const u8 image[]={0,0,2,0,0,0,0,0,0,0,0,0,2,0,2,0,24,32,255,0,0,0,255,0,0,0,255,255,255,255};
+    r.platform.files["project/main/asset/picture/ground.tga"]=std::string(reinterpret_cast<const char*>(image),sizeof(image));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Textured bake\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(10);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto entity=world.findNamed("Plane");NX_EXPECT(entity);if(!entity)return;
+    const auto* a=world.space().getAppearance(entity);
+    NX_EXPECT(a&&a->texture&&a->bakedSurface&&!a->bakedLightmap);
+}
+NX_TEST(nativeReflectionProbeProjection)
+{
+    using namespace reflectionProbe;
+    const Vec3 center{10,0,0},halfSize{2,3,4},way{0,0,1};
+    const auto same=projectedDirection(center,way,center,halfSize);
+    NX_EXPECT(same==way);
+    const auto shifted=projectedDirection({11,0,0},way,center,halfSize);
+    NX_EXPECT(shifted.x>0.24f&&shifted.x<0.25f&&shifted.z>0.96f);
+    NX_EXPECT(projectedDirection({13,0,0},way,center,halfSize)==way);
+    NX_EXPECT(projectedDirection({11,0,0},way,center,{})==way);
+    const auto negative=projectedDirection({11,0,0},{0,0,-1},center,halfSize);
+    NX_EXPECT(negative.x>0.24f&&negative.z<-.96f);
+    gpu::View view;view.probeCenter=center;view.probeHalf=halfSize;
+    gpu::ViewUniforms uniforms;gpu::fillView(uniforms,view,false);
+    NX_EXPECT(uniforms.probeHalf[3]==0&&uniforms.probeCenter[0]==10);
+}
+NX_TEST(nativeReflectionProbeOverlap)
+{
+    using namespace reflectionProbe;
+    NX_EXPECT(influence(0,10)==1.f&&influence(25,10)==.25f&&influence(100,10)==0.f);
+    NX_EXPECT(blendStep(1,0)==0&&blendStep(0,1)==blendSteps&&blendStep(1,1)==blendSteps/2);
+    NX_EXPECT(blendStep(3,1)==blendSteps/4);
+    GrowArray<u8,MemTag::General> first,second,out;
+    if(!first.reserve(panoramaBytes)||!second.reserve(panoramaBytes)||!out.reserve(panoramaBytes)){NX_EXPECT(false);return;}
+    first.resize(panoramaBytes);second.resize(panoramaBytes);out.resize(panoramaBytes);
+    memset(first.begin(),0,panoramaBytes);memset(second.begin(),200,panoramaBytes);
+    blendPanorama(first.begin(),second.begin(),out.begin(),blendSteps/2);
+    NX_EXPECT(out[0]==100&&out[1]==100&&out[2]==100&&out[3]==255&&out[panoramaBytes-4]==100);
+    blendPanorama(first.begin(),second.begin(),out.begin(),0);
+    NX_EXPECT(out[0]==0&&out[3]==255);
+    blendPanorama(first.begin(),second.begin(),out.begin(),blendSteps);
+    NX_EXPECT(out[0]==200&&out[3]==255);
+}
+NX_TEST(nativeDualProbeShaderSource)
+{
+    using namespace gpu;
+    const auto hlsl=probeShaders::dualProbeHlsl(shaders::kMeshSource);
+    NX_EXPECT(!hlsl.empty()&&hlsl.find("register(t12)")!=std::string::npos);
+    NX_EXPECT(hlsl.find("projectedEnvironment(place, reflect(-toEye, normal), rough)")!=std::string::npos);
+    NX_EXPECT(probeShaders::dualProbeHlsl("unrecognised source").empty());
+    std::string pixel="skyAt(probeWay(place,reflect(-toEye,normal)),rough)";
+    NX_EXPECT(probeShaders::patchLightmap(pixel)&&pixel=="projectedEnvironment(place,reflect(-toEye,normal),rough)");
+    NX_EXPECT(!probeShaders::patchLightmap(pixel));
+    std::string common,shading;
+    NX_EXPECT(probeShaders::dualProbeGlsl(shaders::kMeshCommon,shaders::kShade,shaders::kMeshFinish,common,shading,false));
+    NX_EXPECT(common.find("vec4 secondProbeCenter")!=std::string::npos&&shading.find("textureLod(secondProbeImage,")!=std::string::npos);
+    NX_EXPECT(probeShaders::dualProbeGlsl(shaders::kMeshCommon,shaders::kShade,shaders::kMeshFinish,common,shading,true));
+    NX_EXPECT(shading.find("uniform sampler2D effectExtra1;")!=std::string::npos&&shading.find("secondProbeImage")==std::string::npos);
+    NX_EXPECT(!probeShaders::dualProbeGlsl("",shaders::kShade,shaders::kMeshFinish,common,shading,true));
+    View view;view.secondProbeCenter={1,2,3};view.secondProbeHalf={4,5,6};view.secondProbeWeight=.25f;
+    view.probeRadius=12;view.secondProbeRadius=8;
+    ViewUniforms base;fillView(base,view,false);
+    const auto enabled=probeViewUniforms(base,view,true,8);
+    NX_EXPECT(enabled.center[0]==1&&enabled.center[3]==.25f&&enabled.half[3]==1);
+    NX_EXPECT(enabled.info[0]==8&&enabled.info[1]==12&&enabled.info[2]==8&&enabled.info[3]==1);
+    const auto disabled=probeViewUniforms(base,view,false,8);
+    NX_EXPECT(disabled.center[3]==0&&disabled.info[3]==0&&disabled.base.probeHalf[3]==base.probeHalf[3]);
+}
+NX_TEST(nativeReflectionProbeSurfaceInfluence)
+{
+    using namespace reflectionProbe;
+    const Vec3 first{0,0,0},second{8,0,0};
+    NX_EXPECT(surfaceBlend(first,first,6,second,6,.9f)==0.f);
+    NX_EXPECT(surfaceBlend(second,first,6,second,6,.1f)==1.f);
+    NX_EXPECT(fabsf(surfaceBlend({4,0,0},first,6,second,6,.1f)-.5f)<.00001f);
+    NX_EXPECT(surfaceBlend({20,0,0},first,6,second,6,.25f)==.25f);
+    NX_EXPECT(surfaceBlend({4,0,0},first,0,second,0,.75f)==.75f);
+    const float nearEdge=surfaceBlend({0,5.999f,0},first,6,second,6,.25f);
+    NX_EXPECT(fabsf(nearEdge-.25f)<.001f);
+    NX_EXPECT(surfaceBlend({4,0,0},first,10,second,5,.5f)<.2f);
+}
+NX_TEST(nativeHdrReflectionProbe)
+{
+    using namespace reflectionProbe;
+    GrowArray<float,MemTag::General> faces,first,second,out;
+    if(!faces.reserve(6*faceBytes)||!first.reserve(panoramaBytes)||!second.reserve(panoramaBytes)||!out.reserve(panoramaBytes)){NX_EXPECT(false);return;}
+    faces.resize(6*faceBytes);first.resize(panoramaBytes);second.resize(panoramaBytes);out.resize(panoramaBytes);
+    for(auto& v:faces)v=4;
+    gpu::Color sky{},ground{};
+    assembleHdr(faces.begin(),first.begin(),sky,ground);
+    NX_EXPECT(fabsf(sky.r-4)<.001f&&fabsf(ground.g-4)<.001f&&first[0]==4&&first[3]==1);
+    for(auto& v:second)v=8;
+    blendHdr(first.begin(),second.begin(),out.begin(),blendSteps/2);
+    NX_EXPECT(out[0]==6&&out[1]==6&&out[3]==1&&out[panoramaBytes-4]==6);
+    NX_EXPECT(radiance(-1)==0&&radiance(8)==8);
+}
+NX_TEST(nativeHalfReflectionRadiance)
+{
+    using namespace reflectionProbe;
+    NX_EXPECT(encodeHalf(1)==0x3c00&&encodeHalf(4)==0x4400&&encodeHalf(65504)==0x7bff);
+    NX_EXPECT(decodeHalf(0x3c00)==1&&decodeHalf(0x4400)==4&&decodeHalf(0x7bff)==65504);
+    NX_EXPECT(decodeHalf(1)==1.f/16777216.f&&encodeHalf(1.f/16777216.f)==1);
+    NX_EXPECT(encodeHalf(-1)==0&&decodeHalf(0x7e00)==0&&decodeHalf(0x7c00)==65504);
+    NX_EXPECT(fabsf(decodeHalf(encodeHalf(3.14159f))-3.14159f)<.002f);
+}
+NX_TEST(nativeSphericalReflectionMips)
+{
+    using namespace reflectionProbe;
+    float hdr[8*4*4]={},next[4*2*4]={};
+    for(u32 i=0;i<8*4*4;i+=4){hdr[i]=4;hdr[i+1]=8;hdr[i+2]=2;hdr[i+3]=1;}
+    filterMip(hdr,8,4,next);
+    for(u32 i=0;i<4*2*4;i+=4)
+        NX_EXPECT(fabsf(next[i]-4)<.001f&&fabsf(next[i+1]-8)<.001f&&next[i+3]==1);
+    u8 source[8*4*4]={},mip[4*2*4]={};
+    for(u32 y=0;y<4;++y)source[(y*8+7)*4]=255;
+    filterMip(source,8,4,mip);
+    NX_EXPECT(mip[0]>0&&mip[(4-1)*4]>0&&mip[3]==255);
+    NX_EXPECT(sphereTap(0,-1,8,4)==4*4);
+    NX_EXPECT(sphereTap(0,4,8,4)==(3*8+4)*4);
+    NX_EXPECT(sphereTap(-1,2,8,4)==(2*8+7)*4);
+    NX_EXPECT(mipCount(256,128)==9&&mipComponents(8,4)==(32+8+2+1)*4);
+}
+NX_TEST(nativeGgxReflectionRoughness)
+{
+    using namespace reflectionProbe;
+    constexpr u32 w=16,h=8;
+    float chain[(16*8+8*4+4*2+2+1)*4]={};
+    for(u32 i=0;i<w*h*4;i+=4){chain[i]=4;chain[i+1]=8;chain[i+2]=2;chain[i+3]=1;}
+    const u32 levels=mipCount(w,h);
+    u32 mw=w,mh=h,offset=0;
+    for(u32 level=1;level<levels;++level)
+    {
+        const u32 next=offset+mw*mh*4;
+        filterRoughnessMip(chain,w,h,chain+offset,mw,mh,chain+next,level,levels);
+        mw=mipDimension(mw);mh=mipDimension(mh);offset=next;
+        for(u32 i=0;i<mw*mh*4;i+=4)
+            NX_EXPECT(fabsf(chain[offset+i]-4)<.002f&&fabsf(chain[offset+i+1]-8)<.002f&&chain[offset+i+3]==1);
+    }
+    // Equal-area longitude halves must contribute equally to the final mip.
+    u8 pixels[8*4*4]={},last[4]={};
+    for(u32 y=0;y<4;++y)for(u32 x=0;x<4;++x)pixels[(y*8+x)*4]=200;
+    filterRoughnessMip(pixels,8,4,pixels,2,1,last,3,4);
+    NX_EXPECT(last[0]==100&&last[1]==0&&last[3]==255);
+    float rgb[3];
+    samplePanorama(chain,w,h,Vec3(-1,0,0),rgb);
+    NX_EXPECT(fabsf(rgb[0]-4)<.001f&&fabsf(rgb[1]-8)<.001f);
+}
+NX_TEST(nativeGgxLongitudeReuse)
+{
+    using namespace reflectionProbe;
+    // Nonuniform HDR panorama: longitude seam, polar rows and differing
+    // RGB values expose a bad rotation, incorrect wrap or interpolation.
+    constexpr u32 w=64,h=32,sw=32,sh=16;
+    float chain[(w*h+sw*sh)*4]={};
+    auto* source=chain+w*h*4;
+    for(u32 y=0;y<sh;++y)for(u32 x=0;x<sw;++x)
+    {
+        const u32 at=(y*sw+x)*4;
+        source[at]=static_cast<float>((x*17+y*11)%31)*.25f;
+        source[at+1]=x==0?12.f:static_cast<float>(y)*.1f;
+        source[at+2]=y==0||y==sh-1?8.f:1.f;
+        source[at+3]=1;
+    }
+    float fast[16*8*4]={},reference[16*8*4]={};
+    u32 mw=sw,mh=sh;
+    for(u32 level=2;level<6;++level)
+    {
+        filterRoughnessMip(chain,w,h,source,mw,mh,fast,level,7);
+        filterRoughnessMip(chain,w,h,source,mw,mh,reference,level,7,false);
+        mw=mipDimension(mw);mh=mipDimension(mh);
+        for(u32 i=0;i<mw*mh*4;++i)NX_EXPECT(fabsf(fast[i]-reference[i])<.005f);
+    }
+}
+NX_TEST(nativeReflectionCapturePhases)
+{
+    using namespace reflectionProbe;
+    CaptureSchedule capture;
+    for(u32 face=0;face<6;++face)
+    {
+        NX_EXPECT(capture.phase==CapturePhase::Draw&&capture.face==face);
+        capture.advance();
+        NX_EXPECT(capture.phase==CapturePhase::Read&&capture.face==face);
+        capture.advance();
+    }
+    NX_EXPECT(capture.phase==CapturePhase::Assemble&&capture.face==6);
+    capture.advance();NX_EXPECT(capture.phase==CapturePhase::Upload);
+    capture.advance();NX_EXPECT(capture.phase==CapturePhase::Complete);
+    capture.advance();NX_EXPECT(capture.phase==CapturePhase::Complete);
+    capture.reset();NX_EXPECT(capture.phase==CapturePhase::Draw&&capture.face==0);
+    capture.advance();capture.reset();
+    NX_EXPECT(capture.phase==CapturePhase::Draw&&capture.face==0);
+}
+NX_TEST(nativeReflectionProbeRefreshSchedule)
+{
+    using namespace reflectionProbe;
+    NX_EXPECT(refreshDue(false,0,0,0));
+    NX_EXPECT(!refreshDue(true,0,100,0));
+    NX_EXPECT(!refreshDue(true,3,7,5));
+    NX_EXPECT(refreshDue(true,3,8,5));
+    NX_EXPECT(refreshDue(true,1,6,5));
+}
+NX_TEST(nativeReflectionProbePanorama)
+{
+    using namespace reflectionProbe;
+    GrowArray<u8,MemTag::General> faces,pixels;
+    if(!faces.reserve(6*faceBytes)||!pixels.reserve(panoramaBytes)){NX_EXPECT(false);return;}
+    faces.resize(6*faceBytes);pixels.resize(panoramaBytes);
+    for(u32 face=0;face<6;++face)
+    {
+        NX_EXPECT(faceOf(forward(face))==face);
+        NX_EXPECT(sample(forward(face))==face*faceBytes+(side/2*side+side/2)*4);
+        for(u32 i=0;i<faceBytes;i+=4){faces[face*faceBytes+i]=static_cast<u8>(face*40);faces[face*faceBytes+i+1]=0;faces[face*faceBytes+i+2]=0;faces[face*faceBytes+i+3]=255;}
+    }
+    u8 edge[3]={},left[3]={},right[3]={},centre[3]={};
+    filtered(faces.begin(),Vec3(1,0,1),edge);
+    filtered(faces.begin(),Vec3(1,0,0.9999f),left);
+    filtered(faces.begin(),Vec3(0.9999f,0,1),right);
+    filtered(faces.begin(),forward(4),centre);
+    NX_EXPECT(edge[0]==80&&left[0]>=79&&left[0]<=81&&right[0]>=79&&right[0]<=81);
+    NX_EXPECT(centre[0]==160&&edge[1]==0&&edge[2]==0);
+    gpu::Color sky,ground;assemble(faces.begin(),pixels.begin(),sky,ground);
+    NX_EXPECT(faceOf(direction(width/2,height/2))==0);
+    NX_EXPECT(faceOf(direction(0,height/2))==1);
+    NX_EXPECT(faceOf(direction(width/2,0))==2&&faceOf(direction(width/2,height-1))==3);
+    NX_EXPECT(ground.r>sky.r&&pixels[3]==255);
+}
+NX_TEST(nativeReflectionPanoramaAxisReuse)
+{
+    using namespace reflectionProbe;
+    GrowArray<u8,MemTag::General> ldr,pixels;
+    GrowArray<float,MemTag::General> hdr,hdrPixels;
+    if(!ldr.reserve(6*faceBytes)||!pixels.reserve(panoramaBytes)||
+       !hdr.reserve(6*faceBytes)||!hdrPixels.reserve(panoramaBytes)){NX_EXPECT(false);return;}
+    ldr.resize(6*faceBytes);pixels.resize(panoramaBytes);
+    hdr.resize(6*faceBytes);hdrPixels.resize(panoramaBytes);
+    for(u32 i=0;i<6*faceBytes;++i)
+    {
+        ldr[i]=static_cast<u8>((i*37u+i/side*11u)%251u);
+        hdr[i]=static_cast<float>(ldr[i])*.0625f;
+    }
+    gpu::Color sky{},ground{},hdrSky{},hdrGround{};
+    assemble(ldr.begin(),pixels.begin(),sky,ground);
+    assembleHdr(hdr.begin(),hdrPixels.begin(),hdrSky,hdrGround);
+    float ldrSum[2][3]={},hdrSum[2][3]={},weights[2]={};
+    bool ldrMatches=true,hdrMatches=true;
+    for(u32 y=0;y<height;++y)for(u32 x=0;x<width;++x)
+    {
+        const Vec3 d=direction(x,y);const u32 at=(y*width+x)*4,half=y<height/2?0u:1u;
+        u8 byteReference[3]={};float floatReference[3]={};
+        filtered(ldr.begin(),d,byteReference);
+        filteredHdr(hdr.begin(),d,floatReference);
+        const float weight=fabsf(d.y)*sqrtf(fmaxf(0,1-d.y*d.y));
+        for(u32 c=0;c<3;++c)
+        {
+            ldrMatches=ldrMatches&&fabsf(static_cast<float>(pixels[at+c])-byteReference[c])<=1.f;
+            hdrMatches=hdrMatches&&fabsf(hdrPixels[at+c]-floatReference[c])<.001f;
+            ldrSum[half][c]+=weight*byteReference[c]/255.f;
+            hdrSum[half][c]+=weight*floatReference[c];
+        }
+        ldrMatches=ldrMatches&&pixels[at+3]==255;
+        hdrMatches=hdrMatches&&hdrPixels[at+3]==1.f;
+        weights[half]+=weight;
+    }
+    NX_EXPECT(ldrMatches&&hdrMatches);
+    const float ldrAmbient[2][3]={{sky.r,sky.g,sky.b},{ground.r,ground.g,ground.b}};
+    const float hdrAmbient[2][3]={{hdrSky.r,hdrSky.g,hdrSky.b},{hdrGround.r,hdrGround.g,hdrGround.b}};
+    for(u32 half=0;half<2;++half)for(u32 c=0;c<3;++c)
+    {
+        NX_EXPECT(fabsf(ldrAmbient[half][c]-ldrSum[half][c]/weights[half])<.001f);
+        NX_EXPECT(fabsf(hdrAmbient[half][c]-hdrSum[half][c]/weights[half])<.001f);
+    }
+}
+NX_TEST(nativeReflectionProbeLoadsOnBasicRenderer)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool built=doc.createPlacedPrimitive("Screen","reflectionProbe","1,2,3",id,error)&&
+        doc.setVisualActorProperty(id,0,"probeRadius","12",error)&&doc.setVisualActorProperty(id,0,"probeRefresh","2",error)&&doc.setVisualActorProperty(id,0,"probeBox","5,3,7",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built)return;
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Probe\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(32);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto entity=world.findNamed("ReflectionProbe");NX_EXPECT(entity);
+    const auto* probe=world.space().getSpatial(entity);
+    NX_EXPECT(probe&&probe->probeRadius==12.f&&probe->probeAmbient==0.15f&&probe->probeRefresh==2.f&&probe->probeHalf.x==5.f&&probe->probeHalf.y==3.f&&probe->probeHalf.z==7.f);
+}
+NX_TEST(nativeAuthoredLightingAndSpotlightRuntime)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool built=doc.setSceneLighting("Screen","mode","enhanced",error)&&
+        doc.createPlacedPrimitive("Screen","spotlight","0,3,0",id,error)&&
+        doc.setVisualActorProperty(id,0,"lightIntensity","2",error)&&
+        doc.setVisualActorProperty(id,0,"range","15",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built){NX_ERROR("Lighting: %s",error.c_str());return;}
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Lighting\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(10);
+    NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;const auto idLight=world.findNamed("SpotLight");NX_EXPECT(idLight);
+    if(!idLight)return;
+    const auto* light=world.space().light(idLight);
+    NX_EXPECT(light&&light->range==15.f&&light->color.r==2.f&&light->shadows&&light->outer>0.f&&light->inner>light->outer);
+    NX_EXPECT(!world.space().rays()&&world.space().look().reflections>0.f&&world.space().look().occlusion>0.f);
 }
 NX_TEST(nativeLaunchpadTutorialActorTriggersPlayer)
 {
@@ -1086,20 +2888,127 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
         if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(120);
         NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;auto& world=*r.services.world;
         if(id=="third-person"){const auto hero=world.findNamed("Player");const auto* spatial=world.space().getSpatial(hero);NX_EXPECT(spatial!=nullptr);if(!spatial)return;const auto eye=world.space().cameraPlace();NX_EXPECT(std::abs(eye.z-spatial->place.z-5.f)<0.2f);}
-        else if(id=="cinematic"){NX_EXPECT(world.findNamed("Boss")&&doc.visualAssets().size()==1);r.step(300);NX_EXPECT(!r.screens.failed());}
+        else if(id=="cinematic")
+        {
+            const auto boss=world.findNamed("Boss");
+            NX_EXPECT(boss&&doc.visualAssets().size()==1&&world.findNamed("Left stage light")&&world.findNamed("Boss dais"));
+            r.step(300);NX_EXPECT(!r.screens.failed());
+            const auto* appearance=world.space().getAppearance(boss);
+            NX_EXPECT(appearance&&appearance->material&&std::abs(appearance->metal-0.65f)<0.01f&&std::abs(appearance->rough-0.28f)<0.01f);
+        }
         else
         {
             const auto hero=world.findNamed(id=="flight"?"Aircraft":"Player Ball");
             const auto* spatial=world.space().getSpatial(hero);NX_EXPECT(spatial!=nullptr);if(!spatial)return;
-            NX_EXPECT(world.findNamed("Left gate")&&world.findNamed("Finish"));
+            NX_EXPECT(world.findNamed("Left gate")&&world.findNamed("Finish")&&world.findNamed("Control tower")&&world.findNamed("Second gate header"));
+            if(id=="flight")NX_EXPECT(world.findNamed("Main wing")&&world.findNamed("Cockpit"));
+            NX_EXPECT(source.find("bp_fn_UpdateCourse(")!=std::string::npos&&source.find("bp_fn_ResetCourse(")!=std::string::npos&&source.find("bp_fn_DrawCourseHUD(")!=std::string::npos);
             if(id=="rolling-ball")NX_EXPECT(world.space().getCollider(hero)!=nullptr);
             const Vec3 start=spatial->place;
             r.platform.state.keys[static_cast<size_t>(Key::W)]=true;r.step(45);
             r.platform.state.keys[static_cast<size_t>(Key::W)]=false;r.step(5);
             NX_EXPECT(!r.screens.failed()&&world.space().getSpatial(hero)->place.z<start.z-0.2f);
+            r.platform.state.keys[static_cast<size_t>(Key::Shift)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Shift)]=false;r.step(3);
+            NX_EXPECT(!r.screens.failed()&&std::abs(world.space().getSpatial(hero)->place.z)<0.25f);
         }
         NX_EXPECT(blueprintExportPackage(r.platform,doc,"extra-template.bp.zip",error));BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"extra-template.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
     }
+}
+NX_TEST(nativePhysicsPlaygroundTemplateUsesRealConstraints)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    if(!blueprintProjectTemplate("physics-playground",doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Physics Playground: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(source.find("Space::rope(")!=std::string::npos&&source.find("Space::spring(")!=std::string::npos&&source.find("Space::hinge(")!=std::string::npos);
+    NX_EXPECT(source.find("Space::debugLine(")!=std::string::npos&&source.find("const Vec3 &in bp_arg_anchor")!=std::string::npos);
+    const auto* link=reopened.function("Screen","DrawLink");NX_EXPECT(link&&link->parameters.size()==3&&link->parameters[0].constRef);
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,doc.assetRoot,"physics-playground",error));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Physics Playground\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+    r.step(45);NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;
+    const auto bob=world.findNamed("Rope bob"),weight=world.findNamed("Spring weight"),door=world.findNamed("Hinged door");
+    NX_EXPECT(bob&&weight&&door&&world.space().joints()==3);if(!bob||!weight||!door)return;
+    const auto* spatial=world.space().getSpatial(bob);NX_EXPECT(spatial);if(!spatial)return;
+    const Vec3 before=spatial->place;
+    r.platform.state.keys[static_cast<size_t>(Key::Space)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Space)]=false;r.step(15);
+    const auto after=world.space().getSpatial(bob)->place;
+    NX_EXPECT(!r.screens.failed()&&std::abs(after.x-before.x)>0.05f&&world.space().joints()==3);
+    NX_EXPECT((after-Vec3( -4,5,0)).length()<2.8f);
+    NX_EXPECT(blueprintExportPackage(r.platform,doc,"physics-playground.bp.zip",error));
+    BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"physics-playground.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
+}
+
+NX_TEST(nativeLightingLabTemplateUsesNativeMaterialsAndMovingLight)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    if(!blueprintProjectTemplate("lighting-lab",doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Lighting Lab: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& graph:doc.graphs)NX_EXPECT(!graph.comments.empty());
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,doc.assetRoot,"lighting-lab",error));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Lighting Lab\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+    r.step(60);NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;
+    const auto steel=world.findNamed("Polished steel"),ceramic=world.findNamed("Matte ceramic"),lamp=world.findNamed("Orbiting key light");
+    NX_EXPECT(steel&&ceramic&&lamp);if(!steel||!ceramic||!lamp)return;
+    const auto* polished=world.space().getAppearance(steel);const auto* matte=world.space().getAppearance(ceramic);
+    NX_EXPECT(polished&&matte&&polished->material&&matte->material&&std::abs(polished->metal-1)<0.01f&&std::abs(matte->rough-0.82f)<0.01f);
+    const auto* spatial=world.space().getSpatial(lamp);NX_EXPECT(spatial);if(!spatial)return;
+    const Vec3 start=spatial->place;
+    r.step(60);NX_EXPECT((world.space().getSpatial(lamp)->place-start).length()>0.5f);
+    r.platform.state.keys[static_cast<size_t>(Key::Space)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Space)]=false;
+    r.platform.state.keys[static_cast<size_t>(Key::Shift)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Shift)]=false;r.step(3);NX_EXPECT(!r.screens.failed());
+    NX_EXPECT(blueprintExportPackage(r.platform,doc,"lighting-lab.bp.zip",error));
+    BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"lighting-lab.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
+}
+
+NX_TEST(nativeStudioPixelFontAndGameSoundPresets)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    std::string root,error,relative,again;
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,root,error));
+    auto rows=blueprintGlyphStarter();NX_EXPECT(rows.size()==95*8);if(rows.size()!=95*8)return;
+    NX_EXPECT(rows[33*8]!=0);rows[33*8]=255;
+    NX_EXPECT(blueprintSaveGlyphFont(r.platform,root,rows,relative,error));
+    NX_EXPECT(relative=="font/glyph-1.fnt");
+    const auto prefix="own/"+root+"/_global/font/";
+    FileData descriptor,atlas;
+    NX_EXPECT(r.platform.readFile((prefix+"glyph-1.fnt").c_str(),descriptor,MemTag::General));
+    NX_EXPECT(r.platform.readFile((prefix+"glyph-1.png").c_str(),atlas,MemTag::General));
+    u32 w=0,h=0;auto* rgba=decodeImage(atlas.data,atlas.size,w,h);
+    NX_EXPECT(rgba&&w==256&&h==64);
+    if(rgba){if(w==256&&h==64)NX_EXPECT(rgba[((1+2*10)*w+1+10)*4+3]==255);freeImage(rgba);}
+    NX_EXPECT(blueprintSaveGlyphFont(r.platform,root,rows,again,error)&&again!=relative);
+    NX_EXPECT(!blueprintSaveGlyphFont(r.platform,root,std::vector<u8>(95*8,0),again,error));
+    for(unsigned i=0;i<sizeof(blueprintSfxNames)/sizeof(blueprintSfxNames[0]);++i)
+    {
+        BlueprintTone tone;std::string wav,copy;
+        NX_EXPECT(blueprintSfxPreset(i,tone));
+        NX_EXPECT(blueprintToneWave(tone,wav,error)&&wav.size()>44);
+        NX_EXPECT(blueprintToneWave(tone,copy,error)&&copy==wav);
+    }
+    BlueprintTone tone;NX_EXPECT(!blueprintSfxPreset(99,tone));
+}
+NX_TEST(nativeEditableDiggerTemplate)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string error,bytes,source;
+    if(!blueprintProjectTemplate("digger",doc,error)||!doc.serialize(bytes,error)||
+       !reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Digger template: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(reopened.graphs.size()>=6);
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,reopened.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,reopened.assetRoot,"digger",error));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Digger\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+    r.step(15);r.platform.state.keys[static_cast<size_t>(Key::Right)]=true;r.step(30);
+    r.platform.state.keys[static_cast<size_t>(Key::Right)]=false;r.step(15);
+    NX_EXPECT(!r.screens.failed());
 }
 NX_TEST(nativeAudioGraphTemplatesCompileAndRun)
 {
@@ -1511,7 +3420,7 @@ NX_TEST(nativeWorkspaceWatchPausesAtBoundaryAndStepsWithoutRunningWhilePaused)
         state.mouseX=x;state.mouseY=y;state.mouseButtons[0]=true;frame();state.mouseButtons[0]=false;frame();
     };
     frame();r.platform.dropped="trace.bp.json";frame();
-    click(1224,18);click(553,53);
+    click(243,18);click(243,217);click(553,53);
     for(int i=0;i<10&&studio.previewing()&&!studio.tracePaused();++i)frame();
     NX_EXPECT(studio.previewing()&&studio.tracePaused());
     if(studio.tracePaused())
@@ -1536,6 +3445,89 @@ NX_TEST(nativeWorkspaceWatchPausesAtBoundaryAndStepsWithoutRunningWhilePaused)
     NX_EXPECT(strcmp(r.save.get("watch_test","missing"),"missing")==0);
 }
 #endif
+
+NX_TEST(nativeImportedVectorArithmeticMatchesOriginal)
+{
+    const std::string original=R"(class VectorDemo : Screen {
+        void onEnter() {
+            Vec2 p=Vec2();
+            p+=Vec2(3,4);
+            p*=2;
+            Vec2 q=p/2;
+            Vec3 a=Vec3(6,8,0)-Vec3(3,4,0);
+            Vec3 b=a.normalized();
+            Vec3 c=a/2;
+            float length=a.length();
+            float dot=b.dot(Vec3(0,1,0));
+            float distance=c.distance(Vec3());
+            if(q.length()>4.99f && q.length()<5.01f && length>4.99f && length<5.01f &&
+                dot>0.79f && dot<0.81f && distance>2.49f && distance<2.51f)
+                Save::set("vector","ok");
+        }
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Vector runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto* code:std::vector<const std::string*>{&original,&generated})
+    {
+        Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+        rig.platform.files["showcase/imported/screen.json"]="{\"title\":\"Vector import\"}";
+        rig.platform.files["showcase/imported/main.as"]=*code;
+        if(!rig.screens.init(rig.services,"showcase","imported")){NX_EXPECT(false);return;}
+        rig.step(3);
+        NX_EXPECT(!rig.screens.failed()&&strcmp(rig.save.get("vector",""),"ok")==0);
+    }
+}
+
+NX_TEST(nativeImportedConstInputReferencesMatchOriginal)
+{
+    const std::string original=R"(class ReferenceDemo : Screen {
+        array<float> samples={2.0f,3.0f};
+        float magnitude(const Vec3 &in position) { return position.length(); }
+        float sample(const array<float> &in values) { return values[0]+values[1]; }
+        void tell(const string &in label) { Save::set("ref",label); }
+        void onEnter() {
+            if(magnitude(Vec3(3,4,0))>4.99f && sample(samples)>4.99f) tell("ok");
+        }
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Reference runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto* code:std::vector<const std::string*>{&original,&generated})
+    {
+        Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+        rig.platform.files["showcase/imported/screen.json"]="{\"title\":\"Read-only input references\"}";
+        rig.platform.files["showcase/imported/main.as"]=*code;
+        if(!rig.screens.init(rig.services,"showcase","imported")){NX_EXPECT(false);return;}
+        rig.step(3);NX_EXPECT(!rig.screens.failed()&&strcmp(rig.save.get("ref",""),"ok")==0);
+    }
+}
+
+NX_TEST(nativeImportedPureMemberChainsMatchOriginal)
+{
+    const std::string original=R"(class MemberDemo : Screen {
+        void onEnter() {
+            Vec3 a=Vec3(3,4,0);
+            float x=a.normalized().x;
+            float y=(a+Vec3(0,1,0)).normalized().y;
+            float len=Vec3(6,8,0).normalized().length();
+            float trigger=Input::padTriggers(0).x;
+            if(x>0.59f && x<0.61f && y>0.85f && y<0.87f && len>0.99f && len<1.01f && trigger>=0)
+                Save::set("chain","ok");
+        }
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Pure member runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto* code:std::vector<const std::string*>{&original,&generated})
+    {
+        Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+        rig.platform.files["showcase/imported/screen.json"]="{\"title\":\"Member chains\"}";
+        rig.platform.files["showcase/imported/main.as"]=*code;
+        if(!rig.screens.init(rig.services,"showcase","imported")){NX_EXPECT(false);return;}
+        rig.step(3);NX_EXPECT(!rig.screens.failed()&&strcmp(rig.save.get("chain",""),"ok")==0);
+    }
+}
 
 NX_TEST(nativeImportedScreenAndOriginalProduceSameState)
 {
@@ -2036,7 +4028,7 @@ NX_TEST(nativeWorkspacePreservesExternallyReplacedRecoveryAcrossEditAndSave)
     NX_EXPECT(current.load(bytes.data(),bytes.size(),error)&&current.graphs[0].nodes.size()==3);
     external.name="Another Draft";NX_EXPECT(external.serialize(other,error));
     r.platform.files[path]=other;
-    click(840,18);click(755,133);type("Conflict Save");
+    click(77,18);click(77,48);click(755,133);type("Conflict Save");
     NX_EXPECT(r.platform.files.count("own/blueprint-project-Conflict Save.bp.json"));
     NX_EXPECT(r.platform.files[path]==other);
     studio.close(r.services);
@@ -2113,7 +4105,7 @@ NX_TEST(nativeWorkspaceBrowserRecoversArchivesAndImportsSource)
         for(const char* p=value;*p;++p){state.type(static_cast<u32>(*p));frame();}
         state.type(13);frame();
     };
-    frame();click(794,18);click(140,282); // Import & recover
+    frame();click(77,18);click(77,48);click(140,282); // Import & recover
     // A malformed archive does not replace the current document or close the browser.
     click(500,216);NX_EXPECT(r.platform.files[corrupt]=="broken");
     click(500,180);
@@ -2123,11 +4115,11 @@ NX_TEST(nativeWorkspaceBrowserRecoversArchivesAndImportsSource)
     const auto restoredBytes=r.platform.files[recovery];
     NX_EXPECT(restored.load(restoredBytes.data(),restoredBytes.size(),error)&&compileBlueprint(restored,code,error));
     NX_EXPECT(code.find("Save::set(\"archive\", \"ok\")")!=std::string::npos);
-    click(840,18);click(755,133);type("Restored Archive");
+    click(77,18);click(77,48);click(755,133);type("Restored Archive");
     NX_EXPECT(r.platform.files.count("own/blueprint-project-Restored Archive.bp.json"));
     NX_EXPECT(r.platform.files[archive]==bytes&&r.platform.files[corrupt]=="broken");
     // Import & recover excludes managed projects: two archives, then standalone source.
-    click(794,18);click(140,282);click(500,252);
+    click(77,18);click(77,48);click(140,282);click(500,252);
     const auto importedBytes=r.platform.files[recovery];
     BlueprintDocument imported;
     NX_EXPECT(imported.load(importedBytes.data(),importedBytes.size(),error)&&compileBlueprint(imported,code,error));
@@ -2197,7 +4189,7 @@ NX_TEST(nativeWorkspaceImportsNativeExportScreensAndTheirAssets)
             state.mouseX=x;state.mouseY=y;state.mouseButtons[0]=true;frame();
             state.mouseButtons[0]=false;frame();
         };
-        frame();click(794,18);click(140,282);click(500,180); // Import & recover
+        frame();click(77,18);click(77,48);click(140,282);click(500,180); // Import & recover
         const std::string recovery="own/blueprint-recovery.bp.json";
         NX_EXPECT(r.platform.files.count(recovery)&&studio.recoveryProtected());
         BlueprintDocument project;std::string error;
@@ -2432,10 +4424,10 @@ NX_TEST(nativeWorkspaceRightClickSearchPlacesNodeAndUndoRemovesIt)
     studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];NX_EXPECT(doc.load(bytes.data(),bytes.size(),error));
     if(doc.graphs[0].nodes.size()==2){NX_EXPECT(std::fmod(doc.graphs[0].nodes[0].x,16.f)==0&&std::fmod(doc.graphs[0].nodes[0].y,16.f)==0);}
     click(900,53);drag(260,90,950,330);
-    click(352,18);click(410,140);type("\r");studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
+    click(112,18);click(112,104);click(410,140);type("\r");studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
     NX_EXPECT(doc.load(bytes.data(),bytes.size(),error)&&doc.graphs[0].comments.size()==1);
     if(doc.graphs[0].comments.size()==1)NX_EXPECT(doc.graphs[0].comments[0].members.size()==2);
-    click(352,18);click(410,50);studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
+    click(112,18);click(112,104);click(410,50);studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
     NX_EXPECT(doc.load(bytes.data(),bytes.size(),error)&&doc.graphs[0].links.size()==1&&doc.graphs[0].links[0].route.empty());
     click(900,53);studio.checkpoint(r.services,true);bytes=r.platform.files[recovery];
     NX_EXPECT(doc.load(bytes.data(),bytes.size(),error)&&doc.graphs[0].links.size()==1&&doc.graphs[0].links[0].route.size()==1);
@@ -2738,6 +4730,35 @@ NX_TEST(nativeActorPhysicsAndInstanceOverridesRun)
     const auto* body=world.space().getBody(first);const auto* collider=world.space().getCollider(first);
     NX_EXPECT(body&&fabsf(body->mass-2)<0.01f&&body->gravity==0);
     NX_EXPECT(collider&&collider->shape==Shape3::Box);
+}
+
+NX_TEST(nativeActorConvexCollisionRuns)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,id,source;
+    const bool ok=doc.createVisualAsset("actor",id,error)&&
+        doc.setVisualActorProperty(id,0,"convexCollision","convex:16,4",error)&&
+        doc.setVisualActorProperty(id,0,"mass","1",error)&&
+        doc.setVisualActorProperty(id,0,"gravity","1",error)&&
+        doc.placeVisualActor("Screen",id,"0,3,0",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(ok);if(!ok)return;
+    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Native convex actor\"}";
+    r.platform.files["showcase/main/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.step(3);NX_EXPECT(!r.screens.failed());
+    if(!r.services.world){NX_EXPECT(false);return;}
+    auto& world=*r.services.world;
+    const auto actor=world.findNamed("Root");NX_EXPECT(actor);if(!actor)return;
+    auto& space=world.space();space.setGround(0);space.m_showShapes=true;
+    r.step(300);
+    const auto* collider=space.getCollider(actor);
+    NX_EXPECT(collider&&collider->shape==Shape3::Hull&&collider->hullPoints==16&&collider->hullPieces==4);
+    NX_EXPECT(collider&&collider->hulls&&collider->hulls->pieces.count()>0);
+    if(collider&&collider->hulls)
+        for(const auto& piece:collider->hulls->pieces)NX_EXPECT(piece.points<=16);
+    const auto* spatial=space.getSpatial(actor);
+    NX_EXPECT(spatial&&fabsf(spatial->place.y-0.5f)<0.08f);
+    NX_EXPECT(!r.screens.failed());
 }
 
 NX_TEST(nativeNestedWidgetDesignerCompilesIntoLiveRuntime)
@@ -3127,6 +5148,49 @@ NX_TEST(nativeFlowResetAndGateIsolationAcrossBehaviourInstances)
     NX_EXPECT(strcmp(r.save.get("FlowFirst","missing"),"ok")==0&&strcmp(r.save.get("FlowSecond","missing"),"ok")==0);
 }
 
+NX_TEST(nativeContextualEventsAndClassParentEditing)
+{
+    BlueprintDocument doc;doc.create();std::string error;size_t at=0;
+    NX_EXPECT(doc.addBehaviour("Parent",error)&&doc.addBehaviour("Child",error));
+    const auto original=doc.graphs.size();
+    NX_EXPECT(doc.openOwnerEvent("behaviour:Child","onHit",at,error)&&doc.graphs.size()==original);
+    NX_EXPECT(doc.graphs[at].name=="onHit");
+    NX_EXPECT(!doc.openOwnerEvent("behaviour:Child","onEnter",at,error));
+    NX_EXPECT(doc.openOwnerEvent("Screen","onLevelTouch",at,error)&&doc.graphs.size()==original+1);
+    const auto eventIndex=at;
+    NX_EXPECT(doc.openOwnerEvent("Screen","onLevelTouch",at,error)&&at==eventIndex&&doc.graphs.size()==original+1);
+    NX_EXPECT(doc.setBehaviourParent("behaviour:Child","Parent",error));
+    NX_EXPECT(doc.parentBehaviour("behaviour:Child")=="behaviour:Parent");
+    NX_EXPECT(!doc.setBehaviourParent("behaviour:Parent","Child",error));
+    NX_EXPECT(doc.parentBehaviour("behaviour:Parent").empty());
+    NX_EXPECT(doc.undo()&&doc.parentBehaviour("behaviour:Child").empty());
+    NX_EXPECT(doc.redo()&&doc.parentBehaviour("behaviour:Child")=="behaviour:Parent");
+}
+NX_TEST(nativeCreateInheritedFunctionOverride)
+{
+    BlueprintDocument doc;doc.create();std::string error,base,child,owner,bytes,source;size_t index=0;
+    bool ok=doc.createVisualAsset("actor",base,error)&&doc.createVisualActorChild(base,child,error)&&doc.ensureActorBehaviour(base,owner,error)&&
+        doc.addFunction("Compute",error,owner);
+    if(!ok){NX_EXPECT(false);return;}
+    const auto fn=doc.graphs.size()-1;
+    ok=doc.editFunctionSignature(fn,"int(amount:int)",error)&&doc.addNode(fn,"return:function",300,60,error)&&
+        doc.connect(fn,0,"then",1,"in",error)&&doc.connect(fn,0,"arg_amount",1,"value",error);
+    if(!ok){NX_EXPECT(false);return;}
+    const auto before=doc.revision();
+    const auto choices=doc.availableFunctionOverrides(doc.actorBehaviour(child),child);
+    NX_EXPECT(choices.size()==1&&choices[0]==fn);
+    NX_EXPECT(!doc.createFunctionOverride(owner,child,"Missing",index,error)&&doc.revision()==before);
+    if(!doc.createFunctionOverride(doc.actorBehaviour(child),child,"Compute",index,error))
+    {NX_ERROR("Function override: %s",error.c_str());NX_EXPECT(false);return;}
+    const auto derived=doc.actorBehaviour(child);
+    NX_EXPECT(derived!=owner&&doc.parentBehaviour(derived)==owner&&doc.graphs[index].owner==derived);
+    NX_EXPECT(doc.graphs[index].nodes.size()==3&&doc.graphs[index].nodes[1].kind=="call:parent"&&doc.graphs[index].links.size()==4);
+    NX_EXPECT(doc.functionSignature(index)==doc.functionSignature(fn));
+    NX_EXPECT(doc.availableFunctionOverrides(derived,child).empty());
+    NX_EXPECT(doc.serialize(bytes,error)&&compileBlueprint(doc,source,error));
+    NX_EXPECT(doc.undo()&&doc.actorBehaviour(child)==owner&&doc.availableFunctionOverrides(owner,child).size()==1);
+    NX_EXPECT(doc.redo()&&doc.actorBehaviour(child)==derived&&doc.availableFunctionOverrides(derived,child).empty());
+}
 NX_TEST(nativeActorClassOverridesAndConstructionExecuteBeforeStart)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
@@ -3742,6 +5806,48 @@ NX_TEST(nativeRuntimeStackSlotAnchorMutation)
     if(item&&item->parent)NX_EXPECT(fabsf(item->x-(item->parent->w-item->parent->pad(2)-item->w-10))<0.01f);
 }
 
+NX_TEST(nativeStudioRenderPositionMovesWithoutReflow)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const std::string page=R"UI([{"column":[{"button":"Move","id":"first","height":40,"translateX":120,"translateY":80},{"label":"Next","id":"next","height":20}],"id":"col","padding":0,"gap":5}])UI";
+    NX_EXPECT(doc.replaceVisualAssets({{"widget-1","widget","Render position",page,{}}},error));
+    if(!doc.connectVisualWidget("Screen","widget-1",error)||!compileBlueprint(doc,source,error)){NX_EXPECT(false);return;}
+    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Position test\"}";
+    r.platform.files["showcase/main/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.step(3);if(!r.services.ui){NX_EXPECT(false);return;}
+    auto& ui=*r.services.ui;
+    auto* first=ui.find("first");auto* next=ui.find("next");NX_EXPECT(first&&next);if(!first||!next)return;
+    float x=0,y=0;ui.place(*first,x,y);const float initialX=x,initialY=y,nextY=next->y;
+    NX_EXPECT(first->translateX==120&&first->translateY==80);
+    first->translateX+=25;first->translateY-=10;first->changed();r.step(2);
+    ui.place(*first,x,y);NX_EXPECT(fabsf(x-initialX-25)<0.01f&&fabsf(y-initialY+10)<0.01f&&fabsf(next->y-nextY)<0.01f);
+}
+
+NX_TEST(nativeStudioVisibilityKeepsSlotUntilDisabled)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const std::string page=R"UI([{"column":[{"row":[{"label":"Inside"}],"id":"first","height":40,"studioLayout":true},{"label":"Next","id":"next","height":20}],"id":"col","padding":0,"gap":5}])UI";
+    NX_EXPECT(doc.replaceVisualAssets({{"widget-1","widget","Visibility test",page,{}}},error));
+    if(!doc.connectVisualWidget("Screen","widget-1",error)||!compileBlueprint(doc,source,error))
+    {NX_ERROR("Visibility test: %s",error.c_str());NX_EXPECT(false);return;}
+    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Visibility test\"}";
+    r.platform.files["showcase/main/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.step(3);if(!r.services.ui){NX_EXPECT(false);return;}
+    auto* first=r.services.ui->find("first");auto* next=r.services.ui->find("next");
+    NX_EXPECT(first&&next);if(!first||!next)return;
+    const float before=next->y, originalHeight=first->h;
+    first->visible=false;first->changed();r.step(2);
+    NX_EXPECT(!first->paints()&&first->participatesInLayout()&&fabsf(next->y-before)<0.01f&&fabsf(first->h-originalHeight)<0.01f);
+    first->enabled=false;first->changed();r.step(2);
+    NX_EXPECT(!first->paints()&&!first->participatesInLayout()&&next->y<before&&first->h==0);
+    first->enabled=true;first->visible=true;first->changed();r.step(2);
+    NX_EXPECT(first->paints()&&fabsf(next->y-before)<0.01f);
+}
+
 NX_TEST(nativeExplicitGridSpanLayout)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
@@ -3967,7 +6073,9 @@ NX_TEST(beta31BouncingSphereEditableProject)
     
 #ifdef NX_DESKTOP_BLUEPRINT
     BlueprintDocument starter;std::string starterSource;
-    NX_EXPECT(blueprintProjectTemplate("bouncing-sphere",starter,error)&&compileBlueprint(starter,starterSource,error)&&starterSource==source);
+    NX_EXPECT(blueprintProjectTemplate("bouncing-sphere",starter,error)&&compileBlueprint(starter,starterSource,error));
+    NX_EXPECT(starterSource.find("Height mark 3")!=std::string::npos&&starterSource.find(".length()")!=std::string::npos);
+    if(!starterSource.empty())source=starterSource;
 #endif
     Rig r; NX_EXPECT(r.ok); if (!r.ok) return;
     r.platform.files["project/main/screen.json"]="{\"title\":\"Bouncing Sphere\"}";
@@ -4003,6 +6111,11 @@ NX_TEST(beta31BouncingSphereEditableProject)
     }
     NX_INFO("Bounce summary: minimum y=%.3f, rebound apex=%.3f",low,highAfter);
     NX_EXPECT(fell && bounced && low>0.2f && low<0.8f && highAfter>1.5f);
+#ifdef NX_DESKTOP_BLUEPRINT
+    r.platform.state.keys[static_cast<size_t>(Key::Space)]=true;r.step(1);
+    r.platform.state.keys[static_cast<size_t>(Key::Space)]=false;r.step(1);
+    NX_EXPECT(!r.screens.failed()&&world.space().getSpatial(ball)->place.y>3.3f);
+#endif
 }
 
 #ifdef NX_DESKTOP_BLUEPRINT
@@ -4026,7 +6139,11 @@ NX_TEST(nativeReduxTilesTemplateUsesRealShowcaseFiles)
     NX_EXPECT(std::string(reinterpret_cast<const char*>(scene.data),scene.size)==r.platform.files[prefix+"scene.json"]);
     // Use native runtime files, not a replacement renderer. Exercise both actual
     // original code and generated code against the same original map and texture.
-    for(const auto& script:std::vector<std::string>{originalSource,code})
+    BlueprintDocument direct,roundTrip;std::string directCode;
+    if(!importBlueprintScreen(originalSource,direct,error)||!direct.serialize(bytes,error)||
+        !roundTrip.load(bytes.data(),bytes.size(),error)||!compileBlueprint(roundTrip,directCode,error))
+    {NX_ERROR("Original Tiles import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& script:std::vector<std::string>{originalSource,code,directCode})
     {
         Rig playback;NX_EXPECT(playback.ok);if(!playback.ok)return;
         playback.platform.files["project/main/screen.json"]="{\"title\":\"Redux Tiles\"}";
@@ -4040,6 +6157,18 @@ NX_TEST(nativeReduxTilesTemplateUsesRealShowcaseFiles)
         playback.platform.state.keys[static_cast<size_t>(Key::Enter)]=true;
         playback.step(3);playback.platform.state.keys[static_cast<size_t>(Key::Enter)]=false;
         playback.step(3);NX_EXPECT(!playback.screens.failed());
+        auto* world=playback.screens.liveWorld();
+        if(!world){NX_EXPECT(false);return;}
+        NX_EXPECT(world->tileAt({388,344})==2); // (11,10), after one right press
+        for(unsigned i=0;i<24;++i)
+        {
+            playback.platform.state.keys[static_cast<size_t>(Key::Left)]=true;
+            playback.step();playback.platform.state.keys[static_cast<size_t>(Key::Left)]=false;
+            playback.step();
+        }
+        playback.platform.state.keys[static_cast<size_t>(Key::Enter)]=true;
+        playback.step();
+        NX_EXPECT(world->tileAt({36,344})==2); // clamped at the left edge
     }
 }
 #endif
@@ -4217,23 +6346,162 @@ NX_TEST(nativeReduxCustomConstructorsMethodsAndIndependentInstances)
     }
 }
 
+NX_TEST(nativeReviewedForestConstructionRuntime)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    FileData raw;std::string preview;
+    if(!r.platform.readFile("showcase/forest/main.as",raw,MemTag::General)||!raw.size||
+       !studioForestPreviewSource(std::string(reinterpret_cast<const char*>(raw.data),raw.size),true,preview))
+    {NX_EXPECT(false);return;}
+    World world(r.assets,r.host,"forest-preview-test",1024,0);
+    world.space().init(&r.solids);r.services.world=&world;
+    snprintf(r.services.folder,sizeof(r.services.folder),"%s","showcase/forest");
+    r.services.random=2463534242u;
+    if(!r.host.compile("forest-preview-test","forest-preview.as",preview.data(),preview.size()))
+    {NX_EXPECT(false);r.services.world=nullptr;return;}
+    auto* type=r.host.findType("forest-preview-test","ForestScreen");
+    auto* object=type?r.host.create(type):nullptr;
+    if(object)
+    {
+        NX_EXPECT(r.host.callMethod(object,type->GetMethodByDecl("void onEnter()")));
+        NX_EXPECT(world.count()==500&&world.space().hasLand());
+        r.host.release(object);
+    }
+    else NX_EXPECT(false);
+    r.host.discard("forest-preview-test");r.services.world=nullptr;
+}
+
+NX_TEST(nativeReduxForestReferenceMatchesOriginal)
+{
+    Rig files;files.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string original,expanded,error,bytes,generated;bool adapted=false;
+    if(!blueprintReferenceDocument(files.platform,"forest",doc,original,expanded,adapted,error)||
+        !doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,generated,error))
+    {NX_ERROR("Forest import: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(!adapted);
+    NX_EXPECT(blueprintCreateAssetRoot(files.platform,doc.assetRoot,error)&&
+              blueprintStageReferenceMedia(files.platform,doc.assetRoot,"forest",error));
+    struct Tree {Vec3 place,size;Quat turn;std::string model;};
+    for(const unsigned count:{500u,2000u})
+    {
+        std::vector<Tree> baseline;std::vector<Vec3> cameras;u32 afterRandom=0;
+        for(const bool converted:{false,true})
+        {
+            Rig rig;
+            rig.platform.platformName=count==500?"Original Xbox":"Windows";
+            rig.services.random=2463534242u;
+            rig.platform.files["showcase/forest/screen.json"]="{\"title\":\"Forest\"}";
+            rig.platform.files["showcase/forest/main.as"]=converted?generated:original;
+            if(!rig.screens.init(rig.services,"showcase","forest")){NX_EXPECT(false);return;}
+            rig.step(2);
+            auto* world=rig.screens.liveWorld();
+            if(!world||rig.screens.failed()||world->count()!=count)
+            {NX_ERROR("Forest playback expected %u trees, got %u",count,world?world->count():0u);NX_EXPECT(false);return;}
+            auto& space=world->space();size_t i=0;bool matches=true;
+            world->eachEntity([&](u32 id,const World::Entity&)
+            {
+                const auto* loc=space.getSpatial(id);const auto* look=space.getAppearance(id);
+                if(!loc||!look||!look->model){matches=false;return;}
+                if(!converted)baseline.push_back({loc->place,loc->size,loc->turn,look->model->path});
+                else if(i>=baseline.size())matches=false;
+                else
+                {
+                    const auto& tree=baseline[i];
+                    matches=matches&&(tree.place-loc->place).length()<0.0001f&&(tree.size-loc->size).length()<0.0001f&&
+                        tree.turn.x==loc->turn.x&&tree.turn.y==loc->turn.y&&tree.turn.z==loc->turn.z&&tree.turn.w==loc->turn.w&&
+                        tree.model==look->model->path;
+                }
+                ++i;
+            });
+            NX_EXPECT(matches&&i==count&&space.hasLand());
+            if(converted)NX_EXPECT(rig.services.random==afterRandom);
+            else afterRandom=rig.services.random;
+            for(const auto key:{Key::Right,Key::Enter,Key::Up})
+            {
+                rig.platform.state.keys[static_cast<size_t>(key)]=true;rig.step(3);
+                rig.platform.state.keys[static_cast<size_t>(key)]=false;rig.step();
+                const size_t index=key==Key::Right?0u:key==Key::Enter?1u:2u;
+                if(converted)NX_EXPECT((cameras[index]-space.cameraPlace()).length()<0.0001f);
+                else cameras.push_back(space.cameraPlace());
+            }
+            NX_EXPECT(!rig.screens.failed());
+        }
+    }
+}
+
+NX_TEST(nativeReduxMeltReferenceModes)
+{
+    Rig files;files.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string original,expanded,error,bytes;bool adapted=false;
+    if(!blueprintReferenceDocument(files.platform,"melt",doc,original,expanded,adapted,error)||
+        !doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error))
+    {NX_ERROR("Melt import: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(!adapted);
+    std::string generated;
+    NX_EXPECT(compileBlueprint(reopened,generated,error));
+    NX_EXPECT(blueprintCreateAssetRoot(files.platform,doc.assetRoot,error)&&
+        blueprintStageReferenceMedia(files.platform,doc.assetRoot,"melt",error));
+    std::vector<gpu::Field> expectedFields;std::vector<Vec3> expectedCameras;
+    for(const auto& script:{original,generated})
+    {
+        Rig rig;
+        rig.platform.files["project/main/screen.json"]="{\"title\":\"Melt\"}";
+        rig.platform.files["project/main/main.as"]=script;
+        if(!rig.screens.init(rig.services,"project","main")){NX_EXPECT(false);return;}
+        size_t mode=0;
+        for(const unsigned expected:{10u,16u,4u,10u})
+        {
+            rig.step(2);
+            auto* world=rig.screens.liveWorld();
+            if(rig.screens.failed()||!world){NX_EXPECT(false);return;}
+            auto& space=world->space();
+            const auto& field=space.field();
+            NX_EXPECT(field.count==expected);
+            if(expectedFields.size()==mode)
+            {
+                expectedFields.push_back(field);expectedCameras.push_back(space.cameraPlace());
+            }
+            else
+            {
+                const auto& baseline=expectedFields[mode];
+                NX_EXPECT(baseline.count==field.count&&baseline.shine==field.shine&&
+                          baseline.reflection==field.reflection&&baseline.repeat==field.repeat);
+                for(unsigned i=0;i<baseline.count&&i<field.count;++i)
+                {
+                    const auto& x=baseline.shapes[i];const auto& y=field.shapes[i];
+                    NX_EXPECT(x.kind==y.kind&&x.operation==y.operation&&x.soft==y.soft&&x.turn==y.turn);
+                    NX_EXPECT((x.place-y.place).length()<0.0001f&&(x.size-y.size).length()<0.0001f);
+                    NX_EXPECT(x.color.r==y.color.r&&x.color.g==y.color.g&&x.color.b==y.color.b&&x.color.a==y.color.a);
+                }
+                NX_EXPECT((expectedCameras[mode]-space.cameraPlace()).length()<0.0001f);
+            }
+            ++mode;
+            rig.platform.state.keys[static_cast<size_t>(Key::Enter)]=true;rig.step();
+            rig.platform.state.keys[static_cast<size_t>(Key::Enter)]=false;rig.step();
+        }
+    }
+}
+
 NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
     r.platform.workspaceFiles=true;
-    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Audit host\"}";
-    r.platform.files["showcase/main/main.as"]="class AuditHost : Screen {}";
-    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.platform.files["audit/main/screen.json"]="{\"title\":\"Audit host\"}";
+    r.platform.files["audit/main/main.as"]="class AuditHost : Screen {}";
+    if(!r.screens.init(r.services,"audit","main")){NX_EXPECT(false);return;}
     r.step(3);r.screens.setDevelopmentPaused(true);
     const auto entries=blueprintReferenceCatalogue(r.platform);
-    NX_EXPECT(entries.size()==85);
+    NX_EXPECT(entries.size()==100);
     size_t direct=0,adaptations=0,blocked=0;
     for(const auto& entry:entries)
     {
         BlueprintDocument candidate;std::string original,expanded,error;bool adapted=false;
+        std::string bundled;
+        NX_EXPECT(blueprintReferenceSource(r.platform,entry.id,bundled,error)&&!bundled.empty());
         if(!blueprintReferenceDocument(r.platform,entry.id,candidate,original,expanded,adapted,error))
         {++blocked;NX_INFO("REFERENCE AUDIT %s | blocked | %s",entry.id.c_str(),error.c_str());continue;}
         std::vector<BlueprintScreenOutput> generated;
+        NX_EXPECT(original==bundled);
         if(!compileBlueprintProject(candidate,generated,error)||!r.screens.validateBlueprintSource(expanded,error))
         {++blocked;NX_INFO("REFERENCE AUDIT %s | compile blocked | %s",entry.id.c_str(),error.c_str());continue;}
         bool valid=true;for(const auto& screen:generated)if(!r.screens.validateBlueprintSource(screen.source,error)){valid=false;break;}
@@ -4255,3 +6523,21 @@ NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
     NX_EXPECT(tiles.serialize(after,error)&&before==after);
 }
 #endif
+
+NX_TEST(blueprintSceneActorSetEditsPreserveExecutionAndUndo)
+{
+    BlueprintDocument doc;doc.create();std::string error,actor,source;
+    if(!doc.createPlacedPrimitive("Screen","box","1,2,3",actor,error)||!doc.placeVisualActor("Screen",actor,"4,5,6",error)){NX_EXPECT(false);return;}
+    const std::vector<std::string> ids={doc.graphs[0].nodes[1].id,doc.graphs[0].nodes[2].id};
+    std::vector<std::string> copies;
+    NX_EXPECT(doc.editVisualActorPlacement("Screen",ids[0],"sizeOverride","2,3,4",error));
+    NX_EXPECT(doc.editSceneActorSet("Screen",ids,true,copies,error)&&copies.size()==2&&doc.graphs[0].nodes.size()==5);
+    NX_EXPECT(compileBlueprint(doc,source,error));
+    NX_EXPECT(doc.undo()&&doc.graphs[0].nodes.size()==3);
+    NX_EXPECT(doc.redo()&&doc.graphs[0].nodes.size()==5);
+    NX_EXPECT(doc.editSceneActorSet("Screen",ids,false,copies,error)&&doc.graphs[0].nodes.size()==3&&doc.graphs[0].links.size()==2);
+    NX_EXPECT(compileBlueprint(doc,source,error));
+    NX_EXPECT(doc.undo()&&doc.graphs[0].nodes.size()==5);
+    for(const char* kind:{"light","camera","trigger"})NX_EXPECT(doc.createPlacedPrimitive("Screen",kind,"0,1,0",actor,error));
+    NX_EXPECT(compileBlueprint(doc,source,error));
+}

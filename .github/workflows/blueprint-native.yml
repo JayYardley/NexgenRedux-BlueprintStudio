@@ -1,9 +1,9 @@
 name: Native Blueprint
 on:
   push:
-    branches: ["blueprint/visual-authoring", "blueprint/upstream-*", "blueprint/audio-authoring", "blueprint/node-input-collision-qol", "blueprint/beta-7-development", "blueprint/standalone-studio", "blueprint/beta-8.2-development"]
+    branches: ["blueprint/visual-authoring", "blueprint/upstream-*", "blueprint/audio-authoring", "blueprint/node-input-collision-qol", "blueprint/standalone-studio", "blueprint/beta-*-candidate"]
   pull_request:
-    branches: ["blueprint/verification-base", "blueprint/beta-7-development"]
+    branches: ["blueprint/verification-base"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -12,6 +12,16 @@ on:
         type: string
         required: false
         default: ''
+      package_apple_silicon:
+        description: Build and verify both Apple Silicon distribution packages on the native Studio runner
+        type: boolean
+        required: false
+        default: false
+      windows_only:
+        description: Restrict desktop packaging/portable verification to Windows for the caller
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -22,12 +32,22 @@ concurrency:
 jobs:
   document:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref || github.sha }}
           persist-credentials: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+        continue-on-error: true
+      - name: Enable optional compiler cache
+        shell: bash
+        run: bash .github/scripts/blueprint-cache-init.sh
+      - name: Initialize pinned third-party source headers for dependency audit
+        run: |
+          if git ls-files --stage engine/third_party | grep -q '^160000 '; then
+            git submodule update --init --recursive engine/third_party
+          fi
       - name: Check engine self-contained dependency policy
         run: cmake -DROOT="$GITHUB_WORKSPACE/engine" -P engine/cmake/CheckSelfContained.cmake
       - name: Check generated catalogue
@@ -42,11 +62,7 @@ jobs:
         run: python3 -c 'from pathlib import Path; a=Path("engine/tools/blueprint/examples/camera-orbit.bp.json").read_text(); b=Path("engine/tests/blueprint_orbit_fixture.h").read_text(); assert "R\"BP_ORBIT("+a+")BP_ORBIT\"" in b; t=Path("engine/tools/blueprint/examples/camera-orbit-timeline.bp.json").read_text(); assert "R\"BP_TIME("+t+")BP_TIME\"" in b; u=Path("engine/tools/blueprint/examples/camera-orbit-timed.bp.json").read_text(); assert "R\"BP_TIMED("+u+")BP_TIMED\"" in b'
       - name: Compile native document tests with sanitizers
         run: |
-          g++ -std=c++20 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -g -O1 \
-            -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie \
-            -Iengine engine/tests/main.cpp engine/tests/test_blueprint_document.cpp \
-            engine/tools/blueprint/native_document.cpp engine/tools/blueprint/native_compile.cpp engine/tools/blueprint/native_import.cpp engine/base/json_tree.cpp engine/base/json_value.cpp \
-            engine/base/memory.cpp engine/base/log.cpp -o /tmp/nx-blueprint-document-tests
+          bash .github/scripts/blueprint-cache-build.sh document sanitizer /tmp/nx-blueprint-document-tests
       - name: Test Xbox deployment path validation
         run: python3 engine/tools/blueprint/test_deploy_xbox.py
       - name: Run regression tests
@@ -57,27 +73,31 @@ jobs:
 
   runtime-sanitizer:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: document
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref || github.sha }}
-          submodules: true
+          submodules: recursive
           persist-credentials: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+        continue-on-error: true
+      - name: Enable optional compiler cache
+        shell: bash
+        run: bash .github/scripts/blueprint-cache-init.sh
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libgl-dev
       - name: Configure symbolized AddressSanitizer build
-        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_C_FLAGS=-fsanitize=address -fno-omit-frame-pointer" "-DCMAKE_CXX_FLAGS=-fsanitize=address -fno-omit-frame-pointer"
+        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER_LAUNCHER="$NX_BLUEPRINT_CACHE_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NX_BLUEPRINT_CACHE_LAUNCHER" "-DCMAKE_C_FLAGS=-fsanitize=address -fno-omit-frame-pointer" "-DCMAKE_CXX_FLAGS=-fsanitize=address -fno-omit-frame-pointer"
       - name: Build runtime regression executable
-        run: cmake --build build --target nx_blueprint_tests --parallel 4
+        run: bash .github/scripts/blueprint-cache-build.sh cmake --target nx_blueprint_tests --parallel 4
       - name: Run Blueprint runtime with leak detection
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:fast_unwind_on_malloc=0
         run: ctest --test-dir build --output-on-failure --timeout 300 -R '^blueprint_runtime$'
       - name: Build engine audio regression tests
         if: github.ref == 'refs/heads/blueprint/audio-authoring' || github.ref == 'refs/heads/blueprint/integration-1100c4e' || startsWith(github.head_ref, 'blueprint/integration-') || startsWith(github.ref, 'refs/heads/blueprint/integration-') || startsWith(github.ref, 'refs/heads/blueprint/beta-')
-        run: cmake --build build --target nx_tests --parallel 4
+        run: bash .github/scripts/blueprint-cache-build.sh cmake --target nx_tests --parallel 4
       - name: Run engine unit tests with audio decoding and memory bounds
         if: github.ref == 'refs/heads/blueprint/audio-authoring' || github.ref == 'refs/heads/blueprint/integration-1100c4e' || startsWith(github.head_ref, 'blueprint/integration-') || startsWith(github.ref, 'refs/heads/blueprint/integration-') || startsWith(github.ref, 'refs/heads/blueprint/beta-')
         env:
@@ -86,20 +106,42 @@ jobs:
 
   workspace:
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
-    needs: document
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref || github.sha }}
-          submodules: true
+          submodules: recursive
           persist-credentials: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+        continue-on-error: true
+      - name: Enable optional compiler cache
+        shell: bash
+        run: bash .github/scripts/blueprint-cache-init.sh
       - name: Install native desktop build dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libgl-dev xvfb libgl1-mesa-dri xauth xdotool python3-xlib ffmpeg
       - name: Configure
-        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER="$NX_BLUEPRINT_CACHE_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NX_BLUEPRINT_CACHE_LAUNCHER"
       - name: Build native editor and regression executables
-        run: cmake --build build --target showcase blueprint_studio nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests nx_blueprint_debug_fixture --parallel 4
+        id: workspace_build
+        run: bash .github/scripts/blueprint-cache-build.sh cmake --target showcase blueprint_studio nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests nx_blueprint_debug_fixture --parallel 4
+      - name: Stage exact-revision workspace binaries for GUI shards
+        run: |
+          set -euo pipefail
+          test -x build/showcase/nexgen
+          test -x build/showcase/nexgen-blueprint-studio
+          mkdir -p workspace-transfer
+          git rev-parse HEAD > workspace-transfer/source.sha
+          git rev-parse HEAD:NexgenRedux-Media > workspace-transfer/media.sha
+          sha256sum build/showcase/nexgen build/showcase/nexgen-blueprint-studio > workspace-transfer/binaries.sha256
+          tar -czf workspace-transfer/workspace-binaries.tar.gz build/showcase/nexgen build/showcase/nexgen-blueprint-studio
+      - uses: actions/upload-artifact@v6
+        with:
+          name: blueprint-workspace-binaries
+          path: workspace-transfer/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
       - name: Verify pinned shared Hub and Channels media and native demo startup
         run: |
           test -s NexgenRedux-Media/media/showcase/shared/picture/avatar.png
@@ -109,11 +151,14 @@ jobs:
           test -s NexgenRedux-Media/media/showcase/channels/main.as
           test -s NexgenRedux-Media/media/showcase/channels/asset/stage.png
           build/showcase/nexgen --screen hub --null --frames 120 --saves "$RUNNER_TEMP/bp-hub"
+          if test -f engine/scene/hulls.h; then
+            build/showcase/nexgen --screen hulls --null --frames 240 --saves "$RUNNER_TEMP/bp-hulls"
+          fi
           xvfb-run -a -s "-screen 0 1280x720x24 -noreset" build/showcase/nexgen --screen channels --hidden --silent --frames 120 --saves "$RUNNER_TEMP/bp-channels"
       - name: Run native document and engine tests
         run: ctest --test-dir build --output-on-failure --timeout 300 -R '^(blueprint_runtime|blueprint_native_document|blueprint_platform_files|blueprint_debugger|blueprint_remote_trace)$'
-      - name: Report all 85 native Redux reference import results
-        if: ${{ !cancelled() }}
+      - name: Report all pinned native Redux reference import results
+        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -126,7 +171,9 @@ jobs:
           ids = [row.split(" | ", 1)[0] for row in screens]
           for row in rows:
               print("REFERENCE AUDIT " + row)
-          assert len(totals) == 1 and len(ids) == len(set(ids)) == 85, (len(totals), len(ids), len(set(ids)))
+          catalog = Path("engine/tools/blueprint/studio_reference_catalog.inc").read_text().split("studioReferenceMedia",1)[0]
+          expected = re.findall(r'"([^"]+)"', catalog)
+          assert len(totals) == 1 and len(ids) == len(set(ids)) == len(expected) and set(ids) == set(expected), (len(totals), len(ids), len(set(ids)), len(expected), sorted(set(expected)-set(ids)))
           counts = Counter()
           for row in screens:
               _, status, detail = row.split(" | ", 2)
@@ -137,30 +184,67 @@ jobs:
           for reason, count in counts.most_common():
               print(f"{count:3} {reason}")
           PY
+
+  workspace-gui:
+    name: Native workspace (${{ matrix.shard }})
+    needs: workspace
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [interaction, orbit, timed]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+          persist-credentials: false
+      - name: Initialize matching pinned media and GUI dependencies
+        run: |
+          git submodule update --init --recursive NexgenRedux-Media
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libgl-dev xvfb libgl1-mesa-dri xauth xdotool python3-xlib ffmpeg
+      - uses: actions/download-artifact@v7
+        with:
+          name: blueprint-workspace-binaries
+          path: workspace-transfer
+      - name: Restore and check exact workspace build and media
+        id: workspace_restore
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(cat workspace-transfer/source.sha)"
+          test "$(git rev-parse HEAD:NexgenRedux-Media)" = "$(cat workspace-transfer/media.sha)"
+          test "$(git -C NexgenRedux-Media rev-parse HEAD)" = "$(cat workspace-transfer/media.sha)"
+          tar -xzf workspace-transfer/workspace-binaries.tar.gz
+          sha256sum -c workspace-transfer/binaries.sha256
+          test -x build/showcase/nexgen
+          test -x build/showcase/nexgen-blueprint-studio
+          cmake -E copy_directory NexgenRedux-Media/media build/showcase/media
       - name: Start editor with null GPU
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'interaction' }}
         run: build/showcase/nexgen-blueprint-studio --blueprint-studio --null --frames 180 --saves "$RUNNER_TEMP/bp-null-saves"
       - name: Start editor with native desktop renderer
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'interaction' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" build/showcase/nexgen-blueprint-studio --blueprint-studio --hidden --frames 600 --saves "$RUNNER_TEMP/bp-desktop-saves"
       - name: Reopen native editor with existing save directory
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'interaction' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" build/showcase/nexgen-blueprint-studio --blueprint-studio --hidden --frames 120 --saves "$RUNNER_TEMP/bp-desktop-saves"
       - name: Exercise real X11 input, crash recovery, save, play, export and large graph
+        if: ${{ matrix.shard == 'interaction' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_native_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-desktop-operational"
       - name: Exercise compact 1080p actor class editor and resize
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'interaction' }}
         run: xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_compact_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-compact-desktop"
       - name: Create and play first-person template from the native Redux library
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'interaction' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_project_browser_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-project-browser"
       - name: Retain project browser and first-person evidence
-        if: ${{ always() }}
+        if: ${{ always() && matrix.shard == 'interaction' }}
         uses: actions/upload-artifact@v6
         with:
           name: project-browser-first-person-evidence
           path: ${{ runner.temp }}/bp-project-browser/
       - name: Retain compact editor screenshot evidence
-        if: ${{ always() }}
+        if: ${{ always() && matrix.shard == 'interaction' }}
         uses: actions/upload-artifact@v6
         with:
           name: compact-desktop-evidence
@@ -169,46 +253,54 @@ jobs:
             ${{ runner.temp }}/bp-compact-desktop/*.log
           if-no-files-found: ignore
       - name: Exercise editable 3D camera orbit and capture native frames
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'orbit' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-orbit"
       - name: Exercise simplified Timeline orbit and capture native frames
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'orbit' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-timeline" camera-orbit-timeline.bp.json
       - name: Author the Timeline orbit from a blank native workspace
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'orbit' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-authored" camera-orbit-timeline.bp.json --author
       - name: Exercise timed camera action and capture native frames
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'timed' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-timed" camera-orbit-timed.bp.json --record
       - name: Author the seven-node timed orbit from a blank workspace
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'timed' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-timed-authored" camera-orbit-timed.bp.json --author --record
-      - name: Retain native camera orbit evidence
-        if: ${{ always() }}
+      - name: Retain orbit camera evidence
+        if: ${{ always() && matrix.shard == 'orbit' }}
         uses: actions/upload-artifact@v6
         with:
           name: camera-orbit-native-evidence
           path: |
             ${{ runner.temp }}/bp-camera-orbit/
             ${{ runner.temp }}/bp-camera-timeline/
-            ${{ runner.temp }}/bp-camera-timed/
             ${{ runner.temp }}/bp-camera-authored/
+          if-no-files-found: ignore
+      - name: Retain timed camera evidence
+        if: ${{ always() && matrix.shard == 'timed' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: camera-timed-native-evidence
+          path: |
+            ${{ runner.temp }}/bp-camera-timed/
             ${{ runner.temp }}/bp-camera-timed-authored/
           if-no-files-found: ignore
       - name: Exercise native cubic Bezier control-point editing
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'timed' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_curve_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-curve-desktop"
       - name: Retain native curve editor evidence
-        if: ${{ always() }}
+        if: ${{ always() && matrix.shard == 'timed' }}
         uses: actions/upload-artifact@v6
         with:
           name: native-curve-editor-evidence
           path: ${{ runner.temp }}/bp-curve-desktop/
           if-no-files-found: ignore
       - name: Verify native process contention and crash release
+        if: ${{ matrix.shard == 'interaction' }}
         run: python3 engine/tools/blueprint/test_native_lease.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-linux-lease"
       - name: Retain operational test logs
-        if: ${{ always() }}
+        if: ${{ always() && matrix.shard == 'interaction' }}
         uses: actions/upload-artifact@v6
         with:
           name: native-desktop-operational-logs
@@ -219,15 +311,12 @@ jobs:
 
   portable-desktop:
     name: Native Studio (${{ matrix.name }})
-    needs: document
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: windows-x64, os: windows-latest, binary: build/showcase/Release/nexgen-blueprint-studio.exe }
-          - { name: macos-arm64, os: macos-latest, binary: build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio }
+        include: ${{ fromJSON(inputs.windows_only && '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"}]' || '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"},{"name":"macos-arm64","os":"macos-latest","binary":"build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio"}]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: ${{ inputs.package_apple_silicon && matrix.name == 'macos-arm64' && 50 || 25 }}
     defaults:
       run:
         shell: bash
@@ -235,7 +324,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_ref || github.sha }}
-          submodules: true
+          submodules: recursive
           persist-credentials: false
       - name: Configure
         run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
@@ -252,3 +341,147 @@ jobs:
           name: native-lease-${{ matrix.name }}
           path: ${{ runner.temp }}/bp-portable-lease/*.log
           if-no-files-found: ignore
+          overwrite: true
+
+      - name: Confirm Apple Silicon release architecture
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: test "$(uname -m)" = arm64
+
+      - name: Build complete Apple Silicon desktop
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Full Apple Silicon engine test suite
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+
+      - name: Test Blueprint graph compiler
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: |
+          python3 engine/tools/blueprint/generate_catalog.py --check
+          python3 engine/tools/blueprint/generate_native_catalog.py --check
+          node engine/tools/blueprint/make_examples.js --check
+          node engine/tools/blueprint/test_compiler.js
+          node engine/tools/blueprint/test_scene_editor.js
+          node engine/tools/blueprint/test_layout.js
+          node engine/tools/blueprint/test_workspace.js
+          node engine/tools/blueprint/test_polish.js
+          node engine/tools/blueprint/test_organise.js
+          node engine/tools/blueprint/test_game_tools.js
+          node engine/tools/blueprint/test_playtest.js
+          node engine/tools/blueprint/test_ui_design.js
+          node engine/tools/blueprint/test_shared_behaviours.js
+          node engine/tools/blueprint/test_shared_media.js
+          node engine/tools/blueprint/test_scene_viewport.js
+          node engine/tools/blueprint/test_native_scene.js
+          node engine/tools/blueprint/test_node_library.js
+          if [ "$RUNNER_OS" = Windows ]; then
+            export NEXGEN_NATIVE_VALIDATE="$PWD/build/Release/nx_blueprint_validate.exe"
+          else
+            export NEXGEN_NATIVE_VALIDATE="$PWD/build/nx_blueprint_validate"
+          fi
+          node engine/tools/blueprint/test_script_import.js
+          node engine/tools/blueprint/test_mixed_script.js
+          node engine/tools/blueprint/test_folder_import.js
+
+      - name: Package
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: |
+          package="Nexgen-${{ matrix.name }}"
+          mkdir -p "dist/$package"
+          case "$RUNNER_OS" in
+            Windows) cp -r build/showcase/Release/nexgen.exe build/showcase/Release/nexgen-blueprint-studio.exe build/showcase/Release/media "dist/$package/" ;;
+            Linux)   cp -r build/showcase/nexgen build/showcase/nexgen-blueprint-studio build/showcase/media "dist/$package/" ;;
+            macOS)   cp -R build/showcase/nexgen.app "dist/$package/Nexgen.app"
+                     codesign --force --deep --sign - "dist/$package/Nexgen.app" ;;
+          esac
+          # A separate Studio executable shares the single packaged media tree.
+          case "$RUNNER_OS" in
+            Windows) test -f "dist/$package/nexgen-blueprint-studio.exe" ;;
+            Linux) test -x "dist/$package/nexgen-blueprint-studio" ;;
+            macOS) test -x "dist/$package/Nexgen.app/Contents/MacOS/nexgen-blueprint-studio" ;;
+          esac
+          test "$(find "dist/$package" -name deploy_xbox.py -type f | wc -l)" -eq 0
+          test ! -e "dist/$package/NexgenBlueprintStudio.html"
+          test ! -d "dist/$package/BlueprintTools"
+          # The demos have to be there, not just the program.
+          test "$(find "dist/$package" -path '*media/showcase/*/main.as' | wc -l)" -ge 20
+          cd dist
+          case "$RUNNER_OS" in
+            Windows) 7z a -bso0 "$package.zip" "$package" ;;
+            Linux)   tar czf "$package.tar.gz" "$package" ;;
+            macOS)   ditto -c -k --keepParent "$package" "$package.zip" ;;
+          esac
+
+      - uses: actions/upload-artifact@v6
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        with:
+          name: Nexgen-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+          overwrite: true
+
+      # Reuse this checkout and CMake build for the other Apple Silicon package.
+      - uses: actions/setup-dotnet@v5
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build Apple Silicon Cook CLI
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: |
+          cmake --build build --config Release --target cook --parallel 4
+
+      - name: Build Apple Silicon Cook window
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: dotnet publish engine/tools/cook-ui -c Release -r osx-arm64 -o build-ui
+
+      - name: Test Apple Silicon Cook
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: |
+          cook="$(find build -name cook.exe -o -name cook -type f -perm -u+x | head -1)"
+          "$cook" --version
+          printf 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n' > one.obj
+          "$cook" one.obj
+          test "$(head -c 4 one.glb)" = glTF
+          "$cook" --quiet --platform xboxog NexgenRedux-Media/media cooked
+          "$cook" --quiet --platform xboxog NexgenRedux-Media/media cooked | grep "^0 cooked, 0 copied"
+          echo "COOK=$cook" >> "$GITHUB_ENV"
+          NEXGEN_COOK="$PWD/$cook" node engine/tools/blueprint/test_cook_package.js
+
+      - name: Package Apple Silicon Cook
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        run: |
+          package="Nexgen-cook-macos-arm64"
+          mkdir -p "dist/$package"
+          cp "$COOK" "dist/$package/"
+          case "$RUNNER_OS" in
+            Windows) cp build-ui/nexgen-cook.exe "dist/$package/" ;;
+            Linux)   cp build-ui/nexgen-cook "dist/$package/" ;;
+            macOS)   app="dist/$package/Nexgen Cook.app"
+                     mkdir -p "$app/Contents/MacOS"
+                     cp build-ui/nexgen-cook "$COOK" "$app/Contents/MacOS/"
+                     cp engine/tools/cook-ui/Info.plist "$app/Contents/"
+                     version="$(head -n1 VERSION | tr -d '\r')"
+                     plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+                     plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
+                     codesign --force --deep --sign - "$app" ;;
+          esac
+          cp engine/tools/cook-ui/README.md "dist/$package/README.md"
+          if [[ "$RUNNER_OS" == Windows ]]; then cp cook-build-info.txt "dist/$package/BUILDINFO.txt"; fi
+          cd dist
+          case "$RUNNER_OS" in
+            Windows) 7z a -bso0 "$package.zip" "$package" ;;
+            Linux)   tar czf "$package.tar.gz" "$package" ;;
+            macOS)   ditto -c -k --keepParent "$package" "$package.zip" ;;
+          esac
+
+      - uses: actions/upload-artifact@v6
+        if: inputs.package_apple_silicon && matrix.name == 'macos-arm64'
+        with:
+          name: Nexgen-cook-macos-arm64
+          path: dist/Nexgen-cook-macos-arm64.zip
+          if-no-files-found: error
+          overwrite: true

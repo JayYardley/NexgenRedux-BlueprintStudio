@@ -1,4 +1,5 @@
 #include "canvas/canvas.h"
+#include "base/utf8.h"
 #include "base/memory.h"
 #include "base/shapes2d.h"
 
@@ -19,27 +20,6 @@ namespace nx
         bool same(const gpu::Scissor& a, const gpu::Scissor& b)
         {
             return a.enabled == b.enabled && a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
-        }
-
-        // Next character, moving past it. Anything malformed is one '?', and never reads past the end.
-        u32 nextChar(const char*& p, const char* end)
-        {
-            const u8 first = static_cast<u8>(*p++);
-            if (first < 0x80)
-            {
-                return first;
-            }
-            const u32 extra = first >= 0xF0 ? 3 : first >= 0xE0 ? 2 : first >= 0xC0 ? 1 : 0;
-            u32 code = first & (0x3F >> extra);
-            for (u32 i = 0; i < extra; i++)
-            {
-                if (p >= end || (static_cast<u8>(*p) & 0xC0) != 0x80)
-                {
-                    return '?';
-                }
-                code = (code << 6) | (static_cast<u8>(*p++) & 0x3F);
-            }
-            return extra ? code : '?';
         }
 
         const Glyph& glyph(const FontData& font, u32 code)
@@ -132,7 +112,7 @@ namespace nx
         flush();
     }
 
-    bool Canvas::beginTarget(const Asset& target, const Color& clear)
+    bool Canvas::beginTarget(const Asset& target, const Color& clear, bool keep)
     {
         if (m_inTarget || !target.texture)
         {
@@ -143,7 +123,7 @@ namespace nx
         {
             return false;
         }
-        if (!m_device->beginTarget(target.texture, clear))
+        if (!m_device->beginTarget(target.texture, clear, keep))
         {
             return false;
         }
@@ -235,6 +215,11 @@ namespace nx
     Vec2 Canvas::toDesign(float x, float y) const
     {
         return { (x - m_offsetX) / m_scale, (y - m_offsetY) / m_scale };
+    }
+
+    Vec2 Canvas::fromDesign(float x, float y) const
+    {
+        return { x * m_scale + m_offsetX, y * m_scale + m_offsetY };
     }
 
     bool Canvas::effect(const Asset& effect, const float (&values)[16], float time)
@@ -405,14 +390,23 @@ namespace nx
 
     u32 Canvas::pack(const Color& c) const
     {
-        return static_cast<u32>(toByte(c.r)) | (static_cast<u32>(toByte(c.g)) << 8) | (static_cast<u32>(toByte(c.b)) << 16) | (static_cast<u32>(toByte(c.a * m_state.alpha)) << 24);
+        const float a = c.a * m_state.alpha;
+        const float k = gpu::premultiplies(m_state.blend) ? a : 1.0f;
+        return static_cast<u32>(toByte(c.r * k)) | (static_cast<u32>(toByte(c.g * k)) << 8) | (static_cast<u32>(toByte(c.b * k)) << 16) | (static_cast<u32>(toByte(a)) << 24);
     }
 
     void Canvas::use(gpu::Texture texture, float uMax, float vMax)
     {
-        if (m_count && (texture != m_texture || m_state.blend != m_batchBlend || m_state.filter != m_batchFilter || !same(m_state.scissor, m_batchScissor) || m_stencil != m_batchStencil))
+        const bool otherEffect = m_state.effect != m_batchEffect || (m_state.effect && ((m_state.values && memcmp(m_state.values, m_batchValues, sizeof(m_batchValues)) != 0) || m_time != m_batchTime));
+        if (m_count && (texture != m_texture || m_state.blend != m_batchBlend || m_state.filter != m_batchFilter || !same(m_state.scissor, m_batchScissor) || m_stencil != m_batchStencil || otherEffect))
         {
             flush();
+        }
+        m_batchEffect = m_state.effect;
+        m_batchTime = m_time;
+        if (m_state.effect && m_state.values)
+        {
+            memcpy(m_batchValues, m_state.values, sizeof(m_batchValues));
         }
         m_batchStencil = m_stencil;
         m_texture = texture;
@@ -450,6 +444,9 @@ namespace nx
         draw.stencilRef = m_stencilRef;
         draw.clearStencil = m_clearStencil;
         m_clearStencil = false;
+        draw.effect = m_batchEffect;
+        draw.values = m_batchValues;
+        draw.time = m_batchTime;
         draw.transform = Mat4::ortho(0, m_pixelWidth, m_pixelHeight, 0, 0, 1);
         m_device->draw(draw);
         m_draws++;
@@ -1012,13 +1009,26 @@ namespace nx
         const u32 c = pack(tint);
         const float startX = ox - ceilf(ox / tileW) * tileW;
         const float startY = oy - ceilf(oy / tileH) * tileH;
-        // Each tile is cut to the area here rather than by a clip, so it all stays one draw.
-        for (float ty = startY; ty < h; ty += tileH)
+        // Count the tiles as whole numbers: a float that is added to stops growing past 2^24, and the loop would never
+        // end. Very large areas draw at most kMostTiles, which is far more than any screen shows.
+        constexpr float kMostTiles = 65536;
+        const float acrossF = ceilf((w - startX) / tileW), downF = ceilf((h - startY) / tileH);
+        if (!(acrossF >= 1) || !(downF >= 1))
         {
+            return;
+        }
+        const u32 across = static_cast<u32>(acrossF < kMostTiles ? acrossF : kMostTiles);
+        const u32 most = static_cast<u32>(kMostTiles) / across;
+        const u32 down = static_cast<u32>(downF < static_cast<float>(most) ? downF : static_cast<float>(most));
+        // Each tile is cut to the area here rather than by a clip, so it all stays one draw.
+        for (u32 row = 0; row < down; row++)
+        {
+            const float ty = startY + static_cast<float>(row) * tileH;
             const float y0 = ty < 0 ? 0 : ty;
             const float y1 = ty + tileH > h ? h : ty + tileH;
-            for (float tx = startX; tx < w; tx += tileW)
+            for (u32 column = 0; column < across; column++)
             {
+                const float tx = startX + static_cast<float>(column) * tileW;
                 const float x0 = tx < 0 ? 0 : tx;
                 const float x1 = tx + tileW > w ? w : tx + tileW;
                 if (x1 > x0 && y1 > y0)
@@ -1037,7 +1047,7 @@ namespace nx
         u32 before = 0;
         while (text < end)
         {
-            const u32 code = nextChar(text, end);
+            const u32 code = utf8Next(text, end);
             width += glyph(font, code).advance + (font.kernings && before ? kerningOf(font, before, code) : 0);
             before = code;
         }
@@ -1060,7 +1070,7 @@ namespace nx
         u32 before = 0;
         while (text < end)
         {
-            const u32 code = nextChar(text, end);
+            const u32 code = utf8Next(text, end);
             if (font.kernings && before)
             {
                 x += kerningOf(font, before, code) * s;

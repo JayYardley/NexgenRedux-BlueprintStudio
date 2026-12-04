@@ -1,0 +1,41 @@
+name: Blueprint Studio Scene GUI Verification
+on:
+  push:
+    branches: ["blueprint/beta-8.7-development"]
+    paths:
+      - "engine/app/blueprint_workspace.*"
+      - "engine/tools/blueprint/test_project_browser_desktop.py"
+      - "engine/tools/blueprint/test_compact_desktop.py"
+      - ".github/workflows/blueprint-scene-gui.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: scene-gui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  scene-gui:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+      - run: echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libgl-dev xvfb libgl1-mesa-dri xauth xdotool python3-xlib ffmpeg
+      - run: cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+      - run: cmake --build build --target showcase blueprint_studio --parallel 4
+      - name: Real scene transform and native project-browser input
+        run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_project_browser_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-scene"
+      - name: Real compact 1080p and 720p actor editor input
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_compact_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-compact"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: scene-gui-evidence
+          path: |
+            ${{ runner.temp }}/bp-scene/
+            ${{ runner.temp }}/bp-compact/

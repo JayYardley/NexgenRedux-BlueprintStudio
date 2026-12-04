@@ -29,7 +29,7 @@ namespace nx
 
     void Ui::animate(Widget& w, float dt,const Widget* preview,int state,float timelineTime)
     {
-        if (!w.visible)
+        if (!w.paints())
         {
             return;
         }
@@ -182,7 +182,7 @@ namespace nx
         if (text.empty() && !w.hint.empty())
         {
             const char* hint = w.hint[0] == '@' ? word(w.hint.c_str() + 1) : w.hint.c_str();
-            drawText(c, w, hint, x + left, y, inner, w.h, faded(w.look.text, 0.45f), Align::Left);
+            drawText(c, w, hint, x + left, y, inner, w.h, faded(w.look.text, 0.6f), Align::Left);
         }
         drawText(c, w, text.c_str(), x + left - w.textShift, y, inner, w.h, w.look.text, Align::Left);
         if (editing && fmodf(m_time, 1.0f) < 0.55f)
@@ -209,11 +209,11 @@ namespace nx
 
     void Ui::drawWidget(Canvas& c, Widget& w, float px, float py, float alpha)
     {
-        if (!w.visible || w.style == nullptr)
+        if (!w.paints() || w.style == nullptr)
         {
             return;
         }
-        float x = px + w.x+w.animationValues[0], y = py + w.y+w.animationValues[1];
+        float x = px + w.x+w.translateX+w.animationValues[0], y = py + w.y+w.translateY+w.animationValues[1];
         const UiLook& look = w.look;
         const UiStyle& style = *w.style;
         const float scale=look.scale*w.animationValues[2];
@@ -348,7 +348,7 @@ namespace nx
         Widget* last = nullptr;
         for (Widget* child : w.children)
         {
-            const float cy = child->y - w.scroll;
+            const float cy = child->y+child->translateY+child->animationValues[1] - w.scroll;
             if (clips && (cy > w.h || cy + child->h < 0))
             {
                 continue;
@@ -415,7 +415,7 @@ namespace nx
             layout();
         }
         c.push();
-        c.translate(x, y);
+        c.translate(x, y - m_lift);
         drawWidget(c, *m_root, 0, 0, 1);
         for (u32 i = 0; i < m_layerCount; i++)
         {

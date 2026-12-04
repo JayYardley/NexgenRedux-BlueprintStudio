@@ -1,9 +1,11 @@
 #include "base/log.h"
-#include "gpu/gl/gl_window.h"
+#include "platform/gl_window.h"
+#include "input/pad_mapping.h"
 #include "platform/linux/icon.h"
 #include "platform/posix/platform_posix.h"
 
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -14,6 +16,8 @@
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#include <vector>
 
 extern char** environ;
 
@@ -75,6 +79,15 @@ namespace nx
             u32 buttons = 0;
             bool rumbles = false;   // it has motors, and may be written to
             int effect = -1;        // the rumble given to it, which is changed rather than made again
+            // For a pad the gamepad database knows: its own buttons and axes, numbered as SDL numbers them on Linux, so
+            // that the database's lines fit. Without one, the kernel's names for its buttons are used.
+            const PadMapping* mapping = nullptr;
+            char name[48] = {};
+            RawPad raw;
+            u16 buttonCodes[RawPad::kButtons] = {};
+            u32 buttonCount = 0;
+            u16 axisCodes[RawPad::kAxes] = {};
+            u32 axisCount = 0;
 
             bool open(const char* device)
             {
@@ -93,10 +106,47 @@ namespace nx
                 rumbles = writable && ioctl(file, EVIOCGBIT(EV_FF, sizeof(forces)), forces) >= 0 && (forces[FF_RUMBLE / 8] & (1 << (FF_RUMBLE % 8)));
                 u8 keys[KEY_CNT / 8 + 1] = {};
                 ioctl(file, EVIOCGBIT(EV_KEY, sizeof(keys)), keys);
-                if (!(keys[BTN_GAMEPAD / 8] & (1 << (BTN_GAMEPAD % 8))))
+                u8 absolutes[ABS_CNT / 8 + 1] = {};
+                ioctl(file, EVIOCGBIT(EV_ABS, sizeof(absolutes)), absolutes);
+                const auto hasKey = [&](u32 code) { return (keys[code / 8] & (1 << (code % 8))) != 0; };
+                const auto hasAbs = [&](u32 code) { return (absolutes[code / 8] & (1 << (code % 8))) != 0; };
+                name[0] = 0;
+                ioctl(file, EVIOCGNAME(sizeof(name)), name);
+                name[sizeof(name) - 1] = 0;
+                input_id id = {};
+                if (ioctl(file, EVIOCGID, &id) >= 0)
+                {
+                    char guid[33];
+                    padGuid(id.bustype, id.vendor, id.product, id.version, guid);
+                    mapping = findPadMapping(guid);
+                }
+                // A gamepad, as the kernel says, or a joystick that the database knows.
+                if (!hasKey(BTN_GAMEPAD) && !(mapping && (hasKey(BTN_JOYSTICK) || hasKey(BTN_TRIGGER))))
                 {
                     close();
                     return false;
+                }
+                // SDL's order: the joystick's own buttons and the rest of the keys, then those below them.
+                for (u32 code = BTN_JOYSTICK; code < KEY_MAX && buttonCount < RawPad::kButtons; code++)
+                {
+                    if (hasKey(code))
+                    {
+                        buttonCodes[buttonCount++] = static_cast<u16>(code);
+                    }
+                }
+                for (u32 code = BTN_MISC; code < BTN_JOYSTICK && buttonCount < RawPad::kButtons; code++)
+                {
+                    if (hasKey(code))
+                    {
+                        buttonCodes[buttonCount++] = static_cast<u16>(code);
+                    }
+                }
+                for (u32 code = 0; code < ABS_MAX && axisCount < RawPad::kAxes; code++)
+                {
+                    if (hasAbs(code) && !(code >= ABS_HAT0X && code <= ABS_HAT3Y))
+                    {
+                        axisCodes[axisCount++] = static_cast<u16>(code);
+                    }
                 }
                 for (u32 i = 0; i < ABS_CNT; i++)
                 {
@@ -118,7 +168,18 @@ namespace nx
                 {
                     ::close(file);
                 }
-                *this = EvdevPad();
+                // Each part as it was, one by one: GCC takes a whole new one copied over as writing past the end.
+                file = -1;
+                path[0] = 0;
+                memset(low, 0, sizeof(low));
+                memset(high, 0, sizeof(high));
+                memset(axes, 0, sizeof(axes));
+                buttons = 0;
+                rumbles = false;
+                effect = -1;
+                mapping = nullptr;
+                raw = RawPad();
+                buttonCount = axisCount = 0;
             }
 
             void rumble(float heavy, float light)
@@ -170,9 +231,34 @@ namespace nx
                     if (event.type == EV_ABS && event.code < ABS_CNT)
                     {
                         axes[event.code] = scale(event.code, event.value);
+                        if (event.code >= ABS_HAT0X && event.code <= ABS_HAT3Y)
+                        {
+                            const u32 hat = (event.code - ABS_HAT0X) / 2;
+                            const bool across = (event.code - ABS_HAT0X) % 2 == 0;
+                            u8& bits = raw.hats[hat];
+                            bits = static_cast<u8>(bits & (across ? ~(2 | 8) : ~(1 | 4)));
+                            if (event.value != 0)
+                            {
+                                bits = static_cast<u8>(bits | (across ? (event.value > 0 ? 2 : 8) : (event.value > 0 ? 4 : 1)));
+                            }
+                        }
+                        for (u32 i = 0; i < axisCount; i++)
+                        {
+                            if (axisCodes[i] == event.code)
+                            {
+                                raw.axes[i] = axes[event.code];
+                            }
+                        }
                     }
                     else if (event.type == EV_KEY)
                     {
+                        for (u32 i = 0; i < buttonCount; i++)
+                        {
+                            if (buttonCodes[i] == event.code)
+                            {
+                                raw.buttons[i] = event.value != 0;
+                            }
+                        }
                         for (const auto& m : map)
                         {
                             if (m.code == event.code)
@@ -191,6 +277,10 @@ namespace nx
 
             Gamepad state() const
             {
+                if (mapping)
+                {
+                    return mapPad(*mapping, raw);
+                }
                 Gamepad pad;
                 pad.connected = true;
                 pad.buttons = buttons;
@@ -273,19 +363,30 @@ namespace nx
                     GLX_X_RENDERABLE, True, GLX_DRAWABLE_TYPE, GLX_WINDOW_BIT, GLX_RENDER_TYPE, GLX_RGBA_BIT, GLX_X_VISUAL_TYPE, GLX_TRUE_COLOR,
                     GLX_RED_SIZE, 8, GLX_GREEN_SIZE, 8, GLX_BLUE_SIZE, 8, GLX_DOUBLEBUFFER, True, 0
                 };
-                int count = 0;
-                GLXFBConfig* configs = glXChooseFBConfig(m_display, screen, attributes, &count);
+                // OpenGL's visual, where GLX has one, so that either GPU can draw in it; else the screen's own, for Vulkan.
+                int count = 0, glx = 0, error = 0;
+                GLXFBConfig* configs = glXQueryExtension(m_display, &error, &glx) ? glXChooseFBConfig(m_display, screen, attributes, &count) : nullptr;
                 XVisualInfo* visual = configs && count ? glXGetVisualFromFBConfig(m_display, configs[0]) : nullptr;
-                if (visual == nullptr)
+                if (visual)
                 {
-                    NX_ERROR("the X server has no suitable visual");
-                    if (configs)
-                    {
-                        XFree(configs);
-                    }
-                    return false;
+                    m_config = configs[0];
                 }
-                const GLXFBConfig config = configs[0];
+                else
+                {
+                    XVisualInfo wanted = {};
+                    wanted.visualid = XVisualIDFromVisual(DefaultVisual(m_display, screen));
+                    int found = 0;
+                    visual = XGetVisualInfo(m_display, VisualIDMask, &wanted, &found);
+                    if (visual == nullptr)
+                    {
+                        NX_ERROR("the X server has no suitable visual");
+                        if (configs)
+                        {
+                            XFree(configs);
+                        }
+                        return false;
+                    }
+                }
                 const Window root = RootWindow(m_display, screen);
                 m_colormap = XCreateColormap(m_display, root, visual->visual, AllocNone);
                 XSetWindowAttributes set = {};
@@ -296,7 +397,10 @@ namespace nx
                 m_unseen = desc.hidden;
                 m_window = XCreateWindow(m_display, root, 0, 0, desc.width, desc.height, 0, visual->depth, InputOutput, visual->visual, CWColormap | CWEventMask, &set);
                 XFree(visual);
-                XFree(configs);
+                if (configs)
+                {
+                    XFree(configs);
+                }
                 XStoreName(m_display, m_window, desc.title);
                 // Its icon: the size, then the pixels, each in a long as the property has them.
                 {
@@ -323,13 +427,100 @@ namespace nx
                 {
                     XMapWindow(m_display, m_window);
                 }
-                return createContext(config);
+                // OpenGL's context is made when OpenGL starts; Vulkan draws in the window as it is.
+                m_native.display = m_display;
+                m_native.window = m_window;
+                m_native.gl.user = this;
+                m_native.gl.start = [](void* self) { return static_cast<PlatformLinux*>(self)->createContext(); };
+                m_native.gl.load = [](const char* function) { return reinterpret_cast<void*>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>(function))); };
+                m_native.gl.size = [](void* self, u32& width, u32& height)
+                {
+                    width = static_cast<PlatformLinux*>(self)->m_width;
+                    height = static_cast<PlatformLinux*>(self)->m_height;
+                };
+                return true;
             }
 
-            void* nativeWindow() override { return m_context ? &m_gl : nullptr; }
+            void* nativeWindow() override { return m_window ? &m_native : nullptr; }
+
+            // --- The system's own, through the programs a desktop has: zenity or kdialog, notify-send, spd-say ---
+
+            std::string chooseFile(const char* title, const char* kinds, bool save, const char* suggested) override
+            {
+                std::string patterns;
+                for (const char* c = kinds ? kinds : ""; *c; c++)
+                {
+                    patterns += patterns.empty() || patterns.back() == ' ' ? std::string("*.") + *c : *c == ';' ? std::string(" ") : std::string(1, *c);
+                }
+                std::vector<std::string> zenity = { "zenity", "--file-selection", std::string("--title=") + (title ? title : "") };
+                if (save)
+                {
+                    zenity.push_back("--save");
+                    zenity.push_back("--confirm-overwrite");
+                    zenity.push_back(std::string("--filename=") + (suggested ? suggested : ""));
+                }
+                if (!patterns.empty())
+                {
+                    zenity.push_back("--file-filter=" + patterns);
+                }
+                std::string path = runForText(zenity);
+                if (path.empty())
+                {
+                    path = runForText({ "kdialog", save ? "--getsavefilename" : "--getopenfilename", suggested && *suggested ? suggested : ".", patterns, "--title", title ? title : "" });
+                }
+                if (path.empty())
+                {
+                    return {};
+                }
+                if (save)
+                {
+                    m_chosen = path;
+                    const size_t slash = path.rfind('/');
+                    return slash == std::string::npos ? path : path.substr(slash + 1);
+                }
+                const std::string name = keepOwn(path.c_str(), false);
+                return name.empty() ? std::string() : "own:" + name;
+            }
+
+            std::vector<std::string> chooseFolder(const char* title) override
+            {
+                std::string path = runForText({ "zenity", "--file-selection", "--directory", std::string("--title=") + (title ? title : "") });
+                if (path.empty())
+                {
+                    path = runForText({ "kdialog", "--getexistingdirectory", ".", "--title", title ? title : "" });
+                }
+                return path.empty() ? std::vector<std::string>() : keepFolder(path);
+            }
+
+            bool writeChosen(const void* data, size_t size) override
+            {
+                FILE* file = m_chosen.empty() ? nullptr : fopen(m_chosen.c_str(), "wb");
+                if (file == nullptr)
+                {
+                    return false;
+                }
+                const bool fine = fwrite(data, 1, size, file) == size;
+                return fclose(file) == 0 && fine;
+            }
+
+            bool notify(const char* title, const char* text) override { return runAway({ "notify-send", title ? title : "", text ? text : "" }); }
+            void keepAwake(bool on) override { m_awake = on; }
+            bool say(const char* text) override
+            {
+                stopSaying();
+                return runAway({ "spd-say", "--", text ? text : "" }) || runAway({ "espeak-ng", text ? text : "" });
+            }
+            void stopSaying() override { runAway({ "spd-say", "-C" }); }
 
             bool pumpEvents() override
             {
+                // Keeping awake: the screen saver told every so often that someone is there.
+                if (m_awake && m_display && seconds() - m_lastAwake > 30)
+                {
+                    m_lastAwake = seconds();
+                    XResetScreenSaver(m_display);
+                }
+                m_input.settle();
                 while (m_display && XPending(m_display))
                 {
                     XEvent event;
@@ -343,20 +534,85 @@ namespace nx
             bool openStudioPanel(StudioPanel panel,const StudioPanelView& view) override
             {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)&&m_studioPanels[i].open(view);}
             StudioPanelCommand updateStudioPanel(StudioPanel panel,const StudioPanelView& view) override
-            {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)?m_studioPanels[i].update(view):StudioPanelCommand{};}
+            {const auto i=static_cast<size_t>(panel);return i<static_cast<size_t>(StudioPanel::Count)?m_studioPanels[i].update(view,seconds()):StudioPanelCommand{};}
             void closeStudioPanel(StudioPanel panel) override {const auto i=static_cast<size_t>(panel);if(i<static_cast<size_t>(StudioPanel::Count))m_studioPanels[i].destroy();}
             void closeStudioPanels() override {for(auto& panel:m_studioPanels)panel.destroy();}
             bool openStudioDebugger(const StudioDebugView& view) override {return m_debugPanel.open(studioDebugPanel(view));}
-            StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override {return studioDebugPanelCommand(m_debugPanel.update(studioDebugPanel(view)),view);}
+            StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override {return studioDebugPanelCommand(m_debugPanel.update(studioDebugPanel(view),seconds()),view);}
             void closeStudioDebugger() override {m_debugPanel.destroy();}
             const InputState& input() const override { return m_input; }
+
+            // X's screen, which holds every monitor; its scale as the desktop sets Xft.dpi.
+            bool displaySize(u32 index, u32& width, u32& height) override
+            {
+                if (m_display == nullptr || index > 0)
+                {
+                    return false;
+                }
+                width = static_cast<u32>(DisplayWidth(m_display, DefaultScreen(m_display)));
+                height = static_cast<u32>(DisplayHeight(m_display, DefaultScreen(m_display)));
+                return true;
+            }
+
+            // How often the screen is drawn, from XRandR, opened as it runs so that the engine doesn't need it: its first
+            // calls, which give the screen's rate as a whole number. 0 without it.
+            float refreshRate() override
+            {
+                if (m_display == nullptr)
+                {
+                    return 0;
+                }
+                using GetInfo = void* (*)(Display*, Window);
+                using CurrentRate = short (*)(void*);
+                using FreeInfo = void (*)(void*);
+                static void* const library = dlopen("libXrandr.so.2", RTLD_LAZY | RTLD_LOCAL);
+                if (library == nullptr)
+                {
+                    return 0;
+                }
+                const auto getInfo = reinterpret_cast<GetInfo>(dlsym(library, "XRRGetScreenInfo"));
+                const auto currentRate = reinterpret_cast<CurrentRate>(dlsym(library, "XRRConfigCurrentRate"));
+                const auto freeInfo = reinterpret_cast<FreeInfo>(dlsym(library, "XRRFreeScreenConfigInfo"));
+                void* info = getInfo && currentRate && freeInfo ? getInfo(m_display, DefaultRootWindow(m_display)) : nullptr;
+                if (info == nullptr)
+                {
+                    return 0;
+                }
+                const short rate = currentRate(info);
+                freeInfo(info);
+                return rate > 0 ? static_cast<float>(rate) : 0;
+            }
+
+            float dpiScale() override
+            {
+                const char* dpi = m_display ? XGetDefault(m_display, "Xft", "dpi") : nullptr;
+                const float value = dpi ? static_cast<float>(atof(dpi)) : 0;
+                return value > 0 ? value / 96.0f : 1.0f;
+            }
+
+            bool takeClose() override
+            {
+                const bool close = m_close;
+                m_close = false;
+                return close;
+            }
             const char* name() const override { return "Linux"; }
 
         private:
             StudioX11Panel m_debugPanel;
             StudioX11Panel m_studioPanels[static_cast<size_t>(StudioPanel::Count)];
-            bool createContext(GLXFBConfig config)
+            bool createContext()
             {
+                if (m_context)
+                {
+                    return true;
+                }
+                if (m_config == nullptr)
+                {
+                    NX_ERROR("OpenGL: the X server has no GLX");
+                    return false;
+                }
+                const GLXFBConfig config = m_config;
                 using Create = GLXContext (*)(Display*, GLXFBConfig, GLXContext, Bool, const int*);
                 const Create create = reinterpret_cast<Create>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXCreateContextAttribsARB")));
                 // Core profile, 3.3.
@@ -379,7 +635,7 @@ namespace nx
                     interval(m_display, m_window, 1);
                     m_interval = reinterpret_cast<void*>(interval);
                 }
-                m_gl.wait = [](void* self, bool on)
+                m_native.gl.wait = [](void* self, bool on)
                 {
                     PlatformLinux* p = static_cast<PlatformLinux*>(self);
                     if (p->m_interval)
@@ -387,14 +643,7 @@ namespace nx
                         reinterpret_cast<void (*)(Display*, GLXDrawable, int)>(p->m_interval)(p->m_display, p->m_window, on ? 1 : 0);
                     }
                 };
-                m_gl.user = this;
-                m_gl.load = [](const char* function) { return reinterpret_cast<void*>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>(function))); };
-                m_gl.size = [](void* self, u32& width, u32& height)
-                {
-                    width = static_cast<PlatformLinux*>(self)->m_width;
-                    height = static_cast<PlatformLinux*>(self)->m_height;
-                };
-                m_gl.swap = [](void* self)
+                m_native.gl.swap = [](void* self)
                 {
                     PlatformLinux& p = *static_cast<PlatformLinux*>(self);
                     glXSwapBuffers(p.m_display, p.m_window);
@@ -423,7 +672,7 @@ namespace nx
                         XConvertSelection(m_display, m_drop[DropSelection], m_drop[DropList], m_drop[DropHere], m_window, static_cast<Time>(event.xclient.data.l[2]));
                         break;
                     }
-                    m_quit = m_quit || static_cast<Atom>(event.xclient.data.l[0]) == m_closeMessage;
+                    m_close = m_close || static_cast<Atom>(event.xclient.data.l[0]) == m_closeMessage;
                     break;
                 case ConfigureNotify:
                     m_width = static_cast<u32>(event.xconfigure.width);
@@ -435,8 +684,7 @@ namespace nx
                 case FocusOut:
                     // Key-ups go elsewhere from here on, so nothing may stay held.
                     m_focused = false;
-                    memset(m_input.keys, 0, sizeof(m_input.keys));
-                    memset(m_input.mouseButtons, 0, sizeof(m_input.mouseButtons));
+                    m_input.releaseAll();
                     break;
                 case KeyRelease:
                     // A held key repeats as a release and a press at the same moment: that isn't a release.
@@ -452,8 +700,7 @@ namespace nx
                     [[fallthrough]];
                 case KeyPress:
                     // Unshifted, so a letter is the same key with Shift held.
-                    m_input.keys[static_cast<size_t>(translateKey(XLookupKeysym(&event.xkey, 0)))] = event.type == KeyPress;
-                    m_input.keys[static_cast<size_t>(Key::None)] = false;
+                    m_input.press(translateKey(XLookupKeysym(&event.xkey, 0)), event.type == KeyPress);
                     if (event.type == KeyPress)
                     {
                         // Latin-1, as it comes without an input method.
@@ -498,11 +745,15 @@ namespace nx
                     const bool down = event.type == ButtonPress;
                     switch (event.xbutton.button)
                     {
-                    case Button1: m_input.mouseButtons[0] = down; break;
-                    case Button3: m_input.mouseButtons[1] = down; break;
-                    case Button2: m_input.mouseButtons[2] = down; break;
+                    case Button1: m_input.pressButton(0, down); break;
+                    case Button3: m_input.pressButton(1, down); break;
+                    case Button2: m_input.pressButton(2, down); break;
                     case Button4: m_input.wheel += down ? 1.0f : 0.0f; break;
                     case Button5: m_input.wheel -= down ? 1.0f : 0.0f; break;
+                    case 6: m_input.wheelX -= down ? 1.0f : 0.0f; break;   // tilted left
+                    case 7: m_input.wheelX += down ? 1.0f : 0.0f; break;
+                    case 8: m_input.pressButton(3, down); break;   // back
+                    case 9: m_input.pressButton(4, down); break;   // forward
                     default: break;
                     }
                     break;
@@ -632,6 +883,109 @@ namespace nx
                 }
             }
 
+            bool movePointer(float x, float y) override
+            {
+                if (m_display == nullptr)
+                {
+                    return false;
+                }
+                XWarpPointer(m_display, 0, m_window, 0, 0, 0, 0, static_cast<int>(x), static_cast<int>(y));
+                XFlush(m_display);
+                return true;
+            }
+
+            // The window's own picture, as _NET_WM_ICON has it: its size, then each pixel as ARGB.
+            bool setIcon(const u8* rgba, u32 width, u32 height) override
+            {
+                if (m_display == nullptr || rgba == nullptr || width == 0 || height == 0)
+                {
+                    return false;
+                }
+                std::vector<unsigned long> icon(2 + static_cast<size_t>(width) * height);
+                icon[0] = width;
+                icon[1] = height;
+                for (size_t i = 0; i < static_cast<size_t>(width) * height; i++)
+                {
+                    const u8* p = rgba + i * 4;
+                    icon[2 + i] = static_cast<unsigned long>(p[3]) << 24 | static_cast<unsigned long>(p[0]) << 16 | static_cast<unsigned long>(p[1]) << 8 | p[2];
+                }
+                XChangeProperty(m_display, m_window, XInternAtom(m_display, "_NET_WM_ICON", False), XA_CARDINAL, 32, PropModeReplace,
+                                reinterpret_cast<const unsigned char*>(icon.data()), static_cast<int>(icon.size()));
+                XFlush(m_display);
+                return true;
+            }
+
+            bool windowPlace(int& x, int& y) override
+            {
+                Window child = 0;
+                return m_display && XTranslateCoordinates(m_display, m_window, DefaultRootWindow(m_display), 0, 0, &x, &y, &child);
+            }
+
+            bool onScreen(int x, int y, u32 width, u32 height) const override
+            {
+                if (m_display == nullptr)
+                {
+                    return true;
+                }
+                const int w = DisplayWidth(m_display, DefaultScreen(m_display)), h = DisplayHeight(m_display, DefaultScreen(m_display));
+                return height > 0 && x + static_cast<int>(width) > 40 && x < w - 40 && y >= 0 && y < h - 40;
+            }
+
+            bool setWindowPlace(int x, int y) override
+            {
+                if (m_display == nullptr || m_fullscreen)
+                {
+                    return false;
+                }
+                XMoveWindow(m_display, m_window, x, y);
+                XFlush(m_display);
+                return true;
+            }
+
+            bool setMinimumSize(u32 width, u32 height) override
+            {
+                if (m_display == nullptr)
+                {
+                    return false;
+                }
+                XSizeHints* hints = XAllocSizeHints();
+                if (hints == nullptr)
+                {
+                    return false;
+                }
+                hints->flags = PMinSize;
+                hints->min_width = static_cast<int>(width);
+                hints->min_height = static_cast<int>(height);
+                XSetWMNormalHints(m_display, m_window, hints);
+                XFree(hints);
+                XFlush(m_display);
+                return true;
+            }
+
+            // Asked of the window manager: _NET_WM_STATE_MAXIMIZED_VERT and _HORZ at once.
+            bool setMaximised(bool on) override
+            {
+                if (m_display == nullptr || m_fullscreen)
+                {
+                    return false;
+                }
+                XEvent event = {};
+                event.xclient.type = ClientMessage;
+                event.xclient.window = m_window;
+                event.xclient.message_type = XInternAtom(m_display, "_NET_WM_STATE", False);
+                event.xclient.format = 32;
+                event.xclient.data.l[0] = on ? 1 : 0;
+                event.xclient.data.l[1] = static_cast<long>(XInternAtom(m_display, "_NET_WM_STATE_MAXIMIZED_VERT", False));
+                event.xclient.data.l[2] = static_cast<long>(XInternAtom(m_display, "_NET_WM_STATE_MAXIMIZED_HORZ", False));
+                event.xclient.data.l[3] = 1;
+                XSendEvent(m_display, DefaultRootWindow(m_display), False, SubstructureRedirectMask | SubstructureNotifyMask, &event);
+                XFlush(m_display);
+                m_maximised = on;
+                return true;
+            }
+
+            bool maximised() const override { return m_maximised; }
+
             bool setWindowSize(u32 width, u32 height) override
             {
                 if (m_display == nullptr || m_fullscreen || width < 64 || height < 64)
@@ -655,11 +1009,31 @@ namespace nx
                     XFreeCursor(m_display, m_pointer);
                 }
                 m_pointer = XCreateFontCursor(m_display, kShapes[static_cast<u32>(shape) < 9 ? static_cast<u32>(shape) : 0]);
-                if (!m_locked)
+                if (!m_locked && !m_pointerHidden)
                 {
                     XDefineCursor(m_display, m_window, m_pointer);
                     XFlush(m_display);
                 }
+            }
+
+            // X11 has no cursors in colour of its own: hidden, a cursor of no pixels, while the engine draws a picture.
+            void hidePointer(bool hide) override
+            {
+                m_pointerHidden = hide;
+                if (m_display == nullptr || m_locked)
+                {
+                    return;
+                }
+                if (hide && m_blank == 0)
+                {
+                    char nothing = 0;
+                    Pixmap empty = XCreateBitmapFromData(m_display, m_window, &nothing, 1, 1);
+                    XColor black = {};
+                    m_blank = XCreatePixmapCursor(m_display, empty, empty, &black, &black, 0, 0);
+                    XFreePixmap(m_display, empty);
+                }
+                XDefineCursor(m_display, m_window, hide ? m_blank : m_pointer);
+                XFlush(m_display);
             }
 
             bool focused() const override { return m_focused; }
@@ -724,27 +1098,62 @@ namespace nx
                 {
                     return false;
                 }
-                const bool wayland = getenv("WAYLAND_DISPLAY") != nullptr;
-                for (const char* command : { wayland ? "wl-copy 2>/dev/null" : "", "xclip -selection clipboard -i 2>/dev/null", "xsel --clipboard --input 2>/dev/null" })
+                // The tool reads the text from a file, not a pipe: writing to a pipe whose reader is missing or has
+                // gone would end the engine with SIGPIPE. The file has no name once open, so nothing is left behind.
+                char path[] = "/tmp/nexgen-clipboard-XXXXXX";
+                const int file = mkstemp(path);
+                if (file < 0)
                 {
-                    FILE* pipe = command[0] ? popen(command, "w") : nullptr;
-                    if (pipe == nullptr)
+                    return false;
+                }
+                unlink(path);
+                const size_t size = strlen(text);
+                size_t done = 0;
+                while (done < size)
+                {
+                    const ssize_t wrote = write(file, text + done, size - done);
+                    if (wrote < 0 && errno == EINTR)
                     {
                         continue;
                     }
-                    fwrite(text, 1, strlen(text), pipe);
-                    if (pclose(pipe) == 0)
+                    if (wrote <= 0)
                     {
-                        return true;
+                        close(file);
+                        return false;
+                    }
+                    done += static_cast<size_t>(wrote);
+                }
+                static const char* const wlCopy[] = { "wl-copy", nullptr };
+                static const char* const xclip[] = { "xclip", "-selection", "clipboard", "-i", nullptr };
+                static const char* const xsel[] = { "xsel", "--clipboard", "--input", nullptr };
+                const bool wayland = getenv("WAYLAND_DISPLAY") != nullptr;
+                bool copied = false;
+                for (const char* const* command : { wayland ? wlCopy : nullptr, xclip, xsel })
+                {
+                    if (command && lseek(file, 0, SEEK_SET) == 0 && runAndWait(command, file) == 0)
+                    {
+                        copied = true;
+                        break;
                     }
                 }
-                return false;
+                close(file);
+                return copied;
             }
 
-            static int runAndWait(const char* const* command)
+            // Its exit code, or -1. Given a file, the command reads it as its input and its errors are thrown away.
+            static int runAndWait(const char* const* command, int input = -1)
             {
                 pid_t child = 0;
-                if (posix_spawnp(&child, command[0], nullptr, nullptr, const_cast<char* const*>(command), environ) != 0)
+                posix_spawn_file_actions_t actions;
+                posix_spawn_file_actions_init(&actions);
+                if (input >= 0)
+                {
+                    posix_spawn_file_actions_adddup2(&actions, input, 0);
+                    posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0);
+                }
+                const int spawned = posix_spawnp(&child, command[0], &actions, nullptr, const_cast<char* const*>(command), environ);
+                posix_spawn_file_actions_destroy(&actions);
+                if (spawned != 0)
                 {
                     return -1;
                 }
@@ -777,7 +1186,11 @@ namespace nx
                 else
                 {
                     XUngrabPointer(m_display, CurrentTime);
-                    if (m_pointer)
+                    if (m_pointerHidden && m_blank)
+                    {
+                        XDefineCursor(m_display, m_window, m_blank);
+                    }
+                    else if (m_pointer)
                     {
                         XDefineCursor(m_display, m_window, m_pointer);
                     }
@@ -819,7 +1232,48 @@ namespace nx
                         pad.connected = true;
                     }
                     m_input.pads[i] = pad;
+                    m_input.namePad(i, m_pads[i].file < 0 ? "" : m_pads[i].mapping ? m_pads[i].mapping->name : m_pads[i].name);
                 }
+            }
+
+            // A wireless pad's battery, as the kernel tells it: a power supply under its input device.
+            int padBattery(u32 pad) const override
+            {
+                if (pad >= kMaxPads || m_pads[pad].file < 0 || strncmp(m_pads[pad].path, "/dev/input/", 11) != 0)
+                {
+                    return -1;
+                }
+                char folder[320];
+                snprintf(folder, sizeof(folder), "/sys/class/input/%s/device/device/power_supply", m_pads[pad].path + 11);
+                DIR* supplies = opendir(folder);
+                if (supplies == nullptr)
+                {
+                    return -1;
+                }
+                int level = -1;
+                while (const dirent* entry = readdir(supplies))
+                {
+                    if (entry->d_name[0] == '.')
+                    {
+                        continue;
+                    }
+                    char path[600];
+                    snprintf(path, sizeof(path), "%s/%s/capacity", folder, entry->d_name);
+                    if (FILE* f = fopen(path, "r"))
+                    {
+                        if (fscanf(f, "%d", &level) != 1 || level < 0 || level > 100)
+                        {
+                            level = -1;
+                        }
+                        fclose(f);
+                    }
+                    if (level >= 0)
+                    {
+                        break;
+                    }
+                }
+                closedir(supplies);
+                return level;
             }
 
             void findPads()
@@ -849,6 +1303,9 @@ namespace nx
             }
 
             Display* m_display = nullptr;
+            std::string m_chosen;    // where the player last chose to save
+            bool m_awake = false;
+            double m_lastAwake = 0;
             Window m_window = 0;
             Colormap m_colormap = 0;
             GLXContext m_context = nullptr;
@@ -856,12 +1313,16 @@ namespace nx
             bool m_locked = false, m_seenMouse = false;
             Cursor m_hidden = 0;
             Cursor m_pointer = 0;
+            Cursor m_blank = 0;            // while the engine draws a picture as the pointer
+            bool m_pointerHidden = false;
             void* m_interval = nullptr;   // glXSwapIntervalEXT
             bool m_fullscreen = false;
+            bool m_maximised = false;
             bool m_unseen = false;   // opened hidden
             Atom m_drop[kDropAtoms] = {};
             Window m_dropFrom = 0;
-            GlWindow m_gl;
+            GLXFBConfig m_config = nullptr;
+            X11Window m_native;
             u32 m_width = 0;
             u32 m_height = 0;
             InputState m_input;
@@ -869,6 +1330,7 @@ namespace nx
             double m_nextPadSearch = 0;
             bool m_focused = true;
             bool m_quit = false;
+            bool m_close = false;
         };
     }
 

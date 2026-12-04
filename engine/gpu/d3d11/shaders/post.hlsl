@@ -36,6 +36,12 @@ float4 blurPs(float2 at : TEXCOORD0) : SV_Target
     return float4(sum / 12.0 * values[0].z, 1.0);
 }
 
+// A picture as it is: one sample a pixel, for copying where CopyResource can't, as into a target of many samples.
+float4 copyPs(float2 at : TEXCOORD0) : SV_Target
+{
+    return image.SampleLevel(imageSampler, float2(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5), 0);
+}
+
 // Grading: each colour looked up in a table of what it becomes, and mixed with what it was.
 Texture3D gradeTable : register(t1);
 
@@ -46,6 +52,17 @@ float4 gradePs(float2 at : TEXCOORD0) : SV_Target
     float n = values[0].y;
     float3 graded = gradeTable.SampleLevel(imageSampler, color * ((n - 1.0) / n) + 0.5 / n, 0).rgb;
     return float4(lerp(color, graded, values[0].x), 1.0);
+}
+
+// Light brighter than white brought back for the screen: made brighter or darker, then as it was below a knee, and
+// above it rolling off towards white, never quite reaching it.
+float4 tonemapPs(float2 at : TEXCOORD0) : SV_Target
+{
+    float3 color = image.SampleLevel(imageSampler, float2(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5), 0).rgb * values[0].x;
+    const float knee = 0.6;
+    float3 over = max(color - knee, 0.0);
+    color = min(color, knee) + (1.0 - knee) * (1.0 - exp(-over / (1.0 - knee)));
+    return float4(color, 1.0);
 }
 
 // --- Effects of a view in space, from how far away each pixel is. ---

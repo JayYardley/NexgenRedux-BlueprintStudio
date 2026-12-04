@@ -5,15 +5,430 @@
 #include "script/studio_launch.h"
 #include "script/source_fingerprint.h"
 #include "base/json_tree.h"
+#include "base/baked_indirect.h"
 #include "tools/blueprint/native_document.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_tile_edit.h"
+#include "tools/blueprint/studio_script_objects.h"
+#include "tools/blueprint/studio_forest_preview.h"
+#include "tools/blueprint/studio_procedural_preview.h"
 #include "tools/blueprint/studio_sequence_curve.h"
 #include <cstring>
 #include <algorithm>
 
 using namespace nx;
+NX_TEST(nativeStaticPlaneLightmapBake)
+{
+    BlueprintDocument doc;doc.create();std::string error,plane,box,light,bytes,source;
+    const bool made=doc.createPlacedPrimitive("Screen","plane","0,0,0",plane,error)&&
+        doc.setVisualActorProperty(plane,0,"size","8,1,8",error)&&
+        doc.createPlacedPrimitive("Screen","box","0,2,0",box,error)&&doc.setVisualActorProperty(box,0,"size","2,2,2",error)&&
+        doc.createPlacedPrimitive("Screen","light","2,2,0",light,error)&&doc.setSceneLighting("Screen","bakeResolution","16",error);
+    NX_EXPECT(made);if(!made)return;
+    const auto bake=[&](const BlueprintDocument& value,std::string& pixels)
+    {
+        const auto& graph=value.graphs[0];
+        for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)if(pin.pin=="id"&&pin.value==plane)
+        {
+            std::string actor;
+            if(!value.visualActorInstance(plane,"Screen",graph.nodes[i].values,actor,error)||!value.bakeActorLightmap(graph,i,actor,error))return false;
+            JsonTree tree;if(!tree.parse(actor.data(),actor.size()))return false;
+            pixels=tree.root()["entities"][0u]["bakedLightmap"].text();return true;
+        }
+        return false;
+    };
+    std::string first,second;
+    NX_EXPECT(bake(doc,first)&&first.size()==16*16*6);
+    NX_EXPECT(first.substr(0,6)!=first.substr((8*16+8)*6,6));
+    NX_EXPECT(doc.serialize(bytes,error)&&compileBlueprint(doc,source,error)&&source.find("bakedLightmap")!=std::string::npos);
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&bake(copy,second)&&first==second);
+    NX_EXPECT(!copy.setSceneLighting("Screen","bakeQuality","1.5",error));
+    NX_EXPECT(copy.sceneLighting("Screen")->bakeQuality==1);
+    NX_EXPECT(copy.setSceneLighting("Screen","bakeQuality","3",error)&&bake(copy,second)&&second.size()==first.size());
+    NX_EXPECT(copy.serialize(bytes,error));
+    BlueprintDocument qualityCopy;NX_EXPECT(qualityCopy.load(bytes.data(),bytes.size(),error)&&qualityCopy.sceneLighting("Screen")->bakeQuality==3);
+    NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
+    NX_EXPECT(!copy.setSceneLighting("Screen","bakeSunRadius","11",error));
+    NX_EXPECT(copy.setSceneLighting("Screen","bakeSunRadius","5",error)&&bake(copy,second)&&second.size()==first.size());
+    NX_EXPECT(copy.serialize(bytes,error));
+    BlueprintDocument sunCopy;NX_EXPECT(sunCopy.load(bytes.data(),bytes.size(),error)&&sunCopy.sceneLighting("Screen")->bakeSunRadius==5);
+    NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
+    NX_EXPECT(!copy.setSceneLighting("Screen","bakeResolution","24",error));
+    NX_EXPECT(copy.setSceneLighting("Screen","bakeResolution","0",error)&&bake(copy,second)&&second.empty());
+    NX_EXPECT(copy.undo()&&bake(copy,second)&&first==second);
+    NX_EXPECT(copy.setVisualActorProperty(plane,0,"skin","asset:picture/ground.png",error)&&bake(copy,second)&&first==second);
+    NX_EXPECT(compileBlueprint(copy,source,error)&&source.find("bakedLightmap")!=std::string::npos&&source.find("ground.png")!=std::string::npos);
+    NX_EXPECT(copy.setVisualActorProperty(plane,0,"angles","0,45,0",error)&&bake(copy,second)&&second.size()==first.size()&&second!=first);
+    NX_EXPECT(copy.setVisualActorProperty(plane,0,"angles","90,0,0",error)&&bake(copy,second)&&second.size()==first.size()&&second!=first);
+    NX_EXPECT(copy.setVisualActorProperty(box,0,"angles","0,35,0",error)&&compileBlueprint(copy,source,error));
+    const auto& graph=copy.graphs[0];
+    for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)if(pin.pin=="id"&&pin.value==box)
+    {
+        std::string actor;JsonTree tree;
+        const bool ok=copy.visualActorInstance(box,"Screen",graph.nodes[i].values,actor,error)&&
+            copy.bakeActorLightmap(graph,i,actor,error)&&tree.parse(actor.data(),actor.size());
+        NX_EXPECT(ok);if(!ok)return;
+        const std::string pixels=tree.root()["entities"][0u]["bakedLightmap"].text();
+        NX_EXPECT(pixels.size()==6*16*16*6);
+        if(pixels.size()==6*16*16*6)NX_EXPECT(pixels.substr(4*16*16*6,6)!=pixels.substr(5*16*16*6,6));
+    }
+}
+NX_TEST(nativeStaticModelBakeRecipe)
+{
+    BlueprintDocument doc;doc.create();std::string error,id,block,light,source;
+    const bool built=doc.createPlacedPrimitive("Screen","box","0,0,0",id,error)&&
+        doc.setVisualActorProperty(id,0,"model","asset:model/room.glb",error)&&
+        doc.createPlacedPrimitive("Screen","box","0,2,0",block,error)&&
+        doc.createPlacedPrimitive("Screen","light","2,3,0",light,error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(built);if(!built)return;
+    NX_EXPECT(source.find("bakedModel")!=std::string::npos);
+    const auto& graph=doc.graphs[0];
+    for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)if(pin.pin=="id"&&pin.value==id)
+    {
+        std::string actor;JsonTree tree;
+        const bool ok=doc.visualActorInstance(id,"Screen",graph.nodes[i].values,actor,error)&&
+            doc.bakeActorLightmap(graph,i,actor,error)&&tree.parse(actor.data(),actor.size());
+        NX_EXPECT(ok);if(!ok)return;
+        const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+        NX_EXPECT(recipe.count()==30&&recipe[0u].number()==1&&recipe[5u].number()==1&&recipe[6u].number()==1);
+    }
+    NX_EXPECT(doc.setSceneLighting("Screen","bakeQuality","3",error));
+    for(size_t i=0;i<doc.graphs[0].nodes.size();++i)for(const auto& pin:doc.graphs[0].nodes[i].values)if(pin.pin=="id"&&pin.value==id)
+    {
+        const auto& g=doc.graphs[0];std::string actor;JsonTree tree;
+        const bool ok=doc.visualActorInstance(id,"Screen",g.nodes[i].values,actor,error)&&
+            doc.bakeActorLightmap(g,i,actor,error)&&tree.parse(actor.data(),actor.size());
+        NX_EXPECT(ok);if(!ok)return;
+        const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+        NX_EXPECT(recipe.count()==31&&recipe[0u].number()==3&&recipe[30u].number()==3);
+    }
+    NX_EXPECT(!doc.setVisualActorProperty(light,0,"bakeSourceRadius","101",error));
+    NX_EXPECT(doc.setVisualActorProperty(light,0,"bakeSourceRadius","1.5",error));
+    NX_EXPECT(doc.setVisualActorProperty(light,0,"lightShadows","true",error));
+    std::string saved;NX_EXPECT(doc.serialize(saved,error));
+    BlueprintDocument restored;
+    NX_EXPECT(restored.load(saved.data(),saved.size(),error));
+    for(size_t i=0;i<restored.graphs[0].nodes.size();++i)for(const auto& pin:restored.graphs[0].nodes[i].values)if(pin.pin=="id"&&pin.value==id)
+    {
+        const auto& g=restored.graphs[0];std::string actor;JsonTree tree;
+        const bool ok=restored.visualActorInstance(id,"Screen",g.nodes[i].values,actor,error)&&
+            restored.bakeActorLightmap(g,i,actor,error)&&tree.parse(actor.data(),actor.size());
+        NX_EXPECT(ok);if(!ok)return;
+        const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+        NX_EXPECT(recipe.count()==33&&recipe[0u].number()==7&&recipe[30u].number()==1.5f&&recipe[31u].number()==3&&recipe[32u].number()==0);
+    }
+    NX_EXPECT(doc.setSceneLighting("Screen","bakeResolution","0",error)&&compileBlueprint(doc,source,error)&&source.find("bakedModel")==std::string::npos);
+}
+NX_TEST(nativeReceiverAwareBouncePriority)
+{
+    using namespace bakedIndirect;
+    const Patch nearPatch={{0,1,0},{0,-1,0},{.3f,0,0},1};
+    const Patch farPatch={{0,10,0},{0,-1,0},{.5f,0,0},1};
+    const ReceiverProbe probes[]={{{0,0,0},{0,1,0}}};
+    const auto visible=[](const ReceiverProbe&,Vec3,float){return true;};
+    const auto blocked=[](const ReceiverProbe&,Vec3,float){return false;};
+    const float nearScore=receiverPriority(nearPatch,{},probes,1,visible);
+    const float farScore=receiverPriority(farPatch,{},probes,1,visible);
+    NX_EXPECT(nearScore>farScore);
+    const float blockedScore=receiverPriority(nearPatch,{},probes,1,blocked);
+    NX_EXPECT(blockedScore>0&&blockedScore<nearScore&&blockedScore<farScore);
+    const ReceiverProbe reversed[]={{{0,0,0},{0,-1,0}}};
+    NX_EXPECT(receiverPriority(nearPatch,{},reversed,1,visible)==blockedScore);
+    const ReceiverProbe modelOrigin[]={{{0,0,0},{}}};
+    NX_EXPECT(receiverPriority(nearPatch,{},modelOrigin,1,visible)==nearScore);
+    const ReceiverProbe largeSurface[]={{{10,0,0},{0,1,0}},{{0,0,0},{0,1,0}}};
+    NX_EXPECT(receiverPriority(nearPatch,{},largeSurface,2,visible)==nearScore);
+}
+NX_TEST(nativeMixedGeometryBounceBudget)
+{
+    BlueprintDocument doc;doc.create();std::string error,receiver,box;
+    const bool made=doc.createPlacedPrimitive("Screen","box","0,0,0",receiver,error)&&
+        doc.setVisualActorProperty(receiver,0,"model","asset:model/room.glb",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&
+        doc.setSceneLighting("Screen","mode","raster",error)&&
+        doc.setSceneLighting("Screen","sun","0",error)&&
+        doc.setSceneLighting("Screen","bakeBounce","1",error);
+    NX_EXPECT(made);if(!made)return;
+    for(const char* position:{"3,0,0","6,0,0","9,0,0","12,0,0"})
+    {
+        const bool ok=doc.createPlacedPrimitive("Screen","box",position,box,error)&&
+            doc.setVisualActorProperty(box,0,"size","1,1,1",error);
+        NX_EXPECT(ok);if(!ok)return;
+    }
+    BlueprintBakeExport offline;
+    offline.emitters=[](void*,size_t,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned*,unsigned capacity)->unsigned
+    {
+        if(!capacity)return 0;
+        patches[0]={{42,1,0},{0,-1,0},{0,0,0},1};emission[0]={1,0,0};owners[0]=999;
+        return 1;
+    };
+    const auto& graph=doc.graphs[0];
+    for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)
+        if(pin.pin=="id"&&pin.value==receiver)
+        {
+            std::string actor;
+            NX_EXPECT(doc.visualActorInstance(receiver,"Screen",graph.nodes[i].values,actor,error));
+            const auto bake=[&](BlueprintBakeExport* exporter)
+            {
+                std::string json=actor;JsonTree tree;
+                const bool ok=doc.bakeActorLightmap(graph,i,json,error,exporter)&&tree.parse(json.data(),json.size());
+                NX_EXPECT(ok);if(!ok)return false;
+                const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+                constexpr unsigned patchStart=7+4*10+1;
+                NX_EXPECT(recipe.count()==patchStart+24*10&&recipe[patchStart-1].number()==24);
+                bool found=false;
+                for(unsigned at=patchStart;at+9<recipe.count();at+=10)
+                    if(recipe[at].number()==42&&recipe[at+6].number()==.5f)found=true;
+                return found;
+            };
+            NX_EXPECT(!bake(nullptr));NX_EXPECT(bake(&offline));return;
+        }
+    NX_EXPECT(false);
+}
+NX_TEST(nativeEmitterSelfOcclusionSeed)
+{
+    BlueprintDocument doc;doc.create();std::string error,receiver;
+    const bool made=doc.createPlacedPrimitive("Screen","box","0,0,0",receiver,error)&&
+        doc.setVisualActorProperty(receiver,0,"model","asset:model/room.glb",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&
+        doc.setSceneLighting("Screen","mode","raster",error)&&
+        doc.setSceneLighting("Screen","sun","1",error)&&
+        doc.setSceneLighting("Screen","shadows","1",error)&&
+        doc.setSceneLighting("Screen","bakeBounce","1",error);
+    NX_EXPECT(made);if(!made)return;
+    struct State {bool blocked=false;unsigned rays=0;};
+    State state;
+    BlueprintBakeExport offline;offline.user=&state;
+    offline.emitters=[](void*,size_t,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned* sources,unsigned capacity)->unsigned
+    {
+        if(!capacity)return 0;
+        patches[0]={{0,1,0},{0,1,0},{1,0,0},1};emission[0]={0,.2f,0};
+        owners[0]=999;sources[0]=7;return 1;
+    };
+    offline.emitterBlocked=[](void* user,size_t owner,unsigned sourceTriangle,const Vec3&,const Vec3&,float)
+    {
+        auto& context=*static_cast<State*>(user);
+        if(owner==999&&sourceTriangle==7){++context.rays;return context.blocked;}
+        return false;
+    };
+    const auto& graph=doc.graphs[0];
+    for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)
+        if(pin.pin=="id"&&pin.value==receiver)
+        {
+            const auto bake=[&](bool blocked)
+            {
+                state.blocked=blocked;
+                std::string json;JsonTree tree;
+                const bool ok=doc.visualActorInstance(receiver,"Screen",graph.nodes[i].values,json,error)&&
+                    doc.bakeActorLightmap(graph,i,json,error,&offline)&&tree.parse(json.data(),json.size());
+                NX_EXPECT(ok);if(!ok)return Vec3{};
+                const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+                NX_EXPECT(recipe.count()==18&&recipe[7u].number()==1);
+                return Vec3{recipe[14u].number(),recipe[15u].number(),recipe[16u].number()};
+            };
+            const auto lit=bake(false),shadowed=bake(true);
+            NX_EXPECT(state.rays>0&&lit.x>0&&shadowed.x==0);
+            NX_EXPECT(fabsf(lit.y-.1f)<.0001f&&fabsf(shadowed.y-.1f)<.0001f);
+            // A single aggregate has one shadowed quarter and three lit
+            // quarters. The source ID must follow each individual sample.
+            offline.emitterSamples=[](void*,size_t owner,unsigned sourceTriangle,bakedIndirect::EmitterSamples& samples)
+            {
+                if(owner!=999||sourceTriangle!=7)return false;
+                samples.count=2;
+                samples.points[0]={{0,1,0},{0,1,0},1,7};
+                samples.points[1]={{1,1,0},{0,1,0},3,8};
+                return true;
+            };
+            const auto partial=bake(true);
+            NX_EXPECT(fabsf(partial.x-lit.x*.75f)<.0001f&&fabsf(partial.y-.1f)<.0001f);
+            return;
+        }
+    NX_EXPECT(false);
+}
+NX_TEST(nativeSameModelBounceExchange)
+{
+    using bakedIndirect::exchangeAllowed;
+    NX_EXPECT(exchangeAllowed(1u,2u,~0u,~0u,false));
+    NX_EXPECT(exchangeAllowed(1u,1u,3u,7u,true));
+    NX_EXPECT(!exchangeAllowed(1u,1u,3u,3u,true));
+    NX_EXPECT(!exchangeAllowed(1u,1u,3u,~0u,true));
+    NX_EXPECT(!exchangeAllowed(1u,1u,~0u,~0u,true));
+    NX_EXPECT(!exchangeAllowed(1u,1u,3u,7u,false));
+    BlueprintDocument doc;doc.create();std::string error,receiver;
+    const bool made=doc.createPlacedPrimitive("Screen","box","0,0,0",receiver,error)&&
+        doc.setVisualActorProperty(receiver,0,"model","asset:model/room.glb",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&
+        doc.setSceneLighting("Screen","mode","raster",error)&&
+        doc.setSceneLighting("Screen","sun","0",error)&&
+        doc.setSceneLighting("Screen","bakeBounce","1",error);
+    NX_EXPECT(made);if(!made)return;
+    struct State {bool blocked=false;unsigned secondSource=7;unsigned rays=0;};
+    State state;
+    BlueprintBakeExport offline;offline.user=&state;
+    offline.emitters=[](void* user,size_t,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned* sources,unsigned capacity)->unsigned
+    {
+        if(capacity<2)return 0;
+        const auto& context=*static_cast<State*>(user);
+        patches[0]={{0,1,0},{0,1,0},{0,0,0},4};emission[0]={.5f,0,0};
+        patches[1]={{0,2,0},{0,-1,0},{1,1,1},4};emission[1]={};
+        owners[0]=owners[1]=999;sources[0]=3;sources[1]=context.secondSource;
+        return 2;
+    };
+    offline.emitterBlocked=[](void* user,size_t owner,unsigned sourceTriangle,const Vec3&,const Vec3&,float)
+    {
+        auto& context=*static_cast<State*>(user);
+        if(owner==999&&sourceTriangle==context.secondSource){++context.rays;return context.blocked;}
+        return false;
+    };
+    const auto bake=[&]()
+    {
+        const auto& graph=doc.graphs[0];
+        for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)
+            if(pin.pin=="id"&&pin.value==receiver)
+            {
+                std::string json;JsonTree tree;
+                const bool ok=doc.visualActorInstance(receiver,"Screen",graph.nodes[i].values,json,error)&&
+                    doc.bakeActorLightmap(graph,i,json,error,&offline)&&tree.parse(json.data(),json.size());
+                NX_EXPECT(ok);if(!ok)return -1.f;
+                const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+                NX_EXPECT(recipe.count()==28&&recipe[7u].number()==2);
+                for(unsigned field=8;field+9<recipe.count();field+=10)
+                    if(recipe[field+1].number()==2)return recipe[field+6].number();
+            }
+        NX_EXPECT(false);return -1.f;
+    };
+    NX_EXPECT(bake()==0);
+    NX_EXPECT(doc.setSceneLighting("Screen","bakeBounceCount","2",error));
+    const float reflected=bake();
+    NX_EXPECT(reflected>0&&reflected<=.5f&&state.rays>0);
+    state.blocked=true;NX_EXPECT(bake()==0);
+    state.blocked=false;state.secondSource=3;NX_EXPECT(bake()==0);
+    state.secondSource=7;offline.emitterBlocked=nullptr;NX_EXPECT(bake()==0);
+}
+NX_TEST(nativeOwnModelBounceRecipe)
+{
+    BlueprintDocument doc;doc.create();std::string error,receiver;
+    const bool made=doc.createPlacedPrimitive("Screen","box","0,0,0",receiver,error)&&
+        doc.setVisualActorProperty(receiver,0,"model","asset:model/room.glb",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&
+        doc.setSceneLighting("Screen","mode","raster",error)&&
+        doc.setSceneLighting("Screen","sun","0",error)&&
+        doc.setSceneLighting("Screen","bakeBounce","1",error);
+    NX_EXPECT(made);if(!made)return;
+    size_t owner=~size_t(0);
+    BlueprintBakeExport offline;offline.user=&owner;
+    offline.emitters=[](void* user,size_t skip,bakedIndirect::Patch* patches,Vec3* emission,size_t* owners,unsigned* sources,unsigned capacity)->unsigned
+    {
+        const size_t receiverOwner=*static_cast<size_t*>(user);
+        if(skip==receiverOwner||!capacity)return 0;
+        patches[0]={{0,1,0},{0,-1,0},{0,0,0},4};emission[0]={1,0,0};
+        owners[0]=receiverOwner;sources[0]=1;return 1;
+    };
+    offline.emitterBlocked=[](void*,size_t,unsigned,const Vec3&,const Vec3&,float){return false;};
+    offline.receiverBlocked=[](void*,const bakedIndirect::ReceiverProbe&,const Vec3&,float){return false;};
+    const auto& graph=doc.graphs[0];
+    for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)
+        if(pin.pin=="id"&&pin.value==receiver)
+        {
+            owner=i;
+            const auto bake=[&](bool self)
+            {
+                if(!self)offline.receiverBlocked=nullptr;
+                std::string json;JsonTree tree;
+                const bool ok=doc.visualActorInstance(receiver,"Screen",graph.nodes[i].values,json,error)&&
+                    doc.bakeActorLightmap(graph,i,json,error,&offline)&&tree.parse(json.data(),json.size());
+                NX_EXPECT(ok);if(!ok)return;
+                const auto recipe=tree.root()["entities"][0u]["bakedModel"];
+                if(self)NX_EXPECT(recipe.count()==21&&recipe[0u].number()==9&&recipe[7u].number()==1&&recipe[18u].number()==2);
+                else NX_EXPECT(recipe.count()==7&&recipe[0u].number()==1);
+            };
+            bake(true);bake(false);return;
+        }
+    NX_EXPECT(false);
+}
+NX_TEST(nativeDiffuseBounceCountPersistence)
+{
+    BlueprintDocument doc;doc.create();std::string error,bytes;
+    NX_EXPECT(doc.sceneLighting("Screen")->bakeBounceCount==1);
+    NX_EXPECT(!doc.setSceneLighting("Screen","bakeBounceCount","2.5",error));
+    NX_EXPECT(!doc.setSceneLighting("Screen","bakeBounceCount","5",error));
+    NX_EXPECT(doc.setSceneLighting("Screen","bakeBounceCount","4",error)&&doc.serialize(bytes,error));
+    BlueprintDocument copy;
+    NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.sceneLighting("Screen")->bakeBounceCount==4);
+    NX_EXPECT(doc.undo()&&doc.sceneLighting("Screen")->bakeBounceCount==1);
+}
+NX_TEST(nativeBakedDiffuseBounce)
+{
+    BlueprintDocument doc;doc.create();std::string error,plane,box,bytes;
+    const bool made=doc.createPlacedPrimitive("Screen","plane","0,0,0",plane,error)&&
+        doc.setVisualActorProperty(plane,0,"size","8,1,8",error)&&
+        doc.createPlacedPrimitive("Screen","box","0,1,2",box,error)&&
+        doc.setVisualActorProperty(box,0,"color","1,0,0,1",error)&&
+        doc.setSceneLighting("Screen","bakeResolution","16",error)&&
+        doc.setSceneLighting("Screen","mode","raster",error)&&doc.setSceneLighting("Screen","ambient","0.1",error)&&
+        doc.setSceneLighting("Screen","sun","0.3",error);
+    NX_EXPECT(made);if(!made)return;
+    const auto bake=[&](std::string& pixels)
+    {
+        const auto& graph=doc.graphs[0];
+        for(size_t i=0;i<graph.nodes.size();++i)for(const auto& pin:graph.nodes[i].values)if(pin.pin=="id"&&pin.value==plane)
+        {
+            std::string actor;JsonTree tree;
+            if(!doc.visualActorInstance(plane,"Screen",graph.nodes[i].values,actor,error)||!doc.bakeActorLightmap(graph,i,actor,error)||!tree.parse(actor.data(),actor.size()))return false;
+            pixels=tree.root()["entities"][0u]["bakedLightmap"].text();return true;
+        }
+        return false;
+    };
+    std::string first,second;
+    NX_EXPECT(bake(first)&&first.size()==16*16*6);
+    NX_EXPECT(!doc.setSceneLighting("Screen","bakeBounce","1.1",error));
+    NX_EXPECT(doc.setSceneLighting("Screen","bakeBounce","1",error)&&bake(second)&&second.size()==first.size()&&second!=first);
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.sceneLighting("Screen")->bakeBounce==1);
+    NX_EXPECT(doc.undo()&&bake(second)&&second==first);
+}
+NX_TEST(nativeReflectionProbeActorRoundTrip)
+{
+    BlueprintDocument doc;doc.create();std::string error,id,bytes,source;
+    const bool made=doc.createPlacedPrimitive("Screen","reflectionProbe","1,2,3",id,error);
+    NX_EXPECT(made);if(!made)return;
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"probeRadius","12",error));
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"probeAmbient","0.25",error));
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"probeRefresh","3",error));
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"probeBox","5,3,7",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"probeBox","5,0,7",error)&&!doc.setVisualActorProperty(id,0,"probeBox","5,-3,7",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"probeRefresh","0.5",error)&&!doc.setVisualActorProperty(id,0,"probeRefresh","61",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"probeRadius","-1",error)&&!doc.setVisualActorProperty(id,0,"probeAmbient","2",error));
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    std::string actor;NX_EXPECT(copy.visualActorSource(id,actor,error));JsonTree tree;NX_EXPECT(tree.parse(actor.data(),actor.size()));
+    const auto probe=tree.root()["entities"][0u];
+    NX_EXPECT(probe["probeRadius"].number()==12.f&&probe["probeAmbient"].number()==0.25f&&probe["probeRefresh"].number()==3.f);
+    NX_EXPECT(probe["probeBox"][0u].number()==5&&probe["probeBox"][1u].number()==3&&probe["probeBox"][2u].number()==7);
+    NX_EXPECT(compileBlueprint(copy,source,error)&&source.find("probeRadius")!=std::string::npos);
+}
+NX_TEST(nativeSceneLightingPersistenceAndLights)
+{
+    BlueprintDocument doc;doc.create();std::string error,bytes,source,id;
+    NX_EXPECT(doc.setSceneLighting("Screen","mode","enhanced",error));
+    NX_EXPECT(doc.setSceneLighting("Screen","ambient","1.5",error));
+    NX_EXPECT(!doc.setSceneLighting("Screen","ambient","nan",error)&&!doc.setSceneLighting("Screen","ao","2",error));
+    NX_EXPECT(doc.serialize(bytes,error)&&compileBlueprint(doc,source,error));
+    NX_EXPECT(source.find("Space::reflections(0.600000f)")!=std::string::npos&&source.find("Space::rayTracing = false;")!=std::string::npos);
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    const auto* settings=copy.sceneLighting("Screen");NX_EXPECT(settings&&settings->mode=="enhanced"&&settings->ambient==1.5f);
+    NX_EXPECT(doc.undo()&&doc.sceneLighting("Screen")->ambient==1.f&&doc.redo());
+    NX_EXPECT(copy.setSceneLighting("Screen","mode","automatic",error)&&compileBlueprint(copy,source,error)&&source.find("Space::rayTracing = Space::canTrace;")!=std::string::npos);
+    NX_EXPECT(copy.createPlacedPrimitive("Screen","spotlight","0,3,0",id,error));
+    NX_EXPECT(copy.setVisualActorProperty(id,0,"lightIntensity","2",error)&&copy.setVisualActorProperty(id,0,"range","15",error));
+    NX_EXPECT(copy.setVisualActorProperty(id,0,"spotAngle","60",error)&&copy.setVisualActorProperty(id,0,"lightShadows","false",error));
+    NX_EXPECT(!copy.setVisualActorProperty(id,0,"spotAngle","180",error));
+    std::string actor;NX_EXPECT(copy.visualActorSource(id,actor,error));JsonTree tree;NX_EXPECT(tree.parse(actor.data(),actor.size()));
+    const auto light=tree.root()["entities"][0u];
+    NX_EXPECT(light["lightIntensity"].number()==2&&light["range"].number()==15&&light["spotAngle"].number()==60&&!light["lightShadows"].flag());
+}
 NX_TEST(nativeLiteralSafeAutomaticConversion)
 {
     BlueprintDocument doc;doc.create();std::string error;
@@ -72,7 +487,8 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==1673);
+    NX_EXPECT(blueprintCatalogue().size()==2025);
+    NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
     if(save&&save->inputs.size()==3)NX_EXPECT(save->inputs[0].type=="exec"&&save->inputs[2].type=="string");
@@ -407,10 +823,10 @@ NX_TEST(nativeBuiltinOperatorsHaveConsistentTypedPinsAndCompile)
         bool authored=doc.addNode(0,spec.id,0,0,error)&&doc.addNode(0,setter,0,0,error)&&
             doc.connect(0,0,"then",2,"in",error)&&doc.connect(0,1,"result",2,"value",error);
         for(const auto& p:spec.inputs)
-            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"hello":p.type=="bool"?"true":"2",error);
+            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"hello":p.type=="bool"?"true":p.type=="Vec3"?"1,2,3":p.type=="Vec2"?"1,2":"2",error);
         NX_EXPECT(authored&&compileBlueprint(doc,source,error));
     }
-    NX_EXPECT(operators==106);
+    NX_EXPECT(operators==114);
 }
 
 NX_TEST(nativeProjectScreensOwnTheirStateAndFunctions)
@@ -1582,6 +1998,41 @@ NX_TEST(nativeActorGeneratedSimpleCollision)
     NX_EXPECT(json.root()["entities"][0u]["cube"][1u].number()==2);
     NX_EXPECT(doc.visualActorSource(id,source,error)&&source==after);
 }
+NX_TEST(nativeActorConvexCollisionAuthoring)
+{
+    BlueprintDocument doc;doc.create();std::string error,id,child,before,after,source,bytes;
+    NX_EXPECT(doc.createVisualAsset("actor",id,error));
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"simpleCollision","2,3,4;0,1.5,0",error));
+    NX_EXPECT(doc.visualActorSource(id,before,error));
+#if __has_include("scene/hulls.h")
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"convexCollision","convex:16,4",error));
+    NX_EXPECT(doc.visualActorSource(id,after,error));
+    JsonTree json;NX_EXPECT(json.parse(after.data(),after.size()));
+    const auto entity=json.root()["entities"][0u];
+    NX_EXPECT(entity["wall"].flag()&&entity["convex"][0u].number()==16&&entity["convex"][1u].number()==4);
+    NX_EXPECT(!entity["cube"].exists()&&!entity["colliderAt"].exists());
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"collision","convex:3,4",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"collision","convex:65,4",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"collision","convex:16,33",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"collision","convex:16,0",error));
+    NX_EXPECT(doc.visualActorSource(id,source,error)&&source==after);
+    NX_EXPECT(doc.undo()&&doc.visualActorSource(id,source,error)&&source==before);
+    NX_EXPECT(doc.redo()&&doc.visualActorSource(id,source,error)&&source==after);
+    NX_EXPECT(doc.createVisualActorChild(id,child,error));
+    NX_EXPECT(doc.setVisualActorProperty(child,0,"collision","sphere:1",error));
+    NX_EXPECT(doc.visualActorSource(child,source,error)&&json.parse(source.data(),source.size()));
+    NX_EXPECT(json.root()["entities"][0u]["sphere"].exists()&&!json.root()["entities"][0u]["convex"].exists());
+    NX_EXPECT(doc.visualActorSource(id,source,error)&&source==after);
+    NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument copy;
+    NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.visualActorSource(id,source,error)&&source==after);
+#else
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"convexCollision","convex:16,4",error));
+    NX_EXPECT(error.find("upstream native hull engine")!=std::string::npos);
+    NX_EXPECT(doc.visualActorSource(id,source,error)&&source==before);
+    (void)child;(void)after;(void)bytes;
+#endif
+}
+
 NX_TEST(nativeActorPhysicsAndRootInstanceOverrides)
 {
     BlueprintDocument doc;doc.create();std::string error,id,source,bytes;
@@ -1598,6 +2049,9 @@ NX_TEST(nativeActorPhysicsAndRootInstanceOverrides)
     NX_EXPECT(doc.placeVisualActor("Screen",id,"4,0,0",error));
     NX_EXPECT(doc.setInputValue(0,1,"instanceName","First",error));
     NX_EXPECT(doc.setInputValue(0,1,"sizeOverride","2,2,2",error));
+    const auto placed=doc.graphs[0].nodes[1].id;
+    NX_EXPECT(doc.editVisualActorPlacement("Screen",placed,"collisionOverride","sphere:0.5",error));
+    NX_EXPECT(!doc.editVisualActorPlacement("Screen",placed,"collisionOverride","capsule:2,1",error));
     NX_EXPECT(!doc.setInputValue(0,1,"sizeOverride","0,1,1",error));
     NX_EXPECT(doc.setVisualActorProperty(id,0,"size","3,3,3",error));
     std::string first,second;
@@ -1609,6 +2063,13 @@ NX_TEST(nativeActorPhysicsAndRootInstanceOverrides)
     BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
     NX_EXPECT(copy.clearInputValue(0,1,"sizeOverride"));
     NX_EXPECT(copy.clearInputValue(0,1,"instanceName"));
+    NX_EXPECT(copy.visualActorInstance(id,"Screen",copy.graphs[0].nodes[1].values,first,error));
+    JsonTree overridden,inherited;
+    NX_EXPECT(overridden.parse(first.data(),first.size())&&inherited.parse(second.data(),second.size()));
+    NX_EXPECT(overridden.root()["entities"][0u]["sphere"].number()==0.5f);
+    NX_EXPECT(!overridden.root()["entities"][0u]["capsule"].exists());
+    NX_EXPECT(inherited.root()["entities"][0u]["capsule"].isArray());
+    NX_EXPECT(copy.editVisualActorPlacement("Screen",placed,"collisionOverride","",error));
     NX_EXPECT(copy.visualActorInstance(id,"Screen",copy.graphs[0].nodes[1].values,first,error)&&first==second);
     NX_EXPECT(copy.setVisualActorProperty(id,0,"collision","none",error));
     NX_EXPECT(copy.setVisualActorProperty(id,0,"model","",error));
@@ -1680,6 +2141,126 @@ NX_TEST(nativeWidgetHierarchyReparentIsTransactional)
     NX_EXPECT(copy.visualAsset(id)->source==doc.visualAsset(id)->source);
 }
 
+NX_TEST(nativeWidgetGraphOwnershipAndLegacyHelpers)
+{
+    BlueprintDocument doc;doc.create();std::string page,other,error,bytes;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error));
+    NX_EXPECT(doc.createVisualAsset("widget",other,error));
+    NX_EXPECT(doc.appendVisualWidget(page,"button","Play",error));
+    NX_EXPECT(doc.connectVisualWidget("Screen",page,error));
+    size_t callback=0;
+    NX_EXPECT(doc.openVisualWidgetEvent("Screen",page,"item-1","click",callback,error));
+    NX_EXPECT(doc.widgetGraphAssets()[callback]==page);
+    NX_EXPECT(doc.addFunction("PotatoHelper",error,"Screen",other));
+    const auto helper=doc.graphs.size()-1;
+    NX_EXPECT(doc.widgetGraphAssets()[helper]==other);
+    NX_EXPECT(!doc.addFunction("BadOwner",error,"Screen","missing"));
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(copy.widgetGraphAssets()[callback]==page&&copy.widgetGraphAssets()[helper]==other);
+    NX_EXPECT(copy.graphs[callback].owner=="Screen");
+    NX_EXPECT(!copy.removeVisualAsset(other,error));
+}
+NX_TEST(nativeWidgetFunctionAccessAndScopedElement)
+{
+    BlueprintDocument doc;doc.create();std::string page,error,bytes,source;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error));
+    NX_EXPECT(doc.addFunction("WidgetHelper",error,"Screen",page));
+    const auto helper=doc.graphs.size()-1;
+    NX_EXPECT(doc.setWidgetFunctionPrivate(helper,true,error));
+    NX_EXPECT(!doc.canCallFunction(0,"WidgetHelper"));
+    NX_EXPECT(!doc.addNode(0,"call:function",100,100,error,"WidgetHelper"));
+    NX_EXPECT(doc.addFunction("WidgetCaller",error,"Screen",page));
+    const auto caller=doc.graphs.size()-1;
+    NX_EXPECT(doc.canCallFunction(caller,"WidgetHelper"));
+    NX_EXPECT(doc.addNode(caller,"call:function",100,100,error,"WidgetHelper"));
+    NX_EXPECT(doc.setFunctionSignature(caller,{{"root","Widget@"}},"Widget@",error));
+    NX_EXPECT(doc.addNode(caller,"ui:element",320,200,error));
+    NX_EXPECT(doc.setInputValue(caller,2,"id","Health",error));
+    NX_EXPECT(doc.connect(caller,0,"arg_root",2,"instance",error));
+    NX_EXPECT(doc.addNode(caller,"return:function",640,60,error));
+    NX_EXPECT(doc.connect(caller,0,"then",3,"in",error));
+    NX_EXPECT(doc.connect(caller,2,"result",3,"value",error));
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(copy.graphs[helper].widgetPrivate);
+    NX_EXPECT(compileBlueprint(copy,source,error));
+    NX_EXPECT(source.find("bp_widget_element(bp_arg_root, \"Health\")")!=std::string::npos);
+    NX_EXPECT(copy.setWidgetFunctionPrivate(helper,false,error));
+    NX_EXPECT(copy.canCallFunction(0,"WidgetHelper"));
+}
+NX_TEST(nativeIndependentWidgetScriptCompiles)
+{
+    BlueprintDocument doc;doc.create();std::string page,error,bytes,source;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error)&&doc.appendVisualWidget(page,"column","",error));
+    NX_EXPECT(doc.appendVisualWidget(page,"button","Play",error,"item-1"));
+    NX_EXPECT(doc.connectVisualWidget("Screen",page,error));
+    size_t graph=0;NX_EXPECT(doc.openVisualWidgetEvent("Screen",page,"item-2","click",graph,error));
+    NX_EXPECT(doc.addNode(graph,"flow:do-once",300,60,error));
+    NX_EXPECT(doc.connect(graph,0,"then",1,"in",error));
+    NX_EXPECT(doc.setWidgetIndependent(page,true,error));
+    NX_EXPECT(!doc.canCallFunction(0,doc.graphs[graph].name));
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(compileBlueprint(copy,source,error));
+    const auto cls=copy.widgetScriptClass(page);
+    NX_EXPECT(!cls.empty()&&source.find("class "+cls)!=std::string::npos);
+    NX_EXPECT(source.find("bp_flow_state_"+std::to_string(graph)+"_1")!=std::string::npos);
+    NX_EXPECT(copy.visualWidgetPage(page,bytes,error)&&bytes.find("scriptClass")!=std::string::npos);
+}
+NX_TEST(nativeWidgetVariableManagerRoundTrip)
+{
+    BlueprintDocument doc;doc.create();std::string page,error,bytes,source;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error)&&doc.appendVisualWidget(page,"column","",error));
+    NX_EXPECT(doc.editWidgetVariable(page,"Health:int=150",error));
+    NX_EXPECT(doc.editWidgetVariable(page,"Title:string=Potato",error));
+    NX_EXPECT(!doc.editWidgetVariable(page,"Bad:Entity@",error));
+    NX_EXPECT(doc.connectVisualWidget("Screen",page,error));
+    size_t g=0;NX_EXPECT(doc.openVisualWidgetEvent("Screen",page,"item-1","construct",g,error));
+    NX_EXPECT(doc.addWidgetVariableNode(g,"Health",false,400,100,error));
+    NX_EXPECT(doc.graphs[g].nodes.size()==3&&doc.graphs[g].links.size()==2);
+    NX_EXPECT(!doc.editWidgetVariable(page,"-Health",error));
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(copy.visualAsset(page)->widgetFields.size()==2);
+    NX_EXPECT(copy.visualWidgetPage(page,source,error)&&source.find("widgetLocals")!=std::string::npos);
+}
+NX_TEST(nativeWidgetLifecycleCallbacksRoundTrip)
+{
+    BlueprintDocument doc;doc.create();std::string page,error,source,bytes;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error)&&doc.appendVisualWidget(page,"column","",error));
+    NX_EXPECT(doc.connectVisualWidget("Screen",page,error));
+    size_t born=0,gone=0;
+    NX_EXPECT(doc.openVisualWidgetEvent("Screen",page,"item-1","construct",born,error));
+    NX_EXPECT(doc.openVisualWidgetEvent("Screen",page,"item-1","destruct",gone,error)&&gone!=born);
+    NX_EXPECT(doc.graphs[born].parameters.size()==1&&doc.graphs[born].parameters[0].type=="Widget@");
+    NX_EXPECT(doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&compileBlueprint(copy,source,error));
+    NX_EXPECT(copy.visualAsset(page)->source.find("construct")!=std::string::npos&&copy.visualAsset(page)->source.find("destruct")!=std::string::npos);
+}
+NX_TEST(nativeWidgetDeleteSubtreeIsUndoable)
+{
+    BlueprintDocument doc;doc.create();std::string page,error,component,bytes;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error));
+    NX_EXPECT(doc.createVisualAsset("widget",component,error));
+    NX_EXPECT(doc.appendVisualWidget(page,"stack","",error));
+    NX_EXPECT(doc.appendVisualWidget(page,"button","Play",error,"item-1"));
+    NX_EXPECT(doc.appendVisualWidget(page,"component",component,error,"item-1"));
+    NX_EXPECT(doc.appendVisualWidget(page,"component",component,error));
+    const auto original=doc.visualAsset(page)->source;
+    const auto revision=doc.revision();
+    NX_EXPECT(!doc.deleteVisualWidget(page,"",error)&&doc.revision()==revision);
+    NX_EXPECT(!doc.deleteVisualWidget(page,"missing",error)&&doc.revision()==revision);
+    NX_EXPECT(doc.deleteVisualWidget(page,"item-1",error));
+    NX_EXPECT(doc.visualAsset(page)->source.find("Play")==std::string::npos);
+    NX_EXPECT(doc.visualAsset(page)->dependencies.size()==1);
+    NX_EXPECT(doc.deleteVisualWidget(page,"item-4",error));
+    NX_EXPECT(doc.visualAsset(page)->dependencies.empty()&&doc.visualAsset(component)!=nullptr);
+    NX_EXPECT(doc.undo()&&doc.undo()&&doc.visualAsset(page)->source==original);
+    NX_EXPECT(doc.redo()&&doc.redo()&&doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error));
+    NX_EXPECT(copy.visualAsset(page)->dependencies.empty());
+}
 NX_TEST(nativeWidgetStackAnchorsPersistAndProtectReparent)
 {
     BlueprintDocument doc;doc.create();std::string id,error,bytes,source;
@@ -1816,6 +2397,51 @@ NX_TEST(nativeActorOutlinerEditsStableInstanceAndPreservesClass)
     NX_EXPECT(copy.visualActorInstance(id,"Screen",copy.graphs[0].nodes[1].values,second,error)&&first==second);
 }
 
+NX_TEST(nativeSceneMultiPropertyAtomicAndMaterial)
+{
+    BlueprintDocument doc;doc.create();std::string id,error,before,after;
+    NX_EXPECT(doc.createVisualAsset("actor",id,error)&&doc.placeVisualActor("Screen",id,"0,0,0",error)&&doc.placeVisualActor("Screen",id,"4,0,0",error));
+    const auto a=doc.graphs[0].nodes[1].id,b=doc.graphs[0].nodes[2].id;
+    NX_EXPECT(doc.serialize(before,error));
+    NX_EXPECT(!doc.editSceneActorProperties("Screen",{{a,"2,0,0"},{b,"nan,0,0"}},"place",error));
+    NX_EXPECT(doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.editSceneActorProperties("Screen",{{a,"2,0,0"},{b,"6,0,0"}},"place",error));
+    NX_EXPECT(doc.undo()&&doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.redo());
+    NX_EXPECT(doc.serialize(before,error));
+    NX_EXPECT(!doc.editSceneActorTransforms("Screen",{{a,"place","1,0,0"},{b,"sizeOverride","0,1,1"}},error));
+    NX_EXPECT(doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.editSceneActorTransforms("Screen",{{a,"place","1,0,0"},{a,"rotationOverride","0,90,0"},{b,"place","3,0,0"}},error));
+    NX_EXPECT(doc.undo()&&doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"color","0.2,0.4,0.6,1",error));
+    NX_EXPECT(doc.setVisualActorProperty(id,0,"shine","0.5",error));
+    NX_EXPECT(!doc.setVisualActorProperty(id,0,"color","2,0,0,1",error));
+    NX_EXPECT(doc.visualActorSource(id,after,error)&&after.find("shine")!=std::string::npos&&after.find("color")!=std::string::npos);
+}
+
+NX_TEST(nativeActorIndividualRootOverrideReset)
+{
+    BlueprintDocument doc;doc.create();std::string parent,child,grand,error,source,bytes;
+    NX_EXPECT(doc.createVisualAsset("actor",parent,error)&&doc.createVisualActorChild(parent,child,error)&&doc.createVisualActorChild(child,grand,error));
+    NX_EXPECT(doc.setVisualActorProperty(parent,0,"mass","7",error)&&doc.setVisualActorProperty(child,0,"mass","2",error));
+    NX_EXPECT(doc.setVisualActorProperty(child,0,"size","2,3,4",error));
+    NX_EXPECT(doc.hasActorRootOverride(child,"mass")&&doc.hasActorRootOverride(child,"size")&&!doc.hasActorRootOverride(grand,"mass"));
+    NX_EXPECT(!doc.supportsActorRootOverride("skin")&&!doc.resetActorRootOverride(child,"behaviour",error));
+    NX_EXPECT(!doc.resetActorRootOverride(parent,"mass",error));
+    NX_EXPECT(doc.resetActorRootOverride(child,"mass",error)&&!doc.hasActorRootOverride(child,"mass")&&doc.hasActorRootOverride(child,"size"));
+    NX_EXPECT(doc.undo()&&doc.hasActorRootOverride(child,"mass"));
+    NX_EXPECT(doc.redo()&&!doc.hasActorRootOverride(child,"mass"));
+    NX_EXPECT(doc.setVisualActorProperty(parent,0,"mass","9",error)&&doc.visualActorRoot(grand,source,error));
+    JsonTree tree;NX_EXPECT(tree.parse(source.data(),source.size()));
+    NX_EXPECT(tree.root()["mass"].number()==9&&tree.root()["size"][0u].number()==2);
+    NX_EXPECT(doc.setVisualActorProperty(parent,0,"collision","sphere:2",error)&&doc.setVisualActorProperty(child,0,"collision","box:1,1,1",error));
+    NX_EXPECT(doc.hasActorRootOverride(child,"collision")&&doc.resetActorRootOverride(child,"collision",error));
+    NX_EXPECT(doc.visualActorRoot(child,source,error)&&tree.parse(source.data(),source.size())&&tree.root()["sphere"].exists()&&!tree.root()["cube"].exists());
+    const auto revision=doc.revision();
+    NX_EXPECT(doc.resetActorRootOverride(child,"collision",error)&&doc.revision()==revision);
+    NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument copy;
+    NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&!copy.hasActorRootOverride(child,"collision")&&copy.hasActorRootOverride(child,"size"));
+}
 NX_TEST(nativeActorClassInheritancePropagatesAndResetsRootOverrides)
 {
     BlueprintDocument doc;doc.create();std::string parent,child,grand,error,source,bytes;
@@ -2624,6 +3250,122 @@ NX_TEST(nativeImportExactNumericContextAndColorDefaults)
     NX_EXPECT(!importBlueprintScreen("class Bad : Screen {void draw(Canvas@ c){c.design(16777217,720);}}",doc,error));
 }
 
+NX_TEST(nativeNestedRandomSharesItsExecutionResult)
+{
+    BlueprintDocument doc;std::string error,source;
+    const char* script="class Demo : Screen { float x; void onEnter(){ x=random()+1.0f; } }";
+    if(!importBlueprintScreen(script,doc,error)){NX_ERROR("Random expression: %s",error.c_str());NX_EXPECT(false);return;}
+    auto& graph=doc.graphs.front();
+    const auto sample=std::find_if(graph.nodes.begin(),graph.nodes.end(),[](const auto& n){return n.kind=="api:Maths:random:";});
+    const auto sum=std::find_if(graph.nodes.begin(),graph.nodes.end(),[](const auto& n){return n.kind=="add:float";});
+    if(sample==graph.nodes.end()||sum==graph.nodes.end()){NX_EXPECT(false);return;}
+    const size_t drawn=static_cast<size_t>(sample-graph.nodes.begin()),added=static_cast<size_t>(sum-graph.nodes.begin());
+    sum->values.clear();
+    graph.links.push_back({drawn,added,"result","b"});
+    NX_EXPECT(compileBlueprint(doc,source,error));
+    const auto value="bp_value_"+std::to_string(drawn);
+    NX_EXPECT(source.find(value+" + "+value)!=std::string::npos);
+    NX_EXPECT(source.find("random()")!=std::string::npos&&source.find("random()")==source.rfind("random()"));
+    for(const char* body:{"x=true ? random() : 0.0f;","x=random()+random();","x=(false && random()>0.0f)?1.0f:0.0f;"})
+        NX_EXPECT(!importBlueprintScreen(std::string("class Bad : Screen { float x; void onEnter(){")+body+"} }",doc,error));
+}
+
+NX_TEST(nativeImportLiteralVectorFieldsAndMixedArithmetic)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const char* original=R"(class Demo : Screen {
+        Vec3 eye(0,14,-60); Vec2 xy=Vec2(3,4); Color tint=Color(0.5f,0,1);
+        float height(float t) {return -3+t*2;}
+    })";
+    NX_EXPECT(importBlueprintScreen(original,doc,error)&&doc.serialize(bytes,error));
+    NX_EXPECT(reopened.load(bytes.data(),bytes.size(),error)&&compileBlueprint(reopened,source,error));
+    NX_EXPECT(source.find("Vec3(float(0), float(14), float(-60))")!=std::string::npos);
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {Vec3 eye(1,2);}",doc,error));
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {float f(float x){return x+16777217;}}",doc,error));
+}
+
+NX_TEST(nativeImportVectorArithmeticAndNativeMethods)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const char* original=R"(class VectorDemo : Screen {
+        void onEnter() {
+            Vec2 p=Vec2();
+            p+=Vec2(3,4);
+            p*=2;
+            Vec2 q=p/2;
+            Vec3 a=Vec3(6,8,0)-Vec3(3,4,0);
+            Vec3 b=a.normalized();
+            Vec3 c=a/2;
+            float length=a.length();
+            float dot=b.dot(Vec3(0,1,0));
+            float distance=c.distance(Vec3());
+            if(q.length()>4.9f && length>4.9f && dot>0.7f && distance>2.4f)
+                Save::set("vector","ok");
+        }
+    })";
+    if(!importBlueprintScreen(original,doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Vector arithmetic import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const char* kind:{"add:Vec2","multiply:Vec2","divide:Vec2","subtract:Vec3","divide:Vec3","vec3:normalized","vec3:length","vec3:dot","vec3:distance"})
+    {
+        bool found=false;
+        for(const auto& graph:doc.graphs)for(const auto& node:graph.nodes)if(node.kind==kind)found=true;
+        NX_EXPECT(found);
+    }
+    NX_EXPECT(!importBlueprintScreen("class Bad : Screen {void onEnter(){Vec3 a=Vec3(1,2,3);a/=2;}}",doc,error));
+    std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+}
+
+NX_TEST(nativeImportConstInputReferences)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const char* original=R"(class ReferenceDemo : Screen {
+        array<float> samples={2.0f,3.0f};
+        float magnitude(const Vec3 &in position) { return position.length(); }
+        float sample(const array<float> &in values) { return values[0]+values[1]; }
+        void tell(const string &in label) { Save::set("ref",label); }
+        void onEnter() {
+            if(magnitude(Vec3(3,4,0))>4.99f && sample(samples)>4.99f) tell("ok");
+        }
+    })";
+    if(!importBlueprintScreen(original,doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Read-only references: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(source.find("const Vec3 &in bp_arg_position")!=std::string::npos&&source.find("const array<float> &in bp_arg_values")!=std::string::npos&&source.find("const string &in bp_arg_label")!=std::string::npos);
+    const auto* fn=reopened.function("Screen","magnitude");NX_EXPECT(fn&&fn->parameters.size()==1&&fn->parameters[0].constRef);if(!fn)return;
+    const auto index=static_cast<size_t>(fn-reopened.graphs.data());
+    NX_EXPECT(reopened.functionSignature(index)=="float(position:const Vec3 &in)"&&reopened.editFunctionSignature(index,reopened.functionSignature(index),error));
+    for(const char* bad:{"class Bad : Screen {void f(Vec3 &out p){}}","class Bad : Screen {void f(const Vec3 &in p){p=Vec3();}}","class Bad : Screen {void f(const array<float> &in p){p[0]=1.0f;}}","class Bad : Screen {void f(const array<float> &in p){p.resize(1);}}"})
+    {
+        NX_EXPECT(!importBlueprintScreen(bad,doc,error));
+        std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+    }
+}
+
+NX_TEST(nativeImportChainedPureMemberReads)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const char* original=R"(class MemberDemo : Screen {
+        void onEnter() {
+            Vec3 a=Vec3(3,4,0);
+            float x=a.normalized().x;
+            float y=(a+Vec3(0,1,0)).normalized().y;
+            float len=Vec3(6,8,0).normalized().length();
+            float trigger=Input::padTriggers(0).x;
+            if(x>0.59f && y>0.8f && len>0.99f && trigger>=0)
+                Save::set("chain","ok");
+        }
+    })";
+    if(!importBlueprintScreen(original,doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Pure member chains: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(source.find("Input::padTriggers(")!=std::string::npos&&source.find(".normalized()")!=std::string::npos&&source.find(".length()")!=std::string::npos);
+    for(const char* bad:{"class Bad : Screen {void onEnter(){float x=Vec3().unknown().x;}}",
+        "class Bad : Screen {void onEnter(){Entity@ e=Space::spawn(Vec3());float x=e.place.x;e.place.x=4;}}",
+        "class Bad : Screen {void onEnter(){float x=Space::spawn(Vec3()).place.x;}}"})
+    {
+        NX_EXPECT(!importBlueprintScreen(bad,doc,error));
+        std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+    }
+}
+
 NX_TEST(nativeImportNamedReduxColorsStayTypedAndRespectLocalScope)
 {
     BlueprintDocument doc,reopened;std::string error,source,bytes;
@@ -2851,4 +3593,111 @@ NX_TEST(nativeSequencerCurveEditsUseExistingKeyValidation)
     NX_EXPECT(!studioSetSequenceValue(keys,1,0,20,error));
     const auto range=studioSequenceRange(keys,7);NX_EXPECT(range.low<60&&range.high>75);
     NX_EXPECT(blueprintCameraSample(keys,3).fov==75);
+}
+
+NX_TEST(studioFlexibleWidgetDropAndRenderPosition)
+{
+    BlueprintDocument doc;doc.create();std::string id,error;
+    NX_EXPECT(doc.createVisualAsset("widget",id,error)&&doc.appendVisualWidget(id,"stack","",error)&&doc.appendVisualWidget(id,"button","A",error,"item-1")&&doc.appendVisualWidget(id,"label","B",error,"item-1"));
+    NX_EXPECT(doc.positionVisualWidget(id,"item-2","top-left",10,20,error));
+    NX_EXPECT(doc.translateVisualWidget(id,"item-2",-32,48,error));
+    NX_EXPECT(doc.reparentVisualWidget(id,"item-2","",error,0,true));
+    NX_EXPECT(doc.reparentVisualWidget(id,"item-3","item-2",error,-1,true));
+    const auto* page=doc.visualAsset(id);NX_EXPECT(page!=nullptr);if(!page)return;
+    JsonTree tree;NX_EXPECT(tree.parse(page->source.data(),page->source.size()));
+    const auto root=tree.root();NX_EXPECT(root[1u]["id"].text()==std::string("item-3")&&root[2u]["id"].text()==std::string("item-2"));
+    NX_EXPECT(!root[2u]["anchor"].exists()&&root[2u]["translateX"].number()==-32&&root[2u]["translateY"].number()==48);
+}
+
+NX_TEST(studioWidgetResizeIsAtomicAndUndoable)
+{
+    BlueprintDocument doc;doc.create();std::string id,error;
+    NX_EXPECT(doc.createVisualAsset("widget",id,error)&&doc.appendVisualWidget(id,"button","Resize",error));
+    const auto* initial=doc.visualAsset(id);NX_EXPECT(initial!=nullptr);if(!initial)return;
+    const auto before=initial->source;
+    const auto revision=doc.revision();
+    NX_EXPECT(!doc.resizeVisualWidget(id,"item-1",4,8,0,20,error)&&doc.revision()==revision);
+    NX_EXPECT(doc.resizeVisualWidget(id,"item-1",-12,5,120,48,error));
+    const auto* page=doc.visualAsset(id);NX_EXPECT(page!=nullptr);if(!page)return;
+    JsonTree tree;NX_EXPECT(tree.parse(page->source.data(),page->source.size()));
+    const auto item=tree.root()[0u];
+    NX_EXPECT(item["width"].number()==120&&item["height"].number()==48&&item["translateX"].number()==-12&&item["translateY"].number()==5);
+    NX_EXPECT(doc.undo()&&doc.visualAsset(id)->source==before);
+}
+
+NX_TEST(studioGroupWidgetTranslationIsAtomic)
+{
+    BlueprintDocument doc;doc.create();std::string id,error;
+    NX_EXPECT(doc.createVisualAsset("widget",id,error)&&doc.appendVisualWidget(id,"button","A",error)&&doc.appendVisualWidget(id,"button","B",error));
+    const auto* initial=doc.visualAsset(id);NX_EXPECT(initial!=nullptr);if(!initial)return;
+    const std::string before=initial->source;
+    const auto revision=doc.revision();
+    NX_EXPECT(!doc.translateVisualWidgets(id,{{"item-1",20,30},{"missing",40,50}},error)&&doc.revision()==revision);
+    NX_EXPECT(doc.visualAsset(id)->source==before);
+    NX_EXPECT(!doc.translateVisualWidgets(id,{{"item-1",20,30},{"item-1",40,50}},error)&&doc.revision()==revision);
+    NX_EXPECT(doc.translateVisualWidgets(id,{{"item-1",20,30},{"item-2",-40,50}},error));
+    const auto* page=doc.visualAsset(id);NX_EXPECT(page!=nullptr);if(!page)return;
+    JsonTree tree;NX_EXPECT(tree.parse(page->source.data(),page->source.size()));
+    NX_EXPECT(tree.root()[0u]["translateX"].number()==20&&tree.root()[1u]["translateX"].number()==-40);
+    NX_EXPECT(doc.undo()&&doc.visualAsset(id)->source==before);
+    NX_EXPECT(doc.redo()&&doc.visualAsset(id)->source!=before);
+}
+
+NX_TEST(studioGroupWidgetResizeIsAtomic)
+{
+    BlueprintDocument doc;doc.create();std::string id,error;
+    NX_EXPECT(doc.createVisualAsset("widget",id,error)&&doc.appendVisualWidget(id,"button","A",error)&&doc.appendVisualWidget(id,"button","B",error));
+    const auto* initial=doc.visualAsset(id);NX_EXPECT(initial!=nullptr);if(!initial)return;
+    const std::string before=initial->source;const auto revision=doc.revision();
+    NX_EXPECT(!doc.resizeVisualWidgets(id,{{"item-1",20,30,40,50},{"item-2",0,0,0,20}},error)&&doc.revision()==revision);
+    NX_EXPECT(doc.visualAsset(id)->source==before);
+    NX_EXPECT(doc.resizeVisualWidgets(id,{{"item-1",20,30,40,50},{"item-2",-40,50,80,90}},error));
+    const auto* page=doc.visualAsset(id);NX_EXPECT(page!=nullptr);if(!page)return;
+    JsonTree tree;NX_EXPECT(tree.parse(page->source.data(),page->source.size()));
+    NX_EXPECT(tree.root()[0u]["width"].number()==40&&tree.root()[1u]["height"].number()==90);
+    NX_EXPECT(doc.undo()&&doc.visualAsset(id)->source==before);
+    NX_EXPECT(doc.redo()&&doc.visualAsset(id)->source!=before);
+}
+
+NX_TEST(nativeStudioScriptObjectSites)
+{
+    BlueprintDocument doc;doc.create();std::string error;
+    const auto owner=doc.graphs[0].owner;
+    NX_EXPECT(doc.addNode(0,"api:Space:Space::spawn:Vec3",100,100,error));
+    NX_EXPECT(doc.setInputValue(0,1,"place","1,2,3",error));
+    NX_EXPECT(doc.connect(0,0,"then",1,"in",error));
+    auto rows=studioScriptObjects(doc,owner);
+    NX_EXPECT(rows.size()==1);
+    if(rows.size()==1){NX_EXPECT(rows[0].marker);NX_EXPECT(rows[0].xyz[0]==1&&rows[0].xyz[1]==2&&rows[0].xyz[2]==3);}
+    NX_EXPECT(doc.addNode(0,"api:Space:Space::spawn:Vec3",200,100,error));
+    rows=studioScriptObjects(doc,owner);
+    NX_EXPECT(rows.size()==2);
+    if(rows.size()==2)NX_EXPECT(!rows[1].marker);
+    NX_EXPECT(doc.addNode(0,"make:Vec3",300,100,error));
+    NX_EXPECT(doc.setInputValue(0,3,"x","4",error)&&doc.setInputValue(0,3,"y","5",error)&&doc.setInputValue(0,3,"z","6",error));
+    NX_EXPECT(doc.connect(0,3,"result",1,"place",error));
+    rows=studioScriptObjects(doc,owner);
+    if(rows.size()==2)NX_EXPECT(rows[0].marker&&rows[0].xyz[2]==6);
+}
+
+NX_TEST(nativeReviewedForestPreviewSource)
+{
+    std::string preview;
+    const std::string original=studioReviewedForestSource;
+    NX_EXPECT(studioForestPreviewSource(original,true,preview)&&preview.find("trees = 500;")!=std::string::npos);
+    NX_EXPECT(studioForestPreviewSource(original,false,preview)&&preview.find("trees = 2000;")!=std::string::npos);
+    NX_EXPECT(!studioForestPreviewSource(original+"// changed",true,preview));
+    NX_EXPECT(original.find("App::platform == \"Original Xbox\" ? 500 : 2000")!=std::string::npos);
+}
+
+NX_TEST(nativeBoundedScriptConstructionPreview)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    NX_EXPECT(doc.addNode(0,"api:Space:Space::spawn:Vec3",100,100,error));
+    NX_EXPECT(doc.setInputValue(0,1,"place","1,2,3",error)&&doc.connect(0,0,"then",1,"in",error));
+    NX_EXPECT(studioProceduralPreviewSource(doc,"Screen",source,error));
+    NX_EXPECT(source.find("Space::spawn")!=std::string::npos);
+    NX_EXPECT(doc.addNode(0,"api:Save:Save::set:string,string",300,100,error));
+    NX_EXPECT(!studioProceduralPreviewSource(doc,"Screen",source,error));
+    NX_EXPECT(studioProceduralAssetPath("shared:model/pine.glb")&&!studioProceduralAssetPath("https://example.com/a.glb")&&!studioProceduralAssetPath("asset:../private"));
 }

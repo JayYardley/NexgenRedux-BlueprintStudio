@@ -113,6 +113,10 @@ namespace nx
         float radius;            // of the area they start in
         float fadeIn;            // part of their life
         float spin;              // degrees a second, at most, in space
+        // In space, kept and moved on the GPU where it can: many more, as many as `most`, swirled by turbulence.
+        bool gpu;
+        u32 most;
+        float turbulence;        // metres a second each second
     };
 
     struct Particle
@@ -294,6 +298,8 @@ namespace nx
         // The first, or nullptr. No reference is added.
         asIScriptObject* behaviour(u32 id) const;
         asIScriptObject* behaviourAt(u32 id, u32 index) const;
+        // Debug sampling only: return the live owner of a genuinely attached object.
+        u32 debugBehaviourOwner(asIScriptObject* object) const;
 
         // --- Files ---
 
@@ -414,6 +420,7 @@ namespace nx
     private:
         friend struct EntityRef;
         friend class Space;
+        friend class Particles3;
 
         static constexpr u32 kNone = 0xFFFFFFFF;
         static constexpr u32 kIndexBits = 16;
@@ -666,6 +673,7 @@ namespace nx
         int m_lightLayer = 32767;
         Asset* m_lightMap = nullptr;            // a picture the size of the screen, made when first wanted
         GrowArray<Vec2> m_lightEdges;           // pairs: what is in the way of a light, found again each frame
+        GrowArray<u32> m_lightShapes;           // for each pair: 0 for a wall, otherwise which occluder it is round
         GrowArray<float> m_lightAngles;
         void drawLights(Canvas& canvas, const float (&view)[4]);
         void lightEdges(const float (&box)[4]);

@@ -1,7 +1,9 @@
 #include "test.h"
 #include "rig.h"
+#include "bindings/script_refs.h"
 
-#include "assets/formats.h"
+#include "formats/formats.h"
+#include <vector>
 #include "canvas/look.h"
 
 #include <math.h>
@@ -253,6 +255,11 @@ NX_TEST(savesComeBack)
         other.init(platform, "t");
         NX_EXPECT(other.flush());
     }
+    // Cut short: what came whole before is kept, and what isn't a string is passed over.
+    platform.saved = "{\"a\": \"b\", \"n\": 3, \"deep\": [[{\"x\": \"y\"}]], \"c\": \"d\", \"e\": \"cut";
+    Save cut;
+    cut.init(platform, "t");
+    NX_EXPECT(strcmp(cut.get("a", ""), "b") == 0 && strcmp(cut.get("c", ""), "d") == 0 && strcmp(cut.get("e", "none"), "none") == 0 && strcmp(cut.get("n", "none"), "none") == 0);
 }
 
 NX_TEST(soundsFromScripts)
@@ -437,7 +444,7 @@ NX_TEST(eachMachineSaysWhatItHas)
                 "  int here = (Xbox::available ? 1 : 0) + (Xbox360::available ? 1 : 0) + (XboxOne::available ? 1 : 0) + (Windows::available ? 1 : 0) + (Mac::available ? 1 : 0) + (Linux::available ? 1 : 0);"
                 "  Save::set(\"here\", formatInt(here));"
                 "  Save::set(\"named\", (Windows::available ? Windows::version + Windows::computer : Mac::available ? Mac::version : Linux::available ? Linux::distribution + Linux::kernel : \"x\") != \"\" ? \"yes\" : \"no\");"
-                "  Save::set(\"elsewhere\", Xbox360::cpuTemperature == -1 && Xbox360::kernel == \"\" && XboxOne::model == \"\" && !Xbox360::launch(\"nowhere\") ? \"yes\" : \"no\");"
+                "  Save::set(\"elsewhere\", Xbox360::cpuTemperature == -1 && Xbox360::text(Xbox360::Text::Kernel) == \"\" && XboxOne::model == \"\" && !Xbox360::launch(\"nowhere\") ? \"yes\" : \"no\");"
                 "  int battery = Windows::battery + Mac::battery + Linux::battery;"
                 "  Save::set(\"battery\", battery >= -3 && battery <= 100 ? \"yes\" : \"no\"); }"
                 "void draw(Canvas@ c) {} }");
@@ -482,4 +489,207 @@ NX_TEST(menusAreDrawnByScript)
     w.step(5);
     w.press(Action::Menu);
     NX_EXPECT(w.screens.menuOpen() && !w.screens.failed());
+}
+
+NX_TEST(ddsTexturesAreRead)
+{
+    // 6 by 5 in DXT5: 8 by 8 of blocks, four of sixteen bytes; then the same as a DX10 file's BC1, and refused kinds.
+    std::vector<u8> file(128 + 64);
+    memcpy(file.data(), "DDS ", 4);
+    file[4] = 124;
+    file[12] = 5;
+    file[16] = 6;
+    memcpy(file.data() + 84, "DXT5", 4);
+    gpu::TextureData data;
+    NX_EXPECT(isDdsTexture(file.data(), file.size()));
+    NX_EXPECT(readDdsTexture(file.data(), file.size(), data) && data.width == 6 && data.height == 5 && data.fullWidth == 8 && data.fullHeight == 8 &&
+              data.format == gpu::PixelFormat::Bc3 && data.pixels == file.data() + 128);
+    NX_EXPECT(!readDdsTexture(file.data(), file.size() - 1, data));
+    std::vector<u8> ten(148 + 32);
+    memcpy(ten.data(), file.data(), 128);
+    memcpy(ten.data() + 84, "DX10", 4);
+    ten[128] = 71;
+    NX_EXPECT(readDdsTexture(ten.data(), ten.size(), data) && data.format == gpu::PixelFormat::Bc1 && data.pixels == ten.data() + 148);
+    ten[128] = 98;   // BC7: not here
+    NX_EXPECT(!readDdsTexture(ten.data(), ten.size(), data));
+    memcpy(file.data() + 84, "DXT3", 4);
+    NX_EXPECT(!readDdsTexture(file.data(), file.size(), data));
+
+    // As an asset, from its first bytes.
+    Rig w;
+    memcpy(file.data() + 84, "DXT5", 4);
+    w.platform.extraPath = "showcase/x.dds";
+    w.platform.extraText.assign(reinterpret_cast<const char*>(file.data()), file.size());
+    Asset* t = w.assets.texture("showcase/x.dds");
+    w.assets.finish();
+    NX_EXPECT(t && t->ready && !t->failed && t->width == 6 && t->height == 5);
+    w.assets.release(t);
+}
+
+NX_TEST(keysButtonsAndGestures)
+{
+    Input input;
+    InputState state;
+    const float dt = 1.0f / 60;
+    const auto step = [&] { input.update(state, dt); state.settle(); };   // a frame, then the next one starts
+    // A key and the side buttons: down and up, once each.
+    state.keys[static_cast<size_t>(Key::K)] = true;
+    state.mouseButtons[3] = true;
+    step();
+    NX_EXPECT(input.keyPressed(Key::K) && input.mousePressed(3) && !input.keyReleased(Key::K));
+    step();
+    NX_EXPECT(!input.keyPressed(Key::K) && !input.mousePressed(3));
+    state.keys[static_cast<size_t>(Key::K)] = false;
+    state.mouseButtons[3] = false;
+    state.wheelX += 2;
+    step();
+    NX_EXPECT(input.keyReleased(Key::K) && input.mouseReleased(3) && input.wheelAcross() == 2);
+    // A tap, then another there at once: a double.
+    const auto tap = [&](float x, float y)
+    {
+        state.touch(1, x, y, true);
+        step();
+        step();
+        state.touch(1, x, y, false);
+        step();
+    };
+    tap(100, 100);
+    NX_EXPECT(input.tapped() && !input.doubleTapped() && input.tapPlace().x == 100);
+    tap(104, 102);
+    NX_EXPECT(input.tapped() && input.doubleTapped());
+    // A swipe: quickly a long way, to the right.
+    state.touch(2, 100, 300, true);
+    step();
+    state.touch(2, 200, 305, true);
+    step();
+    state.touch(2, 300, 310, true);
+    step();
+    state.touch(2, 300, 310, false);
+    step();
+    NX_EXPECT(!input.tapped() && input.swiped().x == 200 && input.swiped().y == 10);
+    // Held still: a long press, once.
+    state.touch(3, 50, 50, true);
+    bool pressed = false;
+    int times = 0;
+    for (int i = 0; i < 60; i++)
+    {
+        step();
+        times += input.longPressed() ? 1 : 0;
+        pressed = pressed || input.longPressed();
+    }
+    state.touch(3, 50, 50, false);
+    step();
+    NX_EXPECT(pressed && times == 1 && !input.tapped());
+    // Two fingers: twice as far apart, and turned a quarter round.
+    state.touch(4, 0, 0, true);
+    state.touch(5, 100, 0, true);
+    step();
+    state.touch(4, 0, 0, true);
+    state.touch(5, 0, 200, true);
+    step();
+    NX_EXPECT(fabsf(input.pinch() - 2) < 0.001f && fabsf(input.twist() - 90) < 0.01f && fabsf(input.twoFingerMove().x + 50) < 0.001f);
+    state.touch(4, 0, 0, false);
+    state.touch(5, 0, 0, false);
+    step();
+}
+
+NX_TEST(inputIsRecordedAndReplayed)
+{
+    Input input;
+    InputState state;
+    const float dt = 1.0f / 60;
+    input.update(state, dt);
+    input.record();
+    // Right held for two steps, a word typed, the wheel turned, a pad's stick pushed.
+    state.keys[static_cast<size_t>(Key::Right)] = true;
+    input.update(state, dt);
+    state.type('h');
+    state.type('i');
+    state.wheel += 3;
+    state.pads[0].connected = true;
+    state.pads[0].leftX = 0.5f;
+    input.update(state, dt);
+    state.keys[static_cast<size_t>(Key::Right)] = false;
+    input.update(state, dt);
+    const std::string kept = input.stopRecording();
+    NX_EXPECT(!input.recording() && kept.size() > 12);
+    // Little-endian whatever made it, so it plays the same on the Xbox 360: a step's size, then three steps, the
+    // first's keys first, Right held.
+    const u32 stepBytes = static_cast<u32>(static_cast<u8>(kept[8])) | static_cast<u32>(static_cast<u8>(kept[9])) << 8 |
+                          static_cast<u32>(static_cast<u8>(kept[10])) << 16 | static_cast<u32>(static_cast<u8>(kept[11])) << 24;
+    const size_t right = static_cast<size_t>(Key::Right);
+    NX_EXPECT(stepBytes > 0 && kept.size() == 12 + 3 * static_cast<size_t>(stepBytes) && ((static_cast<u8>(kept[12 + right / 8]) >> (right % 8)) & 1) == 1);
+    // Played back while nothing is touched: the same, step by step.
+    InputState idle;
+    idle.wheel = 50;   // what the devices say now doesn't matter
+    NX_EXPECT(input.replay(kept) && input.replaying());
+    input.update(idle, dt);
+    NX_EXPECT(input.held(Action::Right) && input.pressed(Action::Right));
+    input.update(idle, dt);
+    NX_EXPECT(input.held(Action::Right) && input.typedCount() == 2 && input.typed(0) == 'h' && input.wheel() == 3 && input.raw().pads[0].leftX == 0.5f);
+    input.update(idle, dt);
+    NX_EXPECT(input.released(Action::Right));
+    input.update(idle, dt);
+    NX_EXPECT(!input.replaying() && !input.held(Action::Right));
+    NX_EXPECT(!input.replay("not one"));
+}
+
+NX_TEST(theEngineKeepsTheWindowAndTheGameTheRest)
+{
+    Rig r;
+    r.platform.platformName = "Windows";
+    r.net.setMeetingPlace("games.example.com");
+    saveSettings(r.services, true);
+    NX_EXPECT(strcmp(r.save.get("window.size", ""), "1280 720") == 0 && strcmp(r.save.get("window.place", ""), "100 80") == 0);
+    NX_EXPECT(strcmp(r.save.get("window.fullscreen", ""), "0") == 0 && strcmp(r.save.get("window.vsync", ""), "1") == 0);
+    NX_EXPECT(strcmp(r.save.get("meeting", ""), "") == 0);   // the game's to keep
+    // Maximised: its size and place as they were before.
+    r.platform.big = true;
+    r.platform.x = 0;
+    saveSettings(r.services, true);
+    NX_EXPECT(strcmp(r.save.get("window.place", ""), "100 80") == 0 && strcmp(r.save.get("window.maximised", ""), "1") == 0);
+    // Opened again as it was left.
+    r.save.set("window.size", "800 600");
+    r.save.set("window.place", "50 60");
+    r.save.set("window.fullscreen", "1");
+    r.save.set("window.vsync", "0");
+    r.platform.big = false;
+    loadSettings(r.services, true);
+    NX_EXPECT(r.platform.width == 800 && r.platform.height == 600 && r.platform.x == 50 && r.platform.y == 60);
+    NX_EXPECT(r.platform.big && r.platform.isFull && !windowWaits());
+    // Not where no display is any more; nor in a run to repeat, nor on a console.
+    r.platform.x = r.platform.y = 0;
+    r.platform.seen = false;
+    loadSettings(r.services, true);
+    NX_EXPECT(r.platform.x == 0 && r.platform.y == 0);
+    r.platform.seen = true;
+    r.platform.isFull = false;
+    loadSettings(r.services, false);
+    NX_EXPECT(!r.platform.isFull);
+    r.platform.platformName = "Xbox";
+    loadSettings(r.services, true);
+    NX_EXPECT(!r.platform.isFull);
+    setWindowWaits(true);
+}
+
+NX_TEST(theSettingsFileHasEverySettingFromTheFirstRun)
+{
+    Rig r;
+    r.platform.platformName = "Windows";
+    r.save.set("volume", "0.50");
+    loadSettings(r.services, true);
+    // What was there stays; what wasn't is there now, as it starts.
+    NX_EXPECT(strcmp(r.save.get("volume", ""), "0.50") == 0);
+    NX_EXPECT(strcmp(r.save.get("gpu", "?"), "") == 0 && strcmp(r.save.get("rumble", ""), "1") == 0 && strcmp(r.save.get("stickPointer", ""), "0") == 0);
+    NX_EXPECT(strcmp(r.save.get("window.vsync", ""), "1") == 0 && strcmp(r.save.get("window.fullscreen", ""), "0") == 0 && strcmp(r.save.get("volume2", ""), "1.00") == 0);
+    NX_EXPECT(*r.save.get("bindings", "") != 0);
+    setWindowWaits(true);
+}
+
+NX_TEST(screensForOtherMachinesAreLeftOut)
+{
+    NX_EXPECT(Screens::madeFor("xboxog", "Original Xbox") && !Screens::madeFor("xboxog", "Windows"));
+    NX_EXPECT(Screens::madeFor("desktop", "Linux") && Screens::madeFor("desktop", "macOS") && !Screens::madeFor("desktop", "Xbox 360"));
+    NX_EXPECT(Screens::madeFor("windows, xbox360", "Xbox 360") && Screens::madeFor("uwp,xboxone", "Xbox") && !Screens::madeFor("xboxone", "Windows UWP"));
+    NX_EXPECT(!Screens::madeFor("", "Windows") && !Screens::madeFor("windowsx", "Windows"));
 }
