@@ -1003,12 +1003,12 @@ namespace nx
         // change only range targets, not scenery or arbitrary actors.
         const auto shooter=variable(weapon,"hero",false,24,260),gunRef=variable(weapon,"weapon",false,24,440);
         const auto feetAt=add(weapon,"api:Entity:get_place:Entity@",340,260),eyeH=variable(weapon,"eyeHeight",false,24,620),
-            heading=variable(weapon,"yaw",false,24,800),elevation=variable(weapon,"pitch",false,24,980);
+            weaponYaw=variable(weapon,"yaw",false,24,800),elevation=variable(weapon,"pitch",false,24,980);
         const auto eyeAt=add(weapon,"player:eye",700,260),direction=add(weapon,"player:target",700,520),
             rightYaw=add(weapon,"add:float",340,800),right=add(weapon,"player:target",700,850);
         wire(weapon,shooter,"value",feetAt,"target");wire(weapon,feetAt,"result",eyeAt,"feet");wire(weapon,eyeH,"value",eyeAt,"height");
-        value(weapon,direction,"eye","0,0,0");wire(weapon,heading,"value",direction,"yaw");wire(weapon,elevation,"value",direction,"pitch");
-        wire(weapon,heading,"value",rightYaw,"a");value(weapon,rightYaw,"b","90");value(weapon,right,"eye","0,0,0");wire(weapon,rightYaw,"result",right,"yaw");value(weapon,right,"pitch","0");
+        value(weapon,direction,"eye","0,0,0");wire(weapon,weaponYaw,"value",direction,"yaw");wire(weapon,elevation,"value",direction,"pitch");
+        wire(weapon,weaponYaw,"value",rightYaw,"a");value(weapon,rightYaw,"b","90");value(weapon,right,"eye","0,0,0");wire(weapon,rightYaw,"result",right,"yaw");value(weapon,right,"pitch","0");
         const auto forwardOffset=add(weapon,"multiply:Vec3",1080,520),sideOffset=add(weapon,"multiply:Vec3",1080,850);
         wire(weapon,direction,"result",forwardOffset,"a");value(weapon,forwardOffset,"b","0.65");
         wire(weapon,right,"result",sideOffset,"a");value(weapon,sideOffset,"b",third?"0.43":"0.32");
@@ -1026,7 +1026,7 @@ namespace nx
         {
             const auto distance=variable(weapon,"cameraDistance",false,340,1180);
             origin=add(weapon,"player:chase-camera",1080,1180);
-            wire(weapon,eyeAt,"result",origin,"pivot");wire(weapon,heading,"value",origin,"yaw");wire(weapon,elevation,"value",origin,"pitch");wire(weapon,distance,"value",origin,"distance");
+            wire(weapon,eyeAt,"result",origin,"pivot");wire(weapon,weaponYaw,"value",origin,"yaw");wire(weapon,elevation,"value",origin,"pitch");wire(weapon,distance,"value",origin,"distance");
         }
         const auto range=variable(weapon,"shotRange",false,1810,650),ray=add(weapon,"multiply:Vec3",2170,650),end=add(weapon,"add:Vec3",2550,650);
         wire(weapon,direction,"result",ray,"a");wire(weapon,range,"value",ray,"b");wire(weapon,origin,"result",end,"a");wire(weapon,ray,"result",end,"b");
