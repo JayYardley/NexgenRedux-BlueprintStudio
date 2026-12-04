@@ -83,7 +83,8 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     if(!channel.times||!channel.values){memFree(channel.times);memFree(channel.values);return;}
     channel.times[0]=0;channel.times[1]=2;
     const float values[]={0,2,0,0,6,0};memcpy(channel.values,values,sizeof(values));
-    model.channels.push(channel);model.animations.push(clip);
+    model.channels.push(channel);snprintf(clip.name,sizeof(clip.name),"Move");model.animations.push(clip);
+    ModelAnimation rest{};snprintf(rest.name,sizeof(rest.name),"Rest");rest.length=1;rest.root=-1;model.animations.push(rest);
     Asset asset;asset.model=&model;
     BlueprintDocument doc;doc.create();std::string id,error,source;
     if(!doc.createVisualAsset("actor",id,error)||!doc.visualActorSource(id,source,error)){NX_EXPECT(false);return;}
@@ -97,6 +98,14 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(studioSeekAnimation(look,1)&&space.editorBonePositions(entity,positions)==2);
     NX_EXPECT(fabsf(positions[0].x-4)<0.001f&&fabsf(positions[0].y-4)<0.001f&&fabsf(positions[1].y-8)<0.001f);
     NX_EXPECT(studioSeekAnimation(look,2)&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-10)<0.001f);
+    NX_EXPECT(!studioSelectBlend(space,entity,0,0,0,0.5f));
+    NX_EXPECT(studioSelectBlend(space,entity,0,1,0.5f,0.5f));
+    NX_EXPECT(fabsf(studioBlendDuration(look)-1.5f)<0.001f);
+    NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-7)<0.001f);
+    NX_EXPECT(studioSeekBlend(look,0.5f,1)&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
+    NX_EXPECT(studioSeekBlend(look,0.95f,1)&&studioAdvanceBlend(look,0.1f,true)&&fabsf(look->time-0.05f)<0.001f);
+    NX_EXPECT(!studioSeekBlend(look,NAN,0.5f));
+    NX_EXPECT(studioSelectAnimation(space,entity,0)&&studioAnimationClip(look)&&studioBlendDuration(look)==0);
     look->model=original;look->animation=-1;
     StudioBonePoint points[3];points[0].screen={10,10};points[0].visible=true;
     points[1].screen={15,10};points[1].visible=true;points[2].screen={14,10};

@@ -316,6 +316,9 @@ namespace nx
         unsigned m_actorAnimationEntity=0;
         bool m_actorAnimationSkeleton=false;
         int m_actorAnimationBone=-1;
+        bool m_actorBlendPreview=false,m_actorBlendDrag=false;
+        unsigned m_actorBlendA=0,m_actorBlendB=1;
+        float m_actorBlendWeight=0.5f;
         void drawActorSkeleton(Canvas& canvas,float right);
         double m_actorAnimationClock=0;
         bool updateActorAnimation(Services& services,float x,float y,bool left,bool click,float right);

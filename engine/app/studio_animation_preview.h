@@ -42,6 +42,56 @@ namespace nx
         return studioSeekAnimation(look,0);
     }
 
+    // The engine stores blend time as normalized gait phase, not seconds.
+    inline bool studioBlendAvailable(const ModelData* model,u32 a,u32 b)
+    {
+        if(!model||a==b||a>255||b>255||a>=model->animations.count()||b>=model->animations.count())return false;
+        const auto& x=model->animations[a];const auto& y=model->animations[b];
+        return x.name[0]&&y.name[0]&&model->findAnimation(x.name)==static_cast<int>(a)&&
+            model->findAnimation(y.name)==static_cast<int>(b)&&std::isfinite(x.length)&&std::isfinite(y.length)&&x.length>0&&y.length>0;
+    }
+
+    inline bool studioSeekBlend(Appearance* look,float phase,float weight)
+    {
+        const auto* model=studioAnimationModel(look);
+        if(!model||!look->moves||look->moves->blendCount!=2||studioAnimationClip(look)||
+            look->animation>=-1||!std::isfinite(phase)||!std::isfinite(weight))return false;
+        auto& m=*look->moves;
+        if(!studioBlendAvailable(model,m.blend[0],m.blend[1]))return false;
+        look->time=std::clamp(phase,0.f,1.f);m.blendBy=std::clamp(weight,0.f,1.f);
+        look->change=0;look->speed=0;look->bentReady=false;
+        return true;
+    }
+
+    inline bool studioSelectBlend(Space& space,u32 entity,u32 a,u32 b,float phase,float weight)
+    {
+        auto* look=space.getAppearance(entity);
+        const auto* model=studioAnimationModel(look);
+        if(!studioBlendAvailable(model,a,b)||!std::isfinite(phase)||!std::isfinite(weight))return false;
+        const char* names[]={model->animations[a].name,model->animations[b].name};
+        const float at[]={0,1};
+        return space.blend(entity,names,at,2,0)&&studioSeekBlend(look,phase,weight);
+    }
+
+    inline float studioBlendDuration(const Appearance* look)
+    {
+        const auto* model=studioAnimationModel(look);
+        if(!model||!look->moves||look->moves->blendCount!=2||look->animation>=-1)return 0;
+        const auto& m=*look->moves;
+        if(!studioBlendAvailable(model,m.blend[0],m.blend[1])||!std::isfinite(m.blendBy))return 0;
+        const float a=model->animations[m.blend[0]].length,b=model->animations[m.blend[1]].length;
+        return a+(b-a)*std::clamp(m.blendBy,0.f,1.f);
+    }
+
+    inline bool studioAdvanceBlend(Appearance* look,float delta,bool loop)
+    {
+        const float duration=studioBlendDuration(look);
+        if(duration<=0||!std::isfinite(delta)||delta<0||!std::isfinite(look->time))return false;
+        float phase=look->time+std::min(delta,0.1f)/duration;
+        if(loop&&phase>=1)phase=std::fmod(phase,1.f);
+        return studioSeekBlend(look,phase,look->moves->blendBy)&&(loop||phase<1);
+    }
+
     // Project each real joint once; skip points behind the camera or outside the viewport.
     struct StudioBonePoint {Vec2 screen;bool visible=false;};
     inline u32 studioProjectSkeleton(Space& space,u32 entity,StudioBonePoint (&points)[kModelBones],
