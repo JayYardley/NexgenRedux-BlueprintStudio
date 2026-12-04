@@ -245,3 +245,7 @@ Preserved original convex ID with native follow=false default, legacy global Tra
 ## Merge candidate
 
 All tracked source conflict resolutions are staged. Record the real upstream parent in the isolated integration branch, then regenerate catalogues and run verification. Neither production branch is to be promoted before verification; the historical native conflict inventory is not an outstanding checklist.
+
+## Native verification follow-up
+
+Catalogue regeneration at 37513318 passed 53 compiler tests, 1448 API nodes and 2025 total native catalogue entries. First native run 47262915280 exposed relocated formats/formats.h (fixed bcc08625) and MSVC C2360/C2361: scoped WM_SYSKEYDOWN/UP handler now prevents jumps across altKey initialization. Reverification required; no release or production promotion.

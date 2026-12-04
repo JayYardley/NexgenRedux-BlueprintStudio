@@ -1191,6 +1191,7 @@ namespace nx
                     break;
                 case WM_SYSKEYDOWN:
                 case WM_SYSKEYUP:
+                {
                     // Alt and Enter: full-screen, or back.
                     if (message == WM_SYSKEYDOWN && wParam == VK_RETURN && (HIWORD(lParam) & KF_ALTDOWN) && !(HIWORD(lParam) & KF_REPEAT))
                     {
@@ -1207,6 +1208,7 @@ namespace nx
                         return 0;
                     }
                     break;
+                }
                 case WM_KEYDOWN:
                 case WM_KEYUP:
                     m_input.press(translateKey(static_cast<u32>(wParam)), message == WM_KEYDOWN);
