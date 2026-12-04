@@ -2,6 +2,7 @@
 #include "assets/assets.h"
 #include "assets/model.h"
 #include "scene/space.h"
+#include "scene/pose_graph_runtime.h"
 #include <algorithm>
 #include <cmath>
 
@@ -11,6 +12,25 @@ namespace nx
     // a World, scripts, physics, root motion, or other actors.
     inline const ModelData* studioAnimationModel(const Appearance* look)
     {return look&&look->model?look->model->model:nullptr;}
+
+    inline bool studioSeekPoseGraph(Appearance* look,float phase)
+    {
+        if(!look||!look->poseGraph||!seekPoseGraph(look->poseGraph->playback,phase))return false;
+        look->bentReady=false;return true;
+    }
+
+    inline bool studioAdvancePoseGraph(Appearance* look,float seconds,bool loop)
+    {
+        if(!look||!look->poseGraph||!std::isfinite(seconds)||seconds<0)return false;
+        auto& instance=*look->poseGraph;
+        auto& transport=instance.playback;
+        if(instance.graph.duration<=0)return false;
+        const float previous=transport.phase;
+        transport.playing=true;transport.loop=loop;
+        if(!advancePoseGraph(instance.graph,transport,std::min(seconds,0.1f)))return false;
+        if(previous!=transport.phase)look->bentReady=false;
+        return transport.playing;
+    }
 
     inline const ModelAnimation* studioAnimationClip(const Appearance* look)
     {

@@ -214,6 +214,14 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     space.update(0.25f);
     NX_EXPECT(!look->pendingPoseGraph&&look->poseGraph&&space.editorBonePositions(entity,positions)==2);
     NX_EXPECT(fabsf(positions[1].y-6.5f)<0.001f);
+    NX_EXPECT(studioSeekPoseGraph(look,0.5f)&&space.editorBonePositions(entity,positions)==2);
+    NX_EXPECT(fabsf(positions[1].y-7)<0.001f);
+    const auto actorPlace=space.worldPlace(entity);
+    NX_EXPECT(studioAdvancePoseGraph(look,1,true)&&fabsf(look->poseGraph->playback.phase-0.6f)<0.001f);
+    NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-7.2f)<0.001f);
+    NX_EXPECT(space.worldPlace(entity).y==actorPlace.y);
+    NX_EXPECT(studioSeekPoseGraph(look,0.95f)&&!studioAdvancePoseGraph(look,0.1f,false)&&look->poseGraph->playback.phase==1);
+    NX_EXPECT(!studioSeekPoseGraph(look,NAN)&&!studioAdvancePoseGraph(look,-1,true));
     space.clearPoseGraph(entity);
     look->model=original;look->animation=-1;
     StudioBonePoint points[3];points[0].screen={10,10};points[0].visible=true;

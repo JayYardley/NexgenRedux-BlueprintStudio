@@ -329,3 +329,7 @@ Space can explicitly bind a compiled graph to an already-loaded model actor and 
 ### Persistent actor Animation Blueprint references and loader (development)
 
 Model components can select a stable Animation Blueprint asset reference; resolved runtime actor JSON embeds the latest graph and native loading binds it as soon as the model arrives. Inheritance overrides and undo preserve source IDs; dangling references prevent deletion. Initial actor Details selector cycles available animation assets. Next improve the picker and animation preview transport, verify actual imported skinned models and exported game playback, then state-machine graph authoring. Physical Xbox profiling remains required.
+
+### Actor Animation Blueprint picker and preview transport (development)
+
+The actor component inspector uses a compact scrolling animation asset combo. The actor Animation Studio transport can play/pause/loop and scrub the bound graph in its native skinned viewport without advancing gameplay. This is not yet the independent Animation Blueprint canvas mesh preview. Next verify imported skinned models and export, add graph canvas mesh inspection and state machine authoring.

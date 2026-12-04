@@ -313,7 +313,9 @@ namespace nx
         int m_actorAxis=-1;
         std::vector<std::string> m_actorAxisValues;
         bool m_actorCollision=true,m_actorOrbit=false;
-        bool m_actorCollisionMenu=false;
+        bool m_actorCollisionMenu=false,m_actorPoseMenu=false;
+        float m_actorPoseMenuY=0;
+        size_t m_actorPoseMenuFirst=0;
         bool m_actorAnimationOpen=false,m_actorAnimationPlaying=false,m_actorAnimationLoop=true,m_actorAnimationScrub=false;
         unsigned m_actorAnimationEntity=0;
         bool m_actorAnimationSkeleton=false;

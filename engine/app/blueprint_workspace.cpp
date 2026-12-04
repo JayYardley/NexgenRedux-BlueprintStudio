@@ -6607,7 +6607,7 @@ namespace nx
             return actorColliderCount;
         }
         constexpr const char* actorProperties[]={"name","place","angles","size","model","behaviour","camera","collision","mass","friction","bounce","gravity","animate","colliderAt","wall","group","hits","light","lightIntensity","range","lightShadows","spotAngle","spotSoftness","bakeSourceRadius","probeRadius","probeAmbient","probeRefresh","probeBox","animationBlueprint"};
-        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group","Light RGBA","Light intensity","Light radius","Cast light shadows","Spot cone degrees","Spot edge softness","Baked source radius (0 = hard)","Probe influence radius","Probe ambient contribution","Probe refresh seconds (0 = static)","Probe box half extents XYZ","Animation Blueprint (click to cycle)"};
+        constexpr const char* actorPropertyLabels[]={"Name","Location","Rotation","Scale","Model","Behaviour","Camera FOV","Collision","Mass","Friction","Bounce","Gravity","Animation","Collider offset XYZ","Solid wall","Collision group","Overlap group","Light RGBA","Light intensity","Light radius","Cast light shadows","Spot cone degrees","Spot edge softness","Baked source radius (0 = hard)","Probe influence radius","Probe ambient contribution","Probe refresh seconds (0 = static)","Probe box half extents XYZ","Animation Blueprint"};
         std::string actorVector(JsonTree::Value v,const std::string& property)
         {
             std::string result;const float fallback=property=="size"?1.f:0.f;
@@ -6675,7 +6675,7 @@ namespace nx
     }
     void BlueprintWorkspace::leaveActorViewport(bool library)
     {
-        saveActorTab();cancelActorDrag();m_actorOrbit=false;m_actorCollisionMenu=false;m_actorAnimationOpen=false;m_actorEditor=false;m_assetBrowser=library;releasePlacementPreview();
+        saveActorTab();cancelActorDrag();m_actorOrbit=false;m_actorCollisionMenu=false;m_actorPoseMenu=false;m_actorAnimationOpen=false;m_actorEditor=false;m_assetBrowser=library;releasePlacementPreview();
         for(const auto& tab:m_actorTabs)if(tab.id==m_actorTabId)
         {
             const auto found=std::find_if(m_document.graphs.begin(),m_document.graphs.end(),[&](const BlueprintDocument::Graph& g){return g.owner==tab.returnGraph.first&&g.name==tab.returnGraph.second;});
@@ -6700,7 +6700,7 @@ namespace nx
                 tab.screen=std::find(screens.begin(),screens.end(),m_actorTabScreen)!=screens.end()?m_actorTabScreen:(screens.empty()?std::string():screens.front());
             m_actorTabs.push_back(std::move(tab));found=m_actorTabs.end()-1;
         }
-        m_actorCollisionMenu=false;m_actorEditor=true;m_assetBrowser=true;m_assetLibrary=true;m_visualSelection=selected;
+        m_actorCollisionMenu=false;m_actorPoseMenu=false;m_actorEditor=true;m_assetBrowser=true;m_assetLibrary=true;m_visualSelection=selected;
         m_actorTabId=selected;m_actorTabScreen=found->screen;
         m_visualInspector=m_visualPhysics=m_visualPlacement=m_widgetDesigner=false;
         m_visualComponent=found->component;m_visualComponentFirst=found->first;m_visualInput=0;m_actorDetailsScroll=found->detailsScroll;
@@ -6812,8 +6812,10 @@ namespace nx
             m_actorAnimationEntity=id;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
             if(!look->poseGraph&&!look->pendingPoseGraph&&!studioAnimationClip(look)&&model->animations.count())studioSelectAnimation(space,id,0);
         }
-        if(m_actorBlendPreview&&studioBlendDuration(look)<=0)m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
-        if(m_actorAnimationPlaying&&!(m_actorBlendPreview?studioAdvanceBlend(look,delta,m_actorAnimationLoop):studioAdvanceAnimation(look,delta,m_actorAnimationLoop)))m_actorAnimationPlaying=false;
+        const bool poseGraph=look->poseGraph!=nullptr;
+        if(poseGraph||(m_actorBlendPreview&&studioBlendDuration(look)<=0))m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
+        if(m_actorAnimationPlaying&&!(poseGraph?studioAdvancePoseGraph(look,delta,m_actorAnimationLoop):
+            m_actorBlendPreview?studioAdvanceBlend(look,delta,m_actorAnimationLoop):studioAdvanceAnimation(look,delta,m_actorAnimationLoop)))m_actorAnimationPlaying=false;
         if(m_actorAnimationBone>=0&&static_cast<u32>(m_actorAnimationBone)>=model->bones.count())m_actorAnimationBone=-1;
         const auto* clip=studioAnimationClip(look);
         StudioBlendDraft draft;
@@ -6845,13 +6847,13 @@ namespace nx
             else m_actorBlendDrag=false;
             return true;
         }
-        if((clip||m_actorBlendPreview)&&(m_actorAnimationScrub||(click&&in(x,y,trackLeft,top+48,trackRight,top+76))))
+        if((poseGraph||clip||m_actorBlendPreview)&&(m_actorAnimationScrub||(click&&in(x,y,trackLeft,top+48,trackRight,top+76))))
         {
             if(left&&trackRight>trackLeft)
             {
                 m_actorAnimationPlaying=false;m_actorAnimationScrub=true;
                 const float fraction=std::clamp((x-trackLeft)/(trackRight-trackLeft),0.f,1.f);
-                if(m_actorBlendPreview)studioSeekBlend(look,fraction,m_actorBlendWeight);else studioSeekAnimation(look,fraction*clip->length);
+                if(poseGraph)studioSeekPoseGraph(look,fraction);else if(m_actorBlendPreview)studioSeekBlend(look,fraction,m_actorBlendWeight);else studioSeekAnimation(look,fraction*clip->length);
             }
             else m_actorAnimationScrub=false;
             return true;
@@ -6899,6 +6901,16 @@ namespace nx
         if(y<top+22||y>=top+46||x<panelLeft+6||x>=panelRight-6)return true;
         const int control=static_cast<int>((x-panelLeft-6)/width);
         if(control==5){m_actorAnimationSkeleton=!m_actorAnimationSkeleton;return true;}
+        if(poseGraph)
+        {
+            if(control==2&&look->poseGraph->graph.duration>0)
+            {
+                if(!m_actorAnimationPlaying&&look->poseGraph->playback.phase>=1)studioSeekPoseGraph(look,0);
+                m_actorAnimationPlaying=!m_actorAnimationPlaying;
+            }
+            else if(control==3)m_actorAnimationLoop=!m_actorAnimationLoop;
+            return true;
+        }
         if(control==6)
         {
             m_actorAnimationPlaying=m_actorAnimationScrub=m_actorBlendDrag=m_actorBlendPointDrag=false;
@@ -7022,28 +7034,29 @@ namespace nx
         const auto* model=studioAnimationModel(look);
         const auto* clip=studioAnimationClip(look);
         c.clip(left+6,top,width-12,height);
-        const bool blending=m_actorBlendPreview&&studioBlendDuration(look)>0;
+        const bool poseGraph=look&&look->poseGraph;
+        const bool blending=!poseGraph&&m_actorBlendPreview&&studioBlendDuration(look)>0;
         StudioBlendDraft draft;
         const bool hasDraft=blending&&draft.read(look);
-        const std::string heading=hasDraft?std::string("BLEND SPACE / ")+std::to_string(draft.count)+" samples":clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
+        const std::string heading=poseGraph?"ANIMATION BLUEPRINT / Skinned preview":hasDraft?std::string("BLEND SPACE / ")+std::to_string(draft.count)+" samples":clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
         c.text(*m_font,heading.c_str(),left+6,top+3,accent);
         const unsigned controls=8u;
         const float cell=(width-12)/static_cast<float>(controls);
-        const char* labels[]={blending?"Clip A":"Previous",blending?"Clip B":"Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off",blending?"Build graph":"Set default",m_actorAnimationSkeleton?"Bones on":"Bones off",blending?"Single clip":"Blend",blending?"States":"Clip graph"};
+        const char* labels[]={poseGraph?"":blending?"Clip A":"Previous",poseGraph?"":blending?"Clip B":"Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off",poseGraph?"":blending?"Build graph":"Set default",m_actorAnimationSkeleton?"Bones on":"Bones off",poseGraph?"":blending?"Single clip":"Blend",poseGraph?"":blending?"States":"Clip graph"};
         for(unsigned i=0;i<controls;++i)
         {
             const float xx=left+6+cell*static_cast<float>(i);
-            const bool available=i==5?model&&model->bones.count():i==6?blending|| (model&&model->animations.count()>1):blending?true:clip!=nullptr;
+            const bool available=i==5?model&&model->bones.count():poseGraph?(i==3||(i==2&&look->poseGraph->graph.duration>0)):i==6?blending|| (model&&model->animations.count()>1):blending?true:clip!=nullptr;
             studioButton(c,xx,top+22,cell-3,24,available?studioRaised:studioField,i==5&&m_actorAnimationSkeleton?accent:studioBorder);
             c.text(*m_font,labels[i],xx+(cell-3)*0.5f,top+25,available?text:muted,Align::Center);
         }
         const float a=left+10,z=end-10;
-        if(clip||blending)
+        if(poseGraph||clip||blending)
         {
-            const float part=blending?std::clamp(look->time,0.f,1.f):clip->length>0?std::clamp(look->time/clip->length,0.f,1.f):0.f;
+            const float part=poseGraph?look->poseGraph->playback.phase:blending?std::clamp(look->time,0.f,1.f):clip->length>0?std::clamp(look->time/clip->length,0.f,1.f):0.f;
             c.rect(a,top+55,z-a,8,studioField);c.rect(a,top+55,(z-a)*part,8,accent);
             c.circle(a+(z-a)*part,top+59,5,text);
-            const auto timing=blending?std::string("Phase ")+sceneNumber(part*100.f)+"% | Cycle "+sceneNumber(studioBlendDuration(look))+" s":sceneNumber(look->time)+" / "+sceneNumber(clip->length)+" s";
+            const auto timing=poseGraph?std::string("Phase ")+sceneNumber(part*100.f)+"% | Cycle "+sceneNumber(look->poseGraph->graph.duration)+" s":blending?std::string("Phase ")+sceneNumber(part*100.f)+"% | Cycle "+sceneNumber(studioBlendDuration(look))+" s":sceneNumber(look->time)+" / "+sceneNumber(clip->length)+" s";
             c.text(*m_font,(timing+" | "+std::to_string(model->bones.count())+" bones | Preview only").c_str(),a,top+68,muted);
         }
         else c.text(*m_font,model?"No playable clip; inspect the rest skeleton.":"Select a component with a loaded model.",a,top+56,muted);
@@ -7163,6 +7176,33 @@ namespace nx
         if(m_visualComponent>=count)m_visualComponent=0;
         const auto rows=static_cast<size_t>(std::max(1.f,(kBottom-218)/30.f));
         if(m_visualComponentFirst>=count)m_visualComponentFirst=0;
+        if(m_actorPoseMenu)
+        {
+            std::vector<std::string> choices{""};
+            for(const auto& a:m_document.visualAssets())if(a.kind=="animation")choices.push_back(a.id);
+            const size_t visible=std::min(size_t(8),choices.size());
+            m_actorPoseMenuFirst=std::min(m_actorPoseMenuFirst,choices.size()-visible);
+            const float menuX=kWidth-m_actorRightPanel+8;
+            const float top=std::max(kTop,comboMenuTop(m_actorPoseMenuY,18,static_cast<unsigned>(visible),kBottom));
+            const bool inside=in(x,y,menuX,top,kWidth-8,top+comboRowHeight*static_cast<float>(visible));
+            if(inside&&input.wheel()!=0)
+            {
+                if(input.wheel()<0&&m_actorPoseMenuFirst+visible<choices.size())++m_actorPoseMenuFirst;
+                if(input.wheel()>0&&m_actorPoseMenuFirst)--m_actorPoseMenuFirst;
+                return;
+            }
+            if(click)
+            {
+                m_actorPoseMenu=false;
+                if(inside)
+                {
+                    const size_t index=m_actorPoseMenuFirst+static_cast<size_t>((y-top)/comboRowHeight);
+                    if(index<choices.size()&&m_document.setVisualActorProperty(m_visualSelection,m_visualComponent,"animationBlueprint",choices[index],m_status))
+                    {releasePlacementPreview();m_status=choices[index].empty()?"Animation Blueprint cleared.":"Animation Blueprint assigned; Ctrl+Z undoes the edit.";}
+                }
+            }
+            return;
+        }
         if(m_actorCollisionMenu)
         {
             if(click)
@@ -7357,14 +7397,15 @@ namespace nx
                 if(row==7){m_actorCollisionMenu=true;m_actorCollisionMenuY=item.y+16;return;}
                 if(row==28)
                 {
-                    std::vector<std::string> choices{""};
-                    for(const auto& a:m_document.visualAssets())if(a.kind=="animation")choices.push_back(a.id);
-                    if(choices.size()==1){m_status="Create an Animation Blueprint in the project library first.";return;}
+                    m_actorPoseMenu=true;m_actorPoseMenuY=item.y+16;m_actorPoseMenuFirst=0;
                     const std::string current=entries[static_cast<u32>(m_visualComponent)]["animationBlueprint"].text();
-                    const auto at=std::find(choices.begin(),choices.end(),current);
-                    const auto next=at==choices.end()||at+1==choices.end()?choices.front():*(at+1);
-                    if(m_document.setVisualActorProperty(m_visualSelection,m_visualComponent,"animationBlueprint",next,m_status))
-                    {releasePlacementPreview();m_status=next.empty()?"Animation Blueprint cleared.":"Animation Blueprint assigned; Ctrl+Z undoes the edit.";}
+                    size_t index=1;
+                    for(const auto& a:m_document.visualAssets())if(a.kind=="animation")
+                    {
+                        if(a.id==current){m_actorPoseMenuFirst=index>3?index-3:0;break;}
+                        ++index;
+                    }
+                    m_status="Select an Animation Blueprint. Scroll for more assets.";
                     return;
                 }
                 if(editActorProperty(s,actorProperties[row])&&row>=1&&row<=3&&y>=item.y+15&&blueprintInputComponents("Vec3",m_visualText,m_actorAxisValues))
@@ -7489,6 +7530,8 @@ namespace nx
                     {
                         const auto* graph=m_document.visualAsset(value);
                         value=graph?graph->title:"None (stock animation)";
+                        studioCombo(c,*m_font,right+8,y+16,m_actorRightPanel-16,value,18);
+                        continue;
                     }
                     if(i==7)
                     {
@@ -7553,6 +7596,21 @@ namespace nx
         c.rect(0,kBottom,kWidth,kHeight-kBottom,studioChrome);
         c.clip(10,kBottom+4,kWidth-20,34);c.text(*m_font,(previewLightingStatus(true)+" | "+(m_placementOmitted?"Preview unavailable for this definition; "+m_status:m_status)).c_str(),12,kBottom+10,text);c.noClip();
         drawGraphTabs(c);
+        if(m_actorPoseMenu)
+        {
+            std::vector<std::string> choices{""};
+            for(const auto& a:m_document.visualAssets())if(a.kind=="animation")choices.push_back(a.id);
+            const size_t visible=std::min(size_t(8),choices.size()),first=std::min(m_actorPoseMenuFirst,choices.size()-visible);
+            const float menuX=right+8,topMenu=std::max(kTop,comboMenuTop(m_actorPoseMenuY,18,static_cast<unsigned>(visible),kBottom));
+            const std::string current=tree.root()["entities"][static_cast<u32>(m_visualComponent)]["animationBlueprint"].text();
+            for(size_t i=0;i<visible;++i)
+            {
+                const auto& key=choices[first+i];const auto* asset=m_document.visualAsset(key);
+                const float yy=topMenu+comboRowHeight*static_cast<float>(i);
+                studioComboOption(c,*m_font,menuX,yy,m_actorRightPanel-16,asset?asset->title:"None (stock animation)",key==current,
+                    in(m_studioPointerX,m_studioPointerY,menuX,yy,kWidth-8,yy+comboRowHeight));
+            }
+        }
         if(m_actorCollisionMenu)
         {
             const float menuX=right+8,topMenu=comboMenuTop(m_actorCollisionMenuY,18,actorColliderCount+1,kBottom);
@@ -12311,7 +12369,7 @@ namespace nx
             if(m_widgetSplitter||m_splitter||m_sceneSplitter){m_widgetSplitter=m_splitter=m_sceneSplitter=0;saveLayout(s);return;}
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
-            if(m_actorEditor){if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_actorAnimationOpen&&!m_visualInput&&m_actorDragAxis<0){m_actorAnimationOpen=false;releasePlacementPreview();return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
+            if(m_actorEditor){if(m_actorPoseMenu){m_actorPoseMenu=false;return;}if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_actorAnimationOpen&&!m_visualInput&&m_actorDragAxis<0){m_actorAnimationOpen=false;releasePlacementPreview();return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
             if(!m_sceneTerrainStroke.empty()){releasePlacementPreview();m_status="Terrain stroke cancelled.";return;}
             if(m_assetBrowser){if(m_widgetDesigner&&!m_widgetChoiceProperty.empty()){m_widgetChoiceProperty.clear();return;}if(m_widgetDesigner&&m_targetResolutionMenu){m_targetResolutionMenu=false;return;}if(m_sceneCollisionMenu){m_sceneCollisionMenu=false;return;}if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
