@@ -17,6 +17,11 @@ on:
         type: boolean
         required: false
         default: false
+      windows_only:
+        description: Restrict desktop packaging/portable verification to Windows for the caller
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -248,9 +253,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: windows-x64, os: windows-latest, binary: build/showcase/Release/nexgen-blueprint-studio.exe }
-          - { name: macos-arm64, os: macos-latest, binary: build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio }
+        include: ${{ fromJSON(inputs.windows_only && '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"}]' || '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"},{"name":"macos-arm64","os":"macos-latest","binary":"build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ inputs.package_apple_silicon && matrix.name == 'macos-arm64' && 50 || 25 }}
     defaults:
