@@ -2221,6 +2221,34 @@ NX_TEST(nativeAdaptiveIndirectChartSampling)
         ModelBake::adaptiveIndirectChart(true,true,0,true),true);
     NX_EXPECT(calls==5&&slope.gradient[0].x==.5f);
 }
+NX_TEST(nativeOfflineAdaptiveDiagonalCoverage)
+{
+    unsigned calls=0;
+    const auto corner=[&](Vec2 p)
+    {
+        ++calls;ModelBake::TexelLighting lit{};
+        const float value=p.x>0&&p.y<0?1.f:0.f;
+        lit.rgb={value,0,0};lit.sun=value;lit.gradient[0]={value,0,0};return lit;
+    };
+    const auto legacy=ModelBake::qualityTexel({0,0},corner,1,true,true);
+    NX_EXPECT(calls==3&&legacy.rgb.x==0);
+    calls=0;
+    const auto offline=ModelBake::qualityTexel({0,0},corner,1,true,true,true);
+    NX_EXPECT(calls==5&&offline.rgb.x==.25f&&offline.sun==.25f&&offline.gradient[0].x==.25f);
+    calls=0;
+    const auto flat=[&](Vec2)
+    {
+        ++calls;ModelBake::TexelLighting lit{};lit.rgb={.2f,0,0};return lit;
+    };
+    NX_EXPECT(ModelBake::qualityTexel({0,0},flat,1,true,false,true).rgb.x==.2f&&calls==5);
+    calls=0;
+    NX_EXPECT(ModelBake::qualityTexel({0,0},flat,1,false,false,true).rgb.x==.2f&&calls==1);
+    for(u32 preset=0;preset<4;++preset)
+    {
+        calls=0;ModelBake::qualityTexel({0,0},corner,preset,true,true,true);
+        const u32 expected[]={1,5,4,16};NX_EXPECT(calls==expected[preset]);
+    }
+}
 NX_TEST(nativeAdaptiveShadowLightmapSampling)
 {
     u32 calls=0;

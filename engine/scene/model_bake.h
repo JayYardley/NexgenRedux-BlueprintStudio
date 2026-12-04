@@ -1172,17 +1172,28 @@ namespace nx
             return difference;
         }
         // A center sample plus a diagonal pair detects many subtexel
-        // transitions. Refine only when the samples disagree; average the
-        // four equal-area quarter samples, including directional data.
+        // transitions. Offline bakes can also inspect the other diagonal
+        // before accepting a flat result, avoiding one-sided blind spots.
+        // Average the four equal-area quarters when any samples disagree.
         template<class Sample>
-        static TexelLighting adaptiveShadowTexel(Vec2 center,const Sample& sample,bool enabled,bool directional)
+        static TexelLighting adaptiveShadowTexel(Vec2 center,const Sample& sample,bool enabled,bool directional,bool exhaustive=false)
         {
             const TexelLighting middle=sample(center);
             if(!enabled)return middle;
             const auto a=sample(center+Vec2(-.25f,-.25f)),b=sample(center+Vec2(.25f,.25f));
-            if(fmaxf(texelDifference(middle,a,directional),fmaxf(texelDifference(middle,b,directional),
-                texelDifference(a,b,directional)))<=.04f)return middle;
+            const float first=fmaxf(texelDifference(middle,a,directional),fmaxf(texelDifference(middle,b,directional),
+                texelDifference(a,b,directional)));
+            if(!exhaustive&&first<=.04f)return middle;
             const auto c=sample(center+Vec2(.25f,-.25f)),d=sample(center+Vec2(-.25f,.25f));
+            if(exhaustive&&first<=.04f)
+            {
+                const TexelLighting probes[]={middle,a,b,c,d};
+                float difference=first;
+                for(u32 i=0;i<3;++i)for(u32 j=3;j<5;++j)
+                    difference=fmaxf(difference,texelDifference(probes[i],probes[j],directional));
+                difference=fmaxf(difference,texelDifference(c,d,directional));
+                if(difference<=.04f)return middle;
+            }
             TexelLighting result{};
             result.rgb=(a.rgb+b.rgb+c.rgb+d.rgb)*.25f;
             result.sun=(a.sun+b.sun+c.sun+d.sun)*.25f;
@@ -1195,9 +1206,9 @@ namespace nx
         static bool adaptiveIndirectChart(bool offline,bool lit,float variation,bool directional)
         {return offline&&lit&&(directional||variation>.02f);}
         template<class Sample>
-        static TexelLighting qualityTexel(Vec2 center,const Sample& sample,u32 preset,bool adaptive,bool directional)
+        static TexelLighting qualityTexel(Vec2 center,const Sample& sample,u32 preset,bool adaptive,bool directional,bool exhaustive=false)
         {
-            if(preset<2)return adaptiveShadowTexel(center,sample,preset==1&&adaptive,directional);
+            if(preset<2)return adaptiveShadowTexel(center,sample,preset==1&&adaptive,directional,exhaustive);
             const u32 grid=preset==2?2u:4u;
             const float weight=1.f/static_cast<float>(grid*grid);
             TexelLighting result{};
@@ -1420,7 +1431,7 @@ namespace nx
                     charts[chart].complexity,directional));
                 for(u32 y=0;y<chartH;++y)for(u32 x=0;x<chartW;++x)
                 {
-                    const auto lit=qualityTexel({static_cast<float>(x),static_cast<float>(y)},sampleLighting,model&&uv2?quality:0u,chartAdaptive,directional);
+                    const auto lit=qualityTexel({static_cast<float>(x),static_cast<float>(y)},sampleLighting,model&&uv2?quality:0u,chartAdaptive,directional,expanded!=nullptr);
                     const Vec3 rgb=lit.rgb;
                     const u32 at=((oy+y)*size+ox+x)*4;
                     pixels[at]=static_cast<u8>(rgb.x*255+.5f);
