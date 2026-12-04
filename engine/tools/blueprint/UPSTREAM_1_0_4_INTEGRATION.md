@@ -12,9 +12,9 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `NexgenRedux-Media`
 - [ ] `README.md`
 - [x] `docs/Guide.md` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
-- [ ] `docs/ScriptReference.md`
+- [x] `docs/ScriptReference.md` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [ ] `engine/CMakeLists.txt`
-- [ ] `engine/README.md`
+- [x] `engine/README.md` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [ ] `engine/app/main.cpp`
 - [x] `engine/assets/assets.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/assets/assets.h` — non-overlapping line changes combined; compile pending
@@ -27,7 +27,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [x] `engine/audio/output_xbox360.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/bindings/bind_data.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/bindings/bind_machines.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
-- [ ] `engine/bindings/bind_space.cpp`
+- [x] `engine/bindings/bind_space.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [ ] `engine/bindings/bind_ui.cpp`
 - [x] `engine/bindings/bind_xbox.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/bindings/bindings.cpp`
@@ -36,29 +36,29 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [x] `engine/canvas/canvas.h` — non-overlapping line changes combined; compile pending
 - [ ] `engine/cmake/CheckSelfContained.cmake`
 - [x] `engine/cmake/Xbox360.cmake` — upstream xcam library added to existing link list; compile pending
-- [ ] `engine/gpu/d3d11/d3d11_device.cpp`
+- [x] `engine/gpu/d3d11/d3d11_device.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/gpu/d3d11/shaders/mesh.hlsl` — upstream unchanged since bbe4102; retain Studio blob
 - [x] `engine/gpu/d3d11/shaders/mesh_source.h` — upstream unchanged since bbe4102; retain Studio blob
 - [x] `engine/gpu/d3d8/d3d8_device.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/gpu/d3d9/d3d9_device.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/gpu/effect_source.h` — native Git merge did not report a textual conflict; semantic review and compile pending
-- [ ] `engine/gpu/gl/gl_device.cpp`
+- [x] `engine/gpu/gl/gl_device.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/gpu/gl/gl_window.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/gpu/gl/mesh_shaders.h` — upstream unchanged since bbe4102; retain Studio blob
 - [ ] `engine/gpu/gpu.h`
-- [ ] `engine/gpu/mesh_uniforms.h`
+- [x] `engine/gpu/mesh_uniforms.h` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/gpu/null/null_device.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
-- [ ] `engine/input/input.cpp`
+- [x] `engine/input/input.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/input/input.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/net/socket.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/net/socket.h` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/platform/console.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/platform/console_none.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
-- [ ] `engine/platform/linux/platform_linux.cpp`
+- [x] `engine/platform/linux/platform_linux.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/platform/machines.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/platform/macos/platform_macos.mm`
-- [ ] `engine/platform/platform.h`
-- [ ] `engine/platform/posix/platform_posix.cpp`
+- [x] `engine/platform/platform.h` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
+- [x] `engine/platform/posix/platform_posix.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/platform/posix/platform_posix.h` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/platform/stubs/xbox360.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/platform/uwp/platform_uwp.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
@@ -75,11 +75,11 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `engine/scene/prefab.cpp`
 - [ ] `engine/scene/space.cpp`
 - [ ] `engine/scene/space.h`
-- [ ] `engine/scene/space_load.cpp`
+- [x] `engine/scene/space_load.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/scene/voxels.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/scene/world.h` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [ ] `engine/screens/screens.cpp`
-- [ ] `engine/screens/screens.h`
+- [x] `engine/screens/screens.h` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [ ] `engine/script/script_host.cpp`
 - [ ] `engine/script/script_host.h`
 - [x] `engine/tests/rig.h` — native Git merge did not report a textual conflict; semantic review and compile pending
@@ -88,7 +88,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [x] `engine/tests/test_json.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/tests/test_net.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/tests/test_services.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
-- [ ] `engine/tests/test_space.cpp`
+- [x] `engine/tests/test_space.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/tools/cook-ui/MainWindow.axaml` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/tools/cook-ui/MusicWindow.axaml.cs` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/tools/cook-ui/README.md` — native Git merge did not report a textual conflict; semantic review and compile pending
@@ -102,10 +102,10 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [x] `engine/video/video.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/video/video.h` — non-overlapping line changes combined; compile pending
 - [ ] `engine/gpu/d3d12/d3d12_device.cpp`
-- [ ] `engine/gpu/metal/metal_device.mm`
+- [x] `engine/gpu/metal/metal_device.mm` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/gpu/spirv/shader_compiler.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/gpu/spirv/shader_compiler.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
-- [ ] `engine/gpu/vulkan/vulkan_device.cpp`
+- [x] `engine/gpu/vulkan/vulkan_device.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/platform/console_none_files.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/platform/xbox360/console_xbox360.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/platform/xbox360/natives.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
@@ -211,3 +211,23 @@ Unmerged paths retained from the staging branch. This is not an upstream merge c
 ## Previously integrated upstream baseline
 
 Compare exact blob IDs against documented bbe4102. 34 pending paths match the old upstream baseline with no Studio delta, and 3 upstream paths are unchanged since that baseline. Staged those exact updates/retentions; no claim of build or semantic verification. Actual unresolved checklist above takes precedence over historical native Git conflict inventory.
+
+## Baseline-aware native text merge
+
+Previously integrated upstream baseline bbe4102 is an ancestor of e583a07b. Nonconflicting text merges against this baseline applied to pending paths; manual conflicts retained unchanged.
+
+- `docs/ScriptReference.md`
+- `engine/README.md`
+- `engine/bindings/bind_space.cpp`
+- `engine/gpu/d3d11/d3d11_device.cpp`
+- `engine/gpu/gl/gl_device.cpp`
+- `engine/gpu/mesh_uniforms.h`
+- `engine/input/input.cpp`
+- `engine/platform/linux/platform_linux.cpp`
+- `engine/platform/platform.h`
+- `engine/platform/posix/platform_posix.cpp`
+- `engine/scene/space_load.cpp`
+- `engine/screens/screens.h`
+- `engine/tests/test_space.cpp`
+- `engine/gpu/metal/metal_device.mm`
+- `engine/gpu/vulkan/vulkan_device.cpp`
