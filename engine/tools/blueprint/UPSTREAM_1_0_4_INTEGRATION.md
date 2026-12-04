@@ -110,7 +110,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `engine/platform/xbox360/console_xbox360.cpp`
 - [ ] `engine/platform/xbox360/natives.h`
 - [ ] `engine/scene/convex.cpp`
-- [ ] `engine/third_party`
+- [x] `engine/third_party` — verified fast-forward from c6b1c377 to 440a46f2; compile pending
 - [ ] `engine/tools/cook-ui/Remaker.cs`
 - [ ] `engine/tools/cook/remake.cpp`
 
@@ -119,3 +119,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 Reconcile submodule ancestry and CMake; retain Studio renderer/lighting, native editor, branding, beta CI and all template behavior. Update the generated native API catalogue and reference media inventory, preserving permanent educational originals and private Save As copies. Run Quick and Windows development verification on exact integrated candidate, including native reference audit and template regressions. No numbered release. Compare upstream ancestry after a genuine two-parent merge.
 
 Decoder conflict: Studio `decodeAll` caps bytes (`size_t maxBytes`); upstream 1.0.4 caps frames (`u32 most`). Reconcile implementation and all call sites before selecting an API; do not silently reinterpret byte caps as frame counts.
+
+Known clean baseline: Beta 9 120fb6e6 Quick 47259067035 and Windows Development 47259067063 both passed. This is not verification of the integration branch.
+
+Media: documented prior pin 6f4235ee and upstream bd51a2a4 diverge (42 incoming / 28 prior commits). Do not advance blindly; inspect actual pinned media and preserve all historical educational fixtures. Upstream includes web showcase changes.
