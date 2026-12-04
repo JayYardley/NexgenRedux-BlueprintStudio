@@ -46,6 +46,7 @@ namespace nx
             std::vector<ByteSpan>& spans;
             size_t budget=8192;
             bool resuming=false;
+            BlueprintBakeExport* offline=nullptr;
             void mark(size_t start,size_t node)
             {
                 if(source.size()>start)spans.push_back({start,source.size(),{graphIndex,node}});
@@ -203,6 +204,12 @@ namespace nx
                     result="bp_value_"+std::to_string(node);return true;
                 }
                 // Only catalogue-backed names reach this branch; preserve the engine symbol.
+                if(n.kind=="ui:element"&&pin=="result")
+                {
+                    std::string instance,id;
+                    if(!value(node,"instance",instance,depth)||!value(node,"id",id,depth))return false;
+                    result="bp_widget_element("+instance+", "+id+")";return true;
+                }
                 if(n.kind.rfind("constant:color:",0)==0&&pin=="result")
                 {result=n.kind.substr(sizeof("constant:color:")-1);return true;}
                 if(n.kind.rfind("literal:",0)==0&&pin=="value")
@@ -537,12 +544,13 @@ namespace nx
                 }
                 if(n.kind=="actor:spawn-asset")
                 {
-                    for(const char* overridePin:{"id","instanceName","rotationOverride","sizeOverride"})
+                    for(const char* overridePin:{"id","instanceName","rotationOverride","sizeOverride","collisionOverride"})
                         if(incoming(to,overridePin))return fail(to,"Linked actor IDs and instance overrides must be constant authoring values.");
                     const auto it=std::find_if(n.values.begin(),n.values.end(),[](const BlueprintDocument::InputValue& v){return v.pin=="id";});
                     std::string json,why,sourceJson,place;
                     if(it==n.values.end()||!document.visualActorInstance(it->value,graph.owner,n.values,json,why))
                         return fail(to,why.empty()?"Select a linked actor asset.":why);
+                    if(!document.bakeActorLightmap(graph,to,json,why,offline))return fail(to,why);
                     if(!literalValue(to,"string",json,sourceJson)||!value(to,"place",place,0))return false;
                     const auto actor="bp_value_"+std::to_string(to);
                     source+=pad+"Entity@ "+actor+" = Space::makeActor(Json("+sourceJson+"), "+place+");\n";
@@ -1008,7 +1016,7 @@ namespace nx
             }
         };
     }
-    bool compileBlueprintOwner(const BlueprintDocument& document,const std::string& owner,std::string& source,std::string& error,BlueprintLocation* location,BlueprintSourceMap* map)
+    bool compileBlueprintOwner(const BlueprintDocument& document,const std::string& owner,std::string& source,std::string& error,BlueprintLocation* location,BlueprintSourceMap* map,BlueprintBakeExport* offline)
     {
         if(location)*location={};
         std::vector<ByteSpan> spans;
@@ -1016,6 +1024,29 @@ namespace nx
         std::string checked;
         if(!document.serialize(checked,error))return false;
         std::string result;
+        // Widget instance lookup is bounded by the native hierarchy budget.
+        // Qualified component IDs are relative to the explicit instance root.
+        bool widgetLookup=false;
+        for(const auto& g:document.graphs)for(const auto& n:g.nodes)if(n.kind=="ui:element")widgetLookup=true;
+        if(widgetLookup)result+=R"BP_WIDGET(Widget@ bp_widget_element_walk(Widget@ root, const string &in target, uint depth)
+{
+    if (root is null || depth > 32) return null;
+    if (root.id == target) return root;
+    for (uint i = 0; i < root.children; ++i)
+    {
+        Widget@ found = bp_widget_element_walk(root.child(i), target, depth + 1);
+        if (found !is null) return found;
+    }
+    return null;
+}
+Widget@ bp_widget_element(Widget@ instance, const string &in id)
+{
+    if (instance is null || id == "") return null;
+    Widget@ found = bp_widget_element_walk(instance, instance.id + "/" + id, 0);
+    if (found !is null) return found;
+    return bp_widget_element_walk(instance, id, 0);
+}
+)BP_WIDGET";
         std::vector<BlueprintPin> vars;
         const auto owners=document.screens();
         if(std::find(owners.begin(),owners.end(),owner)==owners.end()){error="Unknown screen "+owner;return false;}
@@ -1152,7 +1183,7 @@ namespace nx
                     const auto entry=std::find_if(method.nodes.begin(),method.nodes.end(),[](const BlueprintDocument::Node& n){return n.kind=="entry";});
                     if(entry==method.nodes.end()){error="Missing object method entry.";return false;}
                     const auto index=static_cast<size_t>(entry-method.nodes.begin());
-                    std::string signature;for(const auto& p:method.parameters){if(!signature.empty())signature+=", ";signature+=p.type+" bp_arg_"+p.name;}
+                    std::string signature;for(const auto& p:method.parameters){if(!signature.empty())signature+=", ";signature+=(p.constRef?"const "+p.type+" &in":p.type)+" bp_arg_"+p.name;}
                     const auto start=result.size();
                     result+="    "+(method.objectMethod=="constructor"?type:method.returnType+" bp_method_"+method.objectMethod)+"("+signature+")\n    {\n";
                     spans.push_back({start,result.size(),{gi,index}});
@@ -1177,12 +1208,41 @@ namespace nx
                 if(!e.flow(index,"then",1,0))return false;
                 continue;
             }
-            std::string signature;for(const auto& p:g.parameters){if(!signature.empty())signature+=", ";signature+=p.type+" bp_arg_"+p.name;}
+            std::string signature;for(const auto& p:g.parameters){if(!signature.empty())signature+=", ";signature+=(p.constRef?"const "+p.type+" &in":p.type)+" bp_arg_"+p.name;}
             const auto start=result.size();result+=g.returnType+" bp_lib_"+g.name+"("+signature+")\n{\n";
             spans.push_back({start,result.size(),{gi,index}});
             Emitter e{document,g,result,error,std::vector<bool>(g.nodes.size(),false),std::vector<bool>(g.nodes.size(),false),gi,location,spans};
             if(g.returnType!="void"&&!e.returns(index,"then",0))return e.fail(index,"Not every library execution path returns a value.");
             if(!e.flow(index,"then",1,0))return false;
+            result+="}\n";
+        }
+        if(!document.validateIndependentWidgets(error))return false;
+        const auto widgetOwners=document.widgetGraphAssets();
+        const auto isWidgetScript=[&](size_t i){return !document.widgetScriptClass(widgetOwners[i]).empty();};
+        for(const auto& asset:document.visualAssets())if(asset.independentScript)
+        {
+            result+="class "+document.widgetScriptClass(asset.id)+"\n{\n";
+            for(size_t gi=0;gi<document.graphs.size();++gi)
+            {
+                const auto& g=document.graphs[gi];if(g.owner!=owner||widgetOwners[gi]!=asset.id)continue;
+                for(size_t ni=0;ni<g.nodes.size();++ni)
+                {
+                    const auto& kind=g.nodes[ni].kind;
+                    if(kind=="flow:do-once"||kind=="flow:do-n"||kind=="flow:flip-flop"||kind=="flow:multi-gate"||kind=="flow:controlled-gate")
+                        result+="    int bp_flow_state_"+std::to_string(gi)+"_"+std::to_string(ni)+" = 0;\n";
+                }
+                const auto entry=std::find_if(g.nodes.begin(),g.nodes.end(),[](const BlueprintDocument::Node& node){return node.kind=="entry";});
+                if(entry==g.nodes.end()){error="Missing widget graph entry.";return false;}
+                const auto index=static_cast<size_t>(entry-g.nodes.begin());
+                std::string signature;
+                for(const auto& p:g.parameters){if(!signature.empty())signature+=", ";signature+=(p.constRef?"const "+p.type+" &in":p.type)+" bp_arg_"+p.name;}
+                const auto start=result.size();result+="    "+g.returnType+" bp_fn_"+g.name+"("+signature+")\n    {\n";
+                spans.push_back({start,result.size(),{gi,index}});
+                Emitter e{document,g,result,error,std::vector<bool>(g.nodes.size(),false),std::vector<bool>(g.nodes.size(),false),gi,location,spans};
+                if(g.returnType!="void"&&!e.returns(index,"then",0))return e.fail(index,"Not every widget execution path returns a value.");
+                if(!e.flow(index,"then",2,0))return false;
+                result+="    }\n";
+            }
             result+="}\n";
         }
         std::vector<std::string> classes;
@@ -1213,7 +1273,7 @@ namespace nx
             const auto key="bp_listener_"+std::to_string(g.name.size())+"_"+g.name+"_";
             for(const auto* handler:listeners)result+="    bool "+key+handler->name+" = false;\n";
             std::string signature,args;
-            for(const auto& p:g.parameters){if(!args.empty()){args+=", ";signature+=", ";}args+="bp_arg_"+p.name;signature+=p.type+" bp_arg_"+p.name;}
+            for(const auto& p:g.parameters){if(!args.empty()){args+=", ";signature+=", ";}args+="bp_arg_"+p.name;signature+=(p.constRef?"const "+p.type+" &in":p.type)+" bp_arg_"+p.name;}
             result+="    void bp_broadcast_"+g.name+"("+signature+")\n    {\n";
             result+="        bool bp_primary = bp_bound_"+g.name+";\n";
             for(size_t i=0;i<listeners.size();++i)result+="        bool bp_snapshot_"+std::to_string(i)+" = "+key+listeners[i]->name+";\n";
@@ -1261,7 +1321,7 @@ namespace nx
         // Each Timeline belongs to one screen/Behaviour instance and one Update node.
         for(size_t gi=0;gi<document.graphs.size();++gi)
         {
-            const auto& g=document.graphs[gi];if(g.owner!=classOwner)continue;
+            const auto& g=document.graphs[gi];if(g.owner!=classOwner||isWidgetScript(gi))continue;
             for(size_t ni=0;ni<g.nodes.size();++ni)
             {
                 const auto& kind=g.nodes[ni].kind;
@@ -1286,7 +1346,7 @@ namespace nx
         for(size_t graphIndex=0;graphIndex<document.graphs.size();++graphIndex)
         {
             const auto& graph=document.graphs[graphIndex];
-            if(graph.owner!=classOwner||graph.sharedLibrary||!graph.objectType.empty()||graph.dataRole=="enum"||graph.dataRole=="struct")continue;
+            if(graph.owner!=classOwner||graph.sharedLibrary||!graph.objectType.empty()||graph.dataRole=="enum"||graph.dataRole=="struct"||isWidgetScript(graphIndex))continue;
             const bool inheritedEmpty=!parent.empty()&&graph.kind=="event"&&graph.nodes.size()==1;
             const bool timerWrapper=inheritedEmpty&&graph.name=="update"&&!deferred.empty();
             if(inheritedEmpty&&!timerWrapper)continue;
@@ -1310,12 +1370,29 @@ namespace nx
             if(graph.kind=="function")for(const auto& p:graph.parameters)
             {
                 if(!signature.empty())signature+=", ";
-                signature+=p.type+" bp_arg_"+p.name;
+                signature+=(p.constRef?"const "+p.type+" &in":p.type)+" bp_arg_"+p.name;
             }
             const size_t start=result.size();
             result+="    "+(graph.kind=="function"?graph.returnType:"void")+" "+(graph.kind=="function"?"bp_fn_"+graph.name:graph.name)+"("+signature+")\n    {\n";
             if(!behaviour&&graph.name=="onEnter")
             {
+                const auto& light=graph.sceneLighting;
+                if(!light.valid()){error="Invalid scene lighting configuration.";return false;}
+                if(light.mode!="inherit")
+                {
+                    const auto n=[](float v){return std::to_string(v)+"f";};
+                    const bool enhanced=light.mode=="enhanced"||light.mode=="automatic";
+                    const bool automatic=light.mode=="automatic";
+                    result+="        Space::sun(Vec3(0.4f, 0.8f, 0.45f), Color("+n(0.9f*light.sun)+", "+n(0.86f*light.sun)+", "+n(0.78f*light.sun)+", 1));\n";
+                    result+="        Space::ambient(Color("+n(0.38f*light.ambient)+", "+n(0.44f*light.ambient)+", "+n(0.55f*light.ambient)+", 1), Color("+n(0.2f*light.ambient)+", "+n(0.19f*light.ambient)+", "+n(0.17f*light.ambient)+", 1));\n";
+                    result+="        Space::shadows("+n(light.shadows)+", "+n(light.shadowDistance)+");\n";
+                    result+=std::string("        Space::rayTracing = ")+(automatic?"Space::canTrace":"false")+";\n";
+                    if(automatic)result+="        Space::rayReflections = true;\n";
+                    const std::string raster=automatic?"(Space::canTrace ? 0.0f : "+n(light.reflections)+")":n(enhanced?light.reflections:0.f);
+                    const std::string ao=automatic?"(Space::canTrace ? 0.0f : "+n(light.ao)+")":n(enhanced?light.ao:0.f);
+                    result+="        Space::reflections("+raster+");\n        Space::occlusion("+ao+", "+n(light.aoRadius)+");\n";
+                    result+="        Space::autoExposure("+n(enhanced?light.exposure:0.f)+", "+n(light.exposureRange)+", 2.0f);\n";
+                }
                 if(touch)result+="        @bp_level.onTouch = LevelTouch(this.onLevelTouch);\n";
                 if(agent)result+="        @bp_level.onAgent = LevelAgent(this.onLevelAgent);\n";
             }
@@ -1342,6 +1419,7 @@ namespace nx
             }
             spans.push_back({start,result.size(),{graphIndex,index}});
             Emitter e{document,graph,result,error,std::vector<bool>(graph.nodes.size(),false),std::vector<bool>(graph.nodes.size(),false),graphIndex,location,spans};
+            if(!behaviour&&graph.name=="onEnter")e.offline=offline;
             if(graph.returnType!="void"&&!e.returns(index,"then",0))return e.fail(index,"Not every execution path returns a value.");
             if(!e.flow(index,"then",2,0))return false;
             result+="    }\n";
@@ -1741,7 +1819,7 @@ uint bp_audio_normalize(Samples@ s, uint start, uint frames, float peak)
         if(!compileBlueprint(document,code,error,location,map?&lines:nullptr)||!manifestForOwner(document,document.screens().front(),document.name,json,error))return false;
         source.swap(code);manifest.swap(json);if(map)map->swap(lines);return true;
     }
-    bool compileBlueprintProject(const BlueprintDocument& document,std::vector<BlueprintScreenOutput>& output,std::string& error,BlueprintLocation* location)
+    bool compileBlueprintProject(const BlueprintDocument& document,std::vector<BlueprintScreenOutput>& output,std::string& error,BlueprintLocation* location,BlueprintBakeExport* offline)
     {
         std::vector<BlueprintScreenOutput> result;
         const auto owners=document.screens();
@@ -1773,7 +1851,7 @@ uint bp_audio_normalize(Samples@ s, uint start, uint frames, float peak)
         for(const auto& owner:owners)
         {
             BlueprintScreenOutput screen;screen.id=owner;
-            if(!compileBlueprintOwner(document,owner,screen.source,error,location,&screen.map)||
+            if(!compileBlueprintOwner(document,owner,screen.source,error,location,&screen.map,offline)||
                 !manifestForOwner(document,owner,owner=="Screen"?document.name:document.name+" - "+owner,screen.manifest,error))return false;
             result.push_back(std::move(screen));
         }

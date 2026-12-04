@@ -16,6 +16,9 @@ Make a new one called `hello` with two files.
 }
 ```
 
+`"needs": "rays"` says what a screen is made to show off that some machines lack; `Screens::needs(i)` gives it, so a menu
+can say so where it is missing (the showcase's does, with `Space::canTrace`). The screen still opens, drawn the way it can be.
+
 `main.as` is the screen:
 
 ```cpp
@@ -80,6 +83,13 @@ A screen is a class that implements `Screen`. The engine calls the methods it ha
 | `draw(canvas)` | Once for each frame shown |
 | `onSuspend()`, `onResume()` | When another screen opens on top, and closes again |
 | `onExit()` | Once, before it closes |
+| `onResize(width, height)` | Before an update, when what is drawn has changed size |
+| `onPad(pad, connected)` | When a gamepad is plugged in or taken out; `Input::padName(pad)` says what it is |
+| `onFocus(focused)` | When the window is left for another, and gone back to: a time to pause |
+| `onKey(key, down)` | When a key goes down or up, by the name `Input::key` takes |
+| `onText(text)` | With what was typed, as UTF-8, for a field of the screen's own |
+| `bool onQuit()` | When the player closes the window: true keeps it open, to ask first, and `App::quit()` then closes it |
+| `onEvent(name, value)` | With each event `Screens::post(name, value)` posted, before the next update |
 
 Move in `update` and draw in `draw`. Screens form a stack: `Screens::push("id")` opens one on top, `Screens::pop()` goes back.
 Each has its own script module, so nothing is shared by accident, and closing one gives back everything it had. Escape, Start,
@@ -96,6 +106,10 @@ What the engine's menu does is the engine's: its items, moving between them and 
 | `void drawLoading(Canvas@ c, const string &in title, float seconds)` | While a screen's assets arrive, every frame from the first |
 | `void drawError(Canvas@ c, const string &in title, const string &in error, const array<string> &in items, int chosen)` | When a screen's script stops, with what went wrong |
 
+Two more say which item is at a point, in the same 720-high layout, so a mouse can light an item and a click or a tap can
+choose one: `int pauseItemAt(float width, uint count, float x, float y)` and `errorItemAt`, the same for the error screen's.
+Each gives the item's number, or -1. Without them the menus still work, by keys and pad.
+
 It may `#include` other files, and it is loaded again when it changes. One that is missing, doesn't compile or stops while
 drawing never leaves anyone stuck: the engine draws its menus as plain words instead, and the log says why.
 
@@ -106,6 +120,23 @@ differs. `designHeight(720)` fills any shape instead, and you lay out by `width`
 
 `push()` saves position, rotation, scale, alpha, blend, filter and clip, and `pop()` goes back. Drawing that uses one image and
 one blend mode goes to the GPU together, so sort by image where you can.
+
+A `Transform` keeps a move, turn, scale and shear to use again, as LÖVE's does: `canvas.applyTransform(t)` draws within it,
+`canvas.transform` is the one in use, and `transformPoint` and `inverseTransformPoint` say where a point goes and where it came
+from, such as the mouse in what was turned.
+
+```cpp
+Transform ship(x, y, angle, 1, 1, 16, 16);               // at x, y, turned about its middle
+c.push();
+c.applyTransform(ship);
+c.image(shipImage, 0, 0);
+c.pop();
+Vec2 inside = ship.inverseTransformPoint(Input::mouse);  // the mouse, in the ship's own pixels
+```
+
+Blends are `BlendAlpha` (the usual), `BlendNone`, `BlendAdd` (light), `BlendMultiply` (shade), `BlendScreen` (lighten),
+`BlendSubtract` (darkness), `BlendLighten` and `BlendDarken` (the lighter or darker of each colour) and `BlendPremultiplied`, for
+pictures whose colours are already multiplied by their alpha. For Screen and Lighten a picture's clear parts are to be black.
 
 `rich` draws a paragraph with some of it marked: `[color=orange]`, `[b]`, `[u]` and `[s]`, each ended with `[/color]`, `[/b]`,
 `[/u]` or `[/s]`, and `[[` for a bracket itself. Colours are names (white, black, red, green, blue, yellow, orange, pink, purple,
@@ -246,8 +277,25 @@ void draw(Canvas@ c)
 }
 ```
 
-A minimap, a screen in a room, a mirror, or something drawn once and shown many times. One is drawn into at a time; effects,
-bloom and grading are for the screen. Up to 2048 pixels a side, and 1024 on the original Xbox; the Pictures demo has one.
+A minimap, a screen in a room, a mirror, or something drawn once and shown many times. Each has its own depth, so things
+in space hide one another in it as on the screen, and with `Window::antialias` as `AntialiasMsaa` their edges are smoothed
+in it too, on Windows, Linux and macOS. One is drawn into at a time; effects, bloom and grading are for the screen. Up to 2048 pixels a side, and 1024 on the original Xbox; the Pictures demo has one.
+
+`c.drawOnPicture(picture)` is `beginPicture` over what the picture already has, not cleared: a trail, paint that builds up,
+a map uncovered as it is seen. `Assets::readPicture(picture)` gives what is in it as `Pixels`, to look at, change, draw
+elsewhere or save; not while it is being drawn into, and null on the Xbox 360, which can't read one back.
+
+```cpp
+if (c.drawOnPicture(trail))
+{
+    c.rect(0, 0, 320, 180, Color(0, 0, 0, 0.03f));  // what it had, a little darker each frame
+    c.circle(x, y, 6, White);                        // and where the comet is now
+    c.endPicture();
+}
+Pixels@ seen = Assets::readPicture(trail);           // now and then, not every frame: it waits for the GPU
+```
+
+The Surfaces demo paints a trail this way, reads back how much has been painted, and gives it to an effect.
 
 ### Pixels
 
@@ -267,6 +315,65 @@ if (shot !is null) shot.save("saved:shot.png");    // a PNG with the saves; Asse
 
 `paste` puts one on another, `copy` makes another, and `png()` is the PNG file in a string, to send. Up to 2048 a side. The Life
 demo draws Conway's Life this way.
+
+They can be changed as a whole, and drawn on, smoothly and by each colour's alpha:
+
+```cpp
+Pixels@ icon = photo.resized(64, 64);              // another, bigger or smaller
+Pixels@ face = photo.part(40, 20, 128, 128);       // another, of a part of it
+Pixels@ side = photo.turned(1);                    // another, a quarter clockwise; -1 the other way
+photo.flip();                                      // left for right; flip(false), top for bottom
+photo.blur(4);                                     // softened, about so many pixels each way
+photo.rect(0, 0, 32, 8, Color(0, 0, 0, 0.5f));
+photo.circle(16, 16, 6, Red);
+photo.line(0, 0, 63, 63, Yellow, 2);
+```
+
+### Past a picture's edges, and at a slant
+
+Where what is drawn asks for more of a picture than it has (`Canvas.mesh` with uvs past 0 to 1, a model, an effect), its
+`wrap` says what is read there: `WrapRepeat` again and again, `WrapMirror` turned over each time so its edges always meet,
+`WrapClamp` its edge pixels on and on, or `WrapUsual`, as each way of drawing has it (pictures stop at their edges, meshes
+asked to repeat repeat). Its `anisotropy`, 1 to 16, keeps it sharp far off at a slant, a floor or a road, costing a little
+more; 0 is as usual.
+
+```cpp
+Texture@ floor = Assets::texture("shared:picture/tiles.png");
+floor.wrap = WrapRepeat;
+floor.anisotropy = 8;
+c.mesh(floor, corners, { Vec2(0, 0), Vec2(4, 0), Vec2(4, 4), Vec2(0, 4) });   // four times across and down
+```
+
+It is the picture's, for everyone who draws it, as pictures are shared. On every GPU; on the original Xbox, pictures drawn into
+and ones changed often always stop at their edges.
+
+### Sheets and atlases
+
+A sheet is frames of one size in rows, drawn one at a time: `c.sprite(walk, 4, 3, frame, x, y, w, h)`, or a scene's `"sheet"`.
+`cook picture sheet walk.png frames/` makes one of a folder of pictures, in the order of their names, and says its columns and
+rows; `--trim` cuts away the space every frame leaves clear, so they stay lined up.
+
+An atlas is pictures of any size packed into one, which draws many of them for the cost of one: `cook picture atlas
+things.png pictures/` writes `things.png` and `things.json`, where each is. `engine:atlas.as` draws them by name:
+
+```cpp
+#include "engine:atlas.as"
+
+Atlas things("asset:things.json");
+things.draw(c, "coin", 100, 80);              // at its own size
+things.draw(c, "coin", 100, 80, 64, 64);      // as big as asked
+```
+
+A picture trimmed as it was packed is drawn where it was in its picture. `c.imagePart` draws any part of a picture, given in its
+own pixels, for those who keep their own lists.
+
+`cook picture colours in.png out.png --colours 16 --dither` brings a picture down to so many colours, or with `--palette` to a
+game's own; `scale --times 3` makes it bigger by whole pixels, sharp; `cut --frame 32x32` cuts a sheet back into frames.
+Nexgen Cook's Pictures window does all of it, and draws on pictures pixel by pixel.
+
+For a model's materials, `cook picture normals stones.png stones-normals.png --strength 3` makes a normal map, as glTF's, from
+how bright a picture is as how high (`--invert` if dark is high), and `cook picture occlusion` a map of how much light
+reaches it, darker where it is lower than around it. Both read round the picture's edges, so ones that repeat still meet.
 
 ## Scenes
 
@@ -331,7 +438,7 @@ and then `Scene::spawn("rock", position)` makes one. A name that means nothing i
 | `name`, `position`, `rotation`, `scale`, `layer`, `hidden` | Where it is. A position is from its parent |
 | `image`, `size`, `sheet`, `frame`, `flip` | Looks like an image; a sheet is `[columns, rows]` |
 | `rect`, `disc`, `text` with `font` and `fontSize` | Looks like a shape or some text |
-| `color`, `blend` | `"#rrggbb"`, `"#rrggbbaa"` or `[r, g, b, a]`; `alpha`, `add` or `none` |
+| `color`, `blend` | `"#rrggbb"`, `"#rrggbbaa"` or `[r, g, b, a]`; `alpha`, `add`, `none`, `multiply`, `screen`, `subtract`, `lighten`, `darken` or `premultiplied`, as Canvas has them |
 | `play`, `loop` | Frames: `[first, last, a second]` |
 | `velocity`, `spin`, `drag`, `gravity`, `bounce`, `solid` | How it moves |
 | `mass`, `friction` | Makes it a rigid body |
@@ -458,12 +565,36 @@ void draw(Canvas@ c)
 }
 ```
 
+`Space::orthographic = 18` sees 18 metres from top to bottom with nothing smaller for being farther: isometric and strategy
+views, maps. `Space::roll` banks the camera, for a plane or a car leaning into a bend. `Space::rayFrom` and `Space::ray`
+together pick, whichever the camera is.
+
+`#include "engine:camera.as"` brings in `CameraRig`, a camera that moves itself as most 3D games need: round a place
+(`CameraOrbit`), behind an entity and out of walls (`CameraThirdPerson`), at its eyes (`CameraFirstPerson`) or flying
+(`CameraFree`). It turns with the mouse and the right stick, and `flatForward` and `flatRight` say which way to move what walks.
+The Cameras demo has each.
+
+```cpp
+CameraRig cam(CameraThirdPerson);
+@cam.follow = hero;
+...
+cam.update(dt);                                          // each update: Space's camera goes where it says
+hero.place += cam.flatRight() * Input::move.x * dt * 4;
+```
+
+To see what a script is doing, `Space::debugLine`, `debugRay`, `debugBox`, `debugSphere` and `debugGrid` draw lines in space
+until it asks for others in a later update: where something aims, what it can reach, what it hit.
+
+A `Quat` is a turn in space, as `Entity.orientation` is: `Quat(axis, degrees)`, `a * b` for one turn within another,
+`slerp` to turn smoothly from one to another, `lookRotation(direction)` to face along one, and `q * v` to turn a direction.
+Angles are easier to say; turns put together are better as quats.
+
 | To look like | Use |
 |---|---|
 | A model | `model`, and `animate("walk")` to play one of its animations, changing smoothly from the last |
 | A simple shape | `shape(SolidBox, Red)`: a box, ball, cylinder, cone, ring, capsule or sheet |
 | A mesh of your own | `mesh`, with a `Mesh` built from boxes, balls and triangles |
-| A soft light | `glow`. `light` is what lights other things: the four strongest reach each thing |
+| A soft light | `glow`. `light` is what lights other things all round, `spotlight` what is ahead of it: the eight strongest reach each thing, four on the Xboxes |
 
 A model is a glTF (`.glb` or `.gltf`), FBX, OBJ, STL or PLY file, with up to 128 bones and 65536 vertices, and the files it names in its
 own folder. Anything but a `.glb` is turned into one as it loads; the cook tool does it beforehand, and has to for an FBX on the
@@ -472,6 +603,56 @@ and draws those when it is small on the screen. What can't be seen isn't drawn.
 
 `Space::sun`, `ambient`, `sky`, `fog` and `shadows` set the scene. Shadows are the shape of what casts them, on the original Xbox too,
 where the land casts none.
+
+### Materials
+
+A model is lit as its glTF materials say, physically: its colour, how metal and how rough it is, and its maps of normals, of
+metal and roughness, of light of its own, and of how much light reaches it. A polished metal shows the sky, its picture
+(`Space::skyPicture`) or its colours, blurred the rougher it is; a plastic shows a little of it at a slant. The sun and the
+lights near it make highlights that spread as it roughens. Shapes and meshes of your own are lit as `shine` and `glowing` say.
+
+It is on Windows, Linux, macOS and the Xbox 360. The original Xbox has no shaders for it, nor room for the maps: its models
+are lit as before, and a part with light of its own glows. The **Materials** showcase has plastics and metals from polished
+to rough, and each of the maps.
+
+### Lights and shadows
+
+`light(color, range)` lights all round, out to so many metres; `spotlight(color, range, angle, softness)` lights a cone
+the way the entity faces, so many degrees across, its edge soft over so much of that: a torch, a stage light, a car's
+lamps. Turn it to aim it:
+
+```cpp
+Entity@ lamp = Space::spawn(Vec3(0, 9, 8));
+lamp.spotlight(White, 26, 32, 0.35f, true);           // with shadows
+lamp.orientation = lookRotation(target - lamp.place);
+Space::spawn(Vec3(0, 1.6f, 0)).light(Color(1, 0.75f, 0.4f), 12, true);   // a lantern, its shadows every way
+```
+
+Each thing is lit by the eight strongest lights that reach it, four on the Xboxes. `Space::shadows(strength, distance)`
+gives the sun's shadows round what the camera is looking at; on Windows, Linux and macOS a second, sharper map covers
+what is nearest the camera, and the nearest spotlight asked for them casts shadows too, as does the nearest light all
+round: it sees six ways, as the faces of a cube, each drawn at half the size of the others. On UWP too. Spotlights are on
+every GPU, the original Xbox's own lights among them. The **Spotlights** showcase has them sweeping a stage, a lantern
+wandering among the dancers with its shadows falling every way, and by day the sun's shadows.
+
+### Copies
+
+One entity can be drawn at thousands of places, each placed, turned, sized and tinted from where it is:
+
+```cpp
+Entity@ rocks = Space::spawn(Vec3(0, 0, 0));
+rocks.model(Assets::model("shared:model/rock.glb"));
+for (int i = 0; i < 2000; i++)
+{
+    rocks.addCopy(Vec3(random(-100, 100), 0, random(-100, 100)), Quat(Vec3(0, 1, 0), random(0, 360)), Vec3(1, 1, 1) * random(0.5f, 1.5f));
+}
+rocks.setCopy(0, Vec3(0, 0, 4));   // moved; clearCopies() for none, and it is drawn once again where it is
+```
+
+Once it has a copy, it is drawn at each of its copies instead of once, with everything else of its look: its model, its
+picture, its effect, its shadow. Those out of view are left out. They are far cheaper than an entity each, and on Windows, Linux and macOS each
+entity's copies are drawn all at once (`Space::copiesAtOnce`); on the Xboxes one after another. They don't collide: give a
+few entities of their own colliders where things must stop. The **Copies** showcase is a wood of them.
 
 ### Mixing animations
 
@@ -496,6 +677,10 @@ robot.lookAway();
 - **Looking** turns a bone after the animation, smoothly, and can be asked every update as the place moves.
 
 The Moves demo has one of each, and the robot's "stride" is a walk that goes forward, for root motion.
+
+`robot.animationTime` is how many seconds into its one animation it is, and setting it goes there at once: with
+`animationSpeed = 0` it stays, to scrub through an animation or pose it by hand. `robot.animationLength`, and the model's
+`animationLength("wave")`, say how long one lasts.
 
 `robot.reach("hand.r", place)` bends a limb's two bones, over whatever it plays, so that its end touches a place: a hand on a lever,
 a foot on a step. Up to four at once; amount 0 lets one go. In the Moves demo, Fire makes the robots reach for the drone.
@@ -581,6 +766,21 @@ A **walker** stays upright, slides along walls, climbs small steps and pushes wh
 its y so that it falls. Something with **mass** is a rigid body, as on the plane, with a `sphere`, `cube` or `capsule` collider; a
 collider with `wall` stops both. `Space::raycast` says what is on a line, including the land.
 
+For anything else, `convex` gives it a collider the shape of what it looks like, made once from its model, mesh or solid and
+kept for every other thing that looks the same:
+
+```cpp
+rock.convex(24);        // one hull round it, with 24 corners at most: fewer is quicker, more fits closer
+bowl.convex(32, 8);     // what bends inward is split into up to 8 hulls, so things fall into it
+crate.mass = 2;         // and it moves: what is flat rests flat, what is round tumbles
+```
+
+Corners are 4 to 64 for each hull, pieces 1 to 32. A bowl, an arch or a ring is split only where that makes its hulls fit much
+closer, so something round all the way, as a rock, stays one hull whatever pieces says. Hulls touch every other collider, the land
+and the blocks, and rays and `sphereCast` find them. They are made when the model has come; until then, it is a box its size. A
+model that bends keeps the hull of how it stands. `Space::showShapes` draws them. The showcase's **Convex Hulls** screen drops
+things of every shape into a ring lying down and through one standing up, with them split and not.
+
 ### A world that streams
 
 `Space::endlessLand` has no edge. Regions of 32 squares are made in the background as the camera comes near and go as it leaves. Ask
@@ -612,6 +812,7 @@ A region may come from a file, or be made up from its numbers so that it is the 
 | `sphere`, `cube`, `capsule`, `colliderAt`, `group`, `hits`, `wall` | Its collider |
 | `mass`, `friction`, `bounce`, `gravity`, `drag`, `walker` | How it moves |
 | `exact` | Every triangle of its model is its collider |
+| `convex` | `true`, or `[corners, pieces, follow]`: hulls round what it looks like, as `convex` |
 | `moves`, `seconds`, `pathTime` | It goes that far and back again, for ever, and takes walkers along |
 | `sound`, `reach`, `volume` | Something to hear from where it is, over and over |
 | `behaviour` | A class in the script |
@@ -669,7 +870,33 @@ Space::restoreLand(kept);                            // on land of as many squar
 like anything. Road pieces (`road-straight`, `road-bend`, `road-t`, `road-cross` and `road-end`) meet on a grid of 8 metres. The sun doesn't reach what has a material whose name begins with `indoors`. `Space::edges = true` puts walls that
 can't be seen at the sides of the land.
 
+Land can come from a picture, its brightness as how high: a pixel to each square, up to 256 each way, its middle at 0, 0.
+Drawn by the script as `Pixels`, or a heightmap made elsewhere:
+
+```cpp
+Space::landFrom(Assets::pixels("asset:island.png"), 2, 30);   // 2 metres to a square, black 0 and white 30 high
+```
+
+It is then raised, flattened and painted as any land.
+
 `Space::lines = true` draws only the edges of triangles, to see how things are made.
+
+### Meshes that move
+
+A `Mesh`'s vertices can be changed where they are, each frame, with no new mesh made: a flag, water, a dent.
+
+```cpp
+for (uint i = 0; i < cloth.vertices; i++)
+{
+    Vec3 p = rest[i];
+    cloth.setPlace(i, Vec3(p.x, p.y, sin(p.x * 2 - time * 5) * 0.2f * p.x));
+}
+cloth.smooth();                                    // faced again, as they now are
+```
+
+`place(i)`, `normal(i)` and `color(i)` read one; `setNormal`, `setColor` and `setUv` change one. Once its vertices have
+been moved, the GPU keeps the mesh where it can be written over; adding vertices or triangles still makes it again.
+The **Making Things** showcase has a flag, land from a picture the script draws, and a robot posed by hand.
 
 ### Those who move by themselves
 
@@ -779,6 +1006,70 @@ boom.playAt(place, 1, 60);                              // once, from a place
 
 What is heard fades with distance from the camera, and moves from one side to the other.
 
+A style with `"gpu": true` is kept and moved on the GPU, where it can be: hundreds of thousands at once, as many as `most`
+(up to a million), and `turbulence` swirls them, in metres a second each second:
+
+```json
+"fireflies": { "gpu": true, "most": 262144, "life": [6, 10], "speed": [0.4, 2], "size": [0.05, 0.02], "radius": 10,
+               "color": "#ffd070a0", "colorEnd": "#ff803000", "drag": 0.4, "turbulence": 1.6 }
+```
+
+They are burst and emitted as any others, up to 65,536 new ones a frame for each style; when there are `most`, the newest
+take the place of the oldest. They aren't sorted, nor spun, and `Space::particles` doesn't count them. Where the GPU has no
+float pictures (`Space::floatPictures`: the Xboxes), they are ordinary particles, as many as there is room for. The
+**Bright Light** showcase has a quarter of a million fireflies, and a hundred thousand sparks with Accept.
+
+### Light brighter than white
+
+```cpp
+Space::hdr = true;                    // drawn in light brighter than white
+Space::exposure = 1.2f;               // made brighter or darker for the screen
+Space::hdrBloom(0.6f, 1);             // light spills from what is brighter than white; 0 for none
+ball.shape(SolidSphere, Color(6, 2.4f, 0.8f));
+ball.glowing = 1;                     // six times as bright as orange: it glows, and spills light round it
+```
+
+What is drawn then keeps light brighter than white, and is brought back for the screen softly: as it was below a knee, and
+rolling off toward white above it, instead of being cut off flat. Colours, lights and glows above 1 then mean something:
+highlights stay coloured, and bright things spill light. Looks that read depth come after, on what the screen shows. On
+Windows, Linux and macOS (`Space::floatPictures`); elsewhere it is drawn as before. In the **Bright Light** showcase,
+Alternate shows the same the old way.
+
+### Ray tracing
+
+```cpp
+if (Space::canTrace)                  // Vulkan with ray queries, Direct3D 12 with DXR 1.1 (UWP too), or Metal
+    Space::rayTracing = true;         // shadows and reflections traced by rays
+Space::rayReflections = true;         // on at first; off, only the shadows are traced
+ball.material(1, 0.02f);              // metal and smooth: a mirror
+floor.material(0.55f, 0.1f);          // polished stone
+Space::raySunSize = 1.5f;             // degrees across: shadows' edges soften the further they fall (0.5 is the real sun)
+Space::rayLightSize = 0.15f;          // metres across, each light
+Space::raySamples = 4;                // rays to each light from each place, 1 to 16: 1 is sharp
+Space::rayOcclusion = 0.8f;           // metres: corners and where things stand are darker; 0 for not
+```
+
+Traced by rays, the sun and every light cast shadows, from what is out of view as well, not only the sun, a spotlight
+and one light all round as shadow maps have them; and what is smooth and lit physically shows what is really round it:
+the things themselves, lit by the sun and the lights, where shadow maps and the sky are all it showed before. Everything
+solid is traced: shapes, meshes, models and their copies, dancers as they move, the land, blocks, and the shapes that
+melt (as triangles standing in for them, made again as they change; not where they repeat for ever). Shadows are as soft
+as the sun or the light is wide: sharp where something touches what it falls on, softer the further it falls. Each is
+found from `raySamples` rays spread over the sun or the light, each pixel's turned a little from its neighbours', so
+that a soft edge is fine grain rather than steps. Light from all round (the sky's and the ground's) is darker in
+corners, creases and where things stand, by short rays that find what is near. What glows shows in what shines but
+casts no shadow, so that a light's own ball doesn't hide it. `Entity::material(metal, rough)` lights a shape or mesh
+physically, as a model's parts are. Where the GPU can't, or `rayTracing` is off, it is drawn with shadow maps as before;
+`Space::traced` says how the last view was drawn. Rays are traced on Vulkan where the GPU has ray queries, and on
+Direct3D 12 where it has DXR 1.1 and shader model 6.5: on Windows, and in the UWP build on Windows (not on the Xbox in
+Developer Mode, which is held to feature level 11_0). Direct3D 12's ray shaders are mesh.hlsl's, compiled by the Windows
+SDK's dxc (`tools/build_shaders.py`), not the GDK's. On a Mac, Metal traces them where the GPU can (Apple silicon, in
+hardware from the M3; macOS 13 and later), from the same GLSL as Vulkan's. `NX_NO_RAYS=1` turns them off on
+any, to compare. A game that lets the player choose keeps the choice itself. The **Ray
+Tracing** showcase is a stage at dusk with a chrome ball, a gold ring, dancers and orbs of light, each casting its own
+shadow; Accept turns the rays off and on. **Traced Hills** is the land, a tower of blocks and melting shapes under a low
+sun; Up and Down make the sun wider or narrower, and Left and Right turn the darkened corners off and on.
+
 ### Shapes that melt
 
 `Space::field` adds one of up to 24 shapes that are drawn by marching along rays, so that they join softly, cut each other and
@@ -851,9 +1142,22 @@ A theme changes colours, or whole styles in each of their states:
 }
 ```
 
+The colours a theme may name are `accent` (what is chosen), `onAccent` (text on it), `strong` (titles, and text on what is
+focused), `text`, `dim`, `panel`, `control`, `raised` (a control focused, or under the pointer), `track` (what a slider has yet
+to fill), `shade` (over the game behind a dialog) and `warning`. The engine's own pass WCAG's contrast for text, 4.5 to 1,
+and stay apart for each kind of colour blindness: a bright accent with dark text on it, and a light warning.
+
 A style has `back`, `text`, `line`, `track`, `lineWidth`, `radius`, `scale` and `shadow`, all of which move smoothly between
 `hovered`, `checked`, `focused`, `pressed` and `disabled`; and `font`, `size`, `image` and `slice`, `padding`, `gap`, `minWidth`,
 `minHeight`, `align` and `seconds`.
+
+Nexgen Cook's "Theme…" changes a theme's colours while a page drawn in them is seen, and checks them: whether text can be
+read on what it is drawn on (contrast as WCAG 2 measures it), and whether what is chosen still stands out from what isn't,
+and from a warning, for eyes that see colour differently: without red, green or blue cones or with weak ones, without colour
+at all, blurred or cloudy. The page is shown as each sees it, drawn by the theme's styles over the engine's own, so a colour a
+style writes out (`"focused": { "text": "#ffffff" }`) is checked as well as those by name. A check a colour by name fails has a
+Fix button: that colour lighter or darker, its hue kept, by the least that passes. It writes only the colours into the file, so
+its comments and styles stay. `nexgen-cook --theme shared/theme.json` opens it at once.
 
 ## Shaders, bloom and grading
 
@@ -863,6 +1167,7 @@ Effect@ flag = Assets::effect("asset:flag.fx");
 
 cloth.effect(flag);                // on a thing in space
 flag.set(0, 1);                    // values[0].x
+Effect@ sheen = Assets::effect("shared:effect/shimmer.fx");
 
 void draw(Canvas@ c)
 {
@@ -870,10 +1175,13 @@ void draw(Canvas@ c)
     c.bloom(0.7f, 0.7f);           // light spills from what is brighter than 0.7
     c.effect(tube);                // over all that has been drawn so far
     c.text(font, "Not through it", 40, 40);
+    c.useEffect(sheen);            // what is drawn next goes through it: pictures, shapes, text
+    c.roundRect(20, 600, 400, 80, 12, Color(0, 0, 0, 0.5f));
+    c.useEffect(null);             // plainly again; push() and pop() keep it too
 }
 ```
 
-An effect is one file, for every GPU that has shaders: Direct3D 11 and OpenGL now. The original Xbox has bloom but no such shaders;
+An effect is one file, for every GPU that has shaders: Direct3D 11, OpenGL and the Xbox 360. The original Xbox has bloom but no such shaders;
 there, a line `// xbox: lava` in the file names something close that it can do: `lava`, `dissolve`, `hologram` or `flag` on a thing, and
 `tube`, `pixels`, `ripple`, `glitch`, `grade` or `ink` over the picture. Without one, `effect` gives false and things are drawn as they are. A mistake in one is in the
 log with its line, and it is left out.
@@ -904,11 +1212,41 @@ float4 paint(float4 color, float2 uv, float3 place, float3 normal, inout float g
 }
 ```
 
+On what is drawn, as LÖVE's shaders are (the Shaders screen's panels go through `shared:effect/shimmer.fx`):
+
+```hlsl
+float4 shade(float4 tint, float2 uv)
+{
+    float4 color = picture(uv) * tint;            // as it would be drawn
+    float stripe = step(0.5, frac(place.y / 4.0));
+    return float4(color.rgb * (0.7 + stripe * 0.3), color.a);   // scanlines
+}
+```
+
+There, `picture(uv)` is the image being drawn (white for shapes, a font's sheet for text), `tint` its colour with alpha,
+and `place` the pixel being coloured, from the top left.
+
+Any effect can read two pictures more, given with `fx.texture(1, noise)` and `fx.texture(2, palette)` and read as
+`extra1(uv)` and `extra2(uv)`, repeated: a noise, a palette, a map of flow, a picture drawn into. One not given reads white.
+On the Xbox 360 they are read where colours are made, not in `move`.
+
+```hlsl
+float4 shade(float4 tint, float2 uv)
+{
+    float4 bricks = picture(uv);
+    float been = saturate(extra1(uv / 3.0).r);                      // where a trail painted into a picture has been
+    return float4(lerp(bricks.rgb * 0.1, bricks.rgb, been), bricks.a) * tint;
+}
+``` A file with `shade` in it is one of these, one with `paint` is
+for things, and the rest are over the picture. They work on Direct3D 11, OpenGL and the Xbox 360; elsewhere `useEffect`
+gives false and things are drawn as they are.
+
 | There is | Which is |
 |---|---|
 | `picture(uv)` | The picture so far, anywhere; `uv` is 0 to 1 from the top left |
 | `size`, `time` | Of the picture in pixels, and seconds |
 | `values[0]` to `values[3]` | Sixteen numbers, set with `Effect::set` |
+| `extra1(uv)`, `extra2(uv)` | Its two pictures more, from `Effect::texture`, repeated; white if not given |
 | `depthAt(uv)` | After `Space::draw`, how far away what is there is, in metres; `farthest` for the sky |
 | `sunPlace`, `sunInFront` | Where the sun is, 0 to 1 across the view, and 1 if it is ahead of the camera |
 | `upward`, `farthest` | Which way is up as the camera sees it (right, up, away), and how far it sees |
@@ -917,7 +1255,7 @@ The last three rows are on GPUs where `Space::depthEffects`: Windows, Linux, mac
 fog by distance, outlines where things meet and the like: `shared:effect/rays.fx` is god rays, written that way.
 
 It is written as HLSL is, and every number with a point in it. `float2` to `float4`, `lerp`, `frac`, `saturate` and `fmod` have their
-OpenGL names put in for you; keep to what both have. Don't name anything `out`, `in`, `sample`, `texture`, `step`, `distance` or any
+OpenGL names put in for you; keep to what both have. Don't name anything `out`, `in`, `sample`, `texture`, `step`, `distance`, `effectExtra1`, `effectExtra2` or any
 of the words in the table.
 
 ### Blur, and finishing a view
@@ -1003,8 +1341,8 @@ Its saves are kept by its folder's name. Without one, the game is the showcase. 
 folder with a `game.json` is beside the app: then that is the game. `cook new` makes a game to start from (see the
 cook tool's README): `cook new 2d star-quest --title "Star Quest"` writes a media folder with the engine's files, a `game.json`, and a title screen
 and a game to change. Its templates are blank, 2d (drawn on the canvas), 3d (in space), platformer and topdown (levels of rows of
-letters in a scene file), digger (a mine where rocks fall), and menus (a title menu, options and credits made of widgets); `cook new --list` says what each has. Every game it makes has `shared/sfx.as`, sounds made by script (chimes, jumps, thuds, a win
-and a loss) that its screens `#include` and play until the game has recordings of its own.
+letters in a scene file), digger (a mine where rocks fall), menus (a title menu, options and credits made of widgets), and lantern, a whole small game to learn from (a garden puzzle of mirrors and lanterns: eight gardens in `shared/levels.txt`, a title, a garden list, options, credits, the gardens reached and fewest moves saved, and its own tracker music, made by `engine/tools/make_lantern_music.py`); `cook new --list` says what each has. Every game it makes has `shared/sfx.as`, sounds made by script (chimes, jumps, thuds, a win
+and a loss) that its screens `#include` and play until the game has recordings of its own: see Sounds from a line.
 
 A name can be an address too: `Assets::texture("https://...")` fetches a picture from the web.
 
@@ -1014,7 +1352,7 @@ screen is instant, until the budget needs the room. A missing image draws as a c
 
 | What | Formats |
 |---|---|
-| Images | PNG, JPEG, TGA, BMP and GIF, up to 2048 pixels a side |
+| Images | PNG, JPEG, TGA, BMP and GIF, up to 2048 pixels a side; and DDS compressed as DXT1 or DXT5 (BC1 or BC3), as other tools make them, used as they are. On the original Xbox those are to be powers of two a side, which the cook tool makes them |
 | Sounds | WAV and Ogg Vorbis; the cook tool makes MP3 and FLAC into these, and short sounds into ADPCM |
 | Fonts | SSFN, BMFont (.fnt) and image fonts |
 | Models | glTF 2.0 (`.glb`, `.gltf`), FBX, OBJ, STL and PLY. Pictures in them up to 4096 pixels a side, made smaller if need be |
@@ -1025,10 +1363,69 @@ screen is instant, until the budget needs the room. A missing image draws as a c
 hit.play();                      // as an effect
 hit.play(0.5f, -1, 1.2f);        // quieter, from the left, higher
 Voice music = tune.playMusic(0.8f, 2);
+music.loop(true, 12.5f, 60);     // its introduction once, then 12.5 to 60 seconds over and over
+music.position = 30;             // on to 30 seconds in, at once
 music.stop(1.5f);                // fading out
 ```
 
 A `Voice` is safe to use after the sound has ended. A screen's sounds pause while it is covered and stop when it closes.
+
+`cook music render song.mod out.wav` plays a MOD or XM as the engine does, into a WAV: `--from 3,16` from that order and
+row, `--pattern 2` only that pattern, `--timeline` when each row is heard. `cook music import song.mid out.xm` makes a MIDI file
+into an XM: its notes on rows, four to a beat (`--rows-per-beat`), over eight channels (`--channels`, up to 32). Each
+instrument has channels of its own, side by side, as many as it plays notes at once, in the order they first play; if there
+aren't enough, those with the biggest chords give some up and the lowest notes of a chord are left out, which it says. Each MIDI
+channel is a sample of its own, named for the channel and what it is; the drums share channels, but each drum key is a sample of
+its own, so the sample says which it is. `--info` lists them, a line of JSON each, with the notes each plays at once. Each is a
+sound made for what General MIDI says it is, each of its 128 instruments the nearest of piano, epiano, bells, vibes, marimba,
+organ, accordion, guitar, dist guitar, pluck, sitar, harp, bass, sid bass, strings, choir, brass, trumpet, reed, flute, lead,
+sid lead, chip, pad, synth, steel and timpani, and each drum the nearest of kick, snare, rim, clap, closed hat, open hat, crash,
+splash, ride, tom, timbale, conga, cowbell, shaker, triangle, woodblock and guiro. Those that hold their note
+are looped a second long and move as they are held, strings and pads with a chorus of voices a little apart, leads with their
+width swinging as the SID's did, organs with a tremolo, reeds and flutes with vibrato, each moving a whole number of times in the
+loop so that it joins without a click; the struck ones are sound lines, the electric piano and marimba by FM, the SID bass by its
+filter sweeping. Each is that unless it is given another: `--sound 2=bass` for a channel, `--drum 42=open hat` for a
+drum key, and either can be `wav:FILE`, `line:LINE` (as cook sound reads it), or `mod:SONG.xm:3`, an XM's own instrument (or a MOD's sample) with its
+loop and finetune, so that a MIDI file can be played by a song's instruments. `--transpose 2=-12` moves a channel's notes, and
+`--transpose d42=5` a drum key's, for a sample tuned to another note than C. Its tempo, and its changes, are the XM's.
+`--soundfont FluidR3_GM.sf2` plays them with a SoundFont's recorded instruments: each channel its program's preset (in
+bank 0, or the nearest), the drums its kit (bank 128), every one not given another sound; each preset an XM instrument
+of up to 16 of its samples across the keyboard, tuned from their root keys, with its volume envelope (attack, hold,
+decay to its sustain) and its release as the fading after a key off, which ends each of its notes.
+`cook music soundfont FluidR3_GM.sf2` lists a SoundFont's presets, and `cook music soundfont FluidR3_GM.sf2 0:24 guitar.xm`
+makes one an XM of that one instrument. In Nexgen Cook, the Sounds window lists a SoundFont beside the sound effects and
+instruments, as "SoundFont: name", and Use in the song puts the preset chosen in the song's instrument being edited.
+`cook music export song.xm out.mid` goes the other way, for a DAW: a MIDI file of the song as it plays (its speed and
+tempo, breaks, jumps, loops, delays and cuts), each channel a track and each instrument a program, its notes' loudness their
+velocity and changes while they sound the expression; and `out.sf2` beside it, a SoundFont of the instruments, their samples
+across the keys, tuned so that MIDI's 60 is the XM's C-4, their envelopes as near as a SoundFont's come. Load both in a
+sampler that plays SoundFonts. Slides, vibratos and the like are a tracker's, and stay behind. A MOD or S3M is saved as an
+XM first (the Music window's Save as… does both).
+`cook music import tune.sid out.xm` makes a Commodore 64 SID tune (PSID or RSID) an XM: its 6502 code is run, as a C64 would,
+and what it writes to the SID's three voices each frame becomes notes on three channels. `--info` says its name, author and
+tunes (a SID can hold several), `--tune 3` makes that one (the file's main tune if not said), `--seconds 60` how much of it
+at most (a tune that neither comes round nor ends, 180 if not said). Its plain notes are each a wave, held; its drums, and sounds made with noise,
+sync or ring, are sampled from what they do frame by frame. A tune tuned a little off a piano's notes, as many are, is brought
+to the nearest ones, which it says. Notes through the SID's filter are sampled through one like it, its cutoff as the chip the
+tune was written for has it (a 6581's as reSID's curve, an 8580's evenly), a sweep in the sample; a glide is slid to row
+by row, a pulse with a triangle is narrow peaks of the triangle ringed, as reSID mixes them; a vibrato is the XM's, 4xy; up to 128 instruments, each made at up to eight times the rate (its relative note
+playing it at its pitch), its own tuning as each sample's finetune; instruments that sound near enough the same merged,
+and those whose waves read alike named by what else they do (the steps of a chord, `0,+7,+4`, a glide's range, the
+interval a ring follows, `r-5`), or numbered. It is made as far as the tune comes round, with a jump back to where
+it does (B), or to its end; `--info --lengths` says each tune's length, and where it comes round. Nexgen
+Cook's Music window is a tracker for MODs: patterns typed as trackers have them (the letter keys a piano, hex for the samples
+and effects), the order they play in, samples from WAVs or from sound lines, MIDI and SID imported, and all of it heard as the engine
+plays it: live, by `cook music play`, which holds a song playing on the computer's sound and takes what an editor tells it a
+line at a time (`open`, `update` a song changed, taken in as it plays, `play ORDER ROW`, `stop`, `loop off|song|pattern|once`,
+`mute CHANNEL 0|1`), saying `at ORDER ROW` as each row is heard.
+
+A screen's music stops with it; `keep()` makes a voice play on as screens open and close, as a game's music does across its
+menus, until it is stopped: `if (!Audio::kept.playing) Assets::sound("shared:music/night.mod").playMusic(0.8f, 1).keep();`.
+
+Tracker music plays as any other sound: `Assets::sound("asset:tune.xm").playMusic()`. The engine plays MOD (ProTracker and
+the like, 4 to 32 channels) and XM (FastTracker 2) itself, its patterns as it goes, so a whole song is the size of its
+samples: small enough for the original Xbox. A song ends where it would go back to a part already played; looping, it plays
+from its start again. Its effects are played as OpenMPT plays them (an XM as FastTracker 2 would, a MOD as ProTracker), but E0x (the Amiga's filter), EFx (invert loop) and ProTracker's own few quirks (its period limits, its one-shot loops). An XM plays a little quieter than a MOD, as OpenMPT has them, but one Nexgen wrote (the Music window, a MIDI or SID made into one) is as loud as the MOD it was. S3M and IT aren't read by the engine: the Music window opens an S3M as an XM, and a tracker (OpenMPT) saves either as one. The cook tool copies them as they are.
 
 Everything on a bus can be heard through effects, each gliding to its new setting over the seconds given:
 
@@ -1083,6 +1480,71 @@ for (uint i = 0; i < zap.frames; i++)
 }
 zap.play();
 ```
+
+### Keeping sounds
+
+`Samples` that a script made, changed or heard can be kept and sent as WAV files:
+
+```cpp
+string bytes = heard.wav();                        // a WAV file's bytes, 16 bits: for a Zip, the web, a save
+heard.save("saved:voice.wav");                     // kept with the saves
+Samples@ back = Assets::samples("saved:voice.wav");
+Samples@ sent = Assets::samplesFrom(bytes);        // from a WAV's or an Ogg's bytes
+```
+
+### The microphone
+
+```cpp
+if (Microphone::listen())                   // the system's own, or a Communicator on the original Xbox
+{
+    meter = Microphone::level;              // how loud it is now, 0 to 1
+    Samples@ heard = Microphone::heard();   // what it has heard since last asked, null if nothing
+    if (heard !is null) heard.play(1, 0, 1.5f);   // played back, higher
+}
+Microphone::stop();
+```
+
+It hears 48,000 samples a second on a computer and 16,000 on the original Xbox, one channel, and keeps its last ten
+seconds for `heard()` to take. On macOS the player is asked first. On a phone too: the first `listen()` asks them, and
+is false until they say yes, so a game tries again now and then, as the showcase does each second.
+
+On Windows, Linux and macOS, `Audio::devices()` and `Microphone::devices()` name what there is to play on and listen to,
+and `Audio::device = name` and `Microphone::device = name` choose one, empty for the system's own. The engine doesn't
+remember the choice, nor antialias: a game that lets the player choose keeps it itself, with `Save::set`, and sets it
+again as it starts. The **Microphone** showcase shows how loud it is, keeps a few seconds while Accept is held, plays them
+back high or low, and chooses among the microphones.
+
+### Sounds from a line
+
+A game made by `cook new` has `shared/sfx.as`, which makes a sound from a line that says how it goes:
+
+```cpp
+#include "shared:sfx.as"
+
+Samples@ zap = Sfx::sound("saw 1400>180 0.22s vol 0.3 soft 0.3");   // null, and why in the log, if it can't be read
+zap.play();
+Sfx::coin().play();                                                   // one of those every game has, made once and kept
+```
+
+A line is words in any order: the wave (`square`, `sine`, `triangle`, `saw` or `noise`); a pitch in hertz, `440`, one sliding
+to another, `260>720`, or notes in turn, `988,1319`, or the same by the notes' names, `A4`, `C4>C5`, `G4,E4,C4` (C4 is middle C;
+with `#` or `b`, `F#3`, `Bb2`); how long, `0.18s`; `vol` how loud, `grit` noise mixed in, `soft` how dull,
+`attack` seconds to come in, `fade` how it dies away (0 not at all, 1 evenly, 2 quickly at first), `vibrato` how much and how
+fast it wobbles, `duty` a square's width, `seed` other noise. Noise at a pitch changes that often; `noise 0` is white.
+
+Much of what the Commodore 64's SID chip did is there too: `tremolo 0.5 8` the loudness wobbling, how much (0 to 1) and how
+fast; `fm 3.5 0.8` another wave, at 3.5 times the pitch, shaking this one's by 0.8 of a turn, for bells, zaps and electric
+pianos; `pwm 0.3 4` a square's width swinging 0.3 either way of its duty, 4 times a second, the C64's swirling leads; `ring
+2.5` the sound multiplied by a sine at 2.5 times the pitch, for metal and gongs; `arp 0,4,7 50` a chord in one voice, the note
+and 4 and 7 semitones above it in turn 50 times a second; and `filter low 2000>200 0.7`, a resonant filter, `low`, `band` or
+`high` pass, its cutoff in hertz sliding from one to the other (or steady, if one), and its resonance, 0 to 1, singing as it
+nears 1: `saw C2 0.5s filter low 3000>150 0.85` is a SID bass.
+
+`cook sound "<line>" out.wav` makes the same sound as a WAV, sample for sample; `cook sound --list` gives the lines of the ones
+every game has (coin, jump, hurt, thud, crunch, step, win, lose, blip, select, open, pop, laser, explosion, powerup, ding,
+alarm, c64, engine, zap, squelch, chord, gong, wah). Nexgen
+Cook's Sounds window makes them by ear: start from one of those or from chance, move the sliders and hear it as it changes,
+then copy it as script or save a WAV.
 
 An `AudioStream` plays sound as it is written, for a synthesiser, a tracker or an emulator: write as much as there is `room` for
 each frame. It holds so many seconds, as made; it is quiet while it has none, and plays out what it has after it is let go.
@@ -1141,9 +1603,58 @@ that moves takes over.
 
 Pads rumble: `Input::rumble(0.6f, 0.2f)` shakes every pad for a fifth of a second, and `Input::rumbleMotors(heavy, light, seconds,
 pad)` sets the slow, heavy motor and the quick, light one each. It stops when the engine's menu opens and when the screen changes,
-and players can turn it off in Settings (`Input::rumbleOn`, kept with the other settings).
+and players can turn it off in Settings (`Input::rumbleOn`, kept with the other settings). On a phone the first player's is the
+phone's own vibration, with the on-screen pad or without, at the stronger motor's strength; a pad connected to it shakes
+itself, where Android can drive it. It stops while the game is behind another app.
+
+Gamepads: XInput's on Windows, the kernel's gamepads on Linux and Apple's on macOS work as they are. Others, as a
+PlayStation pad on Windows or a joystick on Linux, are read as they are and turned into the engine's buttons and sticks by a
+line of SDL's gamecontrollerdb.txt. The engine knows PlayStation 4 and 5 pads itself; a `gamecontrollerdb.txt` in the game's
+shared folder (the community's, or lines of your own) adds the rest as the engine starts, and `Input::addPadMapping(line)`
+one at a time. A pad nothing knows is taken as the common layout: buttons 0 to 3 the four on its face, its first axes the sticks.
+
+A touch screen's fingers, on Windows and Android: `Input::touches` is how many are down, `Input::touch(i)` where each is in design
+units, in the order they came, `Input::touchId(i)` a number that stays with a finger while it is down, and
+`Input::touchStarted(i)` whether it has just come down. The first finger is a mouse too, so menus and buttons work by touch.
+
+Gestures are worked out from the fingers, each for one step, in design units:
+
+```cpp
+if (Input::doubleTapped) zoomTo(Input::tapPlace);
+else if (Input::tapped) select(Input::tapPlace);
+if (Input::longPressed) menuAt(Input::tapPlace);
+Vec2 swipe = Input::swiped;              // which way and how far a quick flick went; nothing if none did
+camera.zoom *= Input::pinch;             // two fingers: 1 the same, more apart, less together
+camera.turn += Input::twist;             // degrees they turned round each other
+camera.place -= Input::twoFingerMove;
+```
+
+Keys and buttons themselves, as they go down and up: `Input::keyPressed("F5")`, `keyReleased`, `mousePressed(b)` and
+`mouseReleased(b)`, for the times an action won't do, such as a key to take a screenshot. The mouse has five buttons, the
+back and forward ones at its side 3 and 4; `Input::wheelAcross` is the wheel tilted, or a touchpad swiped, sideways; and
+`Input::mouse = Vec2(640, 360)` puts the pointer somewhere, on Windows, Linux and macOS.
+
+On the original Xbox, the DVD kit's remote works too: its arrows, Select, Back and Menu are the actions, and
+`Input::remote("play")` asks for any of its buttons by name.
+
+### Recording and replaying
+
+```cpp
+Input::record();                          // every device, step by step, from now
+string kept = Input::stopRecording();     // bytes, small: Files::write("run.rec", kept), or sent to someone
+Input::replay(Files::read("run.rec"));    // every device does that again, whatever the player does, until it ends
+```
+
+The engine's steps are always the same length, so a game that is begun as it was when it was recorded (the same screen, the
+same random seed) plays out the same again: a demo that runs itself, a bug to see again, a race against a ghost. Wheel, mouse
+movement and typing are kept as what happened in each step, so a replay can begin at any time.
 
 ## Paths and noise
+
+`Rect` and the tests beside it say whether things on the plane meet, without colliders: `contains` for the mouse over a button,
+`overlaps`, `intersection` and `touchesCircle`, then `circlesTouch`, `insidePolygon`, `linesCross` and `lineHitsCircle` with
+where they meet. `Vec2` and `Vec3` have `lerp`, `moveTowards`, `reflect`, `min` and `max`, and Vec3 `distance`, `angleTo` and
+`rotated`; `inverseLerp`, `remap`, `wrap`, `moveTowards` and `deltaAngle` work on numbers.
 
 A `Path` is a smooth way through points, passing through every one, for things to follow at a steady speed:
 
@@ -1307,11 +1818,14 @@ room.meet("games.example.com");               // or "1.2.3.4:27300"
 room.host("my game", "Sam");                  // listed there, as well as on this network
 ```
 
+`Net::meetingPlace` sets one for every room made after it. It is the game's: the engine doesn't keep it between runs, so a
+game that lets the player choose a server saves it with `Save::set` and sets it again as it starts.
+
 A room that is hosted is listed there; `find` asks it as well as the local network, and `foundFar(i)` says which were found
 there. Joining one of those, the meeting place introduces the two players, so that each one's router lets the other's packets
 in, and they play directly; if a router won't have it, the meeting place passes their packets on, between those two only and
-only so much a second, and `relayed(player)` says so. The player can choose a meeting place once, in the settings, as
-`Net::meetingPlace`, kept between runs; every room meets there unless it is told otherwise. A room whose host has let its port
+only so much a second, and `relayed(player)` says so. A game can let the player choose a meeting place, as
+`Net::meetingPlace`, which it keeps itself; every room meets there unless it is told otherwise. A room whose host has let its port
 (27310) through the router can also be joined by address, as `room.join("my game", "games.example.com:27310", "Alex")`, with
 no meeting place at all.
 
@@ -1358,10 +1872,180 @@ Window::fullscreen = true;                 // over the whole screen, without a b
 Window::title = "Level 3";
 Window::resize(1600, 900);                 // its inside, in pixels, while it isn't full-screen
 Window::vsync = false;                     // as many frames as it can make; consoles always wait for the refresh
+Window::antialias = AntialiasMsaa;         // smooth edges in space: AntialiasFxaa, AntialiasMsaa, or AntialiasOff
 Window::pointer = PointerHand;             // over a button; PointerText over a field, PointerCrosshair to aim
+Window::pointerPicture(Assets::pixels("asset:sword.png"), 2, 2);   // a picture as the pointer, pointing from 2, 2
 if (!Window::focused) pause();             // the player is in another window
+Vec2 screen = Window::displaySize();       // the display it is on, in pixels; Window::displays says how many
+float sharp = Window::dpiScale;            // 1.5 at 150%, 2 on a Retina display: for text the system's own size
 if (Window::ask("Quit", "Leave without saving?")) Screens::home();   // the system's own box, waited for
+Window::maximised = true;                  // fills the desktop, its frame still round it
+Window::place = Vec2(100, 80);             // its top left on the desktop
+Window::smallest(800, 450);                // the player can't make its inside smaller
+Window::icon(Assets::pixels("asset:icon.png"));   // on its title and in the task bar; the Dock on macOS
+float hz = Window::refreshRate;            // how often the display it is on refreshes: 60, 144; 0 where it can't be said
 ```
+
+On Android the game fills the screen, under the camera's cut-out too, with the system's bars hidden until a swipe from an
+edge shows them for a while. It is drawn with Vulkan: 1.3, or 1.1 with the extensions most phones have, where it draws with
+render passes. The Back button is Escape, and a pad connected to the phone is a pad as anywhere else. A `field` tapped
+brings up the phone's own keyboard, and what is typed on it is typed into the field, as on keys; the page moves up while
+the field would be under it. A keyboard connected to the phone types too. While another app is
+in front, the game waits, and `onSleep` and `onWake` are called. Its media are in its package and its saves in the app's
+own storage. It starts on its side, either way up; `System::orientation` turns it upright (`OrientationPortrait`), or lets
+it turn as the player turns it (`OrientationAny`), and the window's width and height follow once it has turned.
+
+```cpp
+System::orientation = OrientationPortrait;   // a game played upright; elsewhere nothing happens
+```
+
+In a browser, the game is a page: WebAssembly drawing with WebGL 2, one canvas filling the page, as sharp as the screen's
+pixels. Its media come with it, and its saves are kept in the browser's own storage for the site, so they stay between
+visits. Keys, the mouse, a pad (as the browser has it, with the standard layout) and fingers on a touch screen are as
+anywhere else. On a phone, a `field` tapped brings up the phone's keyboard. `Window::fullscreen` asks the browser, which allows it only
+just after the player has clicked or pressed something, so it happens at the next press if not at once.
+`System::keepAwake` keeps the screen on where the browser can, and a pad's motors rumble where it has them. The browser's
+Back is Escape, as a phone's is. Choosing a file or a folder opens the browser's own picker, and a file written where the
+player chose is downloaded; files dropped on the page, notices and the clipboard work as on a desktop. The speakers and
+microphones listed are the browser's, by their names once the player has let the page use the microphone. A page runs
+on one thread, so the script's threads take turns with the game, a few milliseconds each frame: a thread that loops or
+sleeps lets the game draw between its turns, and `join` waits as before.
+
+On the network, a page has only what the browser gives it. `Net::get`, `Net::post` and `WebSocket` work, the browser
+asking for them: what comes is there between frames, as elsewhere. A server must let pages from other sites ask (CORS), and
+a page served over https can't reach http:// or ws://, but for `localhost`. A WebSocket's messages are sent as text, or as
+bytes if they aren't UTF-8. Rooms, meeting places, `Connection`, `Datagrams` and FTP need sockets, which a page hasn't:
+they return false and say why in the log. A picture asked for by its web address isn't loaded either, as a page can't
+wait for it; `Net::get` can ask.
+
+A screen played with a pad can have one drawn on a touch device where none is connected: a d-pad on the left, A, B, X
+and Y on the right, the shoulders above them, and Back and Start low in the middle, faintly over the game. What is touched
+on it is pad 0, as a real pad would be, so a game played with a pad plays the same on a phone; those touches aren't
+touches to the game, nor clicks. A finger that comes down on a stick or the d-pad keeps it, wherever it slides, until it
+is lifted. A pad connected, or keys used, hides it until the screen is touched again. `Input::touchPad` turns it on for
+the screen, with the controls it wants, and a screen opened over it starts without one, unless `Input::touchPadStart` gives
+every screen one; closing that screen brings back the choice of the one under it. `Input::touchDevice` says whether the game
+is played on a touch screen: true on a phone, and set by code for a computer with one.
+
+On a touch device a screen with no pad has a button in its top right corner instead, which is Escape, for the engine's
+menu, so every screen can be left by touch; `Input::touchMenuButton = false` takes it away, for a game with its own, and
+`Input::touchMenuShown` says whether it is drawn now, to leave the corner free. The engine's menu is chosen by a tap.
+
+How the pad looks is the player's, kept with the other settings: `Input::touchPadSize` (0.75 to 1.5 of how it starts) and
+`Input::touchPadOpacity` (0.2 to 1, how much of it shows), and `Input::touchClicks`, a click felt under the thumb as one
+of its controls is pressed, a thing on the page is chosen by a tap, or the engine's menu is. The **Settings** showcase has them, on a touch device.
+
+```cpp
+Input::touchPadStart = TouchPadFull;    // every screen from now on, once for the whole game
+Input::touchPad = TouchPadTwinSticks;   // this screen: or TouchPadDpad, TouchPadStick, TouchPadFull, TouchPadOff
+if (Input::touchPadShown) hudBottom = 0.7f;   // keep what matters out from under it
+```
+
+`Window::antialias` smooths the edges of things in space, for every view; a game that lets the player choose keeps the choice itself, with `Save::set`: `AntialiasFxaa` by a
+pass over each view once it is drawn, cheap and on every GPU with effects; `AntialiasMsaa` with four samples to a pixel on
+Windows, Linux and macOS, the cleanest. A view whose look reads its depth (occlusion, reflections, focus, exposure) is smoothed
+as by FXAA instead, and so is every view where the GPU can't. Text and the interface stay sharp either way.
+
+The engine remembers the window as the player left it, as any program does: its size and place, whether it was maximised or
+full-screen, and vsync. It opens so next time; a game that sets them as it starts sets them over that. Runs that are to be
+repeated (`--frames`, `--demo`, `--tour`, `--hidden`, `--size`) open as they always do, and change nothing kept.
+
+Which GPU draws is picked before the window opens, so before any script runs: the best this build has that starts, or
+the one chosen last time, or `--gpu NAME` on the command line. A script lists them and chooses for the next start:
+
+```cpp
+array<string>@ all = App::gpus;      // the best first: "d3d11", "d3d12", "vulkan" on Windows; "vulkan", "opengl" on Linux; "metal", "opengl" on macOS
+string now = App::gpu;               // what is drawing
+App::gpu = "vulkan";                 // from the next start, kept with the engine's settings; "" for the best again
+```
+
+Any that won't start is passed over for the next. If a choice goes wrong, `nexgen --reset` puts the engine's settings back
+to how they start (the GPU, the window, volume, bindings, rumble and the stick pointer) and leaves the game's own alone.
+
+Vulkan, on Windows and on Linux (X11), draws all that Direct3D 11 does, the same to a few pixels: 2D, space and its
+shadows, pictures drawn into, effects, blur, bloom, grading, `Space::hdr`, a view's look, many samples to a pixel and
+particles on the GPU. It needs a GPU with Vulkan 1.3. Where the only Vulkan draws on the CPU (Mesa's lavapipe), it is
+used only when asked for by name, so that OpenGL on the real GPU comes first. `NX_VULKAN_CHECK=1` in the environment turns
+on Khronos' validation, where it is installed, and logs what it finds.
+
+Metal, on macOS, draws the same as OpenGL there, from the same GLSL: glslang makes it SPIR-V, as for Vulkan, and
+SPIRV-Cross makes that Metal's own shading language as the engine starts, compiled by the Mac itself (no Xcode needed).
+It is the first choice on a Mac, with OpenGL after it, which Apple no longer improves. It traces rays as Vulkan does,
+where the GPU can and macOS is 13 or later.
+
+Direct3D 12, on Windows and in the UWP build (and so on the Xbox in Developer Mode), draws the same as Direct3D 11 from the
+same shaders. `NX_D3D12_CHECK=1` turns on its debug layer, where the Graphics Tools are installed, and logs what it finds.
+
+### The engine's settings
+
+What the engine keeps is in the game's save file, beside the game's own: `<game>.sav`, named for the game's folder
+(`showcase.sav`), as text in JSON, each value a string. From the first run it has every one of the engine's settings, each as
+it starts if it wasn't there, so that a player (or a tester, or a UWP app, which takes no command line) can change them by
+hand while the game isn't running. Runs to repeat (`--frames`, `--tour`, `--demo`, `--docs`) read it and write nothing.
+
+| Where | The file |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\Nexgen\<game>.sav` |
+| UWP, on Windows and the Xbox | the app's `LocalState` folder, beside `nexgen.log` |
+| Linux | `$XDG_DATA_HOME/nexgen/<game>.sav`, or `~/.local/share/nexgen/<game>.sav` |
+| macOS | `~/Library/Application Support/Nexgen/<game>.sav` |
+| Xbox 360 | `game:\saves\<game>.sav` |
+| Original Xbox | the title's own place on the hard disk (`T:`) |
+
+| Setting | As it starts | What it is |
+| --- | --- | --- |
+| `gpu` | `""` | The GPU to draw with, by name (`d3d11`, `d3d12`, `vulkan`, `metal`, `opengl`); `""` for the best this build has. Read before the window opens. |
+| `volume` | `"1.00"` | All sound, 0 to 1. |
+| `volume0`, `volume1`, `volume2` | `"1.00"` | Sound effects, music, the interface's sounds, 0 to 1. |
+| `bindings` | the game's | Each action's keys and buttons: `action=key,key,button,button;`, `None` where there is none. |
+| `stickPointer` | `"0"` | `"1"`: a stick moves a pointer. |
+| `rumble` | `"1"` | `"0"`: no rumble. |
+| `window.size` | as it opens | Its inside in pixels, `"width height"`, while neither maximised nor full-screen. On a computer. |
+| `window.place` | as it opens | Its top left, `"x y"`; not used where no display is any more. On a computer. |
+| `window.maximised` | `"0"` | `"1"`: maximised. On a computer. |
+| `window.fullscreen` | `"0"` | `"1"`: full-screen. On a computer. |
+| `window.vsync` | `"1"` | `"0"`: drawn as soon as it can be, not waiting for the display. On a computer. |
+
+Anything the engine can't read is left as it starts. `nexgen --reset` takes them all out of the file, and they are written
+again as they start on the next run.
+
+Who keeps what the player chooses: the engine keeps the GPU, the volumes, key and button bindings, rumble, the stick
+pointer and the window. The game keeps everything else it lets the player choose, with `Save::set`, and sets it again as it starts: the
+audio output and microphone, antialias, `Space::hdr` and `Space::exposure`, and the meeting place.
+
+A picture as the pointer is the system's own on Windows and macOS; elsewhere the engine hides the system's and draws the
+picture where it is, and on a console it is drawn instead of the arrow. Up to 256 pixels a side; null, or choosing a pointer,
+goes back to the shapes.
+
+On a computer, the system's own does more for a game:
+
+```cpp
+string name = System::chooseFile("Open a level", "json");   // its own dialog: the file is brought in as "own:level.json"
+string text = Assets::read(name);                   // read as any of the player's own files are
+array<string>@ pack = System::chooseFolder("Open a level pack");   // each file in a folder, brought in as "own:..."
+if (System::chooseFile("Save the level", "json", true, "level.json") != "")
+    System::writeChosen(text);                      // written there, where the player chose, and nowhere else
+System::notify("Built", "The level is ready");      // a notice outside the window
+System::keepAwake = true;                           // the screen stays on, for a film or a long wait
+System::say("Level three");                         // the system's own voice; stopSaying() stops it
+array<string>@ given = System::arguments;           // what followed -- on the command line: nexgen -- level3
+int battery = Input::padBattery(0);                 // 0 to 100, or -1 for one on a cable
+Input::rumbleTriggers(0.6f, 0, 0.15f);              // a kick in the left trigger, as an Xbox One pad has them
+```
+
+```cpp
+void onSleep() { Save::set("level", "" + level); }  // the system is putting the game to sleep: keep what matters now
+void onWake() { paused = true; }                     // and has woken it again, some time later
+```
+
+Dialogs are waited for, as the system's always are. On Windows they are its common dialogs, the notice a balloon from an
+icon beside the clock, and the voice SAPI's; on macOS its panels, notices and voice; on Linux, zenity or kdialog,
+notify-send, and spd-say or espeak-ng, if they are there. On UWP and the Xbox One they are its pickers, its toasts and
+its voice. Pad batteries are told for Xbox pads on Windows and on UWP, and the triggers' motors turn there only. UWP
+puts a game to sleep when it is left, and onSleep is the last chance to write: the engine writes its settings and saves
+straight after it. While something is typed into there without a pad, the system's own keyboard is shown, and the page
+moves up while what is typed into would be under it. `System::keepAwake` keeps the screen on, and so does a film playing,
+anywhere. The **Desktop** showcase tries each, as its cards are pressed.
 
 `System` is the same on every machine:
 
@@ -1407,8 +2091,8 @@ if (Xbox::available)
 }
 ```
 
-`Xbox::busRead` and `busWrite` reach anything on the SMBus but the console's settings, where a mistake can't be undone. Elsewhere
-readings are -1 or empty and the rest do nothing.
+`Xbox::busRead` and `busWrite` reach anything on the SMBus, at any address, and check nothing: a wrong write to the console's
+settings at 0xA8 can stop it starting. Elsewhere readings are -1 or empty and the rest do nothing.
 
 Files can go to and from the console over the network. Nothing listens until it is asked to, and nothing can be changed unless
 that is asked for too:
@@ -1419,11 +2103,244 @@ Xbox::startFtp("xbox", password, false);             // drives E, F and G; true 
 
 Only machines on the same network are answered. FTP hides nothing from them, so start it when it is wanted and then `Xbox::stopFtp()`.
 
+### Files, drives and disks on the original Xbox
+
+Any drive's files, by the system's own handles:
+
+```cpp
+Xbox::File@ f = Xbox::open("E:\\UDATA\\notes.txt", true);   // to write: made if it isn't there
+f.seek(f.size);
+f.write("another line\n");
+f.close();
+string all = Xbox::open("E:\\UDATA\\notes.txt").read(65536);
+Xbox::makeFolder("E:\\Backups");  Xbox::rename(from, to);  Xbox::remove(path);  Xbox::removeFolder(path);
+bool there = Xbox::exists(path);  uint64 bytes = Xbox::fileSize(path);
+f.flush();                                           // what was written goes to the disk now: before a save is "done"
+array<int>@ when = Xbox::fileTime(path);             // last written, universal time; 0 made, 2 last read
+Xbox::setFileTime(path, 1, 2026, 12, 2, 21, 0, 0);
+uint attributes = Xbox::attributes(path);            // 1 read-only, 2 hidden, 4 system, 16 a folder, 32 archive
+Xbox::setAttributes(path, attributes | 1);
+```
+
+FATX keeps times from 2000 on, to two seconds; an earlier one isn't set.
+
+More drives: `Xbox::mount("H", "\\Device\\Harddisk0\\Partition8")` gives a partition, or a second disk, a letter, and it is
+then a drive like any other; `unmount` takes it away. Memory units are mounted by the system: `Xbox::memoryUnits` has a bit for
+each that is in (port * 2 + slot), `mountMemoryUnit(port, slot)` gives one a letter and says which, and `unmountMemoryUnit`
+lets it go before it is taken out.
+
+A whole disk as sectors, through the system's disk driver, and what is on it, in script: `#include "engine:disk.as"`.
+
+```cpp
+Xbox::Disk@ disk = Xbox::disk(0);                     // sectors of the size the disk says: 512 for a hard disk
+string first = disk.read(0);
+array<XboxPartition@>@ parts = xboxPartitions(disk);   // as the system has them
+FatxInfo@ fatx = fatxInfo(disk, parts[0]);          // null if it isn't FATX
+string model = Xbox::text(Xbox::Text::DiskModel);   // and DiskSerial, as the system read them
+```
+
+On the console's own disk, `xboxPartitions` asks the system where each partition is (`Xbox::partition`), as its firmware
+set them up: some firmware keeps a table at the start of the disk, and some, as Cerbios does, decides by its own settings,
+leaving none there. `xboxPartitionsOnDisk` reads only what the disk says: its table, or the usual seven.
+
+`Xbox::Disk(bytes, sectorSize)` is a picture of a disk in memory, on any machine: what the library reads on the console it reads
+there too, for tools and for tests. `engine:ata.as` asks a drive itself, by its registers over the ports: `ataIdentify()` its
+model, size and whether it is locked, `ataHealth()` and `ataTemperature()` its SMART, `ataStandby()` and `ataPowerMode()`.
+
+Ports and memory, as the console maps them:
+
+```cpp
+uint id = Xbox::portIn(0xEE);                       // ports of 1, 2 or 4 bytes; portOut to write
+uint word = Xbox::peek(0xFF000000);                 // memory: the flash from 0xFF000000; poke to write
+string flash = Xbox::peekBytes(0xFF000000, 1048576);
+if (Xbox::readable(address, 4)) ...                 // and writable: whether it is mapped, to read or to write
+uint at = Xbox::mapPhysical(0xFED00000, 4096);       // physical memory or a chip's registers, uncached, for peek and poke
+Xbox::unmapPhysical(at, 4096);
+uint physical = Xbox::physicalOf(at);
+```
+
+An address that isn't mapped would stop the console, so `peek` gives 0 for it, `poke` writes nothing and says false, and
+`peekBytes` stops where the mapping does. That is all they check: they do what they are asked, on drive C, the disk's first
+sectors, the flash, the settings and the SMBus alike. What could stop a console starting is the game's or tool's to ask about
+first, in its own words.
+
+### The original Xbox's settings, and what it is
+
+The dashboard's settings are raw by the system's index (`Xbox::setting(7)` the language, `0xFFFF` all 256 bytes of the
+EEPROM) and saved with `Xbox::setSetting`. `#include "engine:settings.as"` reads and writes them by name:
+
+```cpp
+XboxSettings@ s = xboxSettings();                   // language, video, audio, time zone, parental control, DVD region
+s.hd720p = true;
+saveXboxSettings(s);                                // only what changed is written
+XboxNetwork@ net = xboxNetwork();                   // as saved: DHCP or fixed, the addresses; saveXboxNetwork, then
+Xbox::restartNetwork();                             // ...the network starts again with them
+string what = xboxRevision() + ", " + xboxEncoder();   // "1.4 or 1.5, Focus"
+XboxClocks@ clocks = xboxClocks();                  // the processor, its bus, memory and graphics, in MHz
+XboxRefurb@ r = xboxRefurb();                       // how many times it has been turned on, and since when
+```
+
+More of the console:
+
+```cpp
+Xbox::formatMemoryUnit(0, 0);                       // as the dashboard does: one that won't mount too
+array<int>@ now = Xbox::universalTime();            // and Xbox::setClock(2026, 11, 30, 21, 0, 0)
+Xbox::launch("E:\\Games\\Other\\default.xbe", data); // up to 3072 bytes, which it finds in Xbox::launchData
+Xbox::toDashboard(3, 8);                            // at a page: the settings, at video
+if (Xbox::shuttingDown) save();                     // the power button was pressed
+int kind = Xbox::padKind(0);                        // 1 a controller, 0x10 a wheel, 0x50 a light gun, 0x80 a dance pad
+setXboxPicture(1.1f, 1.0f, 1.0f);                   // brightness, contrast, gamma, through Xbox::setGamma
+Xbox::setTelevisionFilters(2, true);                // less flicker, softer
+setXboxVideoMode(xboxVideoModes()[1]);              // those the dashboard allows on the cable that is in: 720p, say
+```
+
+`Xbox::memoryMegabytes`, `link` (the cable and its speed), `powerDownIn`, `pciRead`, `msr` and `refurb` are there for what
+these are made of. Sound follows the dashboard's own speaker setting, as DirectSound does by itself. The **Console** showcase
+reads all of this and changes nothing.
+
+What the kernel itself has, as the 360 says it too:
+
+```cpp
+array<string>@ devices = Xbox::devices();           // "Harddisk0", "CdRom0", "MU_0"...
+array<string>@ letters = Xbox::drives();            // the letters the kernel links, whoever mounted them
+string where = Xbox::mounted("Z");                  // "\\Device\\Harddisk0\\Partition4"
+string label, system;
+uint serial;
+Xbox::volume("E", label, serial, system);           // "FATX"; "GDFX" for a game disc
+uint64 free = Xbox::memory(Xbox::Memory::Free);     // and Total, Committed, Reserved, Pool, Stacks, Images, Cache
+uint64 on = Xbox::uptime;                           // milliseconds; and Xbox::threads, Xbox::handles
+Xbox::setFileCache(1024);                           // kilobytes of files kept; Xbox::fileCache says
+uint kept = Xbox::keepMemory(65536);                // stays when another title is launched
+Xbox::launch("E:\\Games\\Next\\default.xbe", formatUInt(Xbox::physicalOf(kept)));   // which maps it with mapPhysical
+```
+
+`Xbox::setScratch(bits)` sets the system controller's scratch bits, raw, which the firmware reads when it starts again, and
+`Xbox::secureTrayEject()` makes opening the tray restart the console. These were tried in xemu; memory kept across a
+launch has been read back through its physical address there, though not yet from another title.
+
+`Xbox::portSteps` runs a list of port reads, writes and waits as one, with the disk's interrupt held off, so that the system's
+own driver doesn't come between them: `engine:ata.as` is made of them. Talking to a drive this way goes round the driver all the
+same, so a command can arrive while the driver has one under way, which it then has to give up and try again: the **Disks**
+showcase reads only through the driver. Writing, formatting and raw commands have been tried on pictures of disks, not yet on a
+console.
+
+### The Xbox 360
+
+`Xbox360` has the 360's own: its temperatures, tray and ring of light, as before, and now its drives, players, pads and
+the system's boxes. Drives are mounted by name, and then their files are as on the original, in `Xbox360::File`, with the
+same flushing, times and attributes:
+
+```cpp
+Xbox360::mount("hdd", "\\Device\\Harddisk0\\Partition1");     // "usb0" for "\\Device\\Mass0"
+uint free = Xbox360::driveFree("hdd");
+array<string>@ folders = Xbox360::folders("hdd:\\");
+Xbox360::File@ f = Xbox360::open("hdd:\\Notes\\a.txt", true);
+if (Xbox360::guideOpen) pause();                    // the system's guide is over the game
+if (Xbox360::playerMusic) music.volume = 0;         // the player's own music, from the guide
+string name = Xbox360::playerName(1);               // and signedIn, playerId, playerPicture: players 0 to 3
+int kind = Xbox360::padKind(0);                     // 1 a controller, 2 a wheel, 6 a guitar, 8 drums
+```
+
+The 360's FATX keeps only one attribute, hidden: read-only, system and archive are taken and then lost.
+
+Its memory is looked at as the original's is, with `Xbox360::peek`, `poke`, `peekBytes`, `readable`, `writable` and
+`physicalOf`, in what the 360 maps for a title. Physical memory can't be mapped there: the hypervisor keeps it.
+
+The console says what it is, what it is set to and what it has, as the original does:
+
+```cpp
+string cable = Xbox360::text(Xbox360::Text::Cable);   // and Kernel, Region, Language, Video, Player, Ethernet, Graphics, Hardware
+string language = Xbox360::setting(3, 9);           // a setting, raw, by the kernel's category and number
+array<int>@ now = Xbox360::universalTime();         // and setClock(year, month, day, hour, minute, second)
+uint64 free = Xbox360::memory(Xbox360::Memory::Free);   // and Total, Physical, Virtual, Pool, Stacks, Images, Cache
+uint64 on = Xbox360::uptime;                        // milliseconds since it was turned on
+Xbox360::launch("game:\\Other\\default.xex", data);   // the other title finds data in Xbox360::launchData
+array<string>@ devices = Xbox360::devices();        // "Harddisk0", "Mass0", "CdRom0"...: what mount takes
+array<string>@ drives = Xbox360::drives();          // the title's drives by name; mounted(name) says where each goes
+string label, system;
+uint serial;
+Xbox360::volume("game", label, serial, system);     // "FATX"; "STFS" for a save package
+Xbox360::Disk@ disk = Xbox360::disk(0);             // the hard disk as sectors; 1 to 3 USB storage
+```
+
+The settings that are secrets aren't given: the reset key, Live's credentials, the parental code and its hint, and the
+media centre's keys. The console's serial number is kept with its keys, so there is none. All of this has been read on a
+360 development kit, and launching with data tried there; setting the clock and USB disks haven't been yet.
+
+What only one console has is in its own namespace, types too (`Xbox::Disk`, `Xbox::PortStep`, `Xbox::Text`); what both have
+is in each (`Xbox::File` and `Xbox360::File`, `Xbox::Tray` and `Xbox360::Tray`). Values are written with their type, as
+`Xbox::Text::Kernel` or `Xbox360::Tray::Open`.
+
+The system's own boxes go on while the game does: one is started, and then `asked` says when it is done.
+
+```cpp
+Xbox360::askText("Your name", "As it will be shown", "Player", 24);   // its keyboard
+Xbox360::askChoice("Save?", "Keep what you have?", buttons);          // its message, up to three buttons
+Xbox360::askStorage(4);                             // where to keep saves, with 4 MB free...
+...
+if (Xbox360::asked == 1) name = Xbox360::answer;    // ...or Xbox360::choice, Xbox360::storage
+Xbox360::useStorage(Xbox360::storage);              // saves go there from now on
+```
+
+More of the 360's own, raw:
+
+```cpp
+uint kind;
+string invert = Xbox360::profileSetting(0, id, kind);  // by the SDK's own id (XPROFILE_...): bytes, and their kind
+Xbox360::setProfileSetting(0, titleSpecific1, bytes);  // the title's own, about 1 KB, which go with the profile
+string packed = Xbox360::compress(bytes);           // LZX; decompress(packed, size) back
+if (Xbox360::startKinect() && Xbox360::readKinect() != 0)
+    array<Vec3>@ body = Xbox360::joints(0);         // twenty joints, in metres from the sensor; jointsSure how sure
+Xbox360::showAvatar(0, 40, 40, 200, 400);           // player 1's avatar, by the system's renderer, over this frame
+Xbox360::animateAvatar(0, 8);                       // waving, one of the system's own
+if (Xbox360::startVoice())                          // chat voice through headsets
+    send(Xbox360::xuid(0), Xbox360::voiceData(0));  // what was said, to send; the other console calls hearVoice(xuid, data)
+bool wireless = (Xbox360::padFlags(0) & 0x2) != 0;  // and 0x4 a headset port, 0x8 a chatpad's
+bool caps = (Xbox360::keyLocks & 1) != 0;           // the chatpad's caps lock; 2 num lock
+Xbox360::screenSaver = false;                       // while a film plays, or a dance game is danced
+uint speakers = Xbox360::speakers;                  // 0x10001: surround, and Dolby Digital
+```
+
+The Xbox Live Vision camera sends frames, takes stills, and is set up raw:
+
+```cpp
+if (Xbox360::cameraState == 2 && Xbox360::startCamera(320, 240))
+    ...
+Pixels@ frame = Xbox360::cameraFrame();             // each update: the newest, or null
+Pixels@ still = Xbox360::cameraSnapshot(1280, 960);
+Xbox360::setCameraSetting(102, 40);                 // by the SDK's id: 102 brightness, 103 contrast...
+Xbox360::cameraView(2, 100, 0);                     // twice as near, looking right of the middle
+```
+
+Pad flags and speakers have been read on a 360 development kit. Its camera library starts there, but no camera has been
+plugged in yet, nor a chatpad. A pad's battery, the voice-chat ducker and turning the picture off have no call in the
+SDK, only kernel entries no header describes, so they're left out.
+
+An XMV or WMV film is opened as any other, with `Assets::video`, and its own player draws each frame into the picture;
+its sound goes out by itself. Films play on a 360 development kit, 1280 by 720 at 24 a second, as does the system's
+keyboard; in Xenia a film stops after its first frames. A signed-in player's name, xuid, gamer pictures (64 by 64 and
+32 by 32) and avatar show on a 360 development kit; Xenia leaves them out. Chat voice also needs a headset, and Kinect
+its sensor, and neither has been tried on a console yet.
+
+`Xbox360::smc(request)` sends sixteen bytes to the system controller and gives back its sixteen, checking nothing. The
+network is the same as everywhere else's on the 360 too. The **Xbox 360** showcase reads all of this, and shows the keyboard
+and message box.
+
 ## Saving
 
 ```cpp
 Save::set("best", formatInt(score));
 int best = int(parseInt(Save::get("best", "0")));
+```
+
+`Save` keeps short settings and scores. Longer text a game makes goes in `Files`, kept with the saves for all its screens, on
+consoles too: a log, a replay, a level the player made. Names are short and plain, as `log.txt`, and each holds up to a megabyte.
+
+```cpp
+Files::append("log.txt", "reached level " + level + "\n");
+array<string>@ lines = Files::lines("log.txt");
+for (uint i = 0; i < Files::list().length(); i++) { /* every file the game has */ }
+double when = Files::modified("log.txt");           // seconds since 1970
 ```
 
 ## Files and JSON

@@ -1,0 +1,34 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:n="using:NexgenCook" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NexgenCook.MidiImportWindow" Title="Nexgen Cook: MIDI into an XM" Icon="avares://nexgen-cook/cook.ico" Width="980" Height="640" MinWidth="760" MinHeight="420"
+        Background="#10141F" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="TextBlock.label"><Setter Property="Foreground" Value="#8A94AE" /><Setter Property="FontSize" Value="13" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+    <Style Selector="Border.card"><Setter Property="Background" Value="#182032" /><Setter Property="CornerRadius" Value="10" /><Setter Property="Padding" Value="12" /></Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="18" RowSpacing="12">
+    <StackPanel Spacing="4">
+      <TextBlock x:Name="Heading" Text="MIDI into an XM" FontSize="22" FontWeight="SemiBold" />
+      <TextBlock Classes="label" TextWrapping="Wrap"
+                 Text="Each MIDI channel, and each drum, as a sample: one the song has already, a sound made here, or a line of your own. Auto gives each the song's sample whose name says it is one, kick, snare, hat, bass, lead and so on." />
+    </StackPanel>
+    <Border Grid.Row="1" Classes="card">
+      <ScrollViewer>
+        <Grid x:Name="Rows" ColumnDefinitions="290,240,96,Auto,*,Auto" ColumnSpacing="10" RowSpacing="8" />
+      </ScrollViewer>
+    </Border>
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+      <Button x:Name="AutoAll" Content="Auto" ToolTip.Tip="Each the song's sample whose name says it is one; those with none keep what they had" />
+      <Button x:Name="MadeAll" Grid.Column="1" Content="All instruments" ToolTip.Tip="Each the instrument made here for its MIDI instrument or drum, as the Sounds window lists them" />
+      <TextBlock Grid.Column="2" Classes="label" Text="Channels" Margin="12,0,0,0" />
+      <NumericUpDown x:Name="Channels" Grid.Column="3" Minimum="4" Maximum="32" Value="8" Width="110" FormatString="0" ToolTip.Tip="Of the XM: each instrument has its own, as many as it plays at once, if there are enough" />
+      <Button x:Name="HearIt" Grid.Column="4" Content="Hear" Margin="12,0,0,0" ToolTip.Tip="As it would be made, now: and again as sounds are changed" />
+      <Button x:Name="StopIt" Grid.Column="5" Content="Stop" />
+      <Button x:Name="ChooseFont" Grid.Column="7" Content="SoundFont…" ToolTip.Tip="A SoundFont (.sf2): its recorded instruments for each MIDI program, its drum kit for the drums, each part's chosen from it" />
+      <Button x:Name="NoFont" Grid.Column="8" Content="Remove" IsVisible="False" ToolTip.Tip="Takes the SoundFont away: every part from it goes back to its instrument" />
+      <Button x:Name="Cancel" Grid.Column="9" Content="Cancel" Margin="12,0,0,0" />
+      <Button x:Name="MakeIt" Grid.Column="10" Content="Make the XM" Classes="accent" />
+    </Grid>
+    <!-- What is going on, along the bottom, edge to edge. -->
+    <n:StatusBar x:Name="Status" Grid.Row="3" Margin="-18,0,-18,-18" />
+  </Grid>
+</Window>

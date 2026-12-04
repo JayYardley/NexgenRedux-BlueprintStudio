@@ -54,6 +54,7 @@ A 3D model. Loaded once and shared by everyone who asks for it.
 | `uint get_triangles() const property` | How many it has, close up. |
 | `uint get_animations() const property` | How many it has. |
 | `string animation(uint index) const` | The name of one. |
+| `float animationLength(const string &in name) const` | How many seconds one lasts; 0 if it isn't there. |
 | `uint get_bones() const property` | How many bones it bends by, which things can be attached to. |
 | `string bone(uint index) const` | The name of one, such as "hand.r". |
 
@@ -74,7 +75,7 @@ Shapes that are always there, 1 metre across.
 
 ## Effect
 
-A shader of your own, over the whole picture or on a thing in space. See the guide.
+A shader of your own: over the whole picture, on a thing in space, or on what the canvas draws. See the guide.
 
 | | |
 |---|---|
@@ -82,6 +83,7 @@ A shader of your own, over the whole picture or on a thing in space. See the gui
 | `bool get_ready() const property` | Whether it has arrived. |
 | `bool get_works() const property` | Whether this GPU can do it. The original Xbox can't. |
 | `void set(uint index, float value)` | Changes one of its sixteen values: 0 to 3 are values[0].x to values[0].w, and so on. |
+| `void texture(uint which, Texture@+ picture)` | One of two pictures more for it to read, 1 or 2, as extra1(uv) and extra2(uv) do, repeated: a noise, a palette, a map of flow, a picture drawn into. null for none, which reads white. |
 
 ## Mesh
 
@@ -93,6 +95,13 @@ Triangles made by a script. Shared by every entity that shows it.
 | `uint get_triangles() const property` | How many there are so far. |
 | `uint vertex(const Vec3 &in place, const Vec3 &in normal, const Color &in color = White, float u = 0, float v = 0)` | Adds one and returns its number. |
 | `void triangle(uint a, uint b, uint c)` | Joins three vertices, counter-clockwise seen from the front. |
+| `Vec3 place(uint vertex) const` | Where one is. |
+| `Vec3 normal(uint vertex) const` | Which way one faces. |
+| `Color color(uint vertex) const` | One's colour. |
+| `void setPlace(uint vertex, const Vec3 &in place)` | Moves one, where it is: a wave, a flag or a dent each frame, with no new mesh made. smooth() afterwards faces them again. |
+| `void setNormal(uint vertex, const Vec3 &in normal)` | Faces one another way. |
+| `void setColor(uint vertex, const Color &in color)` | Colours one. |
+| `void setUv(uint vertex, float u, float v)` | Where on its picture one is. |
 | `void quad(const Vec3 &in a, const Vec3 &in b, const Vec3 &in c, const Vec3 &in d, const Color &in color = White)` | Four corners, counter-clockwise seen from the front. |
 | `void box(const Vec3 &in middle, const Vec3 &in size, const Color &in color = White)` | Adds a box. |
 | `void sphere(const Vec3 &in middle, float radius, const Color &in color = White, uint around = 16)` | Adds a ball. |
@@ -149,7 +158,7 @@ Loading. Names start with `asset:` for the screen's own files, `shared:` for tho
 | | |
 |---|---|
 | `Texture@ Assets::picture(uint width, uint height)` | A blank picture of its own to draw into, with Canvas.beginPicture, and then to draw like any other: a minimap, a screen in a room, a mirror, something drawn once and shown many times. Up to 2048 pixels a side; null where the machine can't. |
-| `Texture@ Assets::texture(const string &in name)` | An image: PNG, JPEG, TGA, BMP or GIF, up to 2048 pixels a side; from the web too, by its https:// address. What a screen asks for as it is made is ready by onEnter(); later ones arrive in the background. |
+| `Texture@ Assets::texture(const string &in name)` | An image: PNG, JPEG, TGA, BMP or GIF, or a DDS compressed as DXT1 or DXT5, up to 2048 pixels a side; from the web too, by its https:// address. What a screen asks for as it is made is ready by onEnter(); later ones arrive in the background. |
 | `Sound@ Assets::sound(const string &in name)` | A sound. Arrives like an image. |
 | `Video@ Assets::video(const string &in name)` | A film, read at once: MPEG-1 with MP2 sound in a .mpg, up to 1024 pixels a side; `ffmpeg -i in.mp4 -c:v mpeg1video -q:v 4 -c:a mp2 -format mpeg out.mpg` makes one. Paused at its first picture until it is played. |
 | `Effect@ Assets::effect(const string &in name)` | A shader of your own: a .fx file. Each time gives one whose values are its own. |
@@ -179,6 +188,11 @@ How drawing combines with what is there.
 | `BlendAlpha` | Covers it, by alpha. |
 | `BlendAdd` | Adds light to it. |
 | `BlendMultiply` | Darkens it by the colour: white leaves it as it was. For shading, and maps of light. |
+| `BlendScreen` | Lightens it, as two pictures shone on a wall together: black leaves it as it was, and nothing goes past white. A picture's clear parts are to be black. |
+| `BlendSubtract` | Takes the colour away from it, by alpha: for shadows that tint, and darkness. |
+| `BlendLighten` | Keeps the lighter of the two, each of red, green and blue. A picture's clear parts are to be black. |
+| `BlendDarken` | Keeps the darker of the two, each of red, green and blue. Alpha isn't used: clear parts darken too. |
+| `BlendPremultiplied` | Covers it, by alpha, for pictures whose colours were already multiplied by their alpha, as some tools save them: their edges stay clean. Colours and fading are as usual. |
 
 ## Filter
 
@@ -188,6 +202,26 @@ How images are scaled.
 |---|---|
 | `FilterLinear` | Smoothly. |
 | `FilterNearest` | As sharp pixels. |
+
+## Wrap
+
+How a texture is read past its edges, where what is drawn asks for more than it has: Canvas.mesh with uvs past 0 to 1, a model, an effect.
+
+| | |
+|---|---|
+| `WrapUsual` | As each way of drawing has it: images stop at their edges, meshes asked to repeat repeat. |
+| `WrapClamp` | Its edge pixels, on and on. |
+| `WrapRepeat` | Again and again: for floors, walls, scrolling backgrounds. |
+| `WrapMirror` | Again, turned over each time, so its edges always meet: for pictures that don't tile. |
+
+### Texture
+
+| | |
+|---|---|
+| `Wrap get_wrap() const property` | How it is read past its edges. For everyone who draws it, as it is shared. On the original Xbox, pictures drawn into and ones changed often always stop at their edges. |
+| `void set_wrap(Wrap) property` | Chooses how it is read past its edges. |
+| `uint get_anisotropy() const property` | How sharp it stays seen far off at a slant, a floor or a road: 1 to 16, more costing more. 0 is as usual. |
+| `void set_anisotropy(uint) property` | Chooses how sharp it stays at a slant: 1 (not), 2, 4, 8 or 16; 0 as usual. |
 
 ## Align
 
@@ -241,6 +275,26 @@ Many sprites of one picture, kept from frame to frame and drawn at once with Can
 | `uint get_count() const property` | How many there are. |
 | `Texture@ get_texture() const property` | The picture they are of. |
 
+## Transform
+
+Moving, turning, scaling and shearing, kept to use again, as Canvas has them: for drawing with, or for finding where a point goes. Each change is within what is already there, as the Canvas's are.
+
+| | |
+|---|---|
+| `Transform()` | One that changes nothing. |
+| `Transform(float x, float y, float degrees = 0, float scaleX = 1, float scaleY = 1, float originX = 0, float originY = 0)` | Puts the origin at x, y, turned and scaled about it. |
+| `Transform& translate(float x, float y)` | Moves. |
+| `Transform& rotate(float degrees)` | Turns clockwise. |
+| `Transform& scale(float x, float y)` | Resizes. |
+| `Transform& shear(float x, float y)` | Slants: x moves by x times y, and y by y times x. |
+| `Transform& apply(const Transform &in other)` | Another within this one. |
+| `Transform& reset()` | Back to changing nothing. |
+| `Transform opMul(const Transform &in other) const` | This, then the other within it, as apply() but new. |
+| `Transform inverse() const` | The one that undoes it; itself if it squashes everything flat. |
+| `Vec2 transformPoint(Vec2 point) const` | Where a point goes. |
+| `Vec2 inverseTransformPoint(Vec2 point) const` | Where a point came from. |
+| `float opIndex(uint index) const` | Its six numbers: x goes to [0] x + [2] y + [4], y to [1] x + [3] y + [5]. |
+
 ## Canvas
 
 2D drawing, passed to a screen's draw(). Positions are in design units from the top left, y down.
@@ -256,6 +310,13 @@ Many sprites of one picture, kept from frame to frame and drawn at once with Can
 | `void translate(float x, float y)` | Moves what is drawn next. |
 | `void rotate(float degrees)` | Turns it clockwise. |
 | `void scale(float x, float y)` | Resizes it. |
+| `void shear(float x, float y)` | Slants it: x moves by x times y, and y by y times x. |
+| `void applyTransform(const Transform &in transform)` | Moves, turns and scales it as a Transform does, within what is there already. |
+| `Transform get_transform() const property` | Where what is drawn next goes, from design units. |
+| `void set_transform(const Transform &in) property` | Puts it somewhere instead. |
+| `void origin()` | Back to design units, unmoved, unturned and unscaled; push() and pop() still keep what was. |
+| `Vec2 transformPoint(Vec2 point) const` | Where a point would be drawn, in design units. |
+| `Vec2 inverseTransformPoint(Vec2 point) const` | Where a point in design units, such as the mouse, is in what is drawn next. |
 | `float get_alpha() const property` | How opaque what is drawn next will be. |
 | `void set_alpha(float) property` | Fades everything drawn next. |
 | `Blend get_blend() const property` | How what is drawn next combines with what is behind. |
@@ -285,9 +346,11 @@ Many sprites of one picture, kept from frame to frame and drawn at once with Can
 | `void masked(bool inside = true)` | Then what is drawn is seen only inside the mask, or only outside it: a spotlight, a torn edge, a window into another scene. A mask doesn't last into or out of a picture, or into the next frame. |
 | `void unmask()` | Everything is seen again. |
 | `bool effect(Effect@+ effect)` | Puts all that has been drawn so far through a shader. False where there are none. |
+| `bool useEffect(Effect@+ effect)` | Draws what comes next (pictures, shapes, text) through a drawing effect, one with shade(); null draws plainly again. push() and pop() keep it. False, and drawn plainly, where the GPU has none. |
 | `bool blur(float pixels = 8)` | Blurs all that has been drawn so far, about so many pixels across on a screen 720 high: only inside the clip, if there is one, for frosted glass behind a panel. Draw the panel after. On every GPU; false where it can't be done. |
 | `bool bloom(float strength = 0.8, float threshold = 0.7, float spread = 1)` | Lets light spill from what is bright, of all that has been drawn so far. False where it can't be done. |
 | `bool grade(Look@+ look, float strength = 1)` | Turns each colour of all that has been drawn so far into what a look makes of it, mixed with what it was by strength (0 to 1). Only inside the clip, if there is one, so a part can be shown before and after. One pass over the screen, on every GPU; the look is worked out again only when it changes. Usually last, before text that should stay as it is. False where it can't be done. |
+| `bool drawOnPicture(Texture@+ picture)` | As beginPicture, over what the picture has, not cleared: for trails, paint that builds up, a map uncovered as it is seen. A picture never drawn into is clear. |
 | `bool beginPicture(Texture@+ picture, const Color &in clear = Color(0, 0, 0, 0))` | Draws into a picture from Assets::picture instead of the screen, 2D and 3D alike, until endPicture: cleared to a colour first, and with a design of its own pixels until it is changed. One at a time; effects, bloom and grading are for the screen and do nothing in it. False if it can't be, and drawing goes on to the screen. |
 | `void endPicture()` | Back to the screen, as it was. |
 | `void image(const Texture@+ texture, float x, float y, const Color &in tint = White)` | An image at its own size. |
@@ -301,6 +364,18 @@ Many sprites of one picture, kept from frame to frame and drawn at once with Can
 | `float rich(const Font@+ font, const string &in text, float x, float y, float width, const Color &in color = White, Align align = AlignLeft)` | A paragraph with parts of it marked: `[color=#ff8000]` or `[color=orange]` ... `[/color]`, `[b]` bold `[/b]`, `[u]` underlined `[/u]`, `[s]` struck through `[/s]`; `[[` is a [ itself. The colours are white, black, red, green, blue, yellow, orange, pink, purple, cyan and gray, or #rrggbb and #rrggbbaa. Returns its height. |
 | `float richHeight(const Font@+ font, const string &in text, float width)` | How tall that would be, with nothing drawn. |
 
+## TouchPad
+
+The pad drawn on a touch device, where no other is connected, on a screen that turns it on: which controls it has. Back and Start are in all but TouchPadOff.
+
+| | |
+|---|---|
+| `TouchPadOff` | None: the game reads the touches itself. |
+| `TouchPadDpad` | A d-pad, A and B. |
+| `TouchPadStick` | The left stick, A, B, X and Y. |
+| `TouchPadTwinSticks` | Both sticks, and the shoulders. |
+| `TouchPadFull` | A d-pad, A, B, X, Y and the shoulders. |
+
 ## Input
 
 Actions are `up`, `down`, `left`, `right`, `accept`, `cancel`, `fire`, `alternate` and `menu`, from a keyboard, mouse or gamepad.
@@ -313,9 +388,26 @@ Actions are `up`, `down`, `left`, `right`, `accept`, `cancel`, `fire`, `alternat
 | `bool Input::repeated(const string &in action)` | pressed(), then again at intervals while held. |
 | `Vec2 Input::get_move() property` | Direction from keys, d-pad and left stick: x right, y down, never longer than 1. |
 | `bool Input::get_usingPad() property` | Whether a gamepad was used last. |
+| `bool Input::get_touchDevice() property` | Whether the game is played on a touch screen: true on a phone, false elsewhere, until changed. Only on one is the on-screen pad, or the menu button, drawn. |
+| `void Input::set_touchDevice(bool) property` | Says so: a computer with a touch screen played by touch, or a phone played with keys. |
+| `TouchPad Input::get_touchPad() property` | Which pad this screen draws on a touch device, where no other is connected: TouchPadOff until the screen, or touchPadStart, chooses. |
+| `void Input::set_touchPad(TouchPad) property` | Chooses it for this screen: its touches become pad 0, as a real pad's presses would, and the game doesn't see them as touches. It shows once the screen is touched, and hides while a pad is connected or keys are used. A screen opened over this one starts with the pad as it starts; closing that brings this choice back. |
+| `TouchPad Input::get_touchPadStart() property` | Which pad each screen starts with: TouchPadOff until changed. |
+| `void Input::set_touchPadStart(TouchPad) property` | Chooses it for every screen opened from now on, once for the whole game; a screen may still choose its own with touchPad. |
+| `bool Input::get_touchMenuButton() property` | Whether, on a touch device where a screen draws no pad, a button in its top right corner is drawn for the engine's menu: on until changed. |
+| `void Input::set_touchMenuButton(bool) property` | Turns it off, for a game with a touch way out of its own, or on again. It is Escape: the engine's menu, from any screen. |
+| `bool Input::get_touchPadShown() property` | Whether it is drawn now: to keep what matters out from under it. |
+| `float Input::get_touchPadSize() property` | The player's choice: how big the pad is, 0.75 to 1.5 of how it starts. Kept with the settings. |
+| `void Input::set_touchPadSize(float) property` | The player's choice: how big the pad is, 0.75 to 1.5 of how it starts. Kept with the settings. |
+| `float Input::get_touchPadOpacity() property` | The player's choice: how much of the pad shows, 0.2 to 1. Kept with the settings. |
+| `void Input::set_touchPadOpacity(float) property` | The player's choice: how much of the pad shows, 0.2 to 1. Kept with the settings. |
+| `bool Input::get_touchClicks() property` | The player's choice: whether a touch device clicks under the thumb as the pad's controls are pressed, or something on the screen is tapped. Kept with the settings. |
+| `void Input::set_touchClicks(bool) property` | The player's choice: whether a touch device clicks under the thumb as the pad's controls are pressed, or something on the screen is tapped. Kept with the settings. |
+| `bool Input::get_touchMenuShown() property` | Whether the menu button is drawn now, in the top right corner. |
 | `bool Input::get_hasMouse() property` | Whether a mouse has moved, or the stick moves a pointer. |
 | `void Input::rumble(float strength, float seconds = 0.2f, int pad = -1)` | Shakes a gamepad: strength 0 to 1, for so long. Pad -1 is every pad. Another rumble for the same pad replaces this one; the engine's menu, and leaving the screen, stop it. |
 | `void Input::rumbleMotors(float heavy, float light, float seconds, int pad = -1)` | The same, with each motor its own strength: the heavy one is a slow thud, the light one a quick buzz. |
+| `void Input::rumbleTriggers(float left, float right, float seconds, int pad = -1)` | The motors in the triggers, 0 to 1 each, for so long: a kick under the finger, as an Xbox One pad has them. On UWP and the Xbox One; elsewhere nothing. |
 | `void Input::stopRumble()` | Stops every pad. |
 | `bool Input::get_rumbleOn() property` | The player's choice: whether pads rumble at all. Kept with the settings. |
 | `void Input::set_rumbleOn(bool) property` | The player's choice: whether pads rumble at all. Kept with the settings. |
@@ -324,12 +416,40 @@ Actions are `up`, `down`, `left`, `right`, `accept`, `cancel`, `fire`, `alternat
 | `bool Input::get_wantsPointer() property` | Whether this screen has a use for a pointer. |
 | `void Input::set_wantsPointer(bool) property` | Says this screen has a use for a pointer, such as clicking in a 3D view: then, if the player chose it, the stick moves one. Where nothing else shows a pointer, it is drawn. Off again when the screen closes. |
 | `Vec2 Input::get_mouse() property` | Where the mouse is, in design units. |
-| `bool Input::mouseDown(uint button)` | Left is 0, right 1, middle 2. |
+| `bool Input::mouseDown(uint button)` | Left is 0, right 1, middle 2, back 3 and forward 4, the buttons at the side. |
+| `bool Input::mousePressed(uint button)` | Whether it went down in this step. |
+| `bool Input::mouseReleased(uint button)` | Whether it was let go in this step. |
+| `void Input::set_mouse(const Vec2 &in) property` | Puts the pointer there, as the player might: on Windows, Linux and macOS. |
+| `float Input::get_wheelAcross() property` | How far the wheel was tilted, or a touchpad swiped across, in this step: right is more. |
+| `bool Input::keyPressed(const string &in name)` | Whether a key went down in this step, by its name as key() takes it. Not while someone is typing. |
+| `bool Input::keyReleased(const string &in name)` | Whether a key was let go in this step. |
+| `bool Input::get_tapped() property` | Whether a finger touched and lifted quickly, in this step: tapPlace says where. |
+| `bool Input::get_doubleTapped() property` | Whether that was the second of two taps close together, in place and time. |
+| `bool Input::get_longPressed() property` | Whether a finger has been held still long enough, once, in this step: tapPlace says where. |
+| `Vec2 Input::get_tapPlace() property` | Where the last tap or long press was. |
+| `Vec2 Input::get_swiped() property` | Which way, and how far, a finger moved quickly and let go, in this step; nothing if none did. |
+| `float Input::get_pinch() property` | How much further apart two fingers are than in the step before: 1 the same, more apart, less together. To zoom. |
+| `float Input::get_twist() property` | How many degrees two fingers turned round each other in this step, clockwise. To turn. |
+| `Vec2 Input::get_twoFingerMove() property` | How far the point between two fingers moved in this step. To move a map. |
+| `bool Input::remote(const string &in button)` | Whether a button of the original Xbox's DVD remote is held: up, down, left, right, select, back, menu, title, info, display, play, pause, stop, reverse, forward, skip back, skip on, 0 to 9. Its arrows, select, back and menu are the actions too. |
+| `void Input::record()` | Keeps what every device does from now on, step by step: for a replay, a demo, a bug to see again. |
+| `bool Input::get_recording() property` | Whether it is keeping them. |
+| `string Input::stopRecording()` | Stops, and gives what was kept, as bytes: for Files::write, or to send. |
+| `bool Input::replay(const string &in recording)` | Every device does what it did then, step by step, whatever the player does now, until it ends. Begun as the recording was, with the same random seed, a game plays the same again. False if it isn't a recording. |
+| `bool Input::get_replaying() property` | Whether one is being played back. |
+| `void Input::stopReplaying()` | The devices back to what they do now. |
+| `uint Input::get_touches() property` | How many fingers are on a touch screen now, up to 10. The first is a mouse too, so menus work by touch. Windows only, so far. |
+| `Vec2 Input::touch(uint finger)` | Where one is, from 0, in design units: in the order they came down. -1, -1 if there aren't that many. |
+| `uint Input::touchId(uint finger)` | A finger's own number, which stays the same while it is down, as others come and go. |
+| `bool Input::touchStarted(uint finger)` | Whether it has just come down, in this step: a tap begins. |
 | `Vec2 Input::get_mouseMove() property` | How far the mouse has just moved, in design units, even while it is locked. |
 | `void Input::lockMouse(bool locked)` | Hides the pointer and keeps it in the window, for looking about. It is let go when the window is left, and when the screen closes. |
 | `float Input::get_wheel() property` | How far the mouse's wheel has just turned: up is more than 0. |
 | `bool Input::key(const string &in name)` | Whether a key is down, by its name: `A`, `1`, `Up`, `Space`, `Shift`, `Control`. Not while someone is typing. Actions are better for playing with, as they can be changed. |
 | `bool Input::padConnected(uint pad)` | Whether a gamepad (0 to 3) is plugged in. |
+| `string Input::padName(uint pad)` | What it is, as the system or the pad database says: Xbox controller, a PlayStation or Switch pad's own name. Empty if none is plugged in. |
+| `int Input::padBattery(uint pad)` | How full a pad's battery is, 0 to 100, as the system says: in steps, from an Xbox pad on Windows or the Xbox One; also on Linux, macOS and Android 12 and later. -1 if it has none, as one on a cable, or it can't be told. |
+| `bool Input::addPadMapping(const string &in line)` | Which of a gamepad's buttons and axes is which, as a line of SDL's gamecontrollerdb.txt, for pads plugged in after it: on Windows and Linux, for pads that aren't XInput's or the kernel's own gamepads. False if it isn't one, or is for another system. A gamecontrollerdb.txt in the game's shared folder is read as the engine starts. |
 | `Vec2 Input::padLeft(uint pad)` | Left stick, -1 to 1, y up. |
 | `Vec2 Input::padRight(uint pad)` | Right stick, -1 to 1, y up. |
 | `Vec2 Input::padTriggers(uint pad)` | Left and right triggers, 0 to 1. |
@@ -359,11 +479,14 @@ Something that is playing. Safe to use after it has ended.
 | `Voice()` | Nothing. |
 | `bool get_playing() const property` | Whether it still is. |
 | `float get_position() const property` | Seconds in. |
+| `void set_position(float) property` | Goes there at once, in seconds, as a player's slider does. Not for an AudioStream, and a tracker's song only back to its start. |
+| `void loop(bool on, float start = 0, float end = 0)` | Loops it from now, between two points in seconds (an end of 0 is its end): music with an introduction played once, then a part over and over. Off plays on to the end. |
 | `void stop(float fadeSeconds = 0)` | Ends it. |
 | `void fade(float volume, float seconds)` | Changes how loud it is, over a time. |
 | `void set_pan(float) property` | From -1, left, to 1, right. |
 | `void set_pitch(float) property` | 1 is normal; 2 is an octave up, and twice as fast. |
 | `void set_paused(bool) property` | Holds it where it is. |
+| `void keep()` | Plays on as screens open and close, until it is stopped: a game's music, across its menus. The one kept before fades out. Audio::kept is it. |
 
 ### Sound
 
@@ -390,7 +513,10 @@ Sound as numbers, -1 to 1, that a script writes and reads one at a time: a laser
 | `void set(uint frame, float value)` | Every channel of one frame. |
 | `void set(uint frame, float left, float right)` | The left and right of one frame; their middle if there is only one channel. |
 | `Voice play(float volume = 1, float pan = 0, float pitch = 1, bool loop = false) const` | Plays them as an effect, as they are now. |
-| `Samples@ Assets::samples(const string &in name)` | A sound's samples, read now, to look at or change: `asset:`, `shared:`, `engine:` or `own:`. Null if there is none. |
+| `string wav() const` | As the bytes of a WAV file, 16 bits: to put in a Zip, send or keep. |
+| `bool save(const string &in name) const` | Kept as a WAV, as `saved:` then a short, plain name that ends in .wav, for Assets::samples to read again. False if it couldn't be. |
+| `Samples@ Assets::samples(const string &in name)` | A sound's samples, read now, to look at or change: `asset:`, `shared:`, `engine:` or `own:`, or `saved:` for one that Samples.save kept. Null if there is none. |
+| `Samples@ Assets::samplesFrom(const string &in file)` | A sound's samples from the bytes of a WAV or Ogg: from a Zip, the web or a save. |
 
 ## AudioStream
 
@@ -406,6 +532,15 @@ Sound written as it plays, by a synthesiser, a tracker or an emulator: write() a
 | `void clear()` | Leaves out what has been written and not yet heard. |
 | `Voice play(float volume = 1, float pan = 0)` | Starts it; the same voice if it is playing already. |
 | `Voice get_voice() const property` | What is playing it, to change its volume, pan or pitch. |
+| `bool Microphone::listen()` | Listens from now: the system's own microphone on Windows, Linux and macOS, the Communicator headset on the original Xbox. False where there is none; on macOS the player is asked first, and on Android too, false until they say yes: try again later. |
+| `void Microphone::stop()` | Stops listening. |
+| `bool Microphone::get_listening() property` | Whether it is. |
+| `float Microphone::get_level() property` | How loud what it hears is now, 0 to 1, falling away gently: to show someone talking, or for a game played by shouting. |
+| `uint Microphone::get_rate() property` | How many samples a second it hears: 48,000 on a computer, 16,000 on the original Xbox. |
+| `array<string>@ Microphone::devices()` | The microphones there are to listen to, by name: on Windows, Linux and macOS. |
+| `string Microphone::get_device() property` | The one chosen: empty for the system's own. |
+| `void Microphone::set_device(const string &in) property` | Listens to that one from now: empty for the system's own. One taken out is the system's own again. The engine doesn't remember it: a game that lets the player choose keeps the choice itself. |
+| `Samples@ Microphone::heard()` | What it has heard since this was last asked, as samples of one channel, to play back, save, change or send; null if nothing. Its last ten seconds are kept. |
 
 ## Playlist
 
@@ -442,7 +577,11 @@ Volumes, and what is being heard. A screen's sounds pause while it is covered an
 
 | | |
 |---|---|
+| `array<string>@ Audio::devices()` | What there is to play on, by name: speakers, headphones, a monitor's own. On Windows, Linux and macOS. |
+| `string Audio::get_device() property` | The one chosen: empty for the system's own. |
+| `void Audio::set_device(const string &in) property` | Plays on that one from now: empty for the system's own. The engine doesn't remember it: a game that lets the player choose keeps the choice itself. |
 | `void Audio::setVolume(Bus bus, float volume)` | 0 to 1. |
+| `Voice Audio::get_kept() property` | The voice kept playing across screens, by Voice.keep(): nothing if there is none, or it has ended. So that a title screen come back to doesn't start its music again. |
 | `float Audio::volume(Bus bus)` | 0 to 1. |
 | `void Audio::set_masterVolume(float) property` | Everything, 0 to 1. |
 | `float Audio::get_masterVolume() property` | 0 to 1. |
@@ -464,12 +603,11 @@ Volumes, and what is being heard. A screen's sounds pause while it is covered an
 | `uint Audio::get_voiceLimit() property` | How many can. |
 | `string Audio::get_output() property` | What is playing it. |
 
-## void Coroutine()
+## Coroutine
+
+`void Coroutine()`
 
 A function that can wait. It may be a method: `Coroutine(this.intro)`.
-
-| | |
-|---|---|
 
 ## Coroutines
 
@@ -537,6 +675,22 @@ Numbers, text and flags, in lists and by name: for files, and for what comes fro
 | `void Assets::forget(const string &in name)` | Goes back to the file that came with the screen, and loses what was written over it. While developing it is the only one, and nothing is done. |
 | `bool Assets::write(const string &in name, const string &in text)` | Writes one of the screen's own files: `asset:` something `.json`. While developing it is the file itself; otherwise it is kept with the saves, and read from there from then on. False if it couldn't be. |
 
+## Files
+
+Text files of the game's own, kept with its saves for every screen of it: logs, replays, levels the player made. Names are short and plain, as `log.txt`, and a file holds up to a megabyte.
+
+| | |
+|---|---|
+| `string Files::read(const string &in name)` | What is in one; empty if there is none. |
+| `array<string>@ Files::lines(const string &in name)` | The same, line by line, without their endings. |
+| `bool Files::write(const string &in name, const string &in text)` | Makes one, or writes over it. False if it couldn't be. |
+| `bool Files::append(const string &in name, const string &in text)` | Adds to the end of one, made if there is none. A new line is \n. |
+| `bool Files::exists(const string &in name)` | Whether there is one. |
+| `uint Files::size(const string &in name)` | How many bytes it has; 0 if there is none. |
+| `double Files::modified(const string &in name)` | When it was last written, in seconds since 1970; 0 if there is none, or the machine can't tell. |
+| `array<string>@ Files::list()` | The names of them all, in order. |
+| `bool Files::remove(const string &in name)` | Deletes one. False if there was none. |
+
 ## Pixels
 
 Pictures as colours that a script reads and writes, one pixel at a time: made, loaded, drawn and saved.
@@ -557,10 +711,21 @@ A picture held as its pixels, from the top left, up to 2048 a side.
 | `void fill(const Color &in color)` | Every one the same. |
 | `void paste(const Pixels@+ from, int x, int y)` | Another's pixels over these, its top left at x, y, as they are: what is see-through in it is see-through here. |
 | `Pixels@ copy() const` | Another the same, of its own. |
+| `Pixels@ resized(uint width, uint height) const` | Another, bigger or smaller, smoothly: up to 2048 a side. |
+| `Pixels@ part(int x, int y, uint width, uint height) const` | Another of a part of it, its top left at x, y; what is outside it clear. |
+| `Pixels@ turned(int quarters) const` | Another, turned a quarter clockwise so many times: -1 is a quarter the other way. |
+| `void flip(bool across = true)` | Mirrored, left for right; or top for bottom. |
+| `void blur(float radius)` | Softened, about so many pixels each way. |
+| `void rect(float x, float y, float width, float height, const Color &in color)` | A rectangle drawn over it, by the colour's alpha, its edges smooth. |
+| `void circle(float x, float y, float radius, const Color &in color)` | A filled circle drawn over it, its edge smooth. |
+| `void line(float x0, float y0, float x1, float y1, const Color &in color, float width = 1)` | A line drawn over it, so wide, its ends round. |
 | `Texture@ get_texture() property` | To draw them: the same texture each time, sent to the GPU again if a pixel has changed since it was last asked for. Change many, then draw. Null where the GPU can't. |
 | `string png() const` | As a PNG file, in a string: to send, or to keep in a save. |
 | `bool save(const string &in name)` | Keeps them as a PNG with the saves: `saved:` and a short, plain name that ends in .png. Assets::pixels reads it back. On a computer it is a file in the saves' folder. False if it couldn't be. |
+| `bool Window::icon(Pixels@+ picture)` | The game's own picture for its window, on its title and in the task bar, or the Dock on macOS: 256 pixels a side at most. False where it can't be. |
+| `void Window::pointerPicture(Pixels@+ picture, int hotX = 0, int hotY = 0)` | A picture as the pointer, up to 256 pixels a side, the point it points with at hotX, hotY from its top left: the system's own pointer on Windows and macOS, drawn by the engine elsewhere and on a console. Null, or choosing a pointer, goes back to the shapes. |
 | `Pixels@ Assets::pixelsFrom(const string &in file)` | A picture's pixels from the bytes of a PNG, JPEG, TGA, BMP or GIF: from a Zip, the web or a save. Null if they aren't one, of up to 2048 pixels a side. |
+| `Pixels@ Assets::readPicture(Texture@+ picture)` | A picture drawn into, as pixels: to look at, change, draw elsewhere or save. Not while it is being drawn into. Null where the GPU can't read one back (the Xbox 360), or for a picture that isn't one to draw into. |
 | `Pixels@ Assets::pixels(const string &in name)` | A picture's pixels, read now: `asset:`, `shared:`, `engine:` or `own:`, or `saved:` for one that Pixels.save kept. Null if there is none. |
 
 ## Data
@@ -757,6 +922,35 @@ A Bezier curve on the plane: it starts at its first control point and ends at it
 | `float fractalNoise(float x, float y, float z = 0, uint octaves = 4, float roughness = 0.5f)` | Layers of it, each twice as fine and roughness as strong as the last, still -1 to 1: land, clouds, fire. |
 | `void noiseSeed(uint seed)` | Another pattern, the same every time for the same seed. |
 
+## Rect
+
+A rectangle on the plane, from its top left: for hit tests on the canvas and in menus, without colliders. With the tests after it for circles, lines and polygons.
+
+| | |
+|---|---|
+| `Rect()` | Nothing, at 0, 0. |
+| `Rect(float x, float y, float width, float height)` | From its top left and size. |
+| `Rect(const Vec2 &in place, const Vec2 &in size)` | The same, as two Vec2s. |
+| `float x` | Its left. |
+| `float y` | Its top. |
+| `float width` | Across. |
+| `float height` | Down. |
+| `float get_right() const property` | x + width. |
+| `float get_bottom() const property` | y + height. |
+| `bool contains(const Vec2 &in point) const` | Whether a point is inside: the mouse over a button. |
+| `bool overlaps(const Rect &in other) const` | Whether two overlap. |
+| `Rect intersection(const Rect &in other) const` | Where they overlap; nothing if they don't. |
+| `Rect merged(const Rect &in other) const` | The smallest that holds both. |
+| `Vec2 get_center() const property` | Its middle. |
+| `Vec2 nearest(const Vec2 &in point) const` | The place in it nearest a point: the point itself if it is inside. |
+| `bool touchesCircle(const Vec2 &in center, float radius) const` | Whether a circle overlaps it: a ball and a brick. |
+| `Rect moved(const Vec2 &in by) const` | The same size, somewhere else. |
+| `Rect grown(float by) const` | Bigger by so much on every side; smaller if less than 0. |
+| `bool circlesTouch(const Vec2 &in a, float radiusA, const Vec2 &in b, float radiusB)` | Whether two circles overlap. |
+| `bool insidePolygon(const Vec2 &in point, const array<Vec2> &in corners)` | Whether a point is inside a polygon, either way round, concave too. |
+| `bool linesCross(const Vec2 &in from1, const Vec2 &in to1, const Vec2 &in from2, const Vec2 &in to2, Vec2 &out at)` | Whether two lines cross, and where. |
+| `bool lineHitsCircle(const Vec2 &in from, const Vec2 &in to, const Vec2 &in center, float radius, Vec2 &out at)` | Whether a line from one place to another meets a circle, and where it first does: a shot and a target. |
+
 ## Entity
 
 Something in the scene. A handle is always safe: once the entity has been destroyed, alive is false and nothing done to it has any effect.
@@ -820,7 +1014,7 @@ A script on an entity. Write a class that comes from it and any of these methods
 | `float get_alpha() const property` | The colour's alpha. |
 | `void set_alpha(float) property` | Fades it. |
 | `Blend get_blend() const property` | How it combines with what is behind. |
-| `void set_blend(Blend) property` | How it combines with what is behind. |
+| `void set_blend(Blend) property` | How it combines with what is behind: any for a picture, and for a model none, alpha or add. |
 | `bool get_flip() const property` | Whether the image is turned left to right. |
 | `void set_flip(bool) property` | Turns it. |
 | `void sheet(uint columns, uint rows)` | Says that the image is a sheet of equal frames. |
@@ -937,6 +1131,8 @@ Entities that move, collide and are drawn by the engine. Each screen has its own
 | `Vec3 toSpace(const Vec3 &in place) const` | Where a place of its own is in space, as it is turned and sized: its hand, or the end of its gun. |
 | `Vec3 get_angles() const property` | Degrees it is tipped, turned and rolled: about x, y and z. |
 | `void set_angles(const Vec3 &in) property` | Turns it. |
+| `Quat get_orientation() const property` | How it is turned, as a Quat: to turn it smoothly with slerp, or put turns together. |
+| `void set_orientation(const Quat &in) property` | Turns it so. |
 | `Vec3 get_size() const property` | Its size along each axis; 1 is normal. |
 | `void set_size(const Vec3 &in) property` | Resizes it. |
 | `Vec3 get_forward() const property` | Which way it faces: z, turned as it is. |
@@ -957,6 +1153,11 @@ Entities that move, collide and are drawn by the engine. Each screen has its own
 | `void set_sway(float) property` | How far the wind leans it: for each metre of height, at the strongest gust. 0.03 suits a tree, 0.1 grass. |
 | `float get_shine() const property` | How much it shows a highlight from the sun. |
 | `void set_shine(float) property` | How much it shows a highlight from the sun, 0 to 1. |
+| `void material(float metal, float rough)` | Lit physically, as a model's parts are: how much of a metal it is, and how rough, each 0 to 1. Smooth and metal, it shows what is around it: the sky, and with Space::rayTracing, what is really there. |
+| `int addCopy(const Vec3 &in place, const Quat &in turn = Quat(), const Vec3 &in size = Vec3(1, 1, 1), const Color &in tint = White)` | Shows its look again, placed, turned and sized from where it is, tinted: once it has a copy, it is drawn at each of its copies instead of once, many at once where the GPU can. Rocks, trees, crowds, debris: thousands, each cheaper than an entity of its own, all moving with it. Up to 65536; which one this is. |
+| `void setCopy(uint index, const Vec3 &in place, const Quat &in turn = Quat(), const Vec3 &in size = Vec3(1, 1, 1), const Color &in tint = White)` | Moves, turns, sizes or tints one of its copies. |
+| `void clearCopies()` | Takes away its copies: it is drawn once again, where it is. |
+| `uint get_copies() const property` | How many copies of it there are. |
 | `float get_glowing() const property` | How bright it is by itself. |
 | `void set_glowing(float) property` | 1 is as bright as its colour, even in the dark. |
 | `bool get_twoSided() const property` | Whether the backs of its triangles are drawn. |
@@ -964,7 +1165,8 @@ Entities that move, collide and are drawn by the engine. Each screen has its own
 | `bool get_shadow() const property` | Whether it casts one. |
 | `void set_shadow(bool) property` | Whether it casts one. |
 | `uint get_detail() const property` | The level it was last drawn at: 0 is all of it, 2 the least. |
-| `void light(const Color &in color, float range)` | Lights what is near it: in space, what is within so many metres; on the plane, so many units round it, fading to nothing, with shadows behind solid tiles and occluders, while Scene::ambient isn't white. A range of 0 puts out a light on the plane. |
+| `void spotlight(const Color &in color, float range, float angle = 45, float softness = 0.3, bool shadows = false)` | Lights what is ahead of it, the way it faces, in a cone so many degrees across, softening over so much of that from its edge (0 sharp, 1 all the way): a torch, a stage light, a car's lamps. In space; `light` lights all round. With shadows, the nearest such that is seen casts them, on Windows, Linux and macOS. |
+| `void light(const Color &in color, float range, bool shadows = false)` | Lights what is near it: in space, what is within so many metres, all round, and with shadows the nearest such that is seen casts them, as six faces of a cube, on Windows, UWP, Linux and macOS; on the plane, so many units round it, fading to nothing, with shadows behind solid tiles and occluders, while Scene::ambient isn't white. A range of 0 puts out a light on the plane. |
 | `bool attach(Entity@+ parent, const string &in bone)` | Moves with one of the parent's model's bones, by name, as a hand holds a sword or a head wears a hat: its place, turn and size are then from that bone, and it follows every animation. False if either isn't in space. |
 | `uint get_bones() const property` | How many bones its model has, once it has come. |
 | `string bone(uint index) const` | The name of one. |
@@ -972,6 +1174,9 @@ Entities that move, collide and are drawn by the engine. Each screen has its own
 | `bool get_animated() const property` | Whether an animation that doesn't loop has finished. |
 | `float get_animationSpeed() const property` | How fast its animation plays. |
 | `void set_animationSpeed(float) property` | 1 is normal. |
+| `float get_animationTime() const property` | How many seconds into its animation it is; 0 if none plays, or a blend does. |
+| `void set_animationTime(float) property` | Goes to a moment of its animation, at once: wrapped round if it loops, else kept within it. With animationSpeed 0 it stays there, to scrub through one or pose it. |
+| `float get_animationLength() const property` | How many seconds its animation lasts; 0 if none plays, or a blend does. |
 | `bool animateBlend(array<string>@+ names, array<float>@+ at, float change = 0.25)` | Plays several of its model's animations at once, mixed by `blendBy`: each is at a point along a line, as idle at 0, walk at 1.5 and run at 4 for its speed, and between two points it is some of each, their steps kept together. Changes to it over some seconds; asking again only changes the points. Up to 8. False if any isn't there, or the model hasn't arrived. |
 | `float get_blendBy() const property` | Where along the line of `animateBlend` it is. |
 | `void set_blendBy(float) property` | Where along the line of `animateBlend` it is: its speed, say. |
@@ -999,6 +1204,7 @@ Entities that move, collide and are drawn by the engine. Each screen has its own
 | `void cube(const Vec3 &in size, uint group = 0, uint hits = 0)` | The same with a box, which turns with it. |
 | `void capsule(float radius, float height, uint group = 0, uint hits = 0)` | The same with an upright cylinder with round ends, included in its height. |
 | `void exact(uint group = 0, uint hits = 0)` | The same with every triangle of its model, from both sides, so that what has an inside can be gone into. For walls: what moves is a box instead, as is a model with bones. |
+| `void convex(uint points = 24, uint pieces = 8, uint group = 0, uint hits = 0, bool follow = false)` | The same with a convex shape round its model, mesh or solid, with no more than points corners (4 to 64), made once and kept. With pieces above 1, what bends inward (a bowl, an arch, a torus) is split into up to that many, each convex, so things go into it. It moves as well as stands: what is round tumbles, what is flat rests flat. A mesh's shape is made again when the mesh is; with follow, also each time its vertices move, which costs every step they do: for a mesh that changes shape now and then, not a wave or a flag. |
 | `Vec3 get_colliderAt() const property` | Where its collider is, from its place. |
 | `void set_colliderAt(const Vec3 &in) property` | Moves its collider from its place: up by half its height, for something whose place is at its feet. |
 | `bool get_streamed() const property` | Whether it goes with its region. |
@@ -1045,11 +1251,17 @@ The scene in three dimensions: x right, y up, z towards you, in metres. Entities
 | `void Space::focus(float distance, float depth = 1, float blur = 10, float falloff = 6, float bokeh = 1)` | Depth of field: sharp at so many metres and depth either side, blurred further from it, most so falloff metres on, by blur pixels across (at 720 high); the brightest spread into round bokeh, by bokeh. A distance of 0 for none. Where `depthEffects`. |
 | `void Space::autoExposure(float brightness = 0.4, float range = 2.5, float speed = 2)` | Makes the view brighter or darker, gradually, toward an average brightness (0 to 1), by as much as range times either way, as eyes adjust going in and out of the dark. 0 for none. Where `depthEffects`. |
 | `bool Space::get_showShapes() property` | Whether colliders are drawn. |
+| `void Space::debugLine(const Vec3 &in from, const Vec3 &in to, const Color &in color = White)` | A line in space, drawn by Space::draw until the script asks for others in a later update: ask for them each update, as things move. For seeing what a script does: where it aims, what it sees. Up to 20000 lines. |
+| `void Space::debugRay(const Vec3 &in from, const Vec3 &in way, const Color &in color = White)` | An arrow from a place along a direction, as long as it is. |
+| `void Space::debugBox(const Vec3 &in middle, const Vec3 &in size, const Quat &in turn = Quat(), const Color &in color = White)` | The edges of a box: bounds, a trigger, an area. |
+| `void Space::debugSphere(const Vec3 &in middle, float radius, const Color &in color = White)` | Three rings of a ball: a reach, a range of hearing. |
+| `void Space::debugGrid(const Vec3 &in middle, float size = 10, float spacing = 1, const Color &in color = Color(0.5f, 0.5f, 0.5f))` | Lines across the ground, so far apart. |
 | `void Space::set_showShapes(bool) property` | Draws every collider as lines over the view, to see what touches what: grey walls, green bodies (darker asleep), blue walkers, orange ragdolls, yellow areas that only feel. |
 | `bool Space::get_showNavigation() property` | Whether where things can walk is drawn. |
 | `void Space::set_showNavigation(bool) property` | Draws the squares that navigate found can be walked on, in green. |
 | `float Space::get_doppler() property` | How much sounds in space rise as they come closer and fall as they go, as a car or a siren passing does: 0, none, to begin with; 1 as they would. |
 | `void Space::set_doppler(float) property` | How much sounds in space rise as they come closer and fall as they go: 1 as they would, more to make it plain. |
+| `bool Space::get_copiesAtOnce() property` | Whether an entity's copies are drawn all at once here, as on Windows, Linux and macOS, or one after another, as on the Xboxes: the same either way, only slower. |
 | `bool Space::get_depthEffects() property` | Whether this GPU can do occlusion, reflections, focus and autoExposure, and depthAt in picture effects: everywhere but the original Xbox. |
 | `void Space::fog(const Color &in color, float start, float end)` | Hides what is far away. |
 | `void Space::grass(Model@+ tuft, float perSquareMetre = 3, float distance = 30)` | Grows tufts of a model over the land near the camera, where it is green, flat enough and dry, coloured as the land is there; they bend in the wind. null for none. |
@@ -1064,6 +1276,26 @@ The scene in three dimensions: x right, y up, z towards you, in metres. Entities
 | `bool Space::get_lines() property` | Whether only the edges of triangles are drawn. |
 | `void Space::set_lines(bool) property` | Draws only those, to see how things are made. |
 | `void Space::shadows(float strength, float distance = 40)` | How dark they are, 0 to 1, and how far they reach. Simple ones are drawn where the GPU can't do real ones. |
+| `bool Space::get_hdr() property` | Whether it is drawn in light brighter than white. |
+| `bool Space::get_rayTracing() property` | Whether it is asked to be traced by rays. |
+| `void Space::set_rayTracing(bool) property` | Traces it by rays, where the GPU can (`canTrace`): the sun and every light cast shadows, softened by how wide each is (`raySunSize`, `rayLightSize`), from what is out of view too, corners are darkened (`rayOcclusion`), and with `rayReflections`, what is smooth and lit physically shows what is really around it. Elsewhere it is drawn as it was. A game that lets the player choose keeps the choice itself. |
+| `bool Space::get_rayReflections() property` | Whether rays show what is around in what is smooth, with `rayTracing`. On at first. |
+| `void Space::set_rayReflections(bool) property` | Shows what is really around in what is smooth and lit physically, with `rayTracing`; off, only the shadows are traced. |
+| `uint Space::get_raySamples() property` | Rays to the sun and each light from each place, and for how open it is, with `rayTracing`: 4 at first. |
+| `void Space::set_raySamples(uint) property` | Rays to the sun and each light from each place, spread over how wide each is, 1 to 16: the more, the smoother shadows' soft edges and the slower. 1 is sharp. |
+| `float Space::get_raySunSize() property` | How wide the sun is, in degrees across, for the soft edges of its shadows with `rayTracing`: 1.5 at first. |
+| `void Space::set_raySunSize(float) property` | How wide the sun is, in degrees across (0 to 20): the wider, the softer its shadows' edges, the more the further they fall. The real sun is half a degree. |
+| `float Space::get_rayLightSize() property` | How big each light is, in metres across, for the soft edges of its shadows with `rayTracing`: 0.15 at first. |
+| `void Space::set_rayLightSize(float) property` | How big each light is, in metres across: the bigger, the softer its shadows' edges. 0 is a point, and sharp. |
+| `float Space::get_rayOcclusion() property` | How far rays look round each place for what hides it from the light all round, in metres, with `rayTracing`: 0.8 at first. |
+| `void Space::set_rayOcclusion(float) property` | How far rays look round each place for what hides it from the light all round (the sky's and the ground's), in metres: corners, creases and where things touch are darker, the nearer what hides them. 0 for none. |
+| `bool Space::get_canTrace() property` | Whether this GPU traces rays: Vulkan with ray queries, Direct3D 12 with DXR 1.1 (on Windows and in UWP there), or Metal with ray tracing on macOS 13 and later. |
+| `bool Space::get_traced() property` | Whether the last view drawn was traced by rays. |
+| `void Space::set_hdr(bool) property` | Draws it in light brighter than white, and brings that back for the screen: what is brighter than white spills light and rolls off toward white instead of being cut off. Lights, glows and colours above 1 then mean something. Where `floatPictures`; elsewhere as it was. |
+| `float Space::get_exposure() property` | How much brighter or darker light brighter than white is made for the screen. |
+| `void Space::set_exposure(float) property` | 1 as it is; 2 twice as bright, 0.5 half. |
+| `void Space::hdrBloom(float strength = 0.4, float threshold = 1, float spread = 1)` | How much light spills from what is brighter than the threshold, with `hdr`: 1 is white. 0 for none. |
+| `bool Space::get_floatPictures() property` | Whether the GPU has float pictures, for `hdr` and particles with "gpu": true. On Windows, Linux and macOS; not on the Xboxes. |
 | `void Space::farthest(float distance)` | Nothing beyond is drawn. |
 | `Vec3 Space::get_gravity() property` | What pulls on those that feel it. |
 | `void Space::set_gravity(const Vec3 &in) property` | Metres a second, each second. It starts as that of the Earth. |
@@ -1091,7 +1323,8 @@ The scene in three dimensions: x right, y up, z towards you, in metres. Entities
 | `void Space::waterWaves(float height = 0.18f, float length = 9, float speed = 1, float choppy = 0.2f)` | How high the waves are, how long from one to the next, how fast as waves that long go, and how sharp their crests: 0 round, 1 pointed. |
 | `void Space::waterColors(const Color &in shallow, const Color &in deep)` | Its colour where it is shallow and where it is deep; alpha is how much it hides. |
 | `void Space::waterFoam(float shore = 1, float crests = 0)` | How much foam where it meets the land, and on the tops of waves. |
-| `void Space::land(uint seed, uint squares, float spacing, float height, float roughness = 0.5, bool island = false)` | Makes hills: so many squares each way (a multiple of 32, up to 256), metres to a square, and about how high. An island goes down all round, to below 0. |
+| `void Space::land(uint seed, uint squares, float spacing, float height, float roughness = 0.5, bool island = false)` | Makes hills: so many squares each way (rounded up to a multiple of 64, up to 256), metres to a square, and about how high. An island goes down all round, to below 0. |
+| `void Space::landFrom(const Pixels@+ heights, float spacing = 1, float height = 20)` | Makes land as a picture says: the brighter, the higher, from 0 to so many metres. A pixel to each square, up to 256 each way, its middle at 0, 0. Raise, flatten and paint it as any land. |
 | `void Space::endlessLand(uint seed, float spacing, float height, float roughness = 0.5, uint reach = 5)` | The same without end: regions of 32 squares are made in the background as the camera comes near, up to so many away, and go when it leaves. |
 | `bool Space::nextRegion(int &out x, int &out z, bool &out arrived)` | A region that has come or gone, or false when there is no more to tell. Ask each update, to put things in those that arrive; make them streamed and they go by themselves. |
 | `float Space::get_regionSize() property` | Metres along a side. Region x, z begins at that many times x and z. |
@@ -1136,6 +1369,11 @@ The scene in three dimensions: x right, y up, z towards you, in metres. Entities
 | `bool Space::toScreen(const Vec3 &in place, Vec2 &out screen)` | Where a place was when last drawn. False if it is behind the camera. |
 | `Vec3 Space::ray(const Vec2 &in screen)` | The direction from the camera through a place on the screen. |
 | `Vec3 Space::get_eye() property` | Where the camera is. |
+| `Vec3 Space::rayFrom(const Vec2 &in screen)` | Where a ray through a place on the screen starts: the eye, or in orthographic, behind that place. With ray(), for picking whichever the camera is. |
+| `float Space::get_orthographic() property` | How many metres the camera sees from top to bottom when nothing is smaller for being farther away: isometric and strategy views, a map. 0, as at first, sees in perspective, as camera()'s angle says. |
+| `void Space::set_orthographic(float) property` | Sets it; 0 for perspective. Looks that read depth (occlusion, reflections, focus, exposure, depthAt) are for perspective. |
+| `float Space::get_roll() property` | Degrees the camera is rolled about the way it looks, clockwise as it sees: a plane banking, a car leaning into a bend. |
+| `void Space::set_roll(float) property` | Rolls it; 0, as at first, keeps it level. |
 | `uint Space::get_drawn() property` | How many entities were drawn last. |
 | `uint Space::drawnAt(uint level)` | How many at a level of detail: 0 is all of it, 2 the least. |
 | `uint Space::get_hidden() property` | How many were out of sight or too small. |
@@ -1163,33 +1401,29 @@ Something on a page: a button, some text, or a container of others. It belongs t
 | | |
 |---|---|
 
-## void WidgetEvent(Widget@)
+## WidgetEvent
+
+`void WidgetEvent(Widget@)`
 
 What to do when something happens to a widget, such as `WidgetEvent(this.onPlay)`.
 
-| | |
-|---|---|
+## WidgetRow
 
-## void WidgetRow(Widget@, int)
+`void WidgetRow(Widget@, int)`
 
 Fills a row of a list: it is given the row, which is empty, and which it is.
 
-| | |
-|---|---|
+## WidgetDraw
 
-## void WidgetDraw(Canvas@, Widget@)
+`void WidgetDraw(Canvas@, Widget@)`
 
 Draws a widget of your own, at its place and size.
 
-| | |
-|---|---|
+## WidgetAnswer
 
-## void WidgetAnswer(int)
+`void WidgetAnswer(int)`
 
 Is told which of a dialog's buttons was pressed, or -1.
-
-| | |
-|---|---|
 
 ### Widget
 
@@ -1268,6 +1502,15 @@ Is told which of a dialog's buttons was pressed, or -1.
 | `void set_limit(uint) property` | Changes it. |
 | `int get_tag() const property` | A number for your own use. |
 | `void set_tag(int) property` | Changes it. |
+| `Widget@ get_widgetInstance() const property` | Nearest authored widget instance root, or null. |
+| `int getLocalInt(const string &in name, int fallback) const` | Reads a named instance-local integer; returns fallback if absent or wrong type. |
+| `bool setLocalInt(const string &in name, int value)` | Writes a named instance-local integer; false on invalid name, type or storage limit. |
+| `float getLocalFloat(const string &in name, float fallback) const` | Reads a named instance-local float; returns fallback if absent or wrong type. |
+| `bool setLocalFloat(const string &in name, float value)` | Writes a named instance-local float; false on invalid name, type or storage limit. |
+| `bool getLocalBool(const string &in name, bool fallback) const` | Reads a named instance-local Boolean; returns fallback if absent or wrong type. |
+| `bool setLocalBool(const string &in name, bool value)` | Writes a named instance-local Boolean; false on invalid name, type or storage limit. |
+| `string getLocalText(const string &in name, const string &in fallback) const` | Reads a named instance-local text; returns fallback if absent or wrong type. |
+| `bool setLocalText(const string &in name, const string &in value)` | Writes a named instance-local text; false on invalid name, type or storage limit. |
 | `int get_index() const property` | Which row of a list this is, or -1. |
 | `float get_width() const property` | How wide it must be. 0: as wide as it is given, or needs. |
 | `void set_width(float) property` | Changes it. |
@@ -1376,12 +1619,11 @@ How a room is getting on.
 | `RoomIn` | In it, or hosting it. |
 | `RoomLost` | It couldn't be joined, or the host has gone. |
 
-## Entity@ Copy(const string &in kind, int player)
+## Copy
+
+`Entity@ Copy(const string &in kind, int player)`
 
 Makes this game's copy of something another player shares, of the kind they named: an entity that looks like theirs, or null not to have one. It may be a method: `Copy(this.make)`.
-
-| | |
-|---|---|
 
 ## Room
 
@@ -1490,8 +1732,8 @@ The network: rooms for games on the same one or met on the internet, the web, an
 |---|---|
 | `bool Net::get_available() property` | Whether there is one. |
 | `string Net::get_address() property` | This machine's own, or empty while it has none. |
-| `string Net::get_meetingPlace() property` | The player's choice of meeting place on the internet, kept between runs: every room meets there, unless its own `meet` says otherwise. Empty for none. |
-| `void Net::set_meetingPlace(const string &in) property` | The player's choice of meeting place on the internet, `name` or `name:port`, kept between runs. Rooms made after it is set meet there. |
+| `string Net::get_meetingPlace() property` | Where every room meets on the internet, unless its own `meet` says otherwise. Empty for none. The game keeps it, if a player can choose it. |
+| `void Net::set_meetingPlace(const string &in) property` | Where rooms meet on the internet, `name` or `name:port`: rooms made after it is set meet there. Not kept between runs: a game that lets the player choose saves it with Save::set and sets it again as it starts. |
 | `Request@ Net::get(const string &in url)` | Asks for a web page, or anything else. |
 | `Request@ Net::post(const string &in url, const string &in body, const string &in type = "application/x-www-form-urlencoded")` | Sends something, and waits for the answer. |
 
@@ -1507,6 +1749,7 @@ What the disc tray is doing.
 | `TrayEmpty` | Closed, with nothing in it. |
 | `TrayUnknown` | It can't be told. |
 
+
 ## XboxText
 
 Things a console can say about itself.
@@ -1520,6 +1763,172 @@ Things a console can say about itself.
 | `XboxRegion` | Where it was sold. |
 | `XboxVideo` | Its kind of picture. |
 | `XboxCable` | The cable to the television. |
+| `XboxDiskModel` | The hard disk's model, as the system read it when it started. |
+| `XboxDiskSerial` | The hard disk's serial number. |
+
+
+## Xbox::Tray
+
+What the disc tray is doing.
+
+| | |
+|---|---|
+| `Closed` | Closed, with a disc in it. |
+| `Open` | Open. |
+| `Moving` | On its way. |
+| `Empty` | Closed, with nothing in it. |
+| `Unknown` | It can't be told. |
+
+## Xbox::Text
+
+Things the original Xbox can say about itself: Xbox::text.
+
+| | |
+|---|---|
+| `Kernel` | The version of its kernel. |
+| `Hardware` | Which chips it has. |
+| `Serial` | Its serial number. |
+| `Ethernet` | Its network hardware address. |
+| `Region` | Where it was sold. |
+| `Video` | Its kind of picture. |
+| `Cable` | The cable to the television. |
+| `DiskModel` | The hard disk's model, as the system read it when it started. |
+| `DiskSerial` | The hard disk's serial number. |
+
+## Xbox::Memory
+
+Some of the memory: Xbox::memory.
+
+| | |
+|---|---|
+| `Total` | All of it. |
+| `Free` | What is free. |
+| `Committed` | What has been given out. |
+| `Reserved` | What has been set aside, given out or not. |
+| `Pool` | The kernel's pool. |
+| `Stacks` | Threads' stacks. |
+| `Images` | Code. |
+| `Cache` | The file cache's. |
+
+## Xbox::PortStep
+
+One step of Xbox::portSteps.
+
+| | |
+|---|---|
+| `Out8` | Writes the value, a byte. |
+| `Out16` | Writes the value, two bytes. |
+| `Out32` | Writes the value, four bytes. |
+| `In8` | Reads a byte into `read`. |
+| `In16` | Reads two bytes. |
+| `In32` | Reads four bytes. |
+| `WaitFor` | Waits until the byte read, and the mask, is the value: up to two seconds, then all of it is false. |
+| `Stall` | Waits the value in microseconds, up to 100,000. |
+| `ReadWords` | Reads the value's number of two-byte words into `read`: a sector is 256. |
+| `WriteWords` | Writes the value's number of words from `words`. |
+
+## Xbox::File
+
+A file on any of the original Xbox's drives, open: see Xbox::open. It is closed when it is let go.
+
+| | |
+|---|---|
+| `string read(uint bytes)` | Up to so many bytes, from where it is: fewer at the end. Up to 16 MB at once. |
+| `uint write(const string &in bytes)` | Bytes where it is, over what is there, then beyond. How many went. |
+| `bool seek(uint64 at)` | Goes to a byte. |
+| `uint64 get_at() const property` | Which byte it is at. |
+| `uint64 get_size() const property` | How many bytes it has. |
+| `bool cut()` | Ends it where it is. |
+| `bool flush()` | What has been written to it goes to the disk now, not when the system gets to it: before a save is said to be done, or the power may go. |
+| `void close()` | Closes it now. |
+| `bool get_open() const property` | Whether it is still open. |
+
+## Xbox::Disk
+
+A whole disk as sectors: the original Xbox's, from Xbox::disk, or a picture of one in memory, on any machine, for tools and tests. engine:disk.as reads its partitions and FATX.
+
+| | |
+|---|---|
+| `uint64 get_sectors() const property` | How many it has. |
+| `uint get_sectorSize() const property` | Bytes in each, as the disk says: 512 for a hard disk, up to 64 KB. |
+| `string read(uint64 sector, uint count = 1) const` | So many sectors from one, up to 1 MB: empty if they aren't all there. |
+| `bool write(uint64 sector, const string &in data)` | Whole sectors from one, up to 1 MB, as they are given: nothing is checked. Afterwards, dismount what is on them, so the system reads them again. |
+| `bool get_isImage() const property` | Whether it is a picture in memory. |
+| `uint get_number() const property` | Which of the console's it is, 0 or 1. |
+| `string get_image() const property` | A picture's bytes, as it is now. Empty for the console's. |
+
+## Xbox360::Tray
+
+What the disc tray is doing.
+
+| | |
+|---|---|
+| `Closed` | Closed, with a disc in it. |
+| `Open` | Open. |
+| `Moving` | On its way. |
+| `Empty` | Closed, with nothing in it. |
+| `Unknown` | It can't be told. |
+
+## Xbox360::File
+
+A file on any of the Xbox 360's drives that is mounted, open: see Xbox360::open. It is closed when it is let go.
+
+| | |
+|---|---|
+| `string read(uint bytes)` | Up to so many bytes, from where it is: fewer at the end. Up to 16 MB at once. |
+| `uint write(const string &in bytes)` | Bytes where it is, over what is there, then beyond. How many went. |
+| `bool seek(uint64 at)` | Goes to a byte. |
+| `uint64 get_at() const property` | Which byte it is at. |
+| `uint64 get_size() const property` | How many bytes it has. |
+| `bool cut()` | Ends it where it is. |
+| `bool flush()` | What has been written to it goes to the disk now, not when the system gets to it: before a save is said to be done, or the power may go. |
+| `void close()` | Closes it now. |
+| `bool get_open() const property` | Whether it is still open. |
+
+## Xbox360::Disk
+
+A whole disk as sectors: the Xbox 360's, from Xbox360::disk, or a picture of one in memory, on any machine.
+
+| | |
+|---|---|
+| `uint64 get_sectors() const property` | How many it has. |
+| `uint get_sectorSize() const property` | Bytes in each, as the disk says: 512 for a hard disk, up to 64 KB. |
+| `string read(uint64 sector, uint count = 1) const` | So many sectors from one, up to 1 MB: empty if they aren't all there. |
+| `bool write(uint64 sector, const string &in data)` | Whole sectors from one, up to 1 MB, as they are given: nothing is checked. Afterwards, dismount what is on them, so the system reads them again. |
+| `bool get_isImage() const property` | Whether it is a picture in memory. |
+| `uint get_number() const property` | Which of the console's it is: 0 the hard disk, 1 to 3 USB storage. |
+| `string get_image() const property` | A picture's bytes, as it is now. Empty for the console's. |
+
+## Xbox360::Text
+
+Things the Xbox 360 can say about itself: Xbox360::text.
+
+| | |
+|---|---|
+| `Kernel` | The kernel's version, such as "2.0.17559.0". |
+| `Region` | Where it is from: North America, Asia, Europe, the rest of the world, or a development kit. |
+| `Language` | The language it is set to. |
+| `Video` | What it sends to the screen, such as "1280x720p, 60 Hz, widescreen". |
+| `Player` | The first player's gamertag, or empty if no one is signed in. |
+| `Ethernet` | Its network hardware address. |
+| `Cable` | The cable to the television. |
+| `Graphics` | The graphics chip's number and its clock, which tell the boards apart. |
+| `Hardware` | What the kernel says of the hardware: its flags, threads and PCI bridge. |
+
+## Xbox360::Memory
+
+Some of the memory: Xbox360::memory.
+
+| | |
+|---|---|
+| `Total` | All of it. |
+| `Free` | What is free for the title. |
+| `Physical` | The title's physical memory. |
+| `Virtual` | The title's virtual memory. |
+| `Pool` | The title's pool. |
+| `Stacks` | Its threads' stacks. |
+| `Images` | Its code. |
+| `Cache` | The file cache's. |
 
 ## Xbox
 
@@ -1534,10 +1943,12 @@ What only the original Xbox has. Elsewhere `available` is false, readings are -1
 | `void Xbox::set_fan(int) property` | Sets its speed, to no less than 20; -1 lets the console decide again. |
 | `void Xbox::set_light(uint) property` | The light on the front: four moments, with a bit for each, red in the high four and green in the low four. 0x0F is green, 0xF0 red, 0xFF orange and 0xA5 blinks between two. 0 lets the console decide. |
 | `Tray Xbox::get_tray() property` | What it is doing. |
+| `Tray Xbox::get_legacyTray() property` | Compatibility for saved Blueprint graphs. |
 | `bool Xbox::openTray()` | Opens it. |
 | `bool Xbox::closeTray()` | Closes it. |
-| `string Xbox::text(XboxText what)` | Something about the console. |
-| `uint Xbox::driveSize(const string &in letter)` | Megabytes on C, E, F, G, X, Y or Z, or 0 if it isn't there. |
+| `string Xbox::text(Text what)` | Something about the console. |
+| `string Xbox::text(XboxText what)` | Compatibility for saved Blueprint graphs. |
+| `uint Xbox::driveSize(const string &in letter)` | Megabytes on a drive: C, E, F, G, X, Y, Z or any that is mounted. 0 if it isn't there. |
 | `uint Xbox::driveFree(const string &in letter)` | Megabytes free. |
 | `array<string>@ Xbox::folders(const string &in path)` | The folders in one, such as "E:\\Games". |
 | `array<string>@ Xbox::files(const string &in path)` | The files in one. |
@@ -1552,8 +1963,114 @@ What only the original Xbox has. Elsewhere `available` is false, readings are -1
 | `void Xbox::toFirmware()` | Leaves for the firmware, as if it had just been turned on. |
 | `void Xbox::restart()` | Restarts, without the start-up animation. |
 | `void Xbox::powerOff()` | Turns the console off. |
-| `int Xbox::busRead(uint address, uint command, bool word = false)` | Reads from something on the SMBus, or -1. 0x20 is the system controller. The console's settings at 0xA8 are refused, as there are calls for what is in them. |
-| `bool Xbox::busWrite(uint address, uint command, uint value, bool word = false)` | Writes to something on the SMBus. The console's settings are refused: a mistake there can't be undone. |
+| `File@ Xbox::open(const string &in path, bool write = false)` | A file on any drive that is mounted, to read; or to write, made if it isn't there and kept as it is if it is. Null if it can't be. |
+| `bool Xbox::remove(const string &in path)` | Deletes a file. |
+| `bool Xbox::removeFolder(const string &in path)` | Deletes a folder that is empty. |
+| `bool Xbox::makeFolder(const string &in path)` | Makes a folder, in one that is there. |
+| `bool Xbox::rename(const string &in from, const string &in to)` | Moves or renames a file or folder, on the same drive. |
+| `bool Xbox::exists(const string &in path)` | Whether a file or folder is there. |
+| `bool Xbox::isFolder(const string &in path)` | Whether it is a folder. |
+| `uint64 Xbox::fileSize(const string &in path)` | How many bytes a file has. |
+| `uint Xbox::attributes(const string &in path)` | A file's or folder's attributes, added together: 1 read-only, 2 hidden, 4 system, 16 a folder, 32 archive. 0 if it isn't there. |
+| `bool Xbox::setAttributes(const string &in path, uint attributes)` | Sets them: read-only, hidden, system, archive. |
+| `array<int>@ Xbox::fileTime(const string &in path, uint which = 1)` | When a file or folder was made (0), last written (1) or last read (2), in universal time: year, month, day, hour, minute, second, and the day of the week, 0 Sunday. Empty if it isn't there or the drive doesn't keep that time. |
+| `bool Xbox::setFileTime(const string &in path, uint which, int year, int month, int day, int hour, int minute, int second)` | Sets one of them, in universal time: 0 made, 1 written, 2 read. |
+| `bool Xbox::mount(const string &in letter, const string &in device)` | Gives a device a letter, as "H" for "\\Device\\Harddisk0\\Partition8" or "\\Device\\Harddisk1\\Partition1": then it is a drive like any other. D is the title's own drive, which its files are read from: what it loads after another is mounted there comes from that, until unmount("D") puts its own back. |
+| `bool Xbox::unmount(const string &in letter)` | Takes the letter away; for D, puts back the title's own. |
+| `string Xbox::mounted(const string &in letter)` | The device a letter is, or empty. |
+| `bool Xbox::dismount(const string &in device)` | Lets the system forget what it knew of a device's files, after its sectors have been written, or a disc changed: it reads them again. |
+| `uint Xbox::get_memoryUnits() property` | The memory units that are in: a bit for each, port * 2 + slot, the top slot 0. |
+| `string Xbox::mountMemoryUnit(uint port, uint slot)` | Gives one a letter, which this says; empty if it can't be. |
+| `bool Xbox::unmountMemoryUnit(uint port, uint slot)` | Lets it go, before it is taken out. |
+| `bool Xbox::format(const string &in device, uint clusterBytes = 16384)` | Formats a partition as the system does, everything on it lost: 16 KB clusters, and twice as many for each 256 GB beyond the first. Nothing is checked: drive C too. |
+| `Disk@ Xbox::disk(uint which = 0)` | A whole disk, 0 or 1, as sectors of the size it says. Null if there is none. |
+| `bool Xbox::partition(uint disk, uint number, uint64 &out start, uint64 &out sectors)` | Where the system has a partition, 1 to 14, in sectors of 512 bytes: as the firmware set it up, whether or not a table on the disk says so. False if there is none. |
+| `uint Xbox::portIn(uint port, uint bytes = 1)` | Reads a port: 1, 2 or 4 bytes. |
+| `void Xbox::portOut(uint port, uint value, uint bytes = 1)` | Writes a port. |
+| `uint Xbox::peek(uint address, uint bytes = 4)` | Reads memory as the console maps it: 0xFF000000 on is the flash, 0xFD000000 the graphics chip, 0x80000000 on all the memory. An address that isn't mapped gives 0, rather than stopping the console: see readable. |
+| `bool Xbox::poke(uint address, uint value, uint bytes = 4)` | Writes memory. False, and nothing written, if the address isn't mapped to be written. |
+| `string Xbox::peekBytes(uint address, uint count)` | Many bytes of memory, as a flash's are read. Up to 16 MB, and only as far as it is mapped. |
+| `bool Xbox::readable(uint address, uint bytes = 1)` | Whether all those bytes are mapped, so that they can be read. |
+| `bool Xbox::writable(uint address, uint bytes = 1)` | Whether all those bytes are mapped to be written. It says nothing of what writing them would do. |
+| `uint Xbox::mapPhysical(uint physical, uint bytes)` | Maps physical memory, or a chip's registers, uncached, to an address peek and poke use: 0 if it can't be. Unmap it when done. |
+| `void Xbox::unmapPhysical(uint address, uint bytes)` | Unmaps what mapPhysical mapped, with the same size. |
+| `uint Xbox::physicalOf(uint address)` | The physical address that an address is mapped to: 0 if it isn't mapped. |
+| `bool Xbox::portSteps(const array<uint> &in steps, array<uint>@+ read, const array<uint>@+ words = null)` | Steps over ports run as one, with the disk's interrupt held off so that the system's own driver doesn't come between them: four numbers each, a PortStep, a port, a value and a mask. What is read goes into `read`, in order; what WriteWords writes comes from `words`. False if a wait ran out of time, though the steps after it run all the same, so that the last can put things back. |
+| `string Xbox::setting(uint index)` | One of the console's settings, as the dashboard keeps them, raw: 7 the language, 8 video, 9 audio, 0 to 6 the time zone, 10 to 12 parental control, 13 to 16 the network's addresses, 17 more flags, 18 the DVD region; 0x100 on what the factory set; 0xFFFF all 256 bytes, 0xFFFE the part that is enciphered. Empty if there is none. engine:settings.as reads them. |
+| `uint Xbox::settingType(uint index)` | How the system keeps one: 3 bytes, 4 a number. |
+| `bool Xbox::setSetting(uint index, const string &in bytes, uint type = 3)` | Saves one, as it is given, checking nothing: a wrong one can stop the console starting. |
+| `bool Xbox::formatMemoryUnit(uint port, uint slot)` | Formats a memory unit as the dashboard does, everything on it lost: one that won't mount too. |
+| `array<int>@ Xbox::universalTime()` | The console's clock in universal time: year, month, day, hour, minute, second, and the day of the week, 0 Sunday. |
+| `bool Xbox::setClock(int year, int month, int day, int hour, int minute, int second)` | Sets it, in universal time. |
+| `uint Xbox::get_launchKind() property` | How this title was started: 0 by another title, 2 from the dashboard, 3 from a debugger, 4 from an update. |
+| `string Xbox::get_launchData() property` | What it was given when it was started: 3072 bytes, which another title put there. |
+| `bool Xbox::launch(const string &in path, const string &in data)` | Runs another title and gives it up to 3072 bytes, which it finds in its own launchData. |
+| `void Xbox::toDashboard(uint page, uint which = 0)` | Leaves for the dashboard at a page: 2 memory, 3 settings, 4 music, 6 the network. For settings, which: 1 the clock, 2 the time zone, 4 the language, 8 video, 16 audio. |
+| `array<string>@ Xbox::devices()` | The devices the kernel has, as "Harddisk0", "CdRom0" or "MU_0". |
+| `array<string>@ Xbox::drives()` | The drive letters the kernel links, whoever mounted them: mounted(letter) says where each goes. |
+| `bool Xbox::volume(const string &in letter, string &out label, uint &out serial, string &out system)` | A drive's label, serial number and file system, such as "FATX". |
+| `uint64 Xbox::memory(Memory what)` | Bytes of memory, as the kernel counts them. |
+| `uint64 Xbox::get_uptime() property` | Milliseconds since the console was turned on. |
+| `uint Xbox::get_threads() property` | How many threads there are. |
+| `uint Xbox::get_handles() property` | How many handles are open. |
+| `bool Xbox::setScratch(uint bits)` | Sets the system controller's scratch bits, as the kernel does, raw: the firmware reads them when it starts again. |
+| `void Xbox::secureTrayEject()` | From now on, opening the tray restarts the console, as it does for a game from a disc. |
+| `uint Xbox::keepMemory(uint bytes)` | Memory that stays when another title is launched, up to 32 MB, at an address peek and poke use: 0 if it can't be. Give the title physicalOf it, in its launch data; it reads it with mapPhysical. |
+| `void Xbox::releaseMemory(uint address)` | Lets go of what keepMemory kept. |
+| `uint Xbox::get_fileCache() property` | Kilobytes the system keeps of files it has read. |
+| `bool Xbox::setFileCache(uint kilobytes)` | Sets it, up to 32 MB: more for a game that reads its files again and again, less for more memory. |
+| `uint Xbox::get_memoryMegabytes() property` | 64, or 128 for one with more. |
+| `uint Xbox::pciRead(uint bus, uint device, uint function, uint offset)` | Four bytes of a PCI device's configuration, as the chips' own clocks are read. |
+| `uint64 Xbox::msr(uint index)` | One of the processor's own registers, read: 0x2A says its multiplier, as engine:settings.as works out its speed. |
+| `uint Xbox::tvEncoderOption(uint option, uint parameter = 0)` | Sends an option to the chip that makes the television's picture, as the kernel does, and gives back what it answers. Nothing is checked. |
+| `bool Xbox::refurb(uint &out powerOns, uint64 &out firstSet)` | How many times the console has been turned on, and when it was first set up: the system's time, in 100 ns from 1601. |
+| `bool Xbox::get_shuttingDown() property` | Whether the power button has been pressed: there is a moment to save. |
+| `int Xbox::get_powerDownIn() property` | Minutes until it turns itself off, as the dashboard's auto off says; -1 if it won't. |
+| `uint Xbox::get_link() property` | The network cable: 1 in, 2 at 10 Mbit, 4 at 100, 8 half duplex, 16 full. |
+| `string Xbox::get_netConfig() property` | The system's network settings, raw: 512 bytes, which engine:settings.as reads. |
+| `bool Xbox::setNetConfig(const string &in bytes)` | Saves them, as they are given: up to 512 bytes over the first of them. They are used once the network starts again. |
+| `string Xbox::get_netStatus() property` | What the network is using now: its flags, then its address, mask, gateway, two name servers and the DHCP server, four bytes each. |
+| `bool Xbox::restartNetwork()` | Stops the network and starts it again, with what is saved now. What was connected is lost. |
+| `bool Xbox::setGamma(const array<uint> &in red, const array<uint> &in green, const array<uint> &in blue)` | What each colour becomes on the television: three tables of 256, 0 to 255. engine:settings.as makes them from brightness and contrast. |
+| `bool Xbox::setTelevisionFilters(uint flicker, bool soft = true)` | How much the picture is smoothed down the screen against flicker, 0 to 5, and whether it is softened across. |
+| `bool Xbox::setVideoMode(uint width, uint height, bool progressive = false, bool widescreen = false)` | Changes the picture sent to the television, the screen's size with it: 640 by 480, 720 by 480 progressive, 1280 by 720 progressive, 1920 by 1080 interlaced, or 640 by 576 at 50 Hz. Nothing checks that the dashboard allows it, nor that the cable can carry it: the wrong one shows nothing until another is chosen. Between frames. |
+| `int Xbox::padKind(uint pad)` | What a pad is, as the system says: 1 a controller, 0x10 a wheel, 0x20 an arcade stick, 0x30 a flight stick, 0x40 a snowboard, 0x50 a light gun, 0x70 a fishing rod, 0x80 a dance pad. -1 if none is there. |
+| `bool Xbox::calibrateLightGun(uint pad, int middleX, int middleY, int cornerX, int cornerY)` | Where a light gun's shots fall, put right: what it said aimed at the middle of the screen, and at its top left. |
+| `int Xbox::busRead(uint address, uint command, bool word = false)` | Reads from something on the SMBus, at any address, or -1. 0x20 is the system controller, 0xA8 the console's settings. |
+| `bool Xbox::busWrite(uint address, uint command, uint value, bool word = false)` | Writes to something on the SMBus, at any address. Nothing is checked: a wrong write to the console's settings at 0xA8 can stop it starting. |
+| `File@ Xbox360::open(const string &in path, bool write = false)` | A file on a drive that is mounted, as "hdd:\Folder\File", to read; or to write, made if it isn't there. Null if it can't be. |
+| `array<string>@ Xbox360::folders(const string &in path)` | The folders in one. |
+| `array<string>@ Xbox360::files(const string &in path)` | The files in one. |
+| `bool Xbox360::remove(const string &in path)` | Deletes a file. |
+| `bool Xbox360::removeFolder(const string &in path)` | Deletes a folder that is empty. |
+| `bool Xbox360::makeFolder(const string &in path)` | Makes a folder. |
+| `bool Xbox360::rename(const string &in from, const string &in to)` | Moves or renames a file or folder, on the same drive. |
+| `bool Xbox360::exists(const string &in path)` | Whether a file or folder is there. |
+| `bool Xbox360::isFolder(const string &in path)` | Whether it is a folder. |
+| `uint64 Xbox360::fileSize(const string &in path)` | How many bytes a file has. |
+| `uint Xbox360::attributes(const string &in path)` | A file's or folder's attributes, added together: 1 read-only, 2 hidden, 4 system, 16 a folder, 32 archive. 0 if it isn't there. |
+| `bool Xbox360::setAttributes(const string &in path, uint attributes)` | Sets them: read-only, hidden, system, archive. The 360's FATX keeps only hidden. |
+| `array<int>@ Xbox360::fileTime(const string &in path, uint which = 1)` | When a file or folder was made (0), last written (1) or last read (2), in universal time: year, month, day, hour, minute, second, and the day of the week, 0 Sunday. Empty if it isn't there or the drive doesn't keep that time. |
+| `bool Xbox360::setFileTime(const string &in path, uint which, int year, int month, int day, int hour, int minute, int second)` | Sets one of them, in universal time: 0 made, 1 written, 2 read. |
+| `uint Xbox360::peek(uint address, uint bytes = 4)` | Reads the title's memory as the 360 maps it for a title. An address that isn't mapped gives 0, rather than stopping the console: see readable. |
+| `bool Xbox360::poke(uint address, uint value, uint bytes = 4)` | Writes memory. False, and nothing written, if the address isn't mapped to be written. |
+| `string Xbox360::peekBytes(uint address, uint count)` | Many bytes of memory. Up to 16 MB, and only as far as it is mapped. |
+| `bool Xbox360::readable(uint address, uint bytes = 1)` | Whether all those bytes are mapped, so that they can be read. |
+| `bool Xbox360::writable(uint address, uint bytes = 1)` | Whether all those bytes are mapped to be written. It says nothing of what writing them would do. |
+| `uint Xbox360::physicalOf(uint address)` | The physical address that an address is mapped to: 0 if it isn't mapped. Physical memory can't be mapped on the 360: the hypervisor keeps it. |
+| `string Xbox360::text(Text what)` | Something about the console. |
+| `string Xbox360::setting(uint category, uint index)` | One of the console's settings, raw, by the kernel's category and number: 3, 9 the language; 2, 1 the network address; 3, 1 the time zone's bias. Empty if it isn't there, or is a secret (the reset key, Live's credentials, the parental code). |
+| `array<int>@ Xbox360::universalTime()` | The console's clock in universal time: year, month, day, hour, minute, second, and the day of the week, 0 Sunday. |
+| `bool Xbox360::setClock(int year, int month, int day, int hour, int minute, int second)` | Sets it, in universal time. |
+| `uint64 Xbox360::memory(Memory what)` | Bytes of memory, as the kernel counts them. |
+| `uint64 Xbox360::get_uptime() property` | Milliseconds since the console was turned on. |
+| `string Xbox360::get_launchData() property` | What it was given when it was started, by another title. |
+| `bool Xbox360::launch(const string &in path, const string &in data)` | Runs another title and gives it bytes, which it finds in its own launchData. |
+| `array<string>@ Xbox360::devices()` | The devices the system has, as "Harddisk0", "Mass0" or "Cdrom0": "\\Device\\" and one is what Xbox360::mount takes. |
+| `array<string>@ Xbox360::drives()` | The drives that are mounted, by name, as "hdd" or "game": the system's and the title's. |
+| `string Xbox360::mounted(const string &in name)` | The device a drive is, or empty. |
+| `bool Xbox360::volume(const string &in name, string &out label, uint &out serial, string &out system)` | A drive's label, serial number and file system, such as "FATX". |
+| `Disk@ Xbox360::disk(uint which = 0)` | A whole disk as sectors: 0 the hard disk, 1 to 3 USB storage. Null if there is none. |
 
 ## Pointer
 
@@ -1571,6 +2088,26 @@ How the mouse pointer looks over the window.
 | `PointerResizeUpDown` | Up and down. |
 | `PointerNotAllowed` | Can't be done here. |
 
+## Antialias
+
+How the edges of things in space are smoothed.
+
+| | |
+|---|---|
+| `AntialiasOff` | Not at all: the sharpest, and the quickest. |
+| `AntialiasFxaa` | By a pass over each view once it is drawn: cheap, on every GPU with effects, and with every look. A little softer. |
+| `AntialiasMsaa` | With four samples to a pixel, on Windows, Linux and macOS: the cleanest. Where a view's look reads its depth (occlusion, reflections, focus, exposure), or the GPU can't, that view is smoothed as by AntialiasFxaa instead. A screen effect after it that asks depthAt sees the sky. |
+
+## Orientation
+
+Which way round a phone or tablet is held for the game.
+
+| | |
+|---|---|
+| `OrientationAny` | Either, turning as the player turns it, where their phone lets it turn. |
+| `OrientationLandscape` | On its side, either way up: as it starts. |
+| `OrientationPortrait` | Upright, either way up. |
+
 ## Window
 
 The window, on a computer: full-screen or not, its size, title and pointer, and messages. On a console there is only the screen: `available` is false, and changing it does nothing.
@@ -1585,11 +2122,23 @@ The window, on a computer: full-screen or not, its size, title and pointer, and 
 | `uint Window::get_width() property` | Pixels across what is drawn: the window's inside, or the screen. |
 | `uint Window::get_height() property` | Pixels down. |
 | `bool Window::resize(uint width, uint height)` | Makes its inside so many pixels, while it isn't full-screen. False where it can't be. |
+| `Vec2 Window::get_place() property` | Where its top left is on the desktop: pixels, or points on macOS. |
+| `void Window::set_place(const Vec2 &in) property` | Moves it there, while it isn't full-screen. |
+| `bool Window::smallest(uint width, uint height)` | The smallest the player may make its inside, in pixels: 0 for no less than the system's own. False where it can't be. |
+| `bool Window::get_maximised() property` | Whether it fills the desktop, its frame still round it. |
+| `void Window::set_maximised(bool) property` | Fills the desktop, or goes back to its size. |
+| `float Window::get_refreshRate() property` | How many times a second the display it is on is drawn: 60, 144... 0 where it can't be said, as on Linux without XRandR. |
 | `bool Window::get_vsync() property` | Whether each frame waits for the screen's refresh: true to begin with. |
 | `void Window::set_vsync(bool) property` | Waits for the refresh, smooth and without tearing, or doesn't, for as many frames as it can make. Consoles always wait. |
+| `Antialias Window::get_antialias() property` | How the edges of things in space are smoothed. Off at first: a game that lets the player choose keeps the choice itself. |
+| `void Window::set_antialias(Antialias) property` | How the edges of things in space are smoothed, for every view. Text and the interface stay sharp. |
 | `Pointer Window::get_pointer() property` | How the pointer looks. |
 | `void Window::set_pointer(Pointer) property` | Changes how it looks over the window, until changed again: a hand over a button, a bar over a field. |
 | `bool Window::get_focused() property` | Whether it is the window being used: false while the player is in another, which is a time to pause. |
+| `uint Window::get_displays() property` | How many displays there are: 1 on a console. Linux counts all of X's monitors as one. |
+| `uint Window::get_display() property` | Which the window is most on, from 0. |
+| `Vec2 Window::displaySize(int display = -1)` | A display's size in pixels, the window's own if -1: for choosing a window's size, or a full screen's. 0, 0 if there is no such display. |
+| `float Window::get_dpiScale() property` | How many pixels the system draws where a plain display draws one: 1 at 96 dots an inch, 1.5 or 2 on a sharp laptop's or a Retina display. 1 on a console. |
 | `bool Window::message(const string &in title, const string &in text)` | The system's own box with a message and OK, waited for. False where there is none: on a console, or Linux with no zenity, kdialog or xmessage. |
 | `bool Window::ask(const string &in title, const string &in question)` | The same with Yes and No: true for yes. |
 
@@ -1599,6 +2148,17 @@ What every machine can say about itself, and do, in the same way.
 
 | | |
 |---|---|
+| `array<string>@ System::get_arguments() property` | What was given on the command line after "--", for the game itself: `nexgen -- level3 easy`. |
+| `string System::chooseFile(const string &in title, const string &in kinds = "", bool save = false, const string &in suggested = "")` | The system's own dialog for a file, waited for; kinds are its endings, as "png;jpg". To open, the file is brought in as the player's own and its name given back, as "own:level.json", for Assets and the rest to read. To save, its name is given back and writeChosen writes it. Empty if nothing was chosen. On Windows, Linux (with zenity or kdialog) and macOS. |
+| `array<string>@ System::chooseFolder(const string &in title)` | The system's own dialog for a folder, waited for: each file directly in it is brought in as the player's own, as chooseFile brings one, and their names given back, as "own:level1.json". None if nothing was chosen. On Windows, Linux (with zenity or kdialog) and macOS. |
+| `bool System::writeChosen(const string &in bytes)` | Writes the whole of the file where the player last chose to save one: there, and nowhere else. |
+| `bool System::notify(const string &in title, const string &in text)` | A notice from the system, outside the window, as when something long has finished. On Linux it needs notify-send. Android 13 and later ask the player the first time: false until they have let it. |
+| `bool System::get_keepAwake() property` | Whether the screen is kept on. |
+| `void System::set_keepAwake(bool) property` | Keeps the screen on and the machine awake meanwhile, for a film or a long wait. |
+| `Orientation System::get_orientation() property` | Which way round the screen is held for the game, on Android: OrientationLandscape until changed. |
+| `void System::set_orientation(Orientation) property` | Turns it so, and keeps it so; elsewhere nothing happens. The window's width and height follow once it has turned. |
+| `bool System::say(const string &in text)` | Says words aloud in the system's own voice, over any it was saying. On Linux it needs spd-say or espeak-ng. On Android the voice may take a moment to be ready the first time. |
+| `void System::stopSaying()` | Stops it. |
 | `string System::get_clipboard() property` | The text that was copied. Where the system has no clipboard, as on a console, the game keeps its own. |
 | `void System::set_clipboard(const string &in) property` | Copies text, to paste elsewhere or here. On Linux it needs wl-copy, xclip or xsel. |
 | `string System::get_locale() property` | The language and region it is set to, as "en-GB" or "pt-BR"; a console says the language only, as "ja". "en" if it can't be told. |
@@ -1608,7 +2168,7 @@ What every machine can say about itself, and do, in the same way.
 | `int System::get_second() property` | The second, 0 to 59. |
 | `string System::clock(bool twelveHour = false)` | The time as a clock shows it: "16:55", or "4:55 pm". Empty if it can't be told. |
 | `uint System::get_processors() property` | Threads it can run at once: 1 on the original Xbox, 6 on the 360. |
-| `bool System::open(const string &in address)` | A web page, file or folder, in what the system opens it with. False where it can't: the consoles but the Xbox One. |
+| `bool System::open(const string &in address)` | A web page, file or folder, in what the system opens it with. False where it can't: the consoles but the Xbox One. In a browser, a new tab, which it may refuse unless the player has just clicked or pressed something. |
 | `int System::get_battery() property` | How full the battery is, 0 to 100, or -1 without one. |
 | `bool System::get_charging() property` | Whether it is plugged in. |
 
@@ -1624,18 +2184,73 @@ What only the Xbox 360 has. Elsewhere `available` is false, readings are -1 or e
 | `int Xbox360::get_memoryTemperature() property` | The same, of the memory. |
 | `int Xbox360::get_boardTemperature() property` | The same, of the board. |
 | `Tray Xbox360::get_tray() property` | What the disc tray is doing. |
+| `Tray Xbox360::get_legacyTray() property` | Compatibility for saved Blueprint graphs. |
+| `string Xbox360::get_kernel() property` | Legacy read-only console kernel property. |
+| `string Xbox360::get_language() property` | Legacy read-only console language property. |
+| `string Xbox360::get_player() property` | Legacy read-only console player property. |
+| `string Xbox360::get_region() property` | Legacy read-only console region property. |
+| `string Xbox360::get_video() property` | Legacy read-only console video property. |
 | `bool Xbox360::openTray()` | Opens it. |
 | `bool Xbox360::closeTray()` | Closes it. |
 | `void Xbox360::set_lights(uint) property` | The ring of light round the power button: a bit for each quarter, green in the low four and red in the high, so 0x0F is all green, 0xF0 all red and 0xFF orange. 0 lets the console decide again. |
-| `string Xbox360::get_kernel() property` | The kernel's version, such as "2.0.17559.0". |
-| `string Xbox360::get_region() property` | Where it is from: North America, Asia, Europe, the rest of the world, or a development kit. |
-| `string Xbox360::get_language() property` | The language it is set to. |
-| `string Xbox360::get_video() property` | What it sends to the screen, such as "1280x720p, 60 Hz, widescreen". |
-| `string Xbox360::get_player() property` | The first player's gamertag, or empty if no one is signed in. |
 | `bool Xbox360::launch(const string &in path)` | Runs another title, such as "game:\\Other\\default.xex". False if it isn't there; otherwise this one ends. |
 | `void Xbox360::toDashboard()` | Leaves for the dashboard. |
 | `void Xbox360::restart()` | Restarts the console. |
 | `void Xbox360::powerOff()` | Turns it off. |
+| `bool Xbox360::mount(const string &in name, const string &in device)` | Gives a device a name, so that "name:\\Folder" is a path: "hdd" for "\\Device\\Harddisk0\\Partition1", "usb0" for "\\Device\\Mass0", "dvd" for "\\Device\\Cdrom0". Then Xbox360::open, files and folders reach it. |
+| `bool Xbox360::unmount(const string &in name)` | Takes the name away. |
+| `uint Xbox360::driveSize(const string &in name)` | Megabytes on a drive by its name, as "hdd", or 0 if it isn't there. |
+| `uint Xbox360::driveFree(const string &in name)` | Megabytes free. |
+| `bool Xbox360::get_guideOpen() property` | Whether the system's guide is over the game: pause it meanwhile. |
+| `uint Xbox360::get_storageChanges() property` | How many times a memory unit or USB stick has gone in or out since the title started. |
+| `uint Xbox360::get_signInChanges() property` | How many times someone has signed in or out. |
+| `bool Xbox360::askText(const string &in title, const string &in description, const string &in given = "", uint most = 64, bool password = false)` | Shows the system's keyboard, for a name or an address: `asked` says when it is done, and `answer` what was typed. One box at a time. |
+| `bool Xbox360::askChoice(const string &in title, const string &in text, const array<string> &in buttons)` | Shows the system's message, with up to three buttons: `choice` says which was pressed. |
+| `bool Xbox360::askStorage(uint megabytes = 1)` | Asks the player where to keep saves, among the devices with so much room: `storage` says which. useStorage moves the saves there. |
+| `bool Xbox360::showSignIn(uint panes = 1)` | Shows the system's sign-in, for as many players as panes. |
+| `int Xbox360::get_asked() property` | 0 while a box is up, 1 when it was answered, 2 when it was cancelled, -1 if none was asked. |
+| `string Xbox360::get_answer() property` | What was typed on the keyboard. |
+| `int Xbox360::get_choice() property` | Which button was pressed, from 0; -1 if none. |
+| `uint Xbox360::get_storage() property` | The device chosen, or 0. |
+| `bool Xbox360::useStorage(uint device)` | Keeps saves on that device from now on: those already there are kept with it. The game asks again each time it starts, as 360 games do. |
+| `bool Xbox360::signedIn(uint player)` | Whether someone is signed in as that player, 0 to 3. |
+| `string Xbox360::playerName(uint player)` | Their gamertag, or empty. |
+| `string Xbox360::playerId(uint player)` | A number the system knows them by, in hex: to tell their saves apart, kept on the console. |
+| `Pixels@ Xbox360::playerPicture(uint player, bool small = false)` | Their gamer picture, 64 a side (32 small), or null. |
+| `int Xbox360::padKind(uint pad)` | What a pad is: 1 a controller, 2 a wheel, 3 an arcade stick, 4 a flight stick, 5 a dance pad, 6 a guitar, 8 drums. -1 if none is there. |
+| `int Xbox360::padFlags(uint pad)` | A pad's flags as the system gives them (XINPUT_CAPS_...), raw: 0x1 force feedback, 0x2 wireless, 0x4 a headset port, 0x8 a port for an add-on such as a chatpad, 0x10 no navigation buttons. -1 if none is there. |
+| `uint Xbox360::get_keyLocks() property` | The lock keys on a chatpad or keyboard, as the last key typed had them: 1 caps lock, 2 num lock. |
+| `void Xbox360::set_screenSaver(bool) property` | The system's screen saver, which dims the picture after a while with nothing pressed: on unless turned off, as for a film or a dance game. |
+| `uint Xbox360::get_speakers() property` | How the speakers are set up, as the system has it (XAUDIOSPEAKERCONFIG): the low 16 bits analogue, 1 surround, 2 mono, 3 stereo; the high ones digital, 0x10000 Dolby Digital, 0x20000 WMA Pro. 0 if not known. |
+| `int Xbox360::get_cameraState() property` | The Xbox Live Vision camera: -1 if its library won't start (and elsewhere), 0 not there, 1 plugged in, 2 ready, 3 failed, 4 on a port too slow for it. |
+| `bool Xbox360::startCamera(uint width = 320, uint height = 240, uint rate = 0)` | Starts it sending frames, at 160x120, 176x144, 320x240, 352x288 or 640x480, so many a second (5 to 60, or 0 as fast as it can). |
+| `void Xbox360::stopCamera()` | Stops it. |
+| `Pixels@ Xbox360::cameraFrame()` | The newest frame since this was last asked, or null if none has come: ask each update. |
+| `Pixels@ Xbox360::cameraSnapshot(uint width = 640, uint height = 480)` | One still, up to 1280x960, waited for (up to five seconds). Null if it couldn't be taken. |
+| `int Xbox360::cameraSetting(uint id)` | One of its settings by the SDK's id (XCAMCONFIGID_...: 102 brightness, 103 contrast, 104 gain, 107 saturation, 110 white balance...), raw. -1 if it can't be read. |
+| `bool Xbox360::setCameraSetting(uint id, int value)` | Sets one, raw. |
+| `bool Xbox360::cameraView(uint zoom, int x = 0, int y = 0)` | Zooms in 1, 2 or 4 times, looking so far from the middle (up to 480 across and 360 down at 4 times). |
+| `bool Xbox360::get_playerMusic() property` | Whether the player's own music is playing, from the guide: the game's own music would go under it. |
+| `string Xbox360::smc(const array<uint> &in request)` | Sixteen bytes to the system controller, and the sixteen it answers. Nothing is checked. |
+| `string Xbox360::profileSetting(uint player, uint id, uint &out kind)` | A player's profile setting by the SDK's own id (XPROFILE_...), raw: its bytes, numbers low byte first and text as UTF-8, and its kind: 1 a 32-bit number, 2 a 64-bit one, 3 a double, 4 text, 5 a float, 6 bytes. Empty if there is none. |
+| `bool Xbox360::setProfileSetting(uint player, uint id, const string &in bytes, uint kind = 6)` | Writes one, as it is given: the system lets a title write only its own (XPROFILE_TITLE_SPECIFIC1 to 3), about 1 KB each, which go with the profile. |
+| `string Xbox360::compress(const string &in bytes)` | Squeezed with LZX, as the system's own packages are. Empty if it couldn't be. |
+| `string Xbox360::decompress(const string &in bytes, uint size)` | Back again, to so many bytes as it was. |
+| `bool Xbox360::startKinect()` | Starts the Kinect looking for bodies. False if there is none. |
+| `void Xbox360::stopKinect()` | Stops it. |
+| `uint Xbox360::readKinect()` | What it sees now, each update: a bit for each of six bodies it is following. |
+| `array<Vec3>@ Xbox360::joints(uint body)` | A body's twenty joints, as readKinect last saw them, in metres from the sensor, in the SDK's order (NUI_SKELETON_POSITION_...). Empty if it isn't followed. |
+| `array<uint>@ Xbox360::jointsSure(uint body)` | How sure it is of each: 0 not at all, 1 guessed, 2 seen. |
+| `bool Xbox360::showAvatar(uint player, float x, float y, float width, float height, uint view = 0)` | A signed-in player's avatar, drawn by the system's own renderer over the whole picture this frame, in a rectangle of the screen in pixels: its whole body (0), head (1), or head and shoulders (2). Asked for each frame it is to be seen. False until it has come: it is fetched the first time. |
+| `bool Xbox360::animateAvatar(uint player, uint stock)` | One of the system's own animations, over and over: 0 to 7 ways of standing, 8 waving, 9 clapping, 10 celebrating. |
+| `bool Xbox360::startVoice()` | Starts chat voice, the system's own, through headsets, for the players signed in. |
+| `void Xbox360::stopVoice()` | Stops it. |
+| `bool Xbox360::headset(uint player)` | Whether a player has a headset in. |
+| `bool Xbox360::talking(uint player)` | Whether a player is talking into it now. |
+| `string Xbox360::voiceData(uint player)` | What a player has said since this was last asked, squeezed, as packets to send to the other consoles, with their XUID. Empty if nothing. |
+| `bool Xbox360::hearVoice(uint64 xuid, const string &in data)` | What another console's player said, as their voiceData came: heard through the headsets here. Someone new is listened to from then on. |
+| `bool Xbox360::remoteTalking(uint64 xuid)` | Whether that player is heard talking now. |
+| `uint64 Xbox360::xuid(uint player)` | A signed-in player's XUID: how another console knows whose voice it hears. 0 if nobody is. |
 
 ## XboxOne
 
@@ -1771,6 +2386,15 @@ One place in the app. A screen's main.as has a class that implements this; it ma
 | `void onSuspend()` | Called when another screen opens on top. |
 | `void onResume()` | Called when that one closes again. |
 | `void onExit()` | Called once, before it closes. |
+| `void onResize(uint width, uint height)` | Called before an update when what is drawn has changed size, in pixels: the window was resized, or went full-screen. |
+| `void onPad(uint pad, bool connected)` | Called when a gamepad is plugged in or taken out, and for each that is there when the app starts: a time to pause, or to ask who is playing. |
+| `void onFocus(bool focused)` | Called when the window is gone to or left for another: a time to pause. |
+| `void onSleep()` | Called when the system is about to put the game to sleep, as UWP and the Xbox One do when it is left: write what must be kept now. The engine writes its settings and saves after it. |
+| `void onWake()` | Called when the system wakes the game again, after onSleep. Time has passed meanwhile: what was connected may not be. |
+| `void onKey(const string &in key, bool down)` | Called when a key goes down or up, by its name as Input::key() takes it. Not down while someone is typing in a field. |
+| `void onText(const string &in text)` | Called with what was typed since the last update, as UTF-8, after the keyboard's layout and Shift: for a field of the screen's own. Backspace and Enter are keys, not text. |
+| `bool onQuit()` | Called when the player closes the window: true keeps it open, as to ask first whether to save. App::quit() then closes it. |
+| `void onEvent(const string &in name, const string &in value)` | Called before the next update with each event Screens::post() posted, in order. |
 
 ## Screens
 
@@ -1787,6 +2411,8 @@ Moving between screens. Changes happen after the current update.
 | `string Screens::title(uint index)` | From its screen.json. |
 | `string Screens::description(uint index)` | From its screen.json. |
 | `string Screens::category(uint index)` | From its screen.json. |
+| `string Screens::needs(uint index)` | From its screen.json: what it is made to show off, which some machines lack, such as "rays". Empty if nothing. |
+| `void Screens::post(const string &in name, const string &in value = "")` | An event of the script's own, for the screen on top's onEvent() before its next update. Up to 256 wait. |
 
 ## App
 
@@ -1797,12 +2423,16 @@ The machine and how it is doing.
 | `float App::get_time() property` | Seconds since the app started. |
 | `double App::get_now() property` | Seconds from some moment, to a millionth or so: for timing how long something takes. Unlike `time`, it goes on during a frame. |
 | `float App::get_fps() property` | Frames a second, averaged. |
+| `bool App::quit()` | Closes the app after this update, without asking onQuit(). On a console it goes back to the dashboard, as the menu's Quit does. False where it can't. |
 | `Pixels@ App::screenshot()` | The last frame shown, as pixels to look at, draw or save: from update(), not draw(). Null where the GPU can't read it back (the Xbox 360). |
 | `uint App::get_draws() property` | Draw calls in the last frame. |
 | `string App::get_version() property` | The engine's version, as 1.0.2. |
 | `string App::get_commit() property` | The commit it was built from, short, where that is known (in a release); otherwise empty. |
 | `string App::get_platform() property` | What it is running on. |
-| `string App::get_gpu() property` | What is drawing. |
+| `string App::get_gpu() property` | What is drawing: d3d11, d3d12, vulkan, metal, opengl, d3d9 or d3d8. |
+| `void App::set_gpu(const string &in) property` | Chooses the GPU to draw with from the next start, one of `gpus`, or "" for the best: kept with the engine's settings, as the player's choice. `--gpu` on the command line goes over it. |
+| `array<string>@ App::get_gpus() property` | The GPUs this build can draw with, the best first. |
+| `string App::get_gpuChosen() property` | The one chosen for the next start, or "" for the best. |
 | `uint App::get_memoryKilobytes() property` | Memory the engine has allocated, not counting video memory. |
 | `uint App::get_scriptKilobytes() property` | How much of that is scripts. |
 | `uint App::get_freeKilobytes() property` | Memory the machine has left. |
@@ -1832,6 +2462,12 @@ A place or a direction, across and down. Vec3 is the same with z.
 | `float angle() const` | Its direction in degrees: 0 is right, 90 down. |
 | `Vec2 rotated(float degrees) const` | Turned clockwise on the screen. |
 | `Vec2 perpendicular() const` | Turned a quarter clockwise on the screen: across a line, for its normal. |
+| `Vec2 lerp(const Vec2 &in to, float t) const` | From this to another as t goes from 0 to 1. |
+| `Vec2 moveTowards(const Vec2 &in to, float most) const` | Nearer another by at most so far, and no further than it: a step each update. |
+| `Vec2 reflect(const Vec2 &in normal) const` | Bounced off a surface facing along a normal, 1 long. |
+| `Vec2 min(const Vec2 &in other) const` | The smaller of each part; max the larger. |
+| `Vec2 max(const Vec2 &in other) const` | The larger of each part. |
+| `float lengthSquared() const` | Its length times itself: quicker, for comparing. |
 
 ## Vec3
 
@@ -1846,6 +2482,37 @@ A place or a direction in space: x right, y up, z towards you, in metres.
 | `Vec3 cross(const Vec3 &in other) const` | The direction across both. |
 | `float length() const` | How long it is. |
 | `Vec3 normalized() const` | The same direction, 1 long. |
+| `float distance(const Vec3 &in other) const` | How far apart two places are. |
+| `Vec3 lerp(const Vec3 &in to, float t) const` | From this to another as t goes from 0 to 1. |
+| `Vec3 moveTowards(const Vec3 &in to, float most) const` | Nearer another by at most so far, and no further than it. |
+| `Vec3 reflect(const Vec3 &in normal) const` | Bounced off a surface facing along a normal, 1 long. |
+| `Vec3 min(const Vec3 &in other) const` | The smaller of each part. |
+| `Vec3 max(const Vec3 &in other) const` | The larger of each part. |
+| `float lengthSquared() const` | Its length times itself. |
+| `float angleTo(const Vec3 &in other) const` | The angle between two directions, in degrees, 0 to 180. |
+| `Vec3 rotated(const Vec3 &in axis, float degrees) const` | Turned about an axis. |
+
+## Quat
+
+A turn in space, as an entity's orientation is: put together with *, and smoothly between two with slerp, without the troubles of angles. Its parts are best left alone.
+
+| | |
+|---|---|
+| `Quat()` | No turn at all. |
+| `Quat(const Vec3 &in axis, float degrees)` | A turn about an axis. |
+| `Quat(const Vec3 &in angles)` | From degrees tipped, turned and rolled, as Entity.angles. |
+| `Quat(float x, float y, float z, float w)` | From its parts. |
+| `float x, y, z, w` | Its parts. |
+| `Quat * Quat` | One turn and then the other within it: a * b turns by b first, as an entity's own axes see it. |
+| `Quat * Vec3` | A direction or a place, turned. |
+| `Quat inverse() const` | The turn that undoes it. |
+| `Quat normalized() const` | Made whole again, after much putting together. |
+| `Quat slerp(const Quat &in to, float t) const` | The turn between this and another, as t goes from 0 to 1, the short way round. |
+| `Vec3 angles() const` | As degrees tipped, turned and rolled. |
+| `Vec3 forward() const` | Which way z goes when turned: where an entity turned so faces. |
+| `Vec3 up() const` | Which way y goes. |
+| `Vec3 right() const` | Which way x goes. |
+| `float angleTo(const Quat &in other) const` | How far apart two turns are, in degrees. |
 
 ## Maths
 
@@ -1857,6 +2524,12 @@ As well as AngelScript's own `sin`, `cos`, `sqrt` and so on, in radians.
 | `float random(float low, float high)` | Between two numbers. |
 | `int randomInt(int low, int high)` | A whole number from low to high, including both. |
 | `float lerp(float a, float b, float t)` | From a to b as t goes from 0 to 1. |
+| `float inverseLerp(float a, float b, float value)` | How far along from a to b a value is: 0 at a, 1 at b. |
+| `float remap(float value, float fromLow, float fromHigh, float toLow, float toHigh)` | A value in one range, as it would be in another. |
+| `float wrap(float value, float low, float high)` | Kept within low and high by going round: an angle, or a place on a world that wraps. |
+| `float moveTowards(float from, float to, float most)` | Nearer to by at most so far, and no further. |
+| `float deltaAngle(float from, float to)` | The shortest turn from one angle to another, in degrees: -180 to 180. |
+| `Quat lookRotation(const Vec3 &in forward, const Vec3 &in up = Vec3(0, 1, 0))` | The turn that faces along a direction, its top towards up. |
 | `float clamp(float value, float low, float high)` | Kept within limits. |
 | `float min(float a, float b)` | The smaller of two. |
 | `float max(float a, float b)` | The larger of two. |

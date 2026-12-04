@@ -4,6 +4,9 @@
 #include "ui/navigation_rule.h"
 #include "ui/scale_box.h"
 #include "base/json_tree.h"
+#include "base/baked_geometry.h"
+#include "base/baked_indirect.h"
+#include "base/baked_shadow.h"
 #include "base/json_value.h"
 #include <algorithm>
 #include <cmath>
@@ -39,6 +42,18 @@ namespace nx
             {"curve:cubic","Create cubic Bezier curve","Curve / Visual","in:exec|p0:Vec2|p1:Vec2|p2:Vec2|p3:Vec2","then:exec|result:Curve@","bp_curve_cubic","","","","Curve@","","in:p0|in:p1|in:p2|in:p3","p0:Vec2(140,480)|p1:Vec2(400,40)|p2:Vec2(880,40)|p3:Vec2(1140,480)"},
             {"vec2:x","Get X (Vec2)","Math / Vector","target:Vec2","result:float","get_x","get","member","pure","float"},
             {"vec2:y","Get Y (Vec2)","Math / Vector","target:Vec2","result:float","get_y","get","member","pure","float"},
+            {"vec3:x","Get X (Vec3)","Math / Vector","target:Vec3","result:float","get_x","get","member","pure","float"},
+            {"vec3:y","Get Y (Vec3)","Math / Vector","target:Vec3","result:float","get_y","get","member","pure","float"},
+            {"vec3:z","Get Z (Vec3)","Math / Vector","target:Vec3","result:float","get_z","get","member","pure","float"},
+            {"vec3:length","Length (Vec3)","Math / Vector","target:Vec3","result:float","length","","member","pure","float","","",""},
+            {"vec3:lengthSquared","Length squared (Vec3)","Math / Vector","target:Vec3","result:float","lengthSquared","","member","pure","float","","",""},
+            {"vec3:normalized","Normalize (Vec3)","Math / Vector","target:Vec3","result:Vec3","normalized","","member","pure","Vec3","","",""},
+            {"vec3:dot","Dot product (Vec3)","Math / Vector","target:Vec3|other:Vec3","result:float","dot","","member","pure","float","","in:other",""},
+            {"vec3:cross","Cross product (Vec3)","Math / Vector","target:Vec3|other:Vec3","result:Vec3","cross","","member","pure","Vec3","","in:other",""},
+            {"vec3:distance","Distance (Vec3)","Math / Vector","target:Vec3|other:Vec3","result:float","distance","","member","pure","float","","in:other",""},
+            {"vec3:lerp","Interpolate (Vec3)","Math / Vector","target:Vec3|to:Vec3|t:float","result:Vec3","lerp","","member","pure","Vec3","","in:to|in:t",""},
+            {"vec3:moveTowards","Move towards (Vec3)","Math / Vector","target:Vec3|to:Vec3|most:float","result:Vec3","moveTowards","","member","pure","Vec3","","in:to|in:most",""},
+            {"vec3:reflect","Reflect (Vec3)","Math / Vector","target:Vec3|normal:Vec3","result:Vec3","reflect","","member","pure","Vec3","","in:normal",""},
             {"make:Vec3","Make Vec3","Values","x:float|y:float|z:float","result:Vec3"},
             {"make:Color","Make Color","Values","r:float|g:float|b:float|a:float","result:Color"},
             {"constant:color:White","White (Color)","Values / Colors","","result:Color","","","","pure","Color"},
@@ -58,6 +73,9 @@ namespace nx
             {"audio:gain","Apply sample gain block","Audio / Synthesis","in:exec|samples:Samples@|start:uint|frames:uint|gain:float","then:exec|result:uint","bp_audio_gain","","","","uint","","in:samples|in:start|in:frames|in:gain","start:uint(0)|frames:uint(4096)|gain:float(1)"},
             {"audio:reverse","Reverse sample region (max 4096 frames)","Audio / Synthesis","in:exec|samples:Samples@|start:uint|frames:uint","then:exec|result:uint","bp_audio_reverse","","","","uint","","in:samples|in:start|in:frames","start:uint(0)|frames:uint(4096)"},
             {"audio:normalize","Normalize sample region (max 4096 frames)","Audio / Synthesis","in:exec|samples:Samples@|start:uint|frames:uint|peak:float","then:exec|result:uint","bp_audio_normalize","","","","uint","","in:samples|in:start|in:frames|in:peak","start:uint(0)|frames:uint(4096)|peak:float(0.9)"},
+            {"string:format-int","Format integer","String","value:int64|options:string|width:uint","result:string","formatInt","","","pure","string","","in:value|in:options|in:width","options:\"\"|width:uint(0)"},
+            {"space:drawn-at","Drawn at detail level","Space / Rendering","level:uint","result:uint","Space::drawnAt","","","pure","uint","","in:level"},
+            {"space:terrain-height","Terrain height at X/Z","Space / Terrain","x:float|z:float","result:float","Space::height","","","pure","float","","in:x|in:z"},
             {"math:sin","Sine (radians)","Math","a:float","result:float","sin","","","pure","float","","in:a"},
             {"math:cos","Cosine (radians)","Math","a:float","result:float","cos","","","pure","float","","in:a"},
             {"time:delay","Delay","Time / Async","in:exec|cancel:exec|seconds:float","completed:exec","","","","","void","","","seconds:float(1)"},
@@ -83,7 +101,8 @@ namespace nx
             {"actor:valid","Is valid entity","Space / Blueprint Classes","entity:Entity@","result:bool","Space::validEntity","","","pure","bool","","in:entity"},
             {"render:space","Render 3D scene","Space / Rendering","in:exec","then:exec"},
             {"ui:load-asset","Load linked widget page","Ui / Designer","in:exec|id:string","then:exec"},
-            {"actor:spawn-asset","Spawn linked actor","Space / Blueprint Classes","in:exec|id:string|place:Vec3|instanceName:string|rotationOverride:string|sizeOverride:string","then:exec|result:Entity@","","","","","Entity@","","","place:Vec3(0, 0, 0)|instanceName:\"\"|rotationOverride:\"\"|sizeOverride:\"\""},
+            {"ui:element","Get designer element in instance","Ui / Designer","instance:Widget@|id:string","result:Widget@","","","","pure","Widget@"},
+            {"actor:spawn-asset","Spawn linked actor","Space / Blueprint Classes","in:exec|id:string|place:Vec3|instanceName:string|rotationOverride:string|sizeOverride:string|collisionOverride:string","then:exec|result:Entity@","","","","","Entity@","","","place:Vec3(0, 0, 0)|instanceName:\"\"|rotationOverride:\"\"|sizeOverride:\"\"|collisionOverride:\"\""},
             {"math:orbit-position","Orbit position (turns)","Math / Camera","center:Vec3|radius:float|height:float|turns:float","result:Vec3","","","","pure","Vec3","","","center:Vec3(0, 0, 0)|radius:float(6)|height:float(2)|turns:float(0)"},
             {"spawn:box","Spawn 3D box","Space / Primitives","in:exec|name:string|place:Vec3|size:Vec3|color:Color","then:exec|result:Entity@","","","","","Entity@","","","name:\"Box\"|place:Vec3(0, 0.5, 0)|size:Vec3(1, 1, 1)|color:Color(0.92, 0.35, 0.12, 1)"},
             {"spawn:plane","Spawn 3D floor plane","Space / Primitives","in:exec|name:string|place:Vec3|size:Vec3|color:Color","then:exec|result:Entity@","","","","","Entity@","","","name:\"Floor\"|place:Vec3(0, 0, 0)|size:Vec3(20, 1, 20)|color:Color(0.4, 0.46, 0.52, 1)"},
@@ -298,11 +317,19 @@ namespace nx
         bool listenerNode(const std::string& kind){return kind=="dispatch:bind-listener"||kind=="dispatch:unbind-listener";}
         bool signatureType(const std::string& type)
         {return blueprintLiteralType(type)||type=="Vec2"||type=="Vec3"||type=="Color"||type=="Entity@"||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@"||type=="Canvas@"||customTypeName(type)||classTypeName(type);}
+        bool constReferenceType(const std::string& type)
+        {
+            // Limit this first ABI pass to native value types and arrays of values.
+            const auto element=blueprintArrayElement(type);
+            const auto& value=element.empty()?type:element;
+            return value=="string"||value=="Vec2"||value=="Vec3"||value=="Color"||
+                value=="int"||value=="uint"||value=="int64"||value=="uint64"||value=="float"||value=="double"||value=="bool";
+        }
         bool validSignature(const std::vector<BlueprintPin>& parameters,const std::string& result,size_t limit=8)
         {
             if(parameters.size()>limit||(result!="void"&&!signatureType(result)))return false;
             std::unordered_set<std::string> names;
-            for(const auto& p:parameters)if(!identifier(p.name)||!signatureType(p.type)||!names.insert(p.name).second)return false;
+            for(const auto& p:parameters)if(!identifier(p.name)||!(p.constRef?constReferenceType(p.type):signatureType(p.type))||!names.insert(p.name).second)return false;
             return true;
         }
         bool validText(JsonTree::Value v){return v.isString()&&v.text()[0]&&std::strlen(v.text())<=512;}
@@ -625,7 +652,16 @@ namespace nx
                 for(const std::string target:{"int","uint","int64","uint64","float","double"})
                     if(target!=type)operation("cast:"+type+":"+target,"Convert "+type+" to "+target,"Conversions",type,target,"cast",true);
             }
-            for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color"})
+            for(const std::string vector:{"Vec2","Vec3"})
+            {
+                operation("add:"+vector,"Add ("+vector+")","Math / Vector",vector,vector,"+");
+                operation("subtract:"+vector,"Subtract ("+vector+")","Math / Vector",vector,vector,"-");
+                operation("multiply:"+vector,"Scale ("+vector+")","Math / Vector",vector,vector,"*");
+                result.back().inputs[1].type="float";
+                operation("divide:"+vector,"Divide by scalar ("+vector+")","Math / Vector",vector,vector,"/");
+                result.back().inputs[1].type="float";
+            }
+            for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Model@"})
             {
                 BlueprintNodeSpec spec;
                 spec.id="select:"+type;spec.title="Select ("+type+")";spec.category="Logic";
@@ -723,6 +759,63 @@ namespace nx
         const auto found=index.find(kind);
         return found==index.end()?nullptr:found->second;
     }
+    namespace
+    {
+        struct LightingField {const char* key;float BlueprintSceneLighting::*member;float low,high;};
+        constexpr LightingField lightingFields[]={
+            {"reflections",&BlueprintSceneLighting::reflections,0,1},{"ao",&BlueprintSceneLighting::ao,0,1},
+            {"aoRadius",&BlueprintSceneLighting::aoRadius,0.05f,10},{"exposure",&BlueprintSceneLighting::exposure,0,1},
+            {"exposureRange",&BlueprintSceneLighting::exposureRange,1,8},{"sun",&BlueprintSceneLighting::sun,0,4},
+            {"ambient",&BlueprintSceneLighting::ambient,0,4},{"shadows",&BlueprintSceneLighting::shadows,0,1},
+            {"shadowDistance",&BlueprintSceneLighting::shadowDistance,1,500},{"bakeResolution",&BlueprintSceneLighting::bakeResolution,0,32},
+            {"bakeBounce",&BlueprintSceneLighting::bakeBounce,0,1},{"bakeBounceCount",&BlueprintSceneLighting::bakeBounceCount,1,4},{"bakeQuality",&BlueprintSceneLighting::bakeQuality,0,3},{"bakeSunRadius",&BlueprintSceneLighting::bakeSunRadius,0,10}
+        };
+    }
+    bool BlueprintSceneLighting::valid() const
+    {
+        if(mode!="inherit"&&mode!="raster"&&mode!="enhanced"&&mode!="automatic")return false;
+        if(bakeResolution!=0&&bakeResolution!=16&&bakeResolution!=32)return false;
+        if(bakeQuality!=0&&bakeQuality!=1&&bakeQuality!=2&&bakeQuality!=3)return false;
+        if(bakeBounceCount!=1&&bakeBounceCount!=2&&bakeBounceCount!=3&&bakeBounceCount!=4)return false;
+        for(const auto& f:lightingFields){const float v=this->*f.member;if(!std::isfinite(v)||v<f.low||v>f.high)return false;}
+        return true;
+    }
+    bool BlueprintSceneLighting::set(const std::string& key,const std::string& value)
+    {
+        auto next=*this;
+        if(key=="mode")next.mode=value;
+        else
+        {
+            bool found=false;
+            for(const auto& f:lightingFields)if(key==f.key)
+            {
+                if(!literal("literal:float",value))return false;
+                next.*f.member=static_cast<float>(std::strtod(value.c_str(),nullptr));found=true;break;
+            }
+            if(!found)return false;
+        }
+        if(!next.valid())return false;
+        *this=next;return true;
+    }
+    const BlueprintSceneLighting* BlueprintDocument::sceneLighting(const std::string& owner) const
+    {
+        for(const auto& graph:graphs)if(graph.owner==owner&&graph.kind=="event"&&graph.name=="onEnter")return &graph.sceneLighting;
+        return nullptr;
+    }
+    bool BlueprintDocument::setSceneLighting(const std::string& owner,const std::string& key,const std::string& value,std::string& error)
+    {
+        for(size_t i=0;i<graphs.size();++i)if(graphs[i].owner==owner&&graphs[i].kind=="event"&&graphs[i].name=="onEnter")
+        {
+            auto next=graphs[i].sceneLighting;
+            if(!next.set(key,value)){error="Invalid scene lighting setting or value outside range.";return false;}
+            const auto& old=graphs[i].sceneLighting;
+            bool changed=old.mode!=next.mode;
+            for(const auto& f:lightingFields)if(old.*f.member!=next.*f.member)changed=true;
+            if(changed){record(i);graphs[i].sceneLighting=next;}
+            error.clear();return true;
+        }
+        error="Select a screen with an On Enter graph.";return false;
+    }
     const std::string* BlueprintDocument::screenManifest(const std::string& owner) const
     {
         for(const auto& m:manifests)if(m.owner==owner)return &m.source;
@@ -743,6 +836,32 @@ namespace nx
     namespace
     {
         // Bounded authoring metadata, not a second game runtime or scene schema.
+        bool widgetFieldType(const std::string& type)
+        {return type=="int"||type=="float"||type=="bool"||type=="string";}
+        bool validWidgetField(const BlueprintDocument::Field& f)
+        {return identifier(f.name)&&widgetFieldType(f.type)&&(!f.initialized||(f.value.size()<=256&&blueprintFieldDefaultValid(f.type,f.value)));}
+        std::string widgetClassName(const std::string& id)
+        {
+            constexpr char hex[]="0123456789abcdef";std::string name="BP_Widget_";
+            for(unsigned char ch:id){name+=hex[ch>>4];name+=hex[ch&15];}
+            return name;
+        }
+        bool writeWidgetDefaults(JsonValue& item,const BlueprintDocument::VisualAsset& asset)
+        {
+            if(asset.independentScript)
+            {
+                auto* root=item.put("instanceRoot");if(!root)return false;root->setFlag(true);
+                if(!text(item,"scriptClass",widgetClassName(asset.id)))return false;
+            }
+            if(asset.widgetFields.empty())return true;
+            auto* fields=item.put("widgetLocals");if(!fields)return false;fields->setArray();
+            for(const auto& f:asset.widgetFields)
+            {
+                auto* value=fields->add();if(!value||!text(*value,"name",f.name)||!text(*value,"type",f.type)||
+                    !text(*value,"value",f.initialized?f.value:f.type=="bool"?"false":f.type=="string"?"":"0"))return false;
+            }
+            return true;
+        }
         bool validVisualAssets(const std::vector<BlueprintDocument::VisualAsset>& assets,std::string& error)
         {
             if(assets.size()>128){error="Too many reusable visual assets.";return false;}
@@ -763,6 +882,16 @@ namespace nx
                 if(!tree.parse(a.source.data(),a.source.size())||
                     (a.kind=="widget"?!tree.root().isArray():!tree.root().isObject()))
                 {error="Invalid reusable visual asset JSON: "+a.id;return false;}
+                if(a.independentScript&&(a.kind!="widget"||tree.root().count()!=1))
+                {error="Independent widget scripts require one top-level widget.";return false;}
+                if(!a.widgetFields.empty())
+                {
+                    if(a.kind!="widget"||a.widgetFields.size()>32||tree.root().count()!=1)
+                    {error="Widget variables require one top-level widget and at most 32 fields.";return false;}
+                    std::unordered_set<std::string> names;
+                    for(const auto& f:a.widgetFields)if(!validWidgetField(f)||!names.insert(f.name).second)
+                    {error="Invalid or duplicate widget variable: "+f.name;return false;}
+                }
                 if(a.kind=="sequence"){std::vector<BlueprintCameraKey> keys;if(!tree.root()["keys"].isString()||!blueprintCameraKeys(tree.root()["keys"].text(),keys,error)||!a.dependencies.empty()){error="Invalid camera sequence asset: "+a.id;return false;}}
             }
             for(const auto& a:assets)
@@ -882,6 +1011,7 @@ namespace nx
     }
     bool BlueprintDocument::removeVisualAsset(const std::string& id,std::string& error)
     {
+        for(const auto& graph:graphs)if(graph.widgetAsset==id){error="Remove the widget's authored graphs before deleting this asset.";return false;}
         for(const auto& g:graphs)for(const auto& node:g.nodes)if(node.kind=="ui:load-asset"||node.kind=="actor:spawn-asset"||node.kind=="camera:sequence")
             for(const auto& v:node.values)if((v.pin=="id"||v.pin=="asset")&&v.value==id)
             {error="Remove linked nodes before deleting this asset.";return false;}
@@ -956,6 +1086,7 @@ namespace nx
             }
             JsonValue item;
             if(!text(item,"id",widgetId))return false;
+            auto* layoutMode=item.put("studioLayout");if(!layoutMode)return false;layoutMode->setFlag(true);
             if(container)
             {
                 auto* children=item.put(kind);if(!children)return false;children->setArray();
@@ -1011,6 +1142,32 @@ namespace nx
         }
         error="Widget page not found.";return false;
     }
+    bool BlueprintDocument::deleteVisualWidget(const std::string& id,const std::string& widget,std::string& error)
+    {
+        if(widget.empty()){error="Page Root cannot be deleted.";return false;}
+        auto assets=m_visualAssets;
+        for(auto& page:assets)if(page.id==id&&page.kind=="widget")
+        {
+            JsonValue root;if(!root.parse(page.source.data(),page.source.size(),error))return false;
+            WidgetMatch match;findVisualWidget(root,widget,match);
+            if(match.matches!=1||!match.siblings){error="Select a unique authored widget.";return false;}
+            const auto collect=[&](auto&& self,const JsonValue& node,std::vector<std::string>& refs)->void
+            {
+                if(const auto* component=node.find("component");component&&!component->text().empty())refs.push_back(component->text());
+                if(node.type()==JsonValue::Type::Array||node.type()==JsonValue::Type::Object)
+                    for(u32 i=0;i<node.count();++i)self(self,*node.at(i),refs);
+            };
+            std::vector<std::string> removed,remaining;
+            collect(collect,*match.item,removed);
+            match.siblings->removeAt(match.index);
+            collect(collect,root,remaining);
+            for(const auto& target:removed)
+                if(std::find(remaining.begin(),remaining.end(),target)==remaining.end())
+                    page.dependencies.erase(std::remove(page.dependencies.begin(),page.dependencies.end(),target),page.dependencies.end());
+            page.source=root.write(true);return replaceVisualAssets(assets,error);
+        }
+        error="Widget page not found.";return false;
+    }
     bool BlueprintDocument::visualWidgetPage(const std::string& id,std::string& source,std::string& error)const
     {
         unsigned nodes=0;std::unordered_set<std::string> names;
@@ -1052,6 +1209,9 @@ namespace nx
                         const std::string target=ref->text();JsonValue nested;
                         if(!self(self,target,qualified+"/",depth+1,nested))return false;
                         node.remove("component");
+                        auto* boundary=node.put("instanceRoot");if(!boundary)return false;boundary->setFlag(true);
+                        const auto* component=visualAsset(target);
+                        if(!component||!writeWidgetDefaults(node,*component))return false;
                         auto* content=node.put("column");
                         if(!content||!content->setCopy(nested)){error="Expanded widget nesting limit exceeded.";return false;}
                         return true;
@@ -1061,12 +1221,15 @@ namespace nx
                     for(u32 i=0;i<node.count();++i)if(!visit(visit,*node.at(i)))return false;
                 return true;
             };
-            return walk(walk,root);
+            if(!walk(walk,root))return false;
+            if(depth==0&&(!page->widgetFields.empty()||page->independentScript)&&(root.count()!=1||!writeWidgetDefaults(*root.at(0),*page)))
+            {error="Widget variables require a single instance root.";return false;}
+            return true;
         };
         const auto* page=visualAsset(id);
         if(!page||page->kind!="widget"){error="Select a widget page.";return false;}
         const bool nested=std::any_of(page->dependencies.begin(),page->dependencies.end(),[&](const std::string& dep){const auto* a=visualAsset(dep);return a&&a->kind=="widget";});
-        if(!nested){source=page->source;error.clear();return true;}
+        if(!nested&&page->widgetFields.empty()&&!page->independentScript){source=page->source;error.clear();return true;}
         JsonValue root;if(!expand(expand,id,"",0,root))return false;
         source=root.write(true);if(source.size()>64*1024){error="Expanded widget page exceeds 64 KiB.";return false;}
         error.clear();return true;
@@ -1080,7 +1243,14 @@ namespace nx
             WidgetMatch match;findVisualWidget(root,widget,match);
             if(match.matches!=1){error="Select a widget with a unique ID.";return false;}
             auto& item=*match.item;
-            const std::string allowed="|text|style|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
+            if(property=="offsetX"||property=="offsetY")
+            {
+                const auto* offset=item.find("offset");
+                const auto axis=property=="offsetX"?0u:1u;
+                const auto other=offset&&offset->at(1u-axis)?std::to_string(offset->at(1u-axis)->number()):std::string("0");
+                return setVisualWidgetProperty(id,widget,"offset",axis==0?value+","+other:other+","+value,error);
+            }
+            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
             if(property.empty()||property.find('|')!=std::string::npos||allowed.find("|"+property+"|")==std::string::npos)
             {error="Unsupported widget property.";return false;}
             if(property=="scaleMode")
@@ -1193,11 +1363,11 @@ namespace nx
                 auto* field=item.put("padding");if(!field)return false;field->setArray();
                 for(double n:values){auto* part=field->add();if(!part)return false;part->setNumber(n);}
             }
-            else if(property=="width"||property=="height"||property=="minWidth"||property=="maxWidth"||property=="minHeight"||property=="maxHeight"||property=="gap"||property=="grow"||property=="padding"||property=="value"||property=="low"||property=="high"||property=="step"||property=="columns"||property=="count"||property=="columnWidth"||property=="rowHeight")
+            else if(property=="translateX"||property=="translateY"||property=="width"||property=="height"||property=="minWidth"||property=="maxWidth"||property=="minHeight"||property=="maxHeight"||property=="gap"||property=="grow"||property=="padding"||property=="value"||property=="low"||property=="high"||property=="step"||property=="columns"||property=="count"||property=="columnWidth"||property=="rowHeight")
             {
                 if(!literal("literal:float",value)){error="Enter a finite number.";return false;}
                 const double n=std::strtod(value.c_str(),nullptr);
-                if((property!="value"&&property!="low"&&property!="high"&&n<0)||std::abs(n)>100000||
+                if((property!="value"&&property!="low"&&property!="high"&&property!="translateX"&&property!="translateY"&&n<0)||std::abs(n)>100000||
                     (property=="columns"&&(std::floor(n)!=n||n>256))||(property=="count"&&(std::floor(n)!=n||n>4096)))
                 {error="Widget property outside supported range.";return false;}
                 if(!number(item,property.c_str(),n))return false;
@@ -1214,6 +1384,7 @@ namespace nx
                 auto* field=item.put(property);if(!field)return false;field->setFlag(value=="true");
             }
             else {error="Unsupported widget property.";return false;}
+            if(property=="visible"||property=="enabled"){auto* layoutMode=item.put("studioLayout");if(!layoutMode)return false;layoutMode->setFlag(true);}
             const auto changed=root.write(true);if(changed==asset.source){error.clear();return true;}
             asset.source=changed;return replaceVisualAssets(assets,error);
         }
@@ -1308,6 +1479,61 @@ namespace nx
         if(before&&after&&before->source==after->source){error.clear();return true;}
         return replaceVisualAssets(staged.m_visualAssets,error);
     }
+    bool BlueprintDocument::translateVisualWidgets(const std::string& id,const std::vector<WidgetPosition>& positions,std::string& error)
+    {
+        if(positions.empty()||positions.size()>256){error="Select one or more widgets.";return false;}
+        auto assets=m_visualAssets;
+        for(auto& page:assets)if(page.id==id&&page.kind=="widget")
+        {
+            JsonValue root;if(!root.parse(page.source.data(),page.source.size(),error))return false;
+            std::vector<std::string> seen;
+            for(const auto& position:positions)
+            {
+                if(!std::isfinite(position.x)||!std::isfinite(position.y)||std::abs(position.x)>100000||std::abs(position.y)>100000)
+                {error="Invalid render position.";return false;}
+                if(std::find(seen.begin(),seen.end(),position.id)!=seen.end()){error="Duplicate widget position.";return false;}
+                seen.push_back(position.id);
+                WidgetMatch match;findVisualWidget(root,position.id,match);
+                if(match.matches!=1){error="Select unique widgets.";return false;}
+                if(!number(*match.item,"translateX",position.x)||!number(*match.item,"translateY",position.y))return false;
+            }
+            const auto changed=root.write(true);if(changed==page.source){error.clear();return true;}
+            page.source=changed;return replaceVisualAssets(assets,error);
+        }
+        error="Widget page not found.";return false;
+    }
+    bool BlueprintDocument::translateVisualWidget(const std::string& id,const std::string& widget,float x,float y,std::string& error)
+    {
+        return translateVisualWidgets(id,{{widget,x,y}},error);
+    }
+    bool BlueprintDocument::resizeVisualWidgets(const std::string& id,const std::vector<WidgetDimensions>& dimensions,std::string& error)
+    {
+        if(dimensions.empty()||dimensions.size()>256){error="Select one or more widgets.";return false;}
+        auto assets=m_visualAssets;
+        for(auto& page:assets)if(page.id==id&&page.kind=="widget")
+        {
+            JsonValue root;if(!root.parse(page.source.data(),page.source.size(),error))return false;
+            std::vector<std::string> seen;
+            for(const auto& dimension:dimensions)
+            {
+                const float x=dimension.x,y=dimension.y,width=dimension.width,height=dimension.height;
+                if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(width)||!std::isfinite(height)||std::abs(x)>100000||std::abs(y)>100000||width<1||height<1||width>100000||height>100000)
+                {error="Invalid widget dimensions.";return false;}
+                if(std::find(seen.begin(),seen.end(),dimension.id)!=seen.end()){error="Duplicate widget dimensions.";return false;}
+                seen.push_back(dimension.id);
+                WidgetMatch match;findVisualWidget(root,dimension.id,match);
+                if(match.matches!=1){error="Select unique widgets.";return false;}
+                if(!number(*match.item,"translateX",x)||!number(*match.item,"translateY",y)||!number(*match.item,"width",width)||!number(*match.item,"height",height))return false;
+            }
+            const auto changed=root.write(true);if(changed==page.source){error.clear();return true;}
+            page.source=changed;return replaceVisualAssets(assets,error);
+        }
+        error="Widget page not found.";return false;
+    }
+    bool BlueprintDocument::resizeVisualWidget(const std::string& id,const std::string& widget,float x,float y,float width,float height,std::string& error)
+    {
+        return resizeVisualWidgets(id,{{widget,x,y,width,height}},error);
+    }
     bool BlueprintDocument::wrapVisualWidget(const std::string& id,const std::string& widget,const std::string& container,std::string& error)
     {
         if(container!="column"&&container!="row"&&container!="grid"&&container!="stack"&&container!="scroll"){error="Choose column, row, grid, stack or scroll.";return false;}
@@ -1351,7 +1577,7 @@ namespace nx
         }
         error="Widget page not found.";return false;
     }
-    bool BlueprintDocument::reparentVisualWidget(const std::string& id,const std::string& widget,const std::string& parent,std::string& error)
+    bool BlueprintDocument::reparentVisualWidget(const std::string& id,const std::string& widget,const std::string& parent,std::string& error,int drop,bool flexible)
     {
         if(widget.empty()||widget==parent){error="Cannot move a widget into itself.";return false;}
         auto assets=m_visualAssets;
@@ -1360,21 +1586,44 @@ namespace nx
             JsonValue root;if(!root.parse(page.source.data(),page.source.size(),error)||root.type()!=JsonValue::Type::Array)return false;
             WidgetMatch from;findVisualWidget(root,widget,from);
             if(from.matches!=1||!from.siblings){error="Select a unique widget inside a container.";return false;}
-            JsonValue* dest=&root;bool stack=false,grid=false,sizeBox=false;
+            JsonValue* dest=&root;bool stack=false,grid=false,sizeBox=false;u32 insertAt=0;
             if(!parent.empty())
             {
                 WidgetMatch to,descendant;findVisualWidget(root,parent,to);findVisualWidget(*from.item,parent,descendant);
-                if(descendant.matches||to.matches!=1||!(dest=widgetChildren(*to.item)))
-                {error="Drop onto a container outside the selected widget's subtree.";return false;}
-                stack=to.item->find("stack")!=nullptr;grid=to.item->find("grid")!=nullptr;sizeBox=to.item->find("sizeBox")!=nullptr||to.item->find("scaleBox")!=nullptr;
+                if(descendant.matches||to.matches!=1){error="Cannot move a widget into its own subtree.";return false;}
+                if(flexible&&(drop!=0||!widgetChildren(*to.item)))
+                {
+                    dest=to.siblings;if(!dest){error="Invalid destination.";return false;}
+                    insertAt=to.index+(drop>0||drop==0?1u:0u);
+                    const auto parentOf=[&](auto&& self,JsonValue& node)->JsonValue*
+                    {
+                        if(widgetChildren(node)==dest)return &node;
+                        for(u32 i=0;i<node.count();++i)if(auto* found=self(self,*node.at(i)))return found;
+                        return nullptr;
+                    };
+                    if(auto* holder=parentOf(parentOf,root)){stack=holder->find("stack")!=nullptr;grid=holder->find("grid")!=nullptr;sizeBox=holder->find("sizeBox")!=nullptr||holder->find("scaleBox")!=nullptr;}
+                }
+                else
+                {
+                    dest=widgetChildren(*to.item);if(!dest){error="Drop onto a container outside the selected widget's subtree.";return false;}
+                    stack=to.item->find("stack")!=nullptr;grid=to.item->find("grid")!=nullptr;sizeBox=to.item->find("sizeBox")!=nullptr||to.item->find("scaleBox")!=nullptr;
+                    insertAt=dest->count();
+                }
             }
-            if(dest==from.siblings){error.clear();return true;}
-            if(!stack&&from.item->find("anchor")){error="Clear the widget anchor before moving outside a Stack.";return false;}
-            if(!grid&&from.item->find("gridSlot")){error="Clear the grid slot before moving outside a Grid.";return false;}
-            if(dest->count()>=64||(sizeBox&&dest->count())){error=sizeBox?"A Size Box or Scale Box supports only one child.":"Destination container is full.";return false;}
-            auto* copy=dest->add();
-            if(!copy||!copy->setCopy(*from.item)){error="Widget hierarchy nesting limit reached.";return false;}
+            if(parent.empty())insertAt=dest->count();
+            const bool same=dest==from.siblings;
+            if(same&&!flexible){error.clear();return true;}
+            if(!flexible&&!stack&&from.item->find("anchor")){error="Clear the widget anchor before moving outside a Stack.";return false;}
+            if(!flexible&&!grid&&from.item->find("gridSlot")){error="Clear the grid slot before moving outside a Grid.";return false;}
+            if(!same&&(dest->count()>=64||(sizeBox&&dest->count()))){error=sizeBox?"A Size Box or Scale Box supports only one child.":"Destination container is full.";return false;}
+            JsonValue moving;if(!moving.setCopy(*from.item))return false;
+            if(!same&&flexible){if(!stack){moving.remove("anchor");moving.remove("offset");}if(!grid)moving.remove("gridSlot");}
+            if(same&&from.index<insertAt)--insertAt;
             from.siblings->removeAt(from.index);
+            insertAt=std::min(insertAt,dest->count());
+            if(!dest->add()){error="Widget hierarchy nesting limit reached.";return false;}
+            for(u32 i=dest->count()-1;i>insertAt;--i)if(!dest->at(i)->setCopy(*dest->at(i-1)))return false;
+            if(!dest->at(insertAt)->setCopy(moving)){error="Widget hierarchy nesting limit reached.";return false;}
             page.source=root.write(true);return replaceVisualAssets(assets,error);
         }
         error="Widget page not found.";return false;
@@ -1461,7 +1710,7 @@ namespace nx
     namespace
     {
         bool widgetEvent(const std::string& event)
-        {return event=="click"||event=="change"||event=="focus"||event=="done"||event=="draw"||event=="makeRow";}
+        {return event=="click"||event=="change"||event=="focus"||event=="done"||event=="draw"||event=="makeRow"||event=="construct"||event=="destruct";}
         std::vector<BlueprintPin> widgetEventParameters(const std::string& event)
         {
             if(event=="draw")return {{"canvas","Canvas@"},{"widget","Widget@"}};
@@ -1477,7 +1726,7 @@ namespace nx
                 {
                     bool widget=false;
                     for(const char* kind:widgetKinds)if(item[kind].exists()){widget=true;break;}
-                    if(widget)for(const char* event:{"click","change","focus","done","draw","makeRow"})
+                    if(widget)for(const char* event:{"click","change","focus","done","draw","makeRow","construct","destruct"})
                         if(item[event].exists())out.push_back({event,item[event].text()});
                 }
                 for(auto child=item.first();child.exists();child=child.next())widgetHandlers(child,out);
@@ -1639,6 +1888,144 @@ namespace nx
         }
         error.clear();return true;
     }
+    std::vector<std::string> BlueprintDocument::widgetGraphAssets() const
+    {
+        // Direct ownership is based on stable page IDs, not names or function prefixes.
+        // Propagate a page to helpers only when all reachable callers agree.
+        const size_t count=graphs.size();
+        std::vector<std::string> result(count);
+        std::vector<std::vector<std::string>> sources(count);
+        const auto add=[](std::vector<std::string>& list,const std::string& id)
+        {
+            if(std::find(list.begin(),list.end(),id)!=list.end())return false;
+            list.push_back(id);return true;
+        };
+        for(size_t i=0;i<count;++i)
+        {
+            const auto& g=graphs[i];
+            if(!g.widgetAsset.empty())
+            {
+                const auto* asset=visualAsset(g.widgetAsset);
+                if(asset&&asset->kind=="widget"){result[i]=g.widgetAsset;add(sources[i],g.widgetAsset);}
+            }
+            if(g.kind!="function"||g.sharedLibrary||!g.dataRole.empty()||!g.objectType.empty())add(sources[i],"");
+        }
+        for(const auto& page:m_visualAssets)if(page.kind=="widget")
+        {
+            JsonTree tree;if(!tree.parse(page.source.data(),page.source.size()))continue;
+            std::vector<WidgetHandler> handlers;widgetHandlers(tree.root(),handlers);
+            for(size_t i=0;i<count;++i)
+            {
+                const auto& g=graphs[i];if(g.kind!="function"||g.sharedLibrary||!g.widgetAsset.empty())continue;
+                if(std::none_of(handlers.begin(),handlers.end(),[&](const WidgetHandler& item){return item.method=="bp_fn_"+g.name;}))continue;
+                // A reusable nested page can be reached via a linked containing page.
+                const auto reaches=[&](auto&& self,const std::string& id,unsigned depth)->bool
+                {
+                    if(id==page.id)return true;
+                    if(depth>=8)return false;
+                    const auto* asset=visualAsset(id);if(!asset||asset->kind!="widget")return false;
+                    for(const auto& dep:asset->dependencies)if(self(self,dep,depth+1))return true;
+                    return false;
+                };
+                bool linked=false;
+                for(const auto& root:m_visualAssets)if(root.kind=="widget"&&
+                    std::any_of(graphs.begin(),graphs.end(),[&](const Graph& candidate){return candidate.owner==g.owner&&linksWidgetPage(candidate,root.id);})&&reaches(reaches,root.id,0))
+                {linked=true;break;}
+                if(linked)add(sources[i],page.id);
+            }
+        }
+        for(size_t i=0;i<count;++i)if(result[i].empty()&&sources[i].size()==1&&!sources[i][0].empty())result[i]=sources[i][0];
+        // Build local call edges once. A screen event or shared library is a non-widget root.
+        std::vector<std::pair<size_t,size_t>> edges;
+        std::vector<bool> incoming(count,false);
+        for(size_t i=0;i<count;++i)for(const auto& node:graphs[i].nodes)
+            if(blueprintNamedCall(node.kind)&&node.kind!="call:library")
+                for(size_t j=0;j<count;++j)if(graphs[j].owner==graphs[i].owner&&graphs[j].name==node.ref)
+                {edges.emplace_back(i,j);incoming[j]=true;break;}
+        for(size_t i=0;i<count;++i)if(sources[i].empty()&&!incoming[i])add(sources[i],"");
+        bool changed=true;
+        while(changed)
+        {
+            changed=false;
+            for(const auto& edge:edges)for(const auto& id:sources[edge.first])
+                if(edge.first!=edge.second)changed=add(sources[edge.second],id)||changed;
+        }
+        for(size_t i=0;i<count;++i)if(result[i].empty()&&graphs[i].kind=="function"&&!graphs[i].sharedLibrary&&graphs[i].dataRole.empty()&&graphs[i].objectType.empty()&&sources[i].size()==1)
+            result[i]=sources[i][0];
+        return result;
+    }
+    std::string BlueprintDocument::widgetScriptClass(const std::string& id) const
+    {
+        const auto* asset=visualAsset(id);
+        return asset&&asset->kind=="widget"&&asset->independentScript?widgetClassName(id):std::string{};
+    }
+    bool BlueprintDocument::validateIndependentWidgets(std::string& error) const
+    {
+        if(std::none_of(m_visualAssets.begin(),m_visualAssets.end(),[](const VisualAsset& a){return a.independentScript;}))return true;
+        const auto owners=widgetGraphAssets();
+        const auto independent=[&](size_t i){return !widgetScriptClass(owners[i]).empty();};
+        // The current ABI cannot pass an implicit widget instance across the screen boundary.
+        // Reject such calls rather than silently emit screen-owned state or a duplicate method.
+        for(size_t i=0;i<graphs.size();++i)
+        {
+            const auto& g=graphs[i];const bool own=independent(i);
+            if(own&&(g.kind!="function"||g.sharedLibrary||g.inlineMacro||g.collapsed||!g.dataRole.empty()||!g.objectType.empty()))
+            {error="Independent widgets require ordinary function graphs: "+g.name;return false;}
+            for(const auto& n:g.nodes)
+            {
+                const auto& k=n.kind;
+                if(blueprintNamedCall(k))
+                {
+                    const auto* target=k=="call:library"?libraryFunction(n.ref):function(g.owner,n.ref);
+                    if(target)
+                    {
+                        const size_t j=static_cast<size_t>(target-graphs.data());
+                        if((independent(j)&&(!own||owners[j]!=owners[i]))||(own&&k!="call:library"&&owners[j]!=owners[i]))
+                        {error="Widget script calls need the same instance or a shared library: "+g.name+" -> "+n.ref;return false;}
+                    }
+                }
+                if(!own)continue;
+                const auto* spec=blueprintSpec(k);
+                const bool supported=k=="entry"||k=="return:function"||k=="branch"||k=="sequence"||k=="repeat"||
+                    k=="call:function"||k=="call:expression"||k=="call:library"||k=="ui:element"||
+                    k.rfind("api:",0)==0||k.rfind("literal:",0)==0||k.rfind("null:",0)==0||
+                    k.rfind("capture:",0)==0||k.rfind("local:set:",0)==0||k.rfind("select:",0)==0||
+                    k.rfind("make:",0)==0||k.rfind("constant:",0)==0||k.rfind("array:",0)==0||
+                    k.rfind("flow:",0)==0||k.rfind("data:",0)==0||(spec&&!spec->operation.empty());
+                if(!supported||k=="data:object-self"||k=="data:write-struct")
+                {error="Move screen-owned state or unsupported node out of independent widget graph "+g.name+": "+k;return false;}
+            }
+        }
+        // A callback on a legacy page cannot be moved exclusively to a different receiver.
+        for(const auto& page:m_visualAssets)if(page.kind=="widget")
+        {
+            JsonTree tree;if(!tree.parse(page.source.data(),page.source.size()))continue;
+            std::vector<WidgetHandler> handlers;widgetHandlers(tree.root(),handlers);
+            for(const auto& handler:handlers)for(size_t i=0;i<graphs.size();++i)
+                if("bp_fn_"+graphs[i].name==handler.method&&graphs[i].kind=="function"&&
+                    (owners[i]==page.id||visualWidgetUsesFunction(graphs[i].owner,graphs[i].name)))
+                {
+                    if(independent(i)&&owners[i]!=page.id)
+                    {error="Callback shared with another widget cannot be isolated: "+handler.method;return false;}
+                    if(page.independentScript&&owners[i]!=page.id)
+                    {error="Assign callback exclusively to its widget before enabling an independent script: "+handler.method;return false;}
+                }
+        }
+        return true;
+    }
+    bool BlueprintDocument::setWidgetIndependent(const std::string& id,bool enabled,std::string& error)
+    {
+        auto assets=m_visualAssets;
+        for(auto& asset:assets)if(asset.id==id&&asset.kind=="widget")
+        {
+            if(asset.independentScript==enabled){error.clear();return true;}
+            asset.independentScript=enabled;
+            BlueprintDocument staged;staged.graphs=graphs;staged.m_visualAssets=assets;
+            if(!validVisualAssets(assets,error)||!staged.validateIndependentWidgets(error))return false;
+            return replaceVisualAssets(assets,error);
+        }
+        error="Select a widget asset.";return false;
+    }
     bool BlueprintDocument::visualWidgetUsesFunction(const std::string& owner,const std::string& functionName)const
     {
         for(const auto& page:m_visualAssets)if(page.kind=="widget"&&
@@ -1692,6 +2079,8 @@ namespace nx
         if(!target){error="Cannot locate widget handler.";return false;}
         graph=static_cast<size_t>(target-staged.graphs.data());
         if(existing&&staged.graphs.size()==graphs.size()){error.clear();return true;}
+        if(!existing)for(auto& g:staged.graphs)if(g.name==functionName&&g.kind=="function"&&
+            std::none_of(graphs.begin(),graphs.end(),[&](const Graph& old){return old.owner==g.owner&&old.name==g.name;}))g.widgetAsset=id;
         for(auto& a:staged.m_visualAssets)if(a.id==id)a.source=source;
         std::string checked;
         if(!validVisualAssets(staged.m_visualAssets,error)||!staged.serialize(checked,error))return false;
@@ -1920,7 +2309,7 @@ namespace nx
                 {error="Construction must be a callable void() graph.";return false;}
                 const auto* base=function(parentBehaviour(owner),g.name);
                 if(base&&(g.inlineMacro||base->inlineMacro||base->returnType!=g.returnType||base->parameters.size()!=g.parameters.size()||
-                    !std::equal(base->parameters.begin(),base->parameters.end(),g.parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.name==b.name&&a.type==b.type;})))
+                    !std::equal(base->parameters.begin(),base->parameters.end(),g.parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.name==b.name&&a.type==b.type&&a.constRef==b.constRef;})))
                 {error="Override must preserve the inherited function signature: "+g.name;return false;}
             }
             // Check the actual virtual call graph for each concrete class, not
@@ -2044,6 +2433,50 @@ namespace nx
         if(!replaceVisualAssets(assets,error))return false;
         id=nextId;return true;
     }
+    namespace
+    {
+        std::vector<std::string> actorOverrideKeys(const std::string& property)
+        {
+            if(property=="collision")return {"cube","sphere","capsule","exact","convex","colliderAt"};
+            if(property=="simpleCollision"||property=="convexCollision")return {"cube","sphere","capsule","exact","convex","colliderAt","wall"};
+            if(property=="model"||property=="shape")return {"model","shape","animate"};
+            return {property};
+        }
+    }
+    bool BlueprintDocument::supportsActorRootOverride(const std::string& property)
+    {
+        // Only inspector-facing fields supported by the existing inheritance resolver.
+        static const std::string allowed="|name|place|angles|size|model|animate|camera|mass|friction|bounce|gravity|drag|collision|wall|group|hits|";
+        return !property.empty()&&property.find('|')==std::string::npos&&allowed.find("|"+property+"|")!=std::string::npos;
+    }
+    bool BlueprintDocument::hasActorRootOverride(const std::string& id,const std::string& property) const
+    {
+        const auto* asset=visualAsset(id);
+        if(!asset||asset->kind!="actor"||asset->dependencies.size()!=1||!supportsActorRootOverride(property))return false;
+        std::string error;JsonValue delta;
+        if(!delta.parse(asset->source.data(),asset->source.size(),error))return false;
+        const auto* root=delta.find("rootOverrides");
+        if(!root)return false;
+        for(const auto& key:actorOverrideKeys(property))if(root->find(key.c_str()))return true;
+        return false;
+    }
+    bool BlueprintDocument::resetActorRootOverride(const std::string& id,const std::string& property,std::string& error)
+    {
+        if(!supportsActorRootOverride(property)){error="Property does not support inherited root reset.";return false;}
+        auto assets=m_visualAssets;
+        for(auto& asset:assets)if(asset.id==id&&asset.kind=="actor"&&asset.dependencies.size()==1)
+        {
+            JsonValue delta;if(!delta.parse(asset.source.data(),asset.source.size(),error))return false;
+            auto* root=delta.find("rootOverrides");
+            if(!root||root->type()!=JsonValue::Type::Object){error="Invalid child actor overrides.";return false;}
+            bool changed=false;
+            for(const auto& key:actorOverrideKeys(property))if(root->find(key.c_str())){root->remove(key.c_str());changed=true;}
+            if(!changed){error.clear();return true;}
+            asset.source=delta.write(true);
+            return replaceVisualAssets(assets,error);
+        }
+        error="Select a derived actor.";return false;
+    }
     bool BlueprintDocument::resetVisualActorOverrides(const std::string& id,std::string& error,size_t component)
     {
         std::string resolved;std::vector<std::string> keys;
@@ -2087,11 +2520,7 @@ namespace nx
                 auto* table=delta.put("componentOverrides");if(!table)return false;
                 overrides=table->put(keyId);if(!overrides)return false;
             }
-            std::vector<std::string> keys;
-            if(property=="collision")keys={"cube","sphere","capsule","exact"};
-            else if(property=="simpleCollision")keys={"cube","sphere","capsule","exact","colliderAt","wall"};
-            else if(property=="model"||property=="shape")keys={"model","shape","animate"};
-            else keys={property};
+            const auto keys=actorOverrideKeys(property);
             for(const auto& key:keys)
             {
                 auto* target=overrides->put(key);if(!target)return false;
@@ -2148,7 +2577,7 @@ namespace nx
                     p->setNumber(index);keys.push_back(id+":"+std::to_string(i+1));
                 }
             }
-            const std::string allowed="|name|place|angles|size|shape|model|animate|camera|mass|friction|bounce|gravity|drag|cube|sphere|capsule|exact|colliderAt|wall|group|hits|behaviour|";
+            const std::string allowed="|name|place|angles|size|shape|model|animate|camera|mass|friction|bounce|gravity|drag|cube|sphere|capsule|exact|convex|colliderAt|wall|group|hits|behaviour|";
             const auto apply=[&](JsonValue* entity,const JsonValue* fields)->bool
             {
                 if(!entity||!fields||fields->type()!=JsonValue::Type::Object){error="Invalid component overrides.";return false;}
@@ -2307,6 +2736,73 @@ namespace nx
             for(double n:values){auto* v=field->add();if(!v)return false;v->setNumber(n);}
             return true;
         }
+        bool actorCollision(JsonValue* item,const std::string& value,bool generateConvex,std::string& error)
+        {
+            // Exactly one native collider. The dimensions are in engine units.
+            std::string shape=value;
+            const auto colon=value.find(':');
+            if(colon!=std::string::npos)shape=value.substr(0,colon);
+            std::vector<std::string> xyz;
+            if(shape!="none"&&shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="convex")
+            {error="Use none, box:X,Y,Z, sphere:radius, capsule:radius,height or convex:corners,pieces.";return false;}
+            if(generateConvex&&shape!="convex"){error="Generate convex collision requires a convex hull.";return false;}
+            std::string raw=colon==std::string::npos?"":value.substr(colon+1);
+            if(shape=="convex")
+            {
+#if !__has_include("scene/hulls.h")
+                error="Convex collision requires the upstream native hull engine. This build cannot generate it.";return false;
+#else
+                if(colon==std::string::npos)raw="24,8";
+                const auto comma=raw.find(',');
+                if(comma==std::string::npos||!literal("literal:uint",raw.substr(0,comma))||!literal("literal:uint",raw.substr(comma+1)))
+                {error="Convex collision requires integer corners,pieces (4-64, 1-32).";return false;}
+                xyz={raw.substr(0,comma),raw.substr(comma+1)};
+                const auto corners=std::strtoul(xyz[0].c_str(),nullptr,10);
+                const auto pieces=std::strtoul(xyz[1].c_str(),nullptr,10);
+                if(corners<4||corners>64||pieces<1||pieces>32){error="Convex collision requires 4-64 corners and 1-32 pieces.";return false;}
+                // A generated box's local centre is not a hull offset: hulls use the original mesh coordinates.
+                if(!item->find("convex"))item->remove("colliderAt");
+                if(generateConvex){auto* solid=item->put("wall");if(!solid)return false;solid->setFlag(true);}
+#endif
+            }
+            else if(shape=="box")
+            {
+                if(!blueprintInputComponents("Vec3",raw,xyz)){error="Box requires X,Y,Z dimensions.";return false;}
+            }
+            else if(shape=="sphere")
+            {
+                if(!literal("literal:float",raw)){error="Sphere requires a radius.";return false;}
+                xyz={raw};
+            }
+            else if(shape=="capsule")
+            {
+                const auto comma=raw.find(',');
+                if(comma==std::string::npos||!literal("literal:float",raw.substr(0,comma))||!literal("literal:float",raw.substr(comma+1)))
+                {error="Capsule requires radius,height.";return false;}
+                xyz={raw.substr(0,comma),raw.substr(comma+1)};
+            }
+            else if(colon!=std::string::npos){error="Use none without dimensions.";return false;}
+            std::vector<double> dimensions;
+            for(const auto& axis:xyz)
+            {
+                const double n=std::strtod(axis.c_str(),nullptr);
+                if(n<=0||n>1000000){error="Collider dimensions must be positive.";return false;}
+                dimensions.push_back(n);
+            }
+            if(shape=="capsule"&&dimensions[1]<2*dimensions[0]){error="Capsule height must be at least twice its radius.";return false;}
+            for(const char* key:{"cube","sphere","capsule","exact","convex"})item->remove(key);
+            if(shape!="none")
+            {
+                auto* field=item->put(shape=="box"?"cube":shape);if(!field)return false;
+                if(shape=="sphere")field->setNumber(dimensions[0]);
+                else
+                {
+                    field->setArray();
+                    for(double n:dimensions){auto* v=field->add();if(!v)return false;v->setNumber(n);}
+                }
+            }
+            return true;
+        }
         bool actorName(JsonValue& item,const std::string& value,std::string& error)
         {
             if(value.empty()||value.size()>23||std::any_of(value.begin(),value.end(),[](unsigned char ch){return ch<32||ch==127;}))
@@ -2324,6 +2820,11 @@ namespace nx
         {
             if(v.value.empty())continue; // Empty means inherit, not reset to zero.
             if(v.pin=="instanceName"){if(!actorName(*item,v.value,error))return false;edited=true;}
+            else if(v.pin=="collisionOverride")
+            {
+                if(!actorCollision(item,v.value,false,error))return false;
+                edited=true;
+            }
             else if(v.pin=="rotationOverride"||v.pin=="sizeOverride")
             {
                 if(!actorTransform(*item,v.pin=="rotationOverride"?"angles":"size",v.value,error))return false;
@@ -2331,6 +2832,441 @@ namespace nx
             }
         }
         json=edited?root.write(true):source;error.clear();return true;
+    }
+    namespace
+    {
+        using BakeVector=Vec3;
+        BakeVector bakeVector(JsonTree::Value value,BakeVector fallback={})
+        {
+            if(value.isNumber())return {value.number(),value.number(),value.number()};
+            if(!value.isArray()||value.count()!=3)return fallback;
+            return {value[0u].number(),value[1u].number(),value[2u].number()};
+        }
+        // Export only staged project assets, never arbitrary own:/engine: paths.
+        std::string bakeModelPath(const std::string& root,const std::string& owner,const std::string& reference)
+        {
+            if(!blueprintAssetRoot(root)||(owner!="Screen"&&!blueprintAssetName(owner,true)))return {};
+            const bool local=reference.rfind("asset:",0)==0,shared=reference.rfind("shared:",0)==0;
+            if(!local&&!shared)return {};
+            const std::string relative=reference.substr(local?6:7);
+            if(relative.empty()||relative.size()>128)return {};
+            size_t at=0;
+            while(true)
+            {
+                const size_t slash=relative.find('/',at);
+                const bool last=slash==std::string::npos;
+                const auto part=relative.substr(at,last?std::string::npos:slash-at);
+                if(!blueprintAssetName(part,!last))return {};
+                if(last)break;
+                at=slash+1;
+            }
+            const size_t dot=relative.find_last_of('.');
+            if(dot==std::string::npos)return {};
+            const auto ext=relative.substr(dot);
+            if(ext!=".glb"&&ext!=".gltf"&&ext!=".obj"&&ext!=".stl"&&ext!=".ply"&&ext!=".fbx")return {};
+            const auto path="own/"+root+(local?"/"+owner+"/asset/":"/_global/")+relative;
+            return path.size()<192?path:std::string{};
+        }
+        struct BakeBox {BakeVector place,half;Quat inverse;size_t node;BakeVector colour;};
+        struct BakeLight {BakeVector place,colour,forward;float radius,outer,inner;bool shadows;float sourceRadius=0;};
+        bool bakeBlocked(BakeVector at,BakeVector direction,float reach,const std::vector<BakeBox>& boxes,size_t receiver)
+        {
+            for(const auto& box:boxes)
+            {
+                if(box.node==receiver)continue;
+                const auto local=box.inverse.rotate(at-box.place),ray=box.inverse.rotate(direction);
+                const float p[]={local.x,local.y,local.z},d[]={ray.x,ray.y,ray.z};
+                const float lo[]={-box.half.x,-box.half.y,-box.half.z},hi[]={box.half.x,box.half.y,box.half.z};
+                float enter=0.001f,exit=reach;
+                for(unsigned axis=0;axis<3&&exit>=enter;++axis)
+                {
+                    if(std::abs(d[axis])<0.000001f)
+                    {if(p[axis]<lo[axis]||p[axis]>hi[axis]){exit=-1;break;}}
+                    else
+                    {
+                        float a=(lo[axis]-p[axis])/d[axis],b=(hi[axis]-p[axis])/d[axis];
+                        if(a>b)std::swap(a,b);
+                        enter=std::max(enter,a);exit=std::min(exit,b);
+                    }
+                }
+                if(exit>=enter)return true;
+            }
+            return false;
+        }
+    }
+    bool BlueprintDocument::bakeActorLightmap(const Graph& graph,size_t node,std::string& json,std::string& error,BlueprintBakeExport* offline)const
+    {
+        const auto& settings=graph.sceneLighting;
+        if(graph.kind!="event"||graph.name!="onEnter"||settings.bakeResolution==0||node>=graph.nodes.size())return true;
+        // Only constant, unconditional actor placements in a short linear
+        // On Enter graph. Do not guess procedural scene or construction code.
+        if(graph.nodes.size()>49)return true;
+        std::vector<size_t> chain;size_t at=0;
+        for(;at<graph.nodes.size()&&graph.nodes[at].kind!="entry";++at){}
+        if(at==graph.nodes.size())return true;
+        while(true)
+        {
+            const Link* next=nullptr;
+            for(const auto& l:graph.links)if(l.from==at&&l.output=="then")
+            {if(next)return true;next=&l;}
+            if(!next)break;
+            at=next->to;
+            if(at>=graph.nodes.size()||graph.nodes[at].kind!="actor:spawn-asset"||
+               std::find(chain.begin(),chain.end(),at)!=chain.end())return true;
+            chain.push_back(at);
+        }
+        if(chain.size()+1!=graph.nodes.size()||std::find(chain.begin(),chain.end(),node)==chain.end())return true;
+        std::vector<BakeBox> boxes;std::vector<BakeLight> lights;
+        std::vector<BlueprintBakeCaster> casters;
+        BakeVector receiver{},size{};Quat rotation;unsigned receiverFaces=0,faces=0,modelReceivers=0;bool modelReceiver=false;
+        std::string receiverModelPath;
+        for(size_t index:chain)
+        {
+            const auto& n=graph.nodes[index];
+            for(const auto& link:graph.links)if(link.to==index&&link.input!="in")return true;
+            std::string id,position="0,0,0",actor;
+            for(const auto& value:n.values)
+            {if(value.pin=="id")id=value.value;else if(value.pin=="place")position=value.value;}
+            if(!actorBehaviour(id).empty())return true;
+            if(!visualActorInstance(id,graph.owner,n.values,actor,error))return false;
+            JsonTree tree;
+            if(!tree.parse(actor.data(),actor.size())){error="Invalid actor for lightmap.";return false;}
+            const auto entities=tree.root()["entities"];
+            if(entities.count()!=1)return true;
+            const auto item=entities[0u];
+            if(item["onLand"].flag()||item["mass"].number()>0||item["behaviour"].exists())return true;
+            std::vector<std::string> xyz;
+            if(!blueprintInputComponents("Vec3",position,xyz))return true;
+            const BakeVector base{std::strtof(xyz[0].c_str(),nullptr),std::strtof(xyz[1].c_str(),nullptr),std::strtof(xyz[2].c_str(),nullptr)};
+            const BakeVector place=base+bakeVector(item["place"]),extent=bakeVector(item["size"],{1,1,1});
+            const auto angles=item["angles"];
+            const Quat turn=Quat::fromAngles(angles.isNumber()?Vec3(0,angles.number(),0):bakeVector(angles));
+            const std::string shape=item["shape"].text();
+            const bool opaque=item["color"][3u].number(1)>=1;
+            const bool box=shape=="box",plane=shape=="plane";
+            const bool solid=opaque&&!item["model"].exists()&&!item["sprite"].exists()&&extent.x>0&&extent.y>0&&extent.z>0;
+            if((plane||box)&&solid&&item["glowing"].number()==0&&item["sway"].number()==0&&!item["impostor"].flag())
+            {
+                const unsigned count=box?6u:1u;
+                receiverFaces+=count;
+                if(index==node){receiver=place;size=extent;rotation=turn;faces=count;}
+            }
+            if(item["model"].isString()&&opaque&&!item["sprite"].exists()&&!item["animate"].exists()&&
+                item["glowing"].number()==0&&item["sway"].number()==0&&!item["impostor"].flag()&&extent.x>0&&extent.y>0&&extent.z>0)
+            {
+                ++modelReceivers;
+                if(index==node)
+                {
+                    modelReceiver=true;receiver=place;size=extent;rotation=turn;
+                    if(offline&&offline->receiverProbes&&blueprintAssetRoot(assetRoot))
+                        receiverModelPath=bakeModelPath(assetRoot,graph.owner,item["model"].text());
+                }
+                if(offline&&offline->prepare&&blueprintAssetRoot(assetRoot)&&item["shadow"].flag(true)&&casters.size()<4)
+                {
+                    const auto modelPath=bakeModelPath(assetRoot,graph.owner,item["model"].text());
+                    if(!modelPath.empty())
+                    {
+                        BlueprintBakeCaster caster{modelPath,index,{}};
+                        for(unsigned k=0;k<3;++k)caster.tint[k]=std::clamp(item["color"][k].number(1),0.f,1.f);
+                        const auto world=compose(place,turn,extent);
+                        for(unsigned k=0;k<16;++k)caster.world[k]=world.m[k];
+                        casters.push_back(std::move(caster));
+                    }
+                }
+            }
+            if(box&&solid&&item["shadow"].flag(true))
+                boxes.push_back({place,extent*0.5f,turn.conjugate(),index,
+                    {std::clamp(item["color"][0u].number(1),0.f,1.f),std::clamp(item["color"][1u].number(1),0.f,1.f),std::clamp(item["color"][2u].number(1),0.f,1.f)}});
+            if(item["light"].exists()&&item["range"].number(8)>0&&lights.size()<16)
+            {
+                const auto colour=item["light"];
+                if(!colour.isArray()||colour.count()<3)continue;
+                const float intensity=std::clamp(item["lightIntensity"].number(1),0.f,16.f);
+                const float angle=std::clamp(item["spotAngle"].number(),0.f,179.f)*0.00872664626f;
+                const float softness=std::clamp(item["spotSoftness"].number(0.3f),0.f,1.f);
+                lights.push_back({place,{colour[0u].number()*intensity,colour[1u].number()*intensity,colour[2u].number()*intensity},turn.rotate({0,0,1}),
+                    item["range"].number(8),angle>0?std::cos(angle):-2.f,angle>0?std::cos(angle*(1-softness)):-2.f,item["lightShadows"].flag(),std::clamp(item["bakeSourceRadius"].number(),0.f,100.f)});
+            }
+        }
+        if((!faces&&!modelReceiver)||receiverFaces>32)return true;
+        if(offline&&offline->prepare)offline->prepare(offline->user,graph.owner,casters);
+        const auto hidden=[&](Vec3 point,Vec3 way,float distance,size_t skip)
+        {
+            return bakeBlocked(point,way,distance,boxes,skip)||
+                (offline&&offline->blocked&&offline->blocked(offline->user,point,way,distance,skip));
+        };
+        const unsigned resolution=static_cast<unsigned>(settings.bakeResolution);
+        const BakeVector sun=BakeVector{0.4f,0.8f,0.45f}*(1.f/std::sqrt(0.4f*0.4f+0.8f*0.8f+0.45f*0.45f));
+        const float sunStrength=settings.mode=="inherit"?1.f:settings.sun,ambient=settings.mode=="inherit"?1.f:settings.ambient;
+        const float shadow=settings.mode=="inherit"?0.75f:settings.shadows,reach=settings.mode=="inherit"?40.f:settings.shadowDistance;
+        const auto patchHidden=[&](Vec3 point,Vec3 way,float distance,size_t skip,unsigned sourceTriangle)
+        {
+            return hidden(point,way,distance,skip)||
+                (sourceTriangle!=~0u&&offline&&offline->emitterBlocked&&
+                    offline->emitterBlocked(offline->user,skip,sourceTriangle,point,way,distance));
+        };
+        const auto directAt=[&](Vec3 point,Vec3 normal,size_t skip,unsigned sourceTriangle=~0u)
+        {
+            const float facing=std::max(0.f,normal.dot(sun));
+            const float visible=facing>0&&sunStrength>0&&shadow>0?
+                bakedShadow::visibility(sun,settings.bakeSunRadius,static_cast<unsigned>(settings.bakeQuality),reach,
+                    [&](Vec3 way,float distance){return patchHidden(point,way,distance,skip,sourceTriangle);}):1.f;
+            const float direct=facing*sunStrength*(1.f-shadow*(1.f-visible));
+            Vec3 rgb=Vec3{0.9f,0.86f,0.78f}*direct;
+            for(const auto& light:lights)
+            {
+                const auto delta=light.place-point;const float distance=delta.length();
+                if(distance<0.001f||distance>=light.radius)continue;
+                const auto way=delta/distance;const float falloff=1-distance/light.radius;
+                float power=std::max(0.f,normal.dot(way))*falloff*falloff;
+                if(power<=0)continue;
+                if(light.outer>-1.5f)power*=std::clamp((-way.dot(light.forward)-light.outer)/std::max(0.0001f,light.inner-light.outer),0.f,1.f);
+                if(light.shadows&&power>0)power*=bakedShadow::localVisibility(way,distance,light.sourceRadius,static_cast<unsigned>(settings.bakeQuality),
+                    [&](Vec3 ray,float limit){return patchHidden(point,ray,limit,skip,sourceTriangle);});
+                rgb=rgb+light.colour*power;
+            }
+            return rgb;
+        };
+        bakedIndirect::Patch patches[bakedIndirect::maxPatches];unsigned patchCount=0;
+        Vec3 reflectance[bakedIndirect::maxPatches];
+        size_t owners[bakedIndirect::maxPatches]={};
+        unsigned patchSources[bakedIndirect::maxPatches]={};
+        bakedIndirect::EmitterSamples selectedSamples[bakedIndirect::maxPatches]={};
+        // All eligible box faces and the bounded imported shortlist compete
+        // for one fixed runtime budget. Imported receivers may also use
+        // tagged own-model patches where native self-visibility is available.
+        if(settings.bakeBounce>0)
+        {
+            bakedIndirect::Patch candidates[bakedIndirect::maxSceneCandidates]={};
+            Vec3 candidateReflectance[bakedIndirect::maxSceneCandidates]={};
+            size_t candidateOwners[bakedIndirect::maxSceneCandidates]={};
+            unsigned candidateSources[bakedIndirect::maxSceneCandidates];
+            std::fill_n(candidateSources,bakedIndirect::maxSceneCandidates,~0u);
+            float scores[bakedIndirect::maxSceneCandidates]={};
+            unsigned selected[bakedIndirect::maxPatches]={};
+            unsigned count=0;
+            const float gain=settings.bakeBounce*.5f;
+            for(const auto& box:boxes)
+            {
+                if(box.node==node)continue;
+                if(count+6>bakedIndirect::maxBoxCandidates)break;
+                const Quat turn=box.inverse.conjugate();const Vec3 extent=box.half*2.f;
+                for(unsigned face=0;face<6;++face)
+                {
+                    const auto local=bakedGeometry::point(face,.5f,.5f);
+                    const auto normal=turn.rotate(bakedGeometry::normal(face));
+                    const auto point=box.place+turn.rotate({local.x*extent.x,local.y*extent.y,local.z*extent.z})+normal*.01f;
+                    const auto light=directAt(point,normal,box.node);
+                    const float area=face<2?extent.x*extent.y:face<4?extent.z*extent.y:extent.x*extent.z;
+                    candidateReflectance[count]=box.colour*gain;candidateOwners[count]=box.node;
+                    candidates[count]={point,normal,{std::clamp(light.x*box.colour.x,0.f,1.f)*gain,
+                        std::clamp(light.y*box.colour.y,0.f,1.f)*gain,std::clamp(light.z*box.colour.z,0.f,1.f)*gain},area};
+                    ++count;
+                }
+            }
+            const unsigned boxCount=count;
+            if(offline&&offline->emitters)
+            {
+                Vec3 emission[bakedIndirect::maxCandidates]={};
+                const bool includeOwn=modelReceiver&&offline->emitterBlocked&&offline->receiverBlocked;
+                const unsigned added=std::min(bakedIndirect::maxCandidates,
+                    offline->emitters(offline->user,includeOwn?~size_t(0):node,candidates+count,emission,candidateOwners+count,candidateSources+count,bakedIndirect::maxCandidates));
+                unsigned retained=0;
+                for(unsigned i=0;i<added;++i)
+                {
+                    const unsigned inputIndex=count+i;
+                    if(candidateOwners[inputIndex]==node&&(!includeOwn||candidateSources[inputIndex]==~0u))continue;
+                    const unsigned candidateIndex=count+retained++;
+                    if(inputIndex!=candidateIndex)
+                    {
+                        candidates[candidateIndex]=candidates[inputIndex];
+                        candidateOwners[candidateIndex]=candidateOwners[inputIndex];
+                        candidateSources[candidateIndex]=candidateSources[inputIndex];
+                    }
+                    auto& patch=candidates[candidateIndex];
+                    const Vec3 albedo=patch.colour;
+                    const size_t owner=candidateOwners[candidateIndex];
+                    const unsigned sourceTriangle=candidateSources[candidateIndex];
+                    bakedIndirect::EmitterSamples samples{};
+                    if(offline->emitterSamples&&sourceTriangle!=~0u&&
+                        !offline->emitterSamples(offline->user,owner,sourceTriangle,samples))samples.count=0;
+                    candidateReflectance[candidateIndex]=albedo*gain;
+                    patch.colour=bakedIndirect::seedRadiance(patch,albedo,emission[i],gain,sourceTriangle,samples,
+                        [&](Vec3 point,Vec3 normal,unsigned triangle){return directAt(point,normal,owner,triangle);});
+                }
+                count+=retained;
+            }
+            // Preserve old pure-box ordering when all faces fit. Mixed or
+            // oversubscribed scenes use a common energy ranking and owner cap.
+            unsigned chosen=0;
+            if(count==boxCount&&count<=bakedIndirect::maxPatches)
+            {
+                chosen=count;
+                for(unsigned i=0;i<chosen;++i)selected[i]=i;
+            }
+            else
+            {
+                // Imported receivers use bounded native geometry probes.
+                // Without a readable eligible asset retain the origin
+                // approximation; primitives use five points per face.
+                bakedIndirect::ReceiverProbe probes[30]={};
+                unsigned probeCount=0;
+                if(modelReceiver)
+                {
+                    if(offline&&offline->receiverProbes&&!receiverModelPath.empty())
+                        probeCount=std::min(30u,offline->receiverProbes(offline->user,receiverModelPath,
+                            compose(receiver,rotation,size),probes,30u));
+                    if(!probeCount)probes[probeCount++]={receiver,{}};
+                }
+                else
+                {
+                    constexpr float uv[5][2]={{.5f,.5f},{.15f,.15f},{.85f,.15f},{.15f,.85f},{.85f,.85f}};
+                    for(unsigned receiverFace=0;receiverFace<faces;++receiverFace)
+                    {
+                        const unsigned surface=faces==1?6u:receiverFace;
+                        const auto normal=rotation.rotate(bakedGeometry::normal(surface));
+                        for(const auto& sampleUv:uv)
+                        {
+                            const auto local=bakedGeometry::point(surface,sampleUv[0],sampleUv[1]);
+                            probes[probeCount++]={receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*.005f,normal};
+                        }
+                    }
+                }
+                for(unsigned candidate=0;candidate<count;++candidate)
+                    scores[candidate]=bakedIndirect::receiverPriority(candidates[candidate],candidateReflectance[candidate],
+                        probes,probeCount,[&](const bakedIndirect::ReceiverProbe& probe,Vec3 way,float distance)
+                        {
+                            if(candidateOwners[candidate]==node&&candidateSources[candidate]==probe.source)return false;
+                            const float limit=distance-.005f;
+                            return !hidden(probe.place,way,limit,node)&&
+                                !(modelReceiver&&probe.source!=~0u&&offline&&offline->receiverBlocked&&
+                                    offline->receiverBlocked(offline->user,probe,way,limit));
+                        });
+                chosen=bakedIndirect::selectCandidates(scores,candidateOwners,count,bakedIndirect::maxPatches,selected);
+            }
+            for(unsigned i=0;i<chosen;++i)
+            {
+                const unsigned from=selected[i];
+                patches[patchCount]=candidates[from];
+                reflectance[patchCount]=candidateReflectance[from];
+                patchSources[patchCount]=candidateSources[from];
+                owners[patchCount]=candidateOwners[from];
+                if(offline&&offline->emitterSamples&&patchSources[patchCount]!=~0u&&
+                    !offline->emitterSamples(offline->user,owners[patchCount],patchSources[patchCount],selectedSamples[patchCount]))
+                    selectedSamples[patchCount].count=0;
+                ++patchCount;
+            }
+            bakedIndirect::accumulateSampledBounces(patches,reflectance,patchCount,static_cast<unsigned>(settings.bakeBounceCount),
+                patchSources,selectedSamples,[&](unsigned i,unsigned j,const bakedIndirect::EmitterSample& receiving,
+                    const bakedIndirect::EmitterSample& emitting,Vec3 way,float distance)
+                {
+                    return bakedIndirect::exchangeAllowed(owners[i],owners[j],receiving.source,emitting.source,
+                        offline&&offline->emitterBlocked)&&
+                        !patchHidden(receiving.place,way,distance-.005f,owners[i],receiving.source);
+                });
+        }
+        bakedIndirect::ExpandedPatches expanded;
+        unsigned selfTags[bakedIndirect::maxPatches]={};
+        for(unsigned i=0;i<patchCount;++i)
+            if(modelReceiver&&owners[i]==node&&patchSources[i]!=~0u)selfTags[i]=patchSources[i]+1u;
+        expanded.build(patches,patchCount,selectedSamples,selfTags);
+        if(modelReceiver)
+        {
+            // The native model loader owns actual vertex/LOD geometry. Export
+            // a small fixed scene recipe, evaluated once when that asset arrives.
+            if(modelReceivers>4||boxes.size()>8||lights.size()>8)return true;
+            JsonValue root;if(!root.parse(json.data(),json.size(),error))return false;
+            auto* recipe=root.find("entities")->at(0)->put("bakedModel");
+            if(!recipe)return false;
+            recipe->setArray();
+            const auto append=[&](double value){auto* field=recipe->add();if(!field)return false;field->setNumber(value);return true;};
+            const auto vec=[&](Vec3 value){return append(value.x)&&append(value.y)&&append(value.z);};
+            bool ownPatches=false;
+            for(unsigned i=0;i<patchCount;++i)if(owners[i]==node&&patchSources[i]!=~0u)ownPatches=true;
+            const bool localRadius=ownPatches||std::any_of(lights.begin(),lights.end(),[](const BakeLight& light){return light.sourceRadius>0;});
+            if(!append(ownPatches?9:(patchCount?2:1)+(localRadius?6:settings.bakeSunRadius>0?4:settings.bakeQuality!=1?2:0))||!append(sunStrength)||!append(ambient)||!append(shadow)||!append(reach)||
+                !append(static_cast<double>(boxes.size()))||!append(static_cast<double>(lights.size())))return false;
+            for(const auto& box:boxes)if(!vec(box.place)||!vec(box.half)||!append(box.inverse.x)||!append(box.inverse.y)||
+                !append(box.inverse.z)||!append(box.inverse.w))return false;
+            for(const auto& light:lights)if(!vec(light.place)||!vec(light.colour)||!vec(light.forward)||!append(light.radius)||
+                !append(light.outer)||!append(light.inner)||!append(light.shadows?1:0)||(localRadius&&!append(light.sourceRadius)))return false;
+            if(patchCount)
+            {
+                if(!append(patchCount))return false;
+                for(unsigned i=0;i<patchCount;++i)
+                {
+                    const auto& patch=patches[i];
+                    if(!vec(patch.place)||!vec(patch.normal)||!vec(patch.colour)||!append(patch.area))return false;
+                    if(ownPatches&&!append(owners[i]==node&&patchSources[i]!=~0u?patchSources[i]+1u:0u))return false;
+                }
+            }
+            if((localRadius||settings.bakeQuality!=1||settings.bakeSunRadius>0)&&!append(settings.bakeQuality))return false;
+            if((localRadius||settings.bakeSunRadius>0)&&!append(settings.bakeSunRadius))return false;
+            json=root.write(true);
+            // Staged local/shared models use the application's native importer.
+            // Missing or unsupported assets keep the existing runtime recipe.
+            if(offline&&offline->bake&&blueprintAssetRoot(assetRoot))
+            {
+                JsonTree tree;
+                if(tree.parse(json.data(),json.size()))
+                {
+                    const auto item=tree.root()["entities"][0u];
+                    const auto path=bakeModelPath(assetRoot,graph.owner,item["model"].text());
+                    if(!path.empty())
+                    {
+                        std::string bytes;
+                        if(offline->bake(offline->user,path,json,compose(receiver,rotation,size),node,bytes,&expanded))
+                        {
+                            const auto filename="bp-lightmap-"+std::to_string(node)+".bin";
+                            if(text(*root.find("entities")->at(0),"bakedModelCache",filename))
+                            {
+                                offline->files.push_back({graph.owner,filename,std::move(bytes)});
+                                json=root.write(true);
+                            }
+                        }
+                    }
+                }
+            }
+            error.clear();return true;
+        }
+        static constexpr char hex[]="0123456789abcdef";
+        const unsigned sampleGrid=static_cast<unsigned>(settings.bakeQuality)+1;
+        const float sampleWeight=1.f/static_cast<float>(sampleGrid*sampleGrid);
+        std::string pixels;pixels.reserve(static_cast<size_t>(resolution)*resolution*6*faces);
+        for(unsigned face=0;face<faces;++face)
+        {
+        const unsigned surface=faces==1?6u:face;
+        const auto normal=rotation.rotate(bakedGeometry::normal(surface));
+        const float sky=std::clamp(normal.y*0.5f+0.5f,0.f,1.f);
+        const BakeVector fill=(BakeVector{0.38f,0.44f,0.55f}*sky+BakeVector{0.12f,0.14f,0.18f}*(1.f-sky))*ambient;
+        for(unsigned y=0;y<resolution;++y)for(unsigned x=0;x<resolution;++x)
+        {
+            BakeVector sum{};
+            for(unsigned sy=0;sy<sampleGrid;++sy)for(unsigned sx=0;sx<sampleGrid;++sx)
+            {
+                const float u=(static_cast<float>(x)+(static_cast<float>(sx)+0.5f)/static_cast<float>(sampleGrid))/static_cast<float>(resolution);
+                const float v=(static_cast<float>(y)+(static_cast<float>(sy)+0.5f)/static_cast<float>(sampleGrid))/static_cast<float>(resolution);
+                const auto local=bakedGeometry::point(surface,u,v);
+                const BakeVector p=receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*0.005f;
+                const auto rgb=fill+directAt(p,normal,node);
+                sum=sum+rgb;
+            }
+            if(patchCount)
+            {
+                const auto local=bakedGeometry::point(surface,(static_cast<float>(x)+.5f)/static_cast<float>(resolution),(static_cast<float>(y)+.5f)/static_cast<float>(resolution));
+                const Vec3 point=receiver+rotation.rotate({local.x*size.x,local.y*size.y,local.z*size.z})+normal*.005f;
+                sum=sum+bakedIndirect::sample(point,normal,expanded.patches,expanded.count,[&](unsigned,Vec3 way,float distance){return !hidden(point,way,distance-.005f,node);})*static_cast<float>(sampleGrid*sampleGrid);
+            }
+            for(float channel:{sum.x,sum.y,sum.z})
+            {
+                const unsigned byte=static_cast<unsigned>(std::clamp(channel*sampleWeight,0.f,1.f)*255.f+0.5f);
+                pixels+=hex[byte>>4];pixels+=hex[byte&15];
+            }
+        }
+        }
+        JsonValue root;if(!root.parse(json.data(),json.size(),error))return false;
+        if(!text(*root.find("entities")->at(0),"bakedLightmap",pixels)){error="Cannot store baked lightmap.";return false;}
+        json=root.write(true);error.clear();return true;
     }
     bool BlueprintDocument::setVisualActorProperty(const std::string& id,size_t component,const std::string& property,const std::string& value,std::string& error)
     {
@@ -2349,6 +3285,82 @@ namespace nx
             else if(property=="name")
             {
                 if(!actorName(*item,value,error))return false;
+            }
+            else if(property=="color")
+            {
+                if(value.empty())item->remove("color");
+                else
+                {
+                    auto* field=item->put("color");if(!field)return false;field->setArray();
+                    size_t start=0;unsigned channels=0;
+                    while(start<=value.size())
+                    {
+                        const auto comma=value.find(',',start);const auto channel=value.substr(start,comma==std::string::npos?comma:comma-start);
+                        if(!literal("literal:float",channel)||channels>=4){error="Use R,G,B,A values from 0 to 1.";return false;}
+                        const double n=std::strtod(channel.c_str(),nullptr);if(n<0||n>1){error="Color channels must be 0 to 1.";return false;}
+                        auto* componentValue=field->add();if(!componentValue)return false;componentValue->setNumber(n);++channels;
+                        if(comma==std::string::npos)break;
+                        start=comma+1;
+                    }
+                    if(channels!=4){error="Use four R,G,B,A channels.";return false;}
+                }
+            }
+            else if(property=="light")
+            {
+                if(value.empty())item->remove("light");
+                else
+                {
+                    auto* field=item->put("light");if(!field)return false;field->setArray();
+                    size_t start=0;unsigned channels=0;
+                    while(start<=value.size())
+                    {
+                        const auto comma=value.find(',',start);const auto channel=value.substr(start,comma==std::string::npos?comma:comma-start);
+                        if(!literal("literal:float",channel)||channels>=4){error="Use R,G,B,A values from 0 to 1.";return false;}
+                        const double n=std::strtod(channel.c_str(),nullptr);if(n<0||n>1){error="Light channels must be 0 to 1.";return false;}
+                        auto* v=field->add();if(!v)return false;v->setNumber(n);++channels;
+                        if(comma==std::string::npos)break;
+                        start=comma+1;
+                    }
+                    if(channels!=4){error="Use four R,G,B,A channels.";return false;}
+                }
+            }
+            else if(property=="probeBox")
+            {
+                if(value.empty())item->remove("probeBox");
+                else
+                {
+                    std::vector<std::string> xyz;
+                    if(!blueprintInputComponents("Vec3",value,xyz)){error="Enter three half extents, or 0,0,0 to disable.";return false;}
+                    bool allZero=true,allPositive=true;
+                    for(const auto& axis:xyz){const double n=std::strtod(axis.c_str(),nullptr);allZero=allZero&&n==0;allPositive=allPositive&&n>0&&n<=1000;}
+                    if(!allZero&&!allPositive){error="Use three positive half extents up to 1000, or all zero.";return false;}
+                    if(!actorTransform(*item,property,value,error))return false;
+                }
+            }
+            else if(property=="range"||property=="lightIntensity"||property=="spotAngle"||property=="spotSoftness"||property=="bakeSourceRadius"||property=="probeRadius"||property=="probeAmbient"||property=="probeRefresh")
+            {
+                if(value.empty())item->remove(property.c_str());
+                else
+                {
+                    if(!literal("literal:float",value)){error="Enter a finite light value.";return false;}
+                    const double n=std::strtod(value.c_str(),nullptr);
+                    const double max=(property=="range"||property=="probeRadius")?1000:property=="lightIntensity"?16:property=="spotAngle"?179:property=="bakeSourceRadius"?100:property=="probeRefresh"?60:1;
+                    if(n<0||n>max||(property=="probeRefresh"&&n>0&&n<1)){error="Light value outside supported range.";return false;}
+                    if(!number(*item,property.c_str(),n))return false;
+                }
+            }
+            else if(property=="lightShadows")
+            {
+                if(value.empty())item->remove("lightShadows");
+                else{if(value!="true"&&value!="false"){error="Use true or false.";return false;}auto* field=item->put("lightShadows");if(!field)return false;field->setFlag(value=="true");}
+            }
+            else if(property=="shine"||property=="glowing")
+            {
+                if(value.empty())item->remove(property.c_str());else{if(!literal("literal:float",value)){error="Enter a finite material value.";return false;}const double n=std::strtod(value.c_str(),nullptr);if(n<0||n>100){error="Material value must be 0 to 100.";return false;}if(!number(*item,property.c_str(),n))return false;}
+            }
+            else if(property=="twoSided"||property=="shadow")
+            {
+                if(value.empty())item->remove(property.c_str());else{if(value!="true"&&value!="false"){error="Use true or false.";return false;}auto* field=item->put(property.c_str());if(!field)return false;field->setFlag(value=="true");}
             }
             else if(property=="camera")
             {
@@ -2394,59 +3406,16 @@ namespace nx
                 const auto split=value.find(';');std::vector<std::string> dims,center;
                 if(split==std::string::npos||!blueprintInputComponents("Vec3",value.substr(0,split),dims)||!blueprintInputComponents("Vec3",value.substr(split+1),center)){error="Invalid local bounds.";return false;}
                 for(const auto& dim:dims){const double n=std::strtod(dim.c_str(),nullptr);if(n<=0||n>1000000){error="Invalid collider extent.";return false;}}
-                for(const char* key:{"cube","sphere","capsule","exact"})item->remove(key);
+                for(const char* key:{"cube","sphere","capsule","exact","convex"})item->remove(key);
                 auto* cube=item->put("cube");if(!cube)return false;cube->setArray();
                 for(const auto& dim:dims){auto* v=cube->add();if(!v)return false;v->setNumber(std::strtod(dim.c_str(),nullptr));}
                 auto* at=item->put("colliderAt");if(!at)return false;at->setArray();
                 for(const auto& dim:center){auto* v=at->add();if(!v)return false;v->setNumber(std::strtod(dim.c_str(),nullptr));}
                 auto* wall=item->put("wall");if(!wall)return false;wall->setFlag(true);
             }
-            else if(property=="collision")
+            else if(property=="collision"||property=="convexCollision")
             {
-                // Exactly one native collider. The dimensions are in engine units.
-                std::string shape=value;
-                const auto colon=value.find(':');
-                if(colon!=std::string::npos)shape=value.substr(0,colon);
-                std::vector<std::string> xyz;
-                if(shape!="none"&&shape!="box"&&shape!="sphere"&&shape!="capsule")
-                {error="Use none, box:X,Y,Z, sphere:radius or capsule:radius,height.";return false;}
-                std::string raw=colon==std::string::npos?"":value.substr(colon+1);
-                if(shape=="box")
-                {
-                    if(!blueprintInputComponents("Vec3",raw,xyz)){error="Box requires X,Y,Z dimensions.";return false;}
-                }
-                else if(shape=="sphere")
-                {
-                    if(!literal("literal:float",raw)){error="Sphere requires a radius.";return false;}
-                    xyz={raw};
-                }
-                else if(shape=="capsule")
-                {
-                    const auto comma=raw.find(',');
-                    if(comma==std::string::npos||!literal("literal:float",raw.substr(0,comma))||!literal("literal:float",raw.substr(comma+1)))
-                    {error="Capsule requires radius,height.";return false;}
-                    xyz={raw.substr(0,comma),raw.substr(comma+1)};
-                }
-                else if(colon!=std::string::npos){error="Use none without dimensions.";return false;}
-                std::vector<double> dimensions;
-                for(const auto& axis:xyz)
-                {
-                    const double n=std::strtod(axis.c_str(),nullptr);
-                    if(n<=0||n>1000000){error="Collider dimensions must be positive.";return false;}
-                    dimensions.push_back(n);
-                }
-                if(shape=="capsule"&&dimensions[1]<2*dimensions[0]){error="Capsule height must be at least twice its radius.";return false;}
-                for(const char* key:{"cube","sphere","capsule","exact"})item->remove(key);
-                if(shape!="none")
-                {
-                    auto* field=item->put(shape=="box"?"cube":shape);if(!field)return false;
-                    if(shape=="sphere")field->setNumber(dimensions[0]);
-                    else
-                    {
-                        field->setArray();
-                        for(double n:dimensions){auto* v=field->add();if(!v)return false;v->setNumber(n);}
-                    }
-                }
+                if(!actorCollision(item,value,property=="convexCollision",error))return false;
             }
             else if(property=="behaviour")
             {
@@ -2462,9 +3431,9 @@ namespace nx
                     if(!text(*item,"behaviour","BP_Behaviour_"+value))return false;
                 }
             }
-            else if(property=="model")
+            else if(property=="model"||property=="skin")
             {
-                if(value.empty()){item->remove("model");item->remove("animate");}
+                if(value.empty()){item->remove(property.c_str());if(property=="model")item->remove("animate");}
                 else
                 {
                     size_t at=value.rfind("asset:",0)==0?6:(value.rfind("global:",0)==0||value.rfind("shared:",0)==0||value.rfind("engine:",0)==0)?7:0;
@@ -2477,8 +3446,8 @@ namespace nx
                         if(slash==std::string::npos)break;
                         at=slash+1;if(at==value.size()){error="Invalid model asset path.";return false;}
                     }
-                    if(!text(*item,"model",value))return false;
-                    item->remove("shape");
+                    if(!text(*item,property.c_str(),value))return false;
+                    if(property=="model")item->remove("shape");
                 }
             }
             else {error="Unsupported actor property.";return false;}
@@ -2500,7 +3469,7 @@ namespace nx
     }
     bool BlueprintDocument::editVisualActorPlacement(const std::string& owner,const std::string& nodeId,const std::string& property,const std::string& value,std::string& error)
     {
-        if(nodeId.empty()||(property!="place"&&property!="instanceName"&&property!="rotationOverride"&&property!="sizeOverride"))
+        if(nodeId.empty()||(property!="place"&&property!="instanceName"&&property!="rotationOverride"&&property!="sizeOverride"&&property!="collisionOverride"))
         {error="Select an instance and a supported property.";return false;}
         for(size_t g=0;g<graphs.size();++g)
         {
@@ -2519,14 +3488,49 @@ namespace nx
         }
         error="The selected linked instance no longer exists.";return false;
     }
+    bool BlueprintDocument::editSceneActorProperties(const std::string& owner,const std::vector<std::pair<std::string,std::string>>& edits,const std::string& property,std::string& error)
+    {
+        if(edits.empty()){error="Select actors to edit.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        std::unordered_set<std::string> seen;
+        for(const auto& edit:edits)
+        {
+            if(!seen.insert(edit.first).second){error="Duplicate actor in selection.";return false;}
+            if(!staged.editVisualActorPlacement(owner,edit.first,property,edit.second,error))return false;
+        }
+        if(staged.revision()==0){error.clear();return true;}
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);error.clear();return true;
+    }
+    bool BlueprintDocument::editSceneActorTransforms(const std::string& owner,const std::vector<SceneActorEdit>& edits,std::string& error)
+    {
+        if(edits.empty()){error="Select actors to transform.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        std::unordered_set<std::string> seen;
+        for(const auto& edit:edits)
+        {
+            if(!seen.insert(edit.id+"/"+edit.property).second){error="Duplicate transform property.";return false;}
+            if(!staged.editVisualActorPlacement(owner,edit.id,edit.property,edit.value,error))return false;
+        }
+        if(staged.revision()==0){error.clear();return true;}
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);error.clear();return true;
+    }
     bool BlueprintDocument::createPlacedPrimitive(const std::string& owner,const std::string& shape,const std::string& place,std::string& id,std::string& error)
     {
-        if(shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="plane"){error="Unsupported placement primitive.";return false;}
+        if(shape!="box"&&shape!="sphere"&&shape!="capsule"&&shape!="plane"&&shape!="light"&&shape!="spotlight"&&shape!="reflectionProbe"&&shape!="camera"&&shape!="trigger"){error="Unsupported placement actor.";return false;}
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
         staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
-        std::string next;const auto label=shape=="box"?"Cube":shape=="sphere"?"Sphere":shape=="capsule"?"Capsule":"Plane";
-        if(!staged.createVisualAsset("actor",next,error)||!staged.renameVisualAsset(next,label,error)||!staged.setVisualActorShape(next,shape,error)||
-           !staged.setVisualActorProperty(next,0,"name",label,error))return false;
+        std::string next;const auto label=shape=="box"?"Cube":shape=="sphere"?"Sphere":shape=="capsule"?"Capsule":shape=="plane"?"Plane":shape=="light"?"Point Light":shape=="spotlight"?"Spot Light":shape=="reflectionProbe"?"Reflection Probe":shape=="camera"?"Camera":"Box Trigger";
+        if(!staged.createVisualAsset("actor",next,error)||!staged.renameVisualAsset(next,label,error))return false;
+        if(shape=="light"||shape=="spotlight"||shape=="reflectionProbe"||shape=="camera"||shape=="trigger")
+        {
+            auto assets=staged.m_visualAssets;
+            for(auto& asset:assets)if(asset.id==next)
+                asset.source=shape=="light"?R"({"entities":[{"name":"PointLight","light":[1,0.92,0.8,1],"range":8}]})":shape=="spotlight"?R"({"entities":[{"name":"SpotLight","light":[1,0.92,0.8,1],"range":12,"spotAngle":45,"spotSoftness":0.3,"lightShadows":true}]})":shape=="reflectionProbe"?R"({"entities":[{"name":"ReflectionProbe","probeRadius":25,"probeAmbient":0.15,"probeRefresh":0,"probeBox":[0,0,0]}]})":shape=="camera"?R"({"entities":[{"name":"Camera","camera":60}]})":R"({"entities":[{"name":"Trigger","cube":[2,2,2],"group":2,"hits":1,"wall":false}]})";
+            if(!staged.replaceVisualAssets(assets,error))return false;
+        }
+        else if(!staged.setVisualActorShape(next,shape,error)||!staged.setVisualActorProperty(next,0,"name",label,error))return false;
         if(shape=="box"&&!staged.setVisualActorProperty(next,0,"simpleCollision","1,1,1;0,0,0",error))return false;
         if(!staged.placeVisualActor(owner,next,place,error))return false;
         std::string checked;if(!staged.serialize(checked,error))return false;
@@ -2582,6 +3586,61 @@ namespace nx
         }
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);m_nextId=staged.m_nextId;error.clear();return true;
+    }
+    bool BlueprintDocument::editSceneActorSet(const std::string& owner,const std::vector<std::string>& ids,bool duplicate,std::vector<std::string>& created,std::string& error)
+    {
+        created.clear();
+        if(ids.empty()){error="Select actors in the World Outliner.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        std::vector<std::string> copies;
+        for(const auto& id:ids)
+        {
+            const auto found=std::find_if(staged.graphs.begin(),staged.graphs.end(),[&](const Graph& g){return g.owner==owner&&g.name=="onEnter";});
+            if(found==staged.graphs.end()){error="Missing On Enter graph.";return false;}
+            const size_t gi=static_cast<size_t>(found-staged.graphs.begin());
+            auto& graph=staged.graphs[gi];
+            const auto node=std::find_if(graph.nodes.begin(),graph.nodes.end(),[&](const Node& n){return n.id==id&&n.kind=="actor:spawn-asset";});
+            if(node==graph.nodes.end()){error="Selected actor no longer exists.";return false;}
+            const size_t ni=static_cast<size_t>(node-graph.nodes.begin());
+            size_t before=static_cast<size_t>(-1),after=before;
+            for(const auto& link:graph.links)
+            {
+                if(link.to==ni)
+                {
+                    if(link.input!="in"||before!=static_cast<size_t>(-1)){error="Actor has wired inputs. Edit its spawn graph directly.";return false;}
+                    before=link.from;
+                }
+                if(link.from==ni)
+                {
+                    if(link.output!="then"||after!=static_cast<size_t>(-1)){error="Actor output is in use. Edit its spawn graph directly.";return false;}
+                    after=link.to;
+                }
+            }
+            if(before==static_cast<size_t>(-1)){error="Actor is not in an execution chain.";return false;}
+            if(duplicate)
+            {
+                const auto values=node->values;std::string asset,place="0,0,0";
+                for(const auto& value:values){if(value.pin=="id")asset=value.value;else if(value.pin=="place")place=value.value;}
+                std::vector<std::string> xyz;if(!blueprintInputComponents("Vec3",place,xyz)){error="Invalid actor position.";return false;}
+                const auto offset=std::to_string(std::strtof(xyz[0].c_str(),nullptr)+1.f)+","+xyz[1]+","+xyz[2];
+                if(!staged.placeVisualActor(owner,asset,offset,error))return false;
+                auto& g=staged.graphs[gi];const size_t last=g.nodes.size()-1;
+                for(const auto& value:values)if(value.pin!="id"&&value.pin!="place"&&value.pin!="instanceName")
+                    if(!staged.setInputValue(gi,last,value.pin,value.value,error))return false;
+                copies.push_back(g.nodes[last].id);
+            }
+            else
+            {
+                // Preserve the exact surrounding execution pins, including
+                // a branch output or custom successor input.
+                std::string output,input;
+                for(const auto& link:graph.links){if(link.to==ni)output=link.output;if(link.from==ni)input=link.input;}
+                if(!staged.deleteNode(gi,ni,error))return false;
+                if(after!=static_cast<size_t>(-1)&&!staged.connect(gi,before-(before>ni?1u:0u),output,after-(after>ni?1u:0u),input,error))return false;
+            }
+        }
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);m_nextId=staged.m_nextId;created=std::move(copies);error.clear();return true;
     }
     void BlueprintDocument::create()
     {
@@ -2653,6 +3712,20 @@ namespace nx
                     if(!d.isString()){error="Invalid visual asset dependency.";return false;}
                     entry.dependencies.emplace_back(d.text());
                 }
+                const auto independent=a["independentScript"];
+                if(independent.exists()&&independent.type()!=JsonTree::Type::Bool){error="Invalid independent widget script flag.";return false;}
+                entry.independentScript=independent.flag();
+                const auto fields=a["widgetFields"];
+                if(fields.exists())
+                {
+                    if(!fields.isArray()||fields.count()>32){error="Invalid widget variable list.";return false;}
+                    for(auto item=fields.first();item.exists();item=item.next())
+                    {
+                        if(!item["name"].isString()||!item["type"].isString()||(item["value"].exists()&&!item["value"].isString()))
+                        {error="Invalid widget variable declaration.";return false;}
+                        entry.widgetFields.push_back({item["name"].text(),item["type"].text(),item["value"].text(),item["value"].exists()});
+                    }
+                }
                 candidate.m_visualAssets.push_back(std::move(entry));
             }
             if(!validVisualAssets(candidate.m_visualAssets,error))return false;
@@ -2682,12 +3755,29 @@ namespace nx
             if((g.kind=="event"&&!ownerEvent(owner,g.name))||
                 (g.kind=="function"&&(!identifier(g.name)||ownerEvent(owner,g.name)))||(g.kind!="event"&&g.kind!="function"))
             {error="Invalid event or function graph.";return false;}
+            const auto lighting=value["sceneLighting"];
+            if(lighting.exists())
+            {
+                if(behaviourOwner(owner)||g.kind!="event"||g.name!="onEnter"||!lighting.isObject()||!lighting["mode"].isString())
+                {error="Invalid scene lighting owner or object.";return false;}
+                g.sceneLighting.mode=lighting["mode"].text();
+                for(const auto& f:lightingFields)
+                {
+                    const auto v=lighting[f.key];
+                    if(v.exists()){if(!v.isNumber()){error="Invalid scene lighting number.";return false;}g.sceneLighting.*f.member=v.number();}
+                }
+                if(!g.sceneLighting.valid()){error="Invalid scene lighting range or mode.";return false;}
+            }
             auto parameters=value["parameters"];
             if(parameters.exists())
             {
                 if(!parameters.isArray()||parameters.count()>(std::string(value["dataRole"].text())=="struct"?32u:8u)){error="Invalid function parameters.";return false;}
                 for(auto p=parameters.first();p.exists();p=p.next())
-                    g.parameters.push_back({p["name"].text(),p["type"].text()});
+                {
+                    const auto mode=p["constRef"];
+                    if(mode.exists()&&mode.type()!=JsonTree::Type::Bool){error="Invalid parameter reference mode.";return false;}
+                    g.parameters.push_back({p["name"].text(),p["type"].text(),mode.flag()});
+                }
             }
             g.returnType=value["returnType"].text("void");
             const auto macro=value["inlineMacro"];
@@ -2696,6 +3786,16 @@ namespace nx
             const auto shared=value["sharedLibrary"];
             if(shared.exists()&&(shared.type()!=JsonTree::Type::Bool||g.kind!="function"||behaviourOwner(owner))){error="Invalid shared library graph.";return false;}
             g.sharedLibrary=shared.flag();
+            const auto widgetAsset=value["widgetAsset"];
+            if(widgetAsset.exists())
+            {
+                const auto* asset=widgetAsset.isString()?candidate.visualAsset(widgetAsset.text()):nullptr;
+                if(!asset||asset->kind!="widget"||g.kind!="function"){error="Invalid widget graph owner.";return false;}
+                g.widgetAsset=widgetAsset.text();
+            }
+            const auto widgetPrivate=value["widgetPrivate"];
+            if(widgetPrivate.exists()&&(widgetPrivate.type()!=JsonTree::Type::Bool||g.widgetAsset.empty())){error="Invalid widget function access.";return false;}
+            g.widgetPrivate=widgetPrivate.flag();
             const auto collapsed=value["collapsed"];
             if(collapsed.exists()&&(collapsed.type()!=JsonTree::Type::Bool||g.kind!="function"||g.inlineMacro||g.sharedLibrary)){error="Invalid collapsed graph.";return false;}
             g.collapsed=collapsed.flag();
@@ -2706,7 +3806,7 @@ namespace nx
             if(objectType.exists()!=objectMethod.exists()||(objectType.exists()&&(!objectType.isString()||!objectMethod.isString()||!identifier(objectType.text())||!identifier(objectMethod.text()))))
             {error="Invalid object method metadata.";return false;}
             g.objectType=objectType.text();g.objectMethod=objectMethod.text();
-            if(!validSignature(g.parameters,g.returnType,g.dataRole=="struct"?32u:8u)||(g.kind!="function"&&(!g.parameters.empty()||g.returnType!="void")))
+            if(!validSignature(g.parameters,g.returnType,g.dataRole=="struct"?32u:8u)||(g.kind!="function"&&(!g.parameters.empty()||g.returnType!="void"))||((g.inlineMacro||g.dataRole=="struct"||g.dataRole=="enum")&&std::any_of(g.parameters.begin(),g.parameters.end(),[](const BlueprintPin& p){return p.constRef;})))
             {error="Invalid function signature in "+g.name;return false;}
             const auto declarations=value["fields"];
             if(declarations.exists())
@@ -2953,6 +4053,16 @@ namespace nx
                 auto* item=list->add();
                 if(!item||!text(*item,"id",a.id)||!text(*item,"kind",a.kind)||
                     !text(*item,"title",a.title)||!text(*item,"source",a.source))return fail();
+                if(a.independentScript){auto* flag=item->put("independentScript");if(!flag)return fail();flag->setFlag(true);}
+                if(!a.widgetFields.empty())
+                {
+                    auto* fields=item->put("widgetFields");if(!fields)return fail();fields->setArray();
+                    for(const auto& f:a.widgetFields)
+                    {
+                        auto* field=fields->add();if(!field||!text(*field,"name",f.name)||!text(*field,"type",f.type)||
+                            (f.initialized&&!text(*field,"value",f.value)))return fail();
+                    }
+                }
                 auto* deps=item->put("dependencies");if(!deps)return fail();deps->setArray();
                 for(const auto& dependency:a.dependencies)
                 {
@@ -2976,6 +4086,7 @@ namespace nx
                 for(const auto& p:g.parameters)
                 {
                     auto* item=parameters->add();if(!item||!text(*item,"name",p.name)||!text(*item,"type",p.type))return fail();
+                    if(p.constRef){auto* mode=item->put("constRef");if(!mode)return fail();mode->setFlag(true);}
                 }
             }
             if(!g.fields.empty())
@@ -2988,8 +4099,20 @@ namespace nx
                     if(f.exposed){auto* exposed=item->put("exposed");if(!exposed)return fail();exposed->setFlag(true);}
                 }
             }
+            if(!g.sceneLighting.valid()){error="Invalid scene lighting values.";return false;}
+            const BlueprintSceneLighting defaults;
+            bool hasLighting=g.sceneLighting.mode!="inherit";
+            for(const auto& f:lightingFields)if(g.sceneLighting.*f.member!=defaults.*f.member)hasLighting=true;
+            if(hasLighting)
+            {
+                if(behaviourOwner(g.owner)||g.kind!="event"||g.name!="onEnter"){error="Invalid scene lighting owner.";return false;}
+                auto* lighting=v->put("sceneLighting");if(!lighting||!text(*lighting,"mode",g.sceneLighting.mode))return fail();
+                for(const auto& f:lightingFields)if(!number(*lighting,f.key,g.sceneLighting.*f.member))return fail();
+            }
             if(!g.parentBehaviour.empty()&&!text(*v,"parentBehaviour",g.parentBehaviour))return fail();
             if(!g.moduleOwner.empty()&&!text(*v,"moduleOwner",g.moduleOwner))return fail();
+            if(!g.widgetAsset.empty()&&!text(*v,"widgetAsset",g.widgetAsset))return fail();
+            if(g.widgetPrivate){auto* access=v->put("widgetPrivate");if(!access)return fail();access->setFlag(true);}
             if(!g.globals.empty())
             {
                 auto* fields=v->put("globals");if(!fields)return fail();fields->setArray();
@@ -3234,6 +4357,10 @@ namespace nx
         const auto& caller=graphs[graph];
         const auto* first=function(caller.owner,target);
         if(!first)return false;
+        const auto owners=widgetGraphAssets();
+        const auto callerClass=widgetScriptClass(owners[graph]),targetClass=widgetScriptClass(owners[static_cast<size_t>(first-graphs.data())]);
+        if(callerClass!=targetClass&&(!callerClass.empty()||!targetClass.empty()))return false;
+        if(first->widgetPrivate&&widgetGraphAssets()[graph]!=first->widgetAsset)return false;
         std::vector<const Graph*> work{first},seen;
         while(!work.empty())
         {
@@ -3351,6 +4478,67 @@ namespace nx
             if(!match){error="No compatible pin on this node.";return false;}
             if(!(output?staged.connectCompatible(graph,existing,pin,added,match->name,error):staged.connectCompatible(graph,added,match->name,existing,pin,error)))return false;
         }
+        record(graph);graphs[graph]=std::move(staged.graphs[graph]);m_nextId=staged.m_nextId;error.clear();return true;
+    }
+    bool BlueprintDocument::editWidgetVariable(const std::string& id,const std::string& command,std::string& error)
+    {
+        auto assets=m_visualAssets;
+        for(auto& asset:assets)if(asset.id==id&&asset.kind=="widget")
+        {
+            const bool remove=!command.empty()&&command.front()=='-';
+            const auto colon=command.find(':');const auto arrow=command.find('>');
+            if(!remove&&colon==std::string::npos){error="Use name:type or name:type=value.";return false;}
+            const auto old=remove?command.substr(1):command.substr(0,arrow<colon?arrow:colon);
+            Field next;
+            if(!remove)
+            {
+                next.name=arrow<colon?command.substr(arrow+1,colon-arrow-1):old;
+                const auto equals=command.find('=',colon+1);
+                next.type=command.substr(colon+1,equals==std::string::npos?equals:equals-colon-1);
+                next.initialized=equals!=std::string::npos;if(next.initialized)next.value=command.substr(equals+1);
+                if(!validWidgetField(next)){error="Use a valid name and int, float, bool or string default.";return false;}
+            }
+            auto& fields=asset.widgetFields;
+            auto at=std::find_if(fields.begin(),fields.end(),[&](const Field& field){return field.name==old;});
+            if(remove&&at==fields.end()){error="Unknown widget variable.";return false;}
+            if(!remove&&std::any_of(fields.begin(),fields.end(),[&](const Field& field){return field.name==next.name&&field.name!=old;}))
+            {error="Widget variable name already exists.";return false;}
+            const auto owners=widgetGraphAssets();
+            if(at!=fields.end()&&(remove||old!=next.name||at->type!=next.type))
+                for(size_t i=0;i<graphs.size();++i)if(owners[i]==id)for(const auto& n:graphs[i].nodes)
+                    if(n.kind.rfind("api:Widget:getLocal",0)==0||n.kind.rfind("api:Widget:setLocal",0)==0)
+                        for(const auto& v:n.values)if(v.pin=="name"&&v.value==old)
+                        {error="Remove references to this widget variable before changing its name or type.";return false;}
+            if(remove)fields.erase(at);else if(at==fields.end())fields.push_back(next);else *at=next;
+            return replaceVisualAssets(assets,error);
+        }
+        error="Select a widget asset.";return false;
+    }
+    bool BlueprintDocument::addWidgetVariableNode(size_t graph,const std::string& variableName,bool setter,float x,float y,std::string& error)
+    {
+        if(graph>=graphs.size()){error="Select a widget graph.";return false;}
+        const auto* asset=visualAsset(widgetGraphAssets()[graph]);
+        if(!asset){error="Select a widget graph.";return false;}
+        const auto at=std::find_if(asset->widgetFields.begin(),asset->widgetFields.end(),[&](const Field& f){return f.name==variableName;});
+        if(at==asset->widgetFields.end()){error="Unknown widget variable.";return false;}
+        const auto field=*at;
+        const std::string suffix=field.type=="int"?"Int":field.type=="float"?"Float":field.type=="bool"?"Bool":"Text";
+        const auto kind=std::string("api:Widget:")+(setter?"setLocal":"getLocal")+suffix+":Widget@,string,"+field.type;
+        BlueprintDocument staged;staged.graphs=graphs;staged.m_visualAssets=m_visualAssets;staged.m_nextId=m_nextId;
+        const auto& g=staged.graphs[graph];
+        const auto widget=std::find_if(g.parameters.begin(),g.parameters.end(),[](const BlueprintPin& p){return p.name=="widget"&&p.type=="Widget@";});
+        size_t root=static_cast<size_t>(-1);
+        if(widget!=g.parameters.end())
+        {
+            root=g.nodes.size();
+            if(!staged.addNode(graph,"api:Widget:get_widgetInstance:Widget@",x-270,y+85,error)||
+                !staged.connect(graph,0,"arg_widget",root,"target",error))return false;
+        }
+        const auto node=g.nodes.size();
+        if(!staged.addNode(graph,kind,x,y,error)||!staged.setInputValue(graph,node,"name",field.name,error))return false;
+        if(!setter&&!staged.setInputValue(graph,node,"fallback",field.initialized?field.value:field.type=="bool"?"false":field.type=="string"?"":"0",error))return false;
+        if(root!=static_cast<size_t>(-1)&&!staged.connect(graph,root,"result",node,"target",error))return false;
+        staged.graphs[graph].nodes[node].displayName=std::string(setter?"Set ":"Get ")+field.name;
         record(graph);graphs[graph]=std::move(staged.graphs[graph]);m_nextId=staged.m_nextId;error.clear();return true;
     }
     bool BlueprintDocument::addVariableNode(size_t graph,const std::string& variableName,bool global,bool setter,float x,float y,std::string& error)
@@ -3520,6 +4708,11 @@ namespace nx
                 const auto* before=findPin(spec.inputs,link.input);const auto* after=findPin(changed.inputs,link.input);
                 if(!before||!after||before->type!=after->type){error="Disconnect incompatible spawn pins before changing actor.";return false;}
             }
+        }
+        if(n.kind=="actor:spawn-asset"&&pin=="collisionOverride"&&!value.empty())
+        {
+            JsonValue checked;
+            if(!actorCollision(&checked,value,false,error))return false;
         }
         if(n.kind=="actor:spawn-asset"&&!value.empty()&&(pin=="instanceName"||pin=="rotationOverride"||pin=="sizeOverride"))
         {
@@ -3804,6 +4997,7 @@ namespace nx
     }
     bool BlueprintDocument::functions(std::string& error) const
     {
+        if(!validateIndependentWidgets(error))return false;
         std::unordered_set<std::string> dataNames,objectMethods,methodGraphs;
         for(const auto& g:graphs)
         {
@@ -3884,6 +5078,10 @@ namespace nx
                 if(!portable){error="Shared library "+g.name+" contains a non-portable node: "+n.kind;return false;}
             }
         }
+        const bool scopedAccess=std::any_of(graphs.begin(),graphs.end(),[](const Graph& g){return g.widgetPrivate;});
+        const auto widgetOwners=scopedAccess?widgetGraphAssets():std::vector<std::string>{};
+        if(scopedAccess)for(const auto& g:graphs)if(g.widgetPrivate&&(g.widgetAsset.empty()||g.sharedLibrary||g.kind!="function"||!g.dataRole.empty()||!g.objectType.empty()))
+        {error="Private widget functions must be ordinary local widget graphs.";return false;}
         std::vector<std::vector<size_t>> calls(graphs.size());
         std::vector<unsigned> collapsedUses(graphs.size(),0);
         for(size_t i=0;i<graphs.size();++i)for(const auto& node:graphs[i].nodes)
@@ -3894,10 +5092,15 @@ namespace nx
                 if(method)calls[i].push_back(static_cast<size_t>(method-graphs.data()));
                 continue;
             }
-            if(!blueprintInvokesFunction(node.kind)&&node.kind!="call:parent")continue;
+            if(!blueprintInvokesFunction(node.kind)&&node.kind!="call:parent")
+            {
+                if(scopedAccess&&blueprintNamedCall(node.kind)){const auto* target=function(graphs[i].owner,node.ref);if(target&&target->widgetPrivate&&widgetOwners[i]!=target->widgetAsset){error="Private widget delegate is not accessible.";return false;}}
+                continue;
+            }
             const auto* target=node.kind=="call:library"?libraryFunction(node.ref):node.kind=="call:parent"?function(parentBehaviour(graphs[i].owner),graphs[i].name):function(graphs[i].owner,node.ref);
             if(!target){error="Missing function: "+node.ref;return false;}
             const auto targetIndex=static_cast<size_t>(target-graphs.data());
+            if(target->widgetPrivate&&widgetOwners[i]!=target->widgetAsset){error="Private widget function is not accessible outside its widget: "+target->name;return false;}
             if(target->collapsed&&(node.kind!="call:function"||graphs[i].owner!=target->owner||++collapsedUses[targetIndex]>1)){error="Collapsed graphs belong to one private call site.";return false;}
             calls[i].push_back(targetIndex);
             if(node.kind=="dispatch:broadcast")for(const auto* handler:dispatcherListeners(graphs[i].owner,node.ref))calls[i].push_back(static_cast<size_t>(handler-graphs.data()));
@@ -3985,7 +5188,7 @@ namespace nx
                 {
                     const auto* handler=function(source->owner,v.value);
                     if(handler&&handler!=source&&handler->owner==source->owner&&handler->returnType=="void"&&!handler->inlineMacro&&!handler->sharedLibrary&&handler->dataRole!="coroutine"&&handler->parameters.size()==source->parameters.size()&&
-                        std::equal(handler->parameters.begin(),handler->parameters.end(),source->parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.type==b.type;})&&std::find(result.begin(),result.end(),handler)==result.end())result.push_back(handler);
+                        std::equal(handler->parameters.begin(),handler->parameters.end(),source->parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.type==b.type&&a.constRef==b.constRef;})&&std::find(result.begin(),result.end(),handler)==result.end())result.push_back(handler);
                 }
         return result;
     }
@@ -4033,11 +5236,24 @@ namespace nx
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);error.clear();return true;
     }
+    bool BlueprintDocument::setWidgetFunctionPrivate(size_t graph,bool enabled,std::string& error)
+    {
+        if(graph>=graphs.size()){error="Select a widget function.";return false;}
+        auto& g=graphs[graph];const auto asset=widgetGraphAssets()[graph];
+        if(asset.empty()||g.kind!="function"||g.sharedLibrary||!g.dataRole.empty()||!g.objectType.empty())
+        {error="Select an ordinary widget function.";return false;}
+        if(g.widgetPrivate==enabled){error.clear();return true;}
+        const auto oldAsset=g.widgetAsset;const bool old=g.widgetPrivate;
+        g.widgetAsset=asset;g.widgetPrivate=enabled;
+        const bool valid=functions(error);g.widgetAsset=oldAsset;g.widgetPrivate=old;
+        if(!valid)return false;
+        record(graph);g.widgetAsset=asset;g.widgetPrivate=enabled;error.clear();return true;
+    }
     bool BlueprintDocument::setSharedLibrary(size_t graph,bool enabled,std::string& error)
     {
         if(graph>=graphs.size()||graphs[graph].kind!="function"||behaviourOwner(graphs[graph].owner)){error="Select a screen function or macro.";return false;}
         auto& g=graphs[graph];if(g.sharedLibrary==enabled){error.clear();return true;}
-        if(g.collapsed){error="Collapsed graphs are private; expand them before publishing.";return false;}
+        if(g.collapsed||g.widgetPrivate){error="Private graphs must be made public before publishing.";return false;}
         if(enabled&&visualWidgetUsesFunction(g.owner,g.name)){error="Unbind the widget callback first.";return false;}
         const bool old=g.sharedLibrary;g.sharedLibrary=enabled;std::string checked;
         const bool ok=serialize(checked,error);g.sharedLibrary=old;if(!ok)return false;
@@ -4149,6 +5365,7 @@ namespace nx
             if(node.kind=="call:parent"&&graph.kind!="function")return false;
             const auto* target=node.kind=="call:library"?libraryFunction(node.ref):node.kind=="call:parent"?function(parentBehaviour(graph.owner),graph.name):function(graph.owner,node.ref);
             if(!target||(node.kind=="call:parent"&&target->inlineMacro))return false;
+            if(target->widgetPrivate&&!graph.widgetAsset.empty()&&graph.widgetAsset!=target->widgetAsset)return false;
             if((node.kind=="async:start")!=(target->dataRole=="coroutine"))return false;
             if(node.kind=="call:expression"&&(target->inlineMacro||target->sharedLibrary||target->collapsed||target->returnType=="void"||!target->dataRole.empty()))return false;
             if(node.kind!="call:function"&&node.kind!="call:expression"&&node.kind!="call:library"&&node.kind!="call:parent"&&(target->sharedLibrary||target->inlineMacro||target->returnType!="void"))return false;
@@ -4168,11 +5385,11 @@ namespace nx
         {error="Invalid signature: up to eight uniquely named typed parameters.";return false;}
         auto& g=graphs[graph];
         if(visualWidgetUsesFunction(g.owner,g.name))
-        {if(g.returnType!=returnType||g.parameters.size()!=parameters.size()||!std::equal(g.parameters.begin(),g.parameters.end(),parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.type==b.type;})){error="Unbind the widget callback before changing its signature.";return false;}}
-        if(g.inlineMacro&&returnType!="void"){error="Inline macros currently require a void signature.";return false;}
+        {if(g.returnType!=returnType||g.parameters.size()!=parameters.size()||!std::equal(g.parameters.begin(),g.parameters.end(),parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.type==b.type&&a.constRef==b.constRef;})){error="Unbind the widget callback before changing its signature.";return false;}}
+        if(g.inlineMacro&&(returnType!="void"||std::any_of(parameters.begin(),parameters.end(),[](const BlueprintPin& p){return p.constRef;}))){error="Inline macros require a void, value-parameter signature.";return false;}
         const auto old=g.parameters;const auto oldReturn=g.returnType;
         if(oldReturn==returnType&&old.size()==parameters.size()&&
-            std::equal(old.begin(),old.end(),parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.name==b.name&&a.type==b.type;}))
+            std::equal(old.begin(),old.end(),parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.name==b.name&&a.type==b.type&&a.constRef==b.constRef;}))
         {error.clear();return true;}
         // A signature is a contract. Reject incompatible connected pins or stored input values.
         g.parameters=parameters;g.returnType=returnType;
@@ -4187,7 +5404,7 @@ namespace nx
         if(graph>=graphs.size()||graphs[graph].kind!="function")return "";
         const auto& g=graphs[graph];std::string s=(g.objectType.empty()?"":g.objectMethod=="constructor"?"constructor "+g.objectType+" ":"method "+g.objectType+"."+g.objectMethod+" ")+(g.dataRole.empty()?g.returnType:g.dataRole)+"(";
         for(size_t i=0;i<g.parameters.size();++i)
-        {if(i)s+=", ";s+=g.parameters[i].name;if(g.dataRole!="enum")s+=":"+g.parameters[i].type;}
+        {if(i)s+=", ";s+=g.parameters[i].name;if(g.dataRole!="enum")s+=":"+std::string(g.parameters[i].constRef?"const ":"")+g.parameters[i].type+(g.parameters[i].constRef?" &in":"");}
         return s+")";
     }
     bool BlueprintDocument::editFunctionSignature(size_t graph,const std::string& signature,std::string& error)
@@ -4225,7 +5442,14 @@ namespace nx
                 const auto comma=body.find(',',at);const auto item=trim(body.substr(at,comma==std::string::npos?comma:comma-at));
                 const auto colon=item.find(':');
                 if(result=="enum"&&colon==std::string::npos)parameters.push_back({item,"int"});
-                else {if(colon==std::string::npos)return fail();parameters.push_back({trim(item.substr(0,colon)),trim(item.substr(colon+1))});}
+                else
+                {
+                    if(colon==std::string::npos)return fail();
+                    auto type=trim(item.substr(colon+1));bool ref=false;
+                    if(type.starts_with("const ")&&type.ends_with(" &in"))
+                    {type=trim(type.substr(6,type.size()-10));ref=true;}
+                    parameters.push_back({trim(item.substr(0,colon)),type,ref});
+                }
                 if(comma==std::string::npos)break;
                 at=comma+1;
             }
@@ -4296,14 +5520,15 @@ namespace nx
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs=std::move(staged.graphs);m_nextId=staged.m_nextId;error.clear();return true;
     }
-    bool BlueprintDocument::addFunction(const std::string& functionName,std::string& error,const std::string& owner)
+    bool BlueprintDocument::addFunction(const std::string& functionName,std::string& error,const std::string& owner,const std::string& widgetAsset)
     {
+        if(!widgetAsset.empty()){const auto* asset=visualAsset(widgetAsset);if(!asset||asset->kind!="widget"||behaviourOwner(owner)){error="Select a widget asset and screen module.";return false;}}
         if(!identifier(functionName)||graphs.size()>=kMaxGraphs||
             std::none_of(graphs.begin(),graphs.end(),[&](const Graph& g){return g.owner==owner;})||
             std::any_of(graphs.begin(),graphs.end(),[&](const Graph& g){return g.owner==owner&&g.name==functionName;})||
             ownerEvent(owner,functionName))
         {error="Choose a unique function name (letters, digits and underscores).";return false;}
-        Graph g;g.owner=owner;g.name=functionName;g.kind="function";
+        Graph g;g.owner=owner;g.name=functionName;g.kind="function";g.widgetAsset=widgetAsset;
         if(const auto* inherited=function(parentBehaviour(owner),functionName))
         {
             if(inherited->inlineMacro){error="Inline macros cannot be overridden.";return false;}
@@ -4312,6 +5537,60 @@ namespace nx
         recordGraphList();
         g.nodes.push_back({"entry","entry","",24,60});graphs.push_back(std::move(g));
         error.clear();return true;
+    }
+    std::vector<size_t> BlueprintDocument::availableFunctionOverrides(const std::string& owner,const std::string& actor) const
+    {
+        std::vector<size_t> candidates;
+        std::string local=owner;
+        if(!actor.empty())
+        {
+            const auto* asset=visualAsset(actor);
+            if(!asset||asset->kind!="actor")return candidates;
+            local=actorBehaviour(actor);
+            if(!asset->dependencies.empty()&&local==actorBehaviour(asset->dependencies.front()))local.clear();
+        }
+        std::string base=parentBehaviour(local);
+        if(local.empty()&&!actor.empty())
+        {
+            const auto* asset=visualAsset(actor);
+            if(asset&&!asset->dependencies.empty())base=actorBehaviour(asset->dependencies.front());
+        }
+        if(base.empty())return candidates;
+        for(size_t i=0;i<graphs.size();++i)
+        {
+            const auto& g=graphs[i];
+            if(g.kind!="function"||g.inlineMacro||g.sharedLibrary||g.collapsed||!g.dataRole.empty()||!g.objectType.empty()||
+                !g.widgetAsset.empty()||g.name=="Construction"||function(base,g.name)!=&g)continue;
+            if(!local.empty()&&std::any_of(graphs.begin(),graphs.end(),[&](const Graph& own){return own.owner==local&&own.name==g.name;}))continue;
+            candidates.push_back(i);
+        }
+        return candidates;
+    }
+    bool BlueprintDocument::createFunctionOverride(const std::string& owner,const std::string& actor,const std::string& functionName,size_t& index,std::string& error)
+    {
+        const auto choices=availableFunctionOverrides(owner,actor);
+        if(std::none_of(choices.begin(),choices.end(),[&](size_t i){return graphs[i].name==functionName;}))
+        {error="Select an available inherited function.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;staged.m_target=m_target;staged.m_debugWatches=m_debugWatches;
+        std::string local=owner;
+        if(!actor.empty()&&!staged.ensureActorBehaviour(actor,local,error))return false;
+        if(!staged.addFunction(functionName,error,local))return false;
+        const auto at=staged.graphs.size()-1;
+        // Start with an exact parent pass-through, not a silent behaviour change.
+        if(!staged.addNode(at,"call:parent",300,60,error)||!staged.connect(at,0,"then",1,"in",error))return false;
+        const auto parameters=staged.graphs[at].parameters;
+        for(const auto& p:parameters)
+            if(!staged.connect(at,0,"arg_"+p.name,1,"arg_"+p.name,error))return false;
+        if(staged.graphs[at].returnType!="void")
+        {
+            if(!staged.addNode(at,"return:function",600,60,error)||!staged.connect(at,1,"then",2,"in",error)||
+                !staged.connect(at,1,"result",2,"value",error))return false;
+        }
+        std::string verified;
+        if(!staged.serialize(verified,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;m_visualSerial=staged.m_visualSerial;
+        index=at;error.clear();return true;
     }
     bool BlueprintDocument::setInlineMacro(size_t graph,bool enabled,std::string& error)
     {
@@ -4623,6 +5902,34 @@ namespace nx
         recordGraphList();
         graphs.erase(std::remove_if(graphs.begin(),graphs.end(),[&](const Graph& g){return g.owner==owner;}),graphs.end());
         error.clear();return true;
+    }
+    bool BlueprintDocument::openOwnerEvent(const std::string& owner,const std::string& event,size_t& index,std::string& error)
+    {
+        if(!ownerEvent(owner,event)||std::none_of(graphs.begin(),graphs.end(),[&](const Graph& g){return g.owner==owner;}))
+        {error="Event unavailable for this class.";return false;}
+        for(size_t i=0;i<graphs.size();++i)if(graphs[i].owner==owner&&graphs[i].name==event&&graphs[i].kind=="event")
+        {index=i;error.clear();return true;}
+        if(graphs.size()>=kMaxGraphs){error="Graph limit reached.";return false;}
+        recordGraphList();
+        Graph g;g.owner=owner;g.name=event;g.kind="event";g.nodes.push_back({"entry","entry","",24,60});
+        index=graphs.size();graphs.push_back(std::move(g));error.clear();return true;
+    }
+    bool BlueprintDocument::setBehaviourParent(const std::string& owner,const std::string& parent,std::string& error)
+    {
+        if(!behaviourOwner(owner)||(!parent.empty()&&!identifier(parent))){error="Select a Behaviour and a valid parent name.";return false;}
+        // Actor asset inheritance and its generated Behaviour chain must agree.
+        for(const auto& asset:m_visualAssets)if(asset.kind=="actor"&&actorBehaviour(asset.id)==owner)
+        {error="Actor inheritance follows its asset parent. Create a derived actor in Class Settings.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;staged.m_target=m_target;staged.m_debugWatches=m_debugWatches;
+        auto at=std::find_if(staged.graphs.begin(),staged.graphs.end(),[&](const Graph& g){return g.owner==owner&&g.name=="start";});
+        if(at==staged.graphs.end()){error="Unknown Behaviour.";return false;}
+        if(at->parentBehaviour==parent){error.clear();return true;}
+        at->parentBehaviour=parent;
+        std::string checked;
+        if(!staged.validateBehaviourInheritance(error)||!staged.serialize(checked,error))return false;
+        BlueprintDocument verified;if(!verified.load(checked.data(),checked.size(),error))return false;
+        recordGraphList();graphs.swap(staged.graphs);error.clear();return true;
     }
     bool BlueprintDocument::addLevelEvents(const std::string& owner,std::string& error)
     {

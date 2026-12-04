@@ -1,0 +1,87 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:n="using:NexgenCook"
+        x:Class="NexgenCook.SoundWindow" Title="Nexgen Cook: sounds" Icon="avares://nexgen-cook/cook.ico" Width="1040" Height="800" MinWidth="800" MinHeight="640"
+        Background="#10141F" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="TextBlock.label"><Setter Property="Foreground" Value="#8A94AE" /><Setter Property="FontSize" Value="13" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+    <Style Selector="Border.card"><Setter Property="Background" Value="#182032" /><Setter Property="CornerRadius" Value="10" /><Setter Property="Padding" Value="14" /></Style>
+    <Style Selector="ListBoxItem"><Setter Property="Padding" Value="12,5" /></Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="20" RowSpacing="12">
+    <StackPanel Spacing="4">
+      <TextBlock Text="Sounds" FontSize="24" FontWeight="SemiBold" />
+      <TextBlock Classes="label" TextWrapping="Wrap"
+                 Text="A sound made from a line that says how it goes: saved as a WAV, or made by the game's script itself with Sfx::sound, from shared/sfx.as. Both make the same sound. The keys Z to M and Q to I play it as a piano, Z as it is." />
+    </StackPanel>
+
+    <Grid Grid.Row="1" ColumnDefinitions="190,*" ColumnSpacing="12">
+      <Border Classes="card" Padding="6">
+        <Grid RowDefinitions="Auto,Auto,*,Auto">
+          <ComboBox x:Name="StartKind" SelectedIndex="0" HorizontalAlignment="Stretch" Margin="4,2,4,6" ToolTip.Tip="What to start from: the sounds every game has, the instruments songs made from MIDI are played by, or a SoundFont's recorded instruments" />
+          <TextBox x:Name="PresetFilter" Grid.Row="1" Margin="4,0,4,6" PlaceholderText="Find by name" ToolTip.Tip="Only those whose names have this in them, or, for an instrument, a General MIDI instrument it is for (violin, electric piano, hi-hat); Escape clears it" />
+          <ListBox x:Name="Presets" Grid.Row="2" Background="Transparent" />
+          <Button x:Name="FontButton" Grid.Row="3" Content="Load SoundFont…" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="4,6,4,2" ToolTip.Tip="A .sf2 of recorded instruments, listed above with the rest while Nexgen Cook is open" />
+        </Grid>
+      </Border>
+      <Border Grid.Column="1" Classes="card">
+        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+          <!-- Each name with what it names, wrapping together. -->
+          <WrapPanel Orientation="Horizontal">
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,24,6">
+              <TextBlock Classes="label" Text="Wave" />
+              <ComboBox x:Name="WaveKind" Width="130" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,24,6">
+              <TextBlock Classes="label" Text="Pitch" />
+              <ComboBox x:Name="PitchKind" Width="150">
+                <ComboBoxItem Content="One" />
+                <ComboBoxItem Content="Sliding" />
+                <ComboBoxItem Content="Notes in turn" />
+              </ComboBox>
+              <TextBox x:Name="NotesText" Width="230" IsVisible="False" VerticalAlignment="Center" PlaceholderText="Notes: C5,E5,G5 (C4 is middle C), or hertz" ToolTip.Tip="Notes in turn, by name: C4 is middle C, A4 440; with # or b, F#3, Bb2. Or in hertz" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,24,6">
+              <TextBlock Classes="label" Text="Filter" />
+              <ComboBox x:Name="FilterKind" Width="130" ToolTip.Tip="A resonant filter, as the C64's SID chip has: its cutoff can slide over the sound">
+                <ComboBoxItem Content="None" />
+                <ComboBoxItem Content="Low pass" />
+                <ComboBoxItem Content="Band pass" />
+                <ComboBoxItem Content="High pass" />
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,6">
+              <TextBlock Classes="label" Text="Chord" />
+              <TextBox x:Name="ArpText" Width="110" VerticalAlignment="Center" PlaceholderText="0,4,7"
+                       ToolTip.Tip="A chord in one voice, as C64 music has them: semitones above the note, played in turn very fast. 0,4,7 major, 0,3,7 minor, 0,12 octaves" />
+            </StackPanel>
+          </WrapPanel>
+          <TextBlock x:Name="Hint" Grid.Row="1" Classes="label" FontSize="12" Opacity="0.8" IsVisible="False" />
+          <ScrollViewer Grid.Row="2">
+            <Grid x:Name="Knobs" ColumnDefinitions="110,*,120" ColumnSpacing="10" Margin="0,0,14,0" />
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <n:WaveView x:Name="Wave" Grid.Row="2" Height="96" />
+
+    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+      <TextBlock Classes="label" Text="Line" />
+      <TextBox x:Name="Line" Grid.Column="1" FontFamily="Consolas,Menlo,monospace" />
+      <Button x:Name="CopyScript" Grid.Column="2" Content="Copy as script" MinWidth="150" HorizontalContentAlignment="Center" ToolTip.Tip="Sfx::sound(&quot;…&quot;), to paste into a game's script" />
+    </Grid>
+
+    <Grid Grid.Row="4" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto" ColumnSpacing="10">
+      <Button x:Name="PlayIt" Content="Play" Classes="accent" Width="90" HorizontalContentAlignment="Center" IsDefault="True" />
+      <CheckBox x:Name="PlayOnChange" Grid.Column="1" Content="Play as it changes" IsChecked="True" />
+      <Button x:Name="Shake" Grid.Column="2" Content="A little different" ToolTip.Tip="This sound, each part changed a little" />
+      <Button x:Name="Surprise" Grid.Column="3" Content="Any sound" ToolTip.Tip="A sound of chance, to start from" />
+      <!-- One panel: a button not shown takes no room, so the right edges stay in line with Copy as script's. -->
+      <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="10">
+        <Button x:Name="SaveWav" Content="Save as WAV…" MinWidth="150" HorizontalContentAlignment="Center" />
+        <Button x:Name="UseIt" Content="Use in the song" Classes="accent" IsVisible="False" ToolTip.Tip="This sound as the sample it was opened for" />
+      </StackPanel>
+    </Grid>
+    <!-- What is going on, along the bottom, edge to edge. -->
+    <n:StatusBar x:Name="Status" Grid.Row="5" Margin="-20,0,-20,-20" />
+  </Grid>
+</Window>

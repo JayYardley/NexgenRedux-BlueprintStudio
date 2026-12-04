@@ -1,7 +1,8 @@
 #include "screens/screens.h"
 #include "script/source_fingerprint.h"
+#include "base/utf8.h"
 #include "ui/ui.h"
-#include "base/json.h"
+#include "base/json_tree.h"
 #include "base/log.h"
 #include "bindings/bindings.h"
 #include "screens/playlist.h"
@@ -29,6 +30,39 @@ namespace nx
         const char kHome[] = "Main menu";
         const char kQuit[] = "Quit";
         const char kBlueprint[] = "Blueprint Studio";
+    }
+
+    // Whether a list of machines, as a screen.json gives it, has this one: windows, linux, macos, uwp, xboxone, xbox360, web,
+    // xboxog, or desktop for the first three.
+    bool Screens::madeFor(const char* list, const char* platform)
+    {
+        const char* mine = strcmp(platform, "Windows") == 0 ? "windows" : strcmp(platform, "Linux") == 0 ? "linux" : strcmp(platform, "macOS") == 0 ? "macos"
+                         : strcmp(platform, "Original Xbox") == 0 ? "xboxog" : strcmp(platform, "Xbox 360") == 0 ? "xbox360" : strcmp(platform, "Xbox") == 0 ? "xboxone"
+                         : strcmp(platform, "Windows UWP") == 0 ? "uwp" : strcmp(platform, "Web") == 0 ? "web" : platform;
+        const bool desktop = strcmp(mine, "windows") == 0 || strcmp(mine, "linux") == 0 || strcmp(mine, "macos") == 0;
+        char word[24];
+        for (const char* c = list; *c;)
+        {
+            while (*c == ',' || *c == ' ')
+            {
+                c++;
+            }
+            size_t n = 0;
+            while (*c && *c != ',' && *c != ' ' && n + 1 < sizeof(word))
+            {
+                word[n++] = *c++;
+            }
+            word[n] = 0;
+            if (n && (strcmp(word, mine) == 0 || (desktop && strcmp(word, "desktop") == 0)))
+            {
+                return true;
+            }
+            while (*c && *c != ',' && *c != ' ')
+            {
+                c++;
+            }
+        }
+        return false;
     }
 
     bool Screens::init(Services& services, const char* folder, const char* home)
@@ -62,6 +96,16 @@ namespace nx
             return false;
         }
         return open(*first);
+    }
+
+    Screens::~Screens()
+    {
+        shutdown();
+        for (char*& demo : m_demos)
+        {
+            memFree(demo);
+            demo = nullptr;
+        }
     }
 
     void Screens::shutdown()
@@ -101,22 +145,45 @@ namespace nx
         snprintf(path, sizeof(path), "%s/%s/screen.json", m_folder, folderName);
         FileData file;
         ScreenInfo info;
-        if (!m_services->platform->readFile(path, file, MemTag::General) || !jsonString(reinterpret_cast<const char*>(file.data), "title", info.title, sizeof(info.title)))
+        JsonTree tree;
+        // What was read whole is kept even if the file goes wrong further on.
+        if (m_services->platform->readFile(path, file, MemTag::General))
+        {
+            tree.parse(reinterpret_cast<const char*>(file.data), file.size);
+        }
+        const JsonTree::Value top = tree.root();
+        if (!top["title"].isString())
         {
             NX_WARN("%s needs a title", path);
             return;
         }
-        const char* text = reinterpret_cast<const char*>(file.data);
+        snprintf(info.title, sizeof(info.title), "%s", top["title"].text());
+        // Made only for some machines, as "xboxog" or "windows, linux, macos": elsewhere it isn't offered, unless every
+        // screen is wanted, as a tour that tests them all does.
+        char platforms[96];
+        snprintf(platforms, sizeof(platforms), "%s", top["platforms"].text());
+        if (platforms[0] && !m_services->everyScreen && !madeFor(platforms, m_services->platform->name()))
+        {
+            return;
+        }
         snprintf(info.id, sizeof(info.id), "%s", folderName);
-        jsonString(text, "description", info.description, sizeof(info.description));
-        jsonString(text, "category", info.category, sizeof(info.category));
-        jsonString(text, "demo", info.demo, sizeof(info.demo));
-        double seconds = 0;
-        jsonNumber(text, "seconds", seconds);
-        info.seconds = static_cast<float>(seconds);
-        double order = 1000;
-        jsonNumber(text, "order", order);
-        info.order = static_cast<int>(order);
+        snprintf(info.description, sizeof(info.description), "%s", top["description"].text());
+        snprintf(info.category, sizeof(info.category), "%s", top["category"].text());
+        snprintf(info.needs, sizeof(info.needs), "%s", top["needs"].text());
+        char demo[kMostDemo];
+        snprintf(demo, sizeof(demo), "%s", top["demo"].text());
+        if (demo[0])
+        {
+            const size_t length = strlen(demo) + 1;
+            m_demos[m_count] = static_cast<char*>(memAlloc(length, MemTag::General));
+            if (m_demos[m_count])
+            {
+                memcpy(m_demos[m_count], demo, length);
+                info.demo = m_demos[m_count];
+            }
+        }
+        info.seconds = top["seconds"].number(0);
+        info.order = static_cast<int>(top["order"].isNumber() ? top["order"].exact() : 1000);
         m_infos[m_count++] = info;
     }
 
@@ -138,7 +205,9 @@ namespace nx
 #ifdef NX_DESKTOP_BLUEPRINT
         if(m_blueprintProjectLauncher&&strcmp(m_folder,"showcase")==0)
         {
-            static const ScreenInfo projects={"blueprint-projects","Blueprint Studio","Create games from templates, browse and manage projects.","Development"};
+            // The pinned showcase groups tiles by category and deliberately puts
+            // "This machine" first. Studio is a desktop-only development tool.
+            static const ScreenInfo projects={"blueprint-projects","Blueprint Studio","Create games from templates, browse and manage projects.","This machine"};
             if(index==0)return &projects;
             --index;
         }
@@ -236,7 +305,12 @@ namespace nx
         // Match the installed screen menu field limits, without rewriting the original JSON.
         bool previewManifest(Screens::PreviewScreen& screen,std::string& error)
         {
-            if(screen.manifest.empty())return true; // Existing standalone/scene-editor callers.
+            if(screen.manifest.empty())
+            {
+                // Retain any metadata supplied by standalone callers, without borrowing their storage.
+                if(screen.info.demo)screen.demoText=screen.info.demo;
+                return true;
+            }
             JsonTree tree;
             const auto& source=screen.manifest;
             if(source.size()>64*1024||source.find('\0')!=std::string::npos||
@@ -255,7 +329,13 @@ namespace nx
             copy(info.title,sizeof(info.title),root["title"].text());
             copy(info.description,sizeof(info.description),root["description"].text());
             copy(info.category,sizeof(info.category),root["category"].text());
-            copy(info.demo,sizeof(info.demo),root["demo"].text());
+            // ScreenInfo now borrows its demo pointer. Own the decoded text in
+            // the preview entry and bind the pointer only after sorting/moving.
+            const auto demo=root["demo"];
+            const char* value=demo.isString()?demo.text():"";
+            size_t n=std::min(strlen(value),Screens::kMostDemo-1);
+            while(n&&(static_cast<unsigned char>(value[n])&0xc0)==0x80)--n;
+            screen.demoText.assign(value,n);
             const auto seconds=root["seconds"],order=root["order"];
             const double duration=seconds.isNumber()?seconds.exact():0.0;
             const double priority=order.isNumber()?order.exact():1000.0;
@@ -309,6 +389,7 @@ namespace nx
         m_previewRandom = m_services->random;
         m_previewDevelopment = m_services->development;
         m_previewScreens=std::move(prepared);m_previewNavigation=!sceneEditor;
+        for(auto& screen:m_previewScreens)screen.info.demo=screen.demoText.c_str();
         m_previewRoot=assetRoot.empty()?"__blueprint_preview":"own/"+assetRoot;
         m_services->save = m_previewSave;
         m_services->development = sceneEditor;
@@ -397,6 +478,7 @@ namespace nx
 #ifdef NX_DESKTOP_BLUEPRINT
         if(!previewing()&&change==Change::Push&&m_blueprintProjectLauncher&&strcmp(m_folder,"showcase")==0&&strcmp(m_changeId,"blueprint-projects")==0)
         {
+            NX_INFO("Blueprint Studio: showcase project launcher requested");
             if(!m_blueprintProjectLauncher())blueprintLaunchFailed();
             return;
         }
@@ -469,6 +551,13 @@ namespace nx
 
     bool Screens::open(const ScreenInfo& info)
     {
+        // The on-screen pad as it starts, for the new screen; the one under it keeps its own choice for its return.
+        TouchPad& pad = m_services->input->touchPad();
+        if (m_depth)
+        {
+            m_stack[m_depth - 1].touchPad = pad.layout();
+        }
+        pad.setLayout(pad.startLayout());
         m_services->input->stopRumble();
         m_services->audio->clearEffects(0);
         Entry& entry = m_stack[m_depth++];
@@ -483,6 +572,8 @@ namespace nx
         m_services->audio->clearEffects(0);
         unload(m_stack[m_depth - 1], callExit);
         m_depth--;
+        TouchPad& pad = m_services->input->touchPad();
+        pad.setLayout(m_depth ? m_stack[m_depth - 1].touchPad : pad.startLayout());
     }
 
     bool Screens::load(Entry& entry)
@@ -557,6 +648,7 @@ namespace nx
         m_included.clear();host.clearSections();
         if (!include(source, shown(entry), included, 0))
         {
+            host.clearSections();   // what it did include isn't left for the next to be compiled
             entry.failed = true;
             snprintf(entry.error, sizeof(entry.error), "%s", included.c_str());
             host.clearSections();m_included.clear();
@@ -671,6 +763,7 @@ namespace nx
         }
         m_menuOpen = open;
         if (!open) m_blueprintError = false;
+        m_menuPressed = -1;
     }
 
     std::string Screens::liveFingerprint() const
@@ -752,6 +845,8 @@ namespace nx
             callOptional(entry, "void onExit()");
         }
         m_services->coroutines->stop(entry.group);
+        m_services->canvas->setEffect({}, nullptr, 0);
+        forgetDrawingEffects();
         m_services->platform->lockMouse(false);
         m_services->input->setWantsPointer(false);
         m_services->audio->stopGroup(entry.group, 0.15f);
@@ -798,6 +893,138 @@ namespace nx
         }
     }
 
+    bool Screens::callWith(Entry& entry, const char* declaration, const ScriptHost::Argument* arguments, u32 count, bool* answer)
+    {
+        if (entry.failed || entry.object == nullptr)
+        {
+            return false;
+        }
+        asIScriptFunction* method = entry.object->GetObjectType()->GetMethodByDecl(declaration);
+        if (method == nullptr)
+        {
+            return false;
+        }
+        enter(entry);
+        if (!m_services->host->callMethodWith(entry.object, method, arguments, count, answer))
+        {
+            fail(entry);
+            return false;
+        }
+        return true;
+    }
+
+    void Screens::deliver(Entry& entry)
+    {
+        using Arg = ScriptHost::Argument;
+        u32 width = 0, height = 0;
+        if (m_services->device)
+        {
+            m_services->device->size(width, height);
+        }
+        if ((width != m_width || height != m_height) && m_width != 0)
+        {
+            const Arg size[] = { Arg(static_cast<int>(width)), Arg(static_cast<int>(height)) };
+            callWith(entry, "void onResize(uint, uint)", size, 2);
+        }
+        m_width = width;
+        m_height = height;
+        const bool focused = m_services->platform ? m_services->platform->focused() : true;
+        if (focused != m_focused)
+        {
+            const Arg now[] = { Arg(focused) };
+            callWith(entry, "void onFocus(bool)", now, 1);
+            m_focused = focused;
+        }
+        Input& input = *m_services->input;
+        // Gamepads plugged in and taken out.
+        for (u32 p = 0; p < kMaxPads && !entry.failed; p++)
+        {
+            const bool connected = input.raw().pads[p].connected;
+            if (connected != m_pads[p])
+            {
+                m_pads[p] = connected;
+                const Arg pad[] = { Arg(static_cast<int>(p)), Arg(connected) };
+                callWith(entry, "void onPad(uint, bool)", pad, 2);
+            }
+        }
+        // Keys, by name: down only while nobody is typing, up whenever a key told of as down is let go.
+        const InputState& raw = input.raw();
+        for (u32 k = 0; k < static_cast<u32>(Key::Count) && !entry.failed; k++)
+        {
+            const bool down = raw.keys[k] && (m_keys[k] || !input.typing());
+            if (down != m_keys[k])
+            {
+                m_keys[k] = down;
+                std::string name = Input::keyName(static_cast<Key>(k));
+                const Arg key[] = { Arg(static_cast<void*>(&name)), Arg(down) };
+                callWith(entry, "void onKey(const string &in, bool)", key, 2);
+            }
+        }
+        // What was typed, as UTF-8, without Backspace, Enter and the like.
+        std::string text;
+        for (u32 i = 0; i < input.typedCount(); i++)
+        {
+            const u32 c = input.typed(i);
+            if (c < 32 || c == 127 || (c >= 0xD800 && c < 0xE000) || c > 0x10FFFF)
+            {
+                continue;
+            }
+            char bytes[4];
+            text.append(bytes, utf8Put(bytes, c));
+        }
+        if (!text.empty() && !entry.failed)
+        {
+            const Arg typed[] = { Arg(static_cast<void*>(&text)) };
+            callWith(entry, "void onText(const string &in)", typed, 1);
+        }
+        // Posted events: those posted while these run wait for the next update.
+        std::vector<std::pair<std::string, std::string>> events;
+        events.swap(m_events);
+        for (auto& e : events)
+        {
+            if (entry.failed)
+            {
+                break;
+            }
+            const Arg both[] = { Arg(static_cast<void*>(&e.first)), Arg(static_cast<void*>(&e.second)) };
+            callWith(entry, "void onEvent(const string &in, const string &in)", both, 2);
+        }
+    }
+
+    void Screens::post(const char* name, const char* value)
+    {
+        if (m_events.size() < 256)
+        {
+            m_events.emplace_back(name, value);
+        }
+    }
+
+    bool Screens::quit()
+    {
+        if (!m_canQuit)
+        {
+            return false;
+        }
+        m_quit = true;
+        return true;
+    }
+
+    bool Screens::closeAsked()
+    {
+        if (m_depth == 0)
+        {
+            return true;
+        }
+        Entry& entry = m_stack[m_depth - 1];
+        if (entry.loading || m_menuOpen)
+        {
+            return true;
+        }
+        bool keep = false;
+        callWith(entry, "bool onQuit()", nullptr, 0, &keep);
+        return !keep || entry.failed;
+    }
+
     void Screens::fail(Entry& entry)
     {
         entry.failed = true;
@@ -809,6 +1036,14 @@ namespace nx
     }
 
     // --- Running ---
+
+    void Screens::sleep(bool asleep)
+    {
+        if (m_depth > 0 && !m_stack[m_depth - 1].failed)
+        {
+            callOptional(m_stack[m_depth - 1], asleep ? "void onSleep()" : "void onWake()");
+        }
+    }
 
     void Screens::update(float dt)
     {
@@ -838,9 +1073,10 @@ namespace nx
         }
         else
         {
+            deliver(entry);
             enter(entry);
             // First, so that what it does with a press isn't done again by the screen.
-            if (entry.ui && !entry.ui->update(dt))
+            if (!entry.failed && entry.ui && !entry.ui->update(dt))
             {
                 fail(entry);
             }
@@ -935,12 +1171,39 @@ namespace nx
             m_menuChoice = (m_menuChoice + count - 1) % count;
         }
         const bool broken = m_stack[m_depth - 1].failed;
+        // A mouse that moves over an item lights it; one pressed and let go on the same item, or a finger, chooses it.
+        bool picked = false;
+        const InputState& raw = input.raw();
+        if (raw.hasMouse)
+        {
+            const int under = menuItemAt(broken, count, raw.mouseX, raw.mouseY);
+            if (under >= 0 && (raw.mouseX != m_menuMouseX || raw.mouseY != m_menuMouseY))
+            {
+                m_menuChoice = static_cast<u32>(under);
+            }
+            m_menuMouseX = raw.mouseX;
+            m_menuMouseY = raw.mouseY;
+            if (input.mousePressed(0))
+            {
+                m_menuPressed = under;
+            }
+            else if (input.mouseReleased(0))
+            {
+                picked = under >= 0 && under == m_menuPressed;
+                m_menuChoice = picked ? static_cast<u32>(under) : m_menuChoice;
+                if (picked)
+                {
+                    input.touchPad().click();
+                }
+                m_menuPressed = -1;
+            }
+        }
         if (!broken && (input.pressed(Action::Menu) || input.pressed(Action::Cancel)))
         {
             setMenu(false);
             input.consume();
         }
-        else if (input.pressed(Action::Accept))
+        else if (picked || input.pressed(Action::Accept))
         {
             const char* item = items[m_menuChoice];
             input.consume();
@@ -966,11 +1229,40 @@ namespace nx
         }
     }
 
+    int Screens::menuItemAt(bool broken, u32 count, float x, float y)
+    {
+        // The menus are drawn 720 high, as wide as the screen's shape.
+        const Canvas& canvas = *m_services->canvas;
+        const float scale = 720 / canvas.pixelHeight(), width = canvas.pixelWidth() * scale;
+        x *= scale;
+        y *= scale;
+        asIScriptFunction* function = broken ? m_errorItemAt : m_pauseItemAt;
+        if (function)
+        {
+            int at = -1;
+            const ScriptHost::Argument arguments[] = { width, static_cast<int>(count), x, y };
+            if (m_services->host->callWith(function, arguments, 4, &at))
+            {
+                return at >= 0 && static_cast<u32>(at) < count ? at : -1;
+            }
+        }
+        // As drawPlain draws them.
+        for (u32 i = 0; i < count; i++)
+        {
+            const float top = 440 + static_cast<float>(i) * 44;
+            if (x >= 60 && x < 460 && y >= top - 6 && y < top + 38)
+            {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
     void Screens::loadMenu()
     {
         ScriptHost& host = *m_services->host;
         host.discard("menu");
-        m_drawPause = m_drawLoading = m_drawError = nullptr;
+        m_drawPause = m_drawLoading = m_drawError = m_pauseItemAt = m_errorItemAt = nullptr;
         char path[192];
         FileData source;
         std::string error;
@@ -996,6 +1288,8 @@ namespace nx
         m_drawPause = host.find("menu", "void drawPause(Canvas@, const string &in, const array<string> &in, int)");
         m_drawLoading = host.find("menu", "void drawLoading(Canvas@, const string &in, float)");
         m_drawError = host.find("menu", "void drawError(Canvas@, const string &in, const string &in, const array<string> &in, int)");
+        m_pauseItemAt = host.find("menu", "int pauseItemAt(float, uint, float, float)");
+        m_errorItemAt = host.find("menu", "int errorItemAt(float, uint, float, float)");
     }
 
     // kind: 0 the menu, 1 loading, 2 the error screen.

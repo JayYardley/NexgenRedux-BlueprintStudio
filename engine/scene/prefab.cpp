@@ -37,9 +37,19 @@ namespace nx
 
         bool readBlend(Json json, gpu::Blend& out)
         {
+            static const char* const kNames[] = { "none", "alpha", "add", "multiply", "screen", "subtract", "lighten", "darken", "premultiplied" };
+            static_assert(sizeof(kNames) / sizeof(kNames[0]) == static_cast<size_t>(gpu::Blend::Count));
             const char* text = json.text();
-            out = strcmp(text, "add") == 0 ? gpu::Blend::Additive : strcmp(text, "none") == 0 ? gpu::Blend::None : gpu::Blend::Alpha;
-            return strcmp(text, "add") == 0 || strcmp(text, "none") == 0 || strcmp(text, "alpha") == 0;
+            for (u32 i = 0; i < static_cast<u32>(gpu::Blend::Count); i++)
+            {
+                if (strcmp(text, kNames[i]) == 0)
+                {
+                    out = static_cast<gpu::Blend>(i);
+                    return true;
+                }
+            }
+            out = gpu::Blend::Alpha;
+            return false;
         }
     }
 
@@ -122,25 +132,9 @@ namespace nx
     {
         const char* name = json.text();
         char path[192];
-        if (engineAssetName(name))
+        if (strncmp(name, "http", 4) == 0 || !resolveAssetName(m_folder, name, path, sizeof(path)))
         {
-            snprintf(path, sizeof(path), "engine/%s", name + 7);
-        }
-        else if (sharedAssetName(name) && strstr(name, "..") == nullptr)
-        {
-            sharedAssetPath(m_folder,name+7,path,sizeof(path));
-        }
-        else if (strncmp(name, "asset:", 6) == 0)
-        {
-            snprintf(path, sizeof(path), "%s/asset/%s", m_folder, name + 6);
-        }
-        else if (strncmp(name, "own:", 4) == 0 && strstr(name, "..") == nullptr)
-        {
-            snprintf(path, sizeof(path), "own/%s", name + 4);
-        }
-        else
-        {
-            fail(file, json.line(), "%s: asset names start with asset:, shared:, engine: or own:", name);
+            fail(file, json.line(), "%s: asset names start with asset:, shared:, engine: or own:, and stay in their folder", name);
             return nullptr;
         }
         return type == AssetType::Font ? m_assets.font(path, size) : type == AssetType::Model ? m_assets.model(path) : type == AssetType::Sound ? m_assets.sound(path) : m_assets.texture(path);
@@ -263,7 +257,7 @@ namespace nx
             {
                 if (!readBlend(v, p.visual.blend))
                 {
-                    return fail(file, v.line(), "%s isn't a blend: use alpha, add or none", v.text());
+                    return fail(file, v.line(), "%s isn't a blend: use alpha, add, none, multiply, screen, subtract, lighten, darken or premultiplied", v.text());
                 }
             }
             else if (is("color"))
@@ -405,19 +399,31 @@ namespace nx
             }
         }
         const bool ok = readPart(json, p, file);
-        if (!m_parts.push(p) || !ok)
+        if (!m_parts.push(p))
         {
+            // Not kept, so what it holds is let go.
+            if (p.visual.asset)
+            {
+                m_assets.release(p.visual.asset);
+            }
             return ok ? fail(file, json.line(), "%s", "no memory") : false;
+        }
+        if (!ok)
+        {
+            return false;
         }
         for (u32 i = 0; i < extra; i++)
         {
             PrefabPart child = m_parts[from->first + 1 + i];
             child.parent = child.parent - static_cast<i32>(from->first) + static_cast<i32>(self);
+            if (!m_parts.push(child))
+            {
+                return fail(file, json.line(), "%s", "no memory");
+            }
             if (child.visual.asset)
             {
                 m_assets.addRef(child.visual.asset);
             }
-            m_parts.push(child);
         }
         for (Json c = json["children"].first(); c.exists(); c = c.next())
         {
@@ -456,6 +462,16 @@ namespace nx
         s.sizeStart = s.sizeEnd = 8;
         s.colorStart = { 1, 1, 1, 1 };
         s.colorEnd = { 1, 1, 1, 0 };
+        // On every failure the image it took, if any, is let go: the style isn't kept to hold it.
+        const auto letGo = [&](bool result)
+        {
+            if (s.texture)
+            {
+                m_assets.release(s.texture);
+                s.texture = nullptr;
+            }
+            return result;
+        };
         for (Json v = json.first(); v.exists(); v = v.next())
         {
             const char* key = v.key();
@@ -463,6 +479,10 @@ namespace nx
             const Vec2 two = pair(v, {});
             if (is("image"))
             {
+                if (s.texture)
+                {
+                    m_assets.release(s.texture);
+                }
                 s.texture = readAsset(v, AssetType::Texture, 0, file);
                 if (s.texture == nullptr)
                 {
@@ -473,7 +493,7 @@ namespace nx
             {
                 if (!readBlend(v, s.blend))
                 {
-                    return fail(file, v.line(), "%s isn't a blend: use alpha, add or none", v.text());
+                    return letGo(fail(file, v.line(), "%s isn't a blend: use alpha, add, none, multiply, screen, subtract, lighten, darken or premultiplied", v.text()));
                 }
             }
             else if (is("color") || is("colorEnd"))
@@ -481,7 +501,7 @@ namespace nx
                 Color& color = is("color") ? s.colorStart : s.colorEnd;
                 if (!readColor(v, color, file))
                 {
-                    return false;
+                    return letGo(false);
                 }
                 if (is("color") && !json["colorEnd"].exists())
                 {
@@ -535,17 +555,25 @@ namespace nx
             {
                 s.spin = v.number();
             }
+            else if (is("gpu"))
+            {
+                s.gpu = v.flag();
+            }
+            else if (is("most"))
+            {
+                s.most = v.number() < 1 ? 1 : v.number() > 1048576 ? 1048576 : static_cast<u32>(v.number());
+            }
+            else if (is("turbulence"))
+            {
+                s.turbulence = v.number();
+            }
             else
             {
-                if (s.texture)
-                {
-                    m_assets.release(s.texture);
-                }
-                return fail(file, v.line(), "what is \"%s\"?", key);
+                return letGo(fail(file, v.line(), "what is \"%s\"?", key));
             }
         }
         m_drawDirty = true;
-        return m_styles.push(s);
+        return m_styles.push(s) || letGo(false);
     }
 
     bool World::readMap(Json json, const char* file)

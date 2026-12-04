@@ -46,6 +46,10 @@ public partial class MainWindow : Window
         };
         Open.Click += (_, _) => ShowFolder();
         MakeFont.Click += (_, _) => new FontWindow().Show(this);
+        MakeTheme.Click += (_, _) => new ThemeWindow().Show(this);
+        MakeSound.Click += (_, _) => new SoundWindow().Show(this);
+        MakeMusic.Click += (_, _) => new MusicWindow().Show(this);
+        MakePictures.Click += (_, _) => new PicturesWindow().Show(this);
         NewGame.Click += (_, _) => new NewGameWindow().Show(this);
         VersionText.Text = Version();
         Watch.IsCheckedChanged += (_, _) => Rewatch();
@@ -162,21 +166,22 @@ public partial class MainWindow : Window
         _rows.Clear();
         Empty.IsVisible = false;
         Go.Content = "Stop";
-        Progress.IsIndeterminate = true;
-        Progress.Maximum = 1;
-        Progress.Value = 0;
+        Status.Progress.IsVisible = true;
+        Status.Progress.IsIndeterminate = true;
+        Status.Progress.Maximum = 1;
+        Status.Progress.Value = 0;
         Say("Cooking…");
         int seen = 0;
         Cooker cooker = new()
         {
             OnCount = count => Dispatcher.UIThread.Post(() =>
             {
-                Progress.IsIndeterminate = false;
-                Progress.Maximum = Math.Max(1, count);
+                Status.Progress.IsIndeterminate = false;
+                Status.Progress.Maximum = Math.Max(1, count);
             }),
             OnRow = row => Dispatcher.UIThread.Post(() =>
             {
-                Progress.Value = ++seen;
+                Status.Progress.Value = ++seen;
                 if (row.What != "unchanged")
                 {
                     // What went wrong is at the top, where it is seen.
@@ -190,8 +195,8 @@ public partial class MainWindow : Window
         _stop = null;
         stop.Dispose();
         Go.Content = "Cook";
-        Progress.IsIndeterminate = false;
-        Progress.Value = result is null ? 0 : Progress.Maximum;
+        Status.Progress.IsIndeterminate = false;
+        Status.Progress.Value = result is null ? 0 : Status.Progress.Maximum;
         if (result is null)
         {
             Say(cooker.Error, true);
@@ -214,7 +219,7 @@ public partial class MainWindow : Window
     private void Say(string text, bool wrong = false)
     {
         Status.Text = text;
-        Status.Foreground = new SolidColorBrush(Color.Parse(wrong ? "#F0625D" : "#DCE3F2"));
+        Status.Wrong = wrong;
     }
 
     private void Rewatch()

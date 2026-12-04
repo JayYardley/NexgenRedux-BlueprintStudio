@@ -23,14 +23,14 @@ namespace nx
                 m_window=CreateWindowExW(WS_EX_CONTROLPARENT,L"NexgenStudioDebugger",L"Blueprint Studio - Xbox Debugger",
                     WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,820,690,owner,nullptr,wc.hInstance,this);
                 if(!m_window)return false;
-                m_background=CreateSolidBrush(RGB(24,24,27));m_editBrush=CreateSolidBrush(RGB(38,41,48));
+                m_background=CreateSolidBrush(RGB(19,27,40));m_editBrush=CreateSolidBrush(RGB(25,36,52));
                 using DwmAttribute=HRESULT(WINAPI*)(HWND,DWORD,LPCVOID,DWORD);
                 if(HMODULE dwm=LoadLibraryW(L"dwmapi.dll"))
                 {
                     if(auto attribute=reinterpret_cast<DwmAttribute>(reinterpret_cast<void*>(GetProcAddress(dwm,"DwmSetWindowAttribute"))))
                     {
                         const BOOL dark=TRUE;const DWORD corner=3;
-                        const COLORREF caption=RGB(24,24,27),foreground=RGB(230,235,245),border=RGB(48,52,62);
+                        const COLORREF caption=RGB(19,27,40),foreground=RGB(230,235,245),border=RGB(59,79,107);
                         attribute(m_window,20,&dark,sizeof(dark));attribute(m_window,33,&corner,sizeof(corner));
                         attribute(m_window,35,&caption,sizeof(caption));attribute(m_window,36,&foreground,sizeof(foreground));attribute(m_window,34,&border,sizeof(border));
                     }
@@ -459,7 +459,7 @@ namespace nx
                 {
                     const HWND control=reinterpret_cast<HWND>(lParam);
                     const bool edit=message!=WM_CTLCOLORSTATIC||control==self->m_summary||control==self->m_deploySummary;
-                    const HDC dc=reinterpret_cast<HDC>(wParam);SetTextColor(dc,RGB(225,230,240));SetBkColor(dc,edit?RGB(38,41,48):RGB(24,24,27));
+                    const HDC dc=reinterpret_cast<HDC>(wParam);SetTextColor(dc,RGB(225,230,240));SetBkColor(dc,edit?RGB(25,36,52):RGB(19,27,40));
                     if(self->m_background&&self->m_editBrush)return reinterpret_cast<LRESULT>(edit?self->m_editBrush:self->m_background);
                 }
                 if(message==WM_DRAWITEM)
@@ -468,7 +468,7 @@ namespace nx
                     if(item->CtlType==ODT_BUTTON)
                     {
                         const bool disabled=(item->itemState&ODS_DISABLED)!=0,pressed=(item->itemState&ODS_SELECTED)!=0;
-                        HBRUSH brush=CreateSolidBrush(disabled?RGB(41,43,49):pressed?RGB(45,79,112):RGB(57,66,82));
+                        HBRUSH brush=CreateSolidBrush(disabled?RGB(31,40,53):pressed?RGB(38,79,128):RGB(35,49,70));
                         FillRect(item->hDC,&item->rcItem,brush);DeleteObject(brush);
                         SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,disabled?RGB(130,136,148):RGB(240,244,252));
                         wchar_t label[160]={};GetWindowTextW(item->hwndItem,label,160);RECT rect=item->rcItem;

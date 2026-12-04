@@ -1,4 +1,5 @@
 #include "platform/posix/platform_posix.h"
+#include "platform/posix/spawn.h"
 #include "base/log.h"
 
 #include <dirent.h>
@@ -9,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <spawn.h>
@@ -71,17 +73,23 @@ namespace nx
         }
     }
 
-    // Written beside the old one and then swapped in, so a crash never leaves half a file.
-    static bool swapIn(const char* full, const char* fresh, const char* name, const void* data, size_t size)
+    // Written whole and on the disk before it returns, so that what is renamed over another is never half a file.
+    static bool writeFlushed(const char* path, const char* name, const void* data, size_t size)
     {
-        FILE* file = fopen(fresh, "wb");
+        FILE* file = fopen(path, "wb");
         if (file == nullptr)
         {
             NX_ERROR("cannot write %s (%s)", name, strerror(errno));
             return false;
         }
-        const bool ok = fwrite(data, 1, size, file) == size;
-        return fclose(file) == 0 && ok && rename(fresh, full) == 0;
+        const bool ok = fwrite(data, 1, size, file) == size && fflush(file) == 0 && fsync(fileno(file)) == 0;
+        return fclose(file) == 0 && ok;
+    }
+
+    // Written beside the old one and then swapped in, so a crash never leaves half a file.
+    static bool swapIn(const char* full, const char* fresh, const char* name, const void* data, size_t size)
+    {
+        return writeFlushed(fresh, name, data, size) && rename(fresh, full) == 0;
     }
 
     PlatformPosix::~PlatformPosix(){releaseBlueprintLease();pollBlueprintProcess();}
@@ -211,31 +219,78 @@ namespace nx
         return static_cast<u64>(time.tv_sec) * 1000000000u + static_cast<u64>(time.tv_nsec);
     }
 
-    bool PlatformPosix::loadSave(const char* name, FileData& out)
+    bool PlatformPosix::loadSave(const char* name, FileData& out) { return loadSafely(name, out); }
+
+    bool PlatformPosix::writeSave(const char* name, const void* data, size_t size) { return writeSafely(name, data, size); }
+
+    bool PlatformPosix::readCopy(const char* name, Copy copy, FileData& out)
     {
         char full[kMaxPath];
-        return savePath(name, "", full) && readWhole(full, out, MemTag::General);
+        return savePath(name, copy == Copy::Fresh ? ".new" : "", full) && readWhole(full, out, MemTag::General);
     }
 
-    bool PlatformPosix::writeSave(const char* name, const void* data, size_t size)
+    bool PlatformPosix::hasData(const char* name, Copy copy)
     {
         char full[kMaxPath];
+        struct stat info = {};
+        return savePath(name, copy == Copy::Fresh ? ".new" : "", full) && stat(full, &info) == 0 && S_ISREG(info.st_mode) && info.st_size > 0;
+    }
+
+    bool PlatformPosix::writeFresh(const char* name, const void* data, size_t size)
+    {
         char fresh[kMaxPath];
-        if (!savePath(name, "", full) || !savePath(name, ".new", fresh))
+        if (!savePath(name, ".new", fresh))
         {
             return false;
         }
         makeFolders(m_saves);
-        return swapIn(full, fresh, name, data, size);
+        return writeFlushed(fresh, name, data, size);
+    }
+
+    bool PlatformPosix::putInPlace(const char* name)
+    {
+        char full[kMaxPath];
+        char fresh[kMaxPath];
+        return savePath(name, "", full) && savePath(name, ".new", fresh) && rename(fresh, full) == 0;
     }
 
     void PlatformPosix::removeSave(const char* name)
     {
+        // The fresh copy first, so that it is never read in place of one that is gone.
         char full[kMaxPath];
+        if (savePath(name, ".new", full))
+        {
+            unlink(full);
+        }
         if (savePath(name, "", full))
         {
             unlink(full);
         }
+    }
+
+    void PlatformPosix::listSaves(const char* prefix, FolderCallback callback, void* user)
+    {
+        DIR* folder = opendir(m_saves);
+        if (folder == nullptr)
+        {
+            return;
+        }
+        while (const dirent* entry = readdir(folder))
+        {
+            std::string name;
+            if (isSave(entry->d_name, prefix, name))
+            {
+                callback(name.c_str(), user);
+            }
+        }
+        closedir(folder);
+    }
+
+    u64 PlatformPosix::saveTime(const char* name)
+    {
+        char full[kMaxPath];
+        struct stat info = {};
+        return savePath(name, "", full) && stat(full, &info) == 0 ? static_cast<u64>(info.st_mtime) : 0;
     }
 
     bool PlatformPosix::setSaveFolder(const char* path)
@@ -245,7 +300,31 @@ namespace nx
         return length > 0 && static_cast<size_t>(length) < sizeof(m_saves);
     }
 
-    void PlatformPosix::keepOwn(const char* from)
+    std::vector<std::string> PlatformPosix::keepFolder(const std::string& folder)
+    {
+        std::vector<std::string> names;
+        DIR* dir = opendir(folder.c_str());
+        if (dir == nullptr)
+        {
+            return names;
+        }
+        while (dirent* entry = readdir(dir))
+        {
+            if (entry->d_name[0] == '.' || names.size() >= 1024)
+            {
+                continue;
+            }
+            const std::string name = keepOwn((folder + "/" + entry->d_name).c_str(), false);
+            if (!name.empty())
+            {
+                names.push_back("own:" + name);
+            }
+        }
+        closedir(dir);
+        return names;
+    }
+
+    std::string PlatformPosix::keepOwn(const char* from, bool dropped)
     {
         // Under names that are the same on every machine.
         const char* slash = strrchr(from, '/');
@@ -258,13 +337,13 @@ namespace nx
         if (stat(from, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size > 64 * 1024 * 1024 || name.empty() || name.size() > 60 || name[0] == '.')
         {
             NX_WARN("a file that was dropped is too large, or isn't one");
-            return;
+            return {};
         }
         FileData data;
         char folder[kMaxPath], full[kMaxPath + 96], fresh[kMaxPath + 102];
         if (!mediaPath("own", folder) || !readWhole(from, data, MemTag::General))
         {
-            return;
+            return {};
         }
         makeFolders(folder);
         if(m_blueprintLease>=0||protectedBlueprintDrop(name))
@@ -275,9 +354,9 @@ namespace nx
             char temporary[kMaxPath+32];
             snprintf(temporary,sizeof(temporary),"%s/.bp-drop-XXXXXX",folder);
             const int fd=mkstemp(temporary);
-            if(fd<0){NX_WARN("cannot stage dropped Blueprint file");return;}
+            if(fd<0){NX_WARN("cannot stage dropped Blueprint file");return {};}
             FILE* out=fdopen(fd,"wb");
-            if(!out){close(fd);unlink(temporary);return;}
+            if(!out){close(fd);unlink(temporary);return {};}
             const bool written=fwrite(data.data,1,data.size,out)==data.size;
             const bool closed=fclose(out)==0;
             if(written&&closed)
@@ -287,23 +366,64 @@ namespace nx
                     const auto candidate=blueprintDropName(name,attempt);
                     snprintf(full,sizeof(full),"%s/%s",folder,candidate.c_str());
                     if(link(temporary,full)==0)
-                    {m_dropped.push_back(candidate);unlink(temporary);return;}
+                    {if(dropped)m_dropped.push_back(candidate);unlink(temporary);return candidate;}
                     if(errno!=EEXIST)break;
                     FileData existing;
                     if(readWhole(full,existing,MemTag::General)&&existing.size==data.size&&
                         (!data.size||memcmp(existing.data,data.data,data.size)==0))
-                    {m_dropped.push_back(candidate);unlink(temporary);return;}
+                    {if(dropped)m_dropped.push_back(candidate);unlink(temporary);return candidate;}
                 }
             }
             unlink(temporary);
-            NX_WARN("cannot keep dropped Blueprint file without replacing existing data");return;
+            NX_WARN("cannot keep dropped Blueprint file without replacing existing data");return {};
         }
         snprintf(full, sizeof(full), "%s/%s", folder, name.c_str());
         snprintf(fresh, sizeof(fresh), "%s.new", full);
-        if (swapIn(full, fresh, name.c_str(), data.data, data.size))
+        if (!swapIn(full, fresh, name.c_str(), data.data, data.size))
+        {
+            return {};
+        }
+        if (dropped)
         {
             m_dropped.push_back(name);
         }
+        return name;
+    }
+
+    bool PlatformPosix::runAway(const std::vector<std::string>& words) { return posix::runAway(words); }
+
+    std::string PlatformPosix::runForText(const std::vector<std::string>& words)
+    {
+        // As the shell would have them, each in single quotes.
+        std::string line;
+        for (const std::string& w : words)
+        {
+            line += line.empty() ? "'" : " '";
+            for (const char c : w)
+            {
+                line += c == '\'' ? std::string("'\\''") : std::string(1, c);
+            }
+            line += "'";
+        }
+        line += " 2>/dev/null";
+        FILE* pipe = popen(line.c_str(), "r");
+        if (pipe == nullptr)
+        {
+            return {};
+        }
+        std::string out;
+        char chunk[512];
+        size_t got;
+        while ((got = fread(chunk, 1, sizeof(chunk), pipe)) > 0 && out.size() < 8192)
+        {
+            out.append(chunk, got);
+        }
+        pclose(pipe);
+        while (!out.empty() && (out.back() == '\n' || out.back() == '\r'))
+        {
+            out.pop_back();
+        }
+        return out;
     }
 
     bool PlatformPosix::takeDropped(std::string& name)

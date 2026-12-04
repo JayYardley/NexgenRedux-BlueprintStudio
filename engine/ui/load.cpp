@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include <cmath>
+#include <cstdlib>
 #include <string.h>
 
 // Pages, themes and words from files. A name that means nothing is an error with its line.
@@ -219,14 +220,25 @@ namespace nx
             resolution=static_cast<unsigned>(n);
             root=root["page"];
         }
-        if(!root.isArray())return build(root,into,path,screen,designOnly)!=nullptr||rollback();
-        for(Json v=root.first();v.exists();v=v.next())
+        if(!root.isArray())
+        {
+            if(!build(root,into,path,screen,designOnly))return rollback();
+        }
+        else for(Json v=root.first();v.exists();v=v.next())
             if(!build(v,into,path,screen,designOnly))return rollback();
-        if(!designOnly&&resolution<uiDesignResolutionCount)m_designResolution=resolution;
+        if(!designOnly)
+        {
+            if(resolution<uiDesignResolutionCount)m_designResolution=resolution;
+            for(u32 i=previous;i<into.children.count();++i)
+            {
+                auto* instance=into.children[i];instance->instanceRoot=true;
+                beginLifecycle(*instance);
+            }
+        }
         return true;
     }
 
-    Widget* Ui::build(Json v, Widget& into, const char* file, asIScriptObject* screen,bool designOnly)
+    Widget* Ui::build(Json v, Widget& into, const char* file, asIScriptObject* screen,bool designOnly,asIScriptObject* receiver)
     {
         u32 which = 0;
         constexpr u32 kCount = sizeof(kKinds) / sizeof(kKinds[0]);
@@ -247,6 +259,24 @@ namespace nx
             return nullptr;
         }
         w->release();   // its parent has it
+        if(!receiver||v["instanceRoot"].flag())receiver=screen;
+        const auto scriptClass=v["scriptClass"];
+        if(scriptClass.exists())
+        {
+            const std::string name=scriptClass.text();
+            if(!scriptClass.isString()||name.rfind("BP_Widget_",0)!=0||!v["instanceRoot"].flag())
+            {fail(file,v.line(),"invalid independent widget script class",name.c_str());return nullptr;}
+            if(!designOnly)
+            {
+                auto* module=screen?screen->GetObjectType()->GetModule():nullptr;
+                auto* type=module?module->GetTypeInfoByName(name.c_str()):nullptr;
+                if(!type||!(type->GetFlags()&asOBJ_SCRIPT_OBJECT))
+                {fail(file,v.line(),"missing independent widget script class",name.c_str());return nullptr;}
+                w->scriptInstance=static_cast<asIScriptObject*>(m_host.engine()->CreateScriptObject(type));
+                if(!w->scriptInstance){fail(file,v.line(),"could not create widget script instance",name.c_str());return nullptr;}
+                receiver=w->scriptInstance;
+            }
+        }
         if(strcmp(kKinds[which].name,"scaleBox")==0)w->scaleMode=UiScaleMode::Fit;
         w->sizeBox=strcmp(kKinds[which].name,"sizeBox")==0||w->scaleMode!=UiScaleMode::None;
         if(w->sizeBox&&(!main.isArray()||main.count()>1))
@@ -262,7 +292,7 @@ namespace nx
                 page->release();
                 for (Json c = t["page"].first(); c.exists(); c = c.next())
                 {
-                    if (build(c, *page, file, screen, designOnly) == nullptr)
+                    if (build(c, *page, file, screen, designOnly,receiver) == nullptr)
                     {
                         return nullptr;
                     }
@@ -273,7 +303,7 @@ namespace nx
         {
             for (Json c = main.first(); c.exists(); c = c.next())
             {
-                if (build(c, *w, file, screen, designOnly) == nullptr)
+                if (build(c, *w, file, screen, designOnly,receiver) == nullptr)
                 {
                     return nullptr;
                 }
@@ -318,13 +348,13 @@ namespace nx
         {
             const char* key = p.key();
             const struct { const char* name; float* number; } numbers[] = {
-                { "width", &w->width }, { "height", &w->height }, { "minWidth", &w->minWidth }, { "maxWidth", &w->maxWidth }, { "minHeight", &w->minHeight }, { "maxHeight", &w->maxHeight }, { "grow", &w->grow }, { "gap", &w->gap },
+                { "translateX", &w->translateX }, { "translateY", &w->translateY }, { "width", &w->width }, { "height", &w->height }, { "minWidth", &w->minWidth }, { "maxWidth", &w->maxWidth }, { "minHeight", &w->minHeight }, { "maxHeight", &w->maxHeight }, { "grow", &w->grow }, { "gap", &w->gap },
                 { "columnWidth", &w->columnWidth }, { "value", &w->value }, { "low", &w->low }, { "high", &w->high }, { "step", &w->step }, { "rowHeight", &w->rowHeight },
             };
-            const struct { const char* name; bool* flag; } flags[] = { { "visible", &w->visible }, { "enabled", &w->enabled }, { "checked", &w->checked }, { "wrap", &w->wrap }, { "secret", &w->secret }, { "numeric", &w->numeric } };
+            const struct { const char* name; bool* flag; } flags[] = { { "studioLayout", &w->studioLayout }, { "visible", &w->visible }, { "enabled", &w->enabled }, { "checked", &w->checked }, { "wrap", &w->wrap }, { "secret", &w->secret }, { "numeric", &w->numeric }, { "instanceRoot", &w->instanceRoot } };
             const struct { const char* name; UiPlace* place; } places[] = { { "align", &w->align }, { "justify", &w->justify }, { "self", &w->self } };
-            const struct { const char* name; UiEvent event; } events[] = { { "click", UiEvent::Click }, { "change", UiEvent::Change }, { "focus", UiEvent::Focus }, { "done", UiEvent::Done }, { "draw", UiEvent::Draw }, { "makeRow", UiEvent::Row } };
-            bool known = strcmp(key, kKinds[which].name) == 0 || strcmp(key, "style") == 0;
+            const struct { const char* name; UiEvent event; } events[] = { { "click", UiEvent::Click }, { "change", UiEvent::Change }, { "focus", UiEvent::Focus }, { "done", UiEvent::Done }, { "draw", UiEvent::Draw }, { "makeRow", UiEvent::Row }, { "construct", UiEvent::Construct }, { "destruct", UiEvent::Destruct } };
+            bool known = strcmp(key, kKinds[which].name) == 0 || strcmp(key, "style") == 0 || strcmp(key,"scriptClass")==0;
             for (const auto& n : numbers)
             {
                 if (strcmp(key, n.name) == 0)
@@ -361,8 +391,8 @@ namespace nx
                     if(designOnly)continue; // Never bind or execute a game method in the designer.
                     char declaration[96];
                     snprintf(declaration, sizeof(declaration), e.event == UiEvent::Draw ? "void %s(Canvas@, Widget@)" : e.event == UiEvent::Row ? "void %s(Widget@, int)" : "void %s(Widget@)", p.text());
-                    asIScriptFunction* method = screen ? screen->GetObjectType()->GetMethodByDecl(declaration) : nullptr;
-                    asIScriptFunction* bound = method ? m_host.engine()->CreateDelegate(method, screen) : nullptr;
+                    asIScriptFunction* method = receiver ? receiver->GetObjectType()->GetMethodByDecl(declaration) : nullptr;
+                    asIScriptFunction* bound = method ? m_host.engine()->CreateDelegate(method, receiver) : nullptr;
                     if (bound == nullptr)
                     {
                         fail(file, p.line(), "isn't a method of the screen that takes what it should", p.text());
@@ -371,7 +401,34 @@ namespace nx
                     w->setEvent(e.event, bound);
                 }
             }
-            if (strcmp(key, "id") == 0) w->id = p.text();
+            if(strcmp(key,"widgetLocals")==0)
+            {
+                if(!p.isArray()||p.count()>32){fail(file,p.line(),"invalid widget local declarations",key);return nullptr;}
+                if(!designOnly)for(auto field=p.first();field.exists();field=field.next())
+                {
+                    const std::string name=field["name"].text(),type=field["type"].text(),value=field["value"].text();
+                    const auto localType=type=="int"?Widget::LocalType::Int:type=="float"?Widget::LocalType::Float:type=="bool"?Widget::LocalType::Bool:Widget::LocalType::Text;
+                    if(!field["name"].isString()||!field["type"].isString()||!field["value"].isString()||
+                        (type!="int"&&type!="float"&&type!="bool"&&type!="string")||value.size()>256||w->localState(name,localType))
+                    {fail(file,field.line(),"invalid widget local declaration",name.c_str());return nullptr;}
+                    auto* slot=w->writableLocalState(name,localType);
+                    if(!slot){fail(file,field.line(),"invalid widget local name or type",name.c_str());return nullptr;}
+                    if(type=="string")slot->text=value;
+                    else if(type=="bool")
+                    {
+                        if(value!="true"&&value!="false"){fail(file,field.line(),"invalid Boolean default",name.c_str());return nullptr;}
+                        slot->number=value=="true"?1:0;
+                    }
+                    else
+                    {
+                        char* end=nullptr;const double n=std::strtod(value.c_str(),&end);
+                        if(value.empty()||!end||*end||!std::isfinite(n)||(type=="int"&&(std::floor(n)!=n||n<-2147483648.0||n>2147483647.0))||(type=="float"&&std::abs(n)>3.402823466e38))
+                        {fail(file,field.line(),"invalid numeric default",name.c_str());return nullptr;}
+                        slot->number=n;
+                    }
+                }
+            }
+            else if (strcmp(key, "id") == 0) w->id = p.text();
             else if (strcmp(key, "text") == 0) w->setText(p.text());
             else if (strcmp(key, "hint") == 0) w->hint = p.text();
             else if (strcmp(key, "icon") == 0)

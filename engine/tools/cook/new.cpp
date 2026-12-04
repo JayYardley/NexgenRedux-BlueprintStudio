@@ -53,6 +53,7 @@ namespace
         { "topdown", "a title screen, and a dungeon seen from above, of a scene file: coins, slimes, a key for locked doors, stairs down" },
         { "digger", "a title screen, and a mine of rows of letters: dig, gather gems, keep from under falling rocks, get out" },
         { "menus", "a game's shell of the engine's widgets: a title menu, options kept between runs, credits, and a screen for the game" },
+        { "lantern", "a whole small game to learn from: a garden puzzle of mirrors and lanterns, eight gardens, a title, garden list, options and credits, saves, sounds and its own tracker music" },
     };
 
     fs::path pathOf(const std::string& text) { return fs::path(std::u8string(text.begin(), text.end())); }
@@ -92,6 +93,14 @@ namespace
             if (c == '"' || c == '\\') out += '\\';
             out += static_cast<unsigned char>(c) < 32 ? ' ' : c;
         }
+        return out;
+    }
+
+    // On one line, for a comment.
+    std::string oneLine(const std::string& text)
+    {
+        std::string out;
+        for (const char c : text) out += static_cast<unsigned char>(c) < 32 ? ' ' : c;
         return out;
     }
 
@@ -206,8 +215,12 @@ int cookNew(int argc, char** argv)
         }
         else if (strncmp(f.path, prefix.c_str(), prefix.size()) == 0)
         {
+            // Inside quotes (JSON, and AngelScript's strings, which escape the same way) a " or \ is escaped;
+            // what is left, the scripts' first-line comments, has the title as it is, on one line.
+            const std::string inside = jsonInside(title);
             const bool json = pathOf(f.path).extension() == ".json";
-            text = replaced(text, "{{TITLE}}", json ? jsonInside(title) : title);
+            text = replaced(text, "\"{{TITLE}}\"", "\"" + inside + "\"");
+            text = replaced(text, "{{TITLE}}", json ? inside : oneLine(title));
             where = media / folder / pathOf(f.path + prefix.size());
             count++;
         }

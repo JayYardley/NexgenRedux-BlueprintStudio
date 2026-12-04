@@ -1,12 +1,14 @@
 #include "test.h"
 
-#include "assets/formats.h"
 #include "audio/audio.h"
 #include "audio/decoder.h"
+#include "audio/tracker.h"
 #include "base/memory.h"
 #include "base/thread.h"
+#include "formats/adpcm.h"
 
 #include <math.h>
+#include <algorithm>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
@@ -560,16 +562,271 @@ NX_TEST(mixingRunsOnItsOwnThread)
     freeSound(sounds[1]);
 }
 
+namespace
+{
+    // A MOD of one pattern, four channels: a square wave at C-4 (period 428), then at C-5 from row 32. Its wave is 32
+    // samples, or as many as asked.
+    std::string makeMod(u32 wave = 32, int effect = 0, int param = 0)
+    {
+        std::string m(1084, '\0');
+        memcpy(&m[0], "test", 4);
+        // Sample 1: 32 samples a wave, 64 of them, looped all through.
+        const u32 words = 32 * 64 / 2;
+        m[20 + 22] = static_cast<char>(words >> 8);
+        m[20 + 23] = static_cast<char>(words & 0xFF);
+        m[20 + 25] = 64;
+        m[20 + 28] = static_cast<char>(words >> 8);
+        m[20 + 29] = static_cast<char>(words & 0xFF);
+        m[950] = 1;   // one order: pattern 0
+        memcpy(&m[1080], "M.K.", 4);
+        std::string pattern(64 * 4 * 4, '\0');
+        const auto note = [&](int row, int period) {
+            char* c = &pattern[static_cast<size_t>(row) * 16];
+            c[0] = static_cast<char>(period >> 8);
+            c[1] = static_cast<char>(period & 0xFF);
+            c[2] = 0x10;   // sample 1
+        };
+        note(0, 428);
+        note(32, 214);
+        pattern[2] = static_cast<char>(pattern[2] | effect);   // the first note's effect
+        pattern[3] = static_cast<char>(param);
+        m += pattern;
+        for (u32 i = 0; i < words * 2; i++)
+        {
+            m += static_cast<char>(i % wave < wave / 2 ? 100 : -100);
+        }
+        return m;
+    }
+
+    // How often a sound crosses zero going up, a second, in so many frames from one.
+    double pitch(const i16* stereo, u32 from, u32 count)
+    {
+        u32 ups = 0;
+        for (u32 i = from + 1; i < from + count; i++)
+        {
+            ups += stereo[(i - 1) * 2] < 0 && stereo[i * 2] >= 0;
+        }
+        return ups * 48000.0 / count;
+    }
+}
+
+NX_TEST(trackerMusicPlaysItsNotesAndEnds)
+{
+    const std::string file = makeMod();
+    SoundData* sound = load(file);
+    NX_EXPECT(sound && sound->kind == SoundKind::Tracker && sound->channels == 2 && sound->rate == kMixRate);
+    u32 frames = 0;
+    i16* all = sound ? decodeAll(*sound, frames) : nullptr;
+    // 64 rows of 6 ticks, each 960 frames at 125 a minute: then it would play its one order again, and has ended.
+    NX_EXPECT(all && frames == 64 * 6 * 960);
+    // C-4 is 8363 samples a second through 32 a wave, 261 a second; C-5 twice that.
+    const double low = all ? pitch(all, 4800, 48000) : 0, high = all ? pitch(all, 32 * 6 * 960 + 4800, 48000) : 0;
+    NX_EXPECT(low > 255 && low < 268);
+    NX_EXPECT(high > 512 && high < 534);
+    memFree(all);
+    freeSound(sound);
+    // Not a song: the mark is wrong.
+    std::string broken = file;
+    memcpy(&broken[1080], "NOPE", 4);
+    NX_EXPECT(load(broken) == nullptr);
+}
+
+NX_TEST(trackerPansAndFinetunesByEffects)
+{
+    std::string out(48000 * 2 * 2, '\0');
+    i16* stereo = reinterpret_cast<i16*>(&out[0]);
+    // How loud each side is, over a second.
+    const auto sides = [&](const std::string& file, double& left, double& right) {
+        TrackerSong* song = openTracker(reinterpret_cast<const u8*>(file.data()), file.size());
+        left = right = 0;
+        if (song == nullptr)
+        {
+            return;
+        }
+        playTracker(*song, stereo, 48000);
+        for (u32 i = 0; i < 48000; i++)
+        {
+            left += fabs(stereo[i * 2]);
+            right += fabs(stereo[i * 2 + 1]);
+        }
+        closeTracker(song);
+    };
+    double left = 0, right = 0;
+    sides(makeMod(32, 0xE, 0x80), left, right);   // E80: all the way left
+    NX_EXPECT(left > 1000000 && right < left / 100);
+    sides(makeMod(32, 0xE, 0x8F), left, right);   // E8F: right
+    NX_EXPECT(right > 1000000 && left < right / 100);
+    // E57: seven eighths of a semitone up, C-4's 261 a second near 275.
+    const std::string fine = makeMod(32, 0xE, 0x57);
+    TrackerSong* song = openTracker(reinterpret_cast<const u8*>(fine.data()), fine.size());
+    NX_EXPECT(song != nullptr);
+    if (song)
+    {
+        playTracker(*song, stereo, 48000);
+        const double heard = pitch(stereo, 4800, 40000);
+        NX_EXPECT(heard > 270 && heard < 282);
+        closeTracker(song);
+    }
+}
+
+NX_TEST(trackerPlaysNotesByThemselves)
+{
+    const std::string file = makeMod();
+    TrackerSong* song = openTracker(reinterpret_cast<const u8*>(file.data()), file.size());
+    NX_EXPECT(song != nullptr);
+    if (song == nullptr)
+    {
+        return;
+    }
+    std::string out(48000 * 2 * 2, '\0');
+    i16* stereo = reinterpret_cast<i16*>(&out[0]);
+    // C-5 on the second channel, as typed: heard at its pitch, and the song not going on.
+    playTrackerNote(*song, 1, 1, 61);
+    mixTrackerNotes(*song, stereo, 48000);
+    const double heard = pitch(stereo, 4800, 40000);
+    NX_EXPECT(heard > 512 && heard < 534);
+    u32 order = 9, row = 9;
+    trackerPosition(*song, order, row);
+    NX_EXPECT(order == 0 && row == 0);
+    // Let go: it dies away, to nothing.
+    playTrackerNote(*song, 1, 0, 0);
+    mixTrackerNotes(*song, stereo, 48000);
+    bool quiet = true;
+    for (u32 i = 24000 * 2; i < 48000 * 2; i++)
+    {
+        quiet = quiet && stereo[i] == 0;
+    }
+    NX_EXPECT(quiet);
+    // And every note at once.
+    playTrackerNote(*song, 0, 1, 49);
+    playTrackerNote(*song, 3, 1, 37);
+    quietTracker(*song);
+    mixTrackerNotes(*song, stereo, 48000);
+    quiet = true;
+    for (u32 i = 24000 * 2; i < 48000 * 2; i++)
+    {
+        quiet = quiet && stereo[i] == 0;
+    }
+    NX_EXPECT(quiet);
+    // A channel it hasn't, or no note: nothing.
+    playTrackerNote(*song, 31, 1, 49);
+    closeTracker(song);
+}
+
+NX_TEST(trackerLoopsMutesAndTakesChangesAsItPlays)
+{
+    const std::string file = makeMod(), slower = makeMod(64);
+    const u32 pattern = 64 * 6 * 960;
+    std::string out(static_cast<size_t>(pattern) * 2 * 2 * 2, '\0');
+    i16* stereo = reinterpret_cast<i16*>(&out[0]);
+    TrackerSong* song = openTracker(reinterpret_cast<const u8*>(file.data()), file.size());
+    NX_EXPECT(song != nullptr);
+    if (song == nullptr)
+    {
+        return;
+    }
+    // The pattern again and again: twice it, and on.
+    loopTracker(*song, TrackerLoop::Pattern);
+    NX_EXPECT(playTracker(*song, stereo, pattern * 2) == pattern * 2);
+    // Once: it ends where the pattern does, on its last row.
+    seekTracker(*song, 0, 60);
+    loopTracker(*song, TrackerLoop::PatternOnce);
+    NX_EXPECT(playTracker(*song, stereo, pattern) == 4 * 6 * 960);
+    u32 order = 9, row = 0;
+    trackerPosition(*song, order, row);
+    NX_EXPECT(order == 0 && row == 63);
+    // The song round again as it would end.
+    seekTracker(*song, 0, 0);
+    loopTracker(*song, TrackerLoop::Song);
+    NX_EXPECT(playTracker(*song, stereo, pattern * 2) == pattern * 2);
+    // Muted, its one channel isn't heard.
+    seekTracker(*song, 0, 0);
+    muteTracker(*song, 0, true);
+    playTracker(*song, stereo, 48000);
+    bool silent = true;
+    for (u32 i = 0; i < 48000 * 2; i++)
+    {
+        silent = silent && stereo[i] == 0;
+    }
+    NX_EXPECT(silent);
+    muteTracker(*song, 0, false);
+    // Changed as it plays: its sample a wave twice as long, heard an octave lower, the note going on.
+    seekTracker(*song, 0, 0);
+    playTracker(*song, stereo, 9600);
+    TrackerSong* edited = openTracker(reinterpret_cast<const u8*>(slower.data()), slower.size());
+    NX_EXPECT(edited && updateTracker(*song, *edited));
+    closeTracker(edited);
+    playTracker(*song, stereo, 48000);
+    const double heard = pitch(stereo, 4800, 40000);
+    NX_EXPECT(heard > 126 && heard < 136);
+    trackerPosition(*song, order, row);
+    NX_EXPECT(order == 0 && row > 0 && row < 32);
+    // Another kind of song, or other channels, isn't taken.
+    std::string eight = makeMod();
+    memcpy(&eight[1080], "8CHN", 4);
+    TrackerSong* other = openTracker(reinterpret_cast<const u8*>(eight.data()), eight.size());
+    NX_EXPECT(other == nullptr || !updateTracker(*song, *other));
+    closeTracker(other);
+    closeTracker(song);
+}
+
+NX_TEST(voicesSeekAndLoopBetweenPoints)
+{
+    Mixer m;
+    i16 samples[48000];
+    for (int i = 0; i < 48000; i++)
+    {
+        samples[i] = static_cast<i16>(sinf(static_cast<float>(i) * 0.06f) * 15000);
+    }
+    SoundData* sounds[2] = { load(makeWav(48000, 1, 48000, 440, 0.5f)), load(makeAdpcm(samples, 48000, 1, 48000)) };
+    for (SoundData* sound : sounds)
+    {
+        NX_EXPECT(sound != nullptr);
+        int owner = 0, l = 0, r = 0;
+        const Voice v = m.audio.play(*sound, &owner, {});
+        m.mix(480, l, r);
+        m.audio.seek(v, 0.5f);
+        m.mix(480, l, r);
+        NX_EXPECT(fabsf(m.audio.position(v) - 0.51f) < 0.005f);
+        // Between two points, over and over, from wherever it is.
+        m.audio.setLoop(v, true, 0.2f, 0.3f);
+        float lowest = 1, highest = 0;
+        for (int i = 0; i < 100; i++)
+        {
+            m.mix(480, l, r);
+            if (i > 60)
+            {
+                lowest = std::min(lowest, m.audio.position(v));
+                highest = std::max(highest, m.audio.position(v));
+            }
+        }
+        NX_EXPECT(m.audio.playing(v) && l > 5000);
+        NX_EXPECT(lowest >= 0.19f && highest <= 0.31f && highest - lowest > 0.05f);
+        // Let go: on to the end, and over.
+        m.audio.setLoop(v, false, 0, 0);
+        for (int i = 0; i < 20; i++)
+        {
+            m.mix(4800, l, r);
+        }
+        NX_EXPECT(!m.audio.playing(v));
+    }
+    m.audio.shutdown();
+    for (SoundData* sound : sounds)
+    {
+        freeSound(sound);
+    }
+}
+
 NX_TEST(decodedSampleBudgetRejectsOversizedAudio)
 {
     SoundData* sound = load(makeWav(12000, 2, 8000, 440, 0.5f));
     NX_EXPECT(sound != nullptr);
     if (!sound) return;
     u32 frames = 123;
-    i16* rejected = decodeAll(*sound, frames, 12000u * 4u - 1u);
+    i16* rejected = decodeAllBytes(*sound, frames, 12000u * 4u - 1u);
     NX_EXPECT(rejected == nullptr && frames == 0);
     memFree(rejected);
-    i16* exact = decodeAll(*sound, frames, 12000u * 4u);
+    i16* exact = decodeAllBytes(*sound, frames, 12000u * 4u);
     NX_EXPECT(exact && frames == 12000);
     if (exact)
     {
@@ -578,4 +835,124 @@ NX_TEST(decodedSampleBudgetRejectsOversizedAudio)
         memFree(exact);
     }
     freeSound(sound);
+}
+
+namespace
+{
+    void putLe(std::string& s, size_t at, u32 v, int bytes)
+    {
+        for (int i = 0; i < bytes; i++)
+        {
+            s[at + i] = static_cast<char>(v >> (8 * i));
+        }
+    }
+
+    // An XM of one empty pattern and so many instruments, each a 263-byte header saying it is instrumentLength long, of
+    // count samples with headers sampleHeader long; and after each, as many 40-byte sample headers as are written,
+    // each saying its sample is sampleBytes long.
+    std::string makeXm(u32 instruments, u32 instrumentLength, u32 count, u32 sampleHeader, u32 written, u32 sampleBytes = 0)
+    {
+        std::string x(336, '\0');
+        memcpy(&x[0], "Extended Module: ", 17);
+        x[37] = 0x1A;
+        putLe(x, 58, 0x104, 2);
+        putLe(x, 60, 276, 4);
+        putLe(x, 64, 1, 2);   // one order
+        putLe(x, 68, 2, 2);   // two channels
+        putLe(x, 70, 1, 2);   // one pattern
+        putLe(x, 72, instruments, 2);
+        putLe(x, 74, 1, 2);
+        putLe(x, 76, 6, 2);
+        putLe(x, 78, 125, 2);
+        std::string pattern(9, '\0');
+        putLe(pattern, 0, 9, 4);
+        putLe(pattern, 5, 64, 2);   // 64 rows, nothing packed: empty
+        x += pattern;
+        for (u32 i = 0; i < instruments; i++)
+        {
+            std::string h(263, '\0');
+            putLe(h, 0, instrumentLength, 4);
+            putLe(h, 27, count, 2);
+            putLe(h, 29, sampleHeader, 4);
+            x += h;
+            for (u32 k = 0; k < written; k++)
+            {
+                std::string s(40, '\0');
+                putLe(s, 0, sampleBytes, 4);
+                x += s;
+            }
+        }
+        return x;
+    }
+
+    bool opens(const std::string& file)
+    {
+        TrackerSong* song = openTracker(reinterpret_cast<const u8*>(file.data()), file.size());
+        closeTracker(song);
+        return song != nullptr;
+    }
+}
+
+NX_TEST(trackerRefusesXmsThatAskForTooMuch)
+{
+    // As FastTracker 2 writes them: one instrument of one sample, empty.
+    NX_EXPECT(opens(makeXm(1, 263, 1, 40, 1)));
+    // Headers of no length, so the same few bytes would be every instrument, each of 65535 samples.
+    NX_EXPECT(!opens(makeXm(128, 0, 65535, 0, 0)));
+    // More samples than the file has room for the headers of, or sample headers shorter than one.
+    NX_EXPECT(!opens(makeXm(1, 263, 65535, 40, 1)));
+    NX_EXPECT(!opens(makeXm(1, 263, 2, 0, 2)));
+    // Lengths that, added to where it is, would wrap round where a size_t is 32 bits.
+    NX_EXPECT(!opens(makeXm(1, 263, 1, 0x80000000u, 1)));
+    NX_EXPECT(!opens(makeXm(1, 0xFFFFFF00u, 1, 40, 1)));
+    // A sample longer than what is left: read as empty, not past the end.
+    NX_EXPECT(opens(makeXm(1, 263, 1, 40, 1, 0x80000000u)));
+    NX_EXPECT(opens(makeXm(1, 263, 1, 40, 1, 0xFFFFFFF0u)));
+}
+
+NX_TEST(decodingAllStopsAtTheMost)
+{
+    // A sound that says how long it is isn't decoded when that's too long; one that doesn't is given up part way.
+    SoundData* wav = load(makeWav(1000, 2, 22050, 300, 0.5f));
+    u32 frames = 7;
+    i16* all = wav ? decodeAll(*wav, frames, 999) : nullptr;
+    NX_EXPECT(wav && all == nullptr && frames == 0);
+    all = wav ? decodeAll(*wav, frames, 1000) : nullptr;
+    NX_EXPECT(all && frames == 1000);
+    memFree(all);
+    freeSound(wav);
+    const std::string file = makeMod();
+    SoundData* song = load(file);
+    all = song ? decodeAll(*song, frames, 10000) : nullptr;
+    NX_EXPECT(song && all == nullptr && frames == 0);
+    freeSound(song);
+}
+
+NX_TEST(commandsThatDontFitAreSentLater)
+{
+    // More than the mixer's queue holds before it next mixes: none of them lost, the Stop at the end included.
+    SoundData* tone = load(makeWav(4800, 1, 48000, 440, 0.5f));
+    NX_EXPECT(tone != nullptr);
+    if (tone == nullptr)
+    {
+        return;
+    }
+    {
+        Mixer m;
+        int owner = 0, l = 0, r = 0;
+        PlayOptions loop;
+        loop.loop = true;
+        const Voice v = m.audio.play(*tone, &owner, loop);
+        for (int i = 0; i < 400; i++)
+        {
+            m.audio.setPan(v, i % 2 ? -1.0f : 1.0f);
+        }
+        m.audio.stop(v, 0);
+        for (int i = 0; i < 4 && m.audio.playing(v); i++)
+        {
+            m.mix(480, l, r);
+        }
+        NX_EXPECT(v && !m.audio.playing(v) && m.finished == 1);
+    }
+    freeSound(tone);
 }

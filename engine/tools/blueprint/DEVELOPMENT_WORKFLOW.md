@@ -1,0 +1,31 @@
+# Studio development and release workflow
+
+## Quick (automatic)
+Every push to a numbered `blueprint/beta-*-development` branch starts the Quick workflow. It checks source/dependency policy, generated catalogue and legacy fixtures, deployment validation and strict native document regressions without sanitizers. Translation units are cached independently. Superseded runs on the same branch are cancelled.
+
+## Development (automatic for native/source changes)
+Windows x64 only, independent of the Quick job. Native/source or media changes trigger the Development workflow, using MSVC /W4 /WX with Ninja and sccache, focused native regressions and a headless startup. Downloads contain the two executables and exact commit/media IDs, not a release or full package. Overlay both executables on a backup of an installation with matching media; if media differs, use the local build or full package. Old runs are cancelled. First builds and cache misses can be much slower than warm runs. New workflow manual dispatch is available after the workflow files are present on the default branch.
+
+## Release (explicit numbered beta branch)
+Push a numbered release branch such as `blueprint/beta-8.6` only when ready to publish. No `-development` suffix. The existing publication gate requires full Native Blueprint verification and all Engine platform packages before publication from that exact revision. Full Linux sanitizer, desktop GUI, reference demos, Windows, macOS, console packages and checksums remain. The native verification jobs now start independently; release runs are not cancelled by development pushes. Linux native verification uses compiler caching. The release packaging generators and paths remain unchanged. Manual full Native Blueprint verification remains possible without publication.
+
+## Local Windows incremental build
+Install Visual Studio/Build Tools with Desktop development with C++ and CMake; install Git and clone the repository, including submodules. Open PowerShell or CMD in the repository root, run `"Build Studio.bat"` (PowerShell: `& '.\Build Studio.bat'`). Use `--run` to launch the successful build, or `--configure` to force CMake reconfiguration. The persistent `build-studio-local` directory retains objects, so unchanged sources are not rebuilt. The initial compile is still a full build. Shut down Studio before rebuilding to avoid locked EXEs. This does not deploy a release or change your project files.
+
+### Apple Silicon runner availability
+The desktop and Cook ARM64 packaging jobs use explicit supported macOS 15 and macOS 26 ARM64 runner images, respectively; both verify the native architecture. This avoids relying exclusively on the `macos-latest` queue, which repeatedly cancelled packages before assignment in Beta 8.7. The native verification job still uses `macos-latest`. All platform artifacts remain mandatory. For runner-only failures, prefer re-running failed jobs on the same commit to preserve successful jobs; if provisioning repeatedly fails, review runner availability before changing source or rebuilding.
+
+### Consolidated Apple Silicon release job
+Numbered beta releases acquire one native Apple Silicon runner (`macos-latest`) for full desktop build/tests/package, native process contention and crash-release verification, then Cook build/tests/package using the same checkout/build. Both ARM64 artifacts and native lease evidence retain their established names. The standalone native verification workflow still tests Apple Silicon separately. This replaces the unsuccessful separate pinned-image approach, without reducing release coverage or bypassing publication requirements.
+
+### Prioritize Apple Silicon release provisioning
+If the consolidated engine ARM64 job is not assigned, the numbered beta uses the previously successful `Native Studio (macos-arm64)` verification runner for both Apple Silicon packages. Native verification must finish before the remaining package matrix starts. Standalone native and engine workflows preserve their platform coverage. This deliberately trades some parallelism for avoiding repeated unnecessary rebuilds during runner outages; exact-commit package and checksum requirements are unchanged.
+
+### Cache outage fallback
+Linux native release verification probes sccache before configuring and retries the same targets directly if a cache infrastructure error interrupts compilation. Compiler flags, sanitizer modes and release gates remain intact. Cold builds have additional time budget; dependent GUI tests do not run against nonexistent binaries. A real compiler or test failure still blocks publication.
+
+### Non-publishing release candidate verification
+Push an exact development revision to a branch named `blueprint/beta-8.9-candidate` (or another `blueprint/beta-*-candidate`) to run the full Native Blueprint workflow without triggering numbered release publication. Confirm the commit and successful required jobs before creating the numbered branch. The numbered release still independently enforces all native and platform-package gates. Use [Beta 8.9 interactive acceptance](BETA_8_9_ACCEPTANCE.md) to record manual results separately; never treat CI as hardware acceptance.
+
+### Superseded upstream integration runs
+New pushes to an integration branch cancel its older upstream-sync run, so corrected candidates do not wait behind obsolete builds. Standalone Native Blueprint and numbered release verification retain their existing cancellation policy and test coverage. Catalogue refresh uses non-forced pushes; promotion still requires exact-revision verification.

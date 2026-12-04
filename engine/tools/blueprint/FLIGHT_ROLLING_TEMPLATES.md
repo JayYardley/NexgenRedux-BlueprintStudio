@@ -12,6 +12,13 @@ Both starters are generated as native Blueprint documents, compiled, serialized 
 - WASD / left stick: apply a frame-rate-scaled impulse on the horizontal plane.
 - A native 1 kg sphere with radius 0.5 uses Redux gravity and collision.
 - Navigate the fixed gate and slalom obstacles. Edit driveStrength and cameraDistance.
-- No scoring, checkpoint logic, reset or camera collision avoidance is included yet.
+- Accept jumps when grounded; alternate resets the run. Three ordered checkpoints and an elapsed-time meter; no camera collision avoidance.
 
 Each graph has a task-level comment. The native additional-template runtime test checks document generation, compile, scene initialization, actual movement and portable package round-trip. Passing that test is required before calling either starter verified.
+
+## Beta 9 development
+
+Expanded the airfield/slalom with two gates, color-coded runway, rails, finish arch and control tower; rolling-ball obstacles now use unit local colliders with entity scale and wall behavior. Added a multi-part primitive aircraft and rolling ball bounce (0.62). Bouncing Sphere gains a laboratory plinth, drop pad, height marks and accents; its original historical fixture is unchanged. These remain starters; visual play testing is outstanding.
+
+### Course iteration
+Three ordered checkpoint volumes at z=-8, -25 and -30, constrained by X/Y and a one-unit Z tolerance; timer stops on completion. HUD displays three checkpoint segments and a bar that fills over 60 seconds. Alternate resets; Flight fire action boosts speed 1.8x and Rolling Ball accept jumps with native impulse. Checkpoint feedback uses controller rumble. No high-score persistence or physical aircraft collision.

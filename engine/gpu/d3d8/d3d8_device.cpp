@@ -1,4 +1,5 @@
 #include "gpu/gpu.h"
+#include "gpu/common.h"
 
 #include <xtl.h>
 #include <xgraphics.h>
@@ -56,6 +57,9 @@ namespace nx::gpu
             // And a second, for lockTexture: what is written goes into the one not being drawn, and the two are swapped.
             IDirect3DTexture8* spare;
             u32 shown;   // the frame they were last swapped in
+            bool drawn;  // a picture drawn into: until it is, it holds whatever was there
+            Wrap wrap;       // as asked for, past its edges
+            u8 anisotropy;   // and at a slant; 0: as usual
         };
 
         // D3DCOLOR is b, g, r, a in memory.
@@ -240,6 +244,56 @@ namespace nx::gpu
             }
 
             const char* name() const override { return "d3d8"; }
+
+            bool setGamma(const u8* red, const u8* green, const u8* blue) override
+            {
+                D3DGAMMARAMP ramp;
+                memcpy(ramp.red, red, 256);
+                memcpy(ramp.green, green, 256);
+                memcpy(ramp.blue, blue, 256);
+                m_device->SetGammaRamp(D3DSGR_IMMEDIATE, &ramp);
+                return true;
+            }
+
+            bool setTelevisionFilters(u32 flicker, bool soft) override
+            {
+                m_device->SetFlickerFilter(flicker > 5 ? 5 : flicker);
+                m_device->SetSoftDisplayFilter(soft ? TRUE : FALSE);
+                return true;
+            }
+
+            bool setVideoMode(u32 width, u32 height, bool progressive, bool widescreen) override
+            {
+                if (m_inFrame || width < 320 || height < 240 || width > 1920 || height > 1080)
+                {
+                    return false;
+                }
+                // As at the start, at another size: interlaced at 1080, progressive where asked, 50 Hz only at 576.
+                D3DPRESENT_PARAMETERS pp = {};
+                pp.BackBufferWidth = width;
+                pp.BackBufferHeight = height;
+                pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+                pp.BackBufferCount = 1;
+                pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
+                pp.EnableAutoDepthStencil = TRUE;
+                pp.AutoDepthStencilFormat = D3DFMT_D24S8;
+                pp.FullScreen_RefreshRateInHz = height == 576 ? 50 : 60;
+                pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_ONE;
+                pp.Flags = (widescreen ? D3DPRESENTFLAG_WIDESCREEN : 0) | (height >= 1080 ? D3DPRESENTFLAG_INTERLACED : progressive ? D3DPRESENTFLAG_PROGRESSIVE : 0);
+                if (FAILED(m_device->Reset(&pp)))
+                {
+                    return false;
+                }
+                m_width = m_screenWidth = width;
+                m_height = height;
+                // What was as big as the screen is made again at its new size, when it is next wanted.
+                if (m_copy)
+                {
+                    m_copy->Release();
+                    m_copy = nullptr;
+                }
+                return true;
+            }
 
             void size(u32& width, u32& height) const override
             {
@@ -427,7 +481,7 @@ namespace nx::gpu
                     info.uMax = static_cast<float>(data.width) / static_cast<float>(fullWidth);
                     info.vMax = static_cast<float>(data.height) / static_cast<float>(fullHeight);
                     info.bytes = levels > 1 ? bytes + bytes / 3 : bytes;
-                    handle = m_textures.add({ texture, nullptr, info, nullptr, false, nullptr, 0 });
+                    handle = m_textures.add({ texture, nullptr, info, nullptr, false, nullptr, 0, false, Wrap::Usual, 0 });
                 }
                 if (!handle && texture)
                 {
@@ -542,6 +596,30 @@ namespace nx::gpu
                 const Texture made = createVolume(moved, size);
                 memFree(moved);
                 return made;
+            }
+
+            void setTextureSampling(Texture handle, Wrap wrap, u32 anisotropy) override
+            {
+                if (TextureSlot* t = m_textures.get(handle))
+                {
+                    t->wrap = wrap;
+                    t->anisotropy = static_cast<u8>(anisotropy > 16 ? 16 : anisotropy);
+                }
+            }
+
+            // Stage 0 as a texture asks, past its edges and at a slant, after a draw has set it as usual. Linear ones
+            // only stop at the edge.
+            void sampled(const TextureSlot& t, bool repeat, bool nearest)
+            {
+                const Wrap wrap = t.linear || t.depth ? Wrap::Clamp : t.wrap != Wrap::Usual ? t.wrap : repeat ? Wrap::Repeat : Wrap::Clamp;
+                const DWORD address = wrap == Wrap::Repeat ? D3DTADDRESS_WRAP : wrap == Wrap::Mirror ? D3DTADDRESS_MIRROR : D3DTADDRESS_CLAMP;
+                m_device->SetTextureStageState(0, D3DTSS_ADDRESSU, address);
+                m_device->SetTextureStageState(0, D3DTSS_ADDRESSV, address);
+                if (t.anisotropy > 1 && !nearest)
+                {
+                    m_device->SetTextureStageState(0, D3DTSS_MAXANISOTROPY, t.anisotropy);
+                    m_device->SetTextureStageState(0, D3DTSS_MINFILTER, D3DTEXF_ANISOTROPIC);
+                }
             }
 
             void destroyTexture(Texture handle) override
@@ -665,9 +743,9 @@ namespace nx::gpu
                 return handle;
             }
 
-            bool beginTarget(Texture handle, const Color& clear) override
+            bool beginTarget(Texture handle, const Color& clear, bool keep) override
             {
-                const TextureSlot* t = m_textures.get(handle);
+                TextureSlot* t = m_textures.get(handle);
                 if (!m_inFrame || m_drawing || m_inShadows || t == nullptr || t->depth == nullptr)
                 {
                     return false;
@@ -701,7 +779,38 @@ namespace nx::gpu
                 const D3DVIEWPORT8 viewport = { 0, 0, m_width, m_height, 0.0f, 1.0f };
                 m_device->SetViewport(&viewport);
                 m_device->SetScissors(0, FALSE, nullptr);
-                m_device->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, D3DCOLOR_COLORVALUE(clear.r, clear.g, clear.b, clear.a), 1.0f, 0);
+                const bool cleared = !keep || !t->drawn;
+                t->drawn = true;
+                m_device->Clear(0, nullptr, (cleared ? D3DCLEAR_TARGET : 0) | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, D3DCOLOR_COLORVALUE(keep ? 0 : clear.r, keep ? 0 : clear.g, keep ? 0 : clear.b, keep ? 0 : clear.a), 1.0f, 0);
+                return true;
+            }
+
+            bool readTarget(Texture handle, u8* pixels, size_t bytes) override
+            {
+                const TextureSlot* t = m_textures.get(handle);
+                if (t == nullptr || t->depth == nullptr || pixels == nullptr || handle == m_drawing || bytes < static_cast<size_t>(t->info.width) * t->info.height * 4)
+                {
+                    return false;
+                }
+                D3DLOCKED_RECT locked;
+                if (FAILED(t->texture->LockRect(0, &locked, nullptr, D3DLOCK_READONLY)))
+                {
+                    return false;
+                }
+                // B, G, R, A in memory: made R, G, B, A.
+                for (u32 y = 0; y < t->info.height; y++)
+                {
+                    const u8* from = static_cast<const u8*>(locked.pBits) + static_cast<size_t>(y) * locked.Pitch;
+                    u8* to = pixels + static_cast<size_t>(y) * t->info.width * 4;
+                    for (u32 x = 0; x < t->info.width; x++)
+                    {
+                        to[x * 4 + 0] = from[x * 4 + 2];
+                        to[x * 4 + 1] = from[x * 4 + 1];
+                        to[x * 4 + 2] = from[x * 4 + 0];
+                        to[x * 4 + 3] = from[x * 4 + 3];
+                    }
+                }
+                t->texture->UnlockRect(0);
                 return true;
             }
 
@@ -826,7 +935,7 @@ namespace nx::gpu
                 const Texture textureHandle = draw.texture ? draw.texture : m_white;
                 TextureSlot* texture = m_textures.get(textureHandle);
                 const u32 available = draw.vertices ? (buffer ? buffer->count : 0) : m_streamed;
-                if ((draw.vertices && buffer == nullptr) || pipeline == nullptr || texture == nullptr || draw.first > available || draw.count > available - draw.first)
+                if ((draw.vertices && buffer == nullptr) || pipeline == nullptr || texture == nullptr || !drawFits(draw, available))
                 {
                     m_current.rejected++;
                     return;
@@ -853,6 +962,7 @@ namespace nx::gpu
                 const DWORD filter = draw.filter == Filter::Nearest ? D3DTEXF_POINT : D3DTEXF_LINEAR;
                 m_device->SetTextureStageState(0, D3DTSS_MINFILTER, filter);
                 m_device->SetTextureStageState(0, D3DTSS_MAGFILTER, filter);
+                sampled(*texture, false, draw.filter == Filter::Nearest);
                 if (draw.clearStencil)
                 {
                     m_device->SetScissors(0, FALSE, nullptr);
@@ -955,12 +1065,8 @@ namespace nx::gpu
 
             bool applyEffect(Effect effect, const float (&values)[16], float time, const Scissor& area) override
             {
-                if (m_drawing)
-                {
-                    return false;   // for the screen only
-                }
                 const EffectSlot* e = m_effects.get(effect);
-                if (!m_inFrame || e == nullptr || !makeCopy())
+                if (!readable() || e == nullptr || !makeCopy())
                 {
                     return false;
                 }
@@ -1179,8 +1285,8 @@ namespace nx::gpu
                 const MeshSlot* m = m_meshes.get(draw.mesh);
                 const Texture handle = draw.texture ? draw.texture : m_white;
                 const TextureSlot* texture = m_textures.get(handle);
-                const u32 count = m && draw.count == 0 && draw.first <= m->indexCount ? m->indexCount - draw.first : draw.count;
-                if (m == nullptr || texture == nullptr || draw.first > m->indexCount || count > m->indexCount - draw.first || draw.lightCount > kMeshLights)
+                u32 count = 0;
+                if (m == nullptr || texture == nullptr || !meshDrawCount(draw, m->indexCount, count))
                 {
                     m_current.rejected++;
                     return;
@@ -1205,8 +1311,13 @@ namespace nx::gpu
                 m_device->SetTextureStageState(0, D3DTSS_ADDRESSU, address);
                 m_device->SetTextureStageState(0, D3DTSS_ADDRESSV, address);
                 m_device->SetTextureStageState(0, D3DTSS_MIPFILTER, draw.repeat ? D3DTEXF_LINEAR : D3DTEXF_NONE);
+                m_device->SetTextureStageState(0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+                sampled(*texture, draw.repeat, false);
                 // The tint multiplies everything, after the lights.
-                const bool lit = draw.lit && draw.glow < 1;
+                // Lit physically elsewhere: here a part with light of its own glows, as it did before.
+                const float ownLight = draw.physical ? draw.emissive.r + draw.emissive.g + draw.emissive.b : 0.0f;
+                const float glow = ownLight > 0.1f && draw.glow < 1 ? 1.0f : draw.glow;
+                const bool lit = draw.lit && glow < 1;
                 // What is solid has no use for its alpha, so that says how dark a shadow is.
                 const bool shaded = m_shadowed && lit && !draw.indoors && draw.blend == Blend::None && !draw.effect && draw.cutout <= 0;
                 m_device->SetRenderState(D3DRS_TEXTUREFACTOR, packed(draw.color));
@@ -1215,7 +1326,7 @@ namespace nx::gpu
                 m_device->SetPixelShader(shaded ? m_shadowShader : 0);
                 if (shaded)
                 {
-                    const float shade = m_shade * (1 - draw.glow);
+                    const float shade = m_shade * (1 - glow);
                     const float constants[2][4] = { { draw.color.r, draw.color.g, draw.color.b, draw.color.a }, { shade, shade, shade, 1 } };
                     m_device->SetPixelShaderConstant(0, constants, 2);
                 }
@@ -1224,9 +1335,9 @@ namespace nx::gpu
                 {
                     D3DMATERIAL8 material = {};
                     material.Diffuse.a = 1;
-                    material.Emissive = colorValue({ draw.glow, draw.glow, draw.glow, 1 });
+                    material.Emissive = colorValue({ glow, glow, glow, 1 });
                     m_device->SetMaterial(&material);
-                    for (u32 i = 0; i < kMeshLights; i++)
+                    for (u32 i = 0; i < 4; i++)   // with the sun and the sky, six of its eight
                     {
                         const bool on = i < draw.lightCount && draw.lights[i] < m_view.lightCount;
                         if (on)
@@ -1241,6 +1352,17 @@ namespace nx::gpu
                             light.Range = from.range;
                             light.Attenuation0 = 1;
                             light.Attenuation2 = 8 / (from.range * from.range);
+                            if (from.outer > -1.5f)
+                            {
+                                // A spotlight: its cone, whole angles, full within the inner one.
+                                light.Type = D3DLIGHT_SPOT;
+                                light.Direction.x = from.aim.x;
+                                light.Direction.y = from.aim.y;
+                                light.Direction.z = from.aim.z;
+                                light.Phi = 2 * acosf(from.outer);
+                                light.Theta = 2 * acosf(from.inner);
+                                light.Falloff = 1;
+                            }
                             m_device->SetLight(2 + i, &light);
                         }
                         m_device->LightEnable(2 + i, on);
@@ -1249,9 +1371,7 @@ namespace nx::gpu
                 m_device->SetRenderState(D3DRS_FOGENABLE, draw.fogged);
                 m_device->SetRenderState(D3DRS_CULLMODE, draw.cull == Cull::Back ? D3DCULL_CW : D3DCULL_NONE);
                 m_device->SetRenderState(D3DRS_ZWRITEENABLE, draw.depthWrite);
-                m_device->SetRenderState(D3DRS_ALPHABLENDENABLE, draw.blend != Blend::None);
-                m_device->SetRenderState(D3DRS_SRCBLEND, draw.blend == Blend::Multiply ? D3DBLEND_DESTCOLOR : D3DBLEND_SRCALPHA);
-                m_device->SetRenderState(D3DRS_DESTBLEND, draw.blend == Blend::Additive ? D3DBLEND_ONE : draw.blend == Blend::Multiply ? D3DBLEND_ZERO : D3DBLEND_INVSRCALPHA);
+                setBlend(draw.blend);
                 // Cut out where the picture is clear. The wind's bending needs a vertex shader, so here it stays still.
                 m_device->SetRenderState(D3DRS_ALPHATESTENABLE, draw.cutout > 0);
                 if (draw.cutout > 0)
@@ -1316,11 +1436,7 @@ namespace nx::gpu
             // What is bright, smaller; spread, with four looks at a time; and added.
             bool bloom(const Bloom& b, const Scissor& area) override
             {
-                if (m_drawing)
-                {
-                    return false;   // for the screen only
-                }
-                if (!m_inFrame || !makeBloom())
+                if (!readable() || !makeBloom())
                 {
                     return false;
                 }
@@ -1418,11 +1534,7 @@ namespace nx::gpu
             // Smaller, four looks at a time, spread along and down as far as it is to be blurred, and back over it.
             bool blur(float pixels, const Scissor& area) override
             {
-                if (m_drawing)
-                {
-                    return false;   // for the screen only
-                }
-                if (!m_inFrame || pixels <= 0 || !makeBloom())
+                if (!readable() || pixels <= 0 || !makeBloom())
                 {
                     return false;
                 }
@@ -1496,12 +1608,8 @@ namespace nx::gpu
             // texture stages, and looked up there.
             bool grade(Texture table, float strength, const Scissor& area) override
             {
-                if (m_drawing)
-                {
-                    return false;   // for the screen only
-                }
                 const TextureSlot* t = m_textures.get(table);
-                if (!m_inFrame || t == nullptr || t->volume == nullptr || !makeCopy() || !makeGradeShader())
+                if (!readable() || t == nullptr || t->volume == nullptr || !makeCopy() || !makeGradeShader())
                 {
                     return false;
                 }
@@ -1589,8 +1697,12 @@ namespace nx::gpu
             bool drawSky() override { return false; }
             bool drawField(const Field&) override { return false; }
             // From the sun, into a depth texture, which the GPU compares as it reads it.
-            bool beginShadows(const Mat4& sun) override
+            bool beginShadows(const Mat4& sun, u32 layer) override
             {
+                if (layer != 0)
+                {
+                    return false;
+                }
                 NX_ASSERT(m_inFrame);
                 if (!m_shadowsTried)
                 {
@@ -1751,6 +1863,9 @@ namespace nx::gpu
             }
 
         private:
+            // Whether what has been drawn can be read back now: see canReadBack. Nothing is smoothed here.
+            bool readable() const { return canReadBack(m_inFrame, static_cast<bool>(m_drawing), false, m_inShadows); }
+
             // False when nothing would be visible: the hardware has no empty scissor rectangle.
             bool setScissor(const Scissor& s)
             {
@@ -1759,15 +1874,12 @@ namespace nx::gpu
                     m_device->SetScissors(0, FALSE, nullptr);
                     return true;
                 }
-                D3DRECT rect = { s.x, s.y, s.x + s.width, s.y + s.height };
-                rect.x1 = rect.x1 < 0 ? 0 : rect.x1;
-                rect.y1 = rect.y1 < 0 ? 0 : rect.y1;
-                rect.x2 = rect.x2 > static_cast<LONG>(m_width) ? static_cast<LONG>(m_width) : rect.x2;
-                rect.y2 = rect.y2 > static_cast<LONG>(m_height) ? static_cast<LONG>(m_height) : rect.y2;
-                if (rect.x2 <= rect.x1 || rect.y2 <= rect.y1)
+                const ClipRect c = clampScissor(s, m_width, m_height);
+                if (c.width == 0 || c.height == 0)
                 {
                     return false;
                 }
+                D3DRECT rect = { c.x, c.y, c.x + c.width, c.y + c.height };
                 m_device->SetScissors(1, FALSE, &rect);
                 return true;
             }
@@ -2409,6 +2521,28 @@ namespace nx::gpu
             }
             bool m_stencilOn = false;
 
+            static DWORD factor(BlendFactor f)
+            {
+                switch (f)
+                {
+                case BlendFactor::Zero: return D3DBLEND_ZERO;
+                case BlendFactor::One: return D3DBLEND_ONE;
+                case BlendFactor::SrcAlpha: return D3DBLEND_SRCALPHA;
+                case BlendFactor::DestColor: return D3DBLEND_DESTCOLOR;
+                case BlendFactor::InvSrcColor: return D3DBLEND_INVSRCCOLOR;
+                default: return D3DBLEND_INVSRCALPHA;
+                }
+            }
+
+            void setBlend(Blend blend)
+            {
+                const BlendSpec b = blendSpec(blend);
+                m_device->SetRenderState(D3DRS_ALPHABLENDENABLE, blend != Blend::None);
+                m_device->SetRenderState(D3DRS_BLENDOP, b.op == BlendOp::ReverseSubtract ? D3DBLENDOP_REVSUBTRACT : b.op == BlendOp::Min ? D3DBLENDOP_MIN : b.op == BlendOp::Max ? D3DBLENDOP_MAX : D3DBLENDOP_ADD);
+                m_device->SetRenderState(D3DRS_SRCBLEND, factor(b.src));
+                m_device->SetRenderState(D3DRS_DESTBLEND, factor(b.dst));
+            }
+
             void bind(const PipelineDesc& desc)
             {
                 m_device->SetRenderState(D3DRS_CULLMODE, desc.cull == Cull::Back ? D3DCULL_CW : D3DCULL_NONE);
@@ -2416,10 +2550,7 @@ namespace nx::gpu
                 m_device->SetRenderState(D3DRS_ZENABLE, desc.depthTest || desc.depthWrite ? D3DZB_TRUE : D3DZB_FALSE);
                 m_device->SetRenderState(D3DRS_ZFUNC, desc.depthTest ? D3DCMP_LESSEQUAL : D3DCMP_ALWAYS);
                 m_device->SetRenderState(D3DRS_ZWRITEENABLE, desc.depthWrite);
-                m_device->SetRenderState(D3DRS_ALPHABLENDENABLE, desc.blend != Blend::None);
-                m_device->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
-                m_device->SetRenderState(D3DRS_SRCBLEND, desc.blend == Blend::Multiply ? D3DBLEND_DESTCOLOR : D3DBLEND_SRCALPHA);
-                m_device->SetRenderState(D3DRS_DESTBLEND, desc.blend == Blend::Additive ? D3DBLEND_ONE : desc.blend == Blend::Multiply ? D3DBLEND_ZERO : D3DBLEND_INVSRCALPHA);
+                setBlend(desc.blend);
             }
 
             IDirect3D8* m_d3d = nullptr;
@@ -2467,7 +2598,7 @@ namespace nx::gpu
         };
     }
 
-    Device* createDevice(void*)
+    Device* createD3D8Device(void*)
     {
         D3D8Device* device = create<D3D8Device>(MemTag::General);
         if (device && !device->init())

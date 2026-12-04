@@ -1,4 +1,5 @@
 #include "input/input.h"
+#include "base/endian.h"
 
 #include <math.h>
 #include <string.h>
@@ -24,6 +25,65 @@ namespace nx
 
         const char* const kButtonNames[] = { "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Back", "Left stick", "Right stick", "A", "B", "X", "Y", "Left shoulder", "Right shoulder", "None" };
         static_assert(sizeof(kButtonNames) / sizeof(kButtonNames[0]) == static_cast<size_t>(Button::Count) + 1);
+
+        // A recorded step's parts, little-endian, one after another: written from a step, or read into one.
+        struct StepWriter
+        {
+            u8* at;
+            void word(u32 v) { writeU32(at, v); at += 4; }
+            void real(float v) { u32 bits; memcpy(&bits, &v, 4); word(bits); }
+            void byte(u8 v) { *at++ = v; }
+        };
+
+        struct StepReader
+        {
+            const u8* at;
+            void word(u32& v) { v = readU32(at); at += 4; }
+            void real(float& v) { u32 bits; word(bits); memcpy(&v, &bits, 4); }
+            void byte(u8& v) { v = *at++; }
+        };
+
+        // In the order the parts lie in a step, so that recordings made before, on a little-endian machine, still play.
+        template <typename S, typename Io>
+        void walkStep(S& s, Io& io)
+        {
+            for (auto& bits : s.keys)
+            {
+                io.word(bits);
+            }
+            io.real(s.mouseX);
+            io.real(s.mouseY);
+            io.real(s.wheel);
+            io.real(s.wheelX);
+            io.real(s.turnX);
+            io.real(s.turnY);
+            io.byte(s.buttons);
+            io.byte(s.hasMouse);
+            io.byte(s.touchCount);
+            io.byte(s.typedCount);
+            io.word(s.remote);
+            for (auto& letter : s.typed)
+            {
+                io.word(letter);
+            }
+            for (auto& finger : s.touches)
+            {
+                io.word(finger.id);
+                io.real(finger.x);
+                io.real(finger.y);
+            }
+            for (auto& pad : s.pads)
+            {
+                io.word(pad.buttons);
+                io.real(pad.leftX);
+                io.real(pad.leftY);
+                io.real(pad.rightX);
+                io.real(pad.rightY);
+                io.real(pad.leftTrigger);
+                io.real(pad.rightTrigger);
+                io.word(pad.connected);
+            }
+        }
     }
 
     const char* Input::keyName(Key key)
@@ -223,6 +283,40 @@ namespace nx
     void Input::stopRumble()
     {
         rumble(-1, 0, 0, 0);
+        rumbleTriggers(-1, 0, 0, 0);
+    }
+
+    void Input::rumbleTriggers(int pad, float left, float right, float seconds)
+    {
+        for (u32 i = 0; i < kMaxPads; i++)
+        {
+            if (pad < 0 || static_cast<u32>(pad) == i)
+            {
+                Rumble& r = m_rumble[i];
+                r.triggerLeft = left < 0 ? 0 : left > 1 ? 1 : left;
+                r.triggerRight = right < 0 ? 0 : right > 1 ? 1 : right;
+                r.triggersFor = seconds > 0 ? seconds : 0;
+            }
+        }
+    }
+
+    bool Input::triggersChanged(u32 pad, float& left, float& right)
+    {
+        if (pad >= kMaxPads)
+        {
+            return false;
+        }
+        Rumble& r = m_rumble[pad];
+        const bool on = m_rumbleOn && r.triggersFor > 0 && m_raw.pads[pad].connected;
+        left = on ? r.triggerLeft : 0;
+        right = on ? r.triggerRight : 0;
+        if (left == r.sentTriggerLeft && right == r.sentTriggerRight)
+        {
+            return false;
+        }
+        r.sentTriggerLeft = left;
+        r.sentTriggerRight = right;
+        return true;
     }
 
     bool Input::rumbleChanged(u32 pad, float& heavy, float& light)
@@ -232,7 +326,9 @@ namespace nx
             return false;
         }
         Rumble& r = m_rumble[pad];
-        const bool on = m_rumbleOn && r.left > 0 && m_raw.pads[pad].connected;
+        // On a touch device the first player's is the device's own, with a pad drawn on it or not.
+        const bool there = m_raw.pads[pad].connected || (pad == 0 && m_touchPad.touchDevice());
+        const bool on = m_rumbleOn && r.left > 0 && there;
         heavy = on ? r.heavy : 0;
         light = on ? r.light : 0;
         if (heavy == r.sentHeavy && light == r.sentLight)
@@ -244,14 +340,157 @@ namespace nx
         return true;
     }
 
-    void Input::update(const InputState& given, float dt)
+    Input::Step Input::stepOf(const InputState& state) const
     {
+        Step s = {};   // all of it nought, the gaps between its parts too
+        for (size_t k = 0; k < static_cast<size_t>(Key::Count); k++)
+        {
+            s.keys[k / 32] |= state.keys[k] ? 1u << (k % 32) : 0;
+        }
+        s.mouseX = state.mouseX;
+        s.mouseY = state.mouseY;
+        s.wheel = state.wheel - m_lastRecorded.wheel;
+        s.wheelX = state.wheelX - m_lastRecorded.wheelX;
+        s.turnX = state.turnX - m_lastRecorded.turnX;
+        s.turnY = state.turnY - m_lastRecorded.turnY;
+        for (u32 b = 0; b < InputState::kMouseButtons; b++)
+        {
+            s.buttons |= state.mouseButtons[b] ? 1u << b : 0;
+        }
+        s.hasMouse = state.hasMouse ? 1 : 0;
+        s.remote = state.remote;
+        s.touchCount = static_cast<u8>(state.touchCount);
+        memcpy(s.touches, state.touches, sizeof(s.touches));
+        const u32 typed = state.typedCount - m_lastRecorded.typedCount;
+        for (u32 i = typed > 8 ? typed - 8 : 0; i < typed; i++)
+        {
+            s.typed[s.typedCount++] = state.typed[(m_lastRecorded.typedCount + i) % InputState::kTyped];
+        }
+        for (u32 p = 0; p < kMaxPads; p++)
+        {
+            const Gamepad& g = state.pads[p];
+            s.pads[p] = { g.buttons, g.leftX, g.leftY, g.rightX, g.rightY, g.leftTrigger, g.rightTrigger, g.connected ? 1u : 0u };
+        }
+        return s;
+    }
+
+    // A step played back into what the devices say: the wheel, turns and typing on from where they are now.
+    void Input::play(const Step& s, InputState& into) const
+    {
+        for (size_t k = 0; k < static_cast<size_t>(Key::Count); k++)
+        {
+            into.keys[k] = (s.keys[k / 32] >> (k % 32)) & 1u;
+        }
+        into.mouseX = s.mouseX;
+        into.mouseY = s.mouseY;
+        into.wheel = m_wheelSeen + s.wheel;
+        into.wheelX = m_wheelSeenX + s.wheelX;
+        into.turnX = m_turnSeenX + s.turnX;
+        into.turnY = m_turnSeenY + s.turnY;
+        for (u32 b = 0; b < InputState::kMouseButtons; b++)
+        {
+            into.mouseButtons[b] = (s.buttons >> b) & 1u;
+        }
+        into.hasMouse = s.hasMouse != 0;
+        into.remote = s.remote;
+        into.touchCount = s.touchCount < InputState::kTouches ? s.touchCount : InputState::kTouches;
+        memcpy(into.touches, s.touches, sizeof(into.touches));
+        into.typedCount = m_typedSeen;
+        for (u32 i = 0; i < s.typedCount && i < 8; i++)
+        {
+            into.type(s.typed[i]);
+        }
+        for (u32 p = 0; p < kMaxPads; p++)
+        {
+            Gamepad& g = into.pads[p];
+            g.buttons = s.pads[p].buttons;
+            g.leftX = s.pads[p].leftX;
+            g.leftY = s.pads[p].leftY;
+            g.rightX = s.pads[p].rightX;
+            g.rightY = s.pads[p].rightY;
+            g.leftTrigger = s.pads[p].leftTrigger;
+            g.rightTrigger = s.pads[p].rightTrigger;
+            g.connected = s.pads[p].connected != 0;
+        }
+    }
+
+    static const char kRecording[8] = { 'N', 'X', 'I', 'N', 'P', 'U', 'T', '1' };
+
+    std::string Input::stopRecording()
+    {
+        m_recording = false;
+        std::string out(kRecording, sizeof(kRecording));
+        u8 size[4];
+        writeU32(size, static_cast<u32>(kStepBytes));
+        out.append(reinterpret_cast<const char*>(size), sizeof(size));
+        out += m_recorded;
+        m_recorded.clear();
+        return out;
+    }
+
+    bool Input::replay(const std::string& bytes)
+    {
+        if (bytes.size() < sizeof(kRecording) + 4 || memcmp(bytes.data(), kRecording, sizeof(kRecording)) != 0)
+        {
+            return false;
+        }
+        const u32 size = readU32(reinterpret_cast<const u8*>(bytes.data()) + sizeof(kRecording));
+        if (size != kStepBytes || (bytes.size() - sizeof(kRecording) - 4) % size != 0)
+        {
+            return false;
+        }
+        m_replay = bytes.substr(sizeof(kRecording) + 4);
+        m_replayAt = 0;
+        m_recording = false;
+        return true;
+    }
+
+    void Input::update(const InputState& live, float dt)
+    {
+        // A recording replayed: every device as it was then, whatever they do now. Pads' names stay as they are.
+        const InputState* source = &live;
+        if (m_replayAt + kStepBytes <= m_replay.size())
+        {
+            Step s = {};
+            StepReader reader = { reinterpret_cast<const u8*>(m_replay.data()) + m_replayAt };
+            walkStep(s, reader);
+            m_replayAt += kStepBytes;
+            m_replayed = live;
+            play(s, m_replayed);
+            source = &m_replayed;
+        }
+        else if (!m_replay.empty())
+        {
+            stopReplaying();
+        }
+        if (m_recording)
+        {
+            if (m_recorded.empty())
+            {
+                m_lastRecorded = m_lastGiven;
+            }
+            const Step s = stepOf(*source);
+            u8 kept[kStepBytes];
+            StepWriter writer = { kept };
+            walkStep(s, writer);
+            m_recorded.append(reinterpret_cast<const char*>(kept), kStepBytes);
+            m_lastRecorded = *source;
+        }
+        m_lastGiven = *source;
+        const InputState& given = *source;
         for (Rumble& r : m_rumble)
         {
             r.left = r.left > dt ? r.left - dt : 0;
+            r.triggersFor = r.triggersFor > dt ? r.triggersFor - dt : 0;
+        }
+        m_touchesWere = m_raw.touchCount;
+        for (u32 i = 0; i < m_raw.touchCount; i++)
+        {
+            m_touchWas[i] = m_raw.touches[i].id;
         }
         // The stick moves a pointer, if it is to: faster the further it is pushed. A mouse that moves takes over.
         InputState state = given;
+        m_touchPad.apply(state, m_screenWidth, m_screenHeight);
         m_stickPointing = false;
         if (m_pointerX < 0)
         {
@@ -295,11 +534,16 @@ namespace nx
         m_simulatedTyping = false;
         m_wheel = state.wheel - m_wheelSeen;
         m_wheelSeen = state.wheel;
+        m_wheelX = state.wheelX - m_wheelSeenX;
+        m_wheelSeenX = state.wheelX;
         m_turnX = state.turnX - m_turnSeenX;
         m_turnY = state.turnY - m_turnSeenY;
         m_turnSeenX = state.turnX;
         m_turnSeenY = state.turnY;
+        memcpy(m_keysWere, m_raw.keys, sizeof(m_keysWere));
+        memcpy(m_buttonsWere, m_raw.mouseButtons, sizeof(m_buttonsWere));
         m_raw = state;
+        gestures(state, dt);
         if (listening())
         {
             listenUpdate(state);
@@ -364,6 +608,22 @@ namespace nx
             anyPad = anyPad || pad.buttons != 0 || pad.leftX != 0 || pad.leftY != 0;
         }
 
+        // The DVD remote: its arrows move, Select accepts, Back cancels, and Menu or Title is the menu.
+        if (state.remote)
+        {
+            const u32 r = state.remote;
+            set(Action::Up, r == 166);
+            set(Action::Down, r == 167);
+            set(Action::Left, r == 169);
+            set(Action::Right, r == 168);
+            set(Action::Accept, r == 11);
+            set(Action::Cancel, r == 216);
+            set(Action::Menu, r == 247 || r == 229);
+            move.x += static_cast<float>(r == 168) - static_cast<float>(r == 169);
+            move.y += static_cast<float>(r == 167) - static_cast<float>(r == 166);
+            anyPad = true;
+        }
+
         // A short press of Back belongs to the screen; holding it always reaches the menu.
         m_backHeldFor = back ? m_backHeldFor + dt : 0;
         set(Action::Menu, m_backHeldFor >= kBackHold);
@@ -400,6 +660,110 @@ namespace nx
         // Until something is pressed, a gamepad is more likely than not.
         m_usedKeys = m_usedKeys || anyKey || state.mouseButtons[0];
         m_usingPad = anyPad || (!m_usedKeys && connected) || (m_usingPad && !anyKey && !state.mouseButtons[0]);
+    }
+
+    // Taps, swipes, long presses, and two fingers pinching, twisting and moving, from where fingers are now and were.
+    void Input::gestures(const InputState& now, float dt)
+    {
+        m_tapped = m_doubleTapped = m_longPressed = false;
+        m_swipe = m_pan = {};
+        m_pinch = 1;
+        m_twist = 0;
+        m_sinceTap += dt;
+        constexpr float kStill = 16, kQuick = 0.3f, kLong = 0.6f, kSwipe = 80, kAgain = 0.35f;
+        const auto find = [&](u32 id) -> const InputState::Touch*
+        {
+            for (u32 i = 0; i < now.touchCount; i++)
+            {
+                if (now.touches[i].id == id)
+                {
+                    return &now.touches[i];
+                }
+            }
+            return nullptr;
+        };
+        // Two fingers, both down then and now: how they moved apart, round and along.
+        if (now.touchCount == 2 && m_fingerCount == 2)
+        {
+            const InputState::Touch* a = find(m_fingers[0].id);
+            const InputState::Touch* b = find(m_fingers[1].id);
+            if (a && b)
+            {
+                const float wasX = m_fingers[1].x - m_fingers[0].x, wasY = m_fingers[1].y - m_fingers[0].y;
+                const float isX = b->x - a->x, isY = b->y - a->y;
+                const float was = sqrtf(wasX * wasX + wasY * wasY), is = sqrtf(isX * isX + isY * isY);
+                m_pinch = was > 1 ? is / was : 1;
+                float turn = (atan2f(isY, isX) - atan2f(wasY, wasX)) * 57.2958f;
+                turn = turn > 180 ? turn - 360 : turn < -180 ? turn + 360 : turn;
+                m_twist = turn;
+                m_pan = { (a->x + b->x - m_fingers[0].x - m_fingers[1].x) * 0.5f, (a->y + b->y - m_fingers[0].y - m_fingers[1].y) * 0.5f };
+            }
+        }
+        // Fingers let go: a tap, or a swipe, of one that was alone.
+        for (u32 k = 0; k < m_fingerCount;)
+        {
+            const Finger& f = m_fingers[k];
+            if (find(f.id))
+            {
+                k++;
+                continue;
+            }
+            const float dx = f.x - f.startX, dy = f.y - f.startY;
+            const float far = sqrtf(dx * dx + dy * dy);
+            if (f.alone && f.time < kQuick && f.far < kStill && !f.held)
+            {
+                const float ax = f.x - m_lastTap.x, ay = f.y - m_lastTap.y;
+                m_doubleTapped = m_sinceTap < kAgain && ax * ax + ay * ay < 40 * 40;
+                m_tapped = true;
+                m_tapAt = { f.x, f.y };
+                m_lastTap = m_tapAt;
+                m_sinceTap = m_doubleTapped ? 1e6f : 0;
+            }
+            else if (f.alone && f.time < kLong && far > kSwipe)
+            {
+                m_swipe = { dx, dy };
+            }
+            m_fingers[k] = m_fingers[--m_fingerCount];
+        }
+        // Fingers down: on, or new; held still long enough, a long press, once.
+        for (u32 i = 0; i < now.touchCount; i++)
+        {
+            const InputState::Touch& t = now.touches[i];
+            Finger* f = nullptr;
+            for (u32 k = 0; k < m_fingerCount; k++)
+            {
+                f = m_fingers[k].id == t.id ? &m_fingers[k] : f;
+            }
+            if (f == nullptr)
+            {
+                if (m_fingerCount == InputState::kTouches)
+                {
+                    continue;
+                }
+                for (u32 k = 0; k < m_fingerCount; k++)
+                {
+                    m_fingers[k].alone = false;
+                }
+                f = &m_fingers[m_fingerCount++];
+                *f = {};
+                f->id = t.id;
+                f->startX = f->x = t.x;
+                f->startY = f->y = t.y;
+                f->alone = m_fingerCount == 1;
+                continue;
+            }
+            f->x = t.x;
+            f->y = t.y;
+            f->time += dt;
+            const float dx = t.x - f->startX, dy = t.y - f->startY;
+            f->far = fmaxf(f->far, sqrtf(dx * dx + dy * dy));
+            if (!f->held && f->alone && f->time >= kLong && f->far < kStill)
+            {
+                f->held = true;
+                m_longPressed = true;
+                m_tapAt = { t.x, t.y };
+            }
+        }
     }
 
     void Input::consume()

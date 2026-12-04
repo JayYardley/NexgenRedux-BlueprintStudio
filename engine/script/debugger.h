@@ -63,6 +63,8 @@ namespace nx
         void traceStack(asIScriptContext* context,std::vector<std::string>& frames);
 #endif
 
+        // Scalar snapshot only; no retained VM/object pointers.
+        static void traceActorIdentity(asIScriptContext* context,u32& epoch,u32& entity);
         void line(asIScriptContext* context) override;
         void exception(asIScriptContext* context) override;
         void compiled() override { resetProfiler();m_files.clear();m_last=Where();m_remoteTraceHits.clear();m_remoteTraceGap=true; }
@@ -135,6 +137,7 @@ namespace nx
             std::string file,fingerprint;
             u32 run=0,depth=0;
             int line=0;
+            u32 epoch=0,entity=0;
         };
         bool m_remoteTrace=false,m_remoteTraceGap=false;
         static constexpr u32 kRemoteTraceLimit=32;

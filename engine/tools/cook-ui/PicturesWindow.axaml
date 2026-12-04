@@ -1,0 +1,177 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:n="using:NexgenCook"
+        x:Class="NexgenCook.PicturesWindow" Title="Nexgen Cook: pictures" Icon="avares://nexgen-cook/cook.ico" Width="1080" Height="760" MinWidth="820" MinHeight="560"
+        Background="#10141F" WindowStartupLocation="CenterOwner" DragDrop.AllowDrop="True">
+  <Window.Styles>
+    <Style Selector="TextBlock.label"><Setter Property="Foreground" Value="#8A94AE" /><Setter Property="FontSize" Value="13" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+    <Style Selector="Border.card"><Setter Property="Background" Value="#182032" /><Setter Property="CornerRadius" Value="10" /><Setter Property="Padding" Value="14" /></Style>
+    <Style Selector="ListBoxItem"><Setter Property="Padding" Value="10,4" /></Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="20" RowSpacing="12">
+    <StackPanel Spacing="4">
+      <TextBlock Text="Pictures" FontSize="24" FontWeight="SemiBold" />
+      <TextBlock Classes="label" TextWrapping="Wrap"
+                 Text="Pictures made ready for a game: frames into a sheet, pictures packed into an atlas, brought down to fewer colours, or drawn on pixel by pixel. As cook picture does." />
+    </StackPanel>
+
+    <TabControl x:Name="Tabs" Grid.Row="1">
+      <TabItem Header="Sheet or atlas">
+        <Grid ColumnDefinitions="300,*" ColumnSpacing="12" Margin="0,10,0,0">
+          <Border Classes="card">
+            <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" RowSpacing="10">
+              <!-- What brings pictures in, above the list; what takes them out, below it. -->
+              <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+                <Button x:Name="AddFrames" Content="Add…" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Pictures, or drop them here: a sheet takes them in the order of their names" />
+                <Button x:Name="AddFolder" Grid.Column="1" Content="Folder…" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Every picture in a folder" />
+                <Button x:Name="OpenAtlas" Grid.Row="1" Grid.ColumnSpan="2" Content="Open atlas…" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="An atlas made before, with its .json: its pictures back as they were, by name, to add to and make again" />
+              </Grid>
+              <Border Grid.Row="1" Background="#121827" CornerRadius="6">
+                <Grid>
+                  <ListBox x:Name="Frames" Background="Transparent" SelectionMode="Multiple" />
+                  <TextBlock x:Name="FramesEmpty" Classes="label" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16"
+                             Text="No pictures yet: add some, a folder of them, or drop them here" IsHitTestVisible="False" />
+                </Grid>
+              </Border>
+              <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="6">
+                <Button x:Name="RemoveFrame" Content="Take out" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="The pictures chosen in the list" />
+                <Button x:Name="ClearFrames" Grid.Column="1" Content="Clear" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="All of them" />
+              </Grid>
+              <WrapPanel Grid.Row="3" Orientation="Horizontal">
+                <RadioButton x:Name="AsSheet" GroupName="pack" Content="Sheet" IsChecked="True" Margin="0,0,10,6"
+                             ToolTip.Tip="Equal frames in rows, as Canvas.sprite and a scene's sheet draw them" />
+                <RadioButton x:Name="AsAtlas" GroupName="pack" Content="Atlas" Margin="0,0,10,6"
+                             ToolTip.Tip="Pictures of any size packed close, with a .json saying where each is, as Atlas draws them by name" />
+              </WrapPanel>
+              <!-- A row each: its name, then its value. -->
+              <Grid Grid.Row="4" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                <TextBlock x:Name="ColumnsLabel" Classes="label" Text="Columns" />
+                <NumericUpDown x:Name="Columns" Grid.Column="1" Minimum="0" Maximum="64" Value="0" FormatString="0"
+                               ToolTip.Tip="Frames across a row; 0, as square as can be" />
+                <TextBlock Grid.Row="1" Classes="label" Text="Gap" />
+                <NumericUpDown x:Name="Gap" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="16" Value="0" FormatString="0"
+                               ToolTip.Tip="Clear pixels between: an atlas fills them with each picture's edge, so drawn smaller it doesn't take in its neighbours" />
+                <CheckBox x:Name="Trim" Grid.Row="2" Grid.Column="1" Content="Trim the clear edges"
+                          ToolTip.Tip="Cut away the clear edges: a sheet by what all its frames leave, so they stay lined up" />
+                <TextBlock x:Name="PackHint" Grid.Row="3" Grid.ColumnSpan="2" Classes="label" FontSize="12" TextWrapping="Wrap" />
+              </Grid>
+            </Grid>
+          </Border>
+          <Border Grid.Column="1" Classes="card">
+            <Grid RowDefinitions="*,Auto" RowSpacing="8">
+              <Border Background="#0C111B" CornerRadius="8" ClipToBounds="True">
+                <Image x:Name="PackPreview" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="None" Margin="8" />
+              </Border>
+              <TextBlock x:Name="PackAbout" Grid.Row="1" Classes="label" TextWrapping="Wrap" />
+            </Grid>
+          </Border>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Colours">
+        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="0,10,0,0">
+          <WrapPanel Orientation="Horizontal">
+            <Button x:Name="OpenForColours" Content="Picture…" Margin="0,0,20,6" />
+            <TextBlock Classes="label" Text="Colours from" Margin="0,0,8,6" />
+            <ComboBox x:Name="ColourFrom" SelectedIndex="0" Width="190" Margin="0,0,12,6">
+              <ComboBoxItem Content="The picture itself" ToolTip.Tip="Its own colours, as few as you say, the best of them chosen" />
+              <ComboBoxItem Content="A palette" ToolTip.Tip="Only the colours of a palette, made and changed below: a game's, up to 256" />
+            </ComboBox>
+            <StackPanel x:Name="CountPanel" Orientation="Horizontal" Margin="0,0,12,6">
+              <TextBlock Classes="label" Text="as few as" Margin="0,0,8,0" />
+              <Slider x:Name="ColourCount" Minimum="2" Maximum="64" Value="16" Width="180" Margin="0,-8,8,-8" />
+              <TextBlock x:Name="ColourCountText" Classes="label" Text="16" Width="30" />
+            </StackPanel>
+            <CheckBox x:Name="Dither" Content="Dither" Margin="0,0,16,6" ToolTip.Tip="Mixes the colours there are, in dots, for those between" />
+          </WrapPanel>
+          <!-- The palette: its colours, each clicked to change, and where they come from. -->
+          <Border x:Name="PalettePanel" Grid.Row="1" Classes="card" Padding="12" IsVisible="False">
+            <StackPanel Spacing="10">
+              <WrapPanel>
+                <TextBlock x:Name="PaletteSays" Classes="label" Margin="0,0,14,6" />
+                <Button x:Name="PaletteFromThis" Content="This picture's best" Margin="0,0,6,6" ToolTip.Tip="As many as the slider in the picture's own says (16 at first), to start from" />
+                <Button x:Name="PaletteFromPicture" Content="From a picture…" Margin="0,0,6,6" ToolTip.Tip="Every colour another picture has: a game's palette, saved as a picture" />
+                <Button x:Name="PaletteAdd" Content="+" Margin="0,0,6,6" ToolTip.Tip="Another colour, as the one chosen" />
+                <Button x:Name="PaletteRemove" Content="−" Margin="0,0,18,6" ToolTip.Tip="Delete: the colour chosen taken out" />
+                <TextBlock Classes="label" Text="Colour" Margin="0,0,6,6" />
+                <ColorPicker x:Name="PaletteWheel" IsAlphaEnabled="False" IsAlphaVisible="False" Margin="0,0,6,6" ToolTip.Tip="The colour chosen, from a wheel, a square or sliders" />
+                <TextBox x:Name="PaletteHex" Width="110" Margin="0,0,18,6" ToolTip.Tip="The colour chosen: #RRGGBB" />
+                <Button x:Name="PaletteSave" Content="Save palette…" Margin="0,0,6,6" ToolTip.Tip="A PNG a pixel each colour, which this and cook picture --palette read" />
+              </WrapPanel>
+              <WrapPanel x:Name="PaletteSwatches" />
+            </StackPanel>
+          </Border>
+          <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="12">
+            <Border Classes="card" Padding="8">
+              <Grid RowDefinitions="Auto,*">
+                <TextBlock Classes="label" Text="As it is" Margin="4,0,0,6" />
+                <Image x:Name="Before" Grid.Row="1" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="None" />
+              </Grid>
+            </Border>
+            <Border Grid.Column="1" Classes="card" Padding="8">
+              <Grid RowDefinitions="Auto,*">
+                <TextBlock Classes="label" Text="Brought down" Margin="4,0,0,6" />
+                <Image x:Name="After" Grid.Row="1" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="None" />
+              </Grid>
+            </Border>
+          </Grid>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Pixels">
+        <Grid RowDefinitions="Auto,*" RowSpacing="10" Margin="0,10,0,0">
+          <!-- The picture as a whole along the top; drawing on it at the side. -->
+          <WrapPanel Orientation="Horizontal">
+            <Button x:Name="OpenForPixels" Content="Picture…" Margin="0,0,6,6" ToolTip.Tip="A picture to draw on, up to 256 pixels a side" />
+            <Button x:Name="NewPicture" Content="New" Margin="0,0,6,6" ToolTip.Tip="An empty picture of the size beside it" />
+            <NumericUpDown x:Name="NewWidth" Minimum="1" Maximum="256" Value="32" Width="128" FormatString="0" Margin="0,0,6,6" ToolTip.Tip="Wide, in pixels" />
+            <TextBlock Classes="label" Text="×" Margin="0,0,6,6" />
+            <NumericUpDown x:Name="NewHeight" Minimum="1" Maximum="256" Value="32" Width="128" FormatString="0" Margin="0,0,24,6" ToolTip.Tip="High, in pixels" />
+            <Button x:Name="PxUndo" Content="Undo" Margin="0,0,6,6" ToolTip.Tip="Ctrl+Z" />
+            <Button x:Name="PxRedo" Content="Redo" Margin="0,0,24,6" ToolTip.Tip="Ctrl+Y" />
+            <Button x:Name="PxFlip" Content="Flip H" Margin="0,0,6,6" ToolTip.Tip="Left for right: a sprite facing the other way" />
+            <Button x:Name="PxFlipV" Content="Flip V" Margin="0,0,6,6" ToolTip.Tip="Top for bottom" />
+            <Button x:Name="PxTurnLeft" Content="Rotate left" Margin="0,0,6,6" ToolTip.Tip="A quarter turn, anticlockwise" />
+            <Button x:Name="PxTurnRight" Content="Rotate right" Margin="0,0,18,6" ToolTip.Tip="A quarter turn, clockwise" />
+            <Button x:Name="PxOutline" Content="Outline" Margin="0,0,6,6" ToolTip.Tip="An edge of the colour around what is drawn" />
+          </WrapPanel>
+          <Grid Grid.Row="1" ColumnDefinitions="200,*" ColumnSpacing="12">
+            <Border Classes="card">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="label" Text="Tool" />
+                <UniformGrid Columns="2">
+                  <ToggleButton x:Name="PxPen" Content="Pen" IsChecked="True" Margin="0,0,4,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="P. The right button rubs out" />
+                  <ToggleButton x:Name="PxEraser" Content="Eraser" Margin="0,0,0,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="E" />
+                  <ToggleButton x:Name="PxFill" Content="Fill" Margin="0,0,4,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="F. All of a colour that touches, made this one" />
+                  <ToggleButton x:Name="PxPick" Content="Picker" Margin="0,0,0,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="I. The colour of a pixel, taken" />
+                  <ToggleButton x:Name="PxWand" Content="Wand" Margin="0,0,4,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="W. All of a colour that touches, chosen" />
+                  <ToggleButton x:Name="PxBox" Content="Box" Margin="0,0,0,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="B. A box of pixels, chosen" />
+                </UniformGrid>
+                <TextBlock Classes="label" Text="Colour" Margin="0,6,0,0" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                  <ColorPicker x:Name="PxWheel" Color="White" ToolTip.Tip="The colour to draw with, from a wheel, a square or sliders; its opacity too" />
+                  <TextBox x:Name="PxColour" Grid.Column="1" Text="#FFFFFF" VerticalAlignment="Center" ToolTip.Tip="#RRGGBB, or #AARRGGBB with its opacity first" />
+                </Grid>
+                <TextBlock Classes="label" Text="In the picture" Margin="0,6,0,0" />
+                <WrapPanel x:Name="PxPalette" />
+                <TextBlock Classes="label" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"
+                           Text="The right button rubs out. The wheel zooms, and the middle button moves it about." />
+              </StackPanel>
+            </Border>
+            <Border Grid.Column="1" Classes="card" Padding="4">
+              <n:PixelView x:Name="Paint" Glyph="False" />
+            </Border>
+          </Grid>
+        </Grid>
+      </TabItem>
+    </TabControl>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+        <TextBlock Classes="label" Text="Saved bigger by" />
+        <NumericUpDown x:Name="SaveTimes" Minimum="1" Maximum="16" Value="1" Width="100" FormatString="0" ToolTip.Tip="Each pixel a square of this many, sharp" />
+      </StackPanel>
+      <Button x:Name="SaveIt" Grid.Column="2" Content="Save…" Classes="accent" Width="110" HorizontalContentAlignment="Center" />
+    </Grid>
+    <!-- What is going on, along the bottom, edge to edge. -->
+    <n:StatusBar x:Name="Status" Grid.Row="3" Margin="-20,0,-20,-20" />
+  </Grid>
+</Window>

@@ -1,6 +1,7 @@
 #pragma once
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/device_client.h"
+#include "tools/blueprint/trace_actor_filter.h"
 #include "tools/blueprint/native_assets.h"
 #include "tools/blueprint/studio_tile_edit.h"
 #include "tools/blueprint/studio_sequence_curve.h"
@@ -18,6 +19,7 @@ namespace nx
     class Input;
     class Ui;
     class World;
+    class Space;
     struct Asset;
     class ScriptDebugger;
 
@@ -50,7 +52,7 @@ namespace nx
         void revealNavigationGraph(size_t index);
         bool m_graphTree=true;
         bool m_minimap=false,m_minimapDragging=false;
-        bool m_graphHideLeft=false,m_graphHideRight=false;
+        bool m_graphHideLeft=false,m_graphHideRight=false,m_hideUnrelated=false;
         float graphBaseLeft() const;
         float graphBaseRight() const;
         struct GraphMap {float x=0,y=0,w=0,h=0,ox=0,oy=0,scale=1,left=0,top=0;};
@@ -69,7 +71,7 @@ namespace nx
         int m_splitter=0;
         int m_componentRowBias=0,m_navRowBias=0,m_paletteRowBias=0,m_splitStartBias=0;
         size_t m_componentRows=3;
-        float m_widgetLeftWidth=330,m_widgetRightWidth=370,m_widgetTimelineHeight=194;
+        float m_widgetLeftWidth=330,m_widgetRightWidth=370,m_widgetTimelineHeight=194,m_widgetPaletteFraction=0.38f;
         int m_widgetSplitter=0;
         float m_splitStartY=0;
         bool m_detachLeft=false,m_detachRight=false,m_panelShortcut=false;
@@ -78,20 +80,85 @@ namespace nx
         double m_panelRefresh=0;
         std::vector<const BlueprintNodeSpec*> compatibleCatalogue() const;
         bool graphLeftHidden() const{return m_graphHideLeft||m_detachLeft;}
-        bool graphRightHidden() const{return m_graphHideRight||m_detachRight;}
+        bool graphRightHidden() const{return (m_graphHideRight||m_detachRight)&&!classDockVisible();}
         StudioPanelView floatingPanelView(unsigned panel) const;
         void openFloatingPanel(Services& s,unsigned panel);
         void updateFloatingPanels(Services& s);
         unsigned m_uiScale=0; // automatic, 100%, 125%, 150%
+        unsigned m_appearanceTheme=0,m_appearanceVision=0,m_appearanceAccent=0,m_appearanceWireWidth=1;
+        bool m_appearanceShapes=false;
         void openActorGraph(bool construction);
+        unsigned m_dockedClass=0;
+        size_t m_classFirst=0;
+        std::string m_classFilter,m_classEditKey,m_classEditLabel,m_classEditValue,m_classEditContext;
+        bool m_classSearch=false,m_classReplace=false;
+        std::vector<std::string> m_classAxes;
+        size_t m_classAxis=0;
+        std::vector<std::string> m_classCollapsed;
+        bool classDockVisible() const;
+        void toggleClassDock(Services& s,unsigned panel);
+        bool updateClassDock(Services& s,float x,float y,bool click);
+        bool updateClassEdit(Services& s,float x,float y,bool click);
+        void drawClassDock(Canvas& c);
+        void drawClassEdit(Canvas& c);
+        void cancelClassEdit(Input& input);
+        void applyClassCommand(StudioPanel kind,const StudioPanelCommand& command);
+        std::vector<StudioPanelRow> classDockRows(const StudioPanelView& view) const;
+        std::string classPanelActor() const;
+        std::string classPanelOwner() const;
+        void openClassGraph(const std::string& name,bool construction,bool functionOverride=false);
+        bool compileOnly(Services& s);
+        size_t m_compileRevision=static_cast<size_t>(-1);
+        bool m_compileSucceeded=false;
+        struct OutputEntry {std::string source,message;bool error=false;size_t revision=0;BlueprintLocation location;};
+        std::vector<OutputEntry> m_outputEntries;
+        bool m_outputOpen=false,m_outputErrors=false,m_outputDiff=false;
+        std::vector<OutputEntry> m_diffEntries;
+        size_t m_diffOmitted=0;
+        void openDiff(Services& s);
+        size_t m_outputFirst=0,m_outputSelected=static_cast<size_t>(-1);
+        std::string m_outputQuery;
+        void appendOutput(const std::string& source,const std::string& message,bool error,BlueprintLocation location={});
+        std::vector<size_t> outputRows() const;
+        void openOutput(Services& s);
+        void closeOutput(Input& input);
+        bool updateOutput(Services& s,float x,float y,bool click);
+        void drawOutput(Canvas& c);
         void loadLayout(Services& s);
         void saveLayout(Services& s);
+        int m_studioMenu=-1;
+        bool studioMenuAvailable() const;
+        std::vector<std::string> studioMenuItems(unsigned group) const;
+        bool updateStudioMenu(Services& s,float x,float y,bool click);
+        void drawStudioMenu(Canvas& c);
         std::string layoutBytes() const;
         std::string m_layoutBaseline;
         struct GraphTab {std::string owner,name;float x=0,y=0,zoom=1;bool viewed=false;};
         std::vector<GraphTab> m_graphTabs;
+        struct GraphLocation {GraphTab view;std::vector<std::string> selected;std::string primary;};
+        std::vector<GraphLocation> m_locationBack,m_locationForward;
+        bool m_restoringLocation=false;
+        GraphLocation graphLocation() const;
+        bool hasGraphLocation(const std::vector<GraphLocation>& history) const;
+        void rememberGraphLocation(std::vector<GraphLocation>& history);
+        void navigateGraphLocation(bool forward);
+        bool restoreGraphLocation(const GraphLocation& location);
+        struct GraphBookmark {unsigned id;GraphLocation location;std::string name;};
+        std::vector<GraphBookmark> m_graphBookmarks;
+        unsigned m_nextBookmark=1;
+        void addGraphBookmark(Services& s);
+        void activateGraphBookmark(Services& s,const std::string& key,const std::string& value={});
+        void loadGraphBookmarks(Services& s);
+        bool saveGraphBookmarks(Services& s);
+        std::string m_bookmarkBaseline;
+        bool m_bookmarkProtected=false;
+        bool graphNavigationAvailable() const;
         struct ActorTab {std::string id,screen;std::pair<std::string,std::string> returnGraph;size_t component=0,first=0;float yaw=0.65f,pitch=0.576375f,distance=8,focus[3]={},detailsScroll=0;unsigned mode=0;};
         std::vector<ActorTab> m_actorTabs;
+        struct SceneCamera {float yaw=0.65f,pitch=0.576375f,distance=25,focusX=0,focusY=0,focusZ=0,orthoScale=14,orthoX=0,orthoY=0;bool initialized=false;};
+        SceneCamera m_sceneCameras[4];
+        void storeSceneCamera();
+        void restoreSceneCamera(unsigned mode);
         struct VisualTab
         {
             bool widget=false;
@@ -100,7 +167,9 @@ namespace nx
             size_t first=0;
             bool fourThree=false,threeD=false,outliner=false,workspace=false;
             float yaw=0.65f,distance=25,height=0,focusX=0,focusY=0,focusZ=0,pitch=0.576375f;
-            unsigned mode=0;
+            unsigned mode=0,sceneView=0;
+            float orthoScale=14,orthoX=0,orthoY=0;
+            SceneCamera cameras[4];bool fourViews=false;
         };
         std::vector<VisualTab> m_visualTabs;
         std::pair<bool,std::string> m_activeVisualTab;
@@ -116,7 +185,43 @@ namespace nx
         void updateSceneWorkspace(Services& s,float x,float y,bool left,bool click);
         bool m_visualWorkspace=false;
         std::string m_placementPrimitive;
-        size_t m_sceneContentFirst=0;
+        size_t m_sceneContentFirst=0,m_scenePaletteFirst=0,m_sceneDetailsFirst=0,m_sceneComponent=0;
+        unsigned m_scenePaletteCategory=0,m_sceneDetailsCategory=0;
+        bool m_sceneClassDetails=false,m_sceneDeleteConfirm=false,m_sceneFourViews=false,m_sceneTransformCollapsed=false;
+        unsigned m_sceneDetailsCollapsed=0;
+        bool m_sceneScriptView=false,m_sceneScriptTerrain=false;
+        size_t m_sceneScriptFirst=0;
+        bool m_sceneLayerView=false,m_sceneLocalAxes=false,m_sceneContinuousSnap=false,m_sceneSurfaceSnap=false;
+        float m_sceneAngleDelta=0,m_scenePreviewAngle=0;
+        std::vector<std::pair<std::string,std::string>> m_sceneLayers;
+        std::vector<std::string> m_sceneHiddenLayers,m_sceneLockedLayers;
+        bool m_sceneSharedPivot=true;
+        unsigned m_sceneSnapGeometry=0; // surface, vertex, edge, bounds contact
+        std::vector<std::string> m_sceneTextureFiles;
+        std::vector<Asset*> m_sceneTexturePreviews;
+        size_t m_sceneTextureFirst=0;
+        void refreshSceneTexturePicker(Services& s);
+        void releaseSceneTexturePicker(Services& s);
+        Vec3 sceneGroupPivot() const;
+        bool sceneGroupTransform(unsigned mode) const;
+        Quat sceneGroupRotation(const float* values) const;
+        Vec3 sceneGroupPosition(const Vec3& position,unsigned mode,const float* values) const;
+        bool sceneSurfacePoint(float x,float y,float* values) const;
+        std::string m_sceneFolderDrag;
+        float m_sceneFolderDragX=0,m_sceneFolderDragY=0;
+        bool m_sceneFolderDragging=false;
+        std::string m_scenePaletteQuery,m_sceneDetailsQuery,m_sceneClassEditAsset;
+        std::vector<std::string> m_sceneMulti,m_sceneHidden,m_sceneLocked,m_sceneCollapsed,m_sceneSolo,m_scenePendingDelete;
+        std::vector<std::pair<std::string,std::string>> m_sceneFolders;
+        std::vector<std::string> m_sceneFolderOrder,m_sceneLayerOrder;
+        std::string m_sceneOrganizationRoot;
+        void loadSceneOrganization(Services& s);
+        void saveSceneOrganization(Services& s);
+        bool sceneHidden(const std::string& id) const;
+        bool sceneLocked(const std::string& id) const;
+        void selectSceneActor(const std::string& id,const std::string& asset,bool extend);
+        std::vector<std::string> sceneSelection() const;
+        void editSceneSelection(bool duplicate);
         void playWorkspace(Services& s);
         void saveActorTab();
         void leaveActorViewport(bool library);
@@ -183,6 +288,7 @@ namespace nx
         void browseAssets(Services& services);
         void launchSceneEditor(Services& services);
         bool m_sceneEditor=false,m_sceneExit=false,m_sceneReturnToPlacement=false;
+        bool m_sceneEscapeKey=false,m_sceneEnterKey=false;
         void importAsset(Services& services,const std::string& file);
         std::string assetScreen() const;
         bool m_assetBrowser=false,m_assetLibrary=false,m_actorEditor=false,m_sharedMedia=false;
@@ -195,6 +301,8 @@ namespace nx
         int m_actorAxis=-1;
         std::vector<std::string> m_actorAxisValues;
         bool m_actorCollision=true,m_actorOrbit=false;
+        bool m_actorCollisionMenu=false;
+        float m_actorCollisionMenuY=0;
         float m_actorPitch=0.576375f,m_actorOrbitX=0,m_actorOrbitY=0;
         float m_actorFocus[3]={};
         unsigned m_actorMode=0;
@@ -211,6 +319,9 @@ namespace nx
         size_t m_themeState=0,m_themeMediaFirst=0;
         bool m_themeMedia=false;
         std::vector<std::string> m_themeMediaFiles;
+        std::vector<u8> m_glyphRows;
+        unsigned m_glyphIndex=33; // A, offset from printable ASCII space.
+
         int m_widgetPreviewState=-1;
         bool m_visualInspector=false,m_visualPhysics=false,m_visualPlacement=false;
         std::string m_placementAsset;
@@ -224,13 +335,48 @@ namespace nx
         unsigned m_gizmoMode=0; // translate, rotate, scale
         float m_gizmoDx=0,m_gizmoDy=0,m_gizmoInitial[3]={};
         bool gizmoAxis(float wx,float wy,float wz,unsigned axis,float& x,float& y,float& dx,float& dy)const;
+        bool sceneRingBasis(float wx,float wy,float wz,unsigned axis,float& ox,float& oy,float& ax,float& ay,float& bx,float& by)const;
+        bool sceneRingAngle(float x,float y,float& angle)const;
+        unsigned m_sceneSnap[3]={2,2,2}; // Shift increments: 1 unit, 15 degrees, 0.25 scale
+        bool m_sceneActorSnap=false,m_sceneDragPreview=false,m_sceneRotateTracking=false;
+        float m_sceneDragValues[3]={},m_sceneRingCenterX=0,m_sceneRingCenterY=0,m_sceneRingAX=0,m_sceneRingAY=0,m_sceneRingBX=0,m_sceneRingBY=0,m_sceneRotateLast=0;
+        std::string m_sceneSnapTarget;
+        double m_sceneDragAt=0,m_sceneCameraAt=0;
+        float m_sceneDragLastX=0,m_sceneDragLastY=0,m_sceneDragAccum=0;
+        bool m_sceneSpaceHeld=false,m_sceneModeHeld=false,m_sceneCameraMoving=false,m_sceneInlineReplace=false,m_sceneFreeLook=true;
+        float m_autosaveSeconds=2.f,m_sceneDefaultPlane=0.f;
+        bool m_autosaveProject=false;
+        double m_nextProjectAutosave=0;
+        void drawWorkspaceAction(Canvas& c,float x,float width,const char* label,bool play,bool enabled=true);
+        float m_sceneFlightSpeed=12.f,m_sceneCameraFov=55.f;
+        bool m_sceneSky=true,m_sceneGrid=true,m_sceneInvertYaw=true,m_sceneInvertPitch=false;
+        bool m_sceneSelectedCollision=true;
+        // Session-only desktop viewport preferences; never written into a game document.
+        bool m_sceneRayPreview=false,m_sceneRayReflections=true,m_sceneRayOcclusion=true,m_sceneRayTraced=false;
+        unsigned m_sceneRaySamples=4;
+        float m_sceneRaySunSize=1.5f,m_sceneRayLightSize=0.15f,m_sceneRayRadius=0.8f;
+        gpu::EditorLightingLook m_previewLighting;
+        bool m_previewDepthAvailable=false,m_previewRayAvailable=false;
+        void drawLitPreview(Space& space,Canvas& c,float x,float y,float width,float height,bool perspective);
+        std::string previewLightingStatus(bool perspective) const;
+        int m_sceneEditRow=-1,m_sceneEditAxis=-1;
+        std::string m_sceneEditId,m_sceneEditOwner;
+        std::vector<std::string> m_sceneEditValues;
+        void beginSceneTransform(double now);
+        void previewSceneTransform(float x,float y,double now,bool coarse);
         World* m_placementWorld=nullptr;
         size_t m_placementRevision=static_cast<size_t>(-1);
         std::string m_placementScreen;
         float m_placementYaw=0.65f,m_placementDistance=25,m_placementHeight=0;
         float m_sceneFocusX=0,m_sceneFocusY=0,m_sceneFocusZ=0,m_scenePitch=0.576375f;
         bool m_sceneOrbit=false,m_scenePan=false;
-        float m_scenePointerX=0,m_scenePointerY=0,m_placementMoveHeight=0;
+        unsigned m_sceneView=0; // perspective, top, front, right
+        bool m_sceneViewMenu=false;
+        bool m_sceneCollisionMenu=false;
+        float m_sceneOrthoScale=14.f,m_sceneOrthoX=0,m_sceneOrthoY=0,m_sceneGrabY=0;
+        void setSceneView(unsigned mode);
+        bool sceneWorldPoint(float x,float y,float depth,float* values) const;
+        float m_scenePointerX=0,m_scenePointerY=0;
         void frameScenePlacement();
         unsigned m_placementOmitted=0,m_sceneNativeShown=0,m_sceneNativeOmitted=0;
         std::string m_sceneNativeError;
@@ -250,7 +396,8 @@ namespace nx
             float left=630,top=252,right=1000,bottom=548;
             float sideDx=0,sideDy=0,toolsDx=0,toolsDy=0,bottomDy=0;
         };
-        SceneLayout sceneLayout() const;
+        SceneLayout sceneLayout(bool full=false) const;
+        bool applySceneProperty(const std::string& owner,const std::string& primary,unsigned row,int axis,const std::string& value,bool relative=false);
         float m_sceneLeftWidth=224,m_sceneRightWidth=300,m_sceneContentHeight=112,m_sceneDetailsHeight=280;
         int m_sceneSplitter=0;
         bool m_tileActive=false;
@@ -263,24 +410,57 @@ namespace nx
         void drawTileEditor(Canvas& c);
         std::vector<std::pair<unsigned,std::string>> m_placementRoots;
         float m_placementGrabWorldX=0,m_placementGrabWorldZ=0;
-        void cancelVisualPlacement(){m_placementGrabWorldX=m_placementGrabWorldZ=0;m_gizmoAxis=-1;m_placementDragging=false;m_placementAsset.clear();m_placementPrimitive.clear();m_placementGraph=m_placementNode=static_cast<size_t>(-1);}
+        void cancelVisualPlacement(){if(m_sceneDragPreview)m_placementRevision=static_cast<size_t>(-1);m_sceneDragPreview=m_sceneRotateTracking=false;m_sceneSnapTarget.clear();m_placementGrabWorldX=m_placementGrabWorldZ=0;m_gizmoAxis=-1;m_placementDragging=false;m_placementAsset.clear();m_placementPrimitive.clear();m_placementGraph=m_placementNode=static_cast<size_t>(-1);}
         size_t m_widgetPaletteFirst=0;
         unsigned m_widgetPaletteCategory=0;
         std::string m_widgetPaletteDrag,m_widgetPaletteParent;
         bool m_widgetDesigner=false,m_widgetPalette=false,m_widgetFourThree=false,m_widgetEvents=false,m_widgetUnbind=false,m_widgetAnchors=false;
         bool m_targetResolutionMenu=false;
         unsigned m_widgetGuideMask=7; // editor-only overlays
-        bool m_widgetAdvanced=false,m_widgetNavigation=false;
+        bool m_widgetAdvanced=false,m_widgetNavigation=false,m_widgetAppearance=false;
+        std::string m_widgetThemeEditId;
+        std::string widgetThemeId() const;
+        std::string widgetStyleName() const;
+        std::string m_widgetChoiceProperty;
+        float m_widgetChoiceX=0,m_widgetChoiceY=0,m_widgetChoiceWidth=0,m_widgetChoiceHeight=24;
+        bool m_widgetInlineReplace=false;
+        std::string m_widgetPaletteQuery,m_widgetHierarchyQuery,m_widgetPropertyQuery;
+        std::vector<std::string> m_widgetLocks,m_widgetMulti;
+        float m_widgetZoom=1,m_widgetPanX=0,m_widgetPanY=0,m_widgetPanLastX=0,m_widgetPanLastY=0;
+        bool m_widgetPanning=false,m_widgetFocusKey=false,m_widgetMarquee=false;
+        float m_widgetMarqueeX=0,m_widgetMarqueeY=0,m_widgetMarqueeEndX=0,m_widgetMarqueeEndY=0;
+        bool widgetSelected(const std::string& id) const;
+        bool widgetGroupActive() const;
+        void selectWidget(const std::string& id,bool toggle=false,bool keepGroup=false);
+        bool moveWidgetSelection(float dx,float dy);
+        bool alignWidgetSelection(unsigned mode);
+        struct WidgetBounds {float x=0,y=0,w=0,h=0;};
+        struct WidgetResizePart {std::string id;WidgetBounds bounds;float tx=0,ty=0,scale=1;};
+        std::vector<WidgetResizePart> widgetResizeParts() const;
+        static WidgetBounds widgetBounds(const std::vector<WidgetResizePart>& parts);
+        std::vector<WidgetResizePart> m_widgetResizeParts;
+        WidgetBounds m_widgetResizeBounds;
+        bool m_widgetSmartGuides=true,m_widgetGuideX=false,m_widgetGuideY=false;
+        float m_widgetGuideAtX=0,m_widgetGuideAtY=0;
+        void snapWidgetMove(float toleranceX,float toleranceY);
+        WidgetBounds widgetResizedBounds() const;
+        void drawInspectorField(Canvas& c,float x,float y,float w,float h,const std::string& value,bool active,const char* prefix=nullptr,bool hover=false,float horizontalScale=1);
+        bool m_widgetGrid=false,m_widgetSnap=false,m_widgetSafeZones=false;
+        int m_widgetResizeX=0,m_widgetResizeY=0;
+        double m_widgetScrollAt=0;
+        bool widgetLocked(const std::string& id) const;
+        size_t m_widgetPropertyFirst=0;
         bool m_widgetTimeline=false,m_widgetTimelinePlay=false,m_widgetTimelineScrub=false;
         unsigned m_widgetTimelineTrack=0;
         float m_widgetTimelineTime=0;
         double m_widgetTimelineLast=0;
         bool m_widgetDragging=false,m_widgetPreviewDrag=false;
-        float m_widgetPreviewDx=0,m_widgetPreviewDy=0,m_widgetBaseX=0,m_widgetBaseY=0,m_widgetDragScale=1;
-        int m_widgetDragAnchor=0;
+        float m_widgetPreviewDx=0,m_widgetPreviewDy=0,m_widgetDragScale=1;
         size_t m_widgetDragRevision=0;
         float m_widgetDragX=0,m_widgetDragY=0;
         std::string m_widgetDragId;
+        std::vector<std::string> m_widgetCollapsed;
+        void deleteSelectedWidget();
         std::string m_widgetSelection,m_designPreviewAsset,m_designPreviewError;
         size_t m_widgetFirst=0,m_designRevision=static_cast<size_t>(-1);
         Ui* m_designUi=nullptr;
@@ -290,11 +470,14 @@ namespace nx
         void drawWidgetDesigner(Canvas& canvas);
         struct WidgetLayout
         {
-            bool wide=false;
+            bool wide=false,paletteDetached=false,hierarchyDetached=false;
             float leftDx=0,leftDy=0,rightDx=0,rightDy=0,propsDy=0,headerDx=0,headerDy=0;
             float previewX=0,previewY=0,previewWidth=0,previewHeight=208,previewScale=208.f/720.f,previewScaleX=208.f/720.f;
             float timelineX=0,timelineY=0,timelineWidth=0,timelineScale=1;
+            float viewportX=630,viewportY=207,viewportWidth=370,viewportHeight=208;
             float leftScale=1,rightScale=1,centerLeft=0,centerRight=0;
+            float paletteStart=192,paletteEnd=322,hierarchyStart=342,hierarchyEnd=522,propertyEnd=619;
+            unsigned paletteRows=5,hierarchyRows=6;
         };
         WidgetLayout widgetLayout() const;
         int m_visualInput=0; // 1 rename asset, 2 palette label, 3 actor property, 4 widget property
@@ -315,7 +498,7 @@ namespace nx
         void refreshTone();
         void updateTone(Services& s,float x,float y,bool click);
         void drawTone(Canvas& c);
-        bool saveCurrent(Services& services);
+        bool saveCurrent(Services& services,bool force=false);
         bool preserveBeforeSwitch(Services& services);
         bool ensureDraftAssets(Services& services);
         bool writeVerified(Services& services,const std::string& path,const std::string& bytes);
@@ -330,7 +513,7 @@ namespace nx
         void pauseTrace(Services& services);
         void resumeTrace(Services& services,bool step);
         void traceLine(const char* section,int line,unsigned run,asIScriptContext* context);
-        struct TraceHit { BlueprintLocation location; int line; unsigned run; std::vector<std::string> values{},stack{}; double time=0; };
+        struct TraceHit { BlueprintLocation location; int line; unsigned run; std::vector<std::string> values{},stack{}; double time=0; u32 epoch=0,entity=0; };
         bool m_liveTraceView=false,m_liveTraceKey=false;
         double m_liveTraceClock=0;
         ScriptDebugger* m_traceDebugger=nullptr;
@@ -339,7 +522,13 @@ namespace nx
         unsigned m_traceBudget=0;
         std::vector<TraceHit> m_traceHits;
         size_t m_traceSelected=0,m_traceFirst=0,m_traceDetailFirst=0;
-        bool m_traceShowStack=false;
+        bool m_traceShowStack=false,m_traceRunFiltered=false;
+        unsigned m_traceRunFilter=0;
+        u32 m_traceActorEpoch=0,m_traceActorEntity=0;
+        void cycleTraceActor();
+        std::vector<size_t> traceDisplayRows() const;
+        void cycleTraceRun();
+        std::string debugTargetSummary() const;
         void focusTraceNode();
         BlueprintLocation m_traceLocation;
         std::vector<std::string> m_traceValues;
@@ -366,6 +555,7 @@ namespace nx
         std::string m_notice;
         size_t m_graph = 0, m_selection = static_cast<size_t>(-1), m_first = 0;
         float m_x = 0, m_y = 0, m_zoom = 1, m_lastX = 0, m_lastY = 0;
+        float m_studioPointerX=-10000,m_studioPointerY=-10000; // presentation only; never used for hit testing
         bool m_left = false, m_pan = false, m_wantedPointer = false;
         bool m_drag = false, m_dragMoved = false;
         bool m_marquee=false;
@@ -401,6 +591,7 @@ namespace nx
         std::string m_editPin,m_editType;
         std::vector<std::string> m_inputComponents,m_inputChoices;
         size_t m_inputComponent=0,m_inputChoiceFirst=0;
+        bool m_inputEnum=false,m_inputEnumMenu=false;
         bool m_inputReplace=false;
         bool m_inlineDirty=false,m_paletteDragging=false,m_inlineSelectAll=false;
         size_t m_inlineCaret=0;
@@ -475,8 +666,9 @@ namespace nx
         void drawEntryText(Canvas& c,const char* value,float x,float y,Color ink,bool focused,const char* placeholder=nullptr,Align align=Align::Left,float available=0);
         bool m_caretVisible=true;
         BlueprintLocation mapRemoteLocation(const std::string& file,const std::string& fingerprint,unsigned line) const;
-        struct RemoteGraphHit {BlueprintLocation location;double time;};
+        struct RemoteGraphHit {BlueprintLocation location;double time;unsigned run=0;u32 epoch=0,entity=0;};
         std::vector<RemoteGraphHit> m_remoteGraphHits;
+        StudioTraceActorFilter m_remoteActorFilter;
         std::vector<BlueprintScreenOutput> m_remoteMaps;
         std::vector<std::string> m_remoteFingerprints;
         std::string m_remoteDocumentName,m_remoteAssetRoot;
@@ -501,6 +693,7 @@ namespace nx
         bool beginSequenceEditor(Input& input);
         void updateSequenceEditor(Services& s,float x,float y,bool left,bool click);
         void drawSequenceEditor(Canvas& c);
+        float sequenceEditorScale() const;
         bool finishSequenceField();
         unsigned m_jointPlane=0;
         std::string m_jointPin;
@@ -586,11 +779,33 @@ namespace nx
         std::vector<size_t> visibleReferences() const;
         std::vector<BlueprintReferenceEntry> m_references;
         std::vector<std::string> m_referenceStates;
+        World* m_forestWorld=nullptr;
+        std::vector<u32> m_forestIds,m_forestExcluded;
+        std::string m_forestOwner;
+        bool m_forestReference=true;
+        u32 m_forestSelected=0,m_forestSeed=2463534242u;
+        bool m_forestXbox=true,m_forestOrbit=false;
+        float m_forestYaw=0.65f,m_forestPitch=0.85f,m_forestDistance=260.f,m_forestPointerX=0,m_forestPointerY=0;
+        Vec3 m_forestFocus{};
+        std::string m_forestStatus;
+        void openForestPreview(Services& s);
+        void openScriptConstructionPreview(Services& s);
+        void closeForestPreview();
+        bool regenerateForestPreview(Services& s);
+        void updateForestPreview(Services& s);
+        void drawForestPreview(Canvas& c);
+        void bakeForestPreview(Services& s);
         bool openReference(Services& s,size_t index);
         std::vector<std::string> visibleProjectFiles() const;
         std::string m_projectName,m_projectDelete,m_projectDeleteBaseline;
         bool m_previousTyping=false;
         bool m_playing=false;
+        bool m_previewVisualReturn=false;
+        VisualTab m_previewReturnTab;
+        bool m_saveVisualReturn=false;
+        VisualTab m_saveReturnTab;
+        void beginSaveDialog(Services& s,bool copy);
+        void restoreSaveOrigin();
         bool m_checkpointPresent=false;
         bool m_protectDamagedRecovery=false;
         std::string m_recoveryWarning;

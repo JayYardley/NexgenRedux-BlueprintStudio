@@ -133,3 +133,80 @@ Native widget pages support duration, loop and linear keyframe tracks for transl
 
 ### Native 3D actor placement viewport
 The content library placement plan can switch to a native Space renderer, with an isolated render-only World of constant linked actors and component hierarchies. Orbit and zoom the editor camera, adjust the placement plane height, drag from the library or projected instance handles, and snap XYZ placements via native camera rays. Game scripts, audio, and actor cameras are not run in the preview. Procedural or wired placements are not enumerated; collision-surface snapping and transform gizmos remain future enhancements.
+
+
+## Beta 8.5 visual target
+
+See [Studio visual design](STUDIO_VISUAL_DESIGN.md). The README illustrations are prospective concepts, not screenshots. Preserve real node semantics, target constraints and existing editor interaction tests while improving the native presentation.
+
+### Scene transform development
+Use mode-specific arrows/rings/scale handles, live isolated native preview and one undoable document commit, independently selectable move/rotation/scale increments and actor-pivot alignment with on-screen feedback. Mesh surface/edge/vertex snapping and editable arbitrary native scene context remain open. Verify drag, cancellation, undo and persistence before claiming completion.
+
+Scene navigation follow-up: fine accelerated axis dragging with temporary Shift increments, camera-relative WASD, reversed horizontal orbit, Space frame and live XYZ instance inspector with reset and class/graph access. Verify on native Windows and X11; component-level inspector parity and arbitrary native entity editing remain outstanding.
+
+Free-flight and menu follow-up: view-directed vertical camera travel, movement-wheel speed, optional native procedural editor sky, shared menu bar and persistent editor preferences. Optional screen-local sky image replaces the procedural dome in the isolated preview. Runtime/dynamic sky authoring and importing scripted sky settings remain separate follow-ups.
+
+## Scene editor expansion priorities (proposed)
+Reference: [Level Editor interface documentation](https://dev.epicgames.com/documentation/unreal-engine/level-editor-in-unreal-engine). Adapt its organization to Nexgen Redux rather than importing its engine-specific systems. Preserve existing scene, widget and graph workflows and feature-register guarantees.
+
+| Priority | Area | Proposed Studio capability |
+| --- | --- | --- |
+| P1 | Outliner and layers | Nested actor folders, search/filter, hide/lock/isolate, layer membership, multi-select, group operations, duplicate/delete, and persistent editor organization. Distinguish grouping from real transform parenting. |
+| P1 | Details | Searchable collapsible property groups; component and material access; render, collision, physics, light and camera properties supported by the actual actor class; multi-selection mixed values; per-property reset; preserve wired graph values. |
+| P1 | Viewports | Perspective and true top/front/side orthographic views, optional four-view layout, maximize active view, view bookmarks, world/local axes, translation plane handles, uniform scaling, mesh surface/vertex snapping and grid controls. |
+| P1 | Content and placement | Categorized searchable actor palette, thumbnails, drag/drop assets, lights, cameras, player starts, triggers, prefabs and primitives; browse to source asset and reusable class. |
+| P2 | Docking and navigation | Named scene/asset tabs, detachable viewports, independent panels with close/reopen through Window, saved layout presets. Complete outstanding docking work instead of duplicating panels. |
+| P2 | View modes and diagnostics | Lit/unlit/wireframe/collision overlays, editor-only selection outlines, output log, searchable command palette, undo history and target-specific geometry/texture/entity budget warnings. |
+| P2 | Native scene editing | Edit authored native entities as well as linked instances; preserve unknown source properties and graph references, support undo and round-trip native saves. |
+| P3 | Specialized modes | Select, terrain/sculpt, foliage/instanced placement, geometry/brush, material/vertex paint and animation tools, only where engine support exists. Keep advanced modeling and destruction optional until the runtime has appropriate support. |
+
+Editor folders, visibility, locks, bookmarks and layout preferences must not change exported runtime behavior by accident. New asset types and component properties need real native engine support and target validation, especially original Xbox. Dynamic sky/weather remains a separate future system. Test persistence, undo, selection, resizing and native round-trip on representative Redux demos before claiming parity.
+
+### Scene expansion implementation pass
+Implemented first-pass Outliner hierarchy, editor-only persistent folder/hidden/locked/collapsed state, isolation and safe batch duplicate/delete; shared class property inspector with explicit class/instance separation; perspective/top/front/right native orthographic modes; searchable icon-based placement categories and native point light/camera/trigger presets. Remaining P1 gaps: multi-instance property edits and transforms, drag/drop folder reorganization, layers and true transform parenting, collapsible detail groups, material asset assignment, actual rendered thumbnails, player start/prefab tooling beyond reusable classes, four-view layout and advanced snapping. Full arbitrary native scene edit support remains separate. Exact CI pending.
+
+
+### Beta 8.7 scene editor — four views and group edits (development)
+Four simultaneous native views use the same isolated scene world; click a pane to activate it, then edit or navigate. The viewport menu switches back to single view. Group instance axis fields preserve untouched axes, show mixed values and reset/commit in one validated undo transaction. Gizmo drags preview and commit relative translation, per-actor Euler increments and per-actor proportional scale around individual pivots (not shared-pivot rotation). Locked, hidden or wired actors block group gizmo edits. Outliner actor drag assigns the selected set to an existing folder, or blank list space for root; existing folder path editor remains. Instance transform section collapses. Class Details exposes actual runtime tint, shine, glow, two-sided and shadow properties, including inherited overrides. Independent layer membership, class group disclosures, shared pivot, local-axis gizmos, surface/vertex snapping, rendered asset thumbnails, and texture assignment remain outstanding. Four views share orthographic pan/zoom; first click activates a pane, drag placement targets the active pane. Exact Windows, Quick and Scene GUI verification pending; no release.
+
+
+### Beta 8.7 scene editor — layers, property disclosures and snapping
+Fixed Quick 46642701453 strict misleading-indentation warning in RGBA parser. Independent persistent editor-only layer assignments are exposed through the Outliner Layers/Folders switch; each actor has one layer path and a separate folder path, with the same drag/drop and assignment UI. Class property groups are collapsible and searchable (search reveals matches). Material controls now include native skin texture path. Viewport menu adds world/local axes, continuous or Shift-only increment snapping, and optional geometric surface-pivot snapping (actual mesh intersections, selected actor hierarchies excluded; falls back to placement plane). Local move and scale handles follow primary orientation, local rotation composes native quaternions; each selected actor rotates about its own pivot. No vertex/edge or mesh-bounds contact offset, no independent layer visibility/lock, no actual rendered asset thumbnails yet. Exact verification pending, no release.
+
+
+### Beta 8.7 scene content thumbnails
+Reused the existing isolated graph Content Browser thumbnail cache and real native World/Ui rendering in the integrated Scene Content Browser. Up to six visible actor/widget assets receive bounded cached previews; unsupported or failed assets retain an icon. No project gameplay callbacks, physics, or audio execute in thumbnails. Material changes invalidate the cached document revision. Enlarging the scene content panel enlarges previews. Added X11 four-view and independent folder/layer persistence regression and captures. Exact Windows/Quick/Scene GUI verification pending; no numbered release. Remaining gaps: cached static image export, independent orthographic camera settings, layer-wide visibility/lock and multiple memberships, shared group pivot, vertex/edge and bounds-aware snapping, material asset graphs and visual texture picker.
+
+
+### Beta 8.7 scene editor — independent cameras, shared pivot and layer controls
+Previous 0e1d7a0 passed Quick 46643467312, Windows Development 46643468397 and Scene GUI 46643467483. Each projection now retains its own camera pose/pan/zoom when switching or drawing simultaneous views, stored with the open scene tab during the session. Rotation/scale gizmos use the selected instance centroid by default, with Individual pivot toggle; world/local rotation composes a shared quaternion and moves each actor around the centroid. Group scaling transforms offsets in the primary orientation for local mode; individual scale factors are applied to each authored root (no shear support). Position and orientation/size commit atomically in one history operation, with invalid edit rollback tests. Layer eye/lock controls affect descendants without changing per-actor flags; persistent layer state lives in editor-only organization JSON. Camera state is not yet persisted across application restarts. Exact verification pending; material picker and mesh snapping follow.
+
+
+### Beta 8.7 geometric snapping
+The viewport snap menu cycles Off / Surface / Vertex / Edge / Bounds. The native raycast exposes the nearest hit triangle, including posed model geometry; vertex/edge snapping chooses the nearest eligible hit-triangle feature within 18 screen pixels and otherwise falls back to surface. Bounds mode offsets an existing dragged selection using its rendered world-space AABB support against the hit plane; new asset drops remain pivot-based, and triangle edges may include triangulation diagonals. No physics/runtime collision behavior is changed. Exact verification pending.
+
+
+### Beta 8.7 visual material controls
+Class tint uses the native HSV/brightness/alpha color picker; skin has a scrollable six-thumbnail chooser for imported screen-local textures with Default, manual path, Apply and Cancel. The native asset cache retains preview textures only while the chooser is open. Material authoring remains native component appearance properties, not a separate shader-graph/material asset system. Exact verification pending.
+
+
+### Beta 8.7 scene refinement verification coverage
+Added native geometry regression for a scaled and rotated box's world bounds and actual nearest ray-hit triangle, plus X11 layer header hide/lock persistence and restoration assertions that leave runtime graph bytes unchanged. The atomic multi-property undo/rollback test covers shared pivot commits. Quick passed on 86ff1e2, 97223da and 2bdd995; complete exact-revision Windows and Scene GUI verification remains pending. Independent camera state remains tab-session scoped; layer membership is one path per actor; bounds snap is conservative AABB contact for existing dragged actors, not new placement or exact mesh-to-mesh contact.
+
+
+### Beta 8.7 release hold — fifteen usability requirements (2026-12-02)
+Release is explicitly blocked until all 15 requested changes are implemented and verified; do not tag or start numbered release. Baseline f5f47eb passed Quick 46646956322, Windows Development 46646956304 and Scene GUI 46646956262. Development implementation: (1) mesh click selects only; gizmo handles transform; (2) compact File/Edit/Window/Tools/Help bar; (4) E cycles move/rotate/scale; (5) modeless native Editor Settings under Edit, exact editable values and immediate application; (6) fixed world-origin grid, plane height moved to Settings; (7) disabled undo/redo menu rows; (8) toggle eye-centred look and dolly zoom; (9) restore originating Scene/UMG tab after preview, shared Play test control; (10) removed overlapping actor-tab title; (11) File Save/Save as, explicit force-save with external-change guard, configurable recovery interval and optional named-project autosave; (12) shared styled visual toolbar; (13) Focus Actor; (14) opaque visual toolbar hides graph undo/redo; (15) Edit order Undo, Redo, Graph commands. (3) Windows console suppression requires separate launcher change. Exact verification pending; no release. Settings are live on Apply, not every invalid partial keystroke. Save as opens the existing graph-side copy dialog.
+
+
+### Beta 8.7 release hold — console and verification adjustments
+(3) Dedicated Windows Studio uses GUI subsystem (no automatic console or taskbar entry); --cmd attaches or allocates a diagnostic console and preserves redirected output. Redux itself is unchanged. Desktop tests now target compact menu positions and Ctrl+S, and the scene GUI regression exercises actor-body drag safety, E cycles, and real native modeless Settings with exact live FOV and sky changes. Prior Quick 46650771891 passed; latest full native and X11 checks required. No release.
+
+
+CI correction: Quick 46651154070 rejected the Windows header in app/main.cpp under CheckSelfContained.cmake. Moved WinMain, console attachment and Windows headers into platform/win32/studio_entry.cpp (only Studio's Windows target compiles it); no audit exception. Also removed duplicate Save in Actor Viewport. Verification pending; release remains blocked.
+
+
+### Beta 8.7 usability follow-up
+Polished Scene-local controls using the shared border/hover style; added distinct Link/New icons and actual GUI Play → Escape return assertions for both visual tabs. Save as preserves its originating visual tab after a successful copy, while retaining the existing named-project external-change safeguard. No release. Exact workflow verification remains mandatory.
+
+
+Compatibility follow-up: actor-body selection never moves an actor, but surface/vertex/edge/bounds snapping remains usable during a translation-gizmo drag. The snap target is projected onto the chosen world/local axis, so it cannot move along an unintended axis. Save As cancellation by Escape or Cancel also restores the originating Scene/UMG tab. No release; final native/GUI verification still required.

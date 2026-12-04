@@ -1,8 +1,9 @@
 #include "audio/decoder.h"
-#include "assets/formats.h"
 #include "audio/third_party.h"
+#include "audio/tracker.h"
 #include "base/log.h"
 #include "base/memory.h"
+#include "formats/adpcm.h"
 
 #include <string.h>
 
@@ -59,6 +60,7 @@ namespace nx
     {
         const SoundData* sound = nullptr;
         NxOgg* ogg = nullptr;
+        TrackerSong* song = nullptr;
         // ADPCM
         u32 frame = 0;
         u32 block = 0xFFFFFFFF;
@@ -97,6 +99,17 @@ namespace nx
             }
             nx_ogg_close(ogg);
             return sane(channels, rate) ? keep(SoundKind::Ogg, channels, rate, frames, file, size) : nullptr;
+        }
+        if (isTracker(file, size))
+        {
+            // Read once to know it can be; each voice plays its own.
+            TrackerSong* song = openTracker(file, size);
+            if (song == nullptr)
+            {
+                return nullptr;
+            }
+            closeTracker(song);
+            return keep(SoundKind::Tracker, 2, kMixRate, 0, file, size);
         }
         if (memcmp(file, "RIFF", 4) == 0)
         {
@@ -144,7 +157,11 @@ namespace nx
         {
             d->ogg = nx_ogg_open(sound.data, static_cast<int>(sound.bytes), &channels, &rate, &frames);
         }
-        if (sound.kind == SoundKind::Ogg && d->ogg == nullptr)
+        if (sound.kind == SoundKind::Tracker)
+        {
+            d->song = openTracker(sound.data, sound.bytes);
+        }
+        if ((sound.kind == SoundKind::Ogg && d->ogg == nullptr) || (sound.kind == SoundKind::Tracker && d->song == nullptr))
         {
             destroy(d);
             return nullptr;
@@ -157,6 +174,7 @@ namespace nx
         if (d)
         {
             nx_ogg_close(d->ogg);
+            closeTracker(d->song);
             destroy(d);
         }
     }
@@ -180,6 +198,8 @@ namespace nx
             }
             return got;
         }
+        case SoundKind::Tracker:
+            return playTracker(*d.song, samples, frames);
         case SoundKind::Adpcm:
         {
             u32 got = 0;
@@ -249,10 +269,33 @@ namespace nx
         {
             nx_ogg_rewind(d.ogg);
         }
+        if (d.song)
+        {
+            rewindTracker(*d.song);
+        }
         return true;
     }
 
-    i16* decodeAll(const SoundData& sound, u32& frames, size_t maxBytes)
+    bool seekDecoder(SoundDecoder& d, u32 frame)
+    {
+        if (frame == 0)
+        {
+            return rewindDecoder(d);
+        }
+        switch (d.sound->kind)
+        {
+        case SoundKind::Pcm:
+        case SoundKind::Adpcm:
+            d.frame = frame < d.sound->frames ? frame : d.sound->frames;
+            return true;
+        case SoundKind::Ogg:
+            return d.ogg && nx_ogg_seek(d.ogg, frame) != 0;
+        default:
+            return false;
+        }
+    }
+
+    i16* decodeAllBytes(const SoundData& sound, u32& frames, size_t maxBytes)
     {
         frames = 0;
         if (sound.channels < 1 || sound.channels > 2 || sound.rate == 0)
@@ -304,5 +347,16 @@ namespace nx
         if (!samples)
             frames = 0;
         return samples;
+    }
+
+    i16* decodeAll(const SoundData& sound, u32& frames, u32 most)
+    {
+        frames = 0;
+        if (sound.channels < 1 || sound.channels > 2)
+            return nullptr;
+        const size_t frameBytes = sound.channels * sizeof(i16);
+        const size_t biggest = static_cast<size_t>(-1);
+        const size_t limit = static_cast<size_t>(most);
+        return decodeAllBytes(sound, frames, limit > biggest / frameBytes ? biggest : limit * frameBytes);
     }
 }

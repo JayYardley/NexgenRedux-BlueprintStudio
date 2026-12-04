@@ -1,4 +1,7 @@
 #include "scene/space.h"
+#include "scene/reflection_probe.h"
+#include "scene/model_bake.h"
+#include "scene/offline_model_bake.h"
 #include "base/log.h"
 #include "scene/world.h"
 
@@ -15,11 +18,6 @@ namespace nx
     {
         constexpr float kDegrees = 3.14159265f / 180.0f;
         constexpr gpu::Color kWhite = { 1, 1, 1, 1 };
-
-        float largest(const Vec3& v)
-        {
-            return fmaxf(fabsf(v.x), fmaxf(fabsf(v.y), fabsf(v.z)));
-        }
 
         // How much a matrix enlarges, at most.
         float enlarges(const Mat4& m)
@@ -114,6 +112,115 @@ namespace nx
         return m_made;
     }
 
+    namespace
+    {
+    // Edges smoothed after they are drawn, as FXAA does: where the brightness changes sharply, which way the edge runs is
+    // found, it is followed both ways to its ends, and each pixel takes in as much of its neighbour across the edge as it
+    // is near where the edge crosses. Written once, in the words every GPU's effects have.
+    const char kFxaa[] = R"(
+float lumaOf(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+float lumaAt(float2 uv) { return lumaOf(picture(uv).rgb); }
+
+float4 effect(float2 uv, float4 color)
+{
+    float2 px = 1.0 / size;
+    float4 middle = picture(uv);
+    float lM = lumaOf(middle.rgb);
+    float lN = lumaAt(uv + float2(0.0, -px.y));
+    float lS = lumaAt(uv + float2(0.0, px.y));
+    float lW = lumaAt(uv + float2(-px.x, 0.0));
+    float lE = lumaAt(uv + float2(px.x, 0.0));
+    float lo = min(lM, min(min(lN, lS), min(lW, lE)));
+    float hi = max(lM, max(max(lN, lS), max(lW, lE)));
+    float range = hi - lo;
+    if (range < max(0.0312, hi * 0.125))
+    {
+        return middle;
+    }
+    float lNW = lumaAt(uv + float2(-px.x, -px.y));
+    float lNE = lumaAt(uv + float2(px.x, -px.y));
+    float lSW = lumaAt(uv + float2(-px.x, px.y));
+    float lSE = lumaAt(uv + float2(px.x, px.y));
+    float across = abs(-2.0 * lW + lNW + lSW) + 2.0 * abs(-2.0 * lM + lN + lS) + abs(-2.0 * lE + lNE + lSE);
+    float down = abs(-2.0 * lN + lNW + lNE) + 2.0 * abs(-2.0 * lM + lW + lE) + abs(-2.0 * lS + lSW + lSE);
+    float runsAcross = across >= down ? 1.0 : 0.0;   // 1: the edge runs across, and is crossed going up or down
+    float l1 = lerp(lW, lN, runsAcross);
+    float l2 = lerp(lE, lS, runsAcross);
+    float g1 = abs(l1 - lM);
+    float g2 = abs(l2 - lM);
+    float crossing = lerp(px.x, px.y, runsAcross);
+    float local = 0.5 * (l2 + lM);
+    float gradient = g2;
+    if (g1 >= g2)
+    {
+        crossing = -crossing;
+        local = 0.5 * (l1 + lM);
+        gradient = g1;
+    }
+    float2 along = lerp(float2(0.0, px.y), float2(px.x, 0.0), runsAcross);
+    float2 edge = uv + lerp(float2(crossing * 0.5, 0.0), float2(0.0, crossing * 0.5), runsAcross);
+    float2 uv1 = edge - along;
+    float2 uv2 = edge + along;
+    float e1 = lumaAt(uv1) - local;
+    float e2 = lumaAt(uv2) - local;
+    float enough = gradient * 0.25;
+    float done1 = abs(e1) >= enough ? 1.0 : 0.0;
+    float done2 = abs(e2) >= enough ? 1.0 : 0.0;
+    for (int i = 0; i < 10; i++)
+    {
+        if (done1 > 0.5 && done2 > 0.5)
+        {
+            break;
+        }
+        float stride = i < 3 ? 1.0 : (i < 6 ? 2.0 : 4.0);
+        if (done1 < 0.5)
+        {
+            uv1 -= along * stride;
+            e1 = lumaAt(uv1) - local;
+            done1 = abs(e1) >= enough ? 1.0 : 0.0;
+        }
+        if (done2 < 0.5)
+        {
+            uv2 += along * stride;
+            e2 = lumaAt(uv2) - local;
+            done2 = abs(e2) >= enough ? 1.0 : 0.0;
+        }
+    }
+    float d1 = lerp(uv.y - uv1.y, uv.x - uv1.x, runsAcross);
+    float d2 = lerp(uv2.y - uv.y, uv2.x - uv.x, runsAcross);
+    float nearer = min(d1, d2);
+    float span = d1 + d2;
+    float offset = -nearer / max(span, 0.00001) + 0.5;
+    float endLuma = d1 < d2 ? e1 : e2;
+    float right = ((lM - local) < 0.0) != (endLuma < 0.0) ? 1.0 : 0.0;
+    offset *= right;
+    // What a pixel too small for the edge to cross takes in from all around it.
+    float average = (2.0 * (lN + lS + lW + lE) + lNW + lNE + lSW + lSE) / 12.0;
+    float sub = saturate(abs(average - lM) / range);
+    sub = (-2.0 * sub + 3.0) * sub * sub;
+    offset = max(offset, sub * sub * 0.75);
+    // Blended with the pixel across the edge by hand, not by the GPU's filtering, which some pictures haven't.
+    float2 toward = lerp(float2(crossing, 0.0), float2(0.0, crossing), runsAcross);
+    return float4(lerp(middle.rgb, picture(uv + toward).rgb, saturate(offset)), middle.a);
+}
+)";
+    }
+
+    gpu::Effect SolidMeshes::fxaa()
+    {
+        if (!m_fxaaTried && m_device)
+        {
+            m_fxaaTried = true;
+            char error[256] = "";
+            m_fxaa = m_device->createEffect(gpu::EffectKind::Picture, kFxaa, error, sizeof(error));
+            if (!m_fxaa && error[0])
+            {
+                NX_WARN("smoothing edges: %s", error);
+            }
+        }
+        return m_fxaa;
+    }
+
     void SolidMeshes::shutdown()
     {
         if (m_device == nullptr)
@@ -121,6 +228,9 @@ namespace nx
             return;
         }
         m_made = false;
+        m_device->destroyEffect(m_fxaa);
+        m_fxaa = {};
+        m_fxaaTried = false;
         for (auto& solid : m_meshes)
         {
             for (gpu::Mesh& mesh : solid)
@@ -148,20 +258,38 @@ namespace nx
         }
     }
 
+    u32 CustomMesh::newEdition()
+    {
+        static u32 editions = 0;
+        editions = editions + 1 != 0 ? editions + 1 : 1;
+        return editions;
+    }
+
     void CustomMesh::upload()
     {
-        if (!changed || device == nullptr)
+        if ((!changed && !moved) || device == nullptr)
         {
             return;
         }
-        changed = false;
+        edition = newEdition();   // a new shape: hulls that follow it are made again
+        data.bounds(middle, radius);
+        if (!changed && dynamic && mesh)
+        {
+            // The same vertices, moved: written over where they are, as a wave or a flag does each frame.
+            moved = false;
+            device->updateMesh(mesh, data.vertices.begin(), data.vertices.count());
+            return;
+        }
+        // Made again; to be written over from now on, once something has moved its vertices. Every hull of it is made again.
+        made = edition;
+        dynamic = dynamic || moved;
+        changed = moved = false;
         device->destroyMesh(mesh);
         mesh = {};
         if (data.indices.count() >= 3)
         {
-            mesh = device->createMesh(data.vertices.begin(), data.vertices.count(), data.indices.begin(), data.indices.count(), false);
+            mesh = device->createMesh(data.vertices.begin(), data.vertices.count(), data.indices.begin(), data.indices.count(), dynamic);
         }
-        data.bounds(middle, radius);
     }
 
     // --- Components ---
@@ -231,6 +359,7 @@ namespace nx
         Appearance fresh = {};
         fresh.color = kWhite;
         fresh.casts = true;
+        fresh.rough = 1;
         fresh.animation = fresh.before = -1;
         fresh.speed = 1;
         spatial(id);
@@ -239,10 +368,22 @@ namespace nx
 
     Appearance* Space::getAppearance(u32 id) { return get(m_appearances, 1, id); }
 
+    Copies* Space::copies(u32 id)
+    {
+        Appearance* a = appearance(id);
+        if (a && a->copies == nullptr)
+        {
+            a->copies = create<Copies>(MemTag::General);
+        }
+        return a ? a->copies : nullptr;
+    }
+
     Light3* Space::light(u32 id)
     {
         Light3 fresh = {};
         fresh.range = 5;
+        fresh.outer = fresh.inner = -2;
+        fresh.shadows = false;
         spatial(id);
         return getOrAdd(m_lights, 2, id, fresh);
     }
@@ -291,6 +432,10 @@ namespace nx
         {
             m_assets.release(a.texture);
         }
+        if(a.bakedLightmap){m_assets.release(a.bakedLightmap);a.bakedLightmap=nullptr;}
+        if(a.bakedSurface&&m_solids&&m_solids->device())m_solids->device()->destroyMesh(a.bakedSurface);
+        a.bakedSurface={};
+        destroy(a.modelBake);a.modelBake=nullptr;a.bakedModelReady=a.bakedModelUv2=false;
         if (a.sprite)
         {
             m_assets.release(a.sprite);
@@ -315,6 +460,8 @@ namespace nx
         }
         memFree(a.moves);
         a.moves = nullptr;
+        destroy(a.copies);
+        a.copies = nullptr;
         a.model = a.texture = nullptr;
         a.custom = nullptr;
         a.effect = nullptr;
@@ -361,11 +508,18 @@ namespace nx
     {
         m_cameraEntity=0;m_cameraUp={0,1,0};
         m_decals.clear();
+        freeHulls();
         if (m_navMesh && m_solids)
         {
             m_solids->device()->destroyMesh(m_navMesh);
             m_navMesh = {};
         }
+        if (m_debugMesh && m_solids)
+        {
+            m_solids->device()->destroyMesh(m_debugMesh);
+            m_debugMesh = {};
+        }
+        m_debug.clear();
         freeCards();
         clearMists();
         clearVoxels();
@@ -376,32 +530,24 @@ namespace nx
         }
         m_waiting.clear();
         setSkyPicture(nullptr);
+        resetReflectionProbe();
         clearEdits();
         forget();
         m_joints3.clear();
         gpu::Device* device = m_solids ? m_solids->device() : nullptr;
-        if (device)
-        {
-            device->destroyMesh(m_waterMesh);
-            device->destroyMesh(m_editorGridMesh);
-            for (gpu::Mesh& m : m_particleMeshes)
-            {
-                device->destroyMesh(m);
-                m = {};
-            }
-            for (gpu::Mesh& m : m_fieldMeshes)
-            {
-                device->destroyMesh(m);
-                m = {};
-            }
-        }
-        m_waterMesh = {};m_editorGridMesh={};
+        m_waters.forgetMesh(device);
+        m_particles.forgetMeshes(device);
+        if (device) device->destroyMesh(m_editorGridMesh);
+        m_editorGridMesh = {};
+        clearParticles();
+        m_hdr = false;
+        m_hdrLook = {};
         while (m_chunks.count())
         {
             removeChunk(m_chunks.count() - 1);
         }
         m_landOn = false;
-        m_field.count = 0;
+        m_fields.clear(device);
     }
 
     void Space::setModel(u32 id, Asset* model)
@@ -409,6 +555,10 @@ namespace nx
         if (Appearance* a = appearance(id))
         {
             m_assets.addRef(model);
+            destroy(a->modelBake);a->modelBake=nullptr;a->bakedModelReady=a->bakedModelUv2=false;
+            if(a->bakedLightmap){m_assets.release(a->bakedLightmap);a->bakedLightmap=nullptr;}
+            if(a->bakedSurface&&m_solids&&m_solids->device())m_solids->device()->destroyMesh(a->bakedSurface);
+            a->bakedSurface={};
             if (a->model)
             {
                 m_assets.release(a->model);
@@ -679,6 +829,11 @@ namespace nx
         refreshActorCamera(true);
         m_look.exposureAdapt = 1 - expf(-dt * m_exposureSpeed);
         m_time += dt;
+        if (m_debugOld)
+        {
+            m_debug.clear();
+        }
+        m_debugOld = true;
         listen(dt);
         stream();
         animate(dt);
@@ -1336,18 +1491,6 @@ namespace nx
 
     // --- Seeing ---
 
-    bool Space::Frustum::sees(const Vec3& m, float radius) const
-    {
-        for (const auto& p : planes)
-        {
-            if (p[0] * m.x + p[1] * m.y + p[2] * m.z + p[3] < -radius)
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
     bool Space::toScreen(const Vec3& place, Vec2& out) const
     {
         const Mat4 m = m_lastView.projection * m_lastView.view;
@@ -1365,10 +1508,25 @@ namespace nx
     {
         const float x = m_lastSize.x > 0 ? (screen.x - m_lastAt.x) / m_lastSize.x * 2 - 1 : 0;
         const float y = m_lastSize.y > 0 ? 1 - (screen.y - m_lastAt.y) / m_lastSize.y * 2 : 0;
+        if (m_lastOrtho)
+        {
+            return m_lastView.forward;   // all alike
+        }
         return (m_lastView.forward + m_lastView.right * x + m_lastView.up * y).normalized();
     }
 
-    bool Space::pickSurface(u32 id,const Vec3& from,const Vec3& direction,float& distance)
+    Vec3 Space::rayStart(const Vec2& screen) const
+    {
+        if (!m_lastOrtho)
+        {
+            return m_lastView.eye;
+        }
+        const float x = m_lastSize.x > 0 ? (screen.x - m_lastAt.x) / m_lastSize.x * 2 - 1 : 0;
+        const float y = m_lastSize.y > 0 ? 1 - (screen.y - m_lastAt.y) / m_lastSize.y * 2 : 0;
+        return m_lastView.eye + m_lastView.right * x + m_lastView.up * y - m_lastView.forward * m_far;
+    }
+
+    bool Space::pickSurface(u32 id,const Vec3& from,const Vec3& direction,float& distance,SurfaceTriangle* triangle)
     {
         auto* a=getAppearance(id);
         const auto* spatial=getSpatial(id);
@@ -1395,7 +1553,7 @@ namespace nx
                 const Vec3 q=delta.cross(edge1);
                 const float v=direction.dot(q)*inv;if(v<0||u+v>1)continue;
                 const float t=edge2.dot(q)*inv;
-                if(t>0&&t<distance){distance=t;hit=true;}
+                if(t>0&&t<distance){distance=t;hit=true;if(triangle)*triangle={p,p+edge1,p+edge2};}
             }
             return hit;
         };
@@ -1430,7 +1588,100 @@ namespace nx
         return intersect(mesh,mesh.vertices.begin(),mesh.vertices.count(),0,mesh.indices.count(),a->twoSided);
     }
 
+    bool Space::editorMeshBounds(u32 id,Vec3& low,Vec3& high)
+    {
+        auto* a=getAppearance(id);const auto* spatial=getSpatial(id);
+        if(!a||!spatial||a->sprite||a->glowBall||a->color.a<=0)return false;
+        bool found=false;
+        const auto include=[&](const gpu::MeshVertex* vertices,u32 count)
+        {
+            if(!vertices)return;
+            for(u32 i=0;i<count;++i)
+            {
+                const auto& v=vertices[i];const auto p=spatial->world.transformPoint({v.x,v.y,v.z});
+                if(!found){low=high=p;found=true;}
+                else {low={std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z)};high={std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z)};}
+            }
+        };
+        if(a->model)
+        {
+            const auto* model=a->model->model;if(!model)return false;
+            if(model->weights.count())
+            {
+                const auto count=model->weights.count();auto* moved=static_cast<gpu::MeshVertex*>(memAlloc(count*sizeof(gpu::MeshVertex),MemTag::Frame));
+                if(!moved)return false;
+                Mat4 bones[kModelBones];poseOf(*a,bones);model->bend(bones,moved);include(moved,count);memFree(moved);
+            }
+            else include(model->mesh.vertices.begin(),model->mesh.vertices.count());
+        }
+        else if(a->custom)include(a->custom->data.vertices.begin(),a->custom->data.vertices.count());
+        else if(a->solid!=Solid::None&&a->solid<Solid::Count){MeshData mesh;buildSolid(mesh,a->solid,14);include(mesh.vertices.begin(),mesh.vertices.count());}
+        return found;
+    }
+
     void Space::boundsOf(const Appearance& a, const Mat4& world, Vec3& middle, float& radius) const
+    {
+        Copies* c = a.copies;
+        if (c == nullptr || c->each.count() == 0)
+        {
+            oneBounds(a, world, middle, radius);
+            return;
+        }
+        // Round all of them, made again when they change, or what one is has come.
+        Vec3 m;
+        float r;
+        oneBounds(a, Mat4(), m, r);
+        if (c->stale || c->madeFor != r)
+        {
+            Vec3 low(1e30f, 1e30f, 1e30f), high(-1e30f, -1e30f, -1e30f);
+            for (const gpu::MeshCopy& one : c->each)
+            {
+                const Vec3 at = one.world.transformPoint(m);
+                const float reach = r * enlarges(one.world);
+                low = Vec3(fminf(low.x, at.x - reach), fminf(low.y, at.y - reach), fminf(low.z, at.z - reach));
+                high = Vec3(fmaxf(high.x, at.x + reach), fmaxf(high.y, at.y + reach), fmaxf(high.z, at.z + reach));
+            }
+            c->middle = (low + high) * 0.5f;
+            c->radius = (high - low).length() * 0.5f;
+            c->madeFor = r;
+            c->stale = false;
+        }
+        middle = world.transformPoint(c->middle);
+        radius = c->radius * enlarges(world);
+    }
+
+    void Space::drawEach(const Appearance& a, const gpu::MeshDraw& draw, bool shadow)
+    {
+        gpu::Device& device = *m_solids->device();
+        if (a.copies == nullptr || a.copies->each.count() == 0)
+        {
+            device.drawMesh(draw);
+            return;
+        }
+        // Each copy where it is in the world; those out of view left out, but for shadows, which come from beyond.
+        Copies& c = *a.copies;
+        Vec3 m;
+        float r;
+        oneBounds(a, Mat4(), m, r);
+        c.seen.clear();
+        for (const gpu::MeshCopy& one : c.each)
+        {
+            gpu::MeshCopy placed;
+            placed.world = draw.world * one.world;
+            placed.tint = one.tint;
+            if (!shadow && m_seeingSet && !m_seeing.sees(placed.world.transformPoint(m), r * enlarges(placed.world)))
+            {
+                continue;
+            }
+            c.seen.push(placed);
+        }
+        if (c.seen.count())
+        {
+            device.drawCopies(draw, c.seen.begin(), c.seen.count());
+        }
+    }
+
+    void Space::oneBounds(const Appearance& a, const Mat4& world, Vec3& middle, float& radius) const
     {
         Vec3 local;
         radius = 0.87f;
@@ -1481,7 +1732,8 @@ namespace nx
 
     void Space::pickLights(const gpu::View& view, const Vec3& middle, float radius, gpu::MeshDraw& draw) const
     {
-        // The strongest few that reach it.
+        // The strongest few that reach it: as many as the GPU lights a mesh with.
+        const u32 most = m_solids && m_solids->device() ? std::min(m_solids->device()->lightsPerMesh(), gpu::kMeshLights) : 4;
         float strengths[gpu::kMeshLights] = {};
         for (u32 i = 0; i < view.lightCount; i++)
         {
@@ -1494,11 +1746,11 @@ namespace nx
             }
             const float strength = (1 - (far > 0 ? far : 0) / l.range) * (l.color.r + l.color.g + l.color.b);
             u32 slot = draw.lightCount;
-            if (slot == gpu::kMeshLights)
+            if (slot == most)
             {
-                for (u32 k = 0; k < gpu::kMeshLights; k++)
+                for (u32 k = 0; k < most; k++)
                 {
-                    slot = slot == gpu::kMeshLights || strengths[k] < strengths[slot] ? k : slot;
+                    slot = slot == most || strengths[k] < strengths[slot] ? k : slot;
                 }
                 if (strengths[slot] >= strength)
                 {
@@ -1511,6 +1763,58 @@ namespace nx
             }
             strengths[slot] = strength;
             draw.lights[slot] = static_cast<u8>(i);
+        }
+    }
+
+    // Do at most one model per ordinary draw; consume its recipe whether
+    // it succeeds or falls back. No repeated per-frame lighting calculation.
+    void Space::prepareBakedModel(gpu::Device& device)
+    {
+        for(auto& a:m_appearances)
+        {
+            if(!a.modelBake||!a.model||!a.model->ready)continue;
+            auto* recipe=a.modelBake;a.modelBake=nullptr;
+            const auto part=m_world.m_entities[a.owner].parts3[0];
+            const auto* model=a.model->model;
+            if(model&&part!=kNone&&!a.model->failed&&recipe->staticEligible(*model)&&
+                !a.custom&&!a.sprite&&!a.effect&&!a.copies&&!a.impostor&&!a.sway&&!a.glow&&a.blend==gpu::Blend::None&&
+                memcmp(a.bakedAt.m,m_spatials[part].world.m,sizeof(a.bakedAt.m))==0)
+            {
+                MeshData mesh;
+                const bool separate=device.seesDepth()&&device.supportsLightmapUv();
+                const bool wantAtlas=device.seesDepth()&&(separate||!a.texture)&&!a.bakedLightmap&&recipe->atlasEligible(*model,separate);
+                FileData cached;
+                const bool haveCache=recipe->cachePath[0]&&m_assets.platform().readFile(recipe->cachePath,cached,MemTag::General)&&cached.size<=OfflineModelBake::maxBytes;
+                if(wantAtlas)
+                {
+                    GrowArray<u8,MemTag::General> pixels;u32 side=0;
+                    GrowArray<gpu::LightmapUv,MemTag::General> uv2;
+                    const bool decoded=haveCache&&OfflineModelBake::decode(cached.data,cached.size,*model,a.bakedAt,*recipe,true,separate,mesh,pixels,uv2,side)&&side;
+                    if(decoded||recipe->atlas(model->mesh,a.bakedAt,mesh,pixels,side,separate?&uv2:nullptr,model))
+                    {
+                        const u32 height=pixels.count()==side*side*16?side*4:side;
+                        Asset* atlas=m_assets.generatedTexture(pixels.begin(),side,height);
+                        if(atlas)
+                        {
+                            a.bakedSurface=separate?device.createLightmapMesh(mesh.vertices.begin(),uv2.begin(),mesh.vertices.count(),mesh.indices.begin(),mesh.indices.count()):
+                                device.createMesh(mesh.vertices.begin(),mesh.vertices.count(),mesh.indices.begin(),mesh.indices.count(),false);
+                            if(a.bakedSurface){a.bakedLightmap=atlas;a.bakedModelReady=true;a.bakedModelUv2=separate;}
+                            else m_assets.release(atlas);
+                        }
+                    }
+                }
+                if(!a.bakedModelReady&&recipe->eligible(*model))
+                {
+                    GrowArray<u8,MemTag::General> unusedPixels;GrowArray<gpu::LightmapUv,MemTag::General> unusedUv;u32 unusedSide=0;
+                    const bool decoded=haveCache&&OfflineModelBake::decode(cached.data,cached.size,*model,a.bakedAt,*recipe,false,false,mesh,unusedPixels,unusedUv,unusedSide);
+                    if(decoded||recipe->mesh(model->mesh,a.bakedAt,mesh))
+                    {
+                    a.bakedSurface=device.createMesh(mesh.vertices.begin(),mesh.vertices.count(),mesh.indices.begin(),mesh.indices.count(),false);
+                    a.bakedModelReady=static_cast<bool>(a.bakedSurface);
+                    }
+                }
+            }
+            destroy(recipe);return;
         }
     }
 
@@ -1538,6 +1842,12 @@ namespace nx
         draw.color = a.color;
         draw.glow = a.glow;
         draw.shine = a.shine;
+        if (a.material)
+        {
+            draw.physical = true;
+            draw.metal = a.metal;
+            draw.rough = a.rough;
+        }
         draw.blend = a.blend;
         draw.depthWrite = a.blend == gpu::Blend::None;
         draw.cull = a.twoSided ? gpu::Cull::None : gpu::Cull::Back;
@@ -1545,6 +1855,7 @@ namespace nx
         draw.lines = m_lines && !shadow;
         if (a.effect && a.effect->works())
         {
+            a.effect->bind(device);
             draw.effect = a.effect->asset->effect;
             draw.values = a.effect->values;
         }
@@ -1560,6 +1871,19 @@ namespace nx
             boundsOf(a, world, middle, radius);
             pickLights(view, middle, radius, draw);
         }
+        // Baked untextured planes use a small light texture; textured
+        // planes and boxes use prelit vertices, preserving original skin UVs.
+        // Neither needs an extra pass or a new shader on low-memory targets.
+        const bool bakeValid=!shadow&&(a.solid==Solid::Plane||a.solid==Solid::Box)&&!a.model&&!a.custom&&!a.sprite&&!a.effect&&!a.copies&&
+            a.blend==gpu::Blend::None&&a.glow==0&&a.sway==0&&!a.impostor&&
+            memcmp(a.bakedAt.m,world.m,sizeof(world.m))==0;
+        const bool bakedSkin=bakeValid&&(!a.texture||ownTexture)&&a.bakedSurface;
+        const bool bakedPlain=bakeValid&&!a.texture&&a.bakedLightmap&&a.bakedLightmap->ready&&!a.bakedLightmap->failed;
+        if(bakedSkin||bakedPlain)
+        {
+            if(bakedPlain){draw.texture=a.bakedLightmap->texture;draw.repeat=false;}
+            draw.lit=false;draw.physical=false;draw.glow=1;draw.shine=0;draw.lightCount=0;
+        }
         const bool through = a.blend != gpu::Blend::None;
         if (a.model)
         {
@@ -1568,7 +1892,11 @@ namespace nx
             {
                 return;
             }
-            draw.mesh = model->weights.count() ? a.bent : model->gpuMesh;
+            const bool atlas=a.bakedLightmap&&a.bakedModelReady;
+            const bool atlasValid=!atlas||((a.bakedModelUv2||!a.texture)&&a.bakedLightmap->ready&&!a.bakedLightmap->failed);
+            const bool prelit=!shadow&&a.bakedModelReady&&a.bakedSurface&&atlasValid&&(!a.texture||ownTexture)&&!a.custom&&!a.sprite&&!a.effect&&!a.copies&&
+                !a.impostor&&!a.sway&&!a.glow&&a.blend==gpu::Blend::None&&memcmp(a.bakedAt.m,world.m,sizeof(world.m))==0;
+            draw.mesh = prelit?a.bakedSurface:model->weights.count() ? a.bent : model->gpuMesh;
             if (!draw.mesh)
             {
                 return;
@@ -1583,7 +1911,7 @@ namespace nx
                 d.first = part.first[detail];
                 d.count = part.count[detail];
                 d.color = { a.color.r * part.color.r, a.color.g * part.color.g, a.color.b * part.color.b, a.color.a * part.color.a };
-                d.glow = part.glow > a.glow ? part.glow : a.glow;
+                d.glow = a.glow;   // its own light is in its emissive, lit physically
                 d.indoors = part.indoors;
                 d.cull = part.twoSided ? gpu::Cull::None : draw.cull;
                 if (part.see)
@@ -1596,7 +1924,26 @@ namespace nx
                     d.texture = model->textures[static_cast<u32>(part.texture)].texture;
                     d.repeat = true;
                 }
-                device.drawMesh(d);
+                // Its own material, lit physically; its maps repeated, as glTF's are unless it says.
+                d.physical = true;
+                d.repeat = true;
+                d.metal = part.metal;
+                d.rough = part.rough;
+                d.normalStrength = part.normalStrength;
+                d.occlusionStrength = part.occlusionStrength;
+                d.emissive = part.emissive;
+                auto map = [&](int which) { return which >= 0 ? model->textures[static_cast<u32>(which)].texture : gpu::Texture(); };
+                d.normalMap = map(part.normalMap);
+                d.materialMap = map(part.materialMap);
+                d.emissiveMap = map(part.emissiveMap);
+                d.occlusionMap = map(part.occlusionMap);
+                if(prelit)
+                {
+                    const bool physicalAtlas=atlas&&a.bakedModelUv2&&!ModelBake::diffusePart(part);
+                    if(!physicalAtlas){d.lit=false;d.physical=false;d.glow=1;d.shine=0;d.lightCount=0;}
+                    if(atlas){if(a.bakedModelUv2)d.lightmap=a.bakedLightmap->texture;else{d.texture=a.bakedLightmap->texture;d.repeat=false;}}
+                }
+                drawEach(a, d, shadow);
             }
             return;
         }
@@ -1604,13 +1951,360 @@ namespace nx
         {
             return;
         }
-        draw.mesh = a.custom ? a.custom->mesh : a.solid != Solid::None ? m_solids->get(a.solid, detail) : gpu::Mesh();
+        draw.mesh = bakedSkin ? a.bakedSurface : a.custom ? a.custom->mesh : a.solid != Solid::None ? m_solids->get(a.solid, detail) : gpu::Mesh();
         if (draw.mesh)
         {
-            device.drawMesh(draw);
+            drawEach(a, draw, shadow);
         }
     }
 
+    // Everything solid, as rays see it: each model's parts, meshes and shapes, and each of their copies, wherever they
+    // are, in view or not, as what is out of view casts shadows and shows in what shines.
+    bool Space::traceRays(gpu::Device& device)
+    {
+        m_rayThings.clear();
+        const auto add = [&](const Appearance& a, gpu::RayThing t)
+        {
+            if (a.copies == nullptr || a.copies->each.count() == 0)
+            {
+                m_rayThings.push(t);
+                return;
+            }
+            const Mat4 world = t.world;
+            const gpu::Color color = t.color;
+            for (const gpu::MeshCopy& one : a.copies->each)
+            {
+                t.world = world * one.world;
+                t.color = { color.r * one.tint.r, color.g * one.tint.g, color.b * one.tint.b, color.a * one.tint.a };
+                m_rayThings.push(t);
+            }
+        };
+        for (Appearance& a : m_appearances)
+        {
+            const World::Entity& e = m_world.m_entities[a.owner];
+            if (!a.casts || a.glowBall || a.sprite || !e.shown || e.dying || e.parts3[0] == kNone || a.blend != gpu::Blend::None || a.color.a <= 0)
+            {
+                continue;
+            }
+            gpu::RayThing t;
+            t.world = m_spatials[e.parts3[0]].world;
+            t.color = a.color;
+            t.emissive = { a.color.r * a.glow, a.color.g * a.glow, a.color.b * a.glow, 1 };
+            t.glows = a.glow > 0;
+            t.metal = a.material ? a.metal : 0;
+            t.rough = a.material ? a.rough : 1;
+            if (a.model)
+            {
+                const ModelData* model = a.model->model;
+                if (model == nullptr)
+                {
+                    continue;
+                }
+                if (model->weights.count())
+                {
+                    bend(a);
+                }
+                t.mesh = model->weights.count() ? a.bent : model->gpuMesh;
+                if (!t.mesh)
+                {
+                    continue;
+                }
+                for (const ModelPart& part : model->parts)
+                {
+                    if (part.see)
+                    {
+                        continue;
+                    }
+                    gpu::RayThing p = t;
+                    p.first = part.first[0];
+                    p.count = part.count[0];
+                    p.color = { a.color.r * part.color.r, a.color.g * part.color.g, a.color.b * part.color.b, a.color.a * part.color.a };
+                    p.emissive = { part.emissive.r, part.emissive.g, part.emissive.b, 1 };
+                    p.metal = part.metal;
+                    p.rough = part.rough;
+                    add(a, p);
+                }
+                continue;
+            }
+            t.mesh = a.custom ? a.custom->mesh : a.solid != Solid::None ? m_solids->get(a.solid, 0) : gpu::Mesh();
+            if (t.mesh)
+            {
+                add(a, t);
+            }
+        }
+        traceLand();
+        traceVoxels();
+        // The field, as triangles standing in for it, where it isn't repeated for ever.
+        if (m_fields.field().count && m_fields.field().repeat <= 0)
+        {
+            gpu::RayThing t;
+            t.standIn = true;
+            t.mesh = m_fields.triangles(device, m_time);
+            if (t.mesh)
+            {
+                m_rayThings.push(t);
+            }
+            for (u32 i = 0; i < m_fields.field().count; i++)
+            {
+                const gpu::FieldShape& s = m_fields.field().shapes[i];
+                if (s.kind == gpu::FieldKind::Plane && s.operation == gpu::FieldOperation::Join)
+                {
+                    t.mesh = m_solids->get(Solid::Plane, 0);
+                    t.world = compose({ m_from.x, s.place.y, m_from.z }, Quat(), Vec3(1, 1, 1) * (m_fields.field().farthest * 2));
+                    t.color = s.color;
+                    m_rayThings.push(t);
+                }
+            }
+        }
+        return m_rayThings.count() && device.traceScene(m_rayThings.begin(), m_rayThings.count());
+    }
+
+    void Space::finishReflectionCapture()
+    {
+        if(m_probeTarget){m_assets.release(m_probeTarget);m_probeTarget=nullptr;}
+        m_probeFaces.free();m_probeHdrFaces.free();m_probeHdr=false;m_probeSchedule.reset();
+        if(m_probeSlot<2){auto& probe=m_probes[m_probeSlot];probe.attempted=true;probe.lastAttempt=m_time;}
+        m_probeSlot=kNone;
+    }
+
+    void Space::clearReflectionSlot(u32 slot)
+    {
+        if(m_probeSlot==slot)finishReflectionCapture();
+        auto& probe=m_probes[slot];
+        if(m_solids&&m_solids->device())
+        {
+            if(probe.picture)m_solids->device()->destroyTexture(probe.picture);
+            if(m_probeBlend)m_solids->device()->destroyTexture(m_probeBlend);
+        }
+        m_probeBlend={};m_probeBlendStep=kNone;m_probeBlendRetry=0;
+        probe.picture={};probe.pixels.free();probe.hdrPixels.free();probe.owner=0;probe.weight=0;probe.radius=0;probe.attempted=false;probe.lastAttempt=0;
+    }
+
+    void Space::resetReflectionProbe()
+    {
+        finishReflectionCapture();
+        clearReflectionSlot(0);clearReflectionSlot(1);
+        m_probeWarmup=0;m_probeCapturing=false;
+    }
+
+    void Space::updateReflectionProbe(Canvas& canvas,gpu::Device& device)
+    {
+        // Never allocate capture memory on original Xbox or nested target draws.
+        if(m_probeCapturing||canvas.inTarget()||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
+        using namespace reflectionProbe;
+        struct Candidate {u32 owner=0;Vec3 position,half;float weight=0,ambient=0,refresh=0,radius=0;};
+        Candidate selected[2];
+        for(const auto& spatial:m_spatials)
+        {
+            if(spatial.probeRadius<=0)continue;
+            const auto& entity=m_world.m_entities[spatial.owner];
+            if(!entity.shown||entity.dying)continue;
+            const Vec3 at(spatial.world.m[12],spatial.world.m[13],spatial.world.m[14]);
+            const Vec3 delta=at-m_from;
+            const float weight=influence(delta.dot(delta),spatial.probeRadius);
+            if(weight<=0||weight<=selected[1].weight)continue;
+            const Candidate next{m_world.idOf(spatial.owner),at,spatial.probeHalf,weight,spatial.probeAmbient,spatial.probeRefresh,spatial.probeRadius};
+            if(weight>selected[0].weight){selected[1]=selected[0];selected[0]=next;}
+            else selected[1]=next;
+        }
+        if(!selected[0].owner)
+        {
+            if(m_probes[0].owner||m_probes[1].owner)resetReflectionProbe();
+            return;
+        }
+        for(u32 slot=0;slot<2;++slot)
+            if(m_probes[slot].owner&&m_probes[slot].owner!=selected[0].owner&&m_probes[slot].owner!=selected[1].owner)
+                clearReflectionSlot(slot);
+        // Keep slot identity stable when the camera changes nearest order.
+        for(const auto& candidate:selected)
+        {
+            if(!candidate.owner)continue;
+            u32 slot=0;
+            if(m_probes[1].owner==candidate.owner||(m_probes[0].owner&&m_probes[0].owner!=candidate.owner))slot=1;
+            auto& probe=m_probes[slot];
+            const Vec3 moved=candidate.position-probe.position;
+            if(probe.owner!=candidate.owner||moved.dot(moved)>.0625f)
+            {
+                clearReflectionSlot(slot);probe.owner=candidate.owner;probe.position=candidate.position;
+            }
+            probe.half=candidate.half;probe.weight=candidate.weight;probe.ambient=candidate.ambient;probe.refresh=candidate.refresh;probe.radius=candidate.radius;
+        }
+        if(m_probeWarmup<12){++m_probeWarmup;return;}
+        if(m_probeSlot==kNone)
+        {
+            // Fill missing probes before refreshing an existing one.
+            for(u32 pass=0;pass<2&&m_probeSlot==kNone;++pass)
+            {
+                float best=0;
+                for(u32 slot=0;slot<2;++slot)
+                {
+                    const auto& probe=m_probes[slot];
+                    if(probe.owner&&(!probe.picture||pass!=0)&&probe.weight>best&&refreshDue(probe.attempted,probe.refresh,m_time,probe.lastAttempt))
+                    {m_probeSlot=slot;best=probe.weight;}
+                }
+            }
+            if(m_probeSlot==kNone)return;
+            if(device.supportsHdrProbe()&&m_probeHdrFaces.reserve(6*faceBytes))
+            {
+                m_probeTarget=m_assets.target(side,side,true);
+                if(m_probeTarget){m_probeHdr=true;m_probeHdrFaces.resize(6*faceBytes);}
+                else m_probeHdrFaces.free();
+            }
+            if(!m_probeHdr)
+            {
+                m_probeTarget=m_assets.target(side,side);
+                if(!m_probeTarget||!m_probeFaces.reserve(6*faceBytes)){finishReflectionCapture();return;}
+                m_probeFaces.resize(6*faceBytes);
+            }
+        }
+        auto& probe=m_probes[m_probeSlot];
+        // Do not render a new face until the previous one has been read.
+        // Keeping the target across views lets the GPU finish earlier work.
+        if(m_probeSchedule.phase==CapturePhase::Read)
+        {
+            const u32 face=m_probeSchedule.face;
+            if(!m_probeTarget){finishReflectionCapture();return;}
+            const bool read=m_probeHdr?device.readHdrProbe(m_probeTarget->texture,m_probeHdrFaces.begin()+face*faceBytes,faceBytes*sizeof(float)):
+                device.readTarget(m_probeTarget->texture,m_probeFaces.begin()+face*faceBytes,faceBytes);
+            if(!read){finishReflectionCapture();return;}
+            m_probeSchedule.advance();
+            if(m_probeSchedule.phase==CapturePhase::Assemble)
+            {
+                m_assets.release(m_probeTarget);m_probeTarget=nullptr;
+            }
+            return;
+        }
+        if(m_probeSchedule.phase==CapturePhase::Assemble)
+        {
+            // Reuse the face array's ownership for the completed panorama.
+            // Free faces before the subsequent upload; no extra persistent
+            // scratch allocation and no partial update of the live probe.
+            if(m_probeHdr)
+            {
+                GrowArray<float,MemTag::General> pixels;
+                if(!pixels.reserve(panoramaBytes)){finishReflectionCapture();return;}
+                pixels.resize(panoramaBytes);
+                assembleHdr(m_probeHdrFaces.begin(),pixels.begin(),m_probePendingSky,m_probePendingGround);
+                m_probeHdrFaces.swap(pixels);
+            }
+            else
+            {
+                GrowArray<u8,MemTag::General> pixels;
+                if(!pixels.reserve(panoramaBytes)){finishReflectionCapture();return;}
+                pixels.resize(panoramaBytes);
+                assemble(m_probeFaces.begin(),pixels.begin(),m_probePendingSky,m_probePendingGround);
+                m_probeFaces.swap(pixels);
+            }
+            m_probeSchedule.advance();return;
+        }
+        if(m_probeSchedule.phase==CapturePhase::Upload)
+        {
+            const auto picture=m_probeHdr?device.createHdrProbeTexture(m_probeHdrFaces.begin(),width,height):
+                device.createProbeTexture(m_probeFaces.begin(),width,height);
+            if(picture)
+            {
+                if(probe.picture)device.destroyTexture(probe.picture);
+                probe.picture=picture;probe.sky=m_probePendingSky;probe.ground=m_probePendingGround;
+                if(m_probeHdr){probe.pixels.free();probe.hdrPixels.swap(m_probeHdrFaces);}
+                else{probe.hdrPixels.free();probe.pixels.swap(m_probeFaces);}
+                m_probeBlendStep=kNone;m_probeBlendRetry=0;
+            }
+            finishReflectionCapture();return;
+        }
+        if(m_probeSchedule.phase!=CapturePhase::Draw||!m_probeTarget){finishReflectionCapture();return;}
+        if(!canvas.beginTarget(*m_probeTarget,m_ambientSky))
+        {finishReflectionCapture();return;}
+        // One draw or read per eligible view, with no recursive captures.
+        const Vec3 from=m_from,to=m_to,oldUp=m_cameraUp;
+        const float angle=m_angle,roll=m_roll,ortho=m_ortho,editorOrtho=m_editorOrthoHalfHeight,shadows=m_shadowStrength;
+        const u32 camera=m_cameraEntity;
+        m_probeCapturing=true;m_cameraEntity=0;m_from=probe.position;m_to=probe.position+forward(m_probeSchedule.face);
+        m_cameraUp=up(m_probeSchedule.face);m_angle=90;m_roll=m_ortho=m_editorOrthoHalfHeight=m_shadowStrength=0;
+        draw(canvas,0,0,static_cast<float>(side),static_cast<float>(side));
+        canvas.endTarget();
+        m_probeCapturing=false;m_cameraEntity=camera;m_from=from;m_to=to;m_cameraUp=oldUp;
+        m_angle=angle;m_roll=roll;m_ortho=ortho;m_editorOrthoHalfHeight=editorOrtho;m_shadowStrength=shadows;
+        m_probeSchedule.advance();
+    }
+
+
+    void Space::applyReflectionProbes(gpu::View& view,gpu::Device& device)
+    {
+        if(m_probeCapturing||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
+        using namespace reflectionProbe;
+        const auto& first=m_probes[0];const auto& second=m_probes[1];
+        if(!first.picture&&!second.picture)return;
+        const u32 step=blendStep(first.picture?first.weight:0,second.picture?second.weight:0);
+        const bool hdr=first.hdrPixels.count()&&second.hdrPixels.count();
+        const bool sameFormat=hdr||(!first.hdrPixels.count()&&!second.hdrPixels.count());
+        const bool overlap=first.picture&&second.picture&&sameFormat&&step>0&&step<blendSteps;
+        const auto mix=[](gpu::Color a,gpu::Color b,float t)
+        {return gpu::Color{a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};};
+        // Keep both available captures even at quantized camera endpoints:
+        // a distant visible surface can still lie inside the weaker probe.
+        if(first.picture&&second.picture&&sameFormat&&!(m_rays&&device.rayTracing())&&device.supportsProjectedProbeBlend())
+        {
+            if(m_probeBlend)device.destroyTexture(m_probeBlend);
+            m_probeBlend={};m_probeBlendStep=kNone;m_probeBlendRetry=0;
+            const float sum=first.weight+second.weight;
+            const float fraction=sum>0?second.weight/sum:0.f;
+            view.skyPicture=first.picture;view.probeCenter=first.position;view.probeHalf=first.half;
+            view.secondProbePicture=second.picture;view.secondProbeCenter=second.position;view.secondProbeHalf=second.half;
+            view.secondProbeWeight=fraction;view.probeRadius=first.radius;view.secondProbeRadius=second.radius;
+            view.ambientSky=mix(mix(view.ambientSky,first.sky,first.ambient),mix(view.ambientSky,second.sky,second.ambient),fraction);
+            view.ambientGround=mix(mix(view.ambientGround,first.ground,first.ambient),mix(view.ambientGround,second.ground,second.ambient),fraction);
+            return;
+        }
+        if(overlap)
+        {
+            if(m_probeBlendStep!=step&&m_time>=m_probeBlendRetry)
+            {
+                m_probeBlendRetry=m_time+.1f;
+                gpu::Texture picture;
+                if(hdr)
+                {
+                    GrowArray<float,MemTag::General> pixels;
+                    if(pixels.reserve(panoramaBytes))
+                    {
+                        pixels.resize(panoramaBytes);
+                        blendHdr(first.hdrPixels.begin(),second.hdrPixels.begin(),pixels.begin(),step);
+                        picture=device.createHdrProbeTexture(pixels.begin(),width,height);
+                    }
+                }
+                else
+                {
+                    GrowArray<u8,MemTag::General> pixels;
+                    if(pixels.reserve(panoramaBytes))
+                    {
+                        pixels.resize(panoramaBytes);
+                        blendPanorama(first.pixels.begin(),second.pixels.begin(),pixels.begin(),step);
+                        picture=device.createProbeTexture(pixels.begin(),width,height);
+                    }
+                }
+                if(picture)
+                {
+                    if(m_probeBlend)device.destroyTexture(m_probeBlend);
+                    m_probeBlend=picture;m_probeBlendStep=step;
+                }
+            }
+            if(m_probeBlend&&m_probeBlendStep!=kNone)
+            {
+                const float fraction=static_cast<float>(m_probeBlendStep)/static_cast<float>(blendSteps);
+                view.skyPicture=m_probeBlend;
+                // No unique projection centre for a blended panorama.
+                view.ambientSky=mix(mix(view.ambientSky,first.sky,first.ambient),mix(view.ambientSky,second.sky,second.ambient),fraction);
+                view.ambientGround=mix(mix(view.ambientGround,first.ground,first.ambient),mix(view.ambientGround,second.ground,second.ambient),fraction);
+                return;
+            }
+        }
+        else if(m_probeBlend)
+        {
+            device.destroyTexture(m_probeBlend);m_probeBlend={};m_probeBlendStep=kNone;m_probeBlendRetry=0;
+        }
+        const auto& probe=second.picture&&(!first.picture||step>=blendSteps/2)?second:first;
+        view.skyPicture=probe.picture;view.probeCenter=probe.position;view.probeHalf=probe.half;
+        view.ambientSky=mix(view.ambientSky,probe.sky,probe.ambient);view.ambientGround=mix(view.ambientGround,probe.ground,probe.ambient);
+    }
     void Space::draw(Canvas& canvas, float x, float y, float w, float h)
     {
         refreshActorCamera(false);
@@ -1620,6 +2314,7 @@ namespace nx
         }
         canvas.finish();
         gpu::Device& device = *m_solids->device();
+        if(!m_probeCapturing){prepareBakedModel(device);updateReflectionProbe(canvas,device);}
         if (w <= 0 || h <= 0)
         {
             x = y = 0;
@@ -1636,10 +2331,40 @@ namespace nx
         }
         const float aspect = static_cast<float>(view.area.width) / static_cast<float>(view.area.height);
         const float angle = m_angle * kDegrees;
-        view.view = Mat4::lookAt(m_from, m_to, m_cameraUp);
-        view.projection = Mat4::perspective(angle, aspect, 0.1f, m_far);
+        // Up, rolled about the way it looks.
+        Vec3 skyward=m_cameraUp;
+        if (m_roll != 0 && m_editorOrthoHalfHeight<=0)
+        {
+            const Vec3 ahead = (m_to - m_from).normalized();
+            if (ahead.dot(ahead) > 0.5f)
+            {
+                skyward = Quat::axisAngle(ahead, -m_roll * kDegrees).rotate(skyward);
+            }
+        }
+        view.view = Mat4::lookAt(m_from, m_to, skyward);
+        if (m_editorOrthoHalfHeight>0)
+        {
+            view.projection = Mat4::ortho(-m_editorOrthoHalfHeight*aspect,m_editorOrthoHalfHeight*aspect,-m_editorOrthoHalfHeight,m_editorOrthoHalfHeight,-0.1f,-m_far);
+        }
+        else if (m_ortho > 0)
+        {
+            // Depth from the eye to as far as it sees, 0 to 1 as the GPUs here have it.
+            const float halfH = m_ortho * 0.5f, halfW = halfH * aspect, nearest = -m_far, farthest = m_far;
+            Mat4 o;
+            o.m[0] = 1.0f / halfW;
+            o.m[5] = 1.0f / halfH;
+            o.m[10] = 1.0f / (nearest - farthest);
+            o.m[14] = nearest / (nearest - farthest);
+            view.projection = o;
+        }
+        else
+        {
+            view.projection = Mat4::perspective(angle, aspect, 0.1f, m_far);
+        }
+        m_lastOrtho = m_ortho > 0;
         view.eye = m_from;
-        const float tall = tanf(angle * 0.5f);
+        // In orthographic, everything as big as it is a metre away at the angle that sees so much.
+        const float tall = m_ortho > 0 ? m_ortho * 0.5f : tanf(angle * 0.5f);
         view.right = Vec3(view.view.m[0], view.view.m[4], view.view.m[8]) * (tall * aspect);
         view.up = Vec3(view.view.m[1], view.view.m[5], view.view.m[9]) * tall;
         view.forward = Vec3(-view.view.m[2], -view.view.m[6], -view.view.m[10]);
@@ -1652,6 +2377,9 @@ namespace nx
         view.fogEnd = m_fogEnd;
         view.skyTop = m_skyTop;
         view.skyHorizon = m_skyHorizon;
+        view.skyDrawn = m_hasSky;
+        view.skyPicture = m_skyPicture && m_skyPicture->ready && !m_skyPicture->failed ? m_skyPicture->texture : gpu::Texture();
+        applyReflectionProbes(view,device); // material environment only; authored sky background unchanged
         view.time = m_time;
 
         // The nearest lights, if there are too many.
@@ -1675,6 +2403,12 @@ namespace nx
             out.place = { at.m[12], at.m[13], at.m[14] };
             out.range = l.range;
             out.color = l.color;
+            out.outer = l.outer;
+            out.inner = l.inner;
+            out.shadows = l.shadows;
+            const Vec3 ahead(at.m[8], at.m[9], at.m[10]);
+            const float length = ahead.length();
+            out.aim = length > 0 ? ahead * (1 / length) : Vec3(0, 0, 1);
         }
 
         const Mat4 both = view.projection * view.view;
@@ -1695,6 +2429,8 @@ namespace nx
                 p[c] /= length;
             }
         }
+        m_seeing = frustum;   // for copies, each seen or not
+        m_seeingSet = true;
 
         // What can be seen, at what level of detail. Custom meshes go to the GPU here.
         m_stats.drawn = m_stats.hidden = 0;
@@ -1728,8 +2464,8 @@ namespace nx
             float radius;
             boundsOf(a, placed, middle, radius);
             const Vec3 d = middle - m_from;
-            const float far = sqrtf(d.dot(d));
-            const float size = radius / (fmaxf(far - radius, 0.1f) * tall);  // of half the picture
+            const float far = m_ortho > 0 ? 1.0f : sqrtf(d.dot(d));
+            const float size = radius / (m_editorOrthoHalfHeight>0 ? m_editorOrthoHalfHeight : m_ortho > 0 ? tall : fmaxf(far - radius, 0.1f) * tall);  // of half the picture
             const bool seen = frustum.sees(middle, radius) && size > 0.004f;
             // With some give, so that it doesn't change its mind every frame.
             static const float enough[2] = { 0.16f, 0.05f };
@@ -1744,7 +2480,7 @@ namespace nx
             }
             a.detail = static_cast<u8>(detail);
             m_stats.hidden += !seen;
-            if (seen && a.impostor && m_impostorFar > 0 && far > m_impostorFar && card(a, placed, view))
+            if (seen && m_editorOrthoHalfHeight<=0 && a.impostor && m_impostorFar > 0 && far > m_impostorFar && card(a, placed, view))
             {
                 m_stats.drawn++;
                 continue;
@@ -1762,11 +2498,62 @@ namespace nx
         }
         std::sort(m_items.begin(), m_items.end(), [](const Item& a, const Item& b) { return a.key < b.key; });
 
-        // Shadows, around what the camera is looking at.
-        if (m_shadowStrength > 0)
+        // Rays, where they are asked for and the GPU can: the scene given it, and then no shadow maps, as every light's
+        // shadows are traced.
+        const bool rays = !m_probeCapturing && m_rays && device.rayTracing() && traceRays(device);
+        m_traced = rays;
+        const auto look = m_probeCapturing?gpu::SpaceLook{}:m_editorLighting.effective(m_look, device.seesDepth(),
+            rays && m_rayReflections, rays && m_rayOcclusion > 0);
+        view.rays = rays;
+        view.rayReflections = m_rayReflections;
+        view.rayReach = m_far;
+        view.raySamples = m_raySamples;
+        view.raySunSize = m_raySunSize;
+        view.rayLightSize = m_rayLightSize;
+        view.rayOcclusion = m_rayOcclusion;
+        if (rays)
         {
-            const float reach = m_shadowDistance;
-            const Vec3 focus = m_from + view.forward * (reach * 0.8f);
+            view.shadowStrength = m_shadowStrength;
+        }
+
+        // Shadows: the sun's, around what the camera is looking at, and, where the GPU has room, nearer the camera
+        // more sharply; and one spotlight's.
+        const bool dear = device.shadowSize() < gpu::kShadowSize;
+        // What casts them, within so far of a place, drawn into the layer begun.
+        const auto cast = [&](const Vec3& focus, float reach, bool land)
+        {
+            // Where that is dear, only things cast them, as simply as they can be drawn.
+            if (land && !dear)
+            {
+                drawLand(view, frustum, true);
+                drawVoxels(view, frustum, true);
+            }
+            for (Appearance& a : m_appearances)
+            {
+                const World::Entity& e = m_world.m_entities[a.owner];
+                if (!a.casts || a.glowBall || a.sprite || !e.shown || e.dying || e.parts3[0] == kNone || a.blend != gpu::Blend::None)
+                {
+                    continue;
+                }
+                Vec3 middle;
+                float radius;
+                boundsOf(a, m_spatials[e.parts3[0]].world, middle, radius);
+                const Vec3 d = middle - focus;
+                const float within = reach * (dear ? 1.0f : 1.5f) + radius;
+                if (d.dot(d) < within * within && (!dear || radius > reach * 0.012f))
+                {
+                    if (a.model && a.model->model && a.model->model->weights.count())
+                    {
+                        bend(a);
+                    }
+                    drawAppearance(a, dear ? 2 : a.detail, view, true, false);
+                }
+            }
+            device.endShadows();
+        };
+        // The sun, looking down at a place, as far each way as reach.
+        const auto sunOver = [&](const Vec3& focus, float reach)
+        {
             Mat4 look = Mat4::lookAt(focus + m_sun * (reach * 3), focus, { 0, 1, 0 });
             // In whole steps of the map, so that edges don't swim as the camera moves.
             const float step = 2 * reach / static_cast<float>(device.shadowSize());
@@ -1777,45 +2564,81 @@ namespace nx
             flat.m[0] = 1 / reach;
             flat.m[5] = 1 / reach;
             flat.m[10] = -1 / (reach * 6);
-            view.shadows = flat * look;
-            if (device.beginShadows(view.shadows))
+            return flat * look;
+        };
+        if (m_shadowStrength > 0 && !rays)
+        {
+            const float reach = m_shadowDistance;
+            const Vec3 focus = m_from + view.forward * (reach * 0.8f);
+            view.shadows = sunOver(focus, reach);
+            if (device.beginShadows(view.shadows, 0))
             {
                 view.shadowStrength = m_shadowStrength;
-                // Where that is dear, only things cast them, as simply as they can be drawn.
-                const bool dear = device.shadowSize() < gpu::kShadowSize;
-                if (!dear)
+                cast(focus, reach, true);
+                // And nearer, a quarter as far each way, four times as sharp.
+                const float near = reach * 0.25f;
+                const Vec3 close = m_from + view.forward * (near * 0.8f);
+                view.shadowsNear = sunOver(close, near);
+                if (device.shadowLayers() > 1 && device.beginShadows(view.shadowsNear, 1))
                 {
-                    drawLand(view, frustum, true);
-                    drawVoxels(view, frustum, true);
+                    view.cascaded = true;
+                    cast(close, near, true);
                 }
-                for (Appearance& a : m_appearances)
-                {
-                    const World::Entity& e = m_world.m_entities[a.owner];
-                    if (!a.casts || a.glowBall || a.sprite || !e.shown || e.dying || e.parts3[0] == kNone || a.blend != gpu::Blend::None)
-                    {
-                        continue;
-                    }
-                    Vec3 middle;
-                    float radius;
-                    boundsOf(a, m_spatials[e.parts3[0]].world, middle, radius);
-                    const Vec3 d = middle - focus;
-                    const float within = reach * (dear ? 1.0f : 1.5f) + radius;
-                    if (d.dot(d) < within * within && (!dear || radius > reach * 0.012f))
-                    {
-                        if (a.model && a.model->model && a.model->model->weights.count())
-                        {
-                            bend(a);
-                        }
-                        drawAppearance(a, dear ? 2 : a.detail, view, true, false);
-                    }
-                }
-                device.endShadows();
             }
         }
+        // The nearest spotlight that casts them: what it sees, as far as it reaches.
+        for (u32 i = 0; i < view.lightCount && device.shadowLayers() > 2 && !rays; i++)
+        {
+            const gpu::PointLight& l = view.lights[i];
+            if (!l.shadows || l.outer < -1.5f)
+            {
+                continue;
+            }
+            const Vec3 up = fabsf(l.aim.y) > 0.95f ? Vec3(1, 0, 0) : Vec3(0, 1, 0);
+            const float cone = 2 * acosf(l.outer) + 0.1f;
+            view.spotShadows = Mat4::perspective(cone < 3 ? cone : 3.0f, 1, 0.05f, l.range) * Mat4::lookAt(l.place, l.place + l.aim, up);
+            if (device.beginShadows(view.spotShadows, 2))
+            {
+                view.spotShadowLight = static_cast<int>(i);
+                cast(l.place, l.range, false);
+            }
+            break;
+        }
+        // And the nearest light all round that casts them: a cube around it, each face a little wider than a quarter
+        // turn, so that the soft edge of one meets the next.
+        for (u32 i = 0; i < view.lightCount && device.pointShadows() && !rays; i++)
+        {
+            const gpu::PointLight& l = view.lights[i];
+            if (!l.shadows || l.outer >= -1.5f)
+            {
+                continue;
+            }
+            static const Vec3 ways[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+            static const Vec3 ups[6] = { { 0, 1, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0, 0, 1 }, { 0, 1, 0 }, { 0, 1, 0 } };
+            bool drawn = true;
+            for (u32 f = 0; f < 6 && drawn; f++)
+            {
+                view.pointShadows[f] = Mat4::perspective(1.64f, 1, 0.05f, l.range) * Mat4::lookAt(l.place, l.place + ways[f], ups[f]);
+                drawn = device.beginShadows(view.pointShadows[f], 3 + f);
+                if (drawn)
+                {
+                    cast(l.place, l.range, false);
+                }
+            }
+            view.pointShadowLight = drawn ? static_cast<int>(i) : -1;
+            break;
+        }
 
+        if(!m_probeCapturing)stepSwarms(device);
         m_lastView = view;
+        // Light brighter than white, if it is asked for and the GPU can.
+        const bool bright = !m_probeCapturing && m_hdr && device.beginHdr();
+        // Many samples to a pixel, if they are chosen and nothing of this view's look reads its depth.
+        const Antialias antialias = m_probeCapturing?Antialias::Off:m_solids->antialias();
+        const bool readsDepth = look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0;
+        const bool smooth = antialias == Antialias::Msaa && !readsDepth && device.beginSmooth(4);
         device.beginView(view);
-        if (m_hasSky && !device.drawSky())
+        if (m_editorOrthoHalfHeight<=0 && (m_hasSky || (m_editorSky && (!m_skyPicture || !m_skyPicture->ready || m_skyPicture->failed))) && !device.drawSky())
         {
             // A dome around the camera, coloured by how high each part of it is.
             const gpu::Color colors[3] = { m_skyTop, m_skyHorizon, m_sunColor };
@@ -1849,7 +2672,7 @@ namespace nx
             d.depthWrite = d.lit = d.fogged = false;
             device.drawMesh(d);
         }
-        if (m_skyPicture && m_skyPicture->ready && !m_skyPicture->failed)
+        if (m_editorOrthoHalfHeight<=0 && m_skyPicture && m_skyPicture->ready && !m_skyPicture->failed)
         {
             gpu::MeshDraw d;
             d.mesh = m_solids->get(Solid::Sphere, 0);
@@ -1863,7 +2686,7 @@ namespace nx
         }
         // Render the authoring reference as actual world geometry, not a
         // 2D Canvas overlay. Opaque meshes can occlude it through the depth buffer.
-        if(m_editorGrid)
+        if(m_editorGrid&&!m_probeCapturing)
         {
             if(!m_editorGridMesh)
             {
@@ -1895,77 +2718,37 @@ namespace nx
             }
         }
         drawCards(view);
-        if (m_field.count && !device.drawField(m_field))
+        if (m_fields.field().count && !device.drawField(m_fields.field()))
         {
             // As triangles, made afresh as it moves. Planes go on for ever, so they are drawn as they are.
-            gpu::Field solid;
-            solid.repeat = m_field.repeat;
-            for (u32 i = 0; i < m_field.count; i++)
+            for (u32 i = 0; i < m_fields.field().count; i++)
             {
-                const gpu::FieldShape& s = m_field.shapes[i];
+                const gpu::FieldShape& s = m_fields.field().shapes[i];
                 if (s.kind == gpu::FieldKind::Plane && s.operation == gpu::FieldOperation::Join)
                 {
                     gpu::MeshDraw d;
                     d.mesh = m_solids->get(Solid::Plane, 0);
-                    d.world = compose({ m_from.x, s.place.y, m_from.z }, Quat(), Vec3(1, 1, 1) * (m_field.farthest * 2));
+                    d.world = compose({ m_from.x, s.place.y, m_from.z }, Quat(), Vec3(1, 1, 1) * (m_fields.field().farthest * 2));
                     d.color = s.color;
                     device.drawMesh(d);
                 }
-                else
-                {
-                    solid.shapes[solid.count++] = s;
-                }
             }
-            if (solid.count && (m_time - m_fieldMade > 0.045f || m_fieldMade < 0))
-            {
-                m_fieldMade = m_time;
-                Vec3 low(1e6f, 1e6f, 1e6f), high(-1e6f, -1e6f, -1e6f);
-                for (u32 i = 0; i < solid.count; i++)
-                {
-                    const gpu::FieldShape& s = solid.shapes[i];
-                    if (s.operation != gpu::FieldOperation::Join)
-                    {
-                        continue;
-                    }
-                    Vec3 reach = Vec3(1, 1, 1) * s.size.x;
-                    if (s.kind == gpu::FieldKind::Box)
-                    {
-                        const float across = sqrtf(s.size.x * s.size.x + s.size.z * s.size.z);
-                        reach = { across, s.size.y, across };
-                    }
-                    else if (s.kind == gpu::FieldKind::Torus)
-                    {
-                        reach = { s.size.x + s.size.y, s.size.y, s.size.x + s.size.y };
-                    }
-                    else if (s.kind != gpu::FieldKind::Sphere)
-                    {
-                        reach.y = s.kind == gpu::FieldKind::Capsule ? s.size.x + s.size.y : s.size.y;
-                    }
-                    reach = reach + Vec3(1, 1, 1) * (s.soft * 0.3f + 0.08f);
-                    low = { fminf(low.x, s.place.x - reach.x), fminf(low.y, s.place.y - reach.y), fminf(low.z, s.place.z - reach.z) };
-                    high = { fmaxf(high.x, s.place.x + reach.x), fmaxf(high.y, s.place.y + reach.y), fmaxf(high.z, s.place.z + reach.z) };
-                }
-                MeshData& made = m_fieldData;
-                fieldMesh(solid, (low + high) * 0.5f, largest(high - low) * 0.5f, 24, made);
-                m_fieldLatest = (m_fieldLatest + 1) % 4;
-                device.destroyMesh(m_fieldMeshes[m_fieldLatest]);
-                m_fieldMeshes[m_fieldLatest] = made.indices.count() ? device.createMesh(made.vertices.begin(), made.vertices.count(), made.indices.begin(), made.indices.count(), false) : gpu::Mesh();
-            }
-            if (m_fieldMeshes[m_fieldLatest])
+            m_fields.triangles(device, m_time);
+            if (m_fields.latest())
             {
                 gpu::MeshDraw d;
-                d.mesh = m_fieldMeshes[m_fieldLatest];
-                d.shine = m_field.shine;
+                d.mesh = m_fields.latest();
+                d.shine = m_fields.field().shine;
                 d.cull = gpu::Cull::None;
                 device.drawMesh(d);
                 // Once more to each side, if it goes on and on.
-                for (int along = -2; m_field.repeat > 0 && along <= 2; along++)
+                for (int along = -2; m_fields.field().repeat > 0 && along <= 2; along++)
                 {
                     for (int side = -2; side <= 2; side++)
                     {
                         if (side || along)
                         {
-                            d.world = Mat4::translation({ static_cast<float>(side) * m_field.repeat, 0, static_cast<float>(along) * m_field.repeat });
+                            d.world = Mat4::translation({ static_cast<float>(side) * m_fields.field().repeat, 0, static_cast<float>(along) * m_fields.field().repeat });
                             device.drawMesh(d);
                         }
                     }
@@ -1973,7 +2756,7 @@ namespace nx
             }
         }
         drawWater(view);
-        drawMists(view, frustum);
+        if(!m_probeCapturing)drawMists(view, frustum);
         if (view.shadowStrength <= 0 && m_shadowStrength > 0)
         {
             drawBlobs(view, frustum);
@@ -2012,14 +2795,35 @@ namespace nx
                 drawAppearance(a, a.detail, view, false, true);
             }
         }
-        drawParticles(view);
-        if (m_look.occlusion > 0 || m_look.reflections > 0 || (m_look.focus > 0 && m_look.focusBlur > 0) || m_look.exposure > 0)
+        if(!m_probeCapturing){drawParticles(view);drawSwarms(device);}
+        if (bright)
         {
-            device.spaceLook(m_look, view.area);
+            // Back for the screen; then what is finished from its depth is finished from what the screen shows.
+            if (smooth)
+            {
+                device.endSmooth(view.area);
+            }
+            device.endHdr(m_hdrLook, view.area);
         }
-        if (m_showShapes || m_showNavigation)
+        if (look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0)
+        {
+            device.spaceLook(look, view.area);
+        }
+        if (!m_probeCapturing && (m_showShapes || m_editorColliderEntity || m_showNavigation || m_debug.vertices.count()))
         {
             drawOverlays();
+        }
+        if (smooth)
+        {
+            if (!bright)
+            {
+                device.endSmooth(view.area);
+            }
+        }
+        else if (antialias != Antialias::Off && m_solids->fxaa())
+        {
+            const float values[16] = {};
+            device.applyEffect(m_solids->fxaa(), values, 0, view.area);
         }
     }
 
@@ -2032,34 +2836,7 @@ namespace nx
         {
             return false;
         }
-        const ParticleStyle& s = m_world.style(index);
-        const Vec3 up = aim.length() > 0.0001f ? aim.normalized() : Vec3(0, 1, 0);
-        const Vec3 side = (fabsf(up.x) > 0.7f ? Vec3(0, 1, 0) : Vec3(1, 0, 0)).cross(up).normalized();
-        const Vec3 along = up.cross(side);
-        const float widest = cosf(fminf(s.spread, 360) * 0.5f * kDegrees);
-        for (u32 i = 0; i < count && m_particleCount + m_world.m_particleCount < m_world.m_maxParticles; i++)
-        {
-            Particle3 p;
-            // Evenly over the cap of a ball.
-            const float height = m_world.random(widest, 1), angle = m_world.random(0, 6.2831853f);
-            const float out = sqrtf(fmaxf(0, 1 - height * height));
-            p.velocity = (up * height + side * (out * cosf(angle)) + along * (out * sinf(angle))) * m_world.random(s.speedMin, s.speedMax);
-            p.place = place;
-            if (s.radius > 0)
-            {
-                const float a = m_world.random(0, 6.2831853f), away = sqrtf(m_world.random(0, 1)) * s.radius;
-                p.place = p.place + side * (cosf(a) * away) + along * (sinf(a) * away);
-            }
-            p.age = 0;
-            p.life = m_world.random(s.lifeMin, s.lifeMax);
-            p.turn = s.spin != 0 ? m_world.random(0, 6.2831853f) : 0;
-            p.spin = m_world.random(-s.spin, s.spin) * kDegrees;
-            if (!m_particles[index].push(p))
-            {
-                break;
-            }
-            m_particleCount++;
-        }
+        m_particles.burst(m_world, index, place, count, aim, m_solids ? m_solids->device() : nullptr);
         return true;
     }
 
@@ -2078,15 +2855,6 @@ namespace nx
             e->rate = rate < 0 ? 0 : rate;
         }
         return true;
-    }
-
-    void Space::clearParticles()
-    {
-        for (auto& particles : m_particles)
-        {
-            particles.clear();
-        }
-        m_particleCount = 0;
     }
 
     void Space::emitParticles(float dt)
@@ -2110,169 +2878,17 @@ namespace nx
         }
     }
 
-    void Space::moveParticles(float dt)
+    // Smoke is lit by the day, all over: by the sky and the sun.
+    gpu::Color Space::dayLight() const
     {
-        for (u32 s = 0; s < 16; s++)
-        {
-            GrowArray<Particle3>& particles = m_particles[s];
-            if (particles.count() == 0)
-            {
-                continue;
-            }
-            const ParticleStyle& style = m_world.style(s);
-            const Vec3 pull = m_gravity * (style.gravity * dt);
-            const float kept = fmaxf(0, 1 - style.drag * dt);
-            for (u32 i = 0; i < particles.count();)
-            {
-                Particle3& p = particles[i];
-                p.age += dt;
-                if (p.age >= p.life)
-                {
-                    particles.swapRemove(i);
-                    m_particleCount--;
-                    continue;
-                }
-                p.velocity = (p.velocity + pull) * kept;
-                p.place = p.place + p.velocity * dt;
-                p.turn += p.spin * dt;
-                i++;
-            }
-        }
+        return { fminf(1, m_ambientSky.r * 0.7f + m_sunColor.r * 0.5f), fminf(1, m_ambientSky.g * 0.7f + m_sunColor.g * 0.5f), fminf(1, m_ambientSky.b * 0.7f + m_sunColor.b * 0.5f), 1 };
     }
 
-    // Squares that face the camera: those that cover, from far to near, and then those that add light.
     void Space::drawParticles(const gpu::View& view)
     {
-        if (m_particleCount == 0)
+        if (m_particles.count())
         {
-            return;
-        }
-        gpu::Device& device = *m_solids->device();
-        constexpr u32 kMost = 4096;
-        MeshData& data = m_particleData;
-        if (data.indices.count() == 0)
-        {
-            // The corners never change which is joined to which.
-            for (u32 i = 0; i < kMost; i++)
-            {
-                for (u32 k = 0; k < 4; k++)
-                {
-                    data.vertex({}, { 0, 1, 0 }, kWhite, k == 1 || k == 2 ? 1.0f : 0.0f, k >= 2 ? 0.0f : 1.0f);
-                }
-                data.triangle(i * 4, i * 4 + 1, i * 4 + 2);
-                data.triangle(i * 4, i * 4 + 2, i * 4 + 3);
-            }
-        }
-        const Vec3 right = view.right.normalized(), up = view.up.normalized(), ahead = view.forward;
-        struct Run
-        {
-            u32 style, first, count;
-        };
-        Run runs[16];
-        u32 runCount = 0, used = 0;
-        const gpu::Color day = { fminf(1, m_ambientSky.r * 0.7f + m_sunColor.r * 0.5f), fminf(1, m_ambientSky.g * 0.7f + m_sunColor.g * 0.5f), fminf(1, m_ambientSky.b * 0.7f + m_sunColor.b * 0.5f), 1 };
-        for (u32 pass = 0; pass < 2; pass++)
-        {
-            for (u32 s = 0; s < 16; s++)
-            {
-                const GrowArray<Particle3>& particles = m_particles[s];
-                if (particles.count() == 0)
-                {
-                    continue;
-                }
-                const ParticleStyle& style = m_world.style(s);
-                const bool adds = style.blend == gpu::Blend::Additive;
-                if (adds != (pass == 1) || (style.texture && !style.texture->ready))
-                {
-                    continue;
-                }
-                m_items.clear();
-                for (u32 i = 0; i < particles.count(); i++)
-                {
-                    const float far = (particles[i].place - view.eye).dot(ahead);
-                    if (far > 0.1f && far < m_far)
-                    {
-                        m_items.push({ far, i });
-                    }
-                }
-                if (!adds)
-                {
-                    std::sort(m_items.begin(), m_items.end(), [](const Item& a, const Item& b) { return a.key > b.key; });
-                }
-                runs[runCount] = { s, used, 0 };
-                for (const Item& item : m_items)
-                {
-                    if (used == kMost)
-                    {
-                        break;
-                    }
-                    const Particle3& p = particles[item.index];
-                    const float t = p.age / p.life;
-                    const float size = (style.sizeStart + (style.sizeEnd - style.sizeStart) * t) * 0.5f;
-                    gpu::Color c = { style.colorStart.r + (style.colorEnd.r - style.colorStart.r) * t, style.colorStart.g + (style.colorEnd.g - style.colorStart.g) * t,
-                        style.colorStart.b + (style.colorEnd.b - style.colorStart.b) * t, style.colorStart.a + (style.colorEnd.a - style.colorStart.a) * t };
-                    c.a *= style.fadeIn > 0 && t < style.fadeIn ? t / style.fadeIn : 1;
-                    if (!adds)
-                    {
-                        // Smoke is lit by the day, all over.
-                        c.r *= day.r;
-                        c.g *= day.g;
-                        c.b *= day.b;
-                    }
-                    const gpu::MeshVertex shade = meshVertex({}, {}, { fminf(1, c.r), fminf(1, c.g), fminf(1, c.b), fminf(1, fmaxf(0, c.a)) }, 0, 0);
-                    Vec3 x = right * size, y = up * size;
-                    if (p.turn != 0)
-                    {
-                        const float cs = cosf(p.turn), sn = sinf(p.turn);
-                        const Vec3 rx = x * cs + y * sn;
-                        y = y * cs - x * sn;
-                        x = rx;
-                    }
-                    const Vec3 corners[4] = { p.place - x - y, p.place + x - y, p.place + x + y, p.place - x + y };
-                    for (u32 k = 0; k < 4; k++)
-                    {
-                        gpu::MeshVertex& v = data.vertices[used * 4 + k];
-                        v.x = corners[k].x;
-                        v.y = corners[k].y;
-                        v.z = corners[k].z;
-                        v.r = shade.r;
-                        v.g = shade.g;
-                        v.b = shade.b;
-                        v.a = shade.a;
-                    }
-                    used++;
-                }
-                runs[runCount].count = used - runs[runCount].first;
-                runCount += runs[runCount].count ? 1 : 0;
-            }
-        }
-        if (used == 0)
-        {
-            return;
-        }
-        m_particleMesh = (m_particleMesh + 1) % 6;
-        gpu::Mesh& mesh = m_particleMeshes[m_particleMesh];
-        if (mesh)
-        {
-            device.updateMesh(mesh, data.vertices.begin(), used * 4);
-        }
-        else
-        {
-            mesh = device.createMesh(data.vertices.begin(), data.vertices.count(), data.indices.begin(), data.indices.count(), true);
-        }
-        for (u32 i = 0; mesh && i < runCount; i++)
-        {
-            const ParticleStyle& style = m_world.style(runs[i].style);
-            gpu::MeshDraw d;
-            d.mesh = mesh;
-            d.first = runs[i].first * 6;
-            d.count = runs[i].count * 6;
-            d.texture = style.texture ? style.texture->texture : m_solids->soft();
-            d.blend = style.blend == gpu::Blend::None ? gpu::Blend::Alpha : style.blend;
-            d.cull = gpu::Cull::None;
-            d.depthWrite = d.lit = false;
-            d.fogged = style.blend != gpu::Blend::Additive;
-            device.drawMesh(d);
+            m_particles.draw(*m_solids->device(), m_world, view, m_far, dayLight(), m_solids->soft());
         }
     }
 

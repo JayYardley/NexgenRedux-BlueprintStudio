@@ -373,6 +373,7 @@ namespace nx
             putNumber(reply, "version", 1);
             reply.put("sourceIdentity")->setFlag(true);
             reply.put("remoteTrace")->setFlag(true);
+            reply.put("traceActorIdentity")->setFlag(true);
             reply.put("studioActors")->setFlag(true);
             reply.put("studioPins")->setFlag(true);
             reply.put("conditionalBreakpoints")->setFlag(true);
@@ -683,6 +684,21 @@ namespace nx
         if(s&&s->screens){putText(reply,"screen",s->screens->current());putText(reply,"fingerprint",s->screens->liveFingerprint());}
         send(reply.write(true));flush();
     }
+    void ScriptDebugger::traceActorIdentity(asIScriptContext* context,u32& epoch,u32& entity)
+    {
+        epoch=entity=0;
+        if(!context||!(context->GetThisTypeId(0)&asTYPEID_SCRIPTOBJECT))return;
+        auto* self=static_cast<asIScriptObject*>(context->GetThisPointer(0));
+        if(!self)return;
+        const auto* svc=static_cast<const Services*>(context->GetEngine()->GetUserData());
+        if(!svc||!svc->screens)return;
+        auto* world=svc->screens->liveWorld();
+        if(!world||svc->world!=world)return;
+        const auto worldEpoch=svc->screens->liveWorldEpoch();
+        if(!worldEpoch)return;
+        const auto owner=world->debugBehaviourOwner(self);
+        if(owner){epoch=worldEpoch;entity=owner;}
+    }
     void ScriptDebugger::recordRemoteTrace(const Where& here)
     {
         // Drop the remainder of a busy interval after 32 transitions.
@@ -694,7 +710,8 @@ namespace nx
         // Unmapped helper calls are explicit gaps, not inferred graph edges.
         if(!*identity||!file||strlen(file)>192||here.line<=0)
         {m_remoteTraceGap=true;return;}
-        m_remoteTraceHits.push_back({file,identity,here.run,here.depth,here.line});
+        u32 epoch=0,entity=0;traceActorIdentity(here.context,epoch,entity);
+        m_remoteTraceHits.push_back({file,identity,here.run,here.depth,here.line,epoch,entity});
     }
     void ScriptDebugger::drainRemoteTrace(int id)
     {
@@ -705,6 +722,7 @@ namespace nx
         {
             auto* item=hits->add();putText(*item,"file",hit.file);putText(*item,"fingerprint",hit.fingerprint);
             putNumber(*item,"run",hit.run);putNumber(*item,"depth",hit.depth);putNumber(*item,"line",hit.line);
+            if(hit.epoch&&hit.entity){putNumber(*item,"epoch",hit.epoch);putNumber(*item,"entity",hit.entity);}
         }
         m_remoteTraceHits.clear();m_remoteTraceGap=false;send(reply.write(true));
     }
