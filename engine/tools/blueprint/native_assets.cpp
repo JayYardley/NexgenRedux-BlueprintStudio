@@ -507,7 +507,38 @@ namespace nx
 #include "tools/blueprint/bouncing_sphere.inc"
             ;
             if(!candidate.load(project,sizeof(project)-1,error))return false;
-            document=std::move(candidate);return true;
+            // Preserve the historical fixture; extend only the new starter.
+            bool ok=true;
+            const auto add=[&](size_t g,const char* kind,float x,float y)
+            {const auto n=candidate.graphs[g].nodes.size();if(ok)ok=candidate.addNode(g,kind,x,y,error);return n;};
+            const auto val=[&](size_t g,size_t n,const char* pin,const char* value){if(ok)ok=candidate.setInputValue(g,n,pin,value,error);};
+            const auto wire=[&](size_t g,size_t a,const char* out,size_t b,const char* in){if(ok)ok=candidate.connect(g,a,out,b,in,error);};
+            const auto chain=[&](size_t g,size_t a,size_t b){wire(g,a,"then",b,"in");};
+            size_t tail=candidate.graphs[0].nodes.size()-1;
+            const auto sky=add(0,"api:Space:Space::sky:Color,Color",2120,60);
+            chain(0,tail,sky);val(0,sky,"top","0.08,0.16,0.28,1");val(0,sky,"horizon","0.32,0.49,0.61,1");tail=sky;
+            struct Accent{const char* name;const char* place;const char* size;const char* color;};
+            constexpr Accent accents[]={
+                {"Laboratory plinth","0,-0.65,0","8.4,0.3,8.4","0.11,0.18,0.25,1"},
+                {"North edge","0,0.03,-3.8","7.6,0.04,0.12","0.12,0.75,0.9,1"},
+                {"South edge","0,0.03,3.8","7.6,0.04,0.12","0.12,0.75,0.9,1"},
+                {"West edge","-3.8,0.03,0","0.12,0.04,7.6","0.12,0.75,0.9,1"},
+                {"East edge","3.8,0.03,0","0.12,0.04,7.6","0.12,0.75,0.9,1"},
+                {"Drop pad","0,0.025,0","2.5,0.04,2.5","0.19,0.4,0.52,1"},
+                {"Back measuring column","-2,2,-2","0.16,4,0.16","0.52,0.66,0.77,1"},
+                {"Height mark 1","-1.72,1,-2","0.55,0.04,0.16","0.96,0.65,0.2,1"},
+                {"Height mark 2","-1.72,2,-2","0.55,0.04,0.16","0.96,0.65,0.2,1"},
+                {"Height mark 3","-1.72,3,-2","0.55,0.04,0.16","0.96,0.65,0.2,1"}};
+            for(size_t i=0;i<sizeof(accents)/sizeof(accents[0]);++i)
+            {
+                const auto box=add(0,"spawn:box",2480+float(i)*360,60);
+                chain(0,tail,box);tail=box;val(0,box,"name",accents[i].name);val(0,box,"place",accents[i].place);val(0,box,"size",accents[i].size);val(0,box,"color",accents[i].color);
+            }
+            if(!ok)return false;
+            std::string code,bytes;
+            if(!compileBlueprint(candidate,code,error)||!candidate.serialize(bytes,error))return false;
+            BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;
+            document=std::move(checked);return true;
         }
         if(id=="hud-health")
         {
@@ -668,30 +699,77 @@ namespace nx
             }
             const auto ground=add(arena,"api:Space:Space::ground:float",340,60),floor=add(arena,"spawn:plane",700,60),sky=add(arena,"api:Space:Space::sky:Color,Color",1060,60),sun=add(arena,"api:Space:Space::sun:Vec3,Color",1420,60);
             chain(arena,0,ground);val(arena,ground,"height","0");chain(arena,ground,floor);val(arena,floor,"name","Course floor");val(arena,floor,"size","80,1,80");
-            chain(arena,floor,sky);val(arena,sky,"top","0.18,0.35,0.7,1");val(arena,sky,"horizon","0.65,0.8,0.95,1");
+            chain(arena,floor,sky);val(arena,sky,"top",flight?"0.09,0.3,0.58,1":"0.14,0.2,0.34,1");val(arena,sky,"horizon",flight?"0.64,0.83,0.94,1":"0.55,0.68,0.79,1");
             chain(arena,sky,sun);val(arena,sun,"direction","0.5,0.75,0.35");val(arena,sun,"color","1,0.95,0.85,1");
-            struct Marker{const char* name;const char* place;const char* size;};
-            const Marker markers[]={{"Left gate","-3,2,-8","1,4,1"},{"Right gate","3,2,-8","1,4,1"},{"Slalom left","-2,1,-15","2,2,2"},{"Slalom right","2,1,-22","2,2,2"},{"Finish","0,0.25,-30","7,0.5,2"}};
+            struct Marker{const char* name;const char* place;const char* size;const char* color;bool solid;};
+            const Marker markers[]={
+                {"Left gate","-3,2,-8","0.7,4,0.7","0.13,0.68,0.83,1",true},
+                {"Right gate","3,2,-8","0.7,4,0.7","0.13,0.68,0.83,1",true},
+                {"Gate header","0,4.2,-8","6.7,0.4,0.7","0.13,0.68,0.83,1",true},
+                {"Slalom left","-2,1,-15","2,2,2","0.92,0.51,0.18,1",true},
+                {"Slalom right","2,1,-22","2,2,2","0.92,0.51,0.18,1",true},
+                {"Finish","0,0.25,-30","7,0.5,2","0.21,0.76,0.46,1",true},
+                {"Runway left","-4,0.035,-12","0.16,0.05,30","0.73,0.82,0.89,1",false},
+                {"Runway right","4,0.035,-12","0.16,0.05,30","0.73,0.82,0.89,1",false},
+                {"Start pad","0,0.03,0","6,0.04,3","0.17,0.32,0.42,1",false},
+                {"Centre stripe 1","0,0.04,-4","0.18,0.06,2","0.85,0.86,0.68,1",false},
+                {"Centre stripe 2","0,0.04,-12","0.18,0.06,2","0.85,0.86,0.68,1",false},
+                {"Centre stripe 3","0,0.04,-20","0.18,0.06,2","0.85,0.86,0.68,1",false},
+                {"Course left rail","-5,0.35,-20","0.45,0.7,22","0.24,0.36,0.43,1",true},
+                {"Course right rail","5,0.35,-20","0.45,0.7,22","0.24,0.36,0.43,1",true},
+                {"Second gate left","-3,3,-25","0.7,6,0.7","0.13,0.68,0.83,1",true},
+                {"Second gate right","3,3,-25","0.7,6,0.7","0.13,0.68,0.83,1",true},
+                {"Second gate header","0,6.2,-25","6.7,0.4,0.7","0.13,0.68,0.83,1",true},
+                {"West service block","-11,1.5,-10","5,3,8","0.31,0.43,0.5,1",true},
+                {"East service block","11,1.5,-18","5,3,8","0.31,0.43,0.5,1",true},
+                {"Control tower","10,5,-30","2.5,10,2.5","0.28,0.39,0.47,1",true},
+                {"Control tower cap","10,10.2,-30","4,0.4,4","0.18,0.65,0.75,1",true},
+                {"Finish left","-3.5,1.5,-30","0.5,3,0.5","0.21,0.76,0.46,1",true},
+                {"Finish right","3.5,1.5,-30","0.5,3,0.5","0.21,0.76,0.46,1",true},
+                {"Finish header","0,3.2,-30","7.5,0.4,0.5","0.21,0.76,0.46,1",true}};
             size_t last=sun;
-            for(size_t i=0;i<5;++i)
+            for(size_t i=0;i<sizeof(markers)/sizeof(markers[0]);++i)
             {
-                const auto box=add(arena,"spawn:box",340+float(i%3)*850,320+float(i/3)*300);
-                chain(arena,last,box);val(arena,box,"name",markers[i].name);val(arena,box,"place",markers[i].place);val(arena,box,"size",markers[i].size);last=box;
-                if(!flight){const auto col=add(arena,"api:Entity:cube:Entity@,Vec3,uint,uint",700+float(i%3)*850,320+float(i/3)*300);chain(arena,last,col);wire(arena,box,"result",col,"target");val(arena,col,"size",markers[i].size);last=col;}
+                const auto box=add(arena,"spawn:box",340+float(i%3)*1220,320+float(i/3)*380);
+                chain(arena,last,box);val(arena,box,"name",markers[i].name);val(arena,box,"place",markers[i].place);val(arena,box,"size",markers[i].size);val(arena,box,"color",markers[i].color);last=box;
+                if(!flight&&markers[i].solid)
+                {
+                    const auto col=add(arena,"api:Entity:cube:Entity@,Vec3,uint,uint",700+float(i%3)*1220,320+float(i/3)*380);
+                    chain(arena,last,col);wire(arena,box,"result",col,"target");val(arena,col,"size","1,1,1");last=col;
+                    const auto wall=add(arena,"api:Entity:set_wall:Entity@,bool",1060+float(i%3)*1220,320+float(i/3)*380);
+                    chain(arena,last,wall);wire(arena,box,"result",wall,"target");val(arena,wall,"value","true");last=wall;
+                }
             }
-            note(arena,flight?"COURSE | Lightweight visual gates and slalom markers. This arcade flight controller does not simulate aircraft collisions.":"COURSE | Native ground plus five fixed collision obstacles. Navigate around the gates and slalom to the finish.");
+            note(arena,flight?"COURSE | Airfield with visual gates, runway markings and service buildings. Arcade flight has no aircraft collisions.":"COURSE | Native ground, colliding rails, gates and slalom obstacles. Markings do not collide.");
             const auto entity=add(spawn,"api:Space:Space::spawn:Vec3",340,60),keep=var(spawn,"hero",true,700,60),name=add(spawn,"api:Entity:set_name:Entity@,string",1060,60),size=add(spawn,"api:Entity:set_size:Entity@,Vec3",1420,60),shape=add(spawn,"api:Entity:shape:Entity@,Solid,Color",340,340);
             chain(spawn,0,entity);val(spawn,entity,"place",flight?"0,4,0":"0,1,0");chain(spawn,entity,keep);wire(spawn,entity,"result",keep,"value");
             chain(spawn,keep,name);wire(spawn,entity,"result",name,"target");val(spawn,name,"value",flight?"Aircraft":"Player Ball");
-            chain(spawn,name,size);wire(spawn,entity,"result",size,"target");val(spawn,size,"value",flight?"1.8,0.35,1.1":"1,1,1");
+            chain(spawn,name,size);wire(spawn,entity,"result",size,"target");val(spawn,size,"value",flight?"0.65,0.4,2.2":"1,1,1");
             chain(spawn,size,shape);wire(spawn,entity,"result",shape,"target");val(spawn,shape,"solid",flight?"SolidBox":"SolidSphere");val(spawn,shape,"color","0.15,0.65,0.95,1");
-            if(flight){const auto lock=add(spawn,"api:Input:Input::lockMouse:bool",700,340);chain(spawn,shape,lock);val(spawn,lock,"locked","true");}
+            if(flight)
+            {
+                struct Part{const char* name;const char* place;const char* size;const char* color;};
+                constexpr Part parts[]={
+                    {"Main wing","0,0,0","3.3,0.12,0.65","0.19,0.55,0.68,1"},
+                    {"Tail wing","0,0,0.83","1.5,0.1,0.42","0.19,0.55,0.68,1"},
+                    {"Tail fin","0,0.32,0.84","0.12,0.65,0.42","0.93,0.56,0.19,1"},
+                    {"Cockpit","0,0.26,-0.42","0.38,0.22,0.65","0.12,0.23,0.33,1"}};
+                size_t tail=shape;
+                for(size_t i=0;i<sizeof(parts)/sizeof(parts[0]);++i)
+                {
+                    const auto part=add(spawn,"spawn:box",700+float(i)*740,340),attach=add(spawn,"api:Entity:attach:Entity@,Entity@",1060+float(i)*740,340);
+                    chain(spawn,tail,part);val(spawn,part,"name",parts[i].name);val(spawn,part,"place",parts[i].place);val(spawn,part,"size",parts[i].size);val(spawn,part,"color",parts[i].color);
+                    chain(spawn,part,attach);wire(spawn,part,"result",attach,"target");wire(spawn,entity,"result",attach,"parent");tail=attach;
+                }
+                const auto lock=add(spawn,"api:Input:Input::lockMouse:bool",3660,340);chain(spawn,tail,lock);val(spawn,lock,"locked","true");
+            }
             else
             {
                 const auto collider=add(spawn,"api:Entity:sphere:Entity@,float,uint,uint",700,340),mass=add(spawn,"api:Entity:set_mass:Entity@,float",1060,340);
                 chain(spawn,shape,collider);wire(spawn,entity,"result",collider,"target");val(spawn,collider,"radius","0.5");chain(spawn,collider,mass);wire(spawn,entity,"result",mass,"target");val(spawn,mass,"value","1");
+                const auto bounce=add(spawn,"api:Entity:set_bounce:Entity@,float",1420,340);chain(spawn,mass,bounce);wire(spawn,entity,"result",bounce,"target");val(spawn,bounce,"value","0.62");
             }
-            note(spawn,flight?"AIRCRAFT | A lightweight box stand-in. No rigid body is created; flight is directly controlled. Replace the visual with your own aircraft model.":"BALL | Native sphere appearance and 0.5 m sphere collider; 1 kg mass enables gravity and collision response.");
+            note(spawn,flight?"AIRCRAFT | A modular primitive fuselage, wings, fin and cockpit. No rigid body; flight is directly controlled.":"BALL | Native sphere appearance and 0.5 m sphere collider; 1 kg mass and 0.62 bounce enable gravity and collision response.");
             const auto hero=var(drive,"hero",false,30,240),move=add(drive,"api:Input:Input::get_move:",30,420);
             if(flight)
             {
@@ -731,7 +809,7 @@ namespace nx
         field("field hero:Entity@");field("field yaw:float=0");field("field pitch:float=0");
         field("field walkSpeed:float=4.6");field("field jumpSpeed:float=6.4");field("field eyeHeight:float=1.55");
         field("field mouseSensitivity:float=0.2");field("field gamepadYawSpeed:float=130");field("field gamepadPitchSpeed:float=100");
-        field("field groundGrip:float=14");field("field airGrip:float=4");if(third){field("field cameraDistance:float=5");field("field modelYawOffset:float=180");}
+        field("field groundGrip:float=14");field("field airGrip:float=4");field("field weapon:Entity@");field("field aimFov:float=48");field("field hipFov:float=72");field("field shotRange:float=60");if(third){field("field cameraDistance:float=5");field("field modelYawOffset:float=180");}
         const auto fn=[&](const char* name,bool delta=false)
         {
             const auto index=candidate.graphs.size();
@@ -740,7 +818,7 @@ namespace nx
             return index;
         };
         const auto arena=fn("BuildArena"),spawn=fn("SpawnCharacter"),look=fn("UpdateLook",true),
-            movement=fn("UpdateMovement",true),camera=fn("UpdateCamera"),hud=fn("DrawHUD"),obstacle=fn("AddObstacle");
+            movement=fn("UpdateMovement",true),camera=fn("UpdateCamera"),hud=fn("DrawHUD"),obstacle=fn("AddObstacle"),weapon=fn("UpdateWeapon");
         ok=ok&&candidate.setFunctionSignature(hud,{{"surface","Canvas@"}},"void",error)&&
             candidate.setFunctionSignature(obstacle,{{"name","string"},{"place","Vec3"},{"size","Vec3"},{"color","Color"}},"void",error);
         // Each function owns one compact, documented task. World-space layout leaves
@@ -768,7 +846,8 @@ namespace nx
             view=add(1,"call:function",1020,60,"UpdateCamera"),dt=add(1,"event:delta",24,250);
         chain(1,0,inputLook);chain(1,inputLook,move);chain(1,move,view);
         wire(1,dt,"value",inputLook,"arg_dt");wire(1,dt,"value",move,"arg_dt");
-        note(1,"FRAME UPDATE | Apply mouse/right-stick look, calculate physics motion from left-stick/WASD and jump, then aim the first-person camera. Delta time keeps movement frame-rate independent.");
+        const auto arm=add(1,"call:function",1360,60,"UpdateWeapon");chain(1,view,arm);
+        note(1,"FRAME UPDATE | Apply mouse/right-stick look, calculate physics motion from left-stick/WASD and jump, then update the camera and weapon. Delta time keeps movement frame-rate independent.");
         const auto canvasPin=add(2,"event:canvas",24,240),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),
             draw=add(2,"render:space",700,60),overlay=add(2,"call:function",1040,60,"DrawHUD");
         chain(2,0,design);wire(2,canvasPin,"value",design,"target");value(2,design,"width","1280");value(2,design,"height","720");
@@ -783,23 +862,43 @@ namespace nx
         const auto ground=add(arena,"api:Space:Space::ground:float",340,60);
         value(arena,ground,"height","0");chain(arena,0,ground);
         const auto sky=add(arena,"api:Space:Space::sky:Color,Color",680,60);chain(arena,ground,sky);
-        value(arena,sky,"top","0.22,0.42,0.75,1");value(arena,sky,"horizon","0.72,0.83,0.93,1");
-        const auto sun=add(arena,"api:Space:Space::sun:Vec3,Color",1480,60);chain(arena,sky,sun);
+        value(arena,sky,"top",third?"0.18,0.37,0.62,1":"0.09,0.18,0.34,1");value(arena,sky,"horizon",third?"0.76,0.85,0.92,1":"0.44,0.59,0.68,1");
+        const auto ambient=add(arena,"api:Space:Space::ambient:Color,Color",1080,60);chain(arena,sky,ambient);value(arena,ambient,"sky","0.62,0.72,0.86,1");value(arena,ambient,"ground","0.3,0.35,0.42,1");
+        const auto sun=add(arena,"api:Space:Space::sun:Vec3,Color",1480,60);chain(arena,ambient,sun);
         value(arena,sun,"direction","0.5,0.75,0.35");value(arena,sun,"color","1,0.93,0.8,1");
         struct Marker{const char* name;const char* place;const char* size;const char* color;};
-        constexpr Marker markers[]={
+        const Marker markers[]={
             {"Orange marker","0,1,-7","2,2,2","0.92,0.35,0.12,1"},
             {"Blue marker","-5,0.75,-11","2,1.5,2","0.15,0.45,0.9,1"},
             {"Green marker","5,1.5,-12","2,3,2","0.2,0.75,0.36,1"},
             {"North wall","0,1,-20","40,2,1","0.46,0.49,0.55,1"},
             {"South wall","0,1,20","40,2,1","0.46,0.49,0.55,1"},
             {"West wall","-20,1,0","1,2,40","0.46,0.49,0.55,1"},
-            {"East wall","20,1,0","1,2,40","0.46,0.49,0.55,1"}};
+            {"East wall","20,1,0","1,2,40","0.46,0.49,0.55,1"},
+            {"West gallery","-11,0.35,-5","8,0.7,10","0.24,0.31,0.38,1"},
+            {"East gallery","11,0.35,-5","8,0.7,10","0.24,0.31,0.38,1"},
+            {"West cover","-8,0.9,-5","1.2,1.8,3","0.22,0.37,0.44,1"},
+            {"East cover","8,0.9,-5","1.2,1.8,3","0.22,0.37,0.44,1"},
+            {"Range target A","-3,1.5,-9","0.7,1.1,0.3","0.91,0.44,0.15,1"},
+            {"Range target B","3,1.5,-9","0.7,1.1,0.3","0.91,0.44,0.15,1"},
+            {"Target stand A","-3,0.5,-9","0.35,1,0.35","0.23,0.29,0.36,1"},
+            {"Target stand B","3,0.5,-9","0.35,1,0.35","0.23,0.29,0.36,1"},
+            {"Range backdrop","0,2,-17","18,4,0.6","0.19,0.26,0.33,1"},
+            {"Range header","0,4.3,-17","18,0.5,0.8","0.16,0.63,0.73,1"},
+            {"Gate left","-4,1.75,5","0.6,3.5,0.8","0.28,0.35,0.42,1"},
+            {"Gate right","4,1.75,5","0.6,3.5,0.8","0.28,0.35,0.42,1"},
+            {"Gate lintel","0,3.65,5","8.6,0.3,0.8","0.16,0.63,0.73,1"},
+            {"Traversal step 1",third?"-5,0.2,9":"-6,0.2,9","3,0.4,2","0.34,0.43,0.48,1"},
+            {"Traversal step 2","-5,0.5,11","3,1,2","0.34,0.43,0.48,1"},
+            {"Traversal platform","-5,0.8,14","4,1.6,4","0.34,0.43,0.48,1"},
+            {"West light column","-16,2,10","0.8,4,0.8","0.33,0.46,0.54,1"},
+            {"East light column","16,2,10","0.8,4,0.8","0.33,0.46,0.54,1"}};
+        constexpr size_t markerCount=sizeof(markers)/sizeof(markers[0]);
         if(ok)
         {
             std::vector<BlueprintDocument::VisualAsset> assets;
             assets.push_back({"actor-1","actor","Arena floor","{\"entities\":[{\"name\":\"Arena floor\",\"shape\":\"plane\",\"size\":[80,1,80],\"color\":[0.32,0.37,0.43,1]}]}",{}});
-            for(unsigned i=0;i<7;++i)
+            for(size_t i=0;i<markerCount;++i)
             {
                 const auto& marker=markers[i];
                 const auto json=std::string("{\"entities\":[{\"name\":\"")+marker.name+"\",\"shape\":\"box\",\"size\":["+marker.size+"],\"color\":["+marker.color+"],\"cube\":[1,1,1],\"wall\":true}]}";
@@ -808,7 +907,7 @@ namespace nx
             ok=candidate.replaceVisualAssets(assets,error);
         }
         size_t tail=player;
-        for(unsigned i=0;i<8;++i)
+        for(size_t i=0;i<markerCount+1;++i)
         {
             const auto actor=add(0,"actor:spawn-asset",1000+static_cast<float>(i%3)*420,60+static_cast<float>(i/3)*260);
             chain(0,tail,actor);tail=actor;
@@ -845,7 +944,10 @@ namespace nx
         chain(spawn,model,apply);wire(spawn,entity,"result",apply,"target");wire(spawn,model,"result",apply,"model");
         size_t finishModel=apply;
         if(third){const auto surfaces=add(spawn,"api:Entity:set_twoSided:Entity@,bool",1100,590);chain(spawn,apply,surfaces);wire(spawn,entity,"result",surfaces,"target");value(spawn,surfaces,"value","true");finishModel=surfaces;}
-        const auto lock=add(spawn,"api:Input:Input::lockMouse:bool",1460,590);chain(spawn,finishModel,lock);value(spawn,lock,"locked","true");
+        const auto gun=add(spawn,"spawn:box",1460,590),keepGun=variable(spawn,"weapon",true,1820,590);
+        chain(spawn,finishModel,gun);value(spawn,gun,"name","Training blaster");value(spawn,gun,"size","0.16,0.2,0.65");value(spawn,gun,"color","0.17,0.22,0.28,1");
+        chain(spawn,gun,keepGun);wire(spawn,gun,"result",keepGun,"value");
+        const auto lock=add(spawn,"api:Input:Input::lockMouse:bool",2180,590);chain(spawn,keepGun,lock);value(spawn,lock,"locked","true");
         note(spawn,"PLAYER | Spawn at feet height and retain Entity handle. Add a 0.35 m radius / 1.7 m capsule, offset 0.85 m upward; enable walker and 60 kg mass. Attach robot, use two-sided surfaces in third person, then lock mouse.");
         const auto mouse=add(look,"api:Input:Input::get_mouseMove:",24,300),pad=add(look,"api:Input:Input::padRight:uint",24,460);
         value(look,pad,"pad","0");
@@ -884,7 +986,7 @@ namespace nx
         wire(camera,ch,"value",feet,"target");wire(camera,feet,"result",eye,"feet");wire(camera,height,"value",eye,"height");
         wire(camera,eye,"result",target,"eye");wire(camera,cy,"value",target,"yaw");wire(camera,cp,"value",target,"pitch");
         wire(camera,cy,"value",angles,"yaw");if(third){const auto modelHeading=variable(camera,"modelYawOffset",false,340,730);wire(camera,modelHeading,"value",angles,"modelYawOffset");}wire(camera,angles,"result",face,"value");wire(camera,ch,"value",face,"target");
-        chain(camera,0,face);chain(camera,face,cam);if(third){const auto chase=add(camera,"player:chase-camera",1080,550),distance=variable(camera,"cameraDistance",false,700,730);wire(camera,eye,"result",chase,"pivot");wire(camera,cy,"value",chase,"yaw");wire(camera,cp,"value",chase,"pitch");wire(camera,distance,"value",chase,"distance");wire(camera,chase,"result",cam,"from");wire(camera,eye,"result",cam,"to");}else{wire(camera,eye,"result",cam,"from");wire(camera,target,"result",cam,"to");}value(camera,cam,"angle","72");
+        chain(camera,0,face);chain(camera,face,cam);if(third){const auto chase=add(camera,"player:chase-camera",1080,550),distance=variable(camera,"cameraDistance",false,700,730);wire(camera,eye,"result",chase,"pivot");wire(camera,cy,"value",chase,"yaw");wire(camera,cp,"value",chase,"pitch");wire(camera,distance,"value",chase,"distance");wire(camera,chase,"result",cam,"from");wire(camera,eye,"result",cam,"to");}else{wire(camera,eye,"result",cam,"from");wire(camera,target,"result",cam,"to");}const auto aim=add(camera,"api:Input:Input::held:string",24,900),aimFov=variable(camera,"aimFov",false,340,900),hipFov=variable(camera,"hipFov",false,340,1080),fov=add(camera,"select:float",700,900);value(camera,aim,"action","alternate");wire(camera,aim,"result",fov,"condition");wire(camera,aimFov,"value",fov,"true");wire(camera,hipFov,"value",fov,"false");wire(camera,fov,"result",cam,"angle");
         note(camera,third?"THIRD PERSON | Chase camera follows the pivot above the feet, offset backward by cameraDistance. Model yaw offset corrects the robot forward axis independently of movement and camera. No camera collision avoidance yet.":"FIRST PERSON | Eye is feet position plus eye height. Target is one unit along yaw/pitch direction; field of view is 72 degrees vertically. Rotate the attached robot body with yaw, then set the native Space camera.");
         const auto horizontal=add(hud,"api:Canvas:line:Canvas@,float,float,float,float,float,Color",360,60),
             vertical=add(hud,"api:Canvas:line:Canvas@,float,float,float,float,float,Color",830,60);
@@ -896,7 +998,51 @@ namespace nx
             value(hud,line,"x1",line==horizontal?"632":"640");value(hud,line,"x2",line==horizontal?"648":"640");
             value(hud,line,"y1",line==horizontal?"360":"352");value(hud,line,"y2",line==horizontal?"360":"368");
         }
-        note(hud,"HUD | Two native Canvas lines draw a small central crosshair after the world. The virtual canvas is 1280 x 720, so 640,360 is its centre. Add health, ammo or interaction prompts here without affecting the character.");
+        note(hud,"HUD | Native Canvas draws the central crosshair at 640,360. The weapon ray follows the same camera heading. Hold alternate to narrow FOV.");
+        // Shared editable training blaster. Use native camera-aligned picking and
+        // change only range targets, not scenery or arbitrary actors.
+        const auto shooter=variable(weapon,"hero",false,24,260),gunRef=variable(weapon,"weapon",false,24,440);
+        const auto feetAt=add(weapon,"api:Entity:get_place:Entity@",340,260),eyeH=variable(weapon,"eyeHeight",false,24,620),
+            heading=variable(weapon,"yaw",false,24,800),elevation=variable(weapon,"pitch",false,24,980);
+        const auto eyeAt=add(weapon,"player:eye",700,260),direction=add(weapon,"player:target",700,520),
+            rightYaw=add(weapon,"add:float",340,800),right=add(weapon,"player:target",700,850);
+        wire(weapon,shooter,"value",feetAt,"target");wire(weapon,feetAt,"result",eyeAt,"feet");wire(weapon,eyeH,"value",eyeAt,"height");
+        value(weapon,direction,"eye","0,0,0");wire(weapon,heading,"value",direction,"yaw");wire(weapon,elevation,"value",direction,"pitch");
+        wire(weapon,heading,"value",rightYaw,"a");value(weapon,rightYaw,"b","90");value(weapon,right,"eye","0,0,0");wire(weapon,rightYaw,"result",right,"yaw");value(weapon,right,"pitch","0");
+        const auto forwardOffset=add(weapon,"multiply:Vec3",1080,520),sideOffset=add(weapon,"multiply:Vec3",1080,850);
+        wire(weapon,direction,"result",forwardOffset,"a");value(weapon,forwardOffset,"b","0.65");
+        wire(weapon,right,"result",sideOffset,"a");value(weapon,sideOffset,"b",third?"0.43":"0.32");
+        const auto offset1=add(weapon,"add:Vec3",1450,260),offset2=add(weapon,"add:Vec3",1810,260),offset3=add(weapon,"add:Vec3",2170,260);
+        wire(weapon,eyeAt,"result",offset1,"a");wire(weapon,forwardOffset,"result",offset1,"b");
+        wire(weapon,offset1,"result",offset2,"a");wire(weapon,sideOffset,"result",offset2,"b");
+        wire(weapon,offset2,"result",offset3,"a");value(weapon,offset3,"b","0,-0.28,0");
+        const auto position=add(weapon,"api:Entity:set_place:Entity@,Vec3",2550,60),orient=add(weapon,"api:Entity:face:Entity@,Vec3,float",2910,60);
+        chain(weapon,0,position);wire(weapon,gunRef,"value",position,"target");wire(weapon,offset3,"result",position,"value");
+        chain(weapon,position,orient);wire(weapon,gunRef,"value",orient,"target");wire(weapon,direction,"result",orient,"direction");
+        const auto pressed=add(weapon,"api:Input:Input::pressed:string",2550,440),fire=add(weapon,"branch",3270,60);
+        value(weapon,pressed,"action","fire");chain(weapon,orient,fire);wire(weapon,pressed,"result",fire,"condition");
+        size_t origin=eyeAt;
+        if(third)
+        {
+            const auto distance=variable(weapon,"cameraDistance",false,340,1180);
+            origin=add(weapon,"player:chase-camera",1080,1180);
+            wire(weapon,eyeAt,"result",origin,"pivot");wire(weapon,heading,"value",origin,"yaw");wire(weapon,elevation,"value",origin,"pitch");wire(weapon,distance,"value",origin,"distance");
+        }
+        const auto range=variable(weapon,"shotRange",false,1810,650),ray=add(weapon,"multiply:Vec3",2170,650),end=add(weapon,"add:Vec3",2550,650);
+        wire(weapon,direction,"result",ray,"a");wire(weapon,range,"value",ray,"b");wire(weapon,origin,"result",end,"a");wire(weapon,ray,"result",end,"b");
+        const auto pick=add(weapon,"api:Space:Space::pick:Vec3,Vec3,uint,Entity@:Vec3 out",3630,60);
+        wire(weapon,fire,"true",pick,"in");wire(weapon,origin,"result",pick,"from");wire(weapon,end,"result",pick,"to");wire(weapon,shooter,"value",pick,"except");
+        const auto valid=add(weapon,"actor:valid",3630,400),hit=add(weapon,"branch",4070,60);
+        wire(weapon,pick,"result",valid,"entity");chain(weapon,pick,hit);wire(weapon,valid,"result",hit,"condition");
+        const auto hitName=add(weapon,"api:Entity:get_name:Entity@",4070,400),eqA=add(weapon,"equal:string",4450,400),eqB=add(weapon,"equal:string",4450,620),eqC=add(weapon,"equal:string",4450,840),either=add(weapon,"or:bool",4820,400),any=add(weapon,"or:bool",5180,400);
+        wire(weapon,pick,"result",hitName,"target");
+        for(size_t eq:{eqA,eqB,eqC})wire(weapon,hitName,"result",eq,"a");
+        value(weapon,eqA,"b","Range target A");value(weapon,eqB,"b","Range target B");value(weapon,eqC,"b","Orange marker");
+        wire(weapon,eqA,"result",either,"a");wire(weapon,eqB,"result",either,"b");wire(weapon,either,"result",any,"a");wire(weapon,eqC,"result",any,"b");
+        const auto targetHit=add(weapon,"branch",5520,60),paint=add(weapon,"api:Entity:set_color:Entity@,Color",5880,60);
+        wire(weapon,hit,"true",targetHit,"in");wire(weapon,any,"result",targetHit,"condition");
+        wire(weapon,targetHit,"true",paint,"in");wire(weapon,pick,"result",paint,"target");value(weapon,paint,"value","0.12,0.9,0.42,1");
+        note(weapon,"TRAINING BLASTER | Position the simple weapon visual, then fire one camera-aligned native pick per fire action. Ignore the player collider; only named range targets turn green. Walls occlude the shot. Hold alternate to aim via camera FOV.");
         if(!ok)return false;
         std::string source,bytes;
         if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;

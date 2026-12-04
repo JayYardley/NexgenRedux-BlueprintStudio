@@ -1132,7 +1132,7 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     BlueprintDocument doc;std::string source,error,bytes;
     if(!blueprintProjectTemplate("first-person",doc,error)||!compileBlueprint(doc,source,error)||!doc.serialize(bytes,error))
     {NX_ERROR("First-person template: %s",error.c_str());NX_EXPECT(false);return;}
-    NX_EXPECT(doc.graphs.size()==13&&source.find("bp_player_motion(")!=std::string::npos);
+    NX_EXPECT(doc.graphs.size()==14&&source.find("bp_player_motion(")!=std::string::npos);
     for(const auto& g:doc.graphs)NX_EXPECT(!g.comments.empty());
     NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error));
     NX_EXPECT(blueprintStageTemplateMedia(r.platform,doc.assetRoot,"first-person",error));
@@ -1146,6 +1146,8 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     World& world=*r.services.world;
     const u32 hero=world.findNamed("Player"),marker=world.findNamed("Orange marker");
     NX_EXPECT(hero&&marker);if(!hero||!marker)return;
+    NX_EXPECT(world.findNamed("Training blaster")&&world.findNamed("Range target A")&&world.findNamed("Traversal platform"));
+    NX_EXPECT(source.find("Space::pick(")!=std::string::npos&&source.find("bp_fn_UpdateWeapon(")!=std::string::npos);
     const auto* shape=world.space().getCollider(hero);
     const auto* appearance=world.space().getAppearance(hero);
     NX_EXPECT(shape&&appearance&&appearance->model&&world.space().getCollider(marker));
@@ -2888,7 +2890,8 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
         {
             const auto hero=world.findNamed(id=="flight"?"Aircraft":"Player Ball");
             const auto* spatial=world.space().getSpatial(hero);NX_EXPECT(spatial!=nullptr);if(!spatial)return;
-            NX_EXPECT(world.findNamed("Left gate")&&world.findNamed("Finish"));
+            NX_EXPECT(world.findNamed("Left gate")&&world.findNamed("Finish")&&world.findNamed("Control tower")&&world.findNamed("Second gate header"));
+            if(id=="flight")NX_EXPECT(world.findNamed("Main wing")&&world.findNamed("Cockpit"));
             if(id=="rolling-ball")NX_EXPECT(world.space().getCollider(hero)!=nullptr);
             const Vec3 start=spatial->place;
             r.platform.state.keys[static_cast<size_t>(Key::W)]=true;r.step(45);
@@ -5921,7 +5924,9 @@ NX_TEST(beta31BouncingSphereEditableProject)
     
 #ifdef NX_DESKTOP_BLUEPRINT
     BlueprintDocument starter;std::string starterSource;
-    NX_EXPECT(blueprintProjectTemplate("bouncing-sphere",starter,error)&&compileBlueprint(starter,starterSource,error)&&starterSource==source);
+    NX_EXPECT(blueprintProjectTemplate("bouncing-sphere",starter,error)&&compileBlueprint(starter,starterSource,error));
+    NX_EXPECT(starterSource.find("Height mark 3")!=std::string::npos);
+    if(!starterSource.empty())source=starterSource;
 #endif
     Rig r; NX_EXPECT(r.ok); if (!r.ok) return;
     r.platform.files["project/main/screen.json"]="{\"title\":\"Bouncing Sphere\"}";
