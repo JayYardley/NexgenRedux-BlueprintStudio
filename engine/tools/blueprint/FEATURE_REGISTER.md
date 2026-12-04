@@ -902,3 +902,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Animation Studio native blend graph authoring (development)
 
 - Previous combined skeleton/blend preview 6c60f2b9 passed Quick 47410249313 and Windows Development 47410249166. Add Play two-clip animation blend node and Build graph action for an independent model component without an existing Behaviour. Transactionally create per-instance fields, a guarded Update initialization retry and a separate live blend-weight update. Existing Behaviour/derived actor authoring is manual to avoid overwriting gameplay; use the same native node and stock animateBlend API. This persists ordinary editable graphs, not a new reusable blend asset format. Add document round-trip/rollback and generated runtime compilation/null guard coverage. Actual loaded-model gameplay, interactive editor and original Xbox acceptance pending. No release.
+
+### Animation Studio blend regression repair (development)
+
+- abca0223 failed Quick 47411725517 and Windows Development 47411725593: the catalogue gained one native node (2061 to 2062), and the null-entity regression attempted to compile with an unwired mandatory actor input. Connect the explicit native null entity node, branch on the actual result and verify the false branch writes its marker through the real Redux screen lifecycle. Retain the exact catalogue count and existing authoring/round-trip tests. No runtime behavior or release gate relaxed. Exact replacement CI and loaded-model gameplay remain pending.
