@@ -279,3 +279,21 @@ The actor viewport now exposes a clip preview panel based on loaded ModelData an
 ### Evaluated skeleton inspection (development)
 
 Animation Studio adds native evaluated bone positions, selectable overlay joints and parent inspection with sequential selection. Rest-pose skeletons are supported even without clips. This is inspection, not rigging or socket authoring. The next authoring slice should expose existing state-machine nodes and blend controls visually; preserve native engine playback and project undo semantics.
+
+
+## Animation graph architecture reference (2026-12-05)
+
+User-selected technical reference: [Epic Games, Animation Node Technical Guide](https://dev.epicgames.com/documentation/unreal-engine/animation-node-technical-guide-in-unreal-engine). Use the architectural ideas, not engine-specific code or dependencies. Keep the Studio's native Redux authoring and export contracts.
+
+| Area | Native Studio direction | Status / acceptance |
+|---|---|---|
+| Runtime vs editor | Separate serialized node metadata/visual presentation from bounded runtime evaluation. Preview and exported game must use the same native pose operations. | Existing script helpers and native preview are partial; dedicated pose runtime is planned. |
+| Pose links | Distinct local-space and component-space pose types, explicit conversions, mandatory pose links, final output pose; graph cycle/type validation. | Planned; do not pretend Entity handles or execution links are pose values. Audit Space sampling and skeletal transforms first. |
+| Data properties | Per-node pin visibility policy: always, default-visible, default-hidden and inspector-only. Linked values cannot be silently discarded; persisted visibility and undo. | Planned; reuse existing typed pin and inspector machinery. |
+| Blend inputs | Variable 1D samples with add/remove actions, labels, ordered positions and validation. | Native engine limit 8. Validated 2–8 array-driven graph node added; graphical 3-point preview remains. Full editor list and reusable asset outstanding. |
+| Evaluation | Initialize instance state, update time/weights, evaluate poses; no gameplay side effects from pose evaluation. Per-instance state, bounded scratch memory, no allocation per bone per frame. | Existing engine handles skeletal evaluation; generalized pose graph pending. |
+| State machine | Dedicated state/transition canvas, local state clocks, typed conditions, transition duration and completion/elapsed queries. | Existing named/two-state executable graph controllers; state canvas and reusable data model outstanding. |
+| Skeletal controllers | Layer masking, local/component transforms, bone look/reach, attachment and root motion with explicit coordinate space and bounds. | Native APIs already available; visual authoring and parity tests pending. |
+| Editor metadata | Node categories, meaningful titles, contextual descriptions and menus; indexed pure queries for animation state/time without restarting evaluation. | Existing catalogue is foundation; dedicated animation presentation pending. |
+
+Implement incrementally: validated blend assets and authoring, then typed pose graph/compiler boundary, state-machine visual editor, layers/controllers and event crossings. Preserve existing graph documents, educational reference demos, and stock Redux export. Original Xbox is a required bounded target: no unbounded per-frame pose copies or unsupported features silently enabled; measure peak memory and frame cost on 64 MiB hardware. Every slice requires document round-trip, invalid-link/rollback, native runtime and eventual interactive acceptance. This is a planned architecture, not a completed pose graph implementation.

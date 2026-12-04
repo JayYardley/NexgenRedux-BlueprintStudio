@@ -690,6 +690,45 @@ NX_TEST(nativeStudioBlendGraphCompilesAndGuardsMissingEntity)
     NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("null_animation_blend","missing"),"safe")==0);
 }
 
+NX_TEST(nativeStudioBlendSpaceValidationRuntime)
+{
+    // Generate the same helper used by authored graphs, then exercise the
+    // exported pure validation and guarded play functions in AngelScript.
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const bool ok=doc.editVariableDeclaration("Screen","field names:array<string>=[\"Idle\",\"Walk\"]",error)&&
+        doc.editVariableDeclaration("Screen","field points:array<float>=[0,1]",error)&&
+        doc.addVariableNode(0,"names",false,false,0,0,error)&&doc.addVariableNode(0,"points",false,false,0,0,error)&&
+        doc.addNode(0,"animation:blend-valid",0,0,error)&&doc.connectCompatible(0,1,"value",3,"names",error)&&doc.connectCompatible(0,2,"value",3,"points",error)&&
+        doc.addNode(0,"branch",0,0,error)&&doc.connect(0,0,"then",4,"in",error)&&doc.connect(0,3,"result",4,"condition",error)&&compileBlueprint(doc,source,error);
+    if(!ok){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    source+=R"AS(
+class BlendValidationScreen : Screen
+{
+    void onEnter()
+    {
+        array<string> names = {"Idle","Walk","Run"};
+        array<float> points = {0.0f,0.3f,1.0f};
+        bool ok = bp_animation_blend_valid(names,points) && !bp_animation_blend_space(null,names,points,0.5f,0.25f);
+        points[1] = 1.0f;
+        ok = ok && !bp_animation_blend_valid(names,points);
+        points[1] = 0.3f;
+        names[1] = "Idle";
+        ok = ok && !bp_animation_blend_valid(names,points);
+        names[1] = "Walk";
+        points.resize(2);
+        ok = ok && !bp_animation_blend_valid(names,points);
+        ok = ok && !bp_animation_blend_valid(null,points);
+        if (ok) Save::set("blend_validation","safe");
+    }
+}
+)AS";
+    Rig r;NX_EXPECT(r.ok);if(!r.ok||!compile(r.host,source.c_str())){NX_EXPECT(false);return;}
+    auto* type=r.host.findClass("blueprint","BlendValidationScreen");auto* object=type?r.host.create(type):nullptr;
+    NX_EXPECT(object!=nullptr);if(!object)return;
+    NX_EXPECT(r.host.callMethod(object,type->GetMethodByDecl("void onEnter()")));
+    r.host.release(object);NX_EXPECT(strcmp(r.save.get("blend_validation","missing"),"safe")==0);
+}
+
 NX_TEST(nativeStudioThreeClipBlendGuardsMissingEntity)
 {
     BlueprintDocument doc;doc.create();std::string error,source;

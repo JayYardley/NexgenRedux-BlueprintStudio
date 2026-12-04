@@ -1587,13 +1587,14 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         // These helpers use stock Redux script APIs, so the exported game needs no editor
         // runtime. Only modules with synthesis nodes receive them. Limit work per call;
         // callers advance their phase/range on successive updates.
-        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesThreeAnimationBlend=false,usesAnimationState=false,usesNamedAnimationState=false;
+        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesThreeAnimationBlend=false,usesBlendSpace=false,usesAnimationState=false,usesNamedAnimationState=false;
         bool usesQuatRotation=false,usesQuatAddCopy=false,usesQuatSetCopy=false;
         for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
         {
             usesRotation|=node.kind=="effect:rotation";
             usesAnimationBlend|=node.kind=="animation:blend-two";
             usesThreeAnimationBlend|=node.kind=="animation:blend-three";
+            usesBlendSpace|=node.kind=="animation:blend-space"||node.kind=="animation:blend-valid";
             usesAnimationState|=node.kind=="animation:state-two";
             usesNamedAnimationState|=node.kind=="animation:state-named";
             usesRegionSamples|=node.kind.starts_with("terrain:");
@@ -1626,6 +1627,28 @@ bool bp_animation_blend_three(Entity@ actor, string clipA, string middle, string
     return true;
 }
 )BP_BLEND_THREE";
+        if(usesBlendSpace)result+=R"BP_BLEND_SPACE(
+bool bp_animation_blend_valid(array<string>@ names, array<float>@ points)
+{
+    if (names is null || points is null) return false;
+    uint count = names.length();
+    if (count < 2 || count > 8 || points.length() != count) return false;
+    for (uint i = 0; i < count; ++i)
+    {
+        if (names[i] == "" || points[i] != points[i] || points[i] < 0.0f || points[i] > 1.0f) return false;
+        if (i > 0 && points[i] <= points[i-1]) return false;
+        for (uint j = 0; j < i; ++j) if (names[i] == names[j]) return false;
+    }
+    return true;
+}
+bool bp_animation_blend_space(Entity@ actor, array<string>@ names, array<float>@ points, float weight, float change)
+{
+    if (actor is null || !actor.alive || !bp_animation_blend_valid(names, points)) return false;
+    if (!actor.animateBlend(names, points, change == change ? clamp(change,0.0f,10.0f) : 0.0f)) return false;
+    actor.blendBy = weight == weight ? clamp(weight,points[0],points[points.length()-1]) : points[0];
+    return true;
+}
+)BP_BLEND_SPACE";
         if(usesAnimationState)result+=R"BP_ANIM_STATE(
 int bp_animation_state_two(Entity@ actor, string clipA, string clipB, bool stateB, int applied, bool loop, float change)
 {

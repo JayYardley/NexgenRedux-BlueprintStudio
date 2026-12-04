@@ -487,7 +487,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2065);
+    NX_EXPECT(blueprintCatalogue().size()==2067);
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
@@ -2860,6 +2860,19 @@ NX_TEST(nativeStudioAuthorTwoStateAnimationTransaction)
     NX_EXPECT(doc.serialize(after,error));BlueprintDocument loaded;NX_EXPECT(loaded.load(after.data(),after.size(),error)&&compileBlueprint(loaded,source,error));
     NX_EXPECT(!doc.authorActorBlend(actor,0,"Idle","Run",0.0f,graph,error,true));
     NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
+}
+
+NX_TEST(nativeStudioBlendSpaceArrayContract)
+{
+    BlueprintDocument doc;doc.create();std::string error,source,bytes;
+    NX_EXPECT(doc.editVariableDeclaration("Screen","field names:array<string>=[\"Idle\",\"Walk\",\"Run\"]",error));
+    NX_EXPECT(doc.editVariableDeclaration("Screen","field points:array<float>=[0,0.3,1]",error));
+    NX_EXPECT(doc.addNode(0,"null:entity",0,0,error)&&doc.addVariableNode(0,"names",false,false,0,0,error)&&doc.addVariableNode(0,"points",false,false,0,0,error));
+    NX_EXPECT(doc.addNode(0,"animation:blend-space",0,0,error)&&doc.connect(0,0,"then",4,"in",error)&&doc.connect(0,1,"value",4,"actor",error));
+    NX_EXPECT(doc.connectCompatible(0,2,"value",4,"names",error)&&doc.connectCompatible(0,3,"value",4,"points",error));
+    NX_EXPECT(!doc.connectCompatible(0,3,"value",4,"names",error));
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("bp_animation_blend_space(")!=std::string::npos);
+    NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument restored;NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
 }
 
 NX_TEST(nativeStudioAuthorThreeClipBlend)
