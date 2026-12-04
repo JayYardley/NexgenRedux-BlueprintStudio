@@ -1189,6 +1189,11 @@ namespace nx
             if(directional)for(u32 k=0;k<3;++k)result.gradient[k]=(a.gradient[k]+b.gradient[k]+c.gradient[k]+d.gradient[k])*.25f;
             return result;
         }
+        // Native Balanced bakes use the existing seven-point chart
+        // variation estimate to focus indirect supersampling on non-flat
+        // charts. Directional slopes may vary even when RGB is flat.
+        static bool adaptiveIndirectChart(bool offline,bool lit,float variation,bool directional)
+        {return offline&&lit&&(directional||variation>.02f);}
         template<class Sample>
         static TexelLighting qualityTexel(Vec2 center,const Sample& sample,u32 preset,bool adaptive,bool directional)
         {
@@ -1316,6 +1321,11 @@ namespace nx
             bool shadowLights=sun>0&&shadow>0;
             for(u32 i=0;i<lightCount;++i)if(lights[i].shadows)shadowLights=true;
             const bool antialias=model&&uv2&&shadowLights&&(boxCount||selfShadow||(neighbours&&neighbours->count));
+            bool litIndirect=false;
+            if(expanded&&quality==1)
+                for(u32 i=0;i<expanded->count;++i)
+                    if(bakedIndirect::peak(expanded->patches[i].colour)>0&&expanded->patches[i].area>0)
+                    {litIndirect=true;break;}
             const u32 bandBytes=size*size*4,bytes=bandBytes*(directional?4u:1u);
             if(!out.vertices.reserve(count)||!out.indices.reserve(count)||!pixels.reserve(bytes)||(uv2&&!uv2->reserve(count)))return false;
             pixels.resize(bytes);
@@ -1406,9 +1416,11 @@ namespace nx
                         return result;
                     });
                 };
+                const bool chartAdaptive=antialias||(model&&uv2&&adaptiveIndirectChart(expanded!=nullptr,litIndirect,
+                    charts[chart].complexity,directional));
                 for(u32 y=0;y<chartH;++y)for(u32 x=0;x<chartW;++x)
                 {
-                    const auto lit=qualityTexel({static_cast<float>(x),static_cast<float>(y)},sampleLighting,model&&uv2?quality:0u,antialias,directional);
+                    const auto lit=qualityTexel({static_cast<float>(x),static_cast<float>(y)},sampleLighting,model&&uv2?quality:0u,chartAdaptive,directional);
                     const Vec3 rgb=lit.rgb;
                     const u32 at=((oy+y)*size+ox+x)*4;
                     pixels[at]=static_cast<u8>(rgb.x*255+.5f);

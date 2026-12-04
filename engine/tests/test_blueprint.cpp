@@ -2191,6 +2191,36 @@ NX_TEST(nativeBakeQualityPresets)
     recipe.quality=3;NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)!=balanced);
     recipe.quality=1;NX_EXPECT(OfflineModelBake::fingerprint(recipe,model)==balanced);
 }
+NX_TEST(nativeAdaptiveIndirectChartSampling)
+{
+    NX_EXPECT(!ModelBake::adaptiveIndirectChart(false,true,1,true));
+    NX_EXPECT(!ModelBake::adaptiveIndirectChart(true,false,1,true));
+    NX_EXPECT(!ModelBake::adaptiveIndirectChart(true,true,.01f,false));
+    NX_EXPECT(ModelBake::adaptiveIndirectChart(true,true,.03f,false));
+    NX_EXPECT(ModelBake::adaptiveIndirectChart(true,true,0,true));
+    unsigned calls=0;
+    const auto sample=[&](Vec2 p)
+    {
+        ++calls;ModelBake::TexelLighting lit{};
+        lit.rgb={p.x>=0?.2f:0.f,0,0};return lit;
+    };
+    const auto flat=ModelBake::qualityTexel({0,0},sample,1,
+        ModelBake::adaptiveIndirectChart(true,true,.01f,false),false);
+    NX_EXPECT(calls==1&&flat.rgb.x==.2f);
+    calls=0;
+    const auto edge=ModelBake::qualityTexel({0,0},sample,1,
+        ModelBake::adaptiveIndirectChart(true,true,.2f,false),false);
+    NX_EXPECT(calls==5&&fabsf(edge.rgb.x-.1f)<.0001f);
+    calls=0;
+    const auto directional=[&](Vec2 p)
+    {
+        ++calls;ModelBake::TexelLighting lit{};
+        lit.rgb={.1f,0,0};lit.gradient[0]={p.x>=0?1.f:0.f,0,0};return lit;
+    };
+    const auto slope=ModelBake::qualityTexel({0,0},directional,1,
+        ModelBake::adaptiveIndirectChart(true,true,0,true),true);
+    NX_EXPECT(calls==5&&slope.gradient[0].x==.5f);
+}
 NX_TEST(nativeAdaptiveShadowLightmapSampling)
 {
     u32 calls=0;
