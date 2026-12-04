@@ -3718,3 +3718,18 @@ NX_TEST(nativeBoundedScriptConstructionPreview)
     NX_EXPECT(!studioProceduralPreviewSource(doc,"Screen",source,error));
     NX_EXPECT(studioProceduralAssetPath("shared:model/pine.glb")&&!studioProceduralAssetPath("https://example.com/a.glb")&&!studioProceduralAssetPath("asset:../private"));
 }
+
+NX_TEST(nativeQuaternionPinsAndFieldsRoundTrip)
+{
+    BlueprintDocument doc;doc.create();std::string error,bytes,source;
+    std::vector<std::string> parts;
+    NX_EXPECT(blueprintInputComponents("Quat","0,0,0,1",parts)&&parts.size()==4&&parts[3]=="1");
+    NX_EXPECT(!blueprintInputComponents("Quat","0,0,1",parts));
+    NX_EXPECT(doc.editVariableDeclaration("Screen","field rotation:Quat=0,0,0,1",error));
+    NX_EXPECT(doc.addNode(0,"quat:from-euler",0,0,error)&&doc.setInputValue(0,1,"angles","0,90,0",error));
+    NX_EXPECT(doc.addVariableNode(0,"rotation",false,true,0,0,error));
+    NX_EXPECT(doc.connect(0,0,"then",2,"in",error)&&doc.connect(0,1,"result",2,"value",error));
+    NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument restored;
+    NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
+    NX_EXPECT(source.find("Quat bp_var_rotation")!=std::string::npos&&source.find("Quat(Vec3(")!=std::string::npos);
+}

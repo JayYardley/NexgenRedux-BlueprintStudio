@@ -55,6 +55,17 @@ namespace nx
             {"vec3:moveTowards","Move towards (Vec3)","Math / Vector","target:Vec3|to:Vec3|most:float","result:Vec3","moveTowards","","member","pure","Vec3","","in:to|in:most",""},
             {"vec3:reflect","Reflect (Vec3)","Math / Vector","target:Vec3|normal:Vec3","result:Vec3","reflect","","member","pure","Vec3","","in:normal",""},
             {"make:Vec3","Make Vec3","Values","x:float|y:float|z:float","result:Vec3"},
+            {"make:Quat","Make Quaternion (XYZW)","Math / Quaternion","x:float|y:float|z:float|w:float","result:Quat","","","","pure","Quat","","","x:float(0)|y:float(0)|z:float(0)|w:float(1)"},
+            {"quat:from-euler","Quaternion from Euler degrees","Math / Quaternion","angles:Vec3","result:Quat","Quat","","","pure","Quat","","in:angles","angles:Vec3()"},
+            {"quat:axis-angle","Quaternion from axis and degrees","Math / Quaternion","axis:Vec3|degrees:float","result:Quat","Quat","","","pure","Quat","","in:axis|in:degrees","axis:Vec3(0,1,0)|degrees:float(0)"},
+            {"quat:normalized","Normalize quaternion","Math / Quaternion","target:Quat","result:Quat","normalized","","member","pure","Quat"},
+            {"quat:inverse","Inverse quaternion","Math / Quaternion","target:Quat","result:Quat","inverse","","member","pure","Quat"},
+            {"quat:slerp","Spherical quaternion interpolation","Math / Quaternion","target:Quat|to:Quat|t:float","result:Quat","slerp","","member","pure","Quat","","in:to|in:t","t:float(0.5)"},
+            {"quat:angles","Quaternion to Euler degrees","Math / Quaternion","target:Quat","result:Vec3","angles","","member","pure","Vec3"},
+            {"quat:forward","Quaternion forward vector","Math / Quaternion","target:Quat","result:Vec3","forward","","member","pure","Vec3"},
+            {"quat:up","Quaternion up vector","Math / Quaternion","target:Quat","result:Vec3","up","","member","pure","Vec3"},
+            {"quat:right","Quaternion right vector","Math / Quaternion","target:Quat","result:Vec3","right","","member","pure","Vec3"},
+            {"quat:angle-to","Angle between quaternions","Math / Quaternion","target:Quat|other:Quat","result:float","angleTo","","member","pure","float","","in:other"},
             {"make:Color","Make Color","Values","r:float|g:float|b:float|a:float","result:Color"},
             {"constant:color:White","White (Color)","Values / Colors","","result:Color","","","","pure","Color"},
             {"constant:color:Black","Black (Color)","Values / Colors","","result:Color","","","","pure","Color"},
@@ -78,8 +89,11 @@ namespace nx
             {"space:terrain-height","Terrain height at X/Z","Space / Terrain","x:float|z:float","result:float","Space::height","","","pure","float","","in:x|in:z"},
             {"space:sourced-land","Endless terrain from functions","Space / Terrain","in:exec|heightFunction:string|colorFunction:string|spacing:float|reach:uint","then:exec","","","","","void","","","heightFunction:\"Height\"|colorFunction:\"\"|spacing:float(2)|reach:uint(2)"},
             {"effect:rotation","Set shader rotation (degrees)","Space / Rendering","in:exec|effect:Effect@|index:uint|angles:Vec3","then:exec","bp_effect_rotation","","","","void","","in:effect|in:index|in:angles","index:uint(0)|angles:Vec3()"},
+            {"effect:rotation-quat","Set shader quaternion rotation","Space / Rendering","in:exec|effect:Effect@|index:uint|rotation:Quat","then:exec","bp_effect_rotation_quat","","","","void","","in:effect|in:index|in:rotation","index:uint(0)|rotation:Quat()"},
             {"space:add-copy","Add mesh copy (Euler degrees)","Space / Instancing","in:exec|actor:Entity@|place:Vec3|angles:Vec3|size:Vec3|tint:Color","then:exec|result:int","bp_add_copy","","","","int","","in:actor|in:place|in:angles|in:size|in:tint","place:Vec3()|angles:Vec3()|size:Vec3(1,1,1)|tint:White"},
+            {"space:add-copy-quat","Add mesh copy (quaternion)","Space / Instancing","in:exec|actor:Entity@|place:Vec3|rotation:Quat|size:Vec3|tint:Color","then:exec|result:int","bp_add_copy_quat","","","","int","","in:actor|in:place|in:rotation|in:size|in:tint","place:Vec3()|rotation:Quat()|size:Vec3(1,1,1)|tint:White"},
             {"space:set-copy","Update mesh copy (Euler degrees)","Space / Instancing","in:exec|actor:Entity@|index:uint|place:Vec3|angles:Vec3|size:Vec3|tint:Color","then:exec","bp_set_copy","","","","void","","in:actor|in:index|in:place|in:angles|in:size|in:tint","index:uint(0)|place:Vec3()|angles:Vec3()|size:Vec3(1,1,1)|tint:White"},
+            {"space:set-copy-quat","Update mesh copy (quaternion)","Space / Instancing","in:exec|actor:Entity@|index:uint|place:Vec3|rotation:Quat|size:Vec3|tint:Color","then:exec","bp_set_copy_quat","","","","void","","in:actor|in:index|in:place|in:rotation|in:size|in:tint","index:uint(0)|place:Vec3()|rotation:Quat()|size:Vec3(1,1,1)|tint:White"},
             {"math:sin","Sine (radians)","Math","a:float","result:float","sin","","","pure","float","","in:a"},
             {"math:cos","Cosine (radians)","Math","a:float","result:float","cos","","","pure","float","","in:a"},
             {"time:delay","Delay","Time / Async","in:exec|cancel:exec|seconds:float","completed:exec","","","","","void","","","seconds:float(1)"},
@@ -321,13 +335,13 @@ namespace nx
         bool typeNode(const std::string& kind){return kind.rfind("data:",0)==0;}
         bool listenerNode(const std::string& kind){return kind=="dispatch:bind-listener"||kind=="dispatch:unbind-listener";}
         bool signatureType(const std::string& type)
-        {return blueprintLiteralType(type)||type=="Vec2"||type=="Vec3"||type=="Color"||type=="Entity@"||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@"||type=="Canvas@"||customTypeName(type)||classTypeName(type);}
+        {return blueprintLiteralType(type)||type=="Vec2"||type=="Vec3"||type=="Color"||type=="Quat"||type=="Entity@"||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@"||type=="Canvas@"||customTypeName(type)||classTypeName(type);}
         bool constReferenceType(const std::string& type)
         {
             // Limit this first ABI pass to native value types and arrays of values.
             const auto element=blueprintArrayElement(type);
             const auto& value=element.empty()?type:element;
-            return value=="string"||value=="Vec2"||value=="Vec3"||value=="Color"||
+            return value=="string"||value=="Vec2"||value=="Vec3"||value=="Color"||value=="Quat"||
                 value=="int"||value=="uint"||value=="int64"||value=="uint64"||value=="float"||value=="double"||value=="bool";
         }
         bool validSignature(const std::vector<BlueprintPin>& parameters,const std::string& result,size_t limit=8)
@@ -410,6 +424,7 @@ namespace nx
         if(type=="Vec2")return {"X","Y"};
         if(type=="Vec3")return {"X","Y","Z"};
         if(type=="Color")return {"R","G","B","A"};
+        if(type=="Quat")return {"X","Y","Z","W"};
         return {};
     }
     std::vector<std::string> blueprintEnumChoices(const std::string& type)
@@ -589,7 +604,7 @@ namespace nx
         if(colour<8)colour=legacy[colour];
         char out[7];snprintf(out,sizeof(out),"%06X",colour&0xFFFFFFu);return out;
     }
-    bool blueprintVariableType(const std::string& type){return type=="Entity@"||type=="Vec2"||type=="Vec3"||type=="Color"||blueprintLiteralType(type)||!blueprintArrayElement(type).empty()||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@"||type=="BP_MapInt"||type=="BP_MapString"||type=="BP_SetInt"||type=="BP_SetString"||customTypeName(type)||classTypeName(type);}
+    bool blueprintVariableType(const std::string& type){return type=="Entity@"||type=="Vec2"||type=="Vec3"||type=="Color"||type=="Quat"||blueprintLiteralType(type)||!blueprintArrayElement(type).empty()||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@"||type=="BP_MapInt"||type=="BP_MapString"||type=="BP_SetInt"||type=="BP_SetString"||customTypeName(type)||classTypeName(type);}
     bool blueprintLosslessConversion(const std::string& from,const std::string& to)
     {return arrayBorrow(from,to)||(to=="double"&&(from=="int"||from=="uint"||from=="float"))||(to=="int64"&&(from=="int"||from=="uint"))||(to=="uint64"&&from=="uint");}
     bool blueprintInvokesFunction(const std::string& kind)
@@ -666,7 +681,10 @@ namespace nx
                 operation("divide:"+vector,"Divide by scalar ("+vector+")","Math / Vector",vector,vector,"/");
                 result.back().inputs[1].type="float";
             }
-            for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Model@"})
+            operation("multiply:Quat","Compose quaternions","Math / Quaternion","Quat","Quat","*");
+            operation("quat:rotate-vector","Rotate vector by quaternion","Math / Quaternion","Quat","Vec3","*");
+            result.back().inputs[1].type="Vec3";
+            for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Quat","Model@"})
             {
                 BlueprintNodeSpec spec;
                 spec.id="select:"+type;spec.title="Select ("+type+")";spec.category="Logic";
@@ -674,7 +692,7 @@ namespace nx
                 spec.inputs={{"condition","bool"},{"true",type},{"false",type}};
                 spec.outputs={{"result",type}};result.push_back(std::move(spec));
             }
-            for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Entity@","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Curve@","Batch@","Packed@","Zip@","Font@","Texture@","Model@"})
+            for(const std::string type:{"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Quat","Entity@","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Curve@","Batch@","Packed@","Zip@","Font@","Texture@","Model@"})
             {
                 BlueprintNodeSpec spec;
                 spec.id="capture:"+type;spec.title="Capture "+type;spec.category="Variables";
@@ -4571,7 +4589,7 @@ namespace nx
             for(const auto& f:vars)if(f.name==variableName){type=f.type;break;}
         }
         if(setter&&!blueprintArrayElement(type).empty()){error="Use array element operations rather than whole-array assignment.";return false;}
-        const auto kind=(customTypeName(type)||customArrayType(type)||classTypeName(type)||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@")?std::string(global?"typed:global:":"typed:field:")+(setter?"set":"get"):std::string(global?"global:":"var:")+(setter?"set:":"get:")+type;
+        const auto kind=(customTypeName(type)||customArrayType(type)||classTypeName(type)||type=="Quat"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@")?std::string(global?"typed:global:":"typed:field:")+(setter?"set":"get"):std::string(global?"global:":"var:")+(setter?"set:":"get:")+type;
         if(type.empty()||!blueprintSpec(kind)||!context(g.name,kind,g.owner)){error="Variable is not available in this graph.";return false;}
         std::string id;do{id="n"+std::to_string(++m_nextId);}while(std::any_of(g.nodes.begin(),g.nodes.end(),[&](const Node& n){return n.id==id;}));
         Node added{id,kind,variableName,x,y};added.displayName=nodeDisplayName(graph,added);record(graph);g.nodes.push_back(std::move(added));error.clear();return true;

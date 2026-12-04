@@ -2989,6 +2989,9 @@ NX_TEST(nativeVisualTerrainCallbacksAndCopyNodes)
         doc.addNode(0,"spawn:box",0,0,error)&&doc.setInputValue(0,3,"name","Instanced test",error)&&doc.connect(0,2,"then",3,"in",error)&&
         doc.addNode(0,"space:add-copy",0,0,error)&&doc.connect(0,3,"then",4,"in",error)&&doc.connect(0,3,"result",4,"actor",error)&&
         doc.setInputValue(0,4,"place","0,3,0",error)&&doc.setInputValue(0,4,"angles","0,45,0",error)&&
+        doc.addNode(0,"quat:from-euler",0,0,error)&&doc.setInputValue(0,5,"angles","0,90,0",error)&&
+        doc.addNode(0,"space:add-copy-quat",0,0,error)&&doc.connect(0,4,"then",6,"in",error)&&
+        doc.connect(0,3,"result",6,"actor",error)&&doc.connect(0,5,"result",6,"rotation",error)&&
         doc.addNode(2,"render:space",0,0,error)&&doc.connect(2,0,"then",1,"in",error);
     if(!ok||!doc.serialize(bytes,error)||!compileBlueprint(doc,source,error))
     {NX_ERROR("Visual terrain authoring: %s",error.c_str());NX_EXPECT(false);return;}
@@ -3016,7 +3019,7 @@ NX_TEST(nativeVisualTerrainCallbacksAndCopyNodes)
     NX_EXPECT(west.r<0.1f&&west.g<0.1f&&east.b<0.1f&&east.g<0.1f);
     const auto actor=world.findNamed("Instanced test");
     const auto* a=actor?space.getAppearance(actor):nullptr;
-    NX_EXPECT(a&&a->copies&&a->copies->each.count()==1);
+    NX_EXPECT(a&&a->copies&&a->copies->each.count()==2);
 }
 
 NX_TEST(nativeTerrainLabTemplateStreamsAndInstances)

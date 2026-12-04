@@ -1532,11 +1532,15 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         // runtime. Only modules with synthesis nodes receive them. Limit work per call;
         // callers advance their phase/range on successive updates.
         bool usesRotation=false,usesAddCopy=false,usesSetCopy=false;
+        bool usesQuatRotation=false,usesQuatAddCopy=false,usesQuatSetCopy=false;
         for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
         {
             usesRotation|=node.kind=="effect:rotation";
             usesAddCopy|=node.kind=="space:add-copy";
             usesSetCopy|=node.kind=="space:set-copy";
+            usesQuatRotation|=node.kind=="effect:rotation-quat";
+            usesQuatAddCopy|=node.kind=="space:add-copy-quat";
+            usesQuatSetCopy|=node.kind=="space:set-copy-quat";
         }
         if(usesRotation)result+=R"BP_ROTATION(
 void bp_effect_rotation(Effect@ effect, uint index, Vec3 angles)
@@ -1559,6 +1563,26 @@ void bp_set_copy(Entity@ actor, uint index, Vec3 place, Vec3 angles, Vec3 size, 
     if (actor !is null && actor.alive) actor.setCopy(index, place, Quat(angles), size, tint);
 }
 )BP_COPIES";
+        if(usesQuatRotation)result+=R"BP_QUAT(
+void bp_effect_rotation_quat(Effect@ effect, uint index, Quat rotation)
+{
+    if (effect !is null && index <= 20 && index % 4 == 0)
+        effect.set(index, rotation.normalized());
+}
+)BP_QUAT";
+        if(usesQuatAddCopy)result+=R"BP_QUAT(
+int bp_add_copy_quat(Entity@ actor, Vec3 place, Quat rotation, Vec3 size, Color tint)
+{
+    if (actor is null || !actor.alive) return -1;
+    return actor.addCopy(place, rotation.normalized(), size, tint);
+}
+)BP_QUAT";
+        if(usesQuatSetCopy)result+=R"BP_QUAT(
+void bp_set_copy_quat(Entity@ actor, uint index, Vec3 place, Quat rotation, Vec3 size, Color tint)
+{
+    if (actor !is null && actor.alive) actor.setCopy(index, place, rotation.normalized(), size, tint);
+}
+)BP_QUAT";
         bool usesCubic=false;
         for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
             if(node.kind=="curve:cubic")usesCubic=true;

@@ -57,7 +57,7 @@ namespace nx
         constexpr float kNodeWidth = 196, kNodeHeight = 72;
         // Each native pin is provided by the generated catalogue.
         constexpr float kPinStart=38, kPinStep=22;
-        constexpr const char* variableTypes[]={"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Voice","Curve@","Batch@","Packed@","Zip@","Font@","Texture@","Model@","array<int>","array<uint>","array<float>","array<bool>","array<string>","array<Vec2>","array<Color>","array<Entity@>","array<Texture@>","array<Model@>","array<Sound@>","array<Font@>","array<Widget@>","BP_MapInt","BP_MapString","BP_SetInt","BP_SetString"};
+        constexpr const char* variableTypes[]={"bool","int","uint","int64","uint64","float","double","string","Vec2","Vec3","Color","Quat","Playlist@","WebSocket@","Widget@","Thread@","Channel@","Samples@","AudioStream@","Sound@","Voice","Curve@","Batch@","Packed@","Zip@","Font@","Texture@","Model@","array<int>","array<uint>","array<float>","array<bool>","array<string>","array<Vec2>","array<Color>","array<Entity@>","array<Texture@>","array<Model@>","array<Sound@>","array<Font@>","array<Widget@>","BP_MapInt","BP_MapString","BP_SetInt","BP_SetString"};
         // Single active Studio workspace (the platform owns its editor lease).
         studioAppearance::Palette g_studioPalette=studioAppearance::palette(0);
         unsigned appearanceTheme=0,appearanceVision=0,appearanceWireWidth=1,appearanceAccent=0;
@@ -262,7 +262,7 @@ namespace nx
             if(type=="string")return 1;
             if(type=="float"||type=="double")return 2;
             if(type=="int"||type=="uint"||type=="int64"||type=="uint64")return 3;
-            if(type=="Vec2"||type=="Vec3"||type=="Color"||type.rfind("local:",0)==0)return 4;
+            if(type=="Vec2"||type=="Vec3"||type=="Color"||type=="Quat"||type.rfind("local:",0)==0)return 4;
             return 5;
         }
         Color pinColor(const std::string& type)
@@ -1442,7 +1442,7 @@ namespace nx
             const auto is=[&](std::initializer_list<const char*> names){return std::any_of(names.begin(),names.end(),[&](const char* n){return c==n;});};
             if(is({"Events","Events / Dispatchers","Flow","Time / Async","Time / Animation","Tween","Functions","Functions / Libraries","Thread","Channel"}))return 0;
             if(is({"Values","Variables","Module variables","Custom types","Arrays","Collections","Json","Data","Packed","Zip","Save"}))return 1;
-            if(is({"Math","Maths","Math / Vector","Math / Camera","Logic","String","Conversions","Vec2","Random","Curve","Curve / Visual","Path","Paths and noise","Color"}))return 2;
+            if(is({"Math","Maths","Math / Vector","Math / Quaternion","Math / Camera","Logic","String","Conversions","Vec2","Random","Curve","Curve / Visual","Path","Paths and noise","Color"}))return 2;
             if(is({"Level","Behaviours","Actors / Character","Space / Blueprint Classes","Space / Primitives","Entity","Scene","Space"}))
             {
                 if(id.find(":Entity:convex:")!=std::string::npos||id.find("::get_showShapes:")!=std::string::npos||id.find("::set_showShapes:")!=std::string::npos)return 4;
@@ -9213,7 +9213,7 @@ namespace nx
                     value=d.type.substr(m_editType.size()+1,d.type.size()-m_editType.size()-2);
             }
             if(!blueprintInputComponents(m_editType,value,m_inputComponents))
-            {m_inputComponents.assign(labels.size(),"0");if(m_editType=="Color")m_inputComponents[3]="1";}
+            {m_inputComponents.assign(labels.size(),"0");if(m_editType=="Color"||m_editType=="Quat")m_inputComponents[3]="1";}
         }
         m_inputChoices=blueprintEnumChoices(m_editType);m_inputEnum=!m_inputChoices.empty();
         if(!m_inputChoices.empty()&&m_edit.empty())
@@ -13252,7 +13252,7 @@ namespace nx
                     const auto labels=blueprintInputComponentLabels(type);
                     std::vector<std::string> parts;
                     if(editing&&!m_inputComponents.empty())parts=m_inputComponents;
-                    else if(!labels.empty()&&!blueprintInputComponents(type,value,parts)){parts.assign(labels.size(),"0");if(type=="Color")parts[3]="1";}
+                    else if(!labels.empty()&&!blueprintInputComponents(type,value,parts)){parts.assign(labels.size(),"0");if(type=="Color"||type=="Quat")parts[3]="1";}
                     const auto field=[&](float bx,float bw,const std::string& label,const std::string& part,bool active)
                     {
                         c.roundRect(bx,py-9*m_zoom,bw,18*m_zoom,3,active?Color{0.23f,0.37f,0.49f,1}:studioField);
