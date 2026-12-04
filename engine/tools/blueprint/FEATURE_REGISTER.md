@@ -926,3 +926,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Animation Studio visual variable-point blend editing (development)
 
 - Guide-driven 7753907a passed Quick 47419440187; Windows 47419440266 was running at inspection. Replace fixed middle selector with native bounded sample draft (2–8), selectable draggable interior position markers, add at largest gap, remove interior, cycle selected clip, protected endpoints and live native phase/weight preview. Build graph persists exact clip/position arrays as editable Behaviour fields and existing validated blend node; older fixed nodes remain compatible. Endpoint States action retains two-state behavior. No preview edits write project until Build Graph; existing Behaviour and derived actor protection remains. Add real synthetic pose/position and transaction tests. No separate reusable asset or dedicated pose workspace yet; exact CI and interactive/hardware verification pending. No release.
+
+### Blend-space validation fixture repair (development)
+
+- Guide-driven 7753907a Windows run 47419440266 compiled successfully but failed object creation in the newly appended second Screen class test. Invoke the same validation assertions from the generated screen's onEnter through the normal Redux screen lifecycle; keep all invalid-array and missing-entity assertions and verify the Save marker. Visual eight-sample commit 7d7e845 is preserved. Exact replacement CI required; no release.

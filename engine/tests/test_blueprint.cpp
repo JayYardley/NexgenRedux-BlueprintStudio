@@ -708,11 +708,13 @@ NX_TEST(nativeStudioBlendSpaceValidationRuntime)
         doc.addNode(0,"animation:blend-valid",0,0,error)&&doc.connectCompatible(0,1,"value",3,"names",error)&&doc.connectCompatible(0,2,"value",3,"points",error)&&
         doc.addNode(0,"branch",0,0,error)&&doc.connect(0,0,"then",4,"in",error)&&doc.connect(0,3,"result",4,"condition",error)&&compileBlueprint(doc,source,error);
     if(!ok){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    const auto entry=source.find("void onEnter(");
+    const auto body=entry==std::string::npos?entry:source.find('{',entry);
+    if(body==std::string::npos){NX_EXPECT(false);return;}
+    source.insert(body+1,"\n        bp_test_blend_validation();\n");
     source+=R"AS(
-class BlendValidationScreen : Screen
+void bp_test_blend_validation()
 {
-    void onEnter()
-    {
         array<string> names = {"Idle","Walk","Run"};
         array<float> points = {0.0f,0.3f,1.0f};
         bool ok = bp_animation_blend_valid(names,points) && !bp_animation_blend_space(null,names,points,0.5f,0.25f);
@@ -726,14 +728,14 @@ class BlendValidationScreen : Screen
         ok = ok && !bp_animation_blend_valid(names,points);
         ok = ok && !bp_animation_blend_valid(null,points);
         if (ok) Save::set("blend_validation","safe");
-    }
 }
 )AS";
-    Rig r;NX_EXPECT(r.ok);if(!r.ok||!compile(r.host,source.c_str())){NX_EXPECT(false);return;}
-    auto* type=r.host.findClass("blueprint","BlendValidationScreen");auto* object=type?r.host.create(type):nullptr;
-    NX_EXPECT(object!=nullptr);if(!object)return;
-    NX_EXPECT(r.host.callMethod(object,type->GetMethodByDecl("void onEnter()")));
-    r.host.release(object);NX_EXPECT(strcmp(r.save.get("blend_validation","missing"),"safe")==0);
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.files["showcase/blendvalidation/screen.json"]="{\"title\":\"Blend validation\"}";
+    r.platform.files["showcase/blendvalidation/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","blendvalidation")){NX_EXPECT(false);return;}
+    r.step(3);
+    NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("blend_validation","missing"),"safe")==0);
 }
 
 NX_TEST(nativeStudioThreeClipBlendGuardsMissingEntity)
