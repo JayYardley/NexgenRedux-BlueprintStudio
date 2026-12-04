@@ -2921,6 +2921,8 @@ NX_TEST(nativePhysicsPlaygroundTemplateUsesRealConstraints)
     if(!blueprintProjectTemplate("physics-playground",doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
     {NX_ERROR("Physics Playground: %s",error.c_str());NX_EXPECT(false);return;}
     NX_EXPECT(source.find("Space::rope(")!=std::string::npos&&source.find("Space::spring(")!=std::string::npos&&source.find("Space::hinge(")!=std::string::npos);
+    NX_EXPECT(source.find("Space::debugLine(")!=std::string::npos&&source.find("const Vec3 &in bp_arg_anchor")!=std::string::npos);
+    const auto* link=reopened.function("Screen","DrawLink");NX_EXPECT(link&&link->parameters.size()==3&&link->parameters[0].constRef);
     NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,doc.assetRoot,"physics-playground",error));
     r.platform.files["project/main/screen.json"]="{\"title\":\"Physics Playground\"}";
     r.platform.files["project/main/main.as"]=source;

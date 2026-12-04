@@ -688,7 +688,8 @@ namespace nx
                 candidate.editVariableDeclaration("Screen","field springWeight:Entity@",error)&&
                 candidate.editVariableDeclaration("Screen","field hingedDoor:Entity@",error);
             const auto fn=[&](const char* title){const auto g=candidate.graphs.size();ok=ok&&candidate.addFunction(title,error);return g;};
-            const auto build=fn("BuildWorkshop"),controls=fn("ApplyImpulses"),hud=fn("DrawHUD");
+            const auto build=fn("BuildWorkshop"),controls=fn("ApplyImpulses"),hud=fn("DrawHUD"),visual=fn("VisualizeConstraints"),link=fn("DrawLink");
+            ok=ok&&candidate.setFunctionSignature(link,{{"anchor","Vec3",true},{"endpoint","Vec3",true},{"tint","Color",true}},"void",error);
             ok=ok&&candidate.setFunctionSignature(hud,{{"surface","Canvas@"}},"void",error);
             const auto add=[&](size_t g,const char* kind,float x,float y,const char* target="")
             {const auto n=candidate.graphs[g].nodes.size();if(ok)ok=candidate.addNode(g,kind,x,y,error,target);return n;};
@@ -700,7 +701,7 @@ namespace nx
             const auto note=[&](size_t g,const char* label)
             {if(!ok)return;std::vector<size_t> members;for(size_t n=0;n<candidate.graphs[g].nodes.size();++n)members.push_back(n);ok=candidate.addComment(g,members,label,error);};
             const auto start=add(0,"call:function",340,60,"BuildWorkshop");chain(0,0,start);
-            const auto tick=add(1,"call:function",340,60,"ApplyImpulses");chain(1,0,tick);
+            const auto tick=add(1,"call:function",340,60,"ApplyImpulses"),show=add(1,"call:function",700,60,"VisualizeConstraints");chain(1,0,tick);chain(1,tick,show);
             const auto canvas=add(2,"event:canvas",24,260),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60),draw=add(2,"call:function",1060,60,"DrawHUD");
             chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);chain(2,render,draw);wire(2,canvas,"value",draw,"arg_surface");
             const auto ground=add(build,"api:Space:Space::ground:float",340,60),floor=add(build,"spawn:plane",700,60),sky=add(build,"api:Space:Space::sky:Color,Color",1060,60),sun=add(build,"api:Space:Space::sun:Vec3,Color",1420,60),camera=add(build,"api:Space:Space::camera:Vec3,Vec3,float",1780,60);
@@ -761,7 +762,22 @@ namespace nx
             const auto ropeBody=variable(hud,"pendulum",false,24,270),motion=add(hud,"api:Entity:get_motion:Entity@",340,270),speed=add(hud,"vec3:length",700,270),scaled=add(hud,"multiply:float",1060,270),bound=add(hud,"api:Maths:clamp:float,float,float",1420,270),meter=add(hud,"api:Canvas:rect:Canvas@,float,float,float,float,Color",1060,60);
             wire(hud,ropeBody,"value",motion,"target");wire(hud,motion,"result",speed,"target");wire(hud,speed,"result",scaled,"a");val(hud,scaled,"b","40");wire(hud,scaled,"result",bound,"value");val(hud,bound,"low","0");val(hud,bound,"high","240");
             chain(hud,label,meter);wire(hud,0,"arg_surface",meter,"target");val(hud,meter,"x","24");val(hud,meter,"y","60");val(hud,meter,"h","12");wire(hud,bound,"result",meter,"w");val(hud,meter,"color","0.15,0.8,0.95,1");
-            note(0,"START | Assemble the workshop once.");note(1,"UPDATE | Native impulse inputs.");note(2,"DRAW | Native world and telemetry.");
+            const auto line=add(link,"api:Space:Space::debugLine:Vec3,Vec3,Color",340,60);
+            chain(link,0,line);wire(link,0,"arg_anchor",line,"from");wire(link,0,"arg_endpoint",line,"to");wire(link,0,"arg_tint",line,"color");
+            size_t lineTail=0;
+            struct LinkView{const char* fieldName;const char* anchor;const char* tint;};
+            constexpr LinkView links[]={{"pendulum","-4,5,0","0.14,0.72,0.92,1"},{"springWeight","0,5,0","0.95,0.58,0.18,1"},{"hingedDoor","3.1,2.1,0","0.57,0.34,0.83,1"}};
+            for(size_t n=0;n<sizeof(links)/sizeof(links[0]);++n)
+            {
+                const float x=340+float(n)*720;
+                const auto body=variable(visual,links[n].fieldName,false,x,290),place=add(visual,"api:Entity:get_place:Entity@",x+360,290),drawLink=add(visual,"call:function",x,60,"DrawLink");
+                wire(visual,body,"value",place,"target");chain(visual,lineTail,drawLink);lineTail=drawLink;
+                val(visual,drawLink,"arg_anchor",links[n].anchor);wire(visual,place,"result",drawLink,"arg_endpoint");val(visual,drawLink,"arg_tint",links[n].tint);
+            }
+            const auto axis=add(visual,"call:function",2500,60,"DrawLink");chain(visual,lineTail,axis);val(visual,axis,"arg_anchor","3.1,0.5,0");val(visual,axis,"arg_endpoint","3.1,4.5,0");val(visual,axis,"arg_tint","0.6,0.48,0.94,1");
+            note(visual,"CONSTRAINT VISUALIZATION | Refresh live rope, spring and hinge guides each update from native body positions.");
+            note(link,"REUSABLE NATIVE FUNCTION | Read-only Vec3 and Color input references; draw a world-space diagnostic link.");
+            note(0,"START | Assemble the workshop once.");note(1,"UPDATE | Native impulse inputs and live constraint visualization.");note(2,"DRAW | Native world and telemetry.");
             for(size_t g:{size_t(3),size_t(4),size_t(5)})note(g,"LIFECYCLE | Native screen owns its entities.");
             note(build,"WORKSHOP | Three native rigid bodies held by a world-anchored rope, spring and limited hinge. Frame geometry is illustrative.");
             note(controls,"INTERACTION | Apply impulses to the live bodies. Native constraint solver handles motion.");note(hud,"TELEMETRY | Display rope bob speed using the native Vec3 length node.");

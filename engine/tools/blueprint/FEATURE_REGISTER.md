@@ -792,3 +792,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Beta 9 read-only function references (development)
 - Prior 43d346d Quick 47258291989 passed; Windows 47258292222 still running at inspection. Add optional constRef metadata to graph signature pins, persisted in native JSON, compared for signature/override compatibility and edited via name:const Type &in. Compiler emits native const &in for ordinary, object and shared functions; inline macros and data declarations cannot use this mode. Import value types and supported arrays of values; reject writes, non-const/out/inout references and handle references. Add transactional import, round-trip, edit and original/generated playback tests. Actual demo conversion counts pending; no numbered release.
+
+### Beta 9 live constraint visualization (development)
+- Physics Playground now refreshes native Space::debugLine guides between current body positions and world anchors, plus the hinge axis, each update. Reusable editable DrawLink graph exercises the new const &in Vec3/Color signature metadata; round-trip regression checks the exact generated signature and native API. Diagnostic lines are not physical mesh ropes/coils. No source changes to bundled demos; visual acceptance and Xbox verification remain outstanding. No release.
