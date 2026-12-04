@@ -882,3 +882,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Beta 9 Xbox evidence comparison and offline GPU inventory (development)
 
 - Add optional reviewed checkpoint report comparison (same emulator hash/RAM/renderer), private runner plan/baseline selection, and a separate RenderDoc replay inventory for local guest captures with NV097 marker checks and texture format/dimension/usage summaries. Host-independent baseline and mock replay regression tests. Actual xemu boot, controller injection, guest RDC acquisition/replay, texture export and physical Xbox remain unverified; no firmware or capture distributed, no numbered release.
+
+### Beta 9 onward — planned workspace expansion (user-approved backlog)
+
+- Record the proposed complete-game-development backlog in [POST_BETA_2_ROADMAP.md](POST_BETA_2_ROADMAP.md#beta-9-onward--complete-game-creation-roadmap-2026-12-05). User singled out Animation Studio and Material Designer as priorities. Also retain AI, particles, profiler, foliage, landscape materials, water, splines, streaming, optimization, prefab groups, decals, audio mixer, saves, multiplayer and live editing. These are planned requirements, not implemented or verified features; audit existing native facilities and partial implementations before starting. No source, release or reference-library change.

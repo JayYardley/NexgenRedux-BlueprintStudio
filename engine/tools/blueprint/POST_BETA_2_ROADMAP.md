@@ -19,6 +19,55 @@ Keep Beta 2 release source frozen. Use native Redux APIs, formats and generated 
 
 Final acceptance: from blank, author third-person player and camera, animated movement/combat, enemies, interactables, inventory, menus/HUD, multiple levels and persistent saves. Run/export native desktop and OG Xbox-compatible runtime. Record actual console tests separately. No claim of Unreal parity until acceptance passes.
 
+## Beta 9 onward — complete game creation roadmap (2026-12-05)
+
+User confirmed the proposed feature backlog and highlighted **Animation Studio** and **Material Designer** as priorities. These are planned deliverables, not shipped capabilities or fixed release commitments. Reconcile each against current native Redux APIs, existing Studio features and incoming upstream changes before implementation. Preserve the original roadmap and historical feature register.
+
+### Priority workspaces
+
+| Priority | Workspace | Scope and acceptance |
+|---|---|---|
+| P1 | Animation Studio | Audit native skeleton, clip and animation APIs; reusable animation assets, skeletal preview and scrubbing, state machines, blend spaces, transitions, animation events/notifies, layers, sockets, IK and root motion where supported. Integrate with actor classes and typed graph nodes; verify idle/walk/run/aim/attack transitions, independent actors, save/reopen, native playback and console budgets. |
+| P1 | Material Designer | Extend existing visual material controls rather than replace them. Native material graph, reusable materials and instances, exposed parameters, texture slots/sampling, UV transforms, normal/roughness/metallic/emissive controls where supported, live preview, dependency validation and platform capability diagnostics. Compile only to real Redux material/effect facilities; preserve existing material/lightmap and reflection behavior. Provide a bounded original Xbox-compatible fallback and flag unsupported shader features; test editor/export parity. |
+| P2 | AI Designer | Behaviour trees, blackboards, navigation and perception, patrol/chase/attack, task nodes and live per-agent debugging using native engine facilities. |
+| P2 | Particle Designer | Reusable emitters, lifetime curves, burst and continuous effects, fire/smoke/explosions/weather/dust/sparks, native previews and explicit particle budgets. |
+| P2 | Performance Profiler | CPU/GPU frame timing, memory, texture/mesh/audio/script statistics, draw calls and per-actor/graph costs where measurable; live desktop/console telemetry, bottleneck diagnostics and optimization suggestions. Distinguish estimates, emulator measurements and physical hardware results. |
+
+Animation Studio and Material Designer are the preferred next major workspace initiatives; audit existing capabilities before choosing their implementation order. Start with small complete native authoring/playback slices, not speculative UI-only controls or an independent engine.
+
+### Additional game-authoring backlog
+
+| Area | Planned scope |
+|---|---|
+| Foliage painter | Seeded native instancing, density/spacing/scale/rotation, erase and undo, per-species LOD and streaming budgets. |
+| Landscape materials | Surface layers and height/slope/paint blends for grass, sand, rock, snow and dirt; reuse Material Designer and native terrain. |
+| Water designer | Native rivers, lakes, oceans and waterfalls with target-aware rendering and explicit unsupported options. |
+| Spline editor | Editable control points, curves, paths, roads, rails and rivers; native movement queries and undo. |
+| Level streaming / world management | Authorable regions and load/unload triggers, asset lifetime, transitions and memory-budget checks. |
+| Asset optimization | LOD generation, mesh simplification, target-specific texture compression and size validation; retain originals and provide explicit quality controls. |
+| Prefabs | Extend existing actor classes to reusable linked groups, environment assemblies, overrides and unpacking; stable references and cycle detection. |
+| Decals | Surface placement, bullet marks, signage, dirt, lifetime and target capability checks. |
+| Audio mixer | Extend visual sound authoring with groups, volume, spatial effects and native-supported environmental processing. |
+| Save game designer | Typed persistent state schema, defaults, versioning, slots, migration and native save validation. |
+| Multiplayer designer | Native Room/Message/shared entity facilities, ownership, replication, connection/disconnect and platform restrictions. |
+| Live editing | Supported runtime property updates, selected instance inspection and reversible preview changes, without corrupting authored projects. |
+
+### Provisional milestone sequence
+
+| Milestone | Proposed focus |
+|---|---|
+| Beta 9 | Terrain, improved starter projects, current regressions, visual acceptance and Xbox evidence readiness. |
+| Beta 9.1 | Animation Studio and Material Designer foundations; foliage, splines and landscape material work scoped against the same native systems. |
+| Beta 9.2–9.4 | Complete animation/material authoring slices, AI Designer, and terrain/environment tools. |
+| Beta 9.5 | Particle Designer and audio integration. |
+| Beta 9.6 | Performance profiling and target-aware optimization. |
+| Beta 9.7 | Level streaming and world management. |
+| Beta 9.8 | Multiplayer authoring. |
+| Beta 9.9 | Consolidation and editor polish. |
+| 1.0 | End-to-end game creation from blank project, native deployment and documented physical Xbox acceptance. |
+
+This is a proposed sequence, not authorization to publish numbered releases. Do not start a release solely because a milestone is listed. Continue UMG, Sequencer, docking, reference importer and usability work throughout; keep the permanent Redux reference library read-only with separate editable Save As projects. The original Xbox 64 MiB unified-memory target is a first-class constraint: expose RAM/frame budgets, resource costs, supported material/animation features and actionable optimization warnings. Do not invent measurements, promise desktop shader parity or claim hardware verification from CI/xemu. Native Windows development verification and existing full release gates remain unchanged.
+
 ## Class inheritance first slice
 
 Create child class from a selected actor. Child assets store only root overrides and a parent dependency, resolving the full inherited component hierarchy before native actor compilation and preview. Root edits are independent; reset restores inherited defaults. Inherited non-root components are read-only and child-specific component additions, typed field inheritance, function overrides and construction graphs are still outstanding. This first slice does not add an AngelScript runtime class hierarchy.
