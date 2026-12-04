@@ -4,6 +4,7 @@
 #include "base/baked_indirect.h"
 #include "base/baked_shadow.h"
 #include <math.h>
+#include <string.h>
 
 namespace nx
 {
@@ -1131,6 +1132,34 @@ namespace nx
             return clamp(fmaxf(range.x,fmaxf(range.y,range.z)),0,1);
         }
         struct TexelLighting {Vec3 rgb;float sun=0;Vec3 gradient[3];};
+        // Exact, bounded memoization for offline atlas gutters and repeated
+        // clamped subtexel coordinates. Never interpolate cached visibility.
+        static constexpr u32 texelCacheSize=128;
+        struct TexelCacheEntry
+        {
+            u32 triangle=~0u;
+            float barycentric[3]={};
+            TexelLighting lighting{};
+        };
+        template<class Evaluate>
+        static TexelLighting cachedTexel(TexelCacheEntry* entries,u32 triangle,const float* weights,Evaluate evaluate)
+        {
+            if(!entries)return evaluate();
+            u32 hash=triangle*16777619u;
+            for(u32 k=0;k<3;++k)
+            {
+                u32 bits=0;memcpy(&bits,&weights[k],sizeof(bits));
+                hash=(hash^bits)*16777619u;
+            }
+            hash^=hash>>16;hash^=hash>>8;
+            auto& entry=entries[hash&(texelCacheSize-1)];
+            if(entry.triangle==triangle&&entry.barycentric[0]==weights[0]&&
+                entry.barycentric[1]==weights[1]&&entry.barycentric[2]==weights[2])return entry.lighting;
+            entry.triangle=triangle;
+            for(u32 k=0;k<3;++k)entry.barycentric[k]=weights[k];
+            entry.lighting=evaluate();
+            return entry.lighting;
+        }
         static float texelDifference(const TexelLighting& a,const TexelLighting& b,bool directional)
         {
             const Vec3 d=a.rgb-b.rgb;
@@ -1291,6 +1320,11 @@ namespace nx
             if(!out.vertices.reserve(count)||!out.indices.reserve(count)||!pixels.reserve(bytes)||(uv2&&!uv2->reserve(count)))return false;
             pixels.resize(bytes);
             for(u32 i=0;i<bytes;++i)pixels[i]=i<bandBytes?0:128;
+            // Native export supplies expanded geometry; runtime atlas
+            // regeneration allocates no cache. Allocation failure is harmless.
+            GrowArray<TexelCacheEntry,MemTag::General> texelCache;
+            if(expanded&&texelCache.reserve(texelCacheSize))
+                for(u32 i=0;i<texelCacheSize;++i)texelCache.push(TexelCacheEntry{});
             for(u32 tri=0;tri<triangles;++tri)
             {
                 const u32 chart=model?islands[tri].chart:tri;
@@ -1364,9 +1398,13 @@ namespace nx
                     Vec3 n=norm[0]*weights[0]+norm[1]*weights[1]+norm[2]*weights[2];
                     if(n.dot(n)<1e-10f)n=(pos[1]-pos[0]).cross(pos[2]-pos[0]);
                     if(n.dot(n)<1e-10f)n={0,1,0};
-                    TexelLighting result{};
-                    result.rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&result.sun:nullptr,directional?result.gradient:nullptr,model&&uv2,expanded);
-                    return result;
+                    return cachedTexel(texelCache.count()==texelCacheSize?texelCache.begin():nullptr,
+                        surfaces[selectedSurface].triangle,weights,[&]()
+                    {
+                        TexelLighting result{};
+                        result.rgb=lightAt(place,n.normalized(),selfShadow?&occlusion:nullptr,surfaces[selectedSurface].triangle,neighbours,uv2?&result.sun:nullptr,directional?result.gradient:nullptr,model&&uv2,expanded);
+                        return result;
+                    });
                 };
                 for(u32 y=0;y<chartH;++y)for(u32 x=0;x<chartW;++x)
                 {

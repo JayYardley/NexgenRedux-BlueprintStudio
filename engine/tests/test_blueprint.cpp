@@ -1601,6 +1601,41 @@ NX_TEST(nativeBakedIndirectPatch)
     NX_EXPECT(tree.parse(versionTwo,sizeof(versionTwo)-1)&&recipe.read(tree.root())&&recipe.patchCount==1);
     NX_EXPECT(recipe.lightAt({0,0,0},{0,1,0}).x>0.2f);
 }
+NX_TEST(nativeOfflineTexelCacheAndDarkPatchCulling)
+{
+    ModelBake::TexelCacheEntry entries[ModelBake::texelCacheSize]={};
+    const float weights[]={.25f,.5f,.25f};
+    unsigned calls=0;
+    const auto evaluate=[&]()
+    {
+        ++calls;
+        ModelBake::TexelLighting lit{};
+        lit.rgb={.25f,.5f,.75f};lit.sun=.5f;lit.gradient[0]={1,0,0};
+        return lit;
+    };
+    const auto first=ModelBake::cachedTexel(entries,7,weights,evaluate);
+    const auto cached=ModelBake::cachedTexel(entries,7,weights,evaluate);
+    NX_EXPECT(calls==1&&first.rgb==cached.rgb&&first.sun==cached.sun&&first.gradient[0]==cached.gradient[0]);
+    ModelBake::cachedTexel(entries,8,weights,evaluate);
+    const float changed[]={.25f,.25f,.5f};
+    ModelBake::cachedTexel(entries,8,changed,evaluate);
+    NX_EXPECT(calls==3);
+    ModelBake::cachedTexel(nullptr,8,changed,evaluate);
+    NX_EXPECT(calls==4);
+    const bakedIndirect::Patch patches[]={
+        {{0,1,0},{0,-1,0},{0,0,0},100},
+        {{0,1,0},{0,-1,0},{.2f,.1f,0},100}};
+    unsigned rays=0;
+    const auto visible=[&](unsigned,Vec3,float){++rays;return true;};
+    Vec3 gradient[3]={};
+    const auto lit=bakedIndirect::sample({0,0,0},{0,1,0},patches,2,visible,gradient);
+    NX_EXPECT(rays==1&&lit.x>0&&gradient[0].y>0);
+    const auto onlyLit=bakedIndirect::sample({0,0,0},{0,1,0},patches+1,1,visible);
+    NX_EXPECT(onlyLit==lit);
+    rays=0;
+    const auto normalized=bakedIndirect::sample({0,0,0},{0,1,0},patches,2,visible,nullptr,true);
+    NX_EXPECT(rays==2&&fabsf(normalized.x-.1f)<.0001f);
+}
 NX_TEST(nativeExpandedFinalLightmapSamples)
 {
     using namespace bakedIndirect;

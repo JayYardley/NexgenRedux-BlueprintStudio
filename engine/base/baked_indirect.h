@@ -147,6 +147,9 @@ namespace nx::bakedIndirect
         for(unsigned i=0;i<count;++i)
         {
             const auto& patch=patches[i];
+            // Zero radiance cannot affect final RGB or directional slopes.
+            // Transport normalization still needs the dark patch's weight.
+            if(!normalizeTransport&&patch.colour.x==0&&patch.colour.y==0&&patch.colour.z==0)continue;
             const Vec3 delta=patch.place-point;
             const float d2=delta.dot(delta);
             if(d2<.0001f||patch.area<=0)continue;
