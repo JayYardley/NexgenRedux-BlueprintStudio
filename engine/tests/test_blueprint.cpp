@@ -2914,6 +2914,31 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
         NX_EXPECT(blueprintExportPackage(r.platform,doc,"extra-template.bp.zip",error));BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"extra-template.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
     }
 }
+NX_TEST(nativePhysicsPlaygroundTemplateUsesRealConstraints)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    if(!blueprintProjectTemplate("physics-playground",doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Physics Playground: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(source.find("Space::rope(")!=std::string::npos&&source.find("Space::spring(")!=std::string::npos&&source.find("Space::hinge(")!=std::string::npos);
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,doc.assetRoot,"physics-playground",error));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Physics Playground\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+    r.step(45);NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;
+    const auto bob=world.findNamed("Rope bob"),weight=world.findNamed("Spring weight"),door=world.findNamed("Hinged door");
+    NX_EXPECT(bob&&weight&&door&&world.space().joints()==3);if(!bob||!weight||!door)return;
+    const auto* spatial=world.space().getSpatial(bob);NX_EXPECT(spatial);if(!spatial)return;
+    const Vec3 before=spatial->place;
+    r.platform.state.keys[static_cast<size_t>(Key::Space)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Space)]=false;r.step(15);
+    const auto after=world.space().getSpatial(bob)->place;
+    NX_EXPECT(!r.screens.failed()&&std::abs(after.x-before.x)>0.05f&&world.space().joints()==3);
+    NX_EXPECT((after-Vec3( -4,5,0)).length()<2.8f);
+    NX_EXPECT(blueprintExportPackage(r.platform,doc,"physics-playground.bp.zip",error));
+    BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"physics-playground.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
+}
+
 NX_TEST(nativeLightingLabTemplateUsesNativeMaterialsAndMovingLight)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;

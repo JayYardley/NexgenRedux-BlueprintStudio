@@ -783,3 +783,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Beta 9 chained read expressions (development)
 - Quick 47257392232 failed six assertions: four Vec2 operator test literals were incorrectly scalar, fixed with typed vector input; operator and catalogue expected counts now 114 and 1958. No test removed. Add bounded typed pure member chains to reverse import: e.g. Input::padTriggers(0).x and (a+b).normalized().length(), using native read/pure operations only. Unsupported writes and action receiver chains remain rejected transactionally. Document and original/generated runtime regressions added. Windows audit from previous commit was still building at inspection. Upstream unchanged; no release.
+
+### Beta 9 Physics Playground starter (development)
+- New editable native workshop distinct from permanent Physics/Contraptions/Topple educational demos. Three live rigid bodies with world-anchored rope, spring and limited hinge, independent impulse controls and native vector speed HUD. Use existing Space constraints and no parallel simulation. Add compact project picker entry, thumbnail, native joint-count and rope impulse regression plus package round-trip. Frame geometry is illustrative; no dynamic rope line or spring mesh yet, and visual/hardware acceptance remains open. No release.

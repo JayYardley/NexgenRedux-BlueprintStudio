@@ -681,6 +681,95 @@ namespace nx
             std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
             BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;document=std::move(checked);error.clear();return true;
         }
+        if(id=="physics-playground")
+        {
+            candidate.name="Physics Playground";
+            bool ok=candidate.editVariableDeclaration("Screen","field pendulum:Entity@",error)&&
+                candidate.editVariableDeclaration("Screen","field springWeight:Entity@",error)&&
+                candidate.editVariableDeclaration("Screen","field hingedDoor:Entity@",error);
+            const auto fn=[&](const char* title){const auto g=candidate.graphs.size();ok=ok&&candidate.addFunction(title,error);return g;};
+            const auto build=fn("BuildWorkshop"),controls=fn("ApplyImpulses"),hud=fn("DrawHUD");
+            ok=ok&&candidate.setFunctionSignature(hud,{{"surface","Canvas@"}},"void",error);
+            const auto add=[&](size_t g,const char* kind,float x,float y,const char* target="")
+            {const auto n=candidate.graphs[g].nodes.size();if(ok)ok=candidate.addNode(g,kind,x,y,error,target);return n;};
+            const auto variable=[&](size_t g,const char* variableName,bool set,float x,float y)
+            {const auto n=candidate.graphs[g].nodes.size();if(ok)ok=candidate.addVariableNode(g,variableName,false,set,x,y,error);return n;};
+            const auto val=[&](size_t g,size_t n,const char* pin,const char* value){if(ok)ok=candidate.setInputValue(g,n,pin,value,error);};
+            const auto wire=[&](size_t g,size_t from,const char* out,size_t to,const char* in){if(ok)ok=candidate.connect(g,from,out,to,in,error);};
+            const auto chain=[&](size_t g,size_t from,size_t to){wire(g,from,"then",to,"in");};
+            const auto note=[&](size_t g,const char* label)
+            {if(!ok)return;std::vector<size_t> members;for(size_t n=0;n<candidate.graphs[g].nodes.size();++n)members.push_back(n);ok=candidate.addComment(g,members,label,error);};
+            const auto start=add(0,"call:function",340,60,"BuildWorkshop");chain(0,0,start);
+            const auto tick=add(1,"call:function",340,60,"ApplyImpulses");chain(1,0,tick);
+            const auto canvas=add(2,"event:canvas",24,260),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60),draw=add(2,"call:function",1060,60,"DrawHUD");
+            chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);chain(2,render,draw);wire(2,canvas,"value",draw,"arg_surface");
+            const auto ground=add(build,"api:Space:Space::ground:float",340,60),floor=add(build,"spawn:plane",700,60),sky=add(build,"api:Space:Space::sky:Color,Color",1060,60),sun=add(build,"api:Space:Space::sun:Vec3,Color",1420,60),camera=add(build,"api:Space:Space::camera:Vec3,Vec3,float",1780,60);
+            chain(build,0,ground);val(build,ground,"height","0");chain(build,ground,floor);val(build,floor,"name","Workshop floor");val(build,floor,"size","24,1,18");val(build,floor,"color","0.19,0.25,0.31,1");
+            chain(build,floor,sky);val(build,sky,"top","0.09,0.18,0.32,1");val(build,sky,"horizon","0.48,0.66,0.78,1");
+            chain(build,sky,sun);val(build,sun,"direction","0.5,0.75,0.35");val(build,sun,"color","1,0.94,0.85,1");
+            chain(build,sun,camera);val(build,camera,"from","0,6,17");val(build,camera,"to","0,2.7,0");val(build,camera,"angle","55");
+            struct RigPart{const char* name;const char* at;const char* size;const char* color;};
+            constexpr RigPart frames[]={
+                {"Rope stand","-5.8,2.7,0","0.22,5.4,0.22","0.43,0.55,0.64,1"},
+                {"Rope beam","-4.4,5.2,0","3,0.25,0.3","0.43,0.55,0.64,1"},
+                {"Spring stand","-1.8,2.7,0","0.22,5.4,0.22","0.43,0.55,0.64,1"},
+                {"Spring beam","-0.4,5.2,0","3,0.25,0.3","0.43,0.55,0.64,1"},
+                {"Hinge stand","3,2.4,0","0.25,4.8,0.25","0.43,0.55,0.64,1"},
+                {"Rope station","-4,0.035,0","3.6,0.05,4","0.12,0.36,0.48,1"},
+                {"Spring station","0,0.035,0","3.6,0.05,4","0.36,0.24,0.12,1"},
+                {"Hinge station","4.6,0.035,0","3.6,0.05,4","0.29,0.18,0.43,1"}};
+            size_t tail=camera;
+            for(size_t n=0;n<sizeof(frames)/sizeof(frames[0]);++n)
+            {
+                const auto part=add(build,"spawn:box",340+float(n%4)*360,360+float(n/4)*250);
+                chain(build,tail,part);val(build,part,"name",frames[n].name);val(build,part,"place",frames[n].at);val(build,part,"size",frames[n].size);val(build,part,"color",frames[n].color);tail=part;
+            }
+            struct BodyPart{const char* name;const char* fieldName;const char* at;const char* size;const char* color;};
+            constexpr BodyPart bodies[]={
+                {"Rope bob","pendulum","-4,2.5,0","0.9,0.9,0.9","0.14,0.72,0.92,1"},
+                {"Spring weight","springWeight","0,3,0","0.9,0.9,0.9","0.95,0.58,0.18,1"},
+                {"Hinged door","hingedDoor","4,2.1,0","1.8,3.5,0.32","0.57,0.34,0.83,1"}};
+            for(size_t n=0;n<sizeof(bodies)/sizeof(bodies[0]);++n)
+            {
+                const float row=950+float(n)*420;
+                const auto body=add(build,"spawn:box",340,row),collider=add(build,"api:Entity:cube:Entity@,Vec3,uint,uint",700,row),mass=add(build,"api:Entity:set_mass:Entity@,float",1060,row),keep=variable(build,bodies[n].fieldName,true,1420,row);
+                chain(build,tail,body);val(build,body,"name",bodies[n].name);val(build,body,"place",bodies[n].at);val(build,body,"size",bodies[n].size);val(build,body,"color",bodies[n].color);
+                chain(build,body,collider);wire(build,body,"result",collider,"target");val(build,collider,"size","1,1,1");
+                chain(build,collider,mass);wire(build,body,"result",mass,"target");val(build,mass,"value",n==2?"5":"1");
+                chain(build,mass,keep);wire(build,body,"result",keep,"value");
+                const auto worldAnchor=add(build,"null:entity",1780,row+200);
+                const auto joint=add(build,n==0?"api:Space:Space::rope:Entity@,Entity@,Vec3,Vec3,float":n==1?"api:Space:Space::spring:Entity@,Entity@,Vec3,Vec3,float,float,float":"api:Space:Space::hinge:Entity@,Entity@,Vec3,Vec3,float,float",2140,row);
+                chain(build,keep,joint);wire(build,body,"result",joint,"a");wire(build,worldAnchor,"value",joint,"b");
+                if(n==0){val(build,joint,"atA","-4,2.5,0");val(build,joint,"atB","-4,5,0");val(build,joint,"length","2.5");}
+                else if(n==1){val(build,joint,"atA","0,3,0");val(build,joint,"atB","0,5,0");val(build,joint,"stiffness","40");val(build,joint,"damping","2");val(build,joint,"length","2");}
+                else {val(build,joint,"at","3.1,2.1,0");val(build,joint,"axis","0,1,0");val(build,joint,"low","-80");val(build,joint,"high","80");}
+                tail=joint;
+            }
+            const auto kick=[&](const char* action,const char* target,const char* amount,size_t prior,float x)
+            {
+                const auto input=add(controls,"api:Input:Input::pressed:string",x,250),branch=add(controls,"branch",x,60),body=variable(controls,target,false,x,480),push=add(controls,"api:Entity:push:Entity@,Vec3",x+360,60);
+                val(controls,input,"action",action);wire(controls,input,"result",branch,"condition");
+                if(prior==0)chain(controls,0,branch);else wire(controls,prior,"then",branch,"in");
+                wire(controls,branch,"true",push,"in");wire(controls,body,"value",push,"target");val(controls,push,"impulse",amount);return branch;
+            };
+            const auto ropeKick=kick("accept","pendulum","3,0,0",0,340),springKick=kick("alternate","springWeight","0,-5,0",ropeKick,1060);
+            const auto doorInput=add(controls,"api:Input:Input::pressed:string",1780,260),doorBranch=add(controls,"branch",1780,60),doorBody=variable(controls,"hingedDoor",false,1780,480),doorPlace=add(controls,"api:Entity:get_place:Entity@",2140,480),doorPush=add(controls,"api:Entity:push:Entity@,Vec3,Vec3",2500,60);
+            val(controls,doorInput,"action","right");wire(controls,springKick,"then",doorBranch,"in");wire(controls,doorInput,"result",doorBranch,"condition");wire(controls,doorBranch,"true",doorPush,"in");wire(controls,doorBody,"value",doorPush,"target");wire(controls,doorBody,"value",doorPlace,"target");wire(controls,doorPlace,"result",doorPush,"at");val(controls,doorPush,"impulse","0,0,8");
+            const auto font=add(hud,"api:Assets:Assets::font:string,uint",340,60);chain(hud,0,font);val(hud,font,"name","engine:freesans.sfn");val(hud,font,"size","23");
+            const auto label=add(hud,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",700,60);
+            chain(hud,font,label);wire(hud,font,"result",label,"font");wire(hud,0,"arg_surface",label,"target");val(hud,label,"x","24");val(hud,label,"y","20");val(hud,label,"text","PHYSICS WORKSHOP | Accept: rope / Alternate: spring / Right: hinge");val(hud,label,"color","1,1,1,1");
+            const auto ropeBody=variable(hud,"pendulum",false,24,270),motion=add(hud,"api:Entity:get_motion:Entity@",340,270),speed=add(hud,"vec3:length",700,270),scaled=add(hud,"multiply:float",1060,270),bound=add(hud,"api:Maths:clamp:float,float,float",1420,270),meter=add(hud,"api:Canvas:rect:Canvas@,float,float,float,float,Color",1060,60);
+            wire(hud,ropeBody,"value",motion,"target");wire(hud,motion,"result",speed,"target");wire(hud,speed,"result",scaled,"a");val(hud,scaled,"b","40");wire(hud,scaled,"result",bound,"value");val(hud,bound,"low","0");val(hud,bound,"high","240");
+            chain(hud,label,meter);wire(hud,0,"arg_surface",meter,"target");val(hud,meter,"x","24");val(hud,meter,"y","60");val(hud,meter,"h","12");wire(hud,bound,"result",meter,"w");val(hud,meter,"color","0.15,0.8,0.95,1");
+            note(0,"START | Assemble the workshop once.");note(1,"UPDATE | Native impulse inputs.");note(2,"DRAW | Native world and telemetry.");
+            for(size_t g:{size_t(3),size_t(4),size_t(5)})note(g,"LIFECYCLE | Native screen owns its entities.");
+            note(build,"WORKSHOP | Three native rigid bodies held by a world-anchored rope, spring and limited hinge. Frame geometry is illustrative.");
+            note(controls,"INTERACTION | Apply impulses to the live bodies. Native constraint solver handles motion.");note(hud,"TELEMETRY | Display rope bob speed using the native Vec3 length node.");
+            if(!ok)return false;
+            std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
+            BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;
+            document=std::move(checked);error.clear();return true;
+        }
         if(id=="lighting-lab")
         {
             candidate.name="Lighting Lab";
@@ -1389,7 +1478,7 @@ namespace nx
     }
     bool blueprintStageTemplateMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
     {
-        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"||id=="digger"||id=="lighting-lab"){error.clear();return true;}
+        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"||id=="digger"||id=="lighting-lab"||id=="physics-playground"){error.clear();return true;}
         if(id=="redux-tiles")
         {
             if(!blueprintAssetRoot(root)||!ensure(p,root+"/Screen")||!ensure(p,root+"/Screen/asset")||!ensure(p,root+"/Screen/asset/reference"))

@@ -157,6 +157,12 @@ namespace nx
                 for(unsigned i=0;i<7;++i)c.rect(14+10.5f*i,16,8,8,i<5?green:studioBorder);
                 c.roundRect(14,32,30,16,3,studioRaised);c.roundRect(50,32,36,16,3,studioAction);
             }
+            else if(type==11)
+            {
+                c.rect(0,54,100,10,studioChrome);c.line(10,8,90,8,3,studioRaised);c.line(22,8,33,40,2,cyan);c.circle(33,40,7,cyan);
+                for(unsigned i=0;i<6;++i)c.line(51+(i%2?5.f:-5.f),12+5.f*i,51+(i%2?-5.f:5.f),17+5.f*i,1.5f,gold);
+                c.rect(45,42,12,10,gold);c.rect(73,17,14,36,violet);
+            }
             else if(type==10)
             {
                 c.rect(0,36,100,28,studioChrome);c.circle(20,13,6,gold);
@@ -12042,8 +12048,8 @@ namespace nx
                 if(!m_browsing){m_projectCreate=0;input.setTyping(false);}
                 m_left=left;return;
             }
-            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles","digger","lighting-lab"};
-            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles","Digger","Lighting Lab"};
+            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles","digger","lighting-lab","physics-playground"};
+            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles","Digger","Lighting Lab","Physics Playground"};
             if(click&&in(x,y,28,166,250,302))
             {
                 if(y<206)m_projectPage=0;else if(y>=214&&y<254)m_projectPage=1;else if(y>=262)m_projectPage=2;else {m_left=left;return;}
@@ -12097,6 +12103,8 @@ namespace nx
                 if(click&&in(x,y,280,544,965,590)){m_projectName.clear();input.setTyping(true);}
                 if(click&&in(x,y,980,544,1235,590)){createTemplate(s,templateIds[m_projectCreate-1],m_projectName);m_left=left;return;}
             }
+            if(m_projectPage==1&&click&&in(x,y,280,502,595,537))
+            {selectTemplate(12);m_left=left;return;}
             if(m_projectPage==1&&click&&in(x,y,980,502,1235,537))
             {selectTemplate(11);m_left=left;return;}
             if(m_projectPage==1&&click&&in(x,y,610,502,965,537))
@@ -13549,9 +13557,11 @@ namespace nx
                     c.roundRect(980,502,255,35,5,m_projectCreate==11?Color{0.18f,0.29f,0.41f,1}:studioPanel);
                     c.roundLine(980,502,255,35,5,1,m_projectCreate==11?accent:Color{0.22f,0.25f,0.29f,1});
                     studioTemplateThumbnail(c,10,1180,506,46,26);c.text(*m_font,"Lighting Lab",994,510,text);
+                    c.roundRect(280,502,315,35,5,m_projectCreate==12?Color{0.18f,0.29f,0.41f,1}:studioPanel);
+                    c.roundLine(280,502,315,35,5,1,m_projectCreate==12?accent:Color{0.22f,0.25f,0.29f,1});
+                    studioTemplateThumbnail(c,11,540,506,46,26);c.text(*m_font,"Physics Playground",294,510,text);
                     if(m_projectCreate)
                     {
-                        c.text(*m_font,"Project name",280,520,muted);
                         c.roundRect(280,544,685,46,5,{0.15f,0.20f,0.27f,1});
                         c.clip(292,544,661,46);drawEntryText(c,m_projectName.c_str(),292,557,text,true,"Enter name...",Align::Left,660);c.noClip();
                         c.roundRect(980,544,255,46,5,{0.19f,0.36f,0.56f,1});c.text(*m_font,"Create project",1107.5f,557,text,Align::Center);
