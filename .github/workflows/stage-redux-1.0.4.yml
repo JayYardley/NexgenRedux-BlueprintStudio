@@ -1,4 +1,4 @@
-name: Stage Redux 1.0.4 native merge (temporary)
+name: Stage Redux 1.0.4 baseline-aware merge (temporary)
 on:
   push:
     branches: [blueprint/upstream-1.0.4-integration]
@@ -18,56 +18,62 @@ jobs:
         with:
           fetch-depth: 0
           submodules: false
-      - name: Reconcile clean Git merge paths without asserting upstream ancestry
+      - name: Reconcile pending files using the documented previously integrated baseline
         shell: bash
         run: |
           set -euo pipefail
           upstream=e583a07b224f39614eaee3b00f72cbf9ae4b5ca3
+          baseline=bbe4102b6bfe1e7e1301c8b3431b6e44dcd060f0
           branch=blueprint/upstream-1.0.4-integration
           start=$(git rev-parse HEAD)
           test "$start" = "$GITHUB_SHA"
-          git fetch --no-tags https://github.com/Team-Resurgent/NexgenRedux.git "$upstream"
-          test "$(git rev-parse FETCH_HEAD)" = "$upstream"
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if ! git -c rerere.enabled=false merge --no-commit --no-ff "$upstream"; then
-            git rev-parse --verify MERGE_HEAD >/dev/null
-            test -n "$(git ls-files -u)"
-          fi
-          git diff --name-only --diff-filter=U -z > "$RUNNER_TEMP/redux-conflicts.z"
-          while IFS= read -r -d '' path; do
-            printf 'Unresolved: %s\n' "$path"
-            git restore --source="$start" --staged --worktree -- "$path"
-          done < "$RUNNER_TEMP/redux-conflicts.z"
-          # Keep the current media pin until the historical reference library is reconciled.
-          git restore --source="$start" --staged --worktree -- NexgenRedux-Media
-          test -z "$(git ls-files -u)"
-          git merge --quit
+          git fetch --no-tags https://github.com/Team-Resurgent/NexgenRedux.git "$upstream" "$baseline"
+          git merge-base --is-ancestor "$baseline" "$upstream"
           python3 - <<'PY'
+          import os, re, subprocess, tempfile
           from pathlib import Path
-          import os
-          conflicts = set(Path(os.environ["RUNNER_TEMP"], "redux-conflicts.z").read_bytes().decode("utf-8").split("\0")) - {""}
-          conflicts.add("NexgenRedux-Media")
+          start = os.environ["GITHUB_SHA"]
+          base = "bbe4102b6bfe1e7e1301c8b3431b6e44dcd060f0"
+          head = "e583a07b224f39614eaee3b00f72cbf9ae4b5ca3"
           doc = Path("engine/tools/blueprint/UPSTREAM_1_0_4_INTEGRATION.md")
           lines = doc.read_text().splitlines()
+          report = []
           for i, line in enumerate(lines):
-              if line.startswith("- [ ] `"):
-                  path = line.split("`", 2)[1]
-                  if path not in conflicts and not any(x.startswith(path + "/") or path.startswith(x + "/") for x in conflicts):
-                      lines[i] = line.replace("- [ ]", "- [x]", 1) + " — native Git merge did not report a textual conflict; semantic review and compile pending"
-          lines += ["", "## Native Git merge conflict inventory", "", "Remaining conflicted paths or held media pin:", ""]
-          lines += ["- `" + p + "`" for p in sorted(conflicts)]
-          lines += ["", "Unmerged paths retained from the staging branch. This is not an upstream merge commit and is not build-ready. Review any automatically combined files, including renames and build interfaces, before a true two-parent merge."]
-          doc.write_text("\n".join(lines) + "\n")
+              m = re.fullmatch(r"- \[ \] `([^`]+)`", line)
+              if not m:
+                  continue
+              path = m.group(1)
+              if path == "NexgenRedux-Media":
+                  continue
+              def get(ref):
+                  return subprocess.run(["git", "show", ref+":"+path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+              blobs = [get(ref) for ref in (start, base, head)]
+              if any(b.returncode or b"\0" in b.stdout for b in blobs):
+                  print("Non-text or missing version:", path)
+                  continue
+              with tempfile.TemporaryDirectory() as temp:
+                  files = [Path(temp, n) for n in ("studio", "baseline", "upstream")]
+                  for f, b in zip(files, blobs):
+                      f.write_bytes(b.stdout)
+                  r = subprocess.run(["git","merge-file","-p","-L","studio","-L","baseline","-L","upstream",*[str(f) for f in files]],stdout=subprocess.PIPE)
+                  if r.returncode != 0:
+                      print("Manual conflict:", path, r.returncode)
+                      continue
+                  Path(path).write_bytes(r.stdout)
+                  subprocess.run(["git","add","--",path],check=True)
+                  lines[i] = line.replace("- [ ]", "- [x]", 1) + " — baseline-aware native three-way text merge succeeded; semantic review and compile pending"
+                  report.append(path)
+          lines += ["", "## Baseline-aware native text merge", "", "Previously integrated upstream baseline bbe4102 is an ancestor of e583a07b. Nonconflicting text merges against this baseline applied to pending paths; manual conflicts retained unchanged.", ""]
+          lines += ["- `"+p+"`" for p in report]
+          doc.write_text("\n".join(lines)+"\n")
+          print("Additional clean merges:",len(report))
           PY
           git add -- engine/tools/blueprint/UPSTREAM_1_0_4_INTEGRATION.md
           git diff --cached --stat
-          git diff --cached --name-only
           git diff --cached --check || echo 'Whitespace diagnostics require review.'
-          test -z "$(git ls-files -u)"
-          test -n "$(git diff --cached --name-only)"
-          git commit -m "Stage native Git clean merge paths; retain unresolved paths"
-          # Ordinary non-forced push; refuse if the branch advanced since checkout.
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Reconcile pending shared files against last integrated upstream baseline"
           git fetch origin "$branch"
           test "$(git rev-parse FETCH_HEAD)" = "$start"
           git push origin HEAD:refs/heads/"$branch"
