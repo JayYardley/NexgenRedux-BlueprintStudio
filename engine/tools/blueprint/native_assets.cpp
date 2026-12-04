@@ -655,7 +655,40 @@ namespace nx
             ok=ok&&candidate.placeCameraSequence("Screen",sequence,graph,node,error)&&val(graph,node,"play","true")&&val(graph,node,"anchor","Boss")&&
                 add(2,"render:space",340,60)&&chain(2,0,1)&&candidate.addFunction("RevealBoss",error);
             if(!ok)return false;
-            const char* notes[]={"BUILD STAGE | Create the floor, a red boss stand-in, sky and sunlight. Replace the boss box with your own actor.","CINEMATIC | Play the reusable sequence once. The anchor binds camera and look target offsets to Boss. Open Sequencer to edit timing, cuts and easing.","DRAW | Render the native 3D scene using the active cinematic camera.","SUSPEND | The scene stops receiving Update while suspended.","RESUME | Continue the scene lifecycle.","EXIT | Native scene teardown releases its entities.","REVEAL EVENT | Fires at two seconds. Add animation, sound, lighting or HUD logic to this function."};
+            ok=candidate.editVariableDeclaration("Screen","field boss:Entity@",error);
+            const auto wire=[&](size_t g,size_t a,const char* out,size_t b,const char* in){return candidate.connect(g,a,out,b,in,error);};
+            size_t last=candidate.graphs[0].nodes.size()-1;
+            const auto keep=candidate.graphs[0].nodes.size();
+            ok=ok&&candidate.addVariableNode(0,"boss",false,true,1760,60,error)&&chain(0,last,keep)&&wire(0,2,"result",keep,"value");last=keep;
+            struct SetPiece{const char* name;const char* place;const char* size;const char* color;};
+            constexpr SetPiece setPieces[]={
+                {"Boss dais","0,0.15,0","5,0.3,5","0.23,0.26,0.34,1"},
+                {"Backdrop","0,3,-6","16,6,0.6","0.12,0.16,0.23,1"},
+                {"Left pillar","-5,2.5,-3","1.1,5,1.1","0.25,0.32,0.42,1"},
+                {"Right pillar","5,2.5,-3","1.1,5,1.1","0.25,0.32,0.42,1"},
+                {"Left stage light","-4,3,-1","0.3,0.3,0.3","0.3,0.6,0.95,1"},
+                {"Right stage light","4,3,-1","0.3,0.3,0.3","0.95,0.3,0.18,1"}};
+            for(size_t i=0;i<sizeof(setPieces)/sizeof(setPieces[0])&&ok;++i)
+            {
+                const auto box=candidate.graphs[0].nodes.size();
+                ok=add(0,"spawn:box",2120+float(i)*740,60)&&chain(0,last,box)&&val(0,box,"name",setPieces[i].name)&&val(0,box,"place",setPieces[i].place)&&val(0,box,"size",setPieces[i].size)&&val(0,box,"color",setPieces[i].color);last=box;
+                if(i>=4&&ok)
+                {
+                    const auto light=candidate.graphs[0].nodes.size();
+                    ok=add(0,"api:Entity:light:Entity@,Color,float,bool",2480+float(i)*740,60)&&chain(0,last,light)&&wire(0,box,"result",light,"target")&&val(0,light,"color",setPieces[i].color)&&val(0,light,"range","9")&&val(0,light,"shadows","false");last=light;
+                }
+            }
+            const size_t reveal=candidate.graphs.size()-1;
+            const auto bossRef=candidate.graphs[reveal].nodes.size();
+            ok=ok&&candidate.addVariableNode(reveal,"boss",false,false,24,240,error);
+            const auto paint=candidate.graphs[reveal].nodes.size();
+            ok=ok&&add(reveal,"api:Entity:set_color:Entity@,Color",340,60)&&chain(reveal,0,paint)&&wire(reveal,bossRef,"value",paint,"target")&&val(reveal,paint,"value","1,0.54,0.12,1");
+            const auto material=candidate.graphs[reveal].nodes.size();
+            ok=ok&&add(reveal,"api:Entity:material:Entity@,float,float",700,60)&&chain(reveal,paint,material)&&wire(reveal,bossRef,"value",material,"target")&&val(reveal,material,"metal","0.65")&&val(reveal,material,"rough","0.28");
+            const auto glow=candidate.graphs[reveal].nodes.size();
+            ok=ok&&add(reveal,"api:Entity:set_glowing:Entity@,float",1060,60)&&chain(reveal,material,glow)&&wire(reveal,bossRef,"value",glow,"target")&&val(reveal,glow,"value","0.35");
+            if(!ok)return false;
+            const char* notes[]={"BUILD STAGE | Assemble a raised dais, pillars and two colored native point lights; store the boss actor for the timed reveal.","CINEMATIC | Play the reusable sequence once. The anchor binds camera and look target offsets to Boss. Open Sequencer to edit timing, cuts and easing.","DRAW | Render the native 3D scene using the active cinematic camera.","SUSPEND | The scene stops receiving Update while suspended.","RESUME | Continue the scene lifecycle.","EXIT | Native scene teardown releases its entities.","REVEAL EVENT | At two seconds, change the boss color, metal/roughness and glow through native entity properties."};
             for(size_t g=0;g<candidate.graphs.size();++g){std::vector<size_t> members;for(size_t i=0;i<candidate.graphs[g].nodes.size();++i)members.push_back(i);if(!candidate.addComment(g,members,notes[g],error))return false;}
             std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
             BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;document=std::move(checked);error.clear();return true;

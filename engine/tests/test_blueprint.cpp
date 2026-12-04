@@ -1149,6 +1149,8 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     NX_EXPECT(world.findNamed("Training blaster")&&world.findNamed("Range target A")&&world.findNamed("Traversal platform"));
     NX_EXPECT(source.find("Space::pick(")!=std::string::npos&&source.find("bp_fn_UpdateWeapon(")!=std::string::npos&&source.find("bp_fn_UpdateWeaponState(")!=std::string::npos);
     NX_EXPECT(source.find("Input::padTriggers(")!=std::string::npos);
+    r.platform.state.keys[static_cast<size_t>(Key::F)]=true;r.step(6);r.platform.state.keys[static_cast<size_t>(Key::F)]=false;r.step(2);
+    const auto* hitAppearance=world.space().getAppearance(marker);NX_EXPECT(hitAppearance&&hitAppearance->color.g>hitAppearance->color.r);
     const auto* shape=world.space().getCollider(hero);
     const auto* appearance=world.space().getAppearance(hero);
     NX_EXPECT(shape&&appearance&&appearance->model&&world.space().getCollider(marker));
@@ -2886,7 +2888,14 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
         if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(120);
         NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;auto& world=*r.services.world;
         if(id=="third-person"){const auto hero=world.findNamed("Player");const auto* spatial=world.space().getSpatial(hero);NX_EXPECT(spatial!=nullptr);if(!spatial)return;const auto eye=world.space().cameraPlace();NX_EXPECT(std::abs(eye.z-spatial->place.z-5.f)<0.2f);}
-        else if(id=="cinematic"){NX_EXPECT(world.findNamed("Boss")&&doc.visualAssets().size()==1);r.step(300);NX_EXPECT(!r.screens.failed());}
+        else if(id=="cinematic")
+        {
+            const auto boss=world.findNamed("Boss");
+            NX_EXPECT(boss&&doc.visualAssets().size()==1&&world.findNamed("Left stage light")&&world.findNamed("Boss dais"));
+            r.step(300);NX_EXPECT(!r.screens.failed());
+            const auto* appearance=world.space().getAppearance(boss);
+            NX_EXPECT(appearance&&appearance->material&&std::abs(appearance->metal-0.65f)<0.01f&&std::abs(appearance->rough-0.28f)<0.01f);
+        }
         else
         {
             const auto hero=world.findNamed(id=="flight"?"Aircraft":"Player Ball");
@@ -2899,6 +2908,8 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
             r.platform.state.keys[static_cast<size_t>(Key::W)]=true;r.step(45);
             r.platform.state.keys[static_cast<size_t>(Key::W)]=false;r.step(5);
             NX_EXPECT(!r.screens.failed()&&world.space().getSpatial(hero)->place.z<start.z-0.2f);
+            r.platform.state.keys[static_cast<size_t>(Key::Shift)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Shift)]=false;r.step(3);
+            NX_EXPECT(!r.screens.failed()&&std::abs(world.space().getSpatial(hero)->place.z)<0.25f);
         }
         NX_EXPECT(blueprintExportPackage(r.platform,doc,"extra-template.bp.zip",error));BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"extra-template.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
     }

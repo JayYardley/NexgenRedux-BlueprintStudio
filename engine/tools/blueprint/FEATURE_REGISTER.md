@@ -771,3 +771,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Beta 9 magazine and input feedback (development)
 - Add independent shooter input (mouse/F/right trigger), eight-round auto-reload, cooldown, hit flash, segmented HUD and rumble. Preserve native picking and existing player movement. Existing runtime tests extended with generated graph assertions; exact new source build and interactive acceptance pending. No release.
+
+### Beta 9 cinematic and native gameplay verification (development)
+- Cinematic gains stage scenery, two colored native point lights, and timed native material/color/glow reveal on the existing sequence callback. Keep historical camera sequence and reference library intact. Add native runtime checks for actual shooter target color change, course reset and boss material reveal; preserve previous movement, physics, round-trip and camera assertions. No claim of visual or hardware verification. No release.
