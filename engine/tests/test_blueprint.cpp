@@ -21,6 +21,7 @@
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
 #include "scene/pose_graph_runtime.h"
+#include "scene/pose_state_runtime.h"
 #include "app/studio_pose_preview.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/graph_geometry.h"
@@ -138,6 +139,32 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
         auto bad=pose;bad.nodes[0].clip="missing";
         NX_EXPECT(!bindPoseGraph(bad,model,bound,poseError)&&bound.model==&model);
         NX_EXPECT(evaluatePoseGraph(bound,1,scratch,component)&&fabsf(component[1].transformPoint({0,0,0}).y-4)<0.001f);
+    }
+    // Full typed poses inside states; independent clocks and crossfade using
+    // the native local-pose mixer and the same four-slot scratch.
+    {
+        PoseStateMachine machine;machine.stateCount=2;machine.transitionCount=2;machine.entry="move";
+        machine.states[0]={"move",defaultPoseAsset(),true};
+        machine.states[0].pose.nodes[0].kind=PoseGraphKind::Clip;machine.states[0].pose.nodes[0].clip="Move";
+        machine.states[1]={"idle",defaultPoseAsset(),true};
+        machine.transitions[0]={"move","idle",PoseTransitionRule::Below,0,0.5f,0.5f};
+        machine.transitions[1]={"idle","move",PoseTransitionRule::Requested,0,0,0};
+        BoundPoseStateMachine boundMachine;
+        NX_EXPECT(bindPoseStateMachine(machine,model,boundMachine,poseError));
+        PoseStatePlayback a,b;
+        NX_EXPECT(resetPoseStateMachine(boundMachine,a)&&resetPoseStateMachine(boundMachine,b));
+        NX_EXPECT(setPoseStateParameter(a,0,1)&&advancePoseStateMachine(boundMachine,a,1)&&a.current.phase==0.5f&&b.current.phase==0);
+        NX_EXPECT(setPoseStateParameter(a,0,0)&&advancePoseStateMachine(boundMachine,a,0.25f)&&a.state==1&&a.outgoing==0);
+        BonePose local[kModelBones];
+        NX_EXPECT(evaluatePoseStateLocals(boundMachine,a,scratch,local)&&fabsf(local[1].place.y-3.25f)<0.001f);
+        NX_EXPECT(requestPoseState(boundMachine,a,0)&&advancePoseStateMachine(boundMachine,a,0.25f)&&a.state==1&&a.outgoing==-1);
+        NX_EXPECT(evaluatePoseStateLocals(boundMachine,a,scratch,local)&&fabsf(local[1].place.y-2)<0.001f);
+        NX_EXPECT(advancePoseStateMachine(boundMachine,a,0.25f)&&a.state==0&&a.outgoing==-1&&a.requested==-1&&a.current.phase==0.125f);
+        a.paused=true;NX_EXPECT(advancePoseStateMachine(boundMachine,a,1)&&a.current.phase==0.125f);
+        NX_EXPECT(!setPoseStateParameter(a,0,NAN)&&!requestPoseState(boundMachine,a,4)&&!advancePoseStateMachine(boundMachine,a,-1));
+        auto invalid=machine;invalid.states[0].pose.nodes[0].clip="Missing";
+        NX_EXPECT(!bindPoseStateMachine(invalid,model,boundMachine,poseError)&&boundMachine.model==&model);
+        NX_EXPECT(b.state==0&&b.outgoing==-1&&b.current.phase==0);
     }
     auto previewAsset=defaultPoseAsset();
     previewAsset.nodes[0].kind=PoseGraphKind::Clip;previewAsset.nodes[0].clip="Move";

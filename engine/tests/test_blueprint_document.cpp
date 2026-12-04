@@ -16,6 +16,7 @@
 #include "tools/blueprint/studio_sequence_curve.h"
 #include "tools/blueprint/pose_graph.h"
 #include "tools/blueprint/pose_graph_asset.h"
+#include "tools/blueprint/pose_state_machine.h"
 #include <cstring>
 #include <algorithm>
 
@@ -53,6 +54,34 @@ NX_TEST(nativeTypedPoseGraphValidationAndScratchBudget)
     crowded.nodes[7]={PoseGraphKind::Blend,1,6};crowded.nodes[8]={PoseGraphKind::Blend,0,7};
     crowded.nodes[9]={PoseGraphKind::LocalToComponent,8};crowded.nodes[10]={PoseGraphKind::Output,9};
     NX_EXPECT(!compilePoseGraph(crowded,plan,error)&&plan.count==6);
+}
+NX_TEST(nativePoseStateMachineSchemaAndTransitions)
+{
+    PoseStateMachine machine;machine.stateCount=2;machine.transitionCount=2;machine.entry="idle";
+    machine.states[0]={"idle",defaultPoseAsset(),true,20,30};
+    machine.states[1]={"move",defaultPoseAsset(),false,220,30};
+    machine.states[1].pose.nodes[0].kind=PoseGraphKind::Clip;machine.states[1].pose.nodes[0].clip="Walk";
+    machine.transitions[0]={"idle","move",PoseTransitionRule::AtLeast,0,0.5f,0.25f};
+    machine.transitions[1]={"move","idle",PoseTransitionRule::Phase,0,1,0};
+    PoseStatePlan plan;std::string error,source,again;
+    NX_EXPECT(compilePoseStateMachine(machine,plan,error)&&plan.entry==0&&plan.transitions[0].to==1);
+    NX_EXPECT(writePoseStateMachine(machine,source,error));
+    PoseStateMachine restored;
+    NX_EXPECT(readPoseStateMachine(source,restored,error)&&writePoseStateMachine(restored,again,error)&&source==again);
+    NX_EXPECT(!restored.states[1].loop&&restored.states[1].pose.nodes[0].clip=="Walk");
+    std::swap(restored.states[0],restored.states[1]);
+    NX_EXPECT(compilePoseStateMachine(restored,plan,error)&&plan.entry==1&&plan.transitions[0].to==0);
+    auto bad=machine;bad.transitions[0].to="missing";
+    NX_EXPECT(!compilePoseStateMachine(bad,plan,error)&&plan.entry==1);
+    bad=machine;bad.transitions[0].seconds=-1;
+    NX_EXPECT(!writePoseStateMachine(bad,again,error)&&again==source);
+    bad=machine;bad.transitions[1]=bad.transitions[0];
+    NX_EXPECT(!compilePoseStateMachine(bad,plan,error));
+    bad=machine;bad.transitions[1].threshold=1.1f;
+    NX_EXPECT(!compilePoseStateMachine(bad,plan,error));
+    bad=machine;bad.transitionCount=0;
+    NX_EXPECT(!compilePoseStateMachine(bad,plan,error));
+    NX_EXPECT(!readPoseStateMachine("{}",restored,error)&&restored.entry=="idle");
 }
 NX_TEST(nativePoseCanvasDraftEditing)
 {

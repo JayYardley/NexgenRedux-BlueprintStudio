@@ -337,3 +337,7 @@ The actor component inspector uses a compact scrolling animation asset combo. Th
 ### Independent Animation Blueprint mesh viewport (development)
 
 The graph editor now previews weighted meshes through an isolated native actor with phase transport and camera orbit/zoom, retaining alternate evaluated skeleton inspection. Invalid drafts do not display the previous mesh. The private preview is destroyed when leaving the editor and does not run gameplay. Next priorities: actual imported model visual acceptance, visual animation state-machine data/runtime and transition authoring, then rig controls, animation events and root motion. No physical hardware validation inferred.
+
+### Bounded state machine foundation (development)
+
+Separate stable-ID state machine schema and native transition runtime support four full typed pose states, twelve transitions, four scalar parameters, independent playback and noninterruptible crossfade. Explicit request, phase and threshold rules use deterministic authored order. This foundation is not registered as a project asset and is not yet connected to actor playback. Next connect state-machine assets and visual state/transition authoring, integrate actor lifetime, expose parameter/request nodes and preview the active state. Keep existing pose asset compatibility and validate physical Xbox resource costs.

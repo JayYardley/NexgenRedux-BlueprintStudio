@@ -1,0 +1,165 @@
+#pragma once
+#include "tools/blueprint/pose_graph_asset.h"
+
+namespace nx
+{
+    // Bounded, separate state machine asset schema. Each state contains a full
+    // typed pose graph; transition links refer to stable IDs, not array order.
+    constexpr unsigned kPoseStates=4,kPoseTransitions=12,kPoseParameters=4;
+    enum class PoseTransitionRule { Requested, Phase, AtLeast, Below };
+    struct PoseState
+    {
+        std::string id;
+        PoseGraphAsset pose;
+        bool loop=true;
+        float x=0,y=0;
+    };
+    struct PoseTransition
+    {
+        std::string from,to;
+        PoseTransitionRule rule=PoseTransitionRule::Requested;
+        unsigned parameter=0;
+        float threshold=0,seconds=0.2f;
+    };
+    struct PoseStateMachine
+    {
+        PoseState states[kPoseStates]{};
+        PoseTransition transitions[kPoseTransitions]{};
+        unsigned stateCount=0,transitionCount=0;
+        std::string entry;
+    };
+    struct PoseTransitionPlan
+    {
+        unsigned from=0,to=0;
+        PoseTransitionRule rule=PoseTransitionRule::Requested;
+        unsigned parameter=0;
+        float threshold=0,seconds=0;
+    };
+    struct PoseStatePlan
+    {
+        PoseGraphDraft poses[kPoseStates]{};
+        bool loop[kPoseStates]{};
+        PoseTransitionPlan transitions[kPoseTransitions]{};
+        unsigned stateCount=0,transitionCount=0,entry=0;
+    };
+    inline int poseStateIndex(const PoseStateMachine& machine,const std::string& id)
+    {
+        if(machine.stateCount>kPoseStates)return -1;
+        for(unsigned i=0;i<machine.stateCount;++i)if(machine.states[i].id==id)return static_cast<int>(i);
+        return -1;
+    }
+    inline const char* poseTransitionName(PoseTransitionRule rule)
+    {
+        switch(rule)
+        {
+            case PoseTransitionRule::Requested:return "requested";
+            case PoseTransitionRule::Phase:return "phase";
+            case PoseTransitionRule::AtLeast:return "at-least";
+            case PoseTransitionRule::Below:return "below";
+        }
+        return "";
+    }
+    inline bool compilePoseStateMachine(const PoseStateMachine& machine,PoseStatePlan& out,std::string& error)
+    {
+        if(!machine.stateCount||machine.stateCount>kPoseStates||machine.transitionCount>kPoseTransitions)
+        {error="State machine exceeds the state or transition budget.";return false;}
+        PoseStatePlan next;next.stateCount=machine.stateCount;next.transitionCount=machine.transitionCount;
+        for(unsigned i=0;i<machine.stateCount;++i)
+        {
+            const auto& state=machine.states[i];
+            if(!poseNodeId(state.id)||poseStateIndex(machine,state.id)!=static_cast<int>(i)||
+               !std::isfinite(state.x)||!std::isfinite(state.y)||std::fabs(state.x)>100000||std::fabs(state.y)>100000)
+            {error="Invalid or duplicate state ID or position.";return false;}
+            if(!lowerPoseAsset(state.pose,next.poses[i],error)){error=state.id+": "+error;return false;}
+            next.loop[i]=state.loop;
+        }
+        const int entry=poseStateIndex(machine,machine.entry);
+        if(entry<0){error="Select an entry state.";return false;}
+        next.entry=static_cast<unsigned>(entry);
+        for(unsigned i=0;i<machine.transitionCount;++i)
+        {
+            const auto& t=machine.transitions[i];const int from=poseStateIndex(machine,t.from),to=poseStateIndex(machine,t.to);
+            if(from<0||to<0||from==to||!poseTransitionName(t.rule)[0]||t.parameter>=kPoseParameters||
+               !std::isfinite(t.threshold)||!std::isfinite(t.seconds)||t.seconds<0||t.seconds>10||
+               (t.rule==PoseTransitionRule::Phase&&(t.threshold<0||t.threshold>1)))
+            {error="Invalid transition endpoints, rule or blend duration.";return false;}
+            for(unsigned j=0;j<i;++j)
+                if(machine.transitions[j].from==t.from&&machine.transitions[j].to==t.to)
+                {error="Duplicate directed transition.";return false;}
+            next.transitions[i]={static_cast<unsigned>(from),static_cast<unsigned>(to),t.rule,t.parameter,t.threshold,t.seconds};
+        }
+        bool reached[kPoseStates]{};reached[next.entry]=true;
+        for(unsigned pass=0;pass<machine.stateCount;++pass)
+            for(unsigned i=0;i<next.transitionCount;++i)
+                if(reached[next.transitions[i].from])reached[next.transitions[i].to]=true;
+        for(unsigned i=0;i<next.stateCount;++i)if(!reached[i])
+        {error="Unreachable state: "+machine.states[i].id;return false;}
+        out=std::move(next);error.clear();return true;
+    }
+
+    // Deliberately a separate versioned format, not a silent reinterpretation
+    // of existing version-one Animation Blueprint assets.
+    inline bool readPoseStateMachine(const std::string& source,PoseStateMachine& out,std::string& error)
+    {
+        JsonTree tree;
+        if(source.size()>64*1024||!tree.parse(source.data(),source.size()))
+        {error="Invalid state machine JSON.";return false;}
+        const auto root=tree.root(),states=root["states"],links=root["transitions"];
+        if(!root.isObject()||!root["version"].isNumber()||root["version"].exact()!=1||
+           std::string(root["kind"].text())!="pose-state-machine"||!root["entry"].isString()||
+           !states.isArray()||!links.isArray()||!states.count()||states.count()>kPoseStates||links.count()>kPoseTransitions)
+        {error="Invalid state machine schema.";return false;}
+        PoseStateMachine next;next.entry=root["entry"].text();next.stateCount=states.count();next.transitionCount=links.count();
+        for(unsigned i=0;i<next.stateCount;++i)
+        {
+            const auto v=states[i];auto& state=next.states[i];
+            if(!v.isObject()||!v["id"].isString()||v["loop"].type()!=JsonTree::Type::Bool||!v["x"].isNumber()||!v["y"].isNumber())
+            {error="Invalid state fields.";return false;}
+            state.id=v["id"].text();state.loop=v["loop"].flag();state.x=v["x"].number();state.y=v["y"].number();
+            if(!readPoseAssetValue(v["pose"],state.pose,error))return false;
+        }
+        for(unsigned i=0;i<next.transitionCount;++i)
+        {
+            const auto v=links[i];auto& t=next.transitions[i];
+            const double parameter=v["parameter"].exact();
+            if(!v.isObject()||!v["from"].isString()||!v["to"].isString()||!v["rule"].isString()||
+               !v["parameter"].isNumber()||!(parameter>=0&&parameter<kPoseParameters&&std::floor(parameter)==parameter)||
+               !v["threshold"].isNumber()||!v["seconds"].isNumber())
+            {error="Invalid transition fields.";return false;}
+            bool known=false;
+            for(const auto rule:{PoseTransitionRule::Requested,PoseTransitionRule::Phase,PoseTransitionRule::AtLeast,PoseTransitionRule::Below})
+                if(std::string(v["rule"].text())==poseTransitionName(rule)){t.rule=rule;known=true;break;}
+            if(!known){error="Unknown transition rule.";return false;}
+            t.from=v["from"].text();t.to=v["to"].text();t.parameter=static_cast<unsigned>(parameter);
+            t.threshold=v["threshold"].number();t.seconds=v["seconds"].number();
+        }
+        PoseStatePlan checked;if(!compilePoseStateMachine(next,checked,error))return false;
+        out=std::move(next);return true;
+    }
+    inline bool writePoseStateMachine(const PoseStateMachine& machine,std::string& out,std::string& error)
+    {
+        PoseStatePlan checked;if(!compilePoseStateMachine(machine,checked,error))return false;
+        std::string source="{\"version\":1,\"kind\":\"pose-state-machine\",\"entry\":";
+        jsonQuote(source,machine.entry);source+=",\"states\":[";
+        for(unsigned i=0;i<machine.stateCount;++i)
+        {
+            const auto& state=machine.states[i];std::string pose;
+            if(!writePoseAsset(state.pose,pose,error))return false;
+            if(i)source+=",";
+            source+="{\"id\":";jsonQuote(source,state.id);
+            source+=",\"loop\":";source+=state.loop?"true":"false";
+            source+=",\"x\":"+std::to_string(state.x)+",\"y\":"+std::to_string(state.y)+",\"pose\":"+pose+"}";
+        }
+        source+="],\"transitions\":[";
+        for(unsigned i=0;i<machine.transitionCount;++i)
+        {
+            const auto& t=machine.transitions[i];if(i)source+=",";
+            source+="{\"from\":";jsonQuote(source,t.from);source+=",\"to\":";jsonQuote(source,t.to);
+            source+=",\"rule\":";jsonQuote(source,poseTransitionName(t.rule));
+            source+=",\"parameter\":"+std::to_string(t.parameter)+",\"threshold\":"+std::to_string(t.threshold)+",\"seconds\":"+std::to_string(t.seconds)+"}";
+        }
+        source+="]}";
+        PoseStateMachine roundtrip;if(!readPoseStateMachine(source,roundtrip,error))return false;
+        out=std::move(source);return true;
+    }
+}
