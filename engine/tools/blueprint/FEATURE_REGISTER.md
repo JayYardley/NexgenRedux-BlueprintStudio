@@ -816,3 +816,5 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Beta 9 Terrain Lab starter (development)
 - Add a distinct editable native Terrain Lab template: streamed continuous height/biome function graphs, 144 bounded grid mesh copies using stock native instancing, orbiting camera, live per-copy LOD comparison and HUD. Source-site inventory labels procedural terrain and mesh copies honestly instead of inventing static actors. Add project-library thumbnail and round-trip/runtime checks. Permanent educational demos unchanged. This is a bounded authored starter, not a measured forest benchmark; physical Xbox and visual acceptance pending. No release.
+
+- Terrain callback contracts: protect active height/biome function signatures, sharing, macros and deletion; rename updates references. Clamp non-finite/out-of-range sampled data before native upload; reject unsupported callback operations at compile time. Explicitly reject live callbacks in the disposable isolated startup snapshot; use Play for streamed terrain. Add native document-level contract/round-trip/rejection coverage. Verification of this revision pending.

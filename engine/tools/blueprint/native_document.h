@@ -181,6 +181,7 @@ namespace nx
         bool setWidgetIndependent(const std::string& asset,bool enabled,std::string& error);
         bool validateIndependentWidgets(std::string& error) const;
         bool visualWidgetUsesFunction(const std::string& owner,const std::string& functionName)const;
+        bool terrainUsesFunction(const std::string& owner,const std::string& functionName)const;
         bool setVisualTheme(const std::string& page,const std::string& theme,std::string& error);
         bool visualWidgetTheme(const std::string& page,std::string& source,std::string& error)const;
         bool setVisualThemeProperty(const std::string& id,const std::string& style,const std::string& state,const std::string& property,const std::string& value,std::string& error);

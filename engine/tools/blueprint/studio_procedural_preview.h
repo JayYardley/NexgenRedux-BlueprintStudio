@@ -55,6 +55,8 @@ namespace nx
             const auto* base=blueprintSpec(k);BlueprintNodeSpec spec;
             if(!document.nodeSpec(*startup,node,spec))
             {error="Unresolved startup node: "+k;return false;}
+            if(k=="space:sourced-land")
+            {error="Sourced terrain retains a live script callback. Use Play; the isolated startup snapshot cannot retain it.";return false;}
             bool allowed=k=="entry"||k=="branch"||k=="sequence"||k=="repeat"||k=="flow:for-int"||k=="flow:for-uint"||
                 k=="make:Vec2"||k=="make:Vec3"||k=="make:Color"||k=="null:entity"||
                 k.starts_with("literal:")||k.starts_with("constant:color:")||k.starts_with("select:")||

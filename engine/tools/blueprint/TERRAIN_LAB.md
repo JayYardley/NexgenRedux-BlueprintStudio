@@ -1,0 +1,23 @@
+# Terrain Lab (Beta 9 development)
+
+Terrain Lab is an editable starter, not an original Redux reference. Open Projects > Templates > Terrain Lab. Play runs the native engine with continuous streamed terrain, a 12 by 12 grid of 144 native mesh copies, an orbiting camera and a live per-copy LOD toggle using the Alternate action.
+
+## Author your own terrain
+
+1. In the screen's On Enter graph, add **Endless terrain from functions**.
+2. Create a local function such as Height with signature `float(x:float, z:float)`. Use math, constants, comparisons and Select nodes; connect its output to Return.
+3. Optionally create Biome with signature `Color(x:float, z:float)` and return a color. Set the node's colorFunction input to its name, or leave it empty for the engine's default colors.
+4. Set spacing in metres and region reach. The starter uses 2 and 2. The compiler emits the native LandRegion callback adapter; coordinates are world X/Z and shared corners are evaluated identically.
+5. Play to inspect the live terrain. The static scene inspector lists these as runtime generators, not authored actors. The disposable startup snapshot deliberately rejects live callbacks.
+
+Terrain functions must be local, stateless math; no world changes, timers, arbitrary nested calls or IO. Heights are bounded to +/-100000 metres and invalid samples become zero. Color components are clamped to 0–1. Bound functions cannot be deleted, converted to shared libraries/macros or changed to incompatible signatures until unbound. Function rename follows the reference.
+
+## Instancing and shader rotation
+
+Use **Add mesh copy (Euler degrees)** on one entity with a shape/model, then use the returned index with **Update mesh copy (Euler degrees)**. Copies are native instances, not independently editable actor entities or physics bodies. **Set copyDetail** is the actual runtime LOD switch. The editor Lighting inspector's **Force per-copy LOD (preview only)** temporarily enables it without modifying the document or disabling an authored setting.
+
+**Set shader rotation (degrees)** uses the stock Quat constructor and native Effect.set overload. Supply an Effect handle, three Euler angles in degrees and a four-aligned base index from 0 through 20. It writes three float4 rows. Other indices and null effects are ignored. A general quaternion pin type and arbitrary raw LandRegion array callbacks are not implemented.
+
+## Validation
+
+Test the actual Play view, terrain borders during camera movement, two biome bands, native copy visibility and the HUD LOD state. Compare desktop and original Xbox performance; the 144-copy starter is not a measured benchmark. All educational reference projects retain their original data and read-only treatment.

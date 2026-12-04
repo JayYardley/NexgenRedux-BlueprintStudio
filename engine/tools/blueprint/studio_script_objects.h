@@ -115,6 +115,8 @@ namespace nx
                 const bool startup=g.owner==owner&&g.name=="onEnter"&&direct[ni];
                 if(drawing)row.reason="Draw command; no actor identity";
                 else if(load)row.reason="Scene asset; inspect native scene";
+                else if(k=="space:sourced-land")row.reason="Height / biome functions; Play to evaluate";
+                else if(k=="space:add-copy"||k=="space:set-copy")row.reason="Native mesh copies; not independent actors";
                 else if(!startup)row.reason="Dynamic / conditional / runtime site";
                 else if(spawn3&&studioScriptPosition(g,ni,row.xyz))
                 {row.marker=true;row.reason="Literal spawn site; graph editable";}
@@ -134,8 +136,6 @@ namespace nx
                     }
                     else row.reason="Terrain inputs not statically resolved";
                 }
-                else if(k=="space:sourced-land")row.reason="Height / biome functions; isolated runtime preview only";
-                else if(k=="space:add-copy"||k=="space:set-copy")row.reason="Native mesh copies; not independent actors";
                 else if(generator)row.reason="Generator; requires isolated execution";
                 else if(spawn2)row.reason="2D spawn; requires 2D preview";
                 else row.reason="Unresolved position / asset; no fake actor";

@@ -493,6 +493,23 @@ NX_TEST(nativeCatalogueContainsReferenceAPI)
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
     if(save&&save->inputs.size()==3)NX_EXPECT(save->inputs[0].type=="exec"&&save->inputs[2].type=="string");
 }
+NX_TEST(nativeTerrainCallbackContractAndSource)
+{
+    BlueprintDocument doc;doc.create();std::string error,source,bytes;
+    NX_EXPECT(doc.addNode(0,"space:sourced-land",0,0,error)&&doc.connect(0,0,"then",1,"in",error));
+    NX_EXPECT(!compileBlueprint(doc,source,error)&&error.find("Terrain requires")!=std::string::npos);
+    NX_EXPECT(doc.addFunction("Height",error)&&doc.setFunctionSignature(6,{{"x","float"},{"z","float"}},"float",error));
+    NX_EXPECT(doc.addNode(6,"return:function",0,0,error)&&doc.connect(6,0,"then",1,"in",error)&&doc.connect(6,0,"arg_x",1,"value",error));
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("LandRegion(this.bp_land_fill_0_1)")!=std::string::npos&&source.find("clamp(h, -100000.0f, 100000.0f)")!=std::string::npos);
+    NX_EXPECT(!doc.removeFunction(6,error)&&!doc.setSharedLibrary(6,true,error)&&!doc.setInlineMacro(6,true,error));
+    NX_EXPECT(!doc.setFunctionSignature(6,{{"x","float"}},"float",error));
+    NX_EXPECT(doc.renameFunction(6,"Elevation",error)&&compileBlueprint(doc,source,error)&&source.find("bp_fn_Elevation(px, pz)")!=std::string::npos);
+    NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument restored;NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
+    NX_EXPECT(restored.addNode(6,"api:Save:Save::set:string,string",100,100,error));
+    NX_EXPECT(!compileBlueprint(restored,source,error)&&error.find("stateless math")!=std::string::npos);
+    NX_EXPECT(!doc.addNode(1,"space:sourced-land",0,0,error));
+}
+
 NX_TEST(nativeBlueprintCreatesConnectsAndRoundTrips)
 {
     BlueprintDocument doc;doc.create();std::string error,result;

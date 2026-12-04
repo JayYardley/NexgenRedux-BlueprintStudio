@@ -1382,8 +1382,8 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
                     {error=g.name+": "+why;if(location)*location={gi,ni};return false;}
                     result+="    void "+terrainKey(gi,ni)+"(float x, float z, float spacing, uint across, array<float>@ heights, array<Color>@ colors)\n    {\n";
                     if(!color.empty())result+="        colors.resize(heights.length());\n";
-                    result+="        for (uint j = 0; j < across; ++j)\n        {\n            for (uint i = 0; i < across; ++i)\n            {\n                uint at = j * across + i;\n                float px = x + float(i) * spacing, pz = z + float(j) * spacing;\n                heights[at] = bp_fn_"+height+"(px, pz);\n";
-                    if(!color.empty())result+="                colors[at] = bp_fn_"+color+"(px, pz);\n";
+                    result+="        for (uint j = 0; j < across; ++j)\n        {\n            for (uint i = 0; i < across; ++i)\n            {\n                uint at = j * across + i;\n                float px = x + float(i) * spacing, pz = z + float(j) * spacing;\n                float h = bp_fn_"+height+"(px, pz);\n                heights[at] = h == h ? clamp(h, -100000.0f, 100000.0f) : 0.0f;\n";
+                    if(!color.empty())result+="                Color tint = bp_fn_"+color+"(px, pz);\n                colors[at] = Color(tint.r == tint.r ? clamp(tint.r, 0.0f, 1.0f) : 0.0f, tint.g == tint.g ? clamp(tint.g, 0.0f, 1.0f) : 0.0f, tint.b == tint.b ? clamp(tint.b, 0.0f, 1.0f) : 0.0f, tint.a == tint.a ? clamp(tint.a, 0.0f, 1.0f) : 1.0f);\n";
                     result+="            }\n        }\n    }\n";
                 }
                 else if(kind=="camera:sequence")

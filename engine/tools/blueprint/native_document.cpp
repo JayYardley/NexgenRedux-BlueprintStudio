@@ -2031,6 +2031,16 @@ namespace nx
         }
         error="Select a widget asset.";return false;
     }
+    bool BlueprintDocument::terrainUsesFunction(const std::string& owner,const std::string& functionName)const
+    {
+        for(const auto& g:graphs)if(g.owner==owner)for(const auto& n:g.nodes)if(n.kind=="space:sourced-land")
+        {
+            std::string height="Height",color;
+            for(const auto& v:n.values){if(v.pin=="heightFunction")height=v.value;else if(v.pin=="colorFunction")color=v.value;}
+            if(height==functionName||(!color.empty()&&color==functionName))return true;
+        }
+        return false;
+    }
     bool BlueprintDocument::visualWidgetUsesFunction(const std::string& owner,const std::string& functionName)const
     {
         for(const auto& page:m_visualAssets)if(page.kind=="widget"&&
@@ -5260,6 +5270,7 @@ namespace nx
         auto& g=graphs[graph];if(g.sharedLibrary==enabled){error.clear();return true;}
         if(g.collapsed||g.widgetPrivate){error="Private graphs must be made public before publishing.";return false;}
         if(enabled&&visualWidgetUsesFunction(g.owner,g.name)){error="Unbind the widget callback first.";return false;}
+        if(enabled&&terrainUsesFunction(g.owner,g.name)){error="Unbind the terrain callback before sharing it.";return false;}
         const bool old=g.sharedLibrary;g.sharedLibrary=enabled;std::string checked;
         const bool ok=serialize(checked,error);g.sharedLibrary=old;if(!ok)return false;
         record(graph);g.sharedLibrary=enabled;error.clear();return true;
@@ -5391,6 +5402,10 @@ namespace nx
         auto& g=graphs[graph];
         if(visualWidgetUsesFunction(g.owner,g.name))
         {if(g.returnType!=returnType||g.parameters.size()!=parameters.size()||!std::equal(g.parameters.begin(),g.parameters.end(),parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.type==b.type&&a.constRef==b.constRef;})){error="Unbind the widget callback before changing its signature.";return false;}}
+        if(terrainUsesFunction(g.owner,g.name)&&g.parameters.size()==2&&g.parameters[0].type=="float"&&g.parameters[1].type=="float"&&
+            (g.returnType=="float"||g.returnType=="Color")&&(g.returnType!=returnType||parameters.size()!=2||
+            parameters[0].type!="float"||parameters[1].type!="float"||parameters[0].constRef||parameters[1].constRef))
+        {error="Unbind the terrain callback before changing its signature.";return false;}
         if(g.inlineMacro&&(returnType!="void"||std::any_of(parameters.begin(),parameters.end(),[](const BlueprintPin& p){return p.constRef;}))){error="Inline macros require a void, value-parameter signature.";return false;}
         const auto old=g.parameters;const auto oldReturn=g.returnType;
         if(oldReturn==returnType&&old.size()==parameters.size()&&
@@ -5601,6 +5616,7 @@ namespace nx
     {
         if(graph>=graphs.size()||graphs[graph].kind!="function"){error="Select a reusable graph.";return false;}
         auto& g=graphs[graph];
+        if(enabled&&terrainUsesFunction(g.owner,g.name)){error="Unbind the terrain callback before making it a macro.";return false;}
         if(enabled&&(g.collapsed||visualWidgetUsesFunction(g.owner,g.name)||!g.dataRole.empty())){error="Widget callbacks and explicit graph roles cannot become inline macros.";return false;}
         if(enabled&&(g.returnType!="void"||std::any_of(g.nodes.begin(),g.nodes.end(),[](const Node& n){return n.kind=="return:function";})))
         {error="Inline macros require a void signature and no return nodes.";return false;}
@@ -5847,6 +5863,7 @@ namespace nx
         if(graph>=graphs.size()||graphs[graph].kind!="function")
         {error="Only function graphs can be deleted.";return false;}
         if(visualWidgetUsesFunction(graphs[graph].owner,graphs[graph].name)){error="Unbind the widget callback before deleting it.";return false;}
+        if(terrainUsesFunction(graphs[graph].owner,graphs[graph].name)){error="Unbind the terrain callback before deleting it.";return false;}
         const auto& removed=graphs[graph];
         if(!function(parentBehaviour(removed.owner),removed.name))
         {
