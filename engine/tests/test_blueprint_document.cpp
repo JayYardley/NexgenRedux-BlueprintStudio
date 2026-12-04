@@ -14,10 +14,45 @@
 #include "tools/blueprint/studio_forest_preview.h"
 #include "tools/blueprint/studio_procedural_preview.h"
 #include "tools/blueprint/studio_sequence_curve.h"
+#include "tools/blueprint/pose_graph.h"
 #include <cstring>
 #include <algorithm>
 
 using namespace nx;
+NX_TEST(nativeTypedPoseGraphValidationAndScratchBudget)
+{
+    PoseGraphDraft graph;graph.count=5;
+    graph.nodes[0]={PoseGraphKind::Output,1};
+    graph.nodes[1]={PoseGraphKind::LocalToComponent,2};
+    graph.nodes[2]={PoseGraphKind::Blend,3,4,"",0.25f};
+    graph.nodes[3]={PoseGraphKind::Clip,-1,-1,"Walk"};
+    graph.nodes[4]={PoseGraphKind::Rest};
+    PoseGraphPlan plan;std::string error;
+    NX_EXPECT(compilePoseGraph(graph,plan,error)&&plan.count==5&&plan.slots==2);
+    NX_EXPECT(plan.steps[0].kind==PoseGraphKind::Clip&&plan.steps[4].kind==PoseGraphKind::Output);
+    auto bad=graph;bad.nodes[0].a=2;
+    NX_EXPECT(!compilePoseGraph(bad,plan,error)&&plan.count==5);
+    bad=graph;bad.nodes[2].a=2;NX_EXPECT(!compilePoseGraph(bad,plan,error));
+    bad=graph;bad.nodes[2].b=-1;NX_EXPECT(!compilePoseGraph(bad,plan,error));
+    bad=graph;bad.nodes[2].weight=1.1f;NX_EXPECT(!compilePoseGraph(bad,plan,error));
+    bad=graph;bad.count=6;NX_EXPECT(!compilePoseGraph(bad,plan,error));
+    bad=graph;bad.nodes[3].clip="";NX_EXPECT(!compilePoseGraph(bad,plan,error));
+    bad=graph;bad.nodes[2].b=3;bad.count=4;
+    NX_EXPECT(compilePoseGraph(bad,plan,error)&&plan.slots==1);
+    // Shared inputs must stay alive until their last consumer.
+    PoseGraphDraft shared;shared.count=6;
+    shared.nodes[0]={PoseGraphKind::Rest};shared.nodes[1]={PoseGraphKind::Clip,-1,-1,"Walk"};
+    shared.nodes[2]={PoseGraphKind::Blend,0,1};shared.nodes[3]={PoseGraphKind::Blend,0,2};
+    shared.nodes[4]={PoseGraphKind::LocalToComponent,3};shared.nodes[5]={PoseGraphKind::Output,4};
+    NX_EXPECT(compilePoseGraph(shared,plan,error)&&plan.slots==3);
+    // Five simultaneously live samples exceed the fixed scratch budget.
+    PoseGraphDraft crowded;crowded.count=11;
+    for(unsigned i=0;i<5;++i)crowded.nodes[i]={PoseGraphKind::Rest};
+    crowded.nodes[5]={PoseGraphKind::Blend,3,4};crowded.nodes[6]={PoseGraphKind::Blend,2,5};
+    crowded.nodes[7]={PoseGraphKind::Blend,1,6};crowded.nodes[8]={PoseGraphKind::Blend,0,7};
+    crowded.nodes[9]={PoseGraphKind::LocalToComponent,8};crowded.nodes[10]={PoseGraphKind::Output,9};
+    NX_EXPECT(!compilePoseGraph(crowded,plan,error)&&plan.count==6);
+}
 NX_TEST(nativeStaticPlaneLightmapBake)
 {
     BlueprintDocument doc;doc.create();std::string error,plane,box,light,bytes,source;

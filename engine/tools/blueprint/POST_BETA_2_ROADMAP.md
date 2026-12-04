@@ -301,3 +301,7 @@ Implement incrementally: validated blend assets and authoring, then typed pose g
 ### Variable blend sample authoring (development)
 
 Actor Animation Studio now has a bounded 2–8 sample preview draft with fixed endpoints and editable interior positions. Build Graph saves the sample arrays into an ordinary native Behaviour; a separately reusable blend asset and dedicated pose workspace remain future work. See FEATURE_REGISTER.md for verification scope.
+
+### Typed pose graph foundation (development)
+
+The new engine-independent pose draft/compiler validates local and component-space links and lowers a maximum 16-node graph into a four-local-buffer plan. Native model binding resolves clips and the evaluator uses native sampling, mixing and component transforms with caller-owned scratch. Next: stable-ID serialized asset, undoable authoring canvas and integration with the actual actor pose/render lifecycle; component-to-local conversion, layered controllers, notifications and runtime scheduling are not implemented by this slice. Do not expose these graph types as executable gameplay pins until their export/runtime lifecycle is integrated.

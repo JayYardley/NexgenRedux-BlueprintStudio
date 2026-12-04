@@ -1,0 +1,137 @@
+#pragma once
+#include <array>
+#include <cmath>
+#include <string>
+#include <utility>
+
+namespace nx
+{
+    // Authoring metadata deliberately has no scene, asset, script or GPU dependency.
+    // Index-based links are a draft format; persisted stable IDs belong to the asset layer.
+    enum class PoseGraphKind { Rest, Clip, Blend, LocalToComponent, Output };
+    enum class PoseGraphSpace { Local, Component };
+    constexpr unsigned kPoseGraphNodes=16;
+    constexpr unsigned kPoseGraphSlots=4;
+    struct PoseGraphNode
+    {
+        PoseGraphKind kind=PoseGraphKind::Rest;
+        int a=-1,b=-1;
+        std::string clip;
+        float weight=0.5f;
+    };
+    struct PoseGraphDraft
+    {
+        std::array<PoseGraphNode,kPoseGraphNodes> nodes{};
+        unsigned count=0;
+    };
+    struct PoseGraphStep
+    {
+        PoseGraphKind kind=PoseGraphKind::Rest;
+        int a=-1,b=-1,dest=-1;
+        std::string clip;
+        float weight=0.5f;
+    };
+    struct PoseGraphPlan
+    {
+        std::array<PoseGraphStep,kPoseGraphNodes> steps{};
+        unsigned count=0,slots=0;
+    };
+
+    inline PoseGraphSpace poseGraphSpace(PoseGraphKind kind)
+    {
+        return kind==PoseGraphKind::LocalToComponent||kind==PoseGraphKind::Output?PoseGraphSpace::Component:PoseGraphSpace::Local;
+    }
+
+    // Validate the complete graph, then lower to a topological execution plan with
+    // last-use slot recycling. Only the terminal conversion writes component matrices.
+    // Never replace the caller's previous good plan on a failed edit.
+    inline bool compilePoseGraph(const PoseGraphDraft& graph,PoseGraphPlan& out,std::string& error)
+    {
+        if(!graph.count||graph.count>kPoseGraphNodes){error="Invalid pose graph size.";return false;}
+        const int count=static_cast<int>(graph.count);
+        int output=-1;
+        std::array<unsigned,kPoseGraphNodes> uses{};
+        for(int i=0;i<count;++i)
+        {
+            const auto& n=graph.nodes[static_cast<unsigned>(i)];
+            const auto link=[&](int source,PoseGraphSpace space)
+            {
+                if(source<0||source>=count||graph.nodes[static_cast<unsigned>(source)].kind==PoseGraphKind::Output||
+                   poseGraphSpace(graph.nodes[static_cast<unsigned>(source)].kind)!=space)return false;
+                ++uses[static_cast<unsigned>(source)];return true;
+            };
+            switch(n.kind)
+            {
+                case PoseGraphKind::Rest:
+                    if(n.a!=-1||n.b!=-1){error="Rest pose has no inputs.";return false;}
+                    break;
+                case PoseGraphKind::Clip:
+                    if(n.a!=-1||n.b!=-1||n.clip.empty()||n.clip.size()>64){error="Clip needs a valid name and no pose input.";return false;}
+                    for(unsigned char c:n.clip)if(c<32||c==127){error="Invalid clip name.";return false;}
+                    break;
+                case PoseGraphKind::Blend:
+                    if(!link(n.a,PoseGraphSpace::Local)||!link(n.b,PoseGraphSpace::Local)||
+                       !std::isfinite(n.weight)||n.weight<0||n.weight>1)
+                    {error="Blend requires two local poses and a finite weight from 0 to 1.";return false;}
+                    break;
+                case PoseGraphKind::LocalToComponent:
+                    if(!link(n.a,PoseGraphSpace::Local)||n.b!=-1){error="Conversion requires one local pose.";return false;}
+                    break;
+                case PoseGraphKind::Output:
+                    if(output>=0||!link(n.a,PoseGraphSpace::Component)||n.b!=-1)
+                    {error="Exactly one output with a component-space pose is required.";return false;}
+                    output=i;break;
+                default:error="Unknown pose node.";return false;
+            }
+        }
+        if(output<0){error="Missing output pose.";return false;}
+        std::array<unsigned,kPoseGraphNodes> marks{};
+        std::array<int,kPoseGraphNodes> order{};
+        unsigned ordered=0;
+        const auto visit=[&](auto&& self,int i)->bool
+        {
+            auto& mark=marks[static_cast<unsigned>(i)];
+            if(mark==1)return false;
+            if(mark==2)return true;
+            mark=1;const auto& n=graph.nodes[static_cast<unsigned>(i)];
+            if(n.a>=0&&!self(self,n.a))return false;
+            if(n.b>=0&&!self(self,n.b))return false;
+            mark=2;order[ordered++]=i;return true;
+        };
+        if(!visit(visit,output)){error="Pose graph contains a cycle.";return false;}
+        if(ordered!=graph.count){error="Disconnected pose nodes must be connected or removed.";return false;}
+        PoseGraphPlan plan;
+        std::array<int,kPoseGraphNodes> slots;slots.fill(-1);
+        std::array<bool,kPoseGraphSlots> live{};
+        for(unsigned i=0;i<ordered;++i)
+        {
+            const auto index=static_cast<unsigned>(order[i]);
+            const auto& n=graph.nodes[index];
+            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;
+            if(n.a>=0)step.a=slots[static_cast<unsigned>(n.a)];
+            if(n.b>=0)step.b=slots[static_cast<unsigned>(n.b)];
+            // The first input can be overwritten only when all remaining reads are
+            // this step (including a blend with the same source on both pins).
+            if(poseGraphSpace(n.kind)==PoseGraphSpace::Local)
+            {
+                if(n.kind==PoseGraphKind::Blend&&uses[static_cast<unsigned>(n.a)]==(n.a==n.b?2u:1u))
+                    step.dest=step.a;
+                else
+                    for(unsigned j=0;j<kPoseGraphSlots;++j)if(!live[j]){step.dest=static_cast<int>(j);break;}
+                if(step.dest<0){error="Pose graph exceeds the four-buffer evaluation budget.";return false;}
+                const auto dest=static_cast<unsigned>(step.dest);
+                live[dest]=true;if(plan.slots<dest+1)plan.slots=dest+1;
+                slots[index]=step.dest;
+            }
+            const auto release=[&](int source)
+            {
+                if(source<0)return;
+                const auto j=static_cast<unsigned>(source);
+                if(--uses[j]==0&&slots[j]>=0&&slots[j]!=step.dest)live[static_cast<unsigned>(slots[j])]=false;
+            };
+            release(n.a);release(n.b);
+            plan.steps[plan.count++]=std::move(step);
+        }
+        out=std::move(plan);error.clear();return true;
+    }
+}

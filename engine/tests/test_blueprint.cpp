@@ -20,6 +20,7 @@
 #include "tools/blueprint/native_compile.h"
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
+#include "scene/pose_graph_runtime.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/graph_geometry.h"
 #include "tools/blueprint/studio_appearance.h"
@@ -86,6 +87,25 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     model.channels.push(channel);snprintf(clip.name,sizeof(clip.name),"Move");model.animations.push(clip);
     ModelAnimation rest{};snprintf(rest.name,sizeof(rest.name),"Rest");rest.length=1;rest.root=-1;model.animations.push(rest);
     ModelAnimation third=rest;snprintf(third.name,sizeof(third.name),"Third");third.length=4;model.animations.push(third);
+    // The typed pose plan runs the same ModelData sampling/mixing as the existing
+    // animation system, but does not touch a World or actor's playback clock.
+    PoseGraphDraft pose;pose.count=5;
+    pose.nodes[0]={PoseGraphKind::Clip,-1,-1,"Move"};
+    pose.nodes[1]={PoseGraphKind::Rest};
+    pose.nodes[2]={PoseGraphKind::Blend,0,1,"",0.5f};
+    pose.nodes[3]={PoseGraphKind::LocalToComponent,2};
+    pose.nodes[4]={PoseGraphKind::Output,3};
+    BoundPoseGraph bound;std::string poseError;PoseGraphScratch scratch;Mat4 component[kModelBones];
+    NX_EXPECT(bindPoseGraph(pose,model,bound,poseError)&&evaluatePoseGraph(bound,0.5f,scratch,component));
+    if(bound.model)
+    {
+        const auto rootJoint=component[0].transformPoint({0,0,0}),childJoint=component[1].transformPoint({0,0,0});
+        NX_EXPECT(fabsf(rootJoint.x-1)<0.001f&&fabsf(childJoint.y-3)<0.001f);
+        NX_EXPECT(!evaluatePoseGraph(bound,NAN,scratch,component));
+        auto bad=pose;bad.nodes[0].clip="missing";
+        NX_EXPECT(!bindPoseGraph(bad,model,bound,poseError)&&bound.model==&model);
+        NX_EXPECT(evaluatePoseGraph(bound,1,scratch,component)&&fabsf(component[1].transformPoint({0,0,0}).y-4)<0.001f);
+    }
     Asset asset;asset.model=&model;
     BlueprintDocument doc;doc.create();std::string id,error,source;
     if(!doc.createVisualAsset("actor",id,error)||!doc.visualActorSource(id,source,error)){NX_EXPECT(false);return;}
