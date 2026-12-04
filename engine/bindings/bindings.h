@@ -41,6 +41,7 @@ namespace nx
         // Measured CPU-side wall time (may include driver/IO waits), not CPU utilisation.
         float updateMs=0,submitMs=0;
         bool frameTimingValid=false;
+        bool keepAwake = false;        // the game's wish (System::keepAwake); a film playing keeps it awake too
         u32 draws = 0;
         u32 reloads = 0;
         bool sceneEditorAssets = false; // trusted native scene tool may write only project scene JSON

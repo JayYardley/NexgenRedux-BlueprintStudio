@@ -1,9 +1,9 @@
 #include "audio/decoder.h"
-#include "assets/formats.h"
 #include "audio/third_party.h"
 #include "audio/tracker.h"
 #include "base/log.h"
 #include "base/memory.h"
+#include "formats/adpcm.h"
 
 #include <string.h>
 
@@ -295,7 +295,7 @@ namespace nx
         }
     }
 
-    i16* decodeAll(const SoundData& sound, u32& frames, size_t maxBytes)
+    i16* decodeAllBytes(const SoundData& sound, u32& frames, size_t maxBytes)
     {
         frames = 0;
         if (sound.channels < 1 || sound.channels > 2 || sound.rate == 0)
@@ -347,5 +347,16 @@ namespace nx
         if (!samples)
             frames = 0;
         return samples;
+    }
+
+    i16* decodeAll(const SoundData& sound, u32& frames, u32 most)
+    {
+        frames = 0;
+        if (sound.channels < 1 || sound.channels > 2)
+            return nullptr;
+        const size_t frameBytes = sound.channels * sizeof(i16);
+        const size_t biggest = static_cast<size_t>(-1);
+        const size_t limit = static_cast<size_t>(most);
+        return decodeAllBytes(sound, frames, limit > biggest / frameBytes ? biggest : limit * frameBytes);
     }
 }

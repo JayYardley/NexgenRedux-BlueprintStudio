@@ -15,6 +15,9 @@ namespace nx
     // To a frame: false where it can't (a stream, or a tracker's song but to its start).
     bool seekDecoder(SoundDecoder& decoder, u32 frame);
 
-    // All of a sound as samples, for tools. Free with memFree.
-    i16* decodeAll(const SoundData& sound, u32& frames, size_t maxBytes = static_cast<size_t>(-1));
+    // All of a sound as samples, for tools. Free with memFree. nullptr (and frames 0) if it would be more than most
+    // frames: decoding stops as soon as it passes them, or doesn't begin when the sound says how long it is.
+    i16* decodeAll(const SoundData& sound, u32& frames, u32 most = 0xFFFFFFFFu);
+    // Byte-budget variant retained for Studio asset previews and sample extraction.
+    i16* decodeAllBytes(const SoundData& sound, u32& frames, size_t maxBytes);
 }

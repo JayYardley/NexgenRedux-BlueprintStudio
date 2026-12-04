@@ -1,3 +1,4 @@
+#include "assets/asset_scope.h"
 #include "assets/assets.h"
 #include "assets/bitmap_font.h"
 #include "assets/decode.h"
@@ -155,14 +156,14 @@ namespace nx
         }
         const int scheme = static_cast<int>(rest - name);
         int length = -1;
-        if (scheme == 7 && strncmp(name, "engine:", 7) == 0)
+        if (scheme == 7 && engineAssetName(name))
         {
             length = snprintf(out, size, "engine/%s", rest);
         }
-        else if (scheme == 7 && strncmp(name, "shared:", 7) == 0)
+        else if (scheme == 7 && sharedAssetName(name))
         {
             // The game's shared folder: beside its screens, in the folder the running screen is in.
-            length = snprintf(out, size, "%.*s/shared/%s", static_cast<int>(strcspn(folder, "/")), folder, rest);
+            length = sharedAssetPath(folder, rest, out, size);
         }
         else if (scheme == 6 && strncmp(name, "asset:", 6) == 0)
         {
