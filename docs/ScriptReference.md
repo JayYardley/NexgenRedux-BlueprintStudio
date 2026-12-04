@@ -1737,6 +1737,36 @@ The network: rooms for games on the same one or met on the internet, the web, an
 | `Request@ Net::get(const string &in url)` | Asks for a web page, or anything else. |
 | `Request@ Net::post(const string &in url, const string &in body, const string &in type = "application/x-www-form-urlencoded")` | Sends something, and waits for the answer. |
 
+## Tray
+
+What the disc tray is doing.
+
+| | |
+|---|---|
+| `TrayClosed` | Closed, with a disc in it. |
+| `TrayOpen` | Open. |
+| `TrayMoving` | On its way. |
+| `TrayEmpty` | Closed, with nothing in it. |
+| `TrayUnknown` | It can't be told. |
+
+
+## XboxText
+
+Things a console can say about itself.
+
+| | |
+|---|---|
+| `XboxKernel` | The version of its kernel. |
+| `XboxHardware` | Which chips it has. |
+| `XboxSerial` | Its serial number. |
+| `XboxEthernet` | Its network hardware address. |
+| `XboxRegion` | Where it was sold. |
+| `XboxVideo` | Its kind of picture. |
+| `XboxCable` | The cable to the television. |
+| `XboxDiskModel` | The hard disk's model, as the system read it when it started. |
+| `XboxDiskSerial` | The hard disk's serial number. |
+
+
 ## Xbox::Tray
 
 What the disc tray is doing.
@@ -1913,9 +1943,11 @@ What only the original Xbox has. Elsewhere `available` is false, readings are -1
 | `void Xbox::set_fan(int) property` | Sets its speed, to no less than 20; -1 lets the console decide again. |
 | `void Xbox::set_light(uint) property` | The light on the front: four moments, with a bit for each, red in the high four and green in the low four. 0x0F is green, 0xF0 red, 0xFF orange and 0xA5 blinks between two. 0 lets the console decide. |
 | `Tray Xbox::get_tray() property` | What it is doing. |
+| `Tray Xbox::get_legacyTray() property` | Compatibility for saved Blueprint graphs. |
 | `bool Xbox::openTray()` | Opens it. |
 | `bool Xbox::closeTray()` | Closes it. |
 | `string Xbox::text(Text what)` | Something about the console. |
+| `string Xbox::text(XboxText what)` | Compatibility for saved Blueprint graphs. |
 | `uint Xbox::driveSize(const string &in letter)` | Megabytes on a drive: C, E, F, G, X, Y, Z or any that is mounted. 0 if it isn't there. |
 | `uint Xbox::driveFree(const string &in letter)` | Megabytes free. |
 | `array<string>@ Xbox::folders(const string &in path)` | The folders in one, such as "E:\\Games". |
@@ -2152,6 +2184,12 @@ What only the Xbox 360 has. Elsewhere `available` is false, readings are -1 or e
 | `int Xbox360::get_memoryTemperature() property` | The same, of the memory. |
 | `int Xbox360::get_boardTemperature() property` | The same, of the board. |
 | `Tray Xbox360::get_tray() property` | What the disc tray is doing. |
+| `Tray Xbox360::get_legacyTray() property` | Compatibility for saved Blueprint graphs. |
+| `string Xbox360::get_kernel() property` | Legacy read-only console kernel property. |
+| `string Xbox360::get_language() property` | Legacy read-only console language property. |
+| `string Xbox360::get_player() property` | Legacy read-only console player property. |
+| `string Xbox360::get_region() property` | Legacy read-only console region property. |
+| `string Xbox360::get_video() property` | Legacy read-only console video property. |
 | `bool Xbox360::openTray()` | Opens it. |
 | `bool Xbox360::closeTray()` | Closes it. |
 | `void Xbox360::set_lights(uint) property` | The ring of light round the power button: a bit for each quarter, green in the low four and red in the high, so 0x0F is all green, 0xF0 all red and 0xFF orange. 0 lets the console decide again. |

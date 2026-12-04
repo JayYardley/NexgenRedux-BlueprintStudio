@@ -237,3 +237,7 @@ Media reconciliation: the prior pin is historical and remains recoverable at 6f4
 Reviewed interfaces: preserve Windows discovery, native Studio launch and preview overlays, screen fingerprinting, lightmap meshes and descriptor capacity; integrate web fetch flags, quick input press semantics, touch overlay, native cleanup, UI keyboard lift, and shared GPU helpers. Exact build and interactive verification still pending.
 
 Remaining engine overlaps have explicit reviewed resolutions. Review generated graph compatibility and compile/runtime results before recording upstream ancestry or promoting this branch.
+
+## Saved graph compatibility
+
+Preserved original convex ID with native follow=false default, legacy global Tray/XboxText types and read-only Xbox360 information properties. Legacy tray nodes call explicitly named compatibility accessors instead of the new scoped enum APIs. Native audio preview keeps the byte budget through decodeAllBytes. Scoped console enum authoring remains a future capability; regenerate catalogue and run native checks before claiming compatibility.

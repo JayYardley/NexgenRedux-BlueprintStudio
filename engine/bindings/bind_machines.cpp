@@ -18,6 +18,11 @@ namespace nx
         int x360Memory() { return xbox360::temperature(2); }
         int x360Board() { return xbox360::temperature(3); }
         int x360Tray() { return static_cast<int>(xbox360::tray()); }
+        std::string x360LegacyKernel() { return xbox360::text(xbox360::Text::Kernel); }
+        std::string x360LegacyLanguage() { return xbox360::text(xbox360::Text::Language); }
+        std::string x360LegacyPlayer() { return xbox360::text(xbox360::Text::Player); }
+        std::string x360LegacyRegion() { return xbox360::text(xbox360::Text::Region); }
+        std::string x360LegacyVideo() { return xbox360::text(xbox360::Text::Video); }
         bool x360OpenTray() { return xbox360::moveTray(true); }
         bool x360CloseTray() { return xbox360::moveTray(false); }
         void x360Lights(u32 pattern) { xbox360::setLights(static_cast<u8>(pattern)); }
@@ -519,6 +524,12 @@ namespace nx
         b.function("int get_memoryTemperature() property", NX_FN(x360Memory), "The same, of the memory.");
         b.function("int get_boardTemperature() property", NX_FN(x360Board), "The same, of the board.");
         b.function("Tray get_tray() property", NX_FN(x360Tray), "What the disc tray is doing.");
+        b.function("::Tray get_legacyTray() property", NX_FN(x360Tray), "Compatibility for saved Blueprint graphs.");
+        b.function("string get_kernel() property", NX_FN(x360LegacyKernel), "Legacy read-only console kernel property.");
+        b.function("string get_language() property", NX_FN(x360LegacyLanguage), "Legacy read-only console language property.");
+        b.function("string get_player() property", NX_FN(x360LegacyPlayer), "Legacy read-only console player property.");
+        b.function("string get_region() property", NX_FN(x360LegacyRegion), "Legacy read-only console region property.");
+        b.function("string get_video() property", NX_FN(x360LegacyVideo), "Legacy read-only console video property.");
         b.function("bool openTray()", NX_FN(x360OpenTray), "Opens it.");
         b.function("bool closeTray()", NX_FN(x360CloseTray), "Closes it.");
         b.function("void set_lights(uint) property", NX_FN(x360Lights), "The ring of light round the power button: a bit for each quarter, green in the low four and red in the high, so 0x0F is all green, 0xF0 all red and 0xFF orange. 0 lets the console decide again.");

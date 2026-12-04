@@ -650,6 +650,24 @@ namespace nx
             b.method("bool get_open() const property", NX_OBJ_LAST(fileOpen), "Whether it is still open.");
         };
 
+        // Preserve global enum spellings used in saved Studio graphs. New native code uses scoped enums.
+        b.enumType("Tray", "Legacy Blueprint tray state.");
+        b.enumValue("TrayClosed", static_cast<int>(Tray::Closed), "Closed with a disc.");
+        b.enumValue("TrayOpen", static_cast<int>(Tray::Open), "Open.");
+        b.enumValue("TrayMoving", static_cast<int>(Tray::Moving), "Moving.");
+        b.enumValue("TrayEmpty", static_cast<int>(Tray::Empty), "Closed and empty.");
+        b.enumValue("TrayUnknown", static_cast<int>(Tray::Unknown), "Unknown.");
+        b.enumType("XboxText", "Legacy Blueprint console text selector.");
+        b.enumValue("XboxKernel", static_cast<int>(ConsoleText::Kernel), "Legacy Kernel selector.");
+        b.enumValue("XboxHardware", static_cast<int>(ConsoleText::Hardware), "Legacy Hardware selector.");
+        b.enumValue("XboxSerial", static_cast<int>(ConsoleText::Serial), "Legacy Serial selector.");
+        b.enumValue("XboxEthernet", static_cast<int>(ConsoleText::Ethernet), "Legacy Ethernet selector.");
+        b.enumValue("XboxRegion", static_cast<int>(ConsoleText::Region), "Legacy Region selector.");
+        b.enumValue("XboxVideo", static_cast<int>(ConsoleText::Video), "Legacy Video selector.");
+        b.enumValue("XboxCable", static_cast<int>(ConsoleText::Cable), "Legacy Cable selector.");
+        b.enumValue("XboxDiskModel", static_cast<int>(ConsoleText::DiskModel), "Legacy DiskModel selector.");
+        b.enumValue("XboxDiskSerial", static_cast<int>(ConsoleText::DiskSerial), "Legacy DiskSerial selector.");
+
         tray("Xbox::Tray");
 
         b.enumType("Xbox::Text", "Things the original Xbox can say about itself: Xbox::text.");
@@ -731,9 +749,11 @@ namespace nx
         b.function("void set_fan(int) property", NX_FN(setFan), "Sets its speed, to no less than 20; -1 lets the console decide again.");
         b.function("void set_light(uint) property", NX_FN(setLight), "The light on the front: four moments, with a bit for each, red in the high four and green in the low four. 0x0F is green, 0xF0 red, 0xFF orange and 0xA5 blinks between two. 0 lets the console decide.");
         b.function("Tray get_tray() property", NX_FN(trayOfConsole), "What it is doing.");
+        b.function("::Tray get_legacyTray() property", NX_FN(trayOfConsole), "Compatibility for saved Blueprint graphs.");
         b.function("bool openTray()", NX_FN(openTray), "Opens it.");
         b.function("bool closeTray()", NX_FN(closeTray), "Closes it.");
         b.function("string text(Text what)", NX_FN(text), "Something about the console.");
+        b.function("string text(XboxText what)", NX_FN(text), "Compatibility for saved Blueprint graphs.");
         b.function("uint driveSize(const string &in letter)", NX_FN(driveSize), "Megabytes on a drive: C, E, F, G, X, Y, Z or any that is mounted. 0 if it isn't there.");
         b.function("uint driveFree(const string &in letter)", NX_FN(driveFree), "Megabytes free.");
         b.function("array<string>@ folders(const string &in path)", NX_FN(folders), "The folders in one, such as \"E:\\\\Games\".");

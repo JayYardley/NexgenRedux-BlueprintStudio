@@ -1538,7 +1538,7 @@ namespace nx
         {error="Use a native WAV, Ogg or cooked ADPCM clip at 8-48 kHz.";return false;}
         u32 frames=0;
         const size_t limit=static_cast<size_t>(sound->rate)*12*sound->channels*sizeof(i16);
-        i16* pcm=decodeAll(*sound,frames,limit);
+        i16* pcm=decodeAllBytes(*sound,frames,limit);
         if(!pcm||!frames){memFree(pcm);error="Cannot decode audio or clip exceeds 12 seconds.";return false;}
         BlueprintAudioClip candidate;
         candidate.rate=sound->rate;candidate.channels=sound->channels;
