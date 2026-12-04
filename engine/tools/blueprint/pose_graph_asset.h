@@ -98,6 +98,50 @@ namespace nx
         source+="]}";PoseGraphAsset checked;if(!readPoseAsset(source,checked,error))return false;
         out=std::move(source);return true;
     }
+    inline int poseAssetIndex(const PoseGraphAsset& asset,const std::string& id)
+    {
+        if(!id.empty())for(unsigned i=0;i<asset.count;++i)if(asset.nodes[i].id==id)return static_cast<int>(i);
+        return -1;
+    }
+    inline bool addPoseDraftNode(PoseGraphAsset& asset,PoseGraphKind kind,float x,float y,int& selected)
+    {
+        if(asset.count>=kPoseGraphNodes||kind==PoseGraphKind::Output)return false;
+        PoseAssetNode n;unsigned serial=1;
+        do{n.id="pose-"+std::to_string(serial++);}while(poseAssetIndex(asset,n.id)>=0);
+        n.kind=kind;n.x=x;n.y=y;if(kind==PoseGraphKind::Clip)n.clip="Idle";
+        selected=static_cast<int>(asset.count);asset.nodes[asset.count++]=std::move(n);return true;
+    }
+    inline bool removePoseDraftNode(PoseGraphAsset& asset,unsigned index)
+    {
+        if(index>=asset.count||asset.nodes[index].kind==PoseGraphKind::Output)return false;
+        const auto id=asset.nodes[index].id;
+        for(unsigned i=0;i<asset.count;++i)
+        {if(asset.nodes[i].a==id)asset.nodes[i].a.clear();if(asset.nodes[i].b==id)asset.nodes[i].b.clear();}
+        for(unsigned i=index;i+1<asset.count;++i)asset.nodes[i]=std::move(asset.nodes[i+1]);
+        --asset.count;return true;
+    }
+    inline bool connectPoseDraft(PoseGraphAsset& asset,unsigned from,unsigned to,bool second)
+    {
+        if(from>=asset.count||to>=asset.count||from==to)return false;
+        const auto& source=asset.nodes[from];auto& target=asset.nodes[to];
+        if(source.kind==PoseGraphKind::Output||target.kind==PoseGraphKind::Rest||target.kind==PoseGraphKind::Clip||
+           (second&&target.kind!=PoseGraphKind::Blend)||poseGraphSpace(source.kind)!=(target.kind==PoseGraphKind::Output?PoseGraphSpace::Component:PoseGraphSpace::Local))return false;
+        bool seen[kPoseGraphNodes]{};
+        const auto reaches=[&](auto&& self,unsigned at)->bool
+        {
+            if(at==to)return true;
+            if(seen[at])return false;
+            seen[at]=true;
+            for(const auto* link:{&asset.nodes[at].a,&asset.nodes[at].b})
+            {
+                const int index=poseAssetIndex(asset,*link);
+                if(index>=0&&self(self,static_cast<unsigned>(index)))return true;
+            }
+            return false;
+        };
+        if(reaches(reaches,from))return false;
+        (second?target.b:target.a)=source.id;return true;
+    }
     inline PoseGraphAsset defaultPoseAsset()
     {
         PoseGraphAsset a;a.count=3;

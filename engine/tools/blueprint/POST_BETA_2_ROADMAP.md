@@ -309,3 +309,7 @@ The new engine-independent pose draft/compiler validates local and component-spa
 ### Persistent Animation Blueprint assets (development)
 
 Add versioned animation visual assets with stable node identifiers and positions, strict graph validation and undoable document updates. The editor/runtime compiler is reused, but asset-to-actor binding, canvas and gameplay export are still outstanding; do not treat saved assets as live animation controllers yet.
+
+### Animation Blueprint authoring canvas (development)
+
+Project library creates and opens Animation Blueprint assets in a native graph editor. Supports the initial five typed node kinds, stable-ID wiring, position edits, clip/weight details, validation and explicit transactional Apply. It is a modal workspace rather than the final dockable tab; runtime actor binding, live preview and the broader node library remain next.

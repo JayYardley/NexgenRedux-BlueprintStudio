@@ -748,7 +748,7 @@ namespace nx
         return true;
     }
     bool BlueprintWorkspace::modalOpen() const
-    {return m_assetBrowser||m_browsing||m_focus==5||m_focus==6||m_focus==9||m_focus==10||m_focus==11||m_focus==12||m_focus==13||m_focus==14||m_focus==15||m_focus==17||m_focus==18||m_focus==20||m_focus==21||m_focus==22||m_focus==23||m_focus==24||m_focus==25||m_focus==26||m_focus==27||m_focus==28||m_focus==29||m_focus==30||m_focus==31;}
+    {return m_assetBrowser||m_browsing||m_focus==5||m_focus==6||m_focus==9||m_focus==10||m_focus==11||m_focus==12||m_focus==13||m_focus==14||m_focus==15||m_focus==17||m_focus==18||m_focus==20||m_focus==21||m_focus==22||m_focus==23||m_focus==24||m_focus==25||m_focus==26||m_focus==27||m_focus==28||m_focus==29||m_focus==30||m_focus==31||m_focus==32;}
     void BlueprintWorkspace::resetGraphTabs()
     {
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
@@ -6399,7 +6399,14 @@ namespace nx
         if(!click)return;
         if(in(x,y,860,116,1000,150)){m_visualWorkspace=false;m_assetBrowser=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();return;}
         if(in(x,y,704,116,850,150)){m_visualWorkspace=false;m_assetLibrary=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();return;}
-        if(in(x,y,280,156,439,189)||in(x,y,449,156,610,189)||in(x,y,566,116,695,150))
+        if(!m_visualPlacement&&in(x,y,585,116,695,150))
+        {
+            std::string id;
+            if(m_document.createVisualAsset("animation",id,m_status))
+            {m_visualSelection=id;m_visualFirst=m_document.visualAssets().size()>9?m_document.visualAssets().size()-9:0;m_assetBrowser=false;beginPoseAsset(id,input);}
+            return;
+        }
+        if(in(x,y,280,156,439,189)||in(x,y,449,156,610,189)||in(x,y,475,116,580,150))
         {
             std::string id;
             if(m_document.createVisualAsset(y<150?"theme":x<440?"actor":"widget",id,m_status))
@@ -6425,6 +6432,7 @@ namespace nx
             {m_visualSelection.clear();m_visualText.clear();m_status="Removed definition. Ctrl+Z restores it.";}
             return;
         }
+        if(selected->kind=="animation"){if(in(x,y,630,232,1000,266)){const auto id=selected->id;m_assetBrowser=false;beginPoseAsset(id,input);}return;}
         if(selected->kind=="sequence"){if(in(x,y,630,232,1000,266)){const auto id=selected->id;m_assetBrowser=false;beginSequenceAsset(id,input);}return;}
         if(selected->kind=="theme")
         {
@@ -7857,9 +7865,9 @@ namespace nx
             c.clip(12-modalX(),5-modalY(),std::max(0.f,kWidth-350.f),30);
             c.text(*m_font,title.c_str(),12-modalX(),12-modalY(),text);c.noClip();
         }
-        else c.text(*m_font,"CONTENT / PROJECT LIBRARY",280,122,accent);
+        else c.text(*m_font,"PROJECT ASSETS",280,122,accent);
         if(!wide&&(m_widgetDesigner||m_visualPlacement)){const auto info=m_document.target().label();c.clip(280,142,720,16);c.text(*m_font,info.c_str(),280,142,muted);c.noClip();}
-        if(!m_widgetDesigner&&!m_visualPlacement)button(566,116,129,"New theme");
+        if(!m_widgetDesigner&&!m_visualPlacement){button(475,116,105,"New theme");button(585,116,110,"+ Animation");}
         c.push();if(wide)c.translate(layout.headerDx,layout.headerDy);
         button(704,116,146,"Media");button(860,116,140,"Close");c.pop();
         if(m_visualPlacement)
@@ -7901,7 +7909,7 @@ namespace nx
         {
             const auto& a=assets[m_visualFirst+i];const float y=198+36*static_cast<float>(i);
             c.rect(280,y,330,33,a.id==m_visualSelection?studioAction:studioRaised);
-            c.clip(287,y,316,33);c.text(*m_font,((a.kind=="actor"?"ACTOR  ":a.kind=="theme"?"THEME  ":a.kind=="sequence"?"SEQUENCE  ":"UI  ")+a.title).c_str(),290,y+8,text);c.noClip();
+            c.clip(287,y,316,33);c.text(*m_font,((a.kind=="actor"?"ACTOR  ":a.kind=="theme"?"THEME  ":a.kind=="sequence"?"SEQUENCE  ":a.kind=="animation"?"ANIMATION  ":"UI  ")+a.title).c_str(),290,y+8,text);c.noClip();
         }
         if(assets.empty())c.text(*m_font,"Create a reusable asset.",290,210,muted);
         }
@@ -7915,7 +7923,8 @@ namespace nx
             button(630,156,175,"Rename");button(815,156,185,"Remove");
             c.clip(630,195,selected->kind=="actor"?180.f:370.f,32);c.text(*m_font,(selected->id+" / "+selected->title).c_str(),630,201,accent);c.noClip();
             if(selected->kind=="actor")button(815,193,185,"Create child class");
-            if(selected->kind=="sequence"){button(630,232,370,"Open Sequencer");c.text(*m_font,"Place this asset from Scenes.",630,280,muted);}
+            if(selected->kind=="animation"){button(630,232,370,"Open Animation Blueprint");c.text(*m_font,"Pose authoring / runtime assignment pending.",630,280,muted);}
+            else if(selected->kind=="sequence"){button(630,232,370,"Open Sequencer");c.text(*m_font,"Place this asset from Scenes.",630,280,muted);}
             else if(selected->kind=="theme")
             {
                 button(630,232,180,m_themeStyle.c_str());button(820,232,180,themeStates[m_themeState]);
@@ -9733,6 +9742,166 @@ namespace nx
         if(m_sceneBrowserOwner.empty())m_sceneBrowserOwner=m_document.screens().front();
         m_sceneBrowserAsset.clear();m_sceneFirst=m_sceneAssetFirst=0;m_sceneNaming=false;m_focus=22;input.setTyping(false);
         m_status="Select a scene or shared camera sequence.";
+    }
+    bool BlueprintWorkspace::beginPoseAsset(const std::string& id,Input& input)
+    {
+        if(!m_document.animationPoseAsset(id,m_poseDraft,m_status))return false;
+        m_poseAsset=id;m_poseSource=m_document.visualAsset(id)->source;
+        m_poseSelected=m_poseWire=m_poseDrag=-1;m_poseTyping=m_poseWeightDrag=false;
+        m_focus=32;input.setTyping(false);clearWire();m_status="Edit the pose graph, then Apply. Actor assignment is not available yet.";return true;
+    }
+    void BlueprintWorkspace::updatePoseEditor(Services& s,float x,float y,bool left,bool click)
+    {
+        auto& input=*s.input;
+        const auto close=[&](){m_focus=0;input.setTyping(false);m_poseTyping=false;m_poseDrag=m_poseWire=-1;m_poseWeightDrag=false;m_assetBrowser=true;m_assetLibrary=true;};
+        if(click&&in(x,y,1040,610,1160,646)){close();return;}
+        if(click&&in(x,y,910,610,1030,646))
+        {
+            const auto* asset=m_document.visualAsset(m_poseAsset);
+            if(!asset||asset->source!=m_poseSource){m_status="Animation asset changed; reopen the editor.";return;}
+            if(m_document.setAnimationPoseAsset(m_poseAsset,m_poseDraft,m_status)){close();m_status="Animation Blueprint saved in project. Ctrl+Z undoes the edit.";}
+            return;
+        }
+        if(m_poseTyping&&m_poseSelected>=0)
+        {
+            auto& node=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
+            for(u32 i=0;i<input.typedCount();++i)
+            {
+                const auto ch=input.typed(i);
+                if(ch==13){m_poseTyping=false;input.setTyping(false);break;}
+                if(ch==8&&!node.clip.empty())node.clip.pop_back();
+                else if(ch>=32&&ch<127)appendCharacter(node.clip,ch,64);
+            }
+        }
+        if(m_poseDrag>=0)
+        {
+            if(left)
+            {
+                auto& n=m_poseDraft.nodes[static_cast<unsigned>(m_poseDrag)];
+                n.x=std::clamp(x-m_poseDragX-120.f,0.f,645.f);n.y=std::clamp(y-m_poseDragY-165.f,0.f,365.f);
+            }
+            else m_poseDrag=-1;
+            return;
+        }
+        if(m_poseWeightDrag)
+        {
+            if(left&&m_poseSelected>=0)m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)].weight=std::clamp((x-950.f)/190.f,0.f,1.f);
+            else m_poseWeightDrag=false;
+            return;
+        }
+        if(!click)return;
+        m_poseTyping=false;input.setTyping(false);
+        if(in(x,y,120,115,800,150))
+        {
+            const unsigned action=static_cast<unsigned>((x-120)/136.f);
+            if(action<4)
+            {
+                const PoseGraphKind kinds[]={PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LocalToComponent};
+                const float yy=40.f+static_cast<float>(m_poseDraft.count%5)*72.f;
+                if(!addPoseDraftNode(m_poseDraft,kinds[action],40,yy,m_poseSelected))m_status="Pose graph node budget reached.";
+                else m_status="Connect the new node before applying.";
+            }
+            else if(m_poseSelected>=0&&removePoseDraftNode(m_poseDraft,static_cast<unsigned>(m_poseSelected)))
+            {m_poseSelected=m_poseWire=-1;m_status="Node removed. Reconnect affected pose inputs.";}
+            return;
+        }
+        if(m_poseSelected>=0&&m_poseSelected<static_cast<int>(m_poseDraft.count))
+        {
+            auto& n=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
+            if(n.kind==PoseGraphKind::Clip&&in(x,y,940,250,1150,282)){m_poseTyping=true;input.setTyping(true);return;}
+            if(n.kind==PoseGraphKind::Blend&&in(x,y,940,300,1150,332))
+            {m_poseWeightDrag=true;n.weight=std::clamp((x-950.f)/190.f,0.f,1.f);return;}
+        }
+        for(unsigned i=m_poseDraft.count;i>0;--i)
+        {
+            const unsigned index=i-1;const auto& n=m_poseDraft.nodes[index];
+            const float xx=120+std::clamp(n.x,0.f,645.f),yy=165+std::clamp(n.y,0.f,365.f);
+            if(n.kind!=PoseGraphKind::Output&&in(x,y,xx+134,yy+27,xx+150,yy+45))
+            {m_poseWire=static_cast<int>(index);m_status="Select a compatible pose input.";return;}
+            if(n.kind!=PoseGraphKind::Rest&&n.kind!=PoseGraphKind::Clip&&in(x,y,xx-8,yy+27,xx+9,yy+(n.kind==PoseGraphKind::Blend?65.f:45.f)))
+            {
+                const bool second=n.kind==PoseGraphKind::Blend&&y>=yy+47;
+                if(m_poseWire>=0)
+                {
+                    if(connectPoseDraft(m_poseDraft,static_cast<unsigned>(m_poseWire),index,second)){m_poseWire=-1;m_status="Pose linked.";}
+                    else m_status="Incompatible pose space or cyclic link.";
+                }
+                else {auto& target=m_poseDraft.nodes[index];(second?target.b:target.a).clear();m_status="Input disconnected.";}
+                return;
+            }
+            if(in(x,y,xx,yy,xx+142,yy+72))
+            {
+                m_poseSelected=static_cast<int>(index);m_poseDrag=m_poseSelected;
+                m_poseDragX=x-xx;m_poseDragY=y-yy;return;
+            }
+        }
+        m_poseSelected=m_poseWire=-1;
+    }
+    void BlueprintWorkspace::drawPoseEditor(Canvas& c)
+    {
+        studioButton(c,100,64,1080,594,studioChrome);
+        c.text(*m_font,"ANIMATION BLUEPRINT / POSE GRAPH",120,80,accent);
+        const auto button=[&](float x,float y,float w,const char* label)
+        {studioButton(c,x,y,w,33,studioRaised,studioBorder);c.text(*m_font,label,x+w*0.5f,y+7,text,Align::Center);};
+        const char* actions[]={"Rest pose","Clip player","Blend poses","Convert space","Delete node"};
+        for(unsigned i=0;i<5;++i)button(120+136.f*static_cast<float>(i),115,130,actions[i]);
+        c.rect(112,158,802,449,studioCanvas);
+        const Color local{0.25f,0.85f,0.64f,1},component{0.38f,0.66f,0.95f,1};
+        const auto xpos=[](const PoseAssetNode& n){return 120+std::clamp(n.x,0.f,645.f);};
+        const auto ypos=[](const PoseAssetNode& n){return 165+std::clamp(n.y,0.f,365.f);};
+        c.clip(112,158,802,449);
+        for(unsigned i=0;i<m_poseDraft.count;++i)
+        {
+            const auto& n=m_poseDraft.nodes[i];
+            for(unsigned pin=0;pin<2;++pin)
+            {
+                const int index=poseAssetIndex(m_poseDraft,pin?n.b:n.a);if(index<0)continue;
+                const auto& from=m_poseDraft.nodes[static_cast<unsigned>(index)];
+                const float x0=xpos(from)+142,y0=ypos(from)+36,x1=xpos(n),y1=ypos(n)+(pin?56.f:36.f);
+                const auto ink=poseGraphSpace(from.kind)==PoseGraphSpace::Local?local:component;
+                c.line(x0,y0,x0+12,y0,2,ink);c.line(x0+12,y0,x1-12,y1,2,ink);c.line(x1-12,y1,x1,y1,2,ink);
+            }
+        }
+        for(unsigned i=0;i<m_poseDraft.count;++i)
+        {
+            const auto& n=m_poseDraft.nodes[i];const float x=xpos(n),y=ypos(n);
+            const auto ink=poseGraphSpace(n.kind)==PoseGraphSpace::Local?local:component;
+            studioButton(c,x,y,142,72,studioRaised,static_cast<int>(i)==m_poseSelected?accent:studioBorder);
+            c.rect(x,y,142,4,ink);
+            c.clip(x+10,y+5,122,64);c.text(*m_font,poseKindName(n.kind),x+71,y+9,text,Align::Center);
+            const std::string detail=n.kind==PoseGraphKind::Clip?n.clip:n.kind==PoseGraphKind::Blend?"Weight "+sceneNumber(n.weight):n.kind==PoseGraphKind::Output?"Final pose":"";
+            c.text(*m_font,detail.c_str(),x+71,y+35,muted,Align::Center);c.noClip();
+            if(n.kind!=PoseGraphKind::Rest&&n.kind!=PoseGraphKind::Clip)c.circle(x,y+36,5,n.kind==PoseGraphKind::Output?component:local);
+            if(n.kind==PoseGraphKind::Blend)c.circle(x,y+56,5,local);
+            if(n.kind!=PoseGraphKind::Output)c.circle(x+142,y+36,static_cast<int>(i)==m_poseWire?8.f:5.f,ink);
+        }
+        c.noClip();
+        c.text(*m_font,"NODE DETAILS",940,170,accent);
+        if(m_poseSelected>=0&&m_poseSelected<static_cast<int>(m_poseDraft.count))
+        {
+            const auto& n=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
+            c.text(*m_font,poseKindName(n.kind),940,200,text);
+            c.text(*m_font,n.id.c_str(),940,220,muted);
+            if(n.kind==PoseGraphKind::Clip)
+            {
+                c.rect(940,250,210,32,studioField);c.clip(945,250,200,32);
+                drawEntryText(c,n.clip.c_str(),950,256,text,m_poseTyping);c.noClip();
+                c.text(*m_font,"Exact model clip name",940,286,muted);
+            }
+            if(n.kind==PoseGraphKind::Blend)
+            {
+                c.text(*m_font,("Weight "+sceneNumber(n.weight)).c_str(),940,275,text);
+                c.rect(950,309,190,6,studioField);c.circle(950+190*n.weight,312,6,local);
+            }
+        }
+        c.text(*m_font,"Green: local pose",940,380,local);c.text(*m_font,"Blue: component pose",940,405,component);
+        c.text(*m_font,"Click output, then input.",940,455,muted);
+        c.text(*m_font,"Click input to disconnect.",940,480,muted);
+        c.text(*m_font,"Drag nodes to arrange.",940,505,muted);
+        PoseGraphDraft draft;std::string why;
+        const bool valid=lowerPoseAsset(m_poseDraft,draft,why);
+        c.clip(120,610,775,34);c.text(*m_font,(valid?std::string("Valid pose graph | ")+std::to_string(m_poseDraft.count)+" nodes":why).c_str(),120,616,valid?local:Color{0.95f,0.56f,0.35f,1});c.noClip();
+        button(910,610,120,"Apply");button(1040,610,120,"Cancel");
     }
     bool BlueprintWorkspace::beginSequenceAsset(const std::string& id,Input& input)
     {
@@ -12242,6 +12411,7 @@ namespace nx
         if(!modalOpen()&&!m_focus&&click&&in(x,y,kWidth*0.56f,kBottom+2,kWidth-12,kBottom+24))
         {m_focus=27;m_left=left;return;}
         if(modalOpen()){x-=modalX();y-=modalY();}
+        if(m_focus==32){updatePoseEditor(s,x,y,left,click);m_left=left;return;}
         if(m_focus==31)
         {
             bool apply=click&&in(x,y,790,400,930,440);
@@ -14147,6 +14317,7 @@ namespace nx
                     projectButton(510,398,160,"Cancel");c.roundRect(690,398,160,40,4,{0.52f,0.22f,0.24f,1});c.text(*m_font,"Delete",770,409,text,Align::Center);
                 }
             }
+            else if(m_focus==32)drawPoseEditor(c);
             else if(m_focus==31)
             {
                 c.roundRect(330,250,620,210,8,{0.16f,0.18f,0.22f,1});c.text(*m_font,"BREAKPOINT CONDITION",350,265,accent);

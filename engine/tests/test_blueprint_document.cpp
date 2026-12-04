@@ -54,6 +54,21 @@ NX_TEST(nativeTypedPoseGraphValidationAndScratchBudget)
     crowded.nodes[9]={PoseGraphKind::LocalToComponent,8};crowded.nodes[10]={PoseGraphKind::Output,9};
     NX_EXPECT(!compilePoseGraph(crowded,plan,error)&&plan.count==6);
 }
+NX_TEST(nativePoseCanvasDraftEditing)
+{
+    auto asset=defaultPoseAsset();int clip=-1,blend=-1;std::string error;PoseGraphDraft draft;
+    NX_EXPECT(addPoseDraftNode(asset,PoseGraphKind::Clip,100,250,clip));
+    NX_EXPECT(addPoseDraftNode(asset,PoseGraphKind::Blend,280,250,blend));
+    NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+    NX_EXPECT(connectPoseDraft(asset,0,static_cast<unsigned>(blend),false)&&connectPoseDraft(asset,static_cast<unsigned>(clip),static_cast<unsigned>(blend),true));
+    NX_EXPECT(!connectPoseDraft(asset,1,static_cast<unsigned>(blend),true));
+    NX_EXPECT(connectPoseDraft(asset,static_cast<unsigned>(blend),1,false)&&lowerPoseAsset(asset,draft,error));
+    NX_EXPECT(!connectPoseDraft(asset,static_cast<unsigned>(blend),static_cast<unsigned>(blend),true));
+    NX_EXPECT(!removePoseDraftNode(asset,2));
+    NX_EXPECT(removePoseDraftNode(asset,static_cast<unsigned>(clip))&&!lowerPoseAsset(asset,draft,error));
+    NX_EXPECT(removePoseDraftNode(asset,static_cast<unsigned>(blend-1))&&connectPoseDraft(asset,0,1,false)&&lowerPoseAsset(asset,draft,error));
+}
+
 NX_TEST(nativeReusableAnimationPoseAssetRoundTrip)
 {
     BlueprintDocument doc;doc.create();std::string id,error,before,after,source;

@@ -5,6 +5,7 @@
 #include "tools/blueprint/native_assets.h"
 #include "tools/blueprint/studio_tile_edit.h"
 #include "tools/blueprint/studio_sequence_curve.h"
+#include "tools/blueprint/pose_graph_asset.h"
 #include "audio/audio.h"
 #include "canvas/canvas.h"
 #include "platform/platform.h"
@@ -703,6 +704,14 @@ namespace nx
         bool m_remoteGap=false,m_remoteFollow=true;
         std::string m_remoteStopKey;
         BlueprintLocation m_remotePaused;
+        PoseGraphAsset m_poseDraft;
+        std::string m_poseAsset,m_poseSource;
+        int m_poseSelected=-1,m_poseWire=-1,m_poseDrag=-1;
+        float m_poseDragX=0,m_poseDragY=0;
+        bool m_poseTyping=false,m_poseWeightDrag=false;
+        bool beginPoseAsset(const std::string& id,Input& input);
+        void updatePoseEditor(Services& s,float x,float y,bool left,bool click);
+        void drawPoseEditor(Canvas& c);
         bool beginSequenceAsset(const std::string& id,Input& input);
         size_t m_sequenceKey=0;
         float m_sequenceTime=0;
