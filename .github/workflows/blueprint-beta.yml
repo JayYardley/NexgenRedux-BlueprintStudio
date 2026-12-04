@@ -43,9 +43,9 @@ jobs:
       contents: read
 
   platform-packages:
-    # Reserve Apple Silicon first; do not spend another full package matrix
-    # while the sole required ARM64 runner is unavailable.
-    needs: [validate-branch, native-verification]
+    # Independent verification and packaging run concurrently. Publication
+    # still requires both successful exact-commit workflows.
+    needs: validate-branch
     if: needs.validate-branch.outputs.valid == 'true'
     uses: ./.github/workflows/engine.yml
     with:

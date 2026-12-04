@@ -125,6 +125,23 @@ jobs:
       - name: Build native editor and regression executables
         id: workspace_build
         run: bash .github/scripts/blueprint-cache-build.sh cmake --target showcase blueprint_studio nx_blueprint_tests nx_blueprint_document_tests nx_blueprint_platform_tests nx_blueprint_debug_fixture --parallel 4
+      - name: Stage exact-revision workspace binaries for GUI shards
+        run: |
+          set -euo pipefail
+          test -x build/showcase/nexgen
+          test -x build/showcase/nexgen-blueprint-studio
+          mkdir -p workspace-transfer
+          git rev-parse HEAD > workspace-transfer/source.sha
+          git rev-parse HEAD:NexgenRedux-Media > workspace-transfer/media.sha
+          sha256sum build/showcase/nexgen build/showcase/nexgen-blueprint-studio > workspace-transfer/binaries.sha256
+          tar -czf workspace-transfer/workspace-binaries.tar.gz build/showcase/nexgen build/showcase/nexgen-blueprint-studio
+      - uses: actions/upload-artifact@v6
+        with:
+          name: blueprint-workspace-binaries
+          path: workspace-transfer/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
       - name: Verify pinned shared Hub and Channels media and native demo startup
         run: |
           test -s NexgenRedux-Media/media/showcase/shared/picture/avatar.png
@@ -167,31 +184,67 @@ jobs:
           for reason, count in counts.most_common():
               print(f"{count:3} {reason}")
           PY
+
+  workspace-gui:
+    name: Native workspace (${{ matrix.shard }})
+    needs: workspace
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [interaction, orbit, timed]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+          persist-credentials: false
+      - name: Initialize matching pinned media and GUI dependencies
+        run: |
+          git submodule update --init --recursive NexgenRedux-Media
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libgl-dev xvfb libgl1-mesa-dri xauth xdotool python3-xlib ffmpeg
+      - uses: actions/download-artifact@v7
+        with:
+          name: blueprint-workspace-binaries
+          path: workspace-transfer
+      - name: Restore and check exact workspace build and media
+        id: workspace_restore
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(cat workspace-transfer/source.sha)"
+          test "$(git rev-parse HEAD:NexgenRedux-Media)" = "$(cat workspace-transfer/media.sha)"
+          test "$(git -C NexgenRedux-Media rev-parse HEAD)" = "$(cat workspace-transfer/media.sha)"
+          tar -xzf workspace-transfer/workspace-binaries.tar.gz
+          sha256sum -c workspace-transfer/binaries.sha256
+          test -x build/showcase/nexgen
+          test -x build/showcase/nexgen-blueprint-studio
+          cmake -E copy_directory NexgenRedux-Media/media build/showcase/media
       - name: Start editor with null GPU
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'interaction' }}
         run: build/showcase/nexgen-blueprint-studio --blueprint-studio --null --frames 180 --saves "$RUNNER_TEMP/bp-null-saves"
       - name: Start editor with native desktop renderer
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'interaction' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" build/showcase/nexgen-blueprint-studio --blueprint-studio --hidden --frames 600 --saves "$RUNNER_TEMP/bp-desktop-saves"
       - name: Reopen native editor with existing save directory
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'interaction' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" build/showcase/nexgen-blueprint-studio --blueprint-studio --hidden --frames 120 --saves "$RUNNER_TEMP/bp-desktop-saves"
       - name: Exercise real X11 input, crash recovery, save, play, export and large graph
+        if: ${{ matrix.shard == 'interaction' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_native_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-desktop-operational"
       - name: Exercise compact 1080p actor class editor and resize
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'interaction' }}
         run: xvfb-run -a -s "-screen 0 1920x1080x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_compact_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-compact-desktop"
       - name: Create and play first-person template from the native Redux library
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'interaction' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_project_browser_desktop.py build/showcase/nexgen "$RUNNER_TEMP/bp-project-browser"
       - name: Retain project browser and first-person evidence
-        if: ${{ always() }}
+        if: ${{ always() && matrix.shard == 'interaction' }}
         uses: actions/upload-artifact@v6
         with:
           name: project-browser-first-person-evidence
           path: ${{ runner.temp }}/bp-project-browser/
       - name: Retain compact editor screenshot evidence
-        if: ${{ always() }}
+        if: ${{ always() && matrix.shard == 'interaction' }}
         uses: actions/upload-artifact@v6
         with:
           name: compact-desktop-evidence
@@ -200,46 +253,54 @@ jobs:
             ${{ runner.temp }}/bp-compact-desktop/*.log
           if-no-files-found: ignore
       - name: Exercise editable 3D camera orbit and capture native frames
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'orbit' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-orbit"
       - name: Exercise simplified Timeline orbit and capture native frames
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'orbit' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-timeline" camera-orbit-timeline.bp.json
       - name: Author the Timeline orbit from a blank native workspace
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'orbit' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-authored" camera-orbit-timeline.bp.json --author
       - name: Exercise timed camera action and capture native frames
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'timed' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-timed" camera-orbit-timed.bp.json --record
       - name: Author the seven-node timed orbit from a blank workspace
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'timed' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_camera_orbit_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-camera-timed-authored" camera-orbit-timed.bp.json --author --record
-      - name: Retain native camera orbit evidence
-        if: ${{ always() }}
+      - name: Retain orbit camera evidence
+        if: ${{ always() && matrix.shard == 'orbit' }}
         uses: actions/upload-artifact@v6
         with:
           name: camera-orbit-native-evidence
           path: |
             ${{ runner.temp }}/bp-camera-orbit/
             ${{ runner.temp }}/bp-camera-timeline/
-            ${{ runner.temp }}/bp-camera-timed/
             ${{ runner.temp }}/bp-camera-authored/
+          if-no-files-found: ignore
+      - name: Retain timed camera evidence
+        if: ${{ always() && matrix.shard == 'timed' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: camera-timed-native-evidence
+          path: |
+            ${{ runner.temp }}/bp-camera-timed/
             ${{ runner.temp }}/bp-camera-timed-authored/
           if-no-files-found: ignore
       - name: Exercise native cubic Bezier control-point editing
-        if: ${{ !cancelled() && steps.workspace_build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace_restore.outcome == 'success' && matrix.shard == 'timed' }}
         run: xvfb-run -a -s "-screen 0 1280x720x24 -noreset" /usr/bin/python3 engine/tools/blueprint/test_curve_desktop.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-curve-desktop"
       - name: Retain native curve editor evidence
-        if: ${{ always() }}
+        if: ${{ always() && matrix.shard == 'timed' }}
         uses: actions/upload-artifact@v6
         with:
           name: native-curve-editor-evidence
           path: ${{ runner.temp }}/bp-curve-desktop/
           if-no-files-found: ignore
       - name: Verify native process contention and crash release
+        if: ${{ matrix.shard == 'interaction' }}
         run: python3 engine/tools/blueprint/test_native_lease.py build/showcase/nexgen-blueprint-studio "$RUNNER_TEMP/bp-linux-lease"
       - name: Retain operational test logs
-        if: ${{ always() }}
+        if: ${{ always() && matrix.shard == 'interaction' }}
         uses: actions/upload-artifact@v6
         with:
           name: native-desktop-operational-logs
