@@ -11,25 +11,25 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `.github/workflows/engine.yml`
 - [ ] `NexgenRedux-Media`
 - [ ] `README.md`
-- [ ] `docs/Guide.md`
+- [x] `docs/Guide.md` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `docs/ScriptReference.md`
 - [ ] `engine/CMakeLists.txt`
 - [ ] `engine/README.md`
 - [ ] `engine/app/main.cpp`
 - [x] `engine/assets/assets.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/assets/assets.h` — non-overlapping line changes combined; compile pending
-- [ ] `engine/audio/audio.cpp`
-- [ ] `engine/audio/audio.h`
+- [x] `engine/audio/audio.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/audio/audio.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/audio/decoder.cpp`
 - [ ] `engine/audio/decoder.h`
-- [ ] `engine/audio/output_desktop.cpp`
-- [ ] `engine/audio/output_miniaudio.c`
+- [x] `engine/audio/output_desktop.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/audio/output_miniaudio.c` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/audio/output_xbox360.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/bindings/bind_data.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
-- [ ] `engine/bindings/bind_machines.cpp`
+- [x] `engine/bindings/bind_machines.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/bindings/bind_space.cpp`
 - [ ] `engine/bindings/bind_ui.cpp`
-- [ ] `engine/bindings/bind_xbox.cpp`
+- [x] `engine/bindings/bind_xbox.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/bindings/bindings.cpp`
 - [ ] `engine/bindings/bindings.h`
 - [x] `engine/canvas/canvas.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
@@ -37,46 +37,46 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `engine/cmake/CheckSelfContained.cmake`
 - [x] `engine/cmake/Xbox360.cmake` — upstream xcam library added to existing link list; compile pending
 - [ ] `engine/gpu/d3d11/d3d11_device.cpp`
-- [ ] `engine/gpu/d3d11/shaders/mesh.hlsl`
-- [ ] `engine/gpu/d3d11/shaders/mesh_source.h`
+- [x] `engine/gpu/d3d11/shaders/mesh.hlsl` — upstream unchanged since bbe4102; retain Studio blob
+- [x] `engine/gpu/d3d11/shaders/mesh_source.h` — upstream unchanged since bbe4102; retain Studio blob
 - [x] `engine/gpu/d3d8/d3d8_device.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/gpu/d3d9/d3d9_device.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/gpu/effect_source.h` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [ ] `engine/gpu/gl/gl_device.cpp`
-- [ ] `engine/gpu/gl/gl_window.h`
-- [ ] `engine/gpu/gl/mesh_shaders.h`
+- [x] `engine/gpu/gl/gl_window.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/gpu/gl/mesh_shaders.h` — upstream unchanged since bbe4102; retain Studio blob
 - [ ] `engine/gpu/gpu.h`
 - [ ] `engine/gpu/mesh_uniforms.h`
-- [ ] `engine/gpu/null/null_device.cpp`
+- [x] `engine/gpu/null/null_device.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/input/input.cpp`
-- [ ] `engine/input/input.h`
+- [x] `engine/input/input.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/net/socket.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/net/socket.h` — native Git merge did not report a textual conflict; semantic review and compile pending
-- [ ] `engine/platform/console.h`
-- [ ] `engine/platform/console_none.cpp`
+- [x] `engine/platform/console.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/platform/console_none.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/platform/linux/platform_linux.cpp`
-- [ ] `engine/platform/machines.h`
+- [x] `engine/platform/machines.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/platform/macos/platform_macos.mm`
 - [ ] `engine/platform/platform.h`
 - [ ] `engine/platform/posix/platform_posix.cpp`
 - [x] `engine/platform/posix/platform_posix.h` — native Git merge did not report a textual conflict; semantic review and compile pending
-- [ ] `engine/platform/stubs/xbox360.cpp`
-- [ ] `engine/platform/uwp/platform_uwp.cpp`
+- [x] `engine/platform/stubs/xbox360.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/platform/uwp/platform_uwp.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/platform/win32/platform_win32.cpp`
 - [x] `engine/platform/windows/platform_windows.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/platform/windows/platform_windows.h` — non-overlapping line changes combined; compile pending
-- [ ] `engine/platform/xbox360/machine_xbox360.cpp`
-- [ ] `engine/platform/xbox360/platform_xbox360.cpp`
-- [ ] `engine/platform/xboxog/console_xboxog.cpp`
-- [ ] `engine/platform/xboxog/platform_xboxog.cpp`
-- [ ] `engine/scene/land.cpp`
+- [x] `engine/platform/xbox360/machine_xbox360.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/platform/xbox360/platform_xbox360.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/platform/xboxog/console_xboxog.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/platform/xboxog/platform_xboxog.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/scene/land.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/scene/nav.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
-- [ ] `engine/scene/physics3.cpp`
+- [x] `engine/scene/physics3.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/scene/prefab.cpp`
 - [ ] `engine/scene/space.cpp`
 - [ ] `engine/scene/space.h`
 - [ ] `engine/scene/space_load.cpp`
-- [ ] `engine/scene/voxels.cpp`
+- [x] `engine/scene/voxels.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/scene/world.h` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [ ] `engine/screens/screens.cpp`
 - [ ] `engine/screens/screens.h`
@@ -85,34 +85,34 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [x] `engine/tests/rig.h` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [ ] `engine/tests/test_audio.cpp`
 - [x] `engine/tests/test_engine.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
-- [ ] `engine/tests/test_json.cpp`
+- [x] `engine/tests/test_json.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/tests/test_net.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
-- [ ] `engine/tests/test_services.cpp`
+- [x] `engine/tests/test_services.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/tests/test_space.cpp`
 - [x] `engine/tools/cook-ui/MainWindow.axaml` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/tools/cook-ui/MusicWindow.axaml.cs` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/tools/cook-ui/README.md` — native Git merge did not report a textual conflict; semantic review and compile pending
-- [ ] `engine/tools/cook/cook.cpp`
+- [x] `engine/tools/cook/cook.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/tools/cook/midi.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/tools/cook/music.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/ui/draw.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [ ] `engine/ui/theme.cpp`
 - [ ] `engine/ui/ui.cpp`
 - [ ] `engine/ui/ui.h`
-- [ ] `engine/video/video.cpp`
+- [x] `engine/video/video.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/video/video.h` — non-overlapping line changes combined; compile pending
 - [ ] `engine/gpu/d3d12/d3d12_device.cpp`
 - [ ] `engine/gpu/metal/metal_device.mm`
-- [ ] `engine/gpu/spirv/shader_compiler.cpp`
-- [ ] `engine/gpu/spirv/shader_compiler.h`
+- [x] `engine/gpu/spirv/shader_compiler.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/gpu/spirv/shader_compiler.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [ ] `engine/gpu/vulkan/vulkan_device.cpp`
-- [ ] `engine/platform/console_none_files.cpp`
-- [ ] `engine/platform/xbox360/console_xbox360.cpp`
-- [ ] `engine/platform/xbox360/natives.h`
-- [ ] `engine/scene/convex.cpp`
+- [x] `engine/platform/console_none_files.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/platform/xbox360/console_xbox360.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/platform/xbox360/natives.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/scene/convex.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/third_party` — verified fast-forward from c6b1c377 to 440a46f2; compile pending
-- [ ] `engine/tools/cook-ui/Remaker.cs`
-- [ ] `engine/tools/cook/remake.cpp`
+- [x] `engine/tools/cook-ui/Remaker.cs` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
+- [x] `engine/tools/cook/remake.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 
 ## Acceptance before promotion
 
@@ -207,3 +207,7 @@ Remaining conflicted paths or held media pin:
 - `engine/video/video.cpp`
 
 Unmerged paths retained from the staging branch. This is not an upstream merge commit and is not build-ready. Review any automatically combined files, including renames and build interfaces, before a true two-parent merge.
+
+## Previously integrated upstream baseline
+
+Compare exact blob IDs against documented bbe4102. 34 pending paths match the old upstream baseline with no Studio delta, and 3 upstream paths are unchanged since that baseline. Staged those exact updates/retentions; no claim of build or semantic verification. Actual unresolved checklist above takes precedence over historical native Git conflict inventory.
