@@ -765,3 +765,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Beta 9 template refresh (development)
 - Expand First/Third Person with modular native actor cover, range targets and traversal geometry, shared editable UpdateWeapon using native fire/alternate actions, camera-aligned Space::pick, target hit color and aim FOV. Primitive gun is a stand-in; no rig, ammo, damage, recoil, sound or reload. Expand Flight/Rolling Ball courses and primitive aircraft, correct scaled obstacle colliders and enable ball restitution. Extend Bouncing Sphere starter visually while retaining its historical project unchanged. Existing starter runtime checks extended for new entities and generated graph; native execution and visual/hardware acceptance pending. No reference library changes or numbered release.
+
+### Beta 9 interactive course systems (development)
+- Prior 0783a489 Quick 47245960516 and Windows development 47245960493 succeeded. Flight/rolling courses gain ordered volume checkpoints, elapsed timer, completion HUD, reset, flight boost and grounded ball jump. Existing runtime and round-trip checks extended; exact new source build and interactive acceptance pending. No new engine runtime, no reference changes, no numbered release. Upstream main unchanged at bbe4102; integration remains separate.

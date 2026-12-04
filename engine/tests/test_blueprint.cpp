@@ -2892,6 +2892,7 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
             const auto* spatial=world.space().getSpatial(hero);NX_EXPECT(spatial!=nullptr);if(!spatial)return;
             NX_EXPECT(world.findNamed("Left gate")&&world.findNamed("Finish")&&world.findNamed("Control tower")&&world.findNamed("Second gate header"));
             if(id=="flight")NX_EXPECT(world.findNamed("Main wing")&&world.findNamed("Cockpit"));
+            NX_EXPECT(source.find("bp_fn_UpdateCourse(")!=std::string::npos&&source.find("bp_fn_ResetCourse(")!=std::string::npos&&source.find("bp_fn_DrawCourseHUD(")!=std::string::npos);
             if(id=="rolling-ball")NX_EXPECT(world.space().getCollider(hero)!=nullptr);
             const Vec3 start=spatial->place;
             r.platform.state.keys[static_cast<size_t>(Key::W)]=true;r.step(45);

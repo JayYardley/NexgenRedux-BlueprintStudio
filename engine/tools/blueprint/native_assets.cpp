@@ -668,7 +668,7 @@ namespace nx
             const auto field=[&](const char* declaration){if(ok)ok=candidate.editVariableDeclaration("Screen",declaration,error);};
             field("field hero:Entity@");
             field(flight?"field speed:float=8":"field driveStrength:float=18");
-            field("field cameraDistance:float=7");
+            field("field cameraDistance:float=7");field("field checkpoint:float=0");field("field elapsed:float=0");
             if(flight){field("field yaw:float=0");field("field pitch:float=0");}
             const auto fn=[&](const char* name,bool delta=false)
             {
@@ -676,7 +676,8 @@ namespace nx
                 if(delta)ok=ok&&candidate.setFunctionSignature(g,{{"dt","float"}},"void",error);
                 return g;
             };
-            const auto arena=fn("BuildCourse"),spawn=fn("SpawnPlayer"),drive=fn(flight?"Fly":"DriveBall",true),camera=fn("FollowCamera");
+            const auto arena=fn("BuildCourse"),spawn=fn("SpawnPlayer"),drive=fn(flight?"Fly":"DriveBall",true),camera=fn("FollowCamera"),course=fn("UpdateCourse",true),reset=fn("ResetCourse"),courseHUD=fn("DrawCourseHUD");
+            ok=ok&&candidate.setFunctionSignature(courseHUD,{{"surface","Canvas@"}},"void",error);
             const auto add=[&](size_t g,const char* kind,float x,float y,const char* target="")
             {if(!ok)return size_t(0);const auto n=candidate.graphs[g].nodes.size();ok=candidate.addNode(g,kind,x,y,error,target);return n;};
             const auto var=[&](size_t g,const char* name,bool set,float x,float y)
@@ -688,10 +689,12 @@ namespace nx
             {if(!ok)return;std::vector<size_t> members;for(size_t n=0;n<candidate.graphs[g].nodes.size();++n)members.push_back(n);ok=candidate.addComment(g,members,text,error);};
             const auto build=add(0,"call:function",340,60,"BuildCourse"),player=add(0,"call:function",700,60,"SpawnPlayer");
             chain(0,0,build);chain(0,build,player);note(0,"START | Build the course once, then spawn the controlled entity and keep its handle.");
-            const auto tick=add(1,"call:function",340,60,flight?"Fly":"DriveBall"),view=add(1,"call:function",700,60,"FollowCamera"),dt=add(1,"event:delta",30,270);
-            chain(1,0,tick);chain(1,tick,view);wire(1,dt,"value",tick,"arg_dt");
+            const auto tick=add(1,"call:function",340,60,flight?"Fly":"DriveBall"),view=add(1,"call:function",1060,60,"FollowCamera"),dt=add(1,"event:delta",30,270);
+            chain(1,0,tick);const auto progress=add(1,"call:function",700,60,"UpdateCourse");chain(1,tick,progress);chain(1,progress,view);wire(1,dt,"value",tick,"arg_dt");wire(1,dt,"value",progress,"arg_dt");
             note(1,"UPDATE | Read native movement input, apply the controller, then update the camera. Delta time makes controls independent of frame rate.");
-            const auto render=add(2,"render:space",340,60);chain(2,0,render);note(2,"DRAW | Render the native scene with the current camera.");
+            const auto canvas=add(2,"event:canvas",24,240),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60),hudCall=add(2,"call:function",1060,60,"DrawCourseHUD");
+            chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);chain(2,render,hudCall);wire(2,canvas,"value",hudCall,"arg_surface");
+            note(2,"DRAW | Render the native world and ordered checkpoint HUD.");
             for(size_t g:{size_t(3),size_t(4),size_t(5)})
             {
                 if(flight){const auto lock=add(g,"api:Input:Input::lockMouse:bool",340,60);val(g,lock,"locked",g==4?"true":"false");chain(g,0,lock);}
@@ -705,7 +708,7 @@ namespace nx
             const Marker markers[]={
                 {"Left gate","-3,2,-8","0.7,4,0.7","0.13,0.68,0.83,1",true},
                 {"Right gate","3,2,-8","0.7,4,0.7","0.13,0.68,0.83,1",true},
-                {"Gate header","0,4.2,-8","6.7,0.4,0.7","0.13,0.68,0.83,1",true},
+                {"Gate header",flight?"0,5.5,-8":"0,4.2,-8","6.7,0.4,0.7","0.13,0.68,0.83,1",true},
                 {"Slalom left","-2,1,-15","2,2,2","0.92,0.51,0.18,1",true},
                 {"Slalom right","2,1,-22","2,2,2","0.92,0.51,0.18,1",true},
                 {"Finish","0,0.25,-30","7,0.5,2","0.21,0.76,0.46,1",true},
@@ -726,7 +729,7 @@ namespace nx
                 {"Control tower cap","10,10.2,-30","4,0.4,4","0.18,0.65,0.75,1",true},
                 {"Finish left","-3.5,1.5,-30","0.5,3,0.5","0.21,0.76,0.46,1",true},
                 {"Finish right","3.5,1.5,-30","0.5,3,0.5","0.21,0.76,0.46,1",true},
-                {"Finish header","0,3.2,-30","7.5,0.4,0.5","0.21,0.76,0.46,1",true}};
+                {"Finish header",flight?"0,6,-30":"0,3.2,-30","7.5,0.4,0.5","0.21,0.76,0.46,1",true}};
             size_t last=sun;
             for(size_t i=0;i<sizeof(markers)/sizeof(markers[0]);++i)
             {
@@ -780,7 +783,7 @@ namespace nx
                 wire(drive,yaw,"value",y,"yaw");wire(drive,pitch,"value",p,"pitch");
                 chain(drive,0,setY);wire(drive,y,"result",setY,"value");chain(drive,setY,setP);wire(drive,p,"result",setP,"value");
                 const auto place=add(drive,"api:Entity:get_place:Entity@",340,780),speed=var(drive,"speed",false,340,950),next=add(drive,"player:flight-position",1150,420),set=add(drive,"api:Entity:set_place:Entity@,Vec3",1810,60);
-                wire(drive,hero,"value",place,"target");wire(drive,place,"result",next,"place");wire(drive,move,"result",next,"move");wire(drive,yaw,"value",next,"yaw");wire(drive,pitch,"value",next,"pitch");wire(drive,speed,"value",next,"speed");wire(drive,0,"arg_dt",next,"dt");
+                wire(drive,hero,"value",place,"target");wire(drive,place,"result",next,"place");wire(drive,move,"result",next,"move");wire(drive,yaw,"value",next,"yaw");wire(drive,pitch,"value",next,"pitch");const auto boost=add(drive,"api:Input:Input::held:string",340,1130),fastSpeed=add(drive,"multiply:float",700,1130),chosenSpeed=add(drive,"select:float",1080,1130);val(drive,boost,"action","fire");wire(drive,speed,"value",fastSpeed,"a");val(drive,fastSpeed,"b","1.8");wire(drive,boost,"result",chosenSpeed,"condition");wire(drive,fastSpeed,"result",chosenSpeed,"true");wire(drive,speed,"value",chosenSpeed,"false");wire(drive,chosenSpeed,"result",next,"speed");wire(drive,0,"arg_dt",next,"dt");
                 chain(drive,setP,set);wire(drive,hero,"value",set,"target");wire(drive,next,"result",set,"value");
                 const auto angles=add(drive,"player:angles",1500,420),face=add(drive,"api:Entity:set_angles:Entity@,Vec3",2180,60);wire(drive,yaw,"value",angles,"yaw");chain(drive,set,face);wire(drive,hero,"value",face,"target");wire(drive,angles,"result",face,"value");
             }
@@ -788,6 +791,8 @@ namespace nx
             {
                 const auto force=var(drive,"driveStrength",false,30,590),impulse=add(drive,"player:ball-impulse",380,240),push=add(drive,"api:Entity:push:Entity@,Vec3",780,60);
                 wire(drive,move,"result",impulse,"move");wire(drive,force,"value",impulse,"strength");wire(drive,0,"arg_dt",impulse,"dt");chain(drive,0,push);wire(drive,hero,"value",push,"target");wire(drive,impulse,"result",push,"impulse");
+                const auto grounded=add(drive,"api:Entity:get_onGround:Entity@",30,800),jumpInput=add(drive,"api:Input:Input::pressed:string",380,800),both=add(drive,"and:bool",740,800),jumpBranch=add(drive,"branch",1140,60),jumpPush=add(drive,"api:Entity:push:Entity@,Vec3",1500,60);
+                wire(drive,hero,"value",grounded,"target");val(drive,jumpInput,"action","accept");wire(drive,grounded,"result",both,"a");wire(drive,jumpInput,"result",both,"b");chain(drive,push,jumpBranch);wire(drive,both,"result",jumpBranch,"condition");wire(drive,jumpBranch,"true",jumpPush,"in");wire(drive,hero,"value",jumpPush,"target");val(drive,jumpPush,"impulse","0,4.5,0");
             }
             note(drive,flight?"FLY | WASD / left stick moves along the yaw and pitch heading; mouse / right stick steers. Forward movement climbs or descends with pitch. Altitude is clamped above the floor.":"DRIVE | WASD / left stick applies a horizontal impulse scaled by delta time. Native rigid-body physics handles inertia, gravity and obstacle collisions.");
             const auto ch=var(camera,"hero",false,30,240),target=add(camera,"api:Entity:get_place:Entity@",340,240),dist=var(camera,"cameraDistance",false,340,440),offset=add(camera,"player:chase-camera",700,240),cam=add(camera,"api:Space:Space::camera:Vec3,Vec3,float",1100,60);
@@ -795,6 +800,63 @@ namespace nx
             if(flight){const auto yaw=var(camera,"yaw",false,30,420);wire(camera,yaw,"value",offset,"yaw");}else val(camera,offset,"yaw","0");
             val(camera,offset,"pitch","-25");chain(camera,0,cam);wire(camera,offset,"result",cam,"from");wire(camera,target,"result",cam,"to");val(camera,cam,"angle","65");
             note(camera,"FOLLOW CAMERA | Offset above and behind the controlled entity, then look at it. Change cameraDistance to adjust framing. No camera collision avoidance.");
+            const auto courseHero=var(course,"hero",false,24,220),coursePlace=add(course,"api:Entity:get_place:Entity@",340,220);
+            wire(course,courseHero,"value",coursePlace,"target");
+            const auto x=add(course,"vec3:x",700,220),y=add(course,"vec3:y",700,400),z=add(course,"vec3:z",700,580);
+            for(size_t axis:{x,y,z})wire(course,coursePlace,"result",axis,"target");
+            const auto cp=var(course,"checkpoint",false,24,800),active=add(course,"less:float",340,800);
+            wire(course,cp,"value",active,"a");val(course,active,"b","3");
+            const auto time=var(course,"elapsed",false,24,1000),plus=add(course,"add:float",340,1000),keepTime=add(course,"select:float",700,1000),setTime=var(course,"elapsed",true,340,60);
+            wire(course,time,"value",plus,"a");wire(course,0,"arg_dt",plus,"b");wire(course,active,"result",keepTime,"condition");wire(course,plus,"result",keepTime,"true");wire(course,time,"value",keepTime,"false");chain(course,0,setTime);wire(course,keepTime,"result",setTime,"value");
+            const auto first=add(course,"equal:float",1060,800),second=add(course,"equal:float",1060,980),z2=add(course,"select:float",1420,800),centreZ=add(course,"select:float",1780,800);
+            wire(course,cp,"value",first,"a");val(course,first,"b","0");wire(course,cp,"value",second,"a");val(course,second,"b","1");
+            wire(course,second,"result",z2,"condition");val(course,z2,"true","-25");val(course,z2,"false","-30");
+            wire(course,first,"result",centreZ,"condition");val(course,centreZ,"true","-8");wire(course,z2,"result",centreZ,"false");
+            const auto deltaZ=add(course,"subtract:float",2140,580);wire(course,z,"result",deltaZ,"a");wire(course,centreZ,"result",deltaZ,"b");
+            const auto window=[&](size_t source,const char* lo,const char* hi,float posX,float posY)
+            {
+                const auto low=add(course,"greater_equal:float",posX,posY),high=add(course,"less_equal:float",posX,posY+180),both=add(course,"and:bool",posX+350,posY);
+                wire(course,source,"result",low,"a");val(course,low,"b",lo);wire(course,source,"result",high,"a");val(course,high,"b",hi);wire(course,low,"result",both,"a");wire(course,high,"result",both,"b");return both;
+            };
+            const auto xOK=window(x,"-2.2","2.2",1060,220),yOK=window(y,flight?"1.2":"0.1",flight?"4.8":"2.4",1780,220),zOK=window(deltaZ,"-1","1",2500,580);
+            const auto xy=add(course,"and:bool",2860,220),xyz=add(course,"and:bool",3220,220),eligible=add(course,"and:bool",3580,220),gate=add(course,"branch",1060,60);
+            wire(course,xOK,"result",xy,"a");wire(course,yOK,"result",xy,"b");wire(course,xy,"result",xyz,"a");wire(course,zOK,"result",xyz,"b");wire(course,xyz,"result",eligible,"a");wire(course,active,"result",eligible,"b");
+            chain(course,setTime,gate);wire(course,eligible,"result",gate,"condition");
+            const auto nextCP=add(course,"add:float",3940,220),setCP=var(course,"checkpoint",true,1420,60),rumble=add(course,"api:Input:Input::rumble:float,float,int",1780,60);
+            wire(course,cp,"value",nextCP,"a");val(course,nextCP,"b","1");wire(course,gate,"true",setCP,"in");wire(course,nextCP,"result",setCP,"value");chain(course,setCP,rumble);val(course,rumble,"strength","0.4");val(course,rumble,"seconds","0.12");
+            const auto resetInput=add(course,"api:Input:Input::pressed:string",2140,1000),resetBranch=add(course,"branch",2140,60),resetCall=add(course,"call:function",2500,60,"ResetCourse");
+            val(course,resetInput,"action","alternate");wire(course,gate,"then",resetBranch,"in");wire(course,resetInput,"result",resetBranch,"condition");wire(course,resetBranch,"true",resetCall,"in");
+            note(course,"COURSE | Check three gate volumes in order; advance once, stop timer at finish, rumble on success. Alternate resets position, progress and timer.");
+            const auto resetHero=var(reset,"hero",false,24,220),resetPos=add(reset,"api:Entity:set_place:Entity@,Vec3",340,60);
+            chain(reset,0,resetPos);wire(reset,resetHero,"value",resetPos,"target");val(reset,resetPos,"value",flight?"0,4,0":"0,1,0");
+            size_t resetTail=resetPos;
+            if(flight)
+            {
+                const auto resetYaw=var(reset,"yaw",true,1060,60),resetPitch=var(reset,"pitch",true,1420,60);
+                chain(reset,resetTail,resetYaw);val(reset,resetYaw,"value","0");chain(reset,resetYaw,resetPitch);val(reset,resetPitch,"value","0");resetTail=resetPitch;
+            }
+            else{const auto clearMotion=add(reset,"api:Entity:set_motion:Entity@,Vec3",700,60);chain(reset,resetTail,clearMotion);wire(reset,resetHero,"value",clearMotion,"target");val(reset,clearMotion,"value","0,0,0");resetTail=clearMotion;}
+            const auto resetCP=var(reset,"checkpoint",true,1780,60),resetTime=var(reset,"elapsed",true,2140,60);
+            chain(reset,resetTail,resetCP);val(reset,resetCP,"value","0");chain(reset,resetCP,resetTime);val(reset,resetTime,"value","0");
+            note(reset,"RESET | Restore starting position, motion or heading, checkpoint and elapsed time.");
+            const auto hudCP=var(courseHUD,"checkpoint",false,24,220),hudTime=var(courseHUD,"elapsed",false,24,420);
+            const auto rect=[&](size_t prev,float posX,const char* left,const char* top,const char* width,const char* height,const char* color)
+            {
+                const auto n=add(courseHUD,"api:Canvas:rect:Canvas@,float,float,float,float,Color",posX,60);
+                chain(courseHUD,prev,n);wire(courseHUD,0,"arg_surface",n,"target");val(courseHUD,n,"x",left);val(courseHUD,n,"y",top);val(courseHUD,n,"w",width);val(courseHUD,n,"h",height);val(courseHUD,n,"color",color);return n;
+            };
+            size_t hudTail=rect(0,340,"470","26","340","64","0.05,0.09,0.15,0.85");
+            for(size_t i=0;i<3;++i)
+            {
+                const auto passed=add(courseHUD,"greater:float",340+float(i)*720,260),color=add(courseHUD,"select:Color",700+float(i)*720,260);
+                wire(courseHUD,hudCP,"value",passed,"a");val(courseHUD,passed,"b",std::to_string(i).c_str());
+                wire(courseHUD,passed,"result",color,"condition");val(courseHUD,color,"true","0.2,0.95,0.55,1");val(courseHUD,color,"false","0.28,0.44,0.52,1");
+                hudTail=rect(hudTail,700+float(i)*720,std::to_string(490+i*102).c_str(),"40","94","22","1,1,1,1");wire(courseHUD,color,"result",hudTail,"color");
+            }
+            const auto scaled=add(courseHUD,"multiply:float",2500,260),clamp=add(courseHUD,"api:Maths:clamp:float,float,float",2860,260);
+            wire(courseHUD,hudTime,"value",scaled,"a");val(courseHUD,scaled,"b","5");wire(courseHUD,scaled,"result",clamp,"value");val(courseHUD,clamp,"low","0");val(courseHUD,clamp,"high","300");
+            hudTail=rect(hudTail,2860,"490","70","300","6","0.18,0.23,0.29,1");hudTail=rect(hudTail,3220,"490","70","0","6","0.9,0.65,0.2,1");wire(courseHUD,clamp,"result",hudTail,"w");
+            note(courseHUD,"HUD | Three green checkpoint segments and amber elapsed-time bar (60 seconds full). Native Canvas, no external assets.");
             if(!ok)return false;
             std::string source,bytes;
             if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
