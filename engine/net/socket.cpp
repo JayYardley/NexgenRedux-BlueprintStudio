@@ -88,6 +88,18 @@ namespace nx
 
         uintptr_t make(int type, int protocol)
         {
+#if defined(__EMSCRIPTEN__)
+            // A page has no sockets of its own: what Emscripten puts in their place reaches only servers made for it.
+            (void)type;
+            (void)protocol;
+            static bool said = false;
+            if (!said)
+            {
+                said = true;
+                NX_WARN("a browser has no sockets: rooms, connections, datagrams and FTP need the engine on a computer, phone or console; Net::get, Net::post and WebSocket work");
+            }
+            return ~static_cast<uintptr_t>(0);
+#else
             const Handle32 s = ::socket(AF_INET, type, protocol);
 #if NX_WINSOCK
             if (s == INVALID_SOCKET)
@@ -107,6 +119,7 @@ namespace nx
             setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
             return static_cast<uintptr_t>(s);
+#endif
         }
 
         sockaddr_in address(const Endpoint& e)
@@ -328,6 +341,8 @@ namespace nx
         }
         XNetDnsRelease(answer);
         return ok;
+#elif defined(__EMSCRIPTEN__)
+        return false;   // a page can't look names up, only ask the browser for an address
 #else
         addrinfo hints;
         memset(&hints, 0, sizeof(hints));

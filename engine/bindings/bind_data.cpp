@@ -1,4 +1,5 @@
 #include "assets/decode.h"
+#include "base/math.h"
 #include "bindings/script_refs.h"
 #include "net/digest.h"
 #include "platform/platform.h"
