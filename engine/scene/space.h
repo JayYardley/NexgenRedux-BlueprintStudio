@@ -628,6 +628,8 @@ namespace nx
         bool hasLand() const { return m_landOn; }
         // Of the land or the ground; far below if there is neither.
         float heightAt(float x, float z) const;
+        bool pickEditorLand(const Vec3& eye,const Vec3& direction,float distance,Vec3& hit) const;
+        void streamEditorLand(const Vec3& focus);
         // The land's colour there, as it is drawn: by height, from its source, or painted.
         gpu::Color groundColor(float x, float z) const;
         Vec3 normalAt(float x, float z) const;

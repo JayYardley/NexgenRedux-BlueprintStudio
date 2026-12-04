@@ -4631,20 +4631,39 @@ namespace nx
         for(size_t n=g.nodes.size();n>0;--n)if(removed[n-1])g.nodes.erase(g.nodes.begin()+static_cast<std::ptrdiff_t>(n-1));
         error.clear();return true;
     }
+    bool BlueprintDocument::editTerrainGenerator(size_t graph,size_t terrain,const std::string& pin,const std::string& value,std::string& error)
+    {
+        if(graph>=graphs.size()||terrain>=graphs[graph].nodes.size()||!studioSeededTerrain(graphs[graph].nodes[terrain].kind))
+        {error="Select a seeded terrain generator.";return false;}
+        if(pin!="seed"&&pin!="squares"&&pin!="spacing"&&pin!="height"&&pin!="roughness"&&pin!="reach"&&pin!="island")
+        {error="Unknown terrain property.";return false;}
+        const auto sites=studioScriptObjects(*this,graphs[graph].owner);
+        if(std::count_if(sites.begin(),sites.end(),[](const StudioScriptObject& s){return s.terrain;})!=1||
+            std::none_of(sites.begin(),sites.end(),[&](const StudioScriptObject& s){return s.terrain&&s.graph==graph&&s.node==terrain;}))
+        {error="Select one literal terrain generator.";return false;}
+        if(std::any_of(graphs[graph].links.begin(),graphs[graph].links.end(),[&](const Link& l){return l.to==terrain&&l.input==pin;}))
+        {error="This property is wired; edit its source graph.";return false;}
+        BlueprintDocument staged;staged.graphs=graphs;staged.name=name;staged.assetRoot=assetRoot;staged.manifests=manifests;
+        if(!staged.setInputValue(graph,terrain,pin,value,error))return false;
+        const auto changed=studioScriptObjects(staged,graphs[graph].owner);
+        if(std::none_of(changed.begin(),changed.end(),[&](const StudioScriptObject& s){return s.terrain&&s.graph==graph&&s.node==terrain;}))
+        {error="Terrain property is outside the supported generator range.";return false;}
+        record(graph);graphs[graph]=std::move(staged.graphs[graph]);error.clear();return true;
+    }
     bool BlueprintDocument::appendTerrainBrush(size_t graph,size_t terrain,unsigned mode,float x,float z,float radius,float amount,const std::string& color,std::string& error)
     {return appendTerrainStroke(graph,terrain,mode,{{x,z}},radius,amount,color,error);}
     bool BlueprintDocument::appendTerrainStroke(size_t graph,size_t terrain,unsigned mode,const std::vector<Point>& points,float radius,float amount,const std::string& color,std::string& error)
     {
-        if(graph>=graphs.size()||mode<1||mode>3||points.empty()||points.size()>32||!std::isfinite(radius)||!std::isfinite(amount)||
+        if(graph>=graphs.size()||mode<1||mode>3||points.empty()||points.size()>64||!std::isfinite(radius)||!std::isfinite(amount)||
             std::any_of(points.begin(),points.end(),[](const Point& p){return !std::isfinite(p.x)||!std::isfinite(p.y);}))
         {error="Invalid terrain brush.";return false;}
         const auto sites=studioScriptObjects(*this,graphs[graph].owner);
         if(std::count_if(sites.begin(),sites.end(),[](const StudioScriptObject& s){return s.terrain;})!=1||
             std::none_of(sites.begin(),sites.end(),[&](const StudioScriptObject& s){return s.terrain&&s.graph==graph&&s.node==terrain;}))
-        {error="Select one literal finite terrain generator.";return false;}
+        {error="Select one literal seeded terrain generator.";return false;}
         std::vector<StudioTerrainBrush> brushes;size_t last=0;
-        if(!studioTerrainBrushes(graphs[graph],terrain,brushes,last)||brushes.size()+points.size()>256)
-        {error="Terrain has dynamic or unsupported edits, or reached 256 brushes.";return false;}
+        if(!studioTerrainBrushes(graphs[graph],terrain,brushes,last)||brushes.size()+points.size()>512)
+        {error="Terrain has dynamic or unsupported edits, or reached 512 brushes.";return false;}
         BlueprintDocument staged;staged.graphs=graphs;staged.name=name;staged.assetRoot=assetRoot;staged.manifests=manifests;
         staged.m_visualAssets=m_visualAssets;staged.m_nextId=m_nextId;
         auto& g=staged.graphs[graph];

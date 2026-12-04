@@ -195,6 +195,9 @@ namespace nx
         float m_sceneTerrainAlpha=1.f,m_sceneTerrainHalf=0;
         size_t m_sceneTerrainGraph=0,m_sceneTerrainNode=0,m_sceneTerrainRevision=0,m_sceneTerrainDabLimit=0;
         std::vector<BlueprintDocument::Point> m_sceneTerrainStroke;
+        bool m_sceneTerrainInspector=false;
+        std::string m_sceneTerrainProperty;
+        bool terrainBrushPoint(float x,float y,float* point) const;
         void updateTerrainStroke(float x,float y,bool left);
         size_t m_sceneScriptFirst=0;
         bool m_sceneLayerView=false,m_sceneLocalAxes=false,m_sceneContinuousSnap=false,m_sceneSurfaceSnap=false;

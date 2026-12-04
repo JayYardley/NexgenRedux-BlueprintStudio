@@ -3834,3 +3834,17 @@ NX_TEST(nativeTerrainBrushAuthoringIsAtomicAndRoundTrips)
     NX_EXPECT(copy.redo()&&copy.serialize(source,error)&&source==stroke);
     NX_EXPECT(compileBlueprint(copy,source,error)&&source.find("Space::smooth(")<source.find("Save::set("));
 }
+
+NX_TEST(nativeSeededStreamTerrainAuthoring)
+{
+    BlueprintDocument doc;doc.create();std::string error,source,before,after;
+    const char* kind="api:Space:Space::endlessLand:uint,float,float,float,uint";
+    bool ok=doc.addNode(0,kind,0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&doc.setInputValue(0,1,"seed","12",error)&&doc.setInputValue(0,1,"spacing","2",error)&&doc.setInputValue(0,1,"height","0",error)&&doc.setInputValue(0,1,"roughness","0",error)&&doc.setInputValue(0,1,"reach","2",error);
+    if(!ok||!doc.serialize(before,error)){NX_ERROR("Streamed terrain setup: %s",error.c_str());NX_EXPECT(false);return;}
+    auto sites=studioScriptObjects(doc,"Screen");NX_EXPECT(sites.size()==1&&sites[0].terrain&&sites[0].endless&&sites[0].reach==2);
+    NX_EXPECT(!doc.editTerrainGenerator(0,1,"reach","13",error)&&doc.serialize(after,error)&&after==before);
+    NX_EXPECT(doc.editTerrainGenerator(0,1,"seed","42",error)&&doc.undo()&&doc.serialize(after,error)&&after==before&&doc.redo());
+    NX_EXPECT(doc.appendTerrainStroke(0,1,1,{{0,0},{4,0}},8,2,"",error)&&compileBlueprint(doc,source,error));
+    NX_EXPECT(source.find("Space::endlessLand(")<source.find("Space::raise("));
+    std::vector<StudioTerrainBrush> brushes;size_t last=0;NX_EXPECT(studioTerrainBrushes(doc.graphs[0],1,brushes,last)&&brushes.size()==2);
+}

@@ -12,9 +12,9 @@ namespace nx
     {
         size_t graph=0,node=0;
         std::string label,reason;
-        bool marker=false,terrain=false;
+        bool marker=false,terrain=false,endless=false;
         float xyz[3]={};
-        unsigned seed=0,squares=0;
+        unsigned seed=0,squares=0,reach=2;
         float spacing=1,height=0,roughness=0.5f;
         bool island=false;
     };
@@ -79,6 +79,8 @@ namespace nx
         }
         return direct;
     }
+    inline bool studioSeededTerrain(const std::string& k)
+    {return k=="api:Space:Space::land:uint,uint,float,float,float,bool"||k=="api:Space:Space::endlessLand:uint,float,float,float,uint";}
     struct StudioTerrainBrush
     {
         unsigned mode=0; // 1 raise/lower, 2 smooth, 3 paint
@@ -97,10 +99,10 @@ namespace nx
     inline bool studioTerrainBrushes(const BlueprintDocument::Graph& g,size_t terrain,std::vector<StudioTerrainBrush>& brushes,size_t& last)
     {
         brushes.clear();last=terrain;
-        if(terrain>=g.nodes.size()||g.nodes[terrain].kind!="api:Space:Space::land:uint,uint,float,float,float,bool")return false;
+        if(terrain>=g.nodes.size()||!studioSeededTerrain(g.nodes[terrain].kind))return false;
         const auto direct=studioScriptEntryChain(g);
         if(!direct[terrain])return false;
-        for(size_t i=0;i<256;++i)
+        for(size_t i=0;i<512;++i)
         {
             size_t next=g.nodes.size();
             for(const auto& l:g.links)if(l.from==last&&l.output=="then"&&l.input=="in")next=l.to;
@@ -125,7 +127,7 @@ namespace nx
             const auto& k=g.nodes[i].kind;
             if(studioTerrainBrushMode(k)&&std::none_of(brushes.begin(),brushes.end(),[&](const StudioTerrainBrush& b){return b.node==i;}))return false;
             if(k=="api:Space:Space::level:float,float,float,float,float"||k=="api:Space:Space::hole:float,float,float,bool"||
-                k=="space:sourced-land"||k=="space:sourced-region"||(i!=terrain&&k=="api:Space:Space::land:uint,uint,float,float,float,bool"))return false;
+                k=="space:sourced-land"||k=="space:sourced-region"||(i!=terrain&&studioSeededTerrain(k))||k.starts_with("api:Space:Space::flatten:"))return false;
         }
         return true;
     }
@@ -145,7 +147,7 @@ namespace nx
                 const bool spawn3=call=="Space::spawn"||k=="spawn:box"||k=="spawn:plane";
                 const bool spawn2=call=="Scene::spawn";
                 const bool asset=k=="actor:spawn-asset";
-                const bool land=call=="Space::land";
+                const bool land=studioSeededTerrain(k);
                 const bool generator=land||k=="space:sourced-land"||k=="space:sourced-region"||k=="space:add-copy"||k=="space:set-copy"||call=="Space::endlessLand"||call=="Space::voxelHills"||call=="Space::voxels"||call=="Space::grass";
                 const bool load=call=="Scene::load"||call=="Space::load";
                 const bool drawing=k.starts_with("api:Canvas:")&&spec&&!spec->pure&&
@@ -173,17 +175,23 @@ namespace nx
                 {row.marker=true;row.reason="Literal spawn site; graph editable";}
                 else if(land)
                 {
-                    float seed=0,squares=0;std::string island;
-                    if(studioScriptScalar(g,ni,"seed",seed)&&studioScriptScalar(g,ni,"squares",squares)&&
-                       studioScriptScalar(g,ni,"spacing",row.spacing)&&studioScriptScalar(g,ni,"height",row.height)&&
-                       studioScriptScalar(g,ni,"roughness",row.roughness)&&(studioScriptInput(g,ni,"island",island)||
-                        (std::none_of(g.links.begin(),g.links.end(),[&](const auto& l){return l.to==ni&&l.input=="island";})&&(island="false")=="false"))&&
-                       (island=="true"||island=="false")&&seed>=0&&seed<=16777216.f&&std::floor(seed)==seed&&
-                       squares>=32&&squares<=256&&std::fmod(squares,32.f)==0&&row.spacing>0&&row.spacing<=100&&
+                    float seed=0,squares=0,reach=0;std::string island="false";
+                    row.endless=call=="Space::endlessLand";
+                    const bool dimensions=row.endless?
+                        (studioScriptScalar(g,ni,"reach",reach)&&reach>=1&&reach<=12&&std::floor(reach)==reach):
+                        (studioScriptScalar(g,ni,"squares",squares)&&squares>=32&&squares<=256&&std::floor(squares)==squares&&
+                         (studioScriptInput(g,ni,"island",island)||
+                          (std::none_of(g.links.begin(),g.links.end(),[&](const auto& l){return l.to==ni&&l.input=="island";})&&(island="false")=="false"))&&
+                         (island=="true"||island=="false"));
+                    if(dimensions&&studioScriptScalar(g,ni,"seed",seed)&&studioScriptScalar(g,ni,"spacing",row.spacing)&&
+                       studioScriptScalar(g,ni,"height",row.height)&&studioScriptScalar(g,ni,"roughness",row.roughness)&&
+                       seed>=0&&seed<=16777216.f&&std::floor(seed)==seed&&row.spacing>=0.25f&&row.spacing<=100&&
                        std::abs(row.height)<=1000&&row.roughness>=0&&row.roughness<=1)
                     {
-                        row.terrain=true;row.seed=static_cast<unsigned>(seed);row.squares=static_cast<unsigned>(squares);
-                        row.island=island=="true";row.reason="Literal terrain site; preview eligible";
+                        row.terrain=true;row.seed=static_cast<unsigned>(seed);
+                        row.squares=row.endless?0u:std::clamp((static_cast<unsigned>(squares)+63u)/64u*64u,64u,256u);
+                        row.reach=row.endless?static_cast<unsigned>(reach):2u;
+                        row.island=island=="true";row.reason=row.endless?"Seeded streamed terrain; preview eligible":"Literal terrain site; preview eligible";
                     }
                     else row.reason="Terrain inputs not statically resolved";
                 }

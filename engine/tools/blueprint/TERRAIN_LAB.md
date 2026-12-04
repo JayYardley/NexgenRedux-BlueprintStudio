@@ -35,3 +35,7 @@ For a screen with one literal finite Space.land generator, Scene > Terrain cycle
 ### Brush stroke controls
 
 Drag in Top view, release to save one stroke, Escape to discard. Each stroke is bounded to 32 dabs and the total to 256; repeat strokes to continue. Sampling uses half the radius in world units. Strength cycles 25/50/75/100%, applied as up to 2 metres of raise/lower or as smooth/paint blend. The Paint mode exposes the existing RGB/alpha picker through its swatch. Perspective and streamed callback terrain remain separate outstanding work.
+
+### Perspective and seeded streamed terrain
+
+The Terrain generator button switches the left palette to an inspector for a single literal finite or seeded endless generator. Edit seed, effective size/reach, spacing, height and roughness; finite land also has an island toggle. Enter commits, Escape cancels; wired values require graph editing. The engine rounds finite terrain sizes to 64-square multiples. Brushes now work in single Perspective or Top view. The isolated preview streams seeded endless terrain around the viewport focus, with reach capped at three for preview only; exported gameplay retains the authored reach. Native brush edits persist across streaming. Stroke and generator limits are 64/512 dabs respectively, subject to graph and engine memory limits. Arbitrary script-driven region/height callbacks still require Play. Perspective picking is bounded sampled heightfield intersection, not exact arbitrary triangle picking.

@@ -2742,7 +2742,8 @@ namespace nx
             for(const auto& site:sites)if(site.terrain){terrain=&site;++count;}
             if(count==1&&terrain)
             {
-                m_sceneScriptTerrain=space.makeLand(terrain->seed,terrain->squares,terrain->spacing,terrain->height,terrain->roughness,terrain->island);
+                m_sceneScriptTerrain=terrain->endless?space.makeEndlessLand(terrain->seed,terrain->spacing,terrain->height,terrain->roughness,std::min(terrain->reach,3u)):
+                    space.makeLand(terrain->seed,terrain->squares,terrain->spacing,terrain->height,terrain->roughness,terrain->island);
                 std::vector<StudioTerrainBrush> brushes;size_t last=0;
                 m_sceneTerrainEditable=m_sceneScriptTerrain&&studioTerrainBrushes(m_document.graphs[terrain->graph],terrain->node,brushes,last);
                 if(m_sceneTerrainEditable)for(const auto& b:brushes)
@@ -3538,6 +3539,7 @@ namespace nx
                 space.setFar(reach*2.f);
             }
             else space.setFar(std::max(400.f,d*4.f));
+            if(m_sceneScriptTerrain&&space.streaming())space.streamEditorLand(m_placement3D?focus:Vec3(m_sceneOrthoX,0,m_sceneOrthoY));
             space.m_editorSky=m_sceneSky&&m_placement3D;
             space.m_editorGrid=m_sceneGrid&&m_placement3D;space.m_editorGridHeight=m_placementHeight;
             space.m_editorGridX=0;space.m_editorGridZ=0;
@@ -3757,10 +3759,23 @@ namespace nx
         }
         c.clip(12,kHeight-36,kWidth-24,28);c.text(*m_font,m_status.c_str(),12,kHeight-32,muted);c.noClip();
     }
+    bool BlueprintWorkspace::terrainBrushPoint(float x,float y,float* point) const
+    {
+        if(!m_placementWorld||!m_placementReady||m_sceneFourViews||m_sceneView>1)return false;
+        const auto& space=m_placementWorld->space();
+        if(!m_placement3D)
+        {
+            if(!sceneWorldPoint(x,y,0,point))return false;
+            point[1]=space.heightAt(point[0],point[2]);return point[1]>-9e5f;
+        }
+        Vec3 hit;
+        if(!space.pickEditorLand(space.cameraPlace(),space.rayThrough({x+modalX(),y+modalY()}),std::max(400.f,m_placementDistance*4.f),hit))return false;
+        point[0]=hit.x;point[1]=hit.y;point[2]=hit.z;return true;
+    }
     void BlueprintWorkspace::updateTerrainStroke(float x,float y,bool left)
     {
         if(m_sceneTerrainStroke.empty())return;
-        if(!m_placementWorld||m_sceneTerrainRevision!=m_document.revision()||m_sceneView!=1||m_placement3D||m_sceneFourViews)
+        if(!m_placementWorld||m_sceneTerrainRevision!=m_document.revision()||m_sceneView>1||m_sceneFourViews)
         {releasePlacementPreview();m_status="Terrain stroke cancelled: viewport or document changed.";return;}
         const float radii[]={4,8,16,32},strengths[]={0.25f,0.5f,0.75f,1.f};
         const float radius=radii[m_sceneTerrainRadius],strength=strengths[m_sceneTerrainStrength];
@@ -3777,7 +3792,7 @@ namespace nx
         }
         const auto layout=sceneLayout();
         if(!in(x,y,layout.left,layout.top,layout.right,layout.bottom))return;
-        float point[3]={};if(!sceneWorldPoint(x,y,0,point)||std::abs(point[0])>m_sceneTerrainHalf||std::abs(point[2])>m_sceneTerrainHalf)return;
+        float point[3]={};if(!terrainBrushPoint(x,y,point)||std::abs(point[0])>m_sceneTerrainHalf||std::abs(point[2])>m_sceneTerrainHalf)return;
         const float step=radius*0.5f;
         // Resample in world units, not at frame rate. Bound work per frame and per stroke.
         for(unsigned i=0;i<4&&m_sceneTerrainStroke.size()<m_sceneTerrainDabLimit;++i)
@@ -3861,6 +3876,26 @@ namespace nx
         const auto& assets=m_document.visualAssets();
         const auto beginDrag=[&](const std::string& id,const std::string& primitive){cancelVisualPlacement();m_placementAsset=id;m_placementPrimitive=primitive;m_placementDragging=true;m_placementDragRevision=m_document.revision();m_status="Drag into the viewport and release to place.";NX_INFO("Blueprint Studio: scene palette drag started");};
         const auto& raw=s.input->raw();
+        if(click&&in(gx,gy,8,388,m_sceneLeftWidth-4,418)){m_sceneTerrainInspector=!m_sceneTerrainInspector;return;}
+        if(m_sceneTerrainInspector&&gx<m_sceneLeftWidth&&gy>=98&&gy<388)
+        {
+            if(click)
+            {
+                const auto sites=studioScriptObjects(m_document,owner);
+                for(const auto& site:sites)if(site.terrain)
+                {
+                    const char* keys[]={"seed",site.endless?"reach":"squares","spacing","height","roughness","island"};
+                    const auto row=static_cast<unsigned>((gy-98)/46);
+                    if(row>=6||(site.endless&&row==5))return;
+                    if(row==5){m_document.editTerrainGenerator(site.graph,site.node,"island",site.island?"false":"true",m_status);return;}
+                    m_sceneTerrainGraph=site.graph;m_sceneTerrainNode=site.node;m_sceneTerrainProperty=keys[row];
+                    m_sceneTerrainRevision=m_document.revision();
+                    m_visualText=row==0?std::to_string(site.seed):row==1?std::to_string(site.endless?site.reach:site.squares):row==2?sceneNumber(site.spacing):row==3?sceneNumber(site.height):sceneNumber(site.roughness);
+                    m_sceneInlineReplace=true;m_visualInput=29;s.input->setTyping(true);m_status="Enter applies generator value; Escape cancels.";return;
+                }
+            }
+            return;
+        }
         auto& assignments=m_sceneLayerView?m_sceneLayers:m_sceneFolders;
         if(click&&in(gx,gy,kWidth-82,77,kWidth-6,106))
         {
@@ -4059,9 +4094,9 @@ namespace nx
             {startRGB(blueprintRGBHex(m_sceneTerrainColor),true,m_sceneTerrainAlpha);m_visualInput=28;return;}
             if(in(gx,gy,8,490,m_sceneLeftWidth-4,518))
             {
-                if(!m_sceneTerrainEditable){m_sceneTerrainBrush=0;m_status="Terrain brushes require one literal finite land generator with supported startup edits.";return;}
+                if(!m_sceneTerrainEditable){m_sceneTerrainBrush=0;m_status="Terrain brushes require one literal seeded land generator with supported startup edits.";return;}
                 m_sceneTerrainBrush=(m_sceneTerrainBrush+1)%5;
-                if(m_sceneTerrainBrush){m_sceneFourViews=false;setSceneView(1);m_placementReady=false;m_status="Drag on terrain in Top view; release commits one undoable stroke.";}
+                if(m_sceneTerrainBrush){m_sceneFourViews=false;if(m_sceneView>1)setSceneView(1);m_placementReady=false;m_status="Drag in Perspective or Top view; release commits one undoable stroke.";}
                 else m_status="Terrain brush disabled.";
                 return;
             }
@@ -4116,16 +4151,16 @@ namespace nx
         if(m_sceneTerrainBrush&&click&&!m_sceneOrbit&&!m_scenePan&&!raw.mouseButtons[1]&&
             in(x,y,layout.left,layout.top,layout.right,layout.bottom))
         {
-            if(!m_sceneTerrainEditable||!m_placementWorld||m_placement3D||m_sceneView!=1||m_sceneFourViews)
-            {m_status="Use a single Top view and eligible finite terrain for brushes.";return;}
-            float point[3]={};if(!sceneWorldPoint(x,y,0,point))return;
+            if(!m_sceneTerrainEditable||!m_placementWorld||m_sceneView>1||m_sceneFourViews)
+            {m_status="Use a single Perspective or Top view and eligible seeded terrain for brushes.";return;}
+            float point[3]={};if(!terrainBrushPoint(x,y,point))return;
             const auto sites=studioScriptObjects(m_document,owner);
             for(const auto& site:sites)if(site.terrain)
             {
-                const float half=static_cast<float>(site.squares)*site.spacing*0.5f;
+                const float half=site.endless?std::min(99999.f,30000.f*site.spacing):static_cast<float>(site.squares)*site.spacing*0.5f;
                 if(std::abs(point[0])>half||std::abs(point[2])>half){m_status="Brush is outside the terrain.";return;}
                 std::vector<StudioTerrainBrush> existing;size_t last=0;
-                if(!studioTerrainBrushes(m_document.graphs[site.graph],site.node,existing,last)||existing.size()>=256)
+                if(!studioTerrainBrushes(m_document.graphs[site.graph],site.node,existing,last)||existing.size()>=512)
                 {m_status="Terrain brush limit reached or unsupported edits.";return;}
                 const float radii[]={4,8,16,32},strengths[]={0.25f,0.5f,0.75f,1.f};
                 const float radius=radii[m_sceneTerrainRadius],strength=strengths[m_sceneTerrainStrength];
@@ -4135,7 +4170,7 @@ namespace nx
                 else if(m_sceneTerrainBrush==3)space.smooth(point[0],point[2],radius,strength);
                 else space.paint(point[0],point[2],radius,{color.r,color.g,color.b,m_sceneTerrainAlpha},strength);
                 m_sceneTerrainGraph=site.graph;m_sceneTerrainNode=site.node;m_sceneTerrainHalf=half;
-                m_sceneTerrainRevision=m_document.revision();m_sceneTerrainDabLimit=std::min<size_t>(32,256-existing.size());
+                m_sceneTerrainRevision=m_document.revision();m_sceneTerrainDabLimit=std::min<size_t>(64,512-existing.size());
                 m_sceneTerrainStroke={{point[0],point[2]}};m_status="Terrain stroke: release to commit, Escape to cancel.";
                 return;
             }
@@ -4151,7 +4186,9 @@ namespace nx
         c.push();c.translate(-ox,-oy);
         c.rect(0,0,kWidth,kHeight,studioCanvas);c.rect(0,0,kWidth,76,studioChrome);
         c.text(*m_font,("SCENE / "+assetScreen()).c_str(),520,9,accent);
-        c.rect(0,76,m_sceneLeftWidth,kBottom-76,studioPanel);studioSection(c,1,76,m_sceneLeftWidth-1,21);c.text(*m_font,"PLACE ACTORS",12,78,accent);
+        c.rect(0,76,m_sceneLeftWidth,kBottom-76,studioPanel);studioSection(c,1,76,m_sceneLeftWidth-1,21);c.text(*m_font,m_sceneTerrainInspector?"TERRAIN GENERATOR":"PLACE ACTORS",12,78,accent);
+        if(!m_sceneTerrainInspector)
+        {
         drawInspectorField(c,8,98,m_sceneLeftWidth-16,21,m_scenePaletteQuery.empty()?"Search actors...":m_scenePaletteQuery,false);
         const auto palette=scenePalette(m_document,m_scenePaletteCategory,m_scenePaletteQuery);
         const auto first=std::min(m_scenePaletteFirst,palette.size()>4?palette.size()-4:0);
@@ -4164,7 +4201,25 @@ namespace nx
         if(palette.empty())c.text(*m_font,"No matching actors",12,136,muted);
         c.rect(8,258,m_sceneLeftWidth-12,20,studioAction);c.text(*m_font,(std::string(scenePaletteCategories[m_scenePaletteCategory])+"  v / "+std::to_string(palette.size())).c_str(),12,258,text);
         button(8,280,m_sceneLeftWidth-12,"New actor class");button(8,314,m_sceneLeftWidth-12,"New UI widget");button(8,346,m_sceneLeftWidth-12,"+ Launch pad example");
-        c.paragraph(*m_font,"Drag actors into the viewport. Select an instance to edit its class or graph.",12,388,m_sceneLeftWidth-24,muted);
+        }
+        else
+        {
+            const auto terrainSites=studioScriptObjects(m_document,assetScreen());
+            const auto found=std::find_if(terrainSites.begin(),terrainSites.end(),[](const StudioScriptObject& site){return site.terrain;});
+            if(found==terrainSites.end())c.paragraph(*m_font,"No literal seeded terrain. Add Space.land or Space.endlessLand in On Enter.",12,112,m_sceneLeftWidth-24,muted);
+            else
+            {
+                const auto& site=*found;
+                const std::string labels[]={"Seed",site.endless?"Streaming reach":"Squares (effective)","Spacing (m)","Height (m)","Roughness","Island"};
+                const std::string values[]={std::to_string(site.seed),std::to_string(site.endless?site.reach:site.squares),sceneNumber(site.spacing),sceneNumber(site.height),sceneNumber(site.roughness),site.island?"On":"Off"};
+                for(unsigned row=0;row<(site.endless?5u:6u);++row)
+                {
+                    const float yy=98+46.f*row;c.text(*m_font,labels[row].c_str(),12,yy,muted);
+                    drawInspectorField(c,8,yy+18,m_sceneLeftWidth-16,24,values[row],false);
+                }
+            }
+        }
+        button(8,388,m_sceneLeftWidth-12,m_sceneTerrainInspector?"Show actor palette":"Terrain generator...");
         button(8,420,m_sceneLeftWidth-12,m_sceneScriptView?"Show placed actors":"Script objects / audit");
         button(8,456,m_sceneLeftWidth-12,"Edit native scene file");
         const char* brushNames[]={"Terrain: Off","Terrain: Raise","Terrain: Lower","Terrain: Smooth","Terrain: Paint"};
@@ -4358,6 +4413,7 @@ namespace nx
             c.pop();
         }
         if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const std::string menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual",m_sceneRayPreview?"Ray preview: On":"Ray preview: Off",m_sceneRayReflections?"Reflections: On":"Reflections: Off","Ray samples: "+std::to_string(m_sceneRaySamples),m_sceneRayOcclusion?"Ray occlusion: On":"Ray occlusion: Off","Lighting inspector..."};c.rect(m_sceneLeftWidth+4,108,200,392,studioChrome);for(unsigned i=0;i<14;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:i==8?m_sceneSharedPivot:i==9?m_sceneRayPreview:i==10?m_sceneRayReflections:i==11?m_sceneRayPreview:i==12?m_sceneRayOcclusion:false;const float yy=108+28.f*i;studioComboOption(c,*m_font,m_sceneLeftWidth+4,yy,200,menuNames[i],enabled,in(m_studioPointerX,m_studioPointerY,m_sceneLeftWidth+4,yy,m_sceneLeftWidth+204,yy+28),28);}c.pop();}
+        if(m_visualInput==29){c.roundRect(370,270,540,110,6,studioChrome);c.text(*m_font,("Terrain "+m_sceneTerrainProperty+" (Enter to apply)").c_str(),390,282,accent);drawEntryText(c,m_visualText.c_str(),390,322,text,true);return;}
         if(m_visualInput==26||m_visualInput==28){drawRGB(c);return;}
         if(m_visualInput==27)
         {
@@ -6017,6 +6073,21 @@ namespace nx
     void BlueprintWorkspace::updateVisualLibrary(Services& s,float x,float y,bool left,bool click,unsigned pressed)
     {
         auto& input=*s.input;
+        if(m_visualInput==29)
+        {
+            for(u32 i=0;i<input.typedCount();++i)
+            {
+                const auto ch=input.typed(i);
+                if(ch==13)
+                {
+                    if(m_document.revision()!=m_sceneTerrainRevision){m_status="Generator changed; reopen inspector.";m_visualInput=0;input.setTyping(false);return;}
+                    if(m_document.editTerrainGenerator(m_sceneTerrainGraph,m_sceneTerrainNode,m_sceneTerrainProperty,m_visualText,m_status)){m_visualInput=0;input.setTyping(false);m_status="Terrain regenerated; Ctrl+Z restores the previous generator.";}return;
+                }
+                if(ch==8){if(m_sceneInlineReplace)m_visualText.clear();else if(!m_visualText.empty())m_visualText.pop_back();m_sceneInlineReplace=false;}
+                else if(ch>=32){if(m_sceneInlineReplace)m_visualText.clear();m_sceneInlineReplace=false;appendCharacter(m_visualText,ch,32);}
+            }
+            return;
+        }
         if(m_visualInput==28)
         {
             unsigned colour=0;updateRGB(input,x,y,left,click,colour);

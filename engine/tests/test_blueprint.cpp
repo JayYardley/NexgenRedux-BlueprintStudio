@@ -6681,3 +6681,21 @@ NX_TEST(nativeTerrainRegionBufferCallbackRuntime)
     const auto west=space.groundColor(-40,6),east=space.groundColor(20,6);
     NX_EXPECT(west.r>0.99f&&west.g<0.01f&&east.r>0.99f&&east.b<0.01f);
 }
+
+NX_TEST(nativeSeededStreamTerrainBrushAndPicking)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    bool ok=doc.addNode(0,"api:Space:Space::endlessLand:uint,float,float,float,uint",0,0,error)&&doc.connect(0,0,"then",1,"in",error)&&doc.setInputValue(0,1,"seed","12",error)&&doc.setInputValue(0,1,"spacing","2",error)&&doc.setInputValue(0,1,"height","0",error)&&doc.setInputValue(0,1,"roughness","0",error)&&doc.setInputValue(0,1,"reach","2",error)&&doc.appendTerrainBrush(0,1,1,0,0,8,3,"",error)&&doc.addNode(2,"render:space",0,0,error)&&doc.connect(2,0,"then",1,"in",error)&&compileBlueprint(doc,source,error);
+    if(!ok){NX_ERROR("Streamed terrain brush: %s",error.c_str());NX_EXPECT(false);return;}
+    Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+    rig.platform.files["project/main/screen.json"]="{\"title\":\"Streamed brush\"}";rig.platform.files["project/main/main.as"]=source;
+    if(!rig.screens.init(rig.services,"project","main")){NX_EXPECT(false);return;}
+    rig.step(1);if(rig.screens.failed()||!rig.services.world){NX_EXPECT(false);return;}
+    auto& space=rig.services.world->space();
+    space.streamEditorLand({0,0,0});NX_EXPECT(space.streaming()&&space.regions()>0);
+    const float raised=space.heightAt(0,0);NX_EXPECT(raised>2.9f);
+    Vec3 hit;NX_EXPECT(space.pickEditorLand({0,20,0},{0,-1,0},100,hit)&&fabsf(hit.y-raised)<0.01f);
+    NX_EXPECT(!space.pickEditorLand({0,20,0},{0,1,0},100,hit));
+    space.streamEditorLand({2048,0,2048});space.streamEditorLand({0,0,0});
+    NX_EXPECT(fabsf(space.heightAt(0,0)-raised)<0.01f);
+}

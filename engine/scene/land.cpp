@@ -459,6 +459,47 @@ namespace nx
         return fmaxf(h, flat);
     }
 
+    void Space::streamEditorLand(const Vec3& focus)
+    {
+        if(!streaming())return;
+        m_focusCount=1;m_focus[0]=focus;m_focusTo[0]=focus;stream();
+    }
+
+    bool Space::pickEditorLand(const Vec3& eye,const Vec3& direction,float distance,Vec3& hit) const
+    {
+        if(!m_landOn||!(distance>0)||!(m_shape.spacing>0))return false;
+        const Vec3 ray=direction.normalized();
+        if(!(ray.dot(ray)>0.5f))return false;
+        const float half=m_shape.squares?landSize()*0.5f:fminf(99999.f,30000.f*m_shape.spacing);
+        float first=0,last=fminf(distance,100000.f);
+        const auto clip=[&](float origin,float velocity)
+        {
+            if(fabsf(velocity)<1e-7f)return origin>=-half&&origin<=half;
+            float a=(-half-origin)/velocity,b=(half-origin)/velocity;
+            if(a>b){const float temp=a;a=b;b=temp;}
+            first=fmaxf(first,a);last=fminf(last,b);return last>=first;
+        };
+        if(!clip(eye.x,ray.x)||!clip(eye.z,ray.z)||last<first)return false;
+        const float horizontal=sqrtf(ray.x*ray.x+ray.z*ray.z);
+        const float stride=horizontal>1e-6f?m_shape.spacing*0.25f/horizontal:last-first+1.f;
+        const auto delta=[&](float t){const auto p=eye+ray*t;return p.y-heightAt(p.x,p.z);};
+        float previous=first;
+        if(!(delta(first)>=0))return false;
+        for(unsigned i=0;i<4096&&previous<last;++i)
+        {
+            const float next=fminf(previous+stride,last);
+            if(!(next>previous))break;
+            if(delta(next)<=0)
+            {
+                float lo=previous,hi=next;
+                for(unsigned j=0;j<16;++j){const float mid=(lo+hi)*0.5f;if(delta(mid)>0)lo=mid;else hi=mid;}
+                hit=eye+ray*hi;hit.y=heightAt(hit.x,hit.z);return hit.y>-9e5f;
+            }
+            previous=next;
+        }
+        return false;
+    }
+
     Vec3 Space::normalAt(float x, float z) const
     {
         if (!m_landOn)
