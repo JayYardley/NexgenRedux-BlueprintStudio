@@ -681,6 +681,100 @@ namespace nx
             std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
             BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;document=std::move(checked);error.clear();return true;
         }
+        if(id=="lighting-lab")
+        {
+            candidate.name="Lighting Lab";
+            bool ok=candidate.editVariableDeclaration("Screen","field lamp:Entity@",error)&&
+                candidate.editVariableDeclaration("Screen","field elapsed:float=0",error)&&
+                candidate.editVariableDeclaration("Screen","field night:bool=false",error)&&
+                candidate.editVariableDeclaration("Screen","field reflections:bool=true",error);
+            const auto fn=[&](const char* title)
+            {const auto g=candidate.graphs.size();ok=ok&&candidate.addFunction(title,error);return g;};
+            const auto gallery=fn("BuildGallery"),lighting=fn("UpdateLighting"),hud=fn("DrawHUD");
+            ok=ok&&candidate.setFunctionSignature(lighting,{{"dt","float"}},"void",error)&&candidate.setFunctionSignature(hud,{{"surface","Canvas@"}},"void",error);
+            const auto add=[&](size_t g,const char* kind,float x,float y,const char* target="")
+            {const auto n=candidate.graphs[g].nodes.size();if(ok)ok=candidate.addNode(g,kind,x,y,error,target);return n;};
+            const auto variable=[&](size_t g,const char* variableName,bool set,float x,float y)
+            {const auto n=candidate.graphs[g].nodes.size();if(ok)ok=candidate.addVariableNode(g,variableName,false,set,x,y,error);return n;};
+            const auto val=[&](size_t g,size_t n,const char* pin,const char* value){if(ok)ok=candidate.setInputValue(g,n,pin,value,error);};
+            const auto wire=[&](size_t g,size_t a,const char* out,size_t b,const char* in){if(ok)ok=candidate.connect(g,a,out,b,in,error);};
+            const auto chain=[&](size_t g,size_t a,size_t b){wire(g,a,"then",b,"in");};
+            const auto note=[&](size_t g,const char* label)
+            {if(!ok)return;std::vector<size_t> members;for(size_t n=0;n<candidate.graphs[g].nodes.size();++n)members.push_back(n);ok=candidate.addComment(g,members,label,error);};
+            const auto build=add(0,"call:function",340,60,"BuildGallery");chain(0,0,build);
+            const auto tick=add(1,"call:function",340,60,"UpdateLighting"),delta=add(1,"event:delta",24,250);
+            chain(1,0,tick);wire(1,delta,"value",tick,"arg_dt");
+            const auto canvas=add(2,"event:canvas",24,250),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60),draw=add(2,"call:function",1060,60,"DrawHUD");
+            chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);chain(2,render,draw);wire(2,canvas,"value",draw,"arg_surface");
+            const auto floor=add(gallery,"spawn:plane",340,60),floorMaterial=add(gallery,"api:Entity:material:Entity@,float,float",700,60),shadows=add(gallery,"api:Space:Space::shadows:float,float",1060,60);
+            chain(gallery,0,floor);val(gallery,floor,"name","Gallery floor");val(gallery,floor,"size","30,1,30");val(gallery,floor,"color","0.23,0.29,0.36,1");
+            chain(gallery,floor,floorMaterial);wire(gallery,floor,"result",floorMaterial,"target");val(gallery,floorMaterial,"metal","0.18");val(gallery,floorMaterial,"rough","0.46");
+            chain(gallery,floorMaterial,shadows);val(gallery,shadows,"strength","0.8");val(gallery,shadows,"distance","24");
+            struct Sample{const char* name;const char* at;const char* color;const char* metal;const char* rough;const char* solid;};
+            constexpr Sample samples[]={
+                {"Polished steel","-4,1.3,-2","0.8,0.86,0.92,1","1","0.12","SolidSphere"},
+                {"Brushed steel","0,1.3,-2","0.8,0.86,0.92,1","1","0.6","SolidSphere"},
+                {"Matte ceramic","4,1.3,-2","0.8,0.86,0.92,1","0","0.82","SolidSphere"},
+                {"Polished gold","-4,1.3,2","0.95,0.6,0.16,1","1","0.18","SolidSphere"},
+                {"Painted alloy","0,1.3,2","0.15,0.55,0.8,1","0.2","0.35","SolidSphere"},
+                {"Rough copper","4,1.3,2","0.85,0.31,0.18,1","0.85","0.76","SolidSphere"}};
+            size_t tail=shadows;
+            for(size_t n=0;n<sizeof(samples)/sizeof(samples[0]);++n)
+            {
+                const auto pedestal=add(gallery,"spawn:box",340,360+float(n)*300),entity=add(gallery,"api:Space:Space::spawn:Vec3",700,360+float(n)*300),name=add(gallery,"api:Entity:set_name:Entity@,string",1060,360+float(n)*300),shape=add(gallery,"api:Entity:shape:Entity@,Solid,Color",1420,360+float(n)*300),material=add(gallery,"api:Entity:material:Entity@,float,float",1780,360+float(n)*300);
+                chain(gallery,tail,pedestal);val(gallery,pedestal,"name",(std::string(samples[n].name)+" base").c_str());val(gallery,pedestal,"place",n<3?(n==0?"-4,0.25,-2":n==1?"0,0.25,-2":"4,0.25,-2"):(n==3?"-4,0.25,2":n==4?"0,0.25,2":"4,0.25,2"));
+                val(gallery,pedestal,"size","2.6,0.5,2.6");val(gallery,pedestal,"color","0.12,0.18,0.24,1");
+                chain(gallery,pedestal,entity);val(gallery,entity,"place",samples[n].at);
+                chain(gallery,entity,name);wire(gallery,entity,"result",name,"target");val(gallery,name,"value",samples[n].name);
+                chain(gallery,name,shape);wire(gallery,entity,"result",shape,"target");val(gallery,shape,"solid",samples[n].solid);val(gallery,shape,"color",samples[n].color);
+                chain(gallery,shape,material);wire(gallery,entity,"result",material,"target");val(gallery,material,"metal",samples[n].metal);val(gallery,material,"rough",samples[n].rough);tail=material;
+            }
+            const auto lamp=add(gallery,"spawn:box",340,2200),keep=variable(gallery,"lamp",true,700,2200),light=add(gallery,"api:Entity:light:Entity@,Color,float,bool",1060,2200),glow=add(gallery,"api:Entity:set_glowing:Entity@,float",1420,2200);
+            chain(gallery,tail,lamp);val(gallery,lamp,"name","Orbiting key light");val(gallery,lamp,"place","0,3,5");val(gallery,lamp,"size","0.24,0.24,0.24");val(gallery,lamp,"color","1,0.8,0.44,1");
+            chain(gallery,lamp,keep);wire(gallery,lamp,"result",keep,"value");chain(gallery,keep,light);wire(gallery,lamp,"result",light,"target");val(gallery,light,"color","1,0.8,0.44,1");val(gallery,light,"range","10");val(gallery,light,"shadows","true");
+            chain(gallery,light,glow);wire(gallery,lamp,"result",glow,"target");val(gallery,glow,"value","0.8");
+            const auto fill=add(gallery,"spawn:box",1780,2200),fillLight=add(gallery,"api:Entity:light:Entity@,Color,float,bool",2140,2200);
+            chain(gallery,glow,fill);val(gallery,fill,"name","Cool fill light");val(gallery,fill,"place","-5,4,-4");val(gallery,fill,"size","0.24,0.24,0.24");val(gallery,fill,"color","0.2,0.55,1,1");chain(gallery,fill,fillLight);wire(gallery,fill,"result",fillLight,"target");val(gallery,fillLight,"color","0.2,0.55,1,1");val(gallery,fillLight,"range","12");val(gallery,fillLight,"shadows","false");
+            const auto elapsed=variable(lighting,"elapsed",false,24,260),sum=add(lighting,"add:float",340,260),setTime=variable(lighting,"elapsed",true,340,60);
+            wire(lighting,elapsed,"value",sum,"a");wire(lighting,0,"arg_dt",sum,"b");chain(lighting,0,setTime);wire(lighting,sum,"result",setTime,"value");
+            const auto toggle=[&](const char* variableName,const char* action,size_t prior,float x)
+            {
+                const auto old=variable(lighting,variableName,false,x,260),input=add(lighting,"api:Input:Input::pressed:string",x,460),inverse=add(lighting,"not:bool",x+360,260),choice=add(lighting,"select:bool",x+720,260),store=variable(lighting,variableName,true,x+720,60);
+                val(lighting,input,"action",action);wire(lighting,old,"value",inverse,"a");wire(lighting,input,"result",choice,"condition");wire(lighting,inverse,"result",choice,"true");wire(lighting,old,"value",choice,"false");chain(lighting,prior,store);wire(lighting,choice,"result",store,"value");return store;
+            };
+            const auto toggleNight=toggle("night","accept",setTime,700),toggleReflection=toggle("reflections","alternate",toggleNight,1780);
+            const auto night=variable(lighting,"night",false,24,720),reflection=variable(lighting,"reflections",false,24,940);
+            const auto tint=[&](const char* day,const char* dark,float x,float y)
+            {const auto n=add(lighting,"select:Color",x,y);wire(lighting,night,"value",n,"condition");val(lighting,n,"true",dark);val(lighting,n,"false",day);return n;};
+            const auto skyTop=tint("0.22,0.43,0.72,1","0.015,0.025,0.07,1",340,720),horizon=tint("0.65,0.79,0.9,1","0.055,0.08,0.14,1",700,720),sky=add(lighting,"api:Space:Space::sky:Color,Color",2860,60);
+            chain(lighting,toggleReflection,sky);wire(lighting,skyTop,"result",sky,"top");wire(lighting,horizon,"result",sky,"horizon");
+            const auto sunlight=tint("1,0.93,0.82,1","0.12,0.17,0.3,1",1060,720),sun=add(lighting,"api:Space:Space::sun:Vec3,Color",3220,60);
+            chain(lighting,sky,sun);wire(lighting,sunlight,"result",sun,"color");val(lighting,sun,"direction","0.5,0.75,0.35");
+            const auto ambSky=tint("0.48,0.57,0.7,1","0.09,0.12,0.2,1",1420,720),ambGround=tint("0.27,0.29,0.34,1","0.04,0.05,0.08,1",1780,720),ambient=add(lighting,"api:Space:Space::ambient:Color,Color",3580,60);
+            chain(lighting,sun,ambient);wire(lighting,ambSky,"result",ambient,"sky");wire(lighting,ambGround,"result",ambient,"ground");
+            const auto strength=add(lighting,"select:float",340,940),reflections=add(lighting,"api:Space:Space::reflections:float",3940,60);
+            wire(lighting,reflection,"value",strength,"condition");val(lighting,strength,"true","0.75");val(lighting,strength,"false","0");chain(lighting,ambient,reflections);wire(lighting,strength,"result",reflections,"strength");
+            const auto turns=add(lighting,"multiply:float",700,940),orbit=add(lighting,"math:orbit-position",1060,940),lampRef=variable(lighting,"lamp",false,1420,940),move=add(lighting,"api:Entity:set_place:Entity@,Vec3",4300,60);
+            wire(lighting,elapsed,"value",turns,"a");val(lighting,turns,"b","0.12");wire(lighting,turns,"result",orbit,"turns");val(lighting,orbit,"center","0,0,0");val(lighting,orbit,"radius","5");val(lighting,orbit,"height","3");
+            chain(lighting,reflections,move);wire(lighting,orbit,"result",move,"value");wire(lighting,lampRef,"value",move,"target");
+            const auto camera=add(lighting,"api:Space:Space::camera:Vec3,Vec3,float",4660,60);chain(lighting,move,camera);val(lighting,camera,"from","9,7,12");val(lighting,camera,"to","0,1,0");val(lighting,camera,"angle","55");
+            const auto font=add(hud,"api:Assets:Assets::font:string,uint",340,60),label=add(hud,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",700,60);
+            chain(hud,0,font);val(hud,font,"name","engine:freesans.sfn");val(hud,font,"size","24");
+            chain(hud,font,label);wire(hud,0,"arg_surface",label,"target");wire(hud,font,"result",label,"font");val(hud,label,"x","26");val(hud,label,"y","20");val(hud,label,"text","LIGHTING LAB | Accept: day/night  /  Alternate: reflections");val(hud,label,"color","1,1,1,1");
+            const auto statusNight=variable(hud,"night",false,24,260),statusReflection=variable(hud,"reflections",false,24,460),dayText=add(hud,"select:string",340,260),reflectionText=add(hud,"select:string",340,460),status=add(hud,"add:string",700,260),drawStatus=add(hud,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1060,60);
+            wire(hud,statusNight,"value",dayText,"condition");val(hud,dayText,"true","NIGHT  |  ");val(hud,dayText,"false","DAY  |  ");wire(hud,statusReflection,"value",reflectionText,"condition");val(hud,reflectionText,"true","REFLECTIONS ON");val(hud,reflectionText,"false","REFLECTIONS OFF");
+            wire(hud,dayText,"result",status,"a");wire(hud,reflectionText,"result",status,"b");chain(hud,label,drawStatus);wire(hud,0,"arg_surface",drawStatus,"target");wire(hud,font,"result",drawStatus,"font");wire(hud,status,"result",drawStatus,"text");val(hud,drawStatus,"x","26");val(hud,drawStatus,"y","54");val(hud,drawStatus,"color","0.3,0.85,0.95,1");
+            note(0,"START | Build the native lighting gallery.");note(1,"UPDATE | Advance time, apply lighting controls and orbit the key light.");note(2,"DRAW | Render the native world and status HUD.");
+            for(size_t g:{size_t(3),size_t(4),size_t(5)})note(g,"LIFECYCLE | Native screen owns its world and resources.");
+            note(gallery,"MATERIAL GALLERY | Six material samples, pedestals, shadow configuration and two native point lights.");
+            note(lighting,"LIGHTING | Accept toggles day/night, alternate toggles reflections. Native sky, sun, ambient and orbiting light; no forced hardware ray tracing.");
+            note(hud,"HUD | Display the actual day/night and reflection state.");
+            if(!ok)return false;
+            std::string source,bytes;
+            if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
+            BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;
+            document=std::move(checked);error.clear();return true;
+        }
         if(id=="cinematic")
         {
             candidate.name="Cinematic Showcase";std::string sequence;
@@ -1295,7 +1389,7 @@ namespace nx
     }
     bool blueprintStageTemplateMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
     {
-        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"||id=="digger"){error.clear();return true;}
+        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"||id=="digger"||id=="lighting-lab"){error.clear();return true;}
         if(id=="redux-tiles")
         {
             if(!blueprintAssetRoot(root)||!ensure(p,root+"/Screen")||!ensure(p,root+"/Screen/asset")||!ensure(p,root+"/Screen/asset/reference"))

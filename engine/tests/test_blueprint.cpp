@@ -2914,6 +2914,32 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
         NX_EXPECT(blueprintExportPackage(r.platform,doc,"extra-template.bp.zip",error));BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"extra-template.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
     }
 }
+NX_TEST(nativeLightingLabTemplateUsesNativeMaterialsAndMovingLight)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    if(!blueprintProjectTemplate("lighting-lab",doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Lighting Lab: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto& graph:doc.graphs)NX_EXPECT(!graph.comments.empty());
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,doc.assetRoot,"lighting-lab",error));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Lighting Lab\"}";
+    r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+    r.step(60);NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;
+    auto& world=*r.services.world;
+    const auto steel=world.findNamed("Polished steel"),ceramic=world.findNamed("Matte ceramic"),lamp=world.findNamed("Orbiting key light");
+    NX_EXPECT(steel&&ceramic&&lamp);if(!steel||!ceramic||!lamp)return;
+    const auto* polished=world.space().getAppearance(steel);const auto* matte=world.space().getAppearance(ceramic);
+    NX_EXPECT(polished&&matte&&polished->material&&matte->material&&std::abs(polished->metal-1)<0.01f&&std::abs(matte->rough-0.82f)<0.01f);
+    const auto* spatial=world.space().getSpatial(lamp);NX_EXPECT(spatial);if(!spatial)return;
+    const Vec3 start=spatial->place;
+    r.step(60);NX_EXPECT((world.space().getSpatial(lamp)->place-start).length()>0.5f);
+    r.platform.state.keys[static_cast<size_t>(Key::Space)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Space)]=false;
+    r.platform.state.keys[static_cast<size_t>(Key::Shift)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Shift)]=false;r.step(3);NX_EXPECT(!r.screens.failed());
+    NX_EXPECT(blueprintExportPackage(r.platform,doc,"lighting-lab.bp.zip",error));
+    BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"lighting-lab.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
+}
+
 NX_TEST(nativeStudioPixelFontAndGameSoundPresets)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;

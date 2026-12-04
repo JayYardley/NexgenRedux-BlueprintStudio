@@ -157,6 +157,11 @@ namespace nx
                 for(unsigned i=0;i<7;++i)c.rect(14+10.5f*i,16,8,8,i<5?green:studioBorder);
                 c.roundRect(14,32,30,16,3,studioRaised);c.roundRect(50,32,36,16,3,studioAction);
             }
+            else if(type==10)
+            {
+                c.rect(0,36,100,28,studioChrome);c.circle(20,13,6,gold);
+                for(unsigned i=0;i<3;++i){c.rect(15+30.f*i,45,15,7,studioRaised);c.circle(22+30.f*i,33,11,i==0?cyan:i==1?gold:violet);c.circle(19+30.f*i,29,3,Color{0.96f,0.96f,1,1});}
+            }
             else if(type>=8)
             {
                 for(unsigned row=0;row<4;++row)for(unsigned col=0;col<7;++col)
@@ -12037,8 +12042,8 @@ namespace nx
                 if(!m_browsing){m_projectCreate=0;input.setTyping(false);}
                 m_left=left;return;
             }
-            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles","digger"};
-            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles","Digger"};
+            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles","digger","lighting-lab"};
+            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles","Digger","Lighting Lab"};
             if(click&&in(x,y,28,166,250,302))
             {
                 if(y<206)m_projectPage=0;else if(y>=214&&y<254)m_projectPage=1;else if(y>=262)m_projectPage=2;else {m_left=left;return;}
@@ -12092,6 +12097,8 @@ namespace nx
                 if(click&&in(x,y,280,544,965,590)){m_projectName.clear();input.setTyping(true);}
                 if(click&&in(x,y,980,544,1235,590)){createTemplate(s,templateIds[m_projectCreate-1],m_projectName);m_left=left;return;}
             }
+            if(m_projectPage==1&&click&&in(x,y,980,502,1235,537))
+            {selectTemplate(11);m_left=left;return;}
             if(m_projectPage==1&&click&&in(x,y,610,502,965,537))
             {selectTemplate(10);m_left=left;return;}
             if(m_projectPage==1&&click&&in(x,y,280,166,1240,508))
@@ -13539,6 +13546,9 @@ namespace nx
                     c.roundRect(610,502,355,35,5,m_projectCreate==10?Color{0.18f,0.29f,0.41f,1}:studioPanel);
                     c.roundLine(610,502,355,35,5,1,m_projectCreate==10?accent:Color{0.22f,0.25f,0.29f,1});
                     studioTemplateThumbnail(c,9,910,506,46,26);c.text(*m_font,"Digger | Dig, collect, escape",624,510,text);
+                    c.roundRect(980,502,255,35,5,m_projectCreate==11?Color{0.18f,0.29f,0.41f,1}:studioPanel);
+                    c.roundLine(980,502,255,35,5,1,m_projectCreate==11?accent:Color{0.22f,0.25f,0.29f,1});
+                    studioTemplateThumbnail(c,10,1180,506,46,26);c.text(*m_font,"Lighting Lab",994,510,text);
                     if(m_projectCreate)
                     {
                         c.text(*m_font,"Project name",280,520,muted);
