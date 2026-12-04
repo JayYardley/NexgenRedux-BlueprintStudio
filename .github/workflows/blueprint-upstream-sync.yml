@@ -10,7 +10,8 @@ permissions:
   contents: read
 concurrency:
   group: blueprint-upstream-${{ github.ref }}
-  cancel-in-progress: false
+  # Superseded integration pushes must not occupy the queue after a real source fix.
+  cancel-in-progress: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/blueprint/integration-') }}
 jobs:
   refresh:
     if: github.repository_id == '1474112014' && (startsWith(github.head_ref, 'blueprint/integration-') || startsWith(github.ref, 'refs/heads/blueprint/integration-')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id)

@@ -26,3 +26,6 @@ Linux native release verification probes sccache before configuring and retries 
 
 ### Non-publishing release candidate verification
 Push an exact development revision to a branch named `blueprint/beta-8.9-candidate` (or another `blueprint/beta-*-candidate`) to run the full Native Blueprint workflow without triggering numbered release publication. Confirm the commit and successful required jobs before creating the numbered branch. The numbered release still independently enforces all native and platform-package gates. Use [Beta 8.9 interactive acceptance](BETA_8_9_ACCEPTANCE.md) to record manual results separately; never treat CI as hardware acceptance.
+
+### Superseded upstream integration runs
+New pushes to an integration branch cancel its older upstream-sync run, so corrected candidates do not wait behind obsolete builds. Standalone Native Blueprint and numbered release verification retain their existing cancellation policy and test coverage. Catalogue refresh uses non-forced pushes; promotion still requires exact-revision verification.

@@ -249,3 +249,5 @@ All tracked source conflict resolutions are staged. Record the real upstream par
 ## Native verification follow-up
 
 Catalogue regeneration at 37513318 passed 53 compiler tests, 1448 API nodes and 2025 total native catalogue entries. First native run 47262915280 exposed relocated formats/formats.h (fixed bcc08625) and MSVC C2360/C2361: scoped WM_SYSKEYDOWN/UP handler now prevents jumps across altKey initialization. Reverification required; no release or production promotion.
+
+The original sanitizer run also failed on the relocated formats header, already corrected. Integration verification was queued behind the obsolete run; enable same-branch supersession for upstream integration pushes only, retaining all jobs and release gates.
