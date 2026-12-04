@@ -1139,1697 +1139,1707 @@ class BP_Catalog0 : Screen
         // bp-node: api api:Effect:set:Effect@,uint,float
         (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test24(Effect@ bp_arg_arg0, uint bp_arg_arg1, Texture@ bp_arg_arg2)
+    void Test24(Effect@ bp_arg_arg0, uint bp_arg_arg1, Vec3 bp_arg_arg2)
+    {
+        // bp-node: api api:Effect:set:Effect@,uint,Vec3
+        (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2);
+    }
+    void Test25(Effect@ bp_arg_arg0, uint bp_arg_arg1, Color bp_arg_arg2)
+    {
+        // bp-node: api api:Effect:set:Effect@,uint,Color
+        (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2);
+    }
+    void Test26(Effect@ bp_arg_arg0, uint bp_arg_arg1, Texture@ bp_arg_arg2)
     {
         // bp-node: api api:Effect:texture:Effect@,uint,Texture@
         (bp_arg_arg0).texture(bp_arg_arg1, bp_arg_arg2);
     }
-    uint Test25(Mesh@ bp_arg_arg0)
+    uint Test27(Mesh@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).vertices);
     }
-    uint Test26(Mesh@ bp_arg_arg0)
+    uint Test28(Mesh@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).triangles);
     }
-    uint Test27(Mesh@ bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2, Color bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
+    uint Test29(Mesh@ bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2, Color bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
     {
         // bp-node: api api:Mesh:vertex:Mesh@,Vec3,Vec3,Color,float,float
         uint bp_value_3 = (bp_arg_arg0).vertex(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
         // bp-node: ret return
         return bp_value_3;
     }
-    void Test28(Mesh@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
+    void Test30(Mesh@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
     {
         // bp-node: api api:Mesh:triangle:Mesh@,uint,uint,uint
         (bp_arg_arg0).triangle(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    Vec3 Test29(Mesh@ bp_arg_arg0, uint bp_arg_arg1)
+    Vec3 Test31(Mesh@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Mesh:place:Mesh@,uint
         Vec3 bp_value_4 = (bp_arg_arg0).place(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_4;
     }
-    Vec3 Test30(Mesh@ bp_arg_arg0, uint bp_arg_arg1)
+    Vec3 Test32(Mesh@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Mesh:normal:Mesh@,uint
         Vec3 bp_value_5 = (bp_arg_arg0).normal(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_5;
     }
-    Color Test31(Mesh@ bp_arg_arg0, uint bp_arg_arg1)
+    Color Test33(Mesh@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Mesh:color:Mesh@,uint
         Color bp_value_6 = (bp_arg_arg0).color(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_6;
     }
-    void Test32(Mesh@ bp_arg_arg0, uint bp_arg_arg1, Vec3 bp_arg_arg2)
+    void Test34(Mesh@ bp_arg_arg0, uint bp_arg_arg1, Vec3 bp_arg_arg2)
     {
         // bp-node: api api:Mesh:setPlace:Mesh@,uint,Vec3
         (bp_arg_arg0).setPlace(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test33(Mesh@ bp_arg_arg0, uint bp_arg_arg1, Vec3 bp_arg_arg2)
+    void Test35(Mesh@ bp_arg_arg0, uint bp_arg_arg1, Vec3 bp_arg_arg2)
     {
         // bp-node: api api:Mesh:setNormal:Mesh@,uint,Vec3
         (bp_arg_arg0).setNormal(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test34(Mesh@ bp_arg_arg0, uint bp_arg_arg1, Color bp_arg_arg2)
+    void Test36(Mesh@ bp_arg_arg0, uint bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Mesh:setColor:Mesh@,uint,Color
         (bp_arg_arg0).setColor(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test35(Mesh@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    void Test37(Mesh@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Mesh:setUv:Mesh@,uint,float,float
         (bp_arg_arg0).setUv(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test36(Mesh@ bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2, Vec3 bp_arg_arg3, Vec3 bp_arg_arg4, Color bp_arg_arg5)
+    void Test38(Mesh@ bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2, Vec3 bp_arg_arg3, Vec3 bp_arg_arg4, Color bp_arg_arg5)
     {
         // bp-node: api api:Mesh:quad:Mesh@,Vec3,Vec3,Vec3,Vec3,Color
         (bp_arg_arg0).quad(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
     }
-    void Test37(Mesh@ bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2, Color bp_arg_arg3)
+    void Test39(Mesh@ bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2, Color bp_arg_arg3)
     {
         // bp-node: api api:Mesh:box:Mesh@,Vec3,Vec3,Color
         (bp_arg_arg0).box(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test38(Mesh@ bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3, uint bp_arg_arg4)
+    void Test40(Mesh@ bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3, uint bp_arg_arg4)
     {
         // bp-node: api api:Mesh:sphere:Mesh@,Vec3,float,Color,uint
         (bp_arg_arg0).sphere(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test39(Mesh@ bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5, uint bp_arg_arg6)
+    void Test41(Mesh@ bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5, uint bp_arg_arg6)
     {
         // bp-node: api api:Mesh:cylinder:Mesh@,Vec3,float,float,float,Color,uint
         (bp_arg_arg0).cylinder(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
     }
-    void Test40(Mesh@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3, uint bp_arg_arg4)
+    void Test42(Mesh@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3, uint bp_arg_arg4)
     {
         // bp-node: api api:Mesh:torus:Mesh@,float,float,Color,uint
         (bp_arg_arg0).torus(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test41(Mesh@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, Color bp_arg_arg4)
+    void Test43(Mesh@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, Color bp_arg_arg4)
     {
         // bp-node: api api:Mesh:plane:Mesh@,float,float,uint,Color
         (bp_arg_arg0).plane(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test42(Mesh@ bp_arg_arg0, uint bp_arg_arg1, Vec3 bp_arg_arg2, Vec3 bp_arg_arg3, Vec3 bp_arg_arg4)
+    void Test44(Mesh@ bp_arg_arg0, uint bp_arg_arg1, Vec3 bp_arg_arg2, Vec3 bp_arg_arg3, Vec3 bp_arg_arg4)
     {
         // bp-node: api api:Mesh:move:Mesh@,uint,Vec3,Vec3,Vec3
         (bp_arg_arg0).move(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test43(Mesh@ bp_arg_arg0)
+    void Test45(Mesh@ bp_arg_arg0)
     {
         // bp-node: api api:Mesh:smooth:Mesh@
         (bp_arg_arg0).smooth();
     }
-    void Test44(Mesh@ bp_arg_arg0)
+    void Test46(Mesh@ bp_arg_arg0)
     {
         // bp-node: api api:Mesh:clear:Mesh@
         (bp_arg_arg0).clear();
     }
-    Vec2 Test45(Font@ bp_arg_arg0, string bp_arg_arg1)
+    Vec2 Test47(Font@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Font:measure:Font@,string
         Vec2 bp_value_7 = (bp_arg_arg0).measure(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_7;
     }
-    bool Test46(Font@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).failed);
-    }
-    void Test47(Video@ bp_arg_arg0)
-    {
-        // bp-node: api api:Video:play:Video@
-        (bp_arg_arg0).play();
-    }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog48 : Screen
 {
-    void Test48(Video@ bp_arg_arg0)
+    bool Test48(Font@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).failed);
+    }
+    void Test49(Video@ bp_arg_arg0)
+    {
+        // bp-node: api api:Video:play:Video@
+        (bp_arg_arg0).play();
+    }
+    void Test50(Video@ bp_arg_arg0)
     {
         // bp-node: api api:Video:pause:Video@
         (bp_arg_arg0).pause();
     }
-    void Test49(Video@ bp_arg_arg0)
+    void Test51(Video@ bp_arg_arg0)
     {
         // bp-node: api api:Video:stop:Video@
         (bp_arg_arg0).stop();
     }
-    bool Test50(Video@ bp_arg_arg0)
+    bool Test52(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).playing);
     }
-    bool Test51(Video@ bp_arg_arg0)
+    bool Test53(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).done);
     }
-    bool Test52(Video@ bp_arg_arg0)
+    bool Test54(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).loop);
     }
-    void Test53(Video@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test55(Video@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Video:set_loop:Video@,bool
         (bp_arg_arg0).loop = bp_arg_arg1;
     }
-    float Test54(Video@ bp_arg_arg0)
+    float Test56(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).volume);
     }
-    void Test55(Video@ bp_arg_arg0, float bp_arg_arg1)
+    void Test57(Video@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Video:set_volume:Video@,float
         (bp_arg_arg0).volume = bp_arg_arg1;
     }
-    float Test56(Video@ bp_arg_arg0)
+    float Test58(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).time);
     }
-    float Test57(Video@ bp_arg_arg0)
+    float Test59(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).duration);
     }
-    float Test58(Video@ bp_arg_arg0)
+    float Test60(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).framerate);
     }
-    uint Test59(Video@ bp_arg_arg0)
+    uint Test61(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).width);
     }
-    uint Test60(Video@ bp_arg_arg0)
+    uint Test62(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).height);
     }
-    uint Test61(Video@ bp_arg_arg0)
+    uint Test63(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).frames);
     }
-    Texture@ Test62(Video@ bp_arg_arg0)
+    Texture@ Test64(Video@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).picture);
     }
-    Texture@ Test63(uint bp_arg_arg0, uint bp_arg_arg1)
+    Texture@ Test65(uint bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Assets:Assets::picture:uint,uint
         Texture@ bp_value_0 = Assets::picture(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    Texture@ Test64(string bp_arg_arg0)
+    Texture@ Test66(string bp_arg_arg0)
     {
         // bp-node: api api:Assets:Assets::texture:string
         Texture@ bp_value_1 = Assets::texture(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_1;
     }
-    Sound@ Test65(string bp_arg_arg0)
+    Sound@ Test67(string bp_arg_arg0)
     {
         // bp-node: api api:Assets:Assets::sound:string
         Sound@ bp_value_2 = Assets::sound(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_2;
     }
-    Video@ Test66(string bp_arg_arg0)
+    Video@ Test68(string bp_arg_arg0)
     {
         // bp-node: api api:Assets:Assets::video:string
         Video@ bp_value_3 = Assets::video(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_3;
     }
-    Effect@ Test67(string bp_arg_arg0)
+    Effect@ Test69(string bp_arg_arg0)
     {
         // bp-node: api api:Assets:Assets::effect:string
         Effect@ bp_value_4 = Assets::effect(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_4;
     }
-    Model@ Test68(string bp_arg_arg0)
+    Model@ Test70(string bp_arg_arg0)
     {
         // bp-node: api api:Assets:Assets::model:string
         Model@ bp_value_5 = Assets::model(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_5;
     }
-    uint Test69()
+    uint Test71()
     {
         // bp-node: ret return
         return (Assets::pending);
     }
-    uint Test70()
+    uint Test72()
     {
         // bp-node: ret return
         return (Assets::textureKilobytes);
     }
-    uint Test71()
+    uint Test73()
     {
         // bp-node: ret return
         return (Assets::soundKilobytes);
     }
-    uint Test72()
+    uint Test74()
     {
         // bp-node: ret return
         return (Assets::soundBudgetKilobytes);
     }
-    Font@ Test73(string bp_arg_arg0, uint bp_arg_arg1)
+    Font@ Test75(string bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Assets:Assets::font:string,uint
         Font@ bp_value_6 = Assets::font(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_6;
     }
-    Font@ Test74(string bp_arg_arg0, string bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
+    Font@ Test76(string bp_arg_arg0, string bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
     {
         // bp-node: api api:Assets:Assets::imageFont:string,string,uint,uint
         Font@ bp_value_7 = Assets::imageFont(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_7;
     }
-    uint Test75()
+    uint Test77()
     {
         // bp-node: ret return
         return (Assets::inUse);
     }
-    uint Test76()
+    uint Test78()
     {
         // bp-node: ret return
         return (Assets::warm);
     }
-    uint Test77()
+    uint Test79()
     {
         // bp-node: ret return
         return (Assets::hits);
     }
-    uint Test78()
+    uint Test80()
     {
         // bp-node: ret return
         return (Assets::loads);
     }
-    uint Test79()
+    uint Test81()
     {
         // bp-node: ret return
         return (Assets::evictions);
     }
-    uint Test80()
+    uint Test82()
     {
         // bp-node: ret return
         return (Assets::kilobytes);
     }
-    uint Test81()
+    uint Test83()
     {
         // bp-node: ret return
         return (Assets::budgetKilobytes);
     }
-    void Test82()
+    void Test84()
     {
         // bp-node: api api:Assets:Assets::trim:
         Assets::trim();
     }
-    uint Test83(Texture@ bp_arg_arg0)
+    uint Test85(Texture@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).anisotropy);
     }
-    void Test84(Texture@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test86(Texture@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Texture:set_anisotropy:Texture@,uint
         (bp_arg_arg0).anisotropy = bp_arg_arg1;
     }
-    bool Test85(Look@ bp_arg_arg0, string bp_arg_arg1)
+    bool Test87(Look@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Look:preset:Look@,string
         bool bp_value_8 = (bp_arg_arg0).preset(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_8;
     }
-    bool Test86(Look@ bp_arg_arg0, string bp_arg_arg1)
+    bool Test88(Look@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Look:load:Look@,string
         bool bp_value_9 = (bp_arg_arg0).load(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_9;
     }
-    void Test87(Look@ bp_arg_arg0)
+    void Test89(Look@ bp_arg_arg0)
     {
         // bp-node: api api:Look:unload:Look@
         (bp_arg_arg0).unload();
     }
-    bool Test88(Look@ bp_arg_arg0)
+    bool Test90(Look@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).loaded);
     }
-    Color Test89(Look@ bp_arg_arg0, Color bp_arg_arg1)
+    Color Test91(Look@ bp_arg_arg0, Color bp_arg_arg1)
     {
         // bp-node: api api:Look:apply:Look@,Color
         Color bp_value_10 = (bp_arg_arg0).apply(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_10;
     }
-    uint Test90(Batch@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5, float bp_arg_arg6)
+    uint Test92(Batch@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5, float bp_arg_arg6)
     {
         // bp-node: api api:Batch:add:Batch@,float,float,float,float,Color,float
         uint bp_value_11 = (bp_arg_arg0).add(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
         // bp-node: ret return
         return bp_value_11;
     }
-    uint Test91(Batch@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, float bp_arg_arg7, float bp_arg_arg8, Color bp_arg_arg9, float bp_arg_arg10)
+    uint Test93(Batch@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, float bp_arg_arg7, float bp_arg_arg8, Color bp_arg_arg9, float bp_arg_arg10)
     {
         // bp-node: api api:Batch:addPart:Batch@,float,float,float,float,float,float,float,float,Color,float
         uint bp_value_12 = (bp_arg_arg0).addPart(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7, bp_arg_arg8, bp_arg_arg9, bp_arg_arg10);
         // bp-node: ret return
         return bp_value_12;
     }
-    uint Test92(Batch@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, float bp_arg_arg7, Color bp_arg_arg8, float bp_arg_arg9)
+    uint Test94(Batch@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, float bp_arg_arg7, Color bp_arg_arg8, float bp_arg_arg9)
     {
         // bp-node: api api:Batch:addFrame:Batch@,uint,uint,uint,float,float,float,float,Color,float
         uint bp_value_13 = (bp_arg_arg0).addFrame(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7, bp_arg_arg8, bp_arg_arg9);
         // bp-node: ret return
         return bp_value_13;
     }
-    void Test93(Batch@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    void Test95(Batch@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Batch:move:Batch@,uint,float,float,float
         (bp_arg_arg0).move(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
-    }
-    void Test94(Batch@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
-    {
-        // bp-node: api api:Batch:resize:Batch@,uint,float,float
-        (bp_arg_arg0).resize(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-    }
-    void Test95(Batch@ bp_arg_arg0, uint bp_arg_arg1, Color bp_arg_arg2)
-    {
-        // bp-node: api api:Batch:color:Batch@,uint,Color
-        (bp_arg_arg0).color(bp_arg_arg1, bp_arg_arg2);
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog96 : Screen
 {
-    void Test96(Batch@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
+    void Test96(Batch@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    {
+        // bp-node: api api:Batch:resize:Batch@,uint,float,float
+        (bp_arg_arg0).resize(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+    }
+    void Test97(Batch@ bp_arg_arg0, uint bp_arg_arg1, Color bp_arg_arg2)
+    {
+        // bp-node: api api:Batch:color:Batch@,uint,Color
+        (bp_arg_arg0).color(bp_arg_arg1, bp_arg_arg2);
+    }
+    void Test98(Batch@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
     {
         // bp-node: api api:Batch:frame:Batch@,uint,uint,uint,uint
         (bp_arg_arg0).frame(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test97(Batch@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
+    void Test99(Batch@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
     {
         // bp-node: api api:Batch:part:Batch@,uint,float,float,float,float
         (bp_arg_arg0).part(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
     }
-    Vec2 Test98(Batch@ bp_arg_arg0, uint bp_arg_arg1)
+    Vec2 Test100(Batch@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Batch:place:Batch@,uint
         Vec2 bp_value_0 = (bp_arg_arg0).place(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    void Test99(Batch@ bp_arg_arg0)
+    void Test101(Batch@ bp_arg_arg0)
     {
         // bp-node: api api:Batch:removeLast:Batch@
         (bp_arg_arg0).removeLast();
     }
-    void Test100(Batch@ bp_arg_arg0)
+    void Test102(Batch@ bp_arg_arg0)
     {
         // bp-node: api api:Batch:clear:Batch@
         (bp_arg_arg0).clear();
     }
-    uint Test101(Batch@ bp_arg_arg0)
+    uint Test103(Batch@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).count);
     }
-    Texture@ Test102(Batch@ bp_arg_arg0)
+    Texture@ Test104(Batch@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).texture);
     }
-    void Test103(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test105(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Canvas:design:Canvas@,float,float
         (bp_arg_arg0).design(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test104(Canvas@ bp_arg_arg0, float bp_arg_arg1)
+    void Test106(Canvas@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Canvas:designHeight:Canvas@,float
         (bp_arg_arg0).designHeight(bp_arg_arg1);
     }
-    float Test105(Canvas@ bp_arg_arg0)
+    float Test107(Canvas@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).width);
     }
-    float Test106(Canvas@ bp_arg_arg0)
+    float Test108(Canvas@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).height);
     }
-    void Test107(Canvas@ bp_arg_arg0)
+    void Test109(Canvas@ bp_arg_arg0)
     {
         // bp-node: api api:Canvas:push:Canvas@
         (bp_arg_arg0).push();
     }
-    void Test108(Canvas@ bp_arg_arg0)
+    void Test110(Canvas@ bp_arg_arg0)
     {
         // bp-node: api api:Canvas:pop:Canvas@
         (bp_arg_arg0).pop();
     }
-    void Test109(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test111(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Canvas:translate:Canvas@,float,float
         (bp_arg_arg0).translate(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test110(Canvas@ bp_arg_arg0, float bp_arg_arg1)
+    void Test112(Canvas@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Canvas:rotate:Canvas@,float
         (bp_arg_arg0).rotate(bp_arg_arg1);
     }
-    void Test111(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test113(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Canvas:scale:Canvas@,float,float
         (bp_arg_arg0).scale(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test112(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test114(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Canvas:shear:Canvas@,float,float
         (bp_arg_arg0).shear(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test113(Canvas@ bp_arg_arg0)
+    void Test115(Canvas@ bp_arg_arg0)
     {
         // bp-node: api api:Canvas:origin:Canvas@
         (bp_arg_arg0).origin();
     }
-    Vec2 Test114(Canvas@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    Vec2 Test116(Canvas@ bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Canvas:transformPoint:Canvas@,Vec2
         Vec2 bp_value_1 = (bp_arg_arg0).transformPoint(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_1;
     }
-    Vec2 Test115(Canvas@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    Vec2 Test117(Canvas@ bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Canvas:inverseTransformPoint:Canvas@,Vec2
         Vec2 bp_value_2 = (bp_arg_arg0).inverseTransformPoint(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_2;
     }
-    float Test116(Canvas@ bp_arg_arg0)
+    float Test118(Canvas@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).alpha);
     }
-    void Test117(Canvas@ bp_arg_arg0, float bp_arg_arg1)
+    void Test119(Canvas@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Canvas:set_alpha:Canvas@,float
         (bp_arg_arg0).alpha = bp_arg_arg1;
     }
-    Blend Test118(Canvas@ bp_arg_arg0)
+    Blend Test120(Canvas@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).blend);
     }
-    void Test119(Canvas@ bp_arg_arg0, Blend bp_arg_arg1)
+    void Test121(Canvas@ bp_arg_arg0, Blend bp_arg_arg1)
     {
         // bp-node: api api:Canvas:set_blend:Canvas@,Blend
         (bp_arg_arg0).blend = bp_arg_arg1;
     }
-    Filter Test120(Canvas@ bp_arg_arg0)
+    Filter Test122(Canvas@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).filter);
     }
-    void Test121(Canvas@ bp_arg_arg0, Filter bp_arg_arg1)
+    void Test123(Canvas@ bp_arg_arg0, Filter bp_arg_arg1)
     {
         // bp-node: api api:Canvas:set_filter:Canvas@,Filter
         (bp_arg_arg0).filter = bp_arg_arg1;
     }
-    void Test122(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    void Test124(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Canvas:clip:Canvas@,float,float,float,float
         (bp_arg_arg0).clip(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test123(Canvas@ bp_arg_arg0)
+    void Test125(Canvas@ bp_arg_arg0)
     {
         // bp-node: api api:Canvas:noClip:Canvas@
         (bp_arg_arg0).noClip();
     }
-    void Test124(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5)
+    void Test126(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5)
     {
         // bp-node: api api:Canvas:rect:Canvas@,float,float,float,float,Color
         (bp_arg_arg0).rect(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
     }
-    void Test125(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
+    void Test127(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
     {
         // bp-node: api api:Canvas:rectLine:Canvas@,float,float,float,float,float,Color
         (bp_arg_arg0).rectLine(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
     }
-    void Test126(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5, Color bp_arg_arg6)
+    void Test128(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5, Color bp_arg_arg6)
     {
         // bp-node: api api:Canvas:gradient:Canvas@,float,float,float,float,Color,Color
         (bp_arg_arg0).gradient(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
     }
-    void Test127(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
+    void Test129(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
     {
         // bp-node: api api:Canvas:roundRect:Canvas@,float,float,float,float,float,Color
         (bp_arg_arg0).roundRect(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
     }
-    void Test128(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
+    void Test130(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
     {
         // bp-node: api api:Canvas:line:Canvas@,float,float,float,float,float,Color
         (bp_arg_arg0).line(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
     }
-    void Test129(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, Color bp_arg_arg4)
+    void Test131(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, Color bp_arg_arg4)
     {
         // bp-node: api api:Canvas:circle:Canvas@,float,float,float,Color
         (bp_arg_arg0).circle(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test130(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5)
+    void Test132(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5)
     {
         // bp-node: api api:Canvas:ring:Canvas@,float,float,float,float,Color
         (bp_arg_arg0).ring(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
     }
-    void Test131(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, Color bp_arg_arg7)
+    void Test133(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, Color bp_arg_arg7)
     {
         // bp-node: api api:Canvas:arc:Canvas@,float,float,float,float,float,float,Color
         (bp_arg_arg0).arc(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7);
     }
-    void Test132(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, Color bp_arg_arg4)
+    void Test134(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, Color bp_arg_arg4)
     {
         // bp-node: api api:Canvas:glow:Canvas@,float,float,float,Color
         (bp_arg_arg0).glow(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test133(Canvas@ bp_arg_arg0, Vec2 bp_arg_arg1, Vec2 bp_arg_arg2, Vec2 bp_arg_arg3, Color bp_arg_arg4, Color bp_arg_arg5, Color bp_arg_arg6)
+    void Test135(Canvas@ bp_arg_arg0, Vec2 bp_arg_arg1, Vec2 bp_arg_arg2, Vec2 bp_arg_arg3, Color bp_arg_arg4, Color bp_arg_arg5, Color bp_arg_arg6)
     {
         // bp-node: api api:Canvas:triangle:Canvas@,Vec2,Vec2,Vec2,Color,Color,Color
         (bp_arg_arg0).triangle(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
     }
-    void Test134(Canvas@ bp_arg_arg0, array<Vec2>@ bp_arg_arg1, Color bp_arg_arg2)
+    void Test136(Canvas@ bp_arg_arg0, array<Vec2>@ bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Canvas:polygon:Canvas@,array<Vec2>@,Color
         (bp_arg_arg0).polygon(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test135(Canvas@ bp_arg_arg0, array<Vec2>@ bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3)
+    void Test137(Canvas@ bp_arg_arg0, array<Vec2>@ bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3)
     {
         // bp-node: api api:Canvas:polygonLine:Canvas@,array<Vec2>@,float,Color
         (bp_arg_arg0).polygonLine(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test136(Canvas@ bp_arg_arg0, array<Vec2>@ bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3)
+    void Test138(Canvas@ bp_arg_arg0, array<Vec2>@ bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3)
     {
         // bp-node: api api:Canvas:polyline:Canvas@,array<Vec2>@,float,Color
         (bp_arg_arg0).polyline(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test137(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5)
+    void Test139(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5)
     {
         // bp-node: api api:Canvas:ellipse:Canvas@,float,float,float,float,Color
         (bp_arg_arg0).ellipse(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
     }
-    void Test138(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
+    void Test140(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
     {
         // bp-node: api api:Canvas:ellipseLine:Canvas@,float,float,float,float,float,Color
         (bp_arg_arg0).ellipseLine(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
     }
-    void Test139(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, array<Vec2>@ bp_arg_arg2, array<Vec2>@ bp_arg_arg3, Color bp_arg_arg4, array<uint>@ bp_arg_arg5, array<Color>@ bp_arg_arg6)
+    void Test141(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, array<Vec2>@ bp_arg_arg2, array<Vec2>@ bp_arg_arg3, Color bp_arg_arg4, array<uint>@ bp_arg_arg5, array<Color>@ bp_arg_arg6)
     {
         // bp-node: api api:Canvas:mesh:Canvas@,Texture@,array<Vec2>@,array<Vec2>@,Color,array<uint>@,array<Color>@
         (bp_arg_arg0).mesh(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
     }
-    void Test140(Canvas@ bp_arg_arg0, Batch@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, Color bp_arg_arg4)
+    void Test142(Canvas@ bp_arg_arg0, Batch@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, Color bp_arg_arg4)
     {
         // bp-node: api api:Canvas:batch:Canvas@,Batch@,float,float,Color
         (bp_arg_arg0).batch(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test141(Canvas@ bp_arg_arg0)
+    void Test143(Canvas@ bp_arg_arg0)
     {
         // bp-node: api api:Canvas:mask:Canvas@
         (bp_arg_arg0).mask();
-    }
-    void Test142(Canvas@ bp_arg_arg0, bool bp_arg_arg1)
-    {
-        // bp-node: api api:Canvas:masked:Canvas@,bool
-        (bp_arg_arg0).masked(bp_arg_arg1);
-    }
-    void Test143(Canvas@ bp_arg_arg0)
-    {
-        // bp-node: api api:Canvas:unmask:Canvas@
-        (bp_arg_arg0).unmask();
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog144 : Screen
 {
-    bool Test144(Canvas@ bp_arg_arg0, Effect@ bp_arg_arg1)
+    void Test144(Canvas@ bp_arg_arg0, bool bp_arg_arg1)
+    {
+        // bp-node: api api:Canvas:masked:Canvas@,bool
+        (bp_arg_arg0).masked(bp_arg_arg1);
+    }
+    void Test145(Canvas@ bp_arg_arg0)
+    {
+        // bp-node: api api:Canvas:unmask:Canvas@
+        (bp_arg_arg0).unmask();
+    }
+    bool Test146(Canvas@ bp_arg_arg0, Effect@ bp_arg_arg1)
     {
         // bp-node: api api:Canvas:effect:Canvas@,Effect@
         bool bp_value_0 = (bp_arg_arg0).effect(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test145(Canvas@ bp_arg_arg0, Effect@ bp_arg_arg1)
+    bool Test147(Canvas@ bp_arg_arg0, Effect@ bp_arg_arg1)
     {
         // bp-node: api api:Canvas:useEffect:Canvas@,Effect@
         bool bp_value_1 = (bp_arg_arg0).useEffect(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_1;
     }
-    bool Test146(Canvas@ bp_arg_arg0, float bp_arg_arg1)
+    bool Test148(Canvas@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Canvas:blur:Canvas@,float
         bool bp_value_2 = (bp_arg_arg0).blur(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_2;
     }
-    bool Test147(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    bool Test149(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Canvas:bloom:Canvas@,float,float,float
         bool bp_value_3 = (bp_arg_arg0).bloom(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_3;
     }
-    bool Test148(Canvas@ bp_arg_arg0, Look@ bp_arg_arg1, float bp_arg_arg2)
+    bool Test150(Canvas@ bp_arg_arg0, Look@ bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Canvas:grade:Canvas@,Look@,float
         bool bp_value_4 = (bp_arg_arg0).grade(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_4;
     }
-    bool Test149(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1)
+    bool Test151(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1)
     {
         // bp-node: api api:Canvas:drawOnPicture:Canvas@,Texture@
         bool bp_value_5 = (bp_arg_arg0).drawOnPicture(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_5;
     }
-    bool Test150(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, Color bp_arg_arg2)
+    bool Test152(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Canvas:beginPicture:Canvas@,Texture@,Color
         bool bp_value_6 = (bp_arg_arg0).beginPicture(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_6;
     }
-    void Test151(Canvas@ bp_arg_arg0)
+    void Test153(Canvas@ bp_arg_arg0)
     {
         // bp-node: api api:Canvas:endPicture:Canvas@
         (bp_arg_arg0).endPicture();
     }
-    void Test152(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, Color bp_arg_arg4)
+    void Test154(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, Color bp_arg_arg4)
     {
         // bp-node: api api:Canvas:image:Canvas@,Texture@,float,float,Color
         (bp_arg_arg0).image(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test153(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
+    void Test155(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
     {
         // bp-node: api api:Canvas:image:Canvas@,Texture@,float,float,float,float,Color
         (bp_arg_arg0).image(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
     }
-    void Test154(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, float bp_arg_arg7, float bp_arg_arg8, float bp_arg_arg9, Color bp_arg_arg10)
+    void Test156(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, float bp_arg_arg7, float bp_arg_arg8, float bp_arg_arg9, Color bp_arg_arg10)
     {
         // bp-node: api api:Canvas:imagePart:Canvas@,Texture@,float,float,float,float,float,float,float,float,Color
         (bp_arg_arg0).imagePart(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7, bp_arg_arg8, bp_arg_arg9, bp_arg_arg10);
     }
-    void Test155(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, float bp_arg_arg7, float bp_arg_arg8, Color bp_arg_arg9)
+    void Test157(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, float bp_arg_arg7, float bp_arg_arg8, Color bp_arg_arg9)
     {
         // bp-node: api api:Canvas:sprite:Canvas@,Texture@,uint,uint,uint,float,float,float,float,Color
         (bp_arg_arg0).sprite(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7, bp_arg_arg8, bp_arg_arg9);
     }
-    void Test156(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, Color bp_arg_arg7)
+    void Test158(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, Color bp_arg_arg7)
     {
         // bp-node: api api:Canvas:nineSlice:Canvas@,Texture@,float,float,float,float,float,Color
         (bp_arg_arg0).nineSlice(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7);
     }
-    void Test157(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, float bp_arg_arg7, float bp_arg_arg8, float bp_arg_arg9, Color bp_arg_arg10)
+    void Test159(Canvas@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6, float bp_arg_arg7, float bp_arg_arg8, float bp_arg_arg9, Color bp_arg_arg10)
     {
         // bp-node: api api:Canvas:tile:Canvas@,Texture@,float,float,float,float,float,float,float,float,Color
         (bp_arg_arg0).tile(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7, bp_arg_arg8, bp_arg_arg9, bp_arg_arg10);
     }
-    float Test158(Canvas@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5, Align bp_arg_arg6)
+    float Test160(Canvas@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5, Align bp_arg_arg6)
     {
         // bp-node: api api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align
         float bp_value_7 = (bp_arg_arg0).text(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
         // bp-node: ret return
         return bp_value_7;
     }
-    float Test159(Canvas@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6, Align bp_arg_arg7)
+    float Test161(Canvas@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6, Align bp_arg_arg7)
     {
         // bp-node: api api:Canvas:paragraph:Canvas@,Font@,string,float,float,float,Color,Align
         float bp_value_8 = (bp_arg_arg0).paragraph(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7);
         // bp-node: ret return
         return bp_value_8;
     }
-    float Test160(Canvas@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6, Align bp_arg_arg7)
+    float Test162(Canvas@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6, Align bp_arg_arg7)
     {
         // bp-node: api api:Canvas:rich:Canvas@,Font@,string,float,float,float,Color,Align
         float bp_value_9 = (bp_arg_arg0).rich(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7);
         // bp-node: ret return
         return bp_value_9;
     }
-    float Test161(Canvas@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, float bp_arg_arg3)
+    float Test163(Canvas@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Canvas:richHeight:Canvas@,Font@,string,float
         float bp_value_10 = (bp_arg_arg0).richHeight(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_10;
     }
-    bool Test162(string bp_arg_arg0)
+    bool Test164(string bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::held(bp_arg_arg0));
     }
-    bool Test163(string bp_arg_arg0)
+    bool Test165(string bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::pressed(bp_arg_arg0));
     }
-    bool Test164(string bp_arg_arg0)
+    bool Test166(string bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::released(bp_arg_arg0));
     }
-    bool Test165(string bp_arg_arg0)
+    bool Test167(string bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::repeated(bp_arg_arg0));
     }
-    Vec2 Test166()
+    Vec2 Test168()
     {
         // bp-node: ret return
         return (Input::move);
     }
-    bool Test167()
+    bool Test169()
     {
         // bp-node: ret return
         return (Input::usingPad);
     }
-    bool Test168()
+    bool Test170()
     {
         // bp-node: ret return
         return (Input::touchDevice);
     }
-    void Test169(bool bp_arg_arg0)
+    void Test171(bool bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::set_touchDevice:bool
         Input::touchDevice = bp_arg_arg0;
     }
-    bool Test170()
+    bool Test172()
     {
         // bp-node: ret return
         return (Input::touchMenuButton);
     }
-    void Test171(bool bp_arg_arg0)
+    void Test173(bool bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::set_touchMenuButton:bool
         Input::touchMenuButton = bp_arg_arg0;
     }
-    bool Test172()
+    bool Test174()
     {
         // bp-node: ret return
         return (Input::touchPadShown);
     }
-    float Test173()
+    float Test175()
     {
         // bp-node: ret return
         return (Input::touchPadSize);
     }
-    void Test174(float bp_arg_arg0)
+    void Test176(float bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::set_touchPadSize:float
         Input::touchPadSize = bp_arg_arg0;
     }
-    float Test175()
+    float Test177()
     {
         // bp-node: ret return
         return (Input::touchPadOpacity);
     }
-    void Test176(float bp_arg_arg0)
+    void Test178(float bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::set_touchPadOpacity:float
         Input::touchPadOpacity = bp_arg_arg0;
     }
-    bool Test177()
+    bool Test179()
     {
         // bp-node: ret return
         return (Input::touchClicks);
     }
-    void Test178(bool bp_arg_arg0)
+    void Test180(bool bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::set_touchClicks:bool
         Input::touchClicks = bp_arg_arg0;
     }
-    bool Test179()
+    bool Test181()
     {
         // bp-node: ret return
         return (Input::touchMenuShown);
     }
-    bool Test180()
+    bool Test182()
     {
         // bp-node: ret return
         return (Input::hasMouse);
     }
-    void Test181(float bp_arg_arg0, float bp_arg_arg1, int bp_arg_arg2)
+    void Test183(float bp_arg_arg0, float bp_arg_arg1, int bp_arg_arg2)
     {
         // bp-node: api api:Input:Input::rumble:float,float,int
         Input::rumble(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test182(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, int bp_arg_arg3)
+    void Test184(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, int bp_arg_arg3)
     {
         // bp-node: api api:Input:Input::rumbleMotors:float,float,float,int
         Input::rumbleMotors(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test183(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, int bp_arg_arg3)
+    void Test185(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, int bp_arg_arg3)
     {
         // bp-node: api api:Input:Input::rumbleTriggers:float,float,float,int
         Input::rumbleTriggers(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test184()
+    void Test186()
     {
         // bp-node: api api:Input:Input::stopRumble:
         Input::stopRumble();
     }
-    bool Test185()
+    bool Test187()
     {
         // bp-node: ret return
         return (Input::rumbleOn);
     }
-    void Test186(bool bp_arg_arg0)
+    void Test188(bool bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::set_rumbleOn:bool
         Input::rumbleOn = bp_arg_arg0;
     }
-    bool Test187()
+    bool Test189()
     {
         // bp-node: ret return
         return (Input::stickPointer);
     }
-    void Test188(bool bp_arg_arg0)
+    void Test190(bool bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::set_stickPointer:bool
         Input::stickPointer = bp_arg_arg0;
     }
-    bool Test189()
+    bool Test191()
     {
         // bp-node: ret return
         return (Input::wantsPointer);
-    }
-    void Test190(bool bp_arg_arg0)
-    {
-        // bp-node: api api:Input:Input::set_wantsPointer:bool
-        Input::wantsPointer = bp_arg_arg0;
-    }
-    Vec2 Test191()
-    {
-        // bp-node: ret return
-        return (Input::mouse);
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog192 : Screen
 {
-    bool Test192(uint bp_arg_arg0)
+    void Test192(bool bp_arg_arg0)
+    {
+        // bp-node: api api:Input:Input::set_wantsPointer:bool
+        Input::wantsPointer = bp_arg_arg0;
+    }
+    Vec2 Test193()
+    {
+        // bp-node: ret return
+        return (Input::mouse);
+    }
+    bool Test194(uint bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::mouseDown(bp_arg_arg0));
     }
-    bool Test193(uint bp_arg_arg0)
+    bool Test195(uint bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::mousePressed:uint
         bool bp_value_0 = Input::mousePressed(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test194(uint bp_arg_arg0)
+    bool Test196(uint bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::mouseReleased:uint
         bool bp_value_1 = Input::mouseReleased(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_1;
     }
-    void Test195(Vec2 bp_arg_arg0)
+    void Test197(Vec2 bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::set_mouse:Vec2
         Input::mouse = bp_arg_arg0;
     }
-    float Test196()
+    float Test198()
     {
         // bp-node: ret return
         return (Input::wheelAcross);
     }
-    bool Test197(string bp_arg_arg0)
+    bool Test199(string bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::keyPressed:string
         bool bp_value_2 = Input::keyPressed(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_2;
     }
-    bool Test198(string bp_arg_arg0)
+    bool Test200(string bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::keyReleased:string
         bool bp_value_3 = Input::keyReleased(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_3;
     }
-    bool Test199()
+    bool Test201()
     {
         // bp-node: ret return
         return (Input::tapped);
     }
-    bool Test200()
+    bool Test202()
     {
         // bp-node: ret return
         return (Input::doubleTapped);
     }
-    bool Test201()
+    bool Test203()
     {
         // bp-node: ret return
         return (Input::longPressed);
     }
-    Vec2 Test202()
+    Vec2 Test204()
     {
         // bp-node: ret return
         return (Input::tapPlace);
     }
-    Vec2 Test203()
+    Vec2 Test205()
     {
         // bp-node: ret return
         return (Input::swiped);
     }
-    float Test204()
+    float Test206()
     {
         // bp-node: ret return
         return (Input::pinch);
     }
-    float Test205()
+    float Test207()
     {
         // bp-node: ret return
         return (Input::twist);
     }
-    Vec2 Test206()
+    Vec2 Test208()
     {
         // bp-node: ret return
         return (Input::twoFingerMove);
     }
-    bool Test207(string bp_arg_arg0)
+    bool Test209(string bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::remote:string
         bool bp_value_4 = Input::remote(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_4;
     }
-    void Test208()
+    void Test210()
     {
         // bp-node: api api:Input:Input::record:
         Input::record();
     }
-    bool Test209()
+    bool Test211()
     {
         // bp-node: ret return
         return (Input::recording);
     }
-    string Test210()
+    string Test212()
     {
         // bp-node: api api:Input:Input::stopRecording:
         string bp_value_5 = Input::stopRecording();
         // bp-node: ret return
         return bp_value_5;
     }
-    bool Test211(string bp_arg_arg0)
+    bool Test213(string bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::replay:string
         bool bp_value_6 = Input::replay(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_6;
     }
-    bool Test212()
+    bool Test214()
     {
         // bp-node: ret return
         return (Input::replaying);
     }
-    void Test213()
+    void Test215()
     {
         // bp-node: api api:Input:Input::stopReplaying:
         Input::stopReplaying();
     }
-    uint Test214()
+    uint Test216()
     {
         // bp-node: ret return
         return (Input::touches);
     }
-    Vec2 Test215(uint bp_arg_arg0)
+    Vec2 Test217(uint bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::touch:uint
         Vec2 bp_value_7 = Input::touch(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_7;
     }
-    uint Test216(uint bp_arg_arg0)
+    uint Test218(uint bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::touchId:uint
         uint bp_value_8 = Input::touchId(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_8;
     }
-    bool Test217(uint bp_arg_arg0)
+    bool Test219(uint bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::touchStarted:uint
         bool bp_value_9 = Input::touchStarted(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_9;
     }
-    Vec2 Test218()
+    Vec2 Test220()
     {
         // bp-node: ret return
         return (Input::mouseMove);
     }
-    void Test219(bool bp_arg_arg0)
+    void Test221(bool bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::lockMouse:bool
         Input::lockMouse(bp_arg_arg0);
     }
-    float Test220()
+    float Test222()
     {
         // bp-node: ret return
         return (Input::wheel);
     }
-    bool Test221(string bp_arg_arg0)
+    bool Test223(string bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::key(bp_arg_arg0));
     }
-    bool Test222(uint bp_arg_arg0)
+    bool Test224(uint bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::padConnected(bp_arg_arg0));
     }
-    string Test223(uint bp_arg_arg0)
+    string Test225(uint bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::padName:uint
         string bp_value_10 = Input::padName(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_10;
     }
-    int Test224(uint bp_arg_arg0)
+    int Test226(uint bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::padBattery:uint
         int bp_value_11 = Input::padBattery(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_11;
     }
-    bool Test225(string bp_arg_arg0)
+    bool Test227(string bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::addPadMapping:string
         bool bp_value_12 = Input::addPadMapping(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_12;
     }
-    Vec2 Test226(uint bp_arg_arg0)
+    Vec2 Test228(uint bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::padLeft(bp_arg_arg0));
     }
-    Vec2 Test227(uint bp_arg_arg0)
+    Vec2 Test229(uint bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::padRight(bp_arg_arg0));
     }
-    Vec2 Test228(uint bp_arg_arg0)
+    Vec2 Test230(uint bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::padTriggers(bp_arg_arg0));
     }
-    bool Test229(uint bp_arg_arg0, uint bp_arg_arg1)
+    bool Test231(uint bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: ret return
         return (Input::padButton(bp_arg_arg0, bp_arg_arg1));
     }
-    void Test230(string bp_arg_arg0)
+    void Test232(string bp_arg_arg0)
     {
         // bp-node: api api:Input:Input::listen:string
         Input::listen(bp_arg_arg0);
     }
-    bool Test231()
+    bool Test233()
     {
         // bp-node: ret return
         return (Input::listening);
     }
-    string Test232(string bp_arg_arg0)
+    string Test234(string bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::keys(bp_arg_arg0));
     }
-    string Test233(string bp_arg_arg0)
+    string Test235(string bp_arg_arg0)
     {
         // bp-node: ret return
         return (Input::buttons(bp_arg_arg0));
     }
-    void Test234()
+    void Test236()
     {
         // bp-node: api api:Input:Input::resetBindings:
         Input::resetBindings();
     }
-    bool Test235(Voice bp_arg_arg0)
+    bool Test237(Voice bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).playing);
     }
-    float Test236(Voice bp_arg_arg0)
+    float Test238(Voice bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).position);
     }
-    void Test237(Voice bp_arg_arg0, float bp_arg_arg1)
+    void Test239(Voice bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Voice:set_position:Voice,float
         (bp_arg_arg0).position = bp_arg_arg1;
-    }
-    void Test238(Voice bp_arg_arg0, bool bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
-    {
-        // bp-node: api api:Voice:loop:Voice,bool,float,float
-        (bp_arg_arg0).loop(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-    }
-    void Test239(Voice bp_arg_arg0, float bp_arg_arg1)
-    {
-        // bp-node: api api:Voice:stop:Voice,float
-        (bp_arg_arg0).stop(bp_arg_arg1);
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog240 : Screen
 {
-    void Test240(Voice bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test240(Voice bp_arg_arg0, bool bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    {
+        // bp-node: api api:Voice:loop:Voice,bool,float,float
+        (bp_arg_arg0).loop(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+    }
+    void Test241(Voice bp_arg_arg0, float bp_arg_arg1)
+    {
+        // bp-node: api api:Voice:stop:Voice,float
+        (bp_arg_arg0).stop(bp_arg_arg1);
+    }
+    void Test242(Voice bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Voice:fade:Voice,float,float
         (bp_arg_arg0).fade(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test241(Voice bp_arg_arg0, float bp_arg_arg1)
+    void Test243(Voice bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Voice:set_pan:Voice,float
         (bp_arg_arg0).pan = bp_arg_arg1;
     }
-    void Test242(Voice bp_arg_arg0, float bp_arg_arg1)
+    void Test244(Voice bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Voice:set_pitch:Voice,float
         (bp_arg_arg0).pitch = bp_arg_arg1;
     }
-    void Test243(Voice bp_arg_arg0, bool bp_arg_arg1)
+    void Test245(Voice bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Voice:set_paused:Voice,bool
         (bp_arg_arg0).paused = bp_arg_arg1;
     }
-    void Test244(Voice bp_arg_arg0)
+    void Test246(Voice bp_arg_arg0)
     {
         // bp-node: api api:Voice:keep:Voice
         (bp_arg_arg0).keep();
     }
-    Voice Test245(Sound@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, bool bp_arg_arg4)
+    Voice Test247(Sound@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, bool bp_arg_arg4)
     {
         // bp-node: api api:Sound:play:Sound@,float,float,float,bool
         Voice bp_value_0 = (bp_arg_arg0).play(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_0;
     }
-    Voice Test246(Sound@ bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    Voice Test248(Sound@ bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Sound:playAt:Sound@,Vec3,float,float,float
         Voice bp_value_1 = (bp_arg_arg0).playAt(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_1;
     }
-    Voice Test247(Sound@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, bool bp_arg_arg3)
+    Voice Test249(Sound@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, bool bp_arg_arg3)
     {
         // bp-node: api api:Sound:playMusic:Sound@,float,float,bool
         Voice bp_value_2 = (bp_arg_arg0).playMusic(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_2;
     }
-    float Test248(Sound@ bp_arg_arg0)
+    float Test250(Sound@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).seconds);
     }
-    bool Test249(Sound@ bp_arg_arg0)
+    bool Test251(Sound@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).ready);
     }
-    bool Test250(Sound@ bp_arg_arg0)
+    bool Test252(Sound@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).failed);
     }
-    uint Test251(Samples@ bp_arg_arg0)
+    uint Test253(Samples@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).frames);
     }
-    uint Test252(Samples@ bp_arg_arg0)
+    uint Test254(Samples@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).rate);
     }
-    uint Test253(Samples@ bp_arg_arg0)
+    uint Test255(Samples@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).channels);
     }
-    float Test254(Samples@ bp_arg_arg0)
+    float Test256(Samples@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).seconds);
     }
-    float Test255(Samples@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
+    float Test257(Samples@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Samples:get:Samples@,uint,uint
         float bp_value_3 = (bp_arg_arg0).get(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_3;
     }
-    void Test256(Samples@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2)
+    void Test258(Samples@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Samples:set:Samples@,uint,float
         (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test257(Samples@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    void Test259(Samples@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Samples:set:Samples@,uint,float,float
         (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    Voice Test258(Samples@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, bool bp_arg_arg4)
+    Voice Test260(Samples@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, bool bp_arg_arg4)
     {
         // bp-node: api api:Samples:play:Samples@,float,float,float,bool
         Voice bp_value_4 = (bp_arg_arg0).play(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_4;
     }
-    string Test259(Samples@ bp_arg_arg0)
+    string Test261(Samples@ bp_arg_arg0)
     {
         // bp-node: api api:Samples:wav:Samples@
         string bp_value_5 = (bp_arg_arg0).wav();
         // bp-node: ret return
         return bp_value_5;
     }
-    bool Test260(Samples@ bp_arg_arg0, string bp_arg_arg1)
+    bool Test262(Samples@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Samples:save:Samples@,string
         bool bp_value_6 = (bp_arg_arg0).save(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_6;
     }
-    Samples@ Test261(string bp_arg_arg0)
+    Samples@ Test263(string bp_arg_arg0)
     {
         // bp-node: api api:Samples:Assets::samples:string
         Samples@ bp_value_7 = Assets::samples(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_7;
     }
-    Samples@ Test262(string bp_arg_arg0)
+    Samples@ Test264(string bp_arg_arg0)
     {
         // bp-node: api api:Samples:Assets::samplesFrom:string
         Samples@ bp_value_8 = Assets::samplesFrom(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_8;
     }
-    uint Test263(AudioStream@ bp_arg_arg0, array<float>@ bp_arg_arg1)
+    uint Test265(AudioStream@ bp_arg_arg0, array<float>@ bp_arg_arg1)
     {
         // bp-node: api api:AudioStream:write:AudioStream@,array<float>@
         uint bp_value_9 = (bp_arg_arg0).write(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_9;
     }
-    uint Test264(AudioStream@ bp_arg_arg0)
+    uint Test266(AudioStream@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).room);
     }
-    uint Test265(AudioStream@ bp_arg_arg0)
+    uint Test267(AudioStream@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).queued);
     }
-    uint Test266(AudioStream@ bp_arg_arg0)
+    uint Test268(AudioStream@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).rate);
     }
-    uint Test267(AudioStream@ bp_arg_arg0)
+    uint Test269(AudioStream@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).channels);
     }
-    void Test268(AudioStream@ bp_arg_arg0)
+    void Test270(AudioStream@ bp_arg_arg0)
     {
         // bp-node: api api:AudioStream:clear:AudioStream@
         (bp_arg_arg0).clear();
     }
-    Voice Test269(AudioStream@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    Voice Test271(AudioStream@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:AudioStream:play:AudioStream@,float,float
         Voice bp_value_10 = (bp_arg_arg0).play(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_10;
     }
-    Voice Test270(AudioStream@ bp_arg_arg0)
+    Voice Test272(AudioStream@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).voice);
     }
-    bool Test271()
+    bool Test273()
     {
         // bp-node: api api:AudioStream:Microphone::listen:
         bool bp_value_11 = Microphone::listen();
         // bp-node: ret return
         return bp_value_11;
     }
-    void Test272()
+    void Test274()
     {
         // bp-node: api api:AudioStream:Microphone::stop:
         Microphone::stop();
     }
-    bool Test273()
+    bool Test275()
     {
         // bp-node: ret return
         return (Microphone::listening);
     }
-    float Test274()
+    float Test276()
     {
         // bp-node: ret return
         return (Microphone::level);
     }
-    uint Test275()
+    uint Test277()
     {
         // bp-node: ret return
         return (Microphone::rate);
     }
-    array<string>@ Test276()
+    array<string>@ Test278()
     {
         // bp-node: api api:AudioStream:Microphone::devices:
         array<string>@ bp_value_12 = Microphone::devices();
         // bp-node: ret return
         return bp_value_12;
     }
-    string Test277()
+    string Test279()
     {
         // bp-node: ret return
         return (Microphone::device);
     }
-    void Test278(string bp_arg_arg0)
+    void Test280(string bp_arg_arg0)
     {
         // bp-node: api api:AudioStream:Microphone::set_device:string
         Microphone::device = bp_arg_arg0;
     }
-    Samples@ Test279()
+    Samples@ Test281()
     {
         // bp-node: api api:AudioStream:Microphone::heard:
         Samples@ bp_value_13 = Microphone::heard();
         // bp-node: ret return
         return bp_value_13;
     }
-    void Test280(Playlist@ bp_arg_arg0, Sound@ bp_arg_arg1)
+    void Test282(Playlist@ bp_arg_arg0, Sound@ bp_arg_arg1)
     {
         // bp-node: api api:Playlist:add:Playlist@,Sound@
         (bp_arg_arg0).add(bp_arg_arg1);
     }
-    void Test281(Playlist@ bp_arg_arg0)
+    void Test283(Playlist@ bp_arg_arg0)
     {
         // bp-node: api api:Playlist:clear:Playlist@
         (bp_arg_arg0).clear();
     }
-    void Test282(Playlist@ bp_arg_arg0, float bp_arg_arg1)
+    void Test284(Playlist@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Playlist:play:Playlist@,float
         (bp_arg_arg0).play(bp_arg_arg1);
     }
-    void Test283(Playlist@ bp_arg_arg0, float bp_arg_arg1)
+    void Test285(Playlist@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Playlist:next:Playlist@,float
         (bp_arg_arg0).next(bp_arg_arg1);
     }
-    void Test284(Playlist@ bp_arg_arg0, float bp_arg_arg1)
+    void Test286(Playlist@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Playlist:previous:Playlist@,float
         (bp_arg_arg0).previous(bp_arg_arg1);
     }
-    void Test285(Playlist@ bp_arg_arg0, float bp_arg_arg1)
+    void Test287(Playlist@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Playlist:stop:Playlist@,float
         (bp_arg_arg0).stop(bp_arg_arg1);
-    }
-    uint Test286(Playlist@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).count);
-    }
-    uint Test287(Playlist@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).index);
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog288 : Screen
 {
-    void Test288(Playlist@ bp_arg_arg0, uint bp_arg_arg1)
+    uint Test288(Playlist@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).count);
+    }
+    uint Test289(Playlist@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).index);
+    }
+    void Test290(Playlist@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Playlist:set_index:Playlist@,uint
         (bp_arg_arg0).index = bp_arg_arg1;
     }
-    bool Test289(Playlist@ bp_arg_arg0)
+    bool Test291(Playlist@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).playing);
     }
-    bool Test290(Playlist@ bp_arg_arg0)
+    bool Test292(Playlist@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).shuffle);
     }
-    void Test291(Playlist@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test293(Playlist@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Playlist:set_shuffle:Playlist@,bool
         (bp_arg_arg0).shuffle = bp_arg_arg1;
     }
-    bool Test292(Playlist@ bp_arg_arg0)
+    bool Test294(Playlist@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).loop);
     }
-    void Test293(Playlist@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test295(Playlist@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Playlist:set_loop:Playlist@,bool
         (bp_arg_arg0).loop = bp_arg_arg1;
     }
-    float Test294(Playlist@ bp_arg_arg0)
+    float Test296(Playlist@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).crossfade);
     }
-    void Test295(Playlist@ bp_arg_arg0, float bp_arg_arg1)
+    void Test297(Playlist@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Playlist:set_crossfade:Playlist@,float
         (bp_arg_arg0).crossfade = bp_arg_arg1;
     }
-    float Test296(Playlist@ bp_arg_arg0)
+    float Test298(Playlist@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).volume);
     }
-    void Test297(Playlist@ bp_arg_arg0, float bp_arg_arg1)
+    void Test299(Playlist@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Playlist:set_volume:Playlist@,float
         (bp_arg_arg0).volume = bp_arg_arg1;
     }
-    bool Test298(Playlist@ bp_arg_arg0)
+    bool Test300(Playlist@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).paused);
     }
-    void Test299(Playlist@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test301(Playlist@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Playlist:set_paused:Playlist@,bool
         (bp_arg_arg0).paused = bp_arg_arg1;
     }
-    float Test300(Playlist@ bp_arg_arg0)
+    float Test302(Playlist@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).position);
     }
-    float Test301(Playlist@ bp_arg_arg0)
+    float Test303(Playlist@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).seconds);
     }
-    array<string>@ Test302()
+    array<string>@ Test304()
     {
         // bp-node: api api:Audio:Audio::devices:
         array<string>@ bp_value_0 = Audio::devices();
         // bp-node: ret return
         return bp_value_0;
     }
-    string Test303()
+    string Test305()
     {
         // bp-node: ret return
         return (Audio::device);
     }
-    void Test304(string bp_arg_arg0)
+    void Test306(string bp_arg_arg0)
     {
         // bp-node: api api:Audio:Audio::set_device:string
         Audio::device = bp_arg_arg0;
     }
-    void Test305(Bus bp_arg_arg0, float bp_arg_arg1)
+    void Test307(Bus bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Audio:Audio::setVolume:Bus,float
         Audio::setVolume(bp_arg_arg0, bp_arg_arg1);
     }
-    Voice Test306()
+    Voice Test308()
     {
         // bp-node: ret return
         return (Audio::kept);
     }
-    float Test307(Bus bp_arg_arg0)
+    float Test309(Bus bp_arg_arg0)
     {
         // bp-node: api api:Audio:Audio::volume:Bus
         float bp_value_1 = Audio::volume(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_1;
     }
-    void Test308(float bp_arg_arg0)
+    void Test310(float bp_arg_arg0)
     {
         // bp-node: api api:Audio:Audio::set_masterVolume:float
         Audio::masterVolume = bp_arg_arg0;
     }
-    float Test309()
+    float Test311()
     {
         // bp-node: ret return
         return (Audio::masterVolume);
     }
-    void Test310(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test312(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Audio:Audio::lowPass:Bus,float,float
         Audio::lowPass(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test311(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test313(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Audio:Audio::highPass:Bus,float,float
         Audio::highPass(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test312(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    void Test314(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Audio:Audio::reverb:Bus,float,float,float
         Audio::reverb(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test313(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    void Test315(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Audio:Audio::echo:Bus,float,float,float,float
         Audio::echo(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test314(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    void Test316(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Audio:Audio::bandPass:Bus,float,float,float
         Audio::bandPass(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test315(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test317(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Audio:Audio::distortion:Bus,float,float
         Audio::distortion(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test316(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    void Test318(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Audio:Audio::chorus:Bus,float,float,float
         Audio::chorus(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test317(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    void Test319(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Audio:Audio::flanger:Bus,float,float,float,float
         Audio::flanger(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test318(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test320(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Audio:Audio::compressor:Bus,float,float
         Audio::compressor(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test319(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    void Test321(Bus bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Audio:Audio::equalizer:Bus,float,float,float,float
         Audio::equalizer(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test320(float bp_arg_arg0)
+    void Test322(float bp_arg_arg0)
     {
         // bp-node: api api:Audio:Audio::clearEffects:float
         Audio::clearEffects(bp_arg_arg0);
     }
-    float Test321()
+    float Test323()
     {
         // bp-node: ret return
         return (Audio::level);
     }
-    float Test322(uint bp_arg_arg0)
+    float Test324(uint bp_arg_arg0)
     {
         // bp-node: api api:Audio:Audio::spectrum:uint
         float bp_value_2 = Audio::spectrum(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_2;
     }
-    float Test323(uint bp_arg_arg0)
+    float Test325(uint bp_arg_arg0)
     {
         // bp-node: api api:Audio:Audio::wave:uint
         float bp_value_3 = Audio::wave(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_3;
     }
-    uint Test324()
+    uint Test326()
     {
         // bp-node: ret return
         return (Audio::voices);
     }
-    uint Test325()
+    uint Test327()
     {
         // bp-node: ret return
         return (Audio::voiceLimit);
     }
-    string Test326()
+    string Test328()
     {
         // bp-node: ret return
         return (Audio::output);
     }
-    void Test327(string bp_arg_arg0, string bp_arg_arg1)
+    void Test329(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Save:Save::set:string,string
         Save::set(bp_arg_arg0, bp_arg_arg1);
     }
-    string Test328(string bp_arg_arg0, string bp_arg_arg1)
+    string Test330(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Save:Save::get:string,string
         string bp_value_4 = Save::get(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_4;
     }
-    void Test329(string bp_arg_arg0)
+    void Test331(string bp_arg_arg0)
     {
         // bp-node: api api:Save:Save::remove:string
         Save::remove(bp_arg_arg0);
     }
-    bool Test330(Json@ bp_arg_arg0, string bp_arg_arg1)
+    bool Test332(Json@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Json:parse:Json@,string:string out
         string bp_out_5 = "";
@@ -2837,1534 +2847,1534 @@ class BP_Catalog288 : Screen
         // bp-node: ret return
         return bp_value_6;
     }
-    void Test331(Json@ bp_arg_arg0, Json@ bp_arg_arg1)
+    void Test333(Json@ bp_arg_arg0, Json@ bp_arg_arg1)
     {
         // bp-node: api api:Json:copy:Json@,Json@
         (bp_arg_arg0).copy(bp_arg_arg1);
     }
-    string Test332(Json@ bp_arg_arg0, bool bp_arg_arg1)
+    string Test334(Json@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Json:write:Json@,bool
         string bp_value_7 = (bp_arg_arg0).write(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_7;
     }
-    Json@ Test333(Json@ bp_arg_arg0, string bp_arg_arg1)
+    Json@ Test335(Json@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Json:opIndex:Json@,string
         Json@ bp_value_8 = (bp_arg_arg0).opIndex(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_8;
     }
-    Json@ Test334(Json@ bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Json:opIndex:Json@,uint
-        Json@ bp_value_9 = (bp_arg_arg0).opIndex(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_9;
-    }
-    bool Test335(Json@ bp_arg_arg0, string bp_arg_arg1)
-    {
-        // bp-node: api api:Json:has:Json@,string
-        bool bp_value_10 = (bp_arg_arg0).has(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_10;
-    }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog336 : Screen
 {
-    uint Test336(Json@ bp_arg_arg0)
+    Json@ Test336(Json@ bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Json:opIndex:Json@,uint
+        Json@ bp_value_0 = (bp_arg_arg0).opIndex(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_0;
+    }
+    bool Test337(Json@ bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Json:has:Json@,string
+        bool bp_value_1 = (bp_arg_arg0).has(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_1;
+    }
+    uint Test338(Json@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).count);
     }
-    string Test337(Json@ bp_arg_arg0, uint bp_arg_arg1)
+    string Test339(Json@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Json:key:Json@,uint
-        string bp_value_0 = (bp_arg_arg0).key(bp_arg_arg1);
+        string bp_value_2 = (bp_arg_arg0).key(bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_0;
-    }
-    bool Test338(Json@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).isNull);
-    }
-    bool Test339(Json@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).isNumber);
+        return bp_value_2;
     }
     bool Test340(Json@ bp_arg_arg0)
     {
         // bp-node: ret return
-        return ((bp_arg_arg0).isText);
+        return ((bp_arg_arg0).isNull);
     }
     bool Test341(Json@ bp_arg_arg0)
     {
         // bp-node: ret return
-        return ((bp_arg_arg0).isFlag);
+        return ((bp_arg_arg0).isNumber);
     }
     bool Test342(Json@ bp_arg_arg0)
     {
         // bp-node: ret return
-        return ((bp_arg_arg0).isArray);
+        return ((bp_arg_arg0).isText);
     }
     bool Test343(Json@ bp_arg_arg0)
     {
         // bp-node: ret return
+        return ((bp_arg_arg0).isFlag);
+    }
+    bool Test344(Json@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).isArray);
+    }
+    bool Test345(Json@ bp_arg_arg0)
+    {
+        // bp-node: ret return
         return ((bp_arg_arg0).isObject);
     }
-    double Test344(Json@ bp_arg_arg0, double bp_arg_arg1)
+    double Test346(Json@ bp_arg_arg0, double bp_arg_arg1)
     {
         // bp-node: api api:Json:number:Json@,double
-        double bp_value_1 = (bp_arg_arg0).number(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_1;
-    }
-    string Test345(Json@ bp_arg_arg0, string bp_arg_arg1)
-    {
-        // bp-node: api api:Json:text:Json@,string
-        string bp_value_2 = (bp_arg_arg0).text(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_2;
-    }
-    bool Test346(Json@ bp_arg_arg0, bool bp_arg_arg1)
-    {
-        // bp-node: api api:Json:flag:Json@,bool
-        bool bp_value_3 = (bp_arg_arg0).flag(bp_arg_arg1);
+        double bp_value_3 = (bp_arg_arg0).number(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_3;
     }
-    Vec3 Test347(Json@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    string Test347(Json@ bp_arg_arg0, string bp_arg_arg1)
     {
-        // bp-node: api api:Json:vec3:Json@,Vec3
-        Vec3 bp_value_4 = (bp_arg_arg0).vec3(bp_arg_arg1);
+        // bp-node: api api:Json:text:Json@,string
+        string bp_value_4 = (bp_arg_arg0).text(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_4;
     }
-    Color Test348(Json@ bp_arg_arg0, Color bp_arg_arg1)
+    bool Test348(Json@ bp_arg_arg0, bool bp_arg_arg1)
     {
-        // bp-node: api api:Json:color:Json@,Color
-        Color bp_value_5 = (bp_arg_arg0).color(bp_arg_arg1);
+        // bp-node: api api:Json:flag:Json@,bool
+        bool bp_value_5 = (bp_arg_arg0).flag(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_5;
     }
-    void Test349(Json@ bp_arg_arg0, string bp_arg_arg1, double bp_arg_arg2)
+    Vec3 Test349(Json@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    {
+        // bp-node: api api:Json:vec3:Json@,Vec3
+        Vec3 bp_value_6 = (bp_arg_arg0).vec3(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_6;
+    }
+    Color Test350(Json@ bp_arg_arg0, Color bp_arg_arg1)
+    {
+        // bp-node: api api:Json:color:Json@,Color
+        Color bp_value_7 = (bp_arg_arg0).color(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_7;
+    }
+    void Test351(Json@ bp_arg_arg0, string bp_arg_arg1, double bp_arg_arg2)
     {
         // bp-node: api api:Json:set:Json@,string,double
         (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test350(Json@ bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2)
+    void Test352(Json@ bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2)
     {
         // bp-node: api api:Json:set:Json@,string,bool
         (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test351(Json@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
+    void Test353(Json@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
     {
         // bp-node: api api:Json:set:Json@,string,string
         (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test352(Json@ bp_arg_arg0, string bp_arg_arg1, Vec3 bp_arg_arg2)
+    void Test354(Json@ bp_arg_arg0, string bp_arg_arg1, Vec3 bp_arg_arg2)
     {
         // bp-node: api api:Json:set:Json@,string,Vec3
         (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test353(Json@ bp_arg_arg0, string bp_arg_arg1, Color bp_arg_arg2)
+    void Test355(Json@ bp_arg_arg0, string bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Json:set:Json@,string,Color
         (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test354(Json@ bp_arg_arg0, string bp_arg_arg1, Json@ bp_arg_arg2)
+    void Test356(Json@ bp_arg_arg0, string bp_arg_arg1, Json@ bp_arg_arg2)
     {
         // bp-node: api api:Json:set:Json@,string,Json@
         (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test355(Json@ bp_arg_arg0, double bp_arg_arg1)
+    void Test357(Json@ bp_arg_arg0, double bp_arg_arg1)
     {
         // bp-node: api api:Json:add:Json@,double
         (bp_arg_arg0).add(bp_arg_arg1);
     }
-    void Test356(Json@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test358(Json@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Json:add:Json@,bool
         (bp_arg_arg0).add(bp_arg_arg1);
     }
-    void Test357(Json@ bp_arg_arg0, string bp_arg_arg1)
+    void Test359(Json@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Json:add:Json@,string
         (bp_arg_arg0).add(bp_arg_arg1);
     }
-    void Test358(Json@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    void Test360(Json@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Json:add:Json@,Vec3
         (bp_arg_arg0).add(bp_arg_arg1);
     }
-    void Test359(Json@ bp_arg_arg0, Color bp_arg_arg1)
+    void Test361(Json@ bp_arg_arg0, Color bp_arg_arg1)
     {
         // bp-node: api api:Json:add:Json@,Color
         (bp_arg_arg0).add(bp_arg_arg1);
     }
-    void Test360(Json@ bp_arg_arg0, Json@ bp_arg_arg1)
+    void Test362(Json@ bp_arg_arg0, Json@ bp_arg_arg1)
     {
         // bp-node: api api:Json:add:Json@,Json@
         (bp_arg_arg0).add(bp_arg_arg1);
     }
-    void Test361(Json@ bp_arg_arg0, string bp_arg_arg1)
+    void Test363(Json@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Json:remove:Json@,string
         (bp_arg_arg0).remove(bp_arg_arg1);
     }
-    void Test362(Json@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test364(Json@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Json:remove:Json@,uint
         (bp_arg_arg0).remove(bp_arg_arg1);
     }
-    string Test363(string bp_arg_arg0)
+    string Test365(string bp_arg_arg0)
     {
         // bp-node: api api:Json:Assets::read:string
-        string bp_value_6 = Assets::read(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_6;
-    }
-    array<string>@ Test364(string bp_arg_arg0)
-    {
-        // bp-node: api api:Json:Assets::list:string
-        array<string>@ bp_value_7 = Assets::list(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_7;
-    }
-    array<string>@ Test365()
-    {
-        // bp-node: api api:Json:Assets::dropped:
-        array<string>@ bp_value_8 = Assets::dropped();
+        string bp_value_8 = Assets::read(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_8;
     }
-    void Test366(string bp_arg_arg0)
+    array<string>@ Test366(string bp_arg_arg0)
+    {
+        // bp-node: api api:Json:Assets::list:string
+        array<string>@ bp_value_9 = Assets::list(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_9;
+    }
+    array<string>@ Test367()
+    {
+        // bp-node: api api:Json:Assets::dropped:
+        array<string>@ bp_value_10 = Assets::dropped();
+        // bp-node: ret return
+        return bp_value_10;
+    }
+    void Test368(string bp_arg_arg0)
     {
         // bp-node: api api:Json:Assets::forget:string
         Assets::forget(bp_arg_arg0);
     }
-    bool Test367(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test369(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Json:Assets::write:string,string
-        bool bp_value_9 = Assets::write(bp_arg_arg0, bp_arg_arg1);
+        bool bp_value_11 = Assets::write(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_9;
+        return bp_value_11;
     }
-    uint Test368(Pixels@ bp_arg_arg0)
+    uint Test370(Pixels@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).width);
     }
-    uint Test369(Pixels@ bp_arg_arg0)
+    uint Test371(Pixels@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).height);
     }
-    Color Test370(Pixels@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
+    Color Test372(Pixels@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Pixels:get:Pixels@,uint,uint
-        Color bp_value_10 = (bp_arg_arg0).get(bp_arg_arg1, bp_arg_arg2);
+        Color bp_value_12 = (bp_arg_arg0).get(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
-        return bp_value_10;
+        return bp_value_12;
     }
-    void Test371(Pixels@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, Color bp_arg_arg3)
+    void Test373(Pixels@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, Color bp_arg_arg3)
     {
         // bp-node: api api:Pixels:set:Pixels@,uint,uint,Color
         (bp_arg_arg0).set(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test372(Pixels@ bp_arg_arg0, Color bp_arg_arg1)
+    void Test374(Pixels@ bp_arg_arg0, Color bp_arg_arg1)
     {
         // bp-node: api api:Pixels:fill:Pixels@,Color
         (bp_arg_arg0).fill(bp_arg_arg1);
     }
-    void Test373(Pixels@ bp_arg_arg0, Pixels@ bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3)
+    void Test375(Pixels@ bp_arg_arg0, Pixels@ bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3)
     {
         // bp-node: api api:Pixels:paste:Pixels@,Pixels@,int,int
         (bp_arg_arg0).paste(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    Pixels@ Test374(Pixels@ bp_arg_arg0)
+    Pixels@ Test376(Pixels@ bp_arg_arg0)
     {
         // bp-node: api api:Pixels:copy:Pixels@
-        Pixels@ bp_value_11 = (bp_arg_arg0).copy();
-        // bp-node: ret return
-        return bp_value_11;
-    }
-    Pixels@ Test375(Pixels@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
-    {
-        // bp-node: api api:Pixels:resized:Pixels@,uint,uint
-        Pixels@ bp_value_12 = (bp_arg_arg0).resized(bp_arg_arg1, bp_arg_arg2);
-        // bp-node: ret return
-        return bp_value_12;
-    }
-    Pixels@ Test376(Pixels@ bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
-    {
-        // bp-node: api api:Pixels:part:Pixels@,int,int,uint,uint
-        Pixels@ bp_value_13 = (bp_arg_arg0).part(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
+        Pixels@ bp_value_13 = (bp_arg_arg0).copy();
         // bp-node: ret return
         return bp_value_13;
     }
-    Pixels@ Test377(Pixels@ bp_arg_arg0, int bp_arg_arg1)
+    Pixels@ Test377(Pixels@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
     {
-        // bp-node: api api:Pixels:turned:Pixels@,int
-        Pixels@ bp_value_14 = (bp_arg_arg0).turned(bp_arg_arg1);
+        // bp-node: api api:Pixels:resized:Pixels@,uint,uint
+        Pixels@ bp_value_14 = (bp_arg_arg0).resized(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_14;
     }
-    void Test378(Pixels@ bp_arg_arg0, bool bp_arg_arg1)
+    Pixels@ Test378(Pixels@ bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
+    {
+        // bp-node: api api:Pixels:part:Pixels@,int,int,uint,uint
+        Pixels@ bp_value_15 = (bp_arg_arg0).part(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
+        // bp-node: ret return
+        return bp_value_15;
+    }
+    Pixels@ Test379(Pixels@ bp_arg_arg0, int bp_arg_arg1)
+    {
+        // bp-node: api api:Pixels:turned:Pixels@,int
+        Pixels@ bp_value_16 = (bp_arg_arg0).turned(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_16;
+    }
+    void Test380(Pixels@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Pixels:flip:Pixels@,bool
         (bp_arg_arg0).flip(bp_arg_arg1);
     }
-    void Test379(Pixels@ bp_arg_arg0, float bp_arg_arg1)
+    void Test381(Pixels@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Pixels:blur:Pixels@,float
         (bp_arg_arg0).blur(bp_arg_arg1);
     }
-    void Test380(Pixels@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5)
+    void Test382(Pixels@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5)
     {
         // bp-node: api api:Pixels:rect:Pixels@,float,float,float,float,Color
         (bp_arg_arg0).rect(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
     }
-    void Test381(Pixels@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, Color bp_arg_arg4)
+    void Test383(Pixels@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, Color bp_arg_arg4)
     {
         // bp-node: api api:Pixels:circle:Pixels@,float,float,float,Color
         (bp_arg_arg0).circle(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
-    }
-    void Test382(Pixels@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5, float bp_arg_arg6)
-    {
-        // bp-node: api api:Pixels:line:Pixels@,float,float,float,float,Color,float
-        (bp_arg_arg0).line(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
-    }
-    Texture@ Test383(Pixels@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).texture);
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog384 : Screen
 {
-    string Test384(Pixels@ bp_arg_arg0)
+    void Test384(Pixels@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5, float bp_arg_arg6)
+    {
+        // bp-node: api api:Pixels:line:Pixels@,float,float,float,float,Color,float
+        (bp_arg_arg0).line(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
+    }
+    Texture@ Test385(Pixels@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).texture);
+    }
+    string Test386(Pixels@ bp_arg_arg0)
     {
         // bp-node: api api:Pixels:png:Pixels@
         string bp_value_0 = (bp_arg_arg0).png();
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test385(Pixels@ bp_arg_arg0, string bp_arg_arg1)
+    bool Test387(Pixels@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Pixels:save:Pixels@,string
         bool bp_value_1 = (bp_arg_arg0).save(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_1;
     }
-    bool Test386(Pixels@ bp_arg_arg0)
+    bool Test388(Pixels@ bp_arg_arg0)
     {
         // bp-node: api api:Pixels:Window::icon:Pixels@
         bool bp_value_2 = Window::icon(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_2;
     }
-    void Test387(Pixels@ bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
+    void Test389(Pixels@ bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
     {
         // bp-node: api api:Pixels:Window::pointerPicture:Pixels@,int,int
         Window::pointerPicture(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    Pixels@ Test388(string bp_arg_arg0)
+    Pixels@ Test390(string bp_arg_arg0)
     {
         // bp-node: api api:Pixels:Assets::pixelsFrom:string
         Pixels@ bp_value_3 = Assets::pixelsFrom(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_3;
     }
-    Pixels@ Test389(Texture@ bp_arg_arg0)
+    Pixels@ Test391(Texture@ bp_arg_arg0)
     {
         // bp-node: api api:Pixels:Assets::readPicture:Texture@
         Pixels@ bp_value_4 = Assets::readPicture(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_4;
     }
-    Pixels@ Test390(string bp_arg_arg0)
+    Pixels@ Test392(string bp_arg_arg0)
     {
         // bp-node: api api:Pixels:Assets::pixels:string
         Pixels@ bp_value_5 = Assets::pixels(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_5;
     }
-    string Test391(string bp_arg_arg0, int bp_arg_arg1)
+    string Test393(string bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Data:Data::compress:string,int
         string bp_value_6 = Data::compress(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_6;
     }
-    string Test392(string bp_arg_arg0)
+    string Test394(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::uncompress:string
         string bp_value_7 = Data::uncompress(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_7;
     }
-    string Test393(string bp_arg_arg0)
+    string Test395(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::md5:string
         string bp_value_8 = Data::md5(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_8;
     }
-    string Test394(string bp_arg_arg0)
+    string Test396(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::sha1:string
         string bp_value_9 = Data::sha1(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_9;
     }
-    string Test395(string bp_arg_arg0)
+    string Test397(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::sha256:string
         string bp_value_10 = Data::sha256(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_10;
     }
-    string Test396(string bp_arg_arg0)
+    string Test398(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::base64:string
         string bp_value_11 = Data::base64(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_11;
     }
-    string Test397(string bp_arg_arg0)
+    string Test399(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::unbase64:string
         string bp_value_12 = Data::unbase64(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_12;
     }
-    string Test398(string bp_arg_arg0)
+    string Test400(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::hex:string
         string bp_value_13 = Data::hex(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_13;
     }
-    string Test399(string bp_arg_arg0)
+    string Test401(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::unhex:string
         string bp_value_14 = Data::unhex(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_14;
     }
-    string Test400(string bp_arg_arg0, int bp_arg_arg1)
+    string Test402(string bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Data:Data::deflate:string,int
         string bp_value_15 = Data::deflate(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_15;
     }
-    string Test401(string bp_arg_arg0)
+    string Test403(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::inflate:string
         string bp_value_16 = Data::inflate(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_16;
     }
-    string Test402(string bp_arg_arg0, int bp_arg_arg1)
+    string Test404(string bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Data:Data::gzip:string,int
         string bp_value_17 = Data::gzip(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_17;
     }
-    string Test403(string bp_arg_arg0)
+    string Test405(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::gunzip:string
         string bp_value_18 = Data::gunzip(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_18;
     }
-    uint Test404(string bp_arg_arg0)
+    uint Test406(string bp_arg_arg0)
     {
         // bp-node: api api:Data:Data::crc32:string
         uint bp_value_19 = Data::crc32(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_19;
     }
-    bool Test405(Packed@ bp_arg_arg0)
+    bool Test407(Packed@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).bigEndian);
     }
-    void Test406(Packed@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test408(Packed@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Packed:set_bigEndian:Packed@,bool
         (bp_arg_arg0).bigEndian = bp_arg_arg1;
     }
-    void Test407(Packed@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test409(Packed@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Packed:writeU8:Packed@,uint
         (bp_arg_arg0).writeU8(bp_arg_arg1);
     }
-    void Test408(Packed@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test410(Packed@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Packed:writeU16:Packed@,uint
         (bp_arg_arg0).writeU16(bp_arg_arg1);
     }
-    void Test409(Packed@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test411(Packed@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Packed:writeU32:Packed@,uint
         (bp_arg_arg0).writeU32(bp_arg_arg1);
     }
-    void Test410(Packed@ bp_arg_arg0, int bp_arg_arg1)
+    void Test412(Packed@ bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Packed:writeI8:Packed@,int
         (bp_arg_arg0).writeI8(bp_arg_arg1);
     }
-    void Test411(Packed@ bp_arg_arg0, int bp_arg_arg1)
+    void Test413(Packed@ bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Packed:writeI16:Packed@,int
         (bp_arg_arg0).writeI16(bp_arg_arg1);
     }
-    void Test412(Packed@ bp_arg_arg0, int bp_arg_arg1)
+    void Test414(Packed@ bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Packed:writeI32:Packed@,int
         (bp_arg_arg0).writeI32(bp_arg_arg1);
     }
-    void Test413(Packed@ bp_arg_arg0, int64 bp_arg_arg1)
+    void Test415(Packed@ bp_arg_arg0, int64 bp_arg_arg1)
     {
         // bp-node: api api:Packed:writeI64:Packed@,int64
         (bp_arg_arg0).writeI64(bp_arg_arg1);
     }
-    void Test414(Packed@ bp_arg_arg0, float bp_arg_arg1)
+    void Test416(Packed@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Packed:writeFloat:Packed@,float
         (bp_arg_arg0).writeFloat(bp_arg_arg1);
     }
-    void Test415(Packed@ bp_arg_arg0, double bp_arg_arg1)
+    void Test417(Packed@ bp_arg_arg0, double bp_arg_arg1)
     {
         // bp-node: api api:Packed:writeDouble:Packed@,double
         (bp_arg_arg0).writeDouble(bp_arg_arg1);
     }
-    void Test416(Packed@ bp_arg_arg0, string bp_arg_arg1)
+    void Test418(Packed@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Packed:writeText:Packed@,string
         (bp_arg_arg0).writeText(bp_arg_arg1);
     }
-    void Test417(Packed@ bp_arg_arg0, string bp_arg_arg1, uint bp_arg_arg2)
+    void Test419(Packed@ bp_arg_arg0, string bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Packed:writeFixed:Packed@,string,uint
         (bp_arg_arg0).writeFixed(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test418(Packed@ bp_arg_arg0, string bp_arg_arg1)
+    void Test420(Packed@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Packed:write:Packed@,string
         (bp_arg_arg0).write(bp_arg_arg1);
     }
-    uint Test419(Packed@ bp_arg_arg0)
+    uint Test421(Packed@ bp_arg_arg0)
     {
         // bp-node: api api:Packed:readU8:Packed@
         uint bp_value_20 = (bp_arg_arg0).readU8();
         // bp-node: ret return
         return bp_value_20;
     }
-    uint Test420(Packed@ bp_arg_arg0)
+    uint Test422(Packed@ bp_arg_arg0)
     {
         // bp-node: api api:Packed:readU16:Packed@
         uint bp_value_21 = (bp_arg_arg0).readU16();
         // bp-node: ret return
         return bp_value_21;
     }
-    uint Test421(Packed@ bp_arg_arg0)
+    uint Test423(Packed@ bp_arg_arg0)
     {
         // bp-node: api api:Packed:readU32:Packed@
         uint bp_value_22 = (bp_arg_arg0).readU32();
         // bp-node: ret return
         return bp_value_22;
     }
-    int Test422(Packed@ bp_arg_arg0)
+    int Test424(Packed@ bp_arg_arg0)
     {
         // bp-node: api api:Packed:readI8:Packed@
         int bp_value_23 = (bp_arg_arg0).readI8();
         // bp-node: ret return
         return bp_value_23;
     }
-    int Test423(Packed@ bp_arg_arg0)
+    int Test425(Packed@ bp_arg_arg0)
     {
         // bp-node: api api:Packed:readI16:Packed@
         int bp_value_24 = (bp_arg_arg0).readI16();
         // bp-node: ret return
         return bp_value_24;
     }
-    int Test424(Packed@ bp_arg_arg0)
+    int Test426(Packed@ bp_arg_arg0)
     {
         // bp-node: api api:Packed:readI32:Packed@
         int bp_value_25 = (bp_arg_arg0).readI32();
         // bp-node: ret return
         return bp_value_25;
     }
-    int64 Test425(Packed@ bp_arg_arg0)
+    int64 Test427(Packed@ bp_arg_arg0)
     {
         // bp-node: api api:Packed:readI64:Packed@
         int64 bp_value_26 = (bp_arg_arg0).readI64();
         // bp-node: ret return
         return bp_value_26;
     }
-    float Test426(Packed@ bp_arg_arg0)
+    float Test428(Packed@ bp_arg_arg0)
     {
         // bp-node: api api:Packed:readFloat:Packed@
         float bp_value_27 = (bp_arg_arg0).readFloat();
         // bp-node: ret return
         return bp_value_27;
     }
-    double Test427(Packed@ bp_arg_arg0)
+    double Test429(Packed@ bp_arg_arg0)
     {
         // bp-node: api api:Packed:readDouble:Packed@
         double bp_value_28 = (bp_arg_arg0).readDouble();
         // bp-node: ret return
         return bp_value_28;
     }
-    string Test428(Packed@ bp_arg_arg0)
+    string Test430(Packed@ bp_arg_arg0)
     {
         // bp-node: api api:Packed:readText:Packed@
         string bp_value_29 = (bp_arg_arg0).readText();
         // bp-node: ret return
         return bp_value_29;
     }
-    string Test429(Packed@ bp_arg_arg0, uint bp_arg_arg1)
+    string Test431(Packed@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Packed:readFixed:Packed@,uint
         string bp_value_30 = (bp_arg_arg0).readFixed(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_30;
     }
-    string Test430(Packed@ bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Packed:read:Packed@,uint
-        string bp_value_31 = (bp_arg_arg0).read(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_31;
-    }
-    string Test431(Packed@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).bytes);
-    }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog432 : Screen
 {
-    uint Test432(Packed@ bp_arg_arg0)
+    string Test432(Packed@ bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: ret return
-        return ((bp_arg_arg0).size);
-    }
-    uint Test433(Packed@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).position);
-    }
-    void Test434(Packed@ bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Packed:set_position:Packed@,uint
-        (bp_arg_arg0).position = bp_arg_arg1;
-    }
-    bool Test435(Packed@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).more);
-    }
-    bool Test436(Packed@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).whole);
-    }
-    void Test437(Packed@ bp_arg_arg0)
-    {
-        // bp-node: api api:Packed:clear:Packed@
-        (bp_arg_arg0).clear();
-    }
-    bool Test438(Zip@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).failed);
-    }
-    uint Test439(Zip@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).count);
-    }
-    string Test440(Zip@ bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Zip:name:Zip@,uint
-        string bp_value_0 = (bp_arg_arg0).name(bp_arg_arg1);
+        // bp-node: api api:Packed:read:Packed@,uint
+        string bp_value_0 = (bp_arg_arg0).read(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test441(Zip@ bp_arg_arg0, string bp_arg_arg1)
-    {
-        // bp-node: api api:Zip:has:Zip@,string
-        bool bp_value_1 = (bp_arg_arg0).has(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_1;
-    }
-    uint Test442(Zip@ bp_arg_arg0, string bp_arg_arg1)
-    {
-        // bp-node: api api:Zip:size:Zip@,string
-        uint bp_value_2 = (bp_arg_arg0).size(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_2;
-    }
-    string Test443(Zip@ bp_arg_arg0, string bp_arg_arg1)
-    {
-        // bp-node: api api:Zip:read:Zip@,string
-        string bp_value_3 = (bp_arg_arg0).read(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_3;
-    }
-    void Test444(Zip@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2, int bp_arg_arg3)
-    {
-        // bp-node: api api:Zip:add:Zip@,string,string,int
-        (bp_arg_arg0).add(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-    }
-    void Test445(Zip@ bp_arg_arg0, string bp_arg_arg1)
-    {
-        // bp-node: api api:Zip:remove:Zip@,string
-        (bp_arg_arg0).remove(bp_arg_arg1);
-    }
-    string Test446(Zip@ bp_arg_arg0)
+    string Test433(Packed@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).bytes);
     }
-    float Test447(Random@ bp_arg_arg0)
+    uint Test434(Packed@ bp_arg_arg0)
     {
-        // bp-node: api api:Random:random:Random@
-        float bp_value_4 = (bp_arg_arg0).random();
+        // bp-node: ret return
+        return ((bp_arg_arg0).size);
+    }
+    uint Test435(Packed@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).position);
+    }
+    void Test436(Packed@ bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Packed:set_position:Packed@,uint
+        (bp_arg_arg0).position = bp_arg_arg1;
+    }
+    bool Test437(Packed@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).more);
+    }
+    bool Test438(Packed@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).whole);
+    }
+    void Test439(Packed@ bp_arg_arg0)
+    {
+        // bp-node: api api:Packed:clear:Packed@
+        (bp_arg_arg0).clear();
+    }
+    bool Test440(Zip@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).failed);
+    }
+    uint Test441(Zip@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).count);
+    }
+    string Test442(Zip@ bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Zip:name:Zip@,uint
+        string bp_value_1 = (bp_arg_arg0).name(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_1;
+    }
+    bool Test443(Zip@ bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Zip:has:Zip@,string
+        bool bp_value_2 = (bp_arg_arg0).has(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_2;
+    }
+    uint Test444(Zip@ bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Zip:size:Zip@,string
+        uint bp_value_3 = (bp_arg_arg0).size(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_3;
+    }
+    string Test445(Zip@ bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Zip:read:Zip@,string
+        string bp_value_4 = (bp_arg_arg0).read(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_4;
     }
-    float Test448(Random@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test446(Zip@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2, int bp_arg_arg3)
     {
-        // bp-node: api api:Random:random:Random@,float,float
-        float bp_value_5 = (bp_arg_arg0).random(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Zip:add:Zip@,string,string,int
+        (bp_arg_arg0).add(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+    }
+    void Test447(Zip@ bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Zip:remove:Zip@,string
+        (bp_arg_arg0).remove(bp_arg_arg1);
+    }
+    string Test448(Zip@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).bytes);
+    }
+    float Test449(Random@ bp_arg_arg0)
+    {
+        // bp-node: api api:Random:random:Random@
+        float bp_value_5 = (bp_arg_arg0).random();
         // bp-node: ret return
         return bp_value_5;
     }
-    int Test449(Random@ bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
+    float Test450(Random@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
-        // bp-node: api api:Random:randomInt:Random@,int,int
-        int bp_value_6 = (bp_arg_arg0).randomInt(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Random:random:Random@,float,float
+        float bp_value_6 = (bp_arg_arg0).random(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_6;
     }
-    float Test450(Random@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    int Test451(Random@ bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
     {
-        // bp-node: api api:Random:normal:Random@,float,float
-        float bp_value_7 = (bp_arg_arg0).normal(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Random:randomInt:Random@,int,int
+        int bp_value_7 = (bp_arg_arg0).randomInt(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_7;
     }
-    uint Test451(Random@ bp_arg_arg0)
+    float Test452(Random@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    {
+        // bp-node: api api:Random:normal:Random@,float,float
+        float bp_value_8 = (bp_arg_arg0).normal(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: ret return
+        return bp_value_8;
+    }
+    uint Test453(Random@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).seed);
     }
-    void Test452(Random@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test454(Random@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Random:set_seed:Random@,uint
         (bp_arg_arg0).seed = bp_arg_arg1;
     }
-    string Test453(Random@ bp_arg_arg0)
+    string Test455(Random@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).state);
     }
-    void Test454(Random@ bp_arg_arg0, string bp_arg_arg1)
+    void Test456(Random@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Random:set_state:Random@,string
         (bp_arg_arg0).state = bp_arg_arg1;
     }
-    float Test455(float bp_arg_arg0, float bp_arg_arg1)
+    float Test457(float bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Random:randomNormal:float,float
-        float bp_value_8 = randomNormal(bp_arg_arg0, bp_arg_arg1);
+        float bp_value_9 = randomNormal(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_8;
+        return bp_value_9;
     }
-    string Test456(Channel@ bp_arg_arg0)
+    string Test458(Channel@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).name);
     }
-    void Test457(Channel@ bp_arg_arg0, string bp_arg_arg1)
+    void Test459(Channel@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Channel:push:Channel@,string
         (bp_arg_arg0).push(bp_arg_arg1);
     }
-    bool Test458(Channel@ bp_arg_arg0)
+    bool Test460(Channel@ bp_arg_arg0)
     {
         // bp-node: api api:Channel:pop:Channel@:string out
-        string bp_out_9 = "";
-        bool bp_value_10 = (bp_arg_arg0).pop(bp_out_9);
-        // bp-node: ret return
-        return bp_value_10;
-    }
-    string Test459(Channel@ bp_arg_arg0)
-    {
-        // bp-node: api api:Channel:pop:Channel@
-        string bp_value_11 = (bp_arg_arg0).pop();
+        string bp_out_10 = "";
+        bool bp_value_11 = (bp_arg_arg0).pop(bp_out_10);
         // bp-node: ret return
         return bp_value_11;
     }
-    string Test460(Channel@ bp_arg_arg0)
+    string Test461(Channel@ bp_arg_arg0)
     {
-        // bp-node: api api:Channel:peek:Channel@
-        string bp_value_12 = (bp_arg_arg0).peek();
+        // bp-node: api api:Channel:pop:Channel@
+        string bp_value_12 = (bp_arg_arg0).pop();
         // bp-node: ret return
         return bp_value_12;
     }
-    uint Test461(Channel@ bp_arg_arg0)
+    string Test462(Channel@ bp_arg_arg0)
+    {
+        // bp-node: api api:Channel:peek:Channel@
+        string bp_value_13 = (bp_arg_arg0).peek();
+        // bp-node: ret return
+        return bp_value_13;
+    }
+    uint Test463(Channel@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).count);
     }
-    void Test462(Channel@ bp_arg_arg0)
+    void Test464(Channel@ bp_arg_arg0)
     {
         // bp-node: api api:Channel:clear:Channel@
         (bp_arg_arg0).clear();
     }
-    bool Test463(Thread@ bp_arg_arg0)
+    bool Test465(Thread@ bp_arg_arg0)
     {
         // bp-node: api api:Thread:start:Thread@
-        bool bp_value_13 = (bp_arg_arg0).start();
+        bool bp_value_14 = (bp_arg_arg0).start();
         // bp-node: ret return
-        return bp_value_13;
+        return bp_value_14;
     }
-    bool Test464(Thread@ bp_arg_arg0)
+    bool Test466(Thread@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).started);
     }
-    bool Test465(Thread@ bp_arg_arg0)
+    bool Test467(Thread@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).running);
     }
-    string Test466(Thread@ bp_arg_arg0)
+    string Test468(Thread@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).error);
     }
-    void Test467(Thread@ bp_arg_arg0)
+    void Test469(Thread@ bp_arg_arg0)
     {
         // bp-node: api api:Thread:stop:Thread@
         (bp_arg_arg0).stop();
     }
-    void Test468(Path@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    void Test470(Path@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Path:add:Path@,Vec3
         (bp_arg_arg0).add(bp_arg_arg1);
     }
-    void Test469(Path@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    void Test471(Path@ bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Path:add:Path@,Vec2
         (bp_arg_arg0).add(bp_arg_arg1);
     }
-    void Test470(Path@ bp_arg_arg0)
+    void Test472(Path@ bp_arg_arg0)
     {
         // bp-node: api api:Path:clear:Path@
         (bp_arg_arg0).clear();
     }
-    uint Test471(Path@ bp_arg_arg0)
+    uint Test473(Path@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).count);
     }
-    Vec3 Test472(Path@ bp_arg_arg0, uint bp_arg_arg1)
+    Vec3 Test474(Path@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Path:point:Path@,uint
-        Vec3 bp_value_14 = (bp_arg_arg0).point(bp_arg_arg1);
+        Vec3 bp_value_15 = (bp_arg_arg0).point(bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_14;
+        return bp_value_15;
     }
-    void Test473(Path@ bp_arg_arg0, uint bp_arg_arg1, Vec3 bp_arg_arg2)
+    void Test475(Path@ bp_arg_arg0, uint bp_arg_arg1, Vec3 bp_arg_arg2)
     {
         // bp-node: api api:Path:setPoint:Path@,uint,Vec3
         (bp_arg_arg0).setPoint(bp_arg_arg1, bp_arg_arg2);
     }
-    bool Test474(Path@ bp_arg_arg0)
+    bool Test476(Path@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).loop);
     }
-    void Test475(Path@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test477(Path@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Path:set_loop:Path@,bool
         (bp_arg_arg0).loop = bp_arg_arg1;
     }
-    float Test476(Path@ bp_arg_arg0)
+    float Test478(Path@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).length);
     }
-    Vec3 Test477(Path@ bp_arg_arg0, float bp_arg_arg1)
+    Vec3 Test479(Path@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Path:at:Path@,float
-        Vec3 bp_value_15 = (bp_arg_arg0).at(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_15;
-    }
-    Vec3 Test478(Path@ bp_arg_arg0, float bp_arg_arg1)
-    {
-        // bp-node: api api:Path:direction:Path@,float
-        Vec3 bp_value_16 = (bp_arg_arg0).direction(bp_arg_arg1);
+        Vec3 bp_value_16 = (bp_arg_arg0).at(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_16;
-    }
-    float Test479(Path@ bp_arg_arg0, Vec3 bp_arg_arg1)
-    {
-        // bp-node: api api:Path:nearest:Path@,Vec3
-        float bp_value_17 = (bp_arg_arg0).nearest(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_17;
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog480 : Screen
 {
-    Vec2 Test480(Path@ bp_arg_arg0, float bp_arg_arg1)
+    Vec3 Test480(Path@ bp_arg_arg0, float bp_arg_arg1)
     {
-        // bp-node: api api:Path:at2:Path@,float
-        Vec2 bp_value_0 = (bp_arg_arg0).at2(bp_arg_arg1);
+        // bp-node: api api:Path:direction:Path@,float
+        Vec3 bp_value_0 = (bp_arg_arg0).direction(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    Vec2 Test481(Path@ bp_arg_arg0, float bp_arg_arg1)
+    float Test481(Path@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
-        // bp-node: api api:Path:direction2:Path@,float
-        Vec2 bp_value_1 = (bp_arg_arg0).direction2(bp_arg_arg1);
+        // bp-node: api api:Path:nearest:Path@,Vec3
+        float bp_value_1 = (bp_arg_arg0).nearest(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_1;
     }
-    float Test482(Path@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    Vec2 Test482(Path@ bp_arg_arg0, float bp_arg_arg1)
     {
-        // bp-node: api api:Path:nearest:Path@,Vec2
-        float bp_value_2 = (bp_arg_arg0).nearest(bp_arg_arg1);
+        // bp-node: api api:Path:at2:Path@,float
+        Vec2 bp_value_2 = (bp_arg_arg0).at2(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_2;
     }
-    void Test483(Curve@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    Vec2 Test483(Path@ bp_arg_arg0, float bp_arg_arg1)
+    {
+        // bp-node: api api:Path:direction2:Path@,float
+        Vec2 bp_value_3 = (bp_arg_arg0).direction2(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_3;
+    }
+    float Test484(Path@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    {
+        // bp-node: api api:Path:nearest:Path@,Vec2
+        float bp_value_4 = (bp_arg_arg0).nearest(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_4;
+    }
+    void Test485(Curve@ bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Curve:add:Curve@,Vec2
         (bp_arg_arg0).add(bp_arg_arg1);
     }
-    void Test484(Curve@ bp_arg_arg0, uint bp_arg_arg1, Vec2 bp_arg_arg2)
+    void Test486(Curve@ bp_arg_arg0, uint bp_arg_arg1, Vec2 bp_arg_arg2)
     {
         // bp-node: api api:Curve:insert:Curve@,uint,Vec2
         (bp_arg_arg0).insert(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test485(Curve@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test487(Curve@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Curve:remove:Curve@,uint
         (bp_arg_arg0).remove(bp_arg_arg1);
     }
-    void Test486(Curve@ bp_arg_arg0)
+    void Test488(Curve@ bp_arg_arg0)
     {
         // bp-node: api api:Curve:clear:Curve@
         (bp_arg_arg0).clear();
     }
-    uint Test487(Curve@ bp_arg_arg0)
+    uint Test489(Curve@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).count);
     }
-    uint Test488(Curve@ bp_arg_arg0)
+    uint Test490(Curve@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).degree);
     }
-    Vec2 Test489(Curve@ bp_arg_arg0, uint bp_arg_arg1)
+    Vec2 Test491(Curve@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Curve:point:Curve@,uint
-        Vec2 bp_value_3 = (bp_arg_arg0).point(bp_arg_arg1);
+        Vec2 bp_value_5 = (bp_arg_arg0).point(bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_3;
+        return bp_value_5;
     }
-    void Test490(Curve@ bp_arg_arg0, uint bp_arg_arg1, Vec2 bp_arg_arg2)
+    void Test492(Curve@ bp_arg_arg0, uint bp_arg_arg1, Vec2 bp_arg_arg2)
     {
         // bp-node: api api:Curve:setPoint:Curve@,uint,Vec2
         (bp_arg_arg0).setPoint(bp_arg_arg1, bp_arg_arg2);
     }
-    Vec2 Test491(Curve@ bp_arg_arg0, float bp_arg_arg1)
+    Vec2 Test493(Curve@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Curve:at:Curve@,float
-        Vec2 bp_value_4 = (bp_arg_arg0).at(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_4;
-    }
-    Vec2 Test492(Curve@ bp_arg_arg0, float bp_arg_arg1)
-    {
-        // bp-node: api api:Curve:slope:Curve@,float
-        Vec2 bp_value_5 = (bp_arg_arg0).slope(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_5;
-    }
-    array<Vec2>@ Test493(Curve@ bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Curve:points:Curve@,uint
-        array<Vec2>@ bp_value_6 = (bp_arg_arg0).points(bp_arg_arg1);
+        Vec2 bp_value_6 = (bp_arg_arg0).at(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_6;
     }
-    float Test494(Curve@ bp_arg_arg0, uint bp_arg_arg1)
+    Vec2 Test494(Curve@ bp_arg_arg0, float bp_arg_arg1)
     {
-        // bp-node: api api:Curve:length:Curve@,uint
-        float bp_value_7 = (bp_arg_arg0).length(bp_arg_arg1);
+        // bp-node: api api:Curve:slope:Curve@,float
+        Vec2 bp_value_7 = (bp_arg_arg0).slope(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_7;
     }
-    Curve@ Test495(Curve@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    array<Vec2>@ Test495(Curve@ bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Curve:part:Curve@,float,float
-        Curve@ bp_value_8 = (bp_arg_arg0).part(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Curve:points:Curve@,uint
+        array<Vec2>@ bp_value_8 = (bp_arg_arg0).points(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_8;
     }
-    array<uint>@ Test496(array<Vec2>@ bp_arg_arg0)
+    float Test496(Curve@ bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Curve:triangulate:array<Vec2>@
-        array<uint>@ bp_value_9 = triangulate(bp_arg_arg0);
+        // bp-node: api api:Curve:length:Curve@,uint
+        float bp_value_9 = (bp_arg_arg0).length(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_9;
     }
-    bool Test497(array<Vec2>@ bp_arg_arg0)
+    Curve@ Test497(Curve@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
-        // bp-node: api api:Curve:isConvex:array<Vec2>@
-        bool bp_value_10 = isConvex(bp_arg_arg0);
+        // bp-node: api api:Curve:part:Curve@,float,float
+        Curve@ bp_value_10 = (bp_arg_arg0).part(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_10;
     }
-    float Test498(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    array<uint>@ Test498(array<Vec2>@ bp_arg_arg0)
     {
-        // bp-node: api api:Curve:noise:float,float,float
-        float bp_value_11 = noise(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Curve:triangulate:array<Vec2>@
+        array<uint>@ bp_value_11 = triangulate(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_11;
     }
-    float Test499(Vec2 bp_arg_arg0)
+    bool Test499(array<Vec2>@ bp_arg_arg0)
     {
-        // bp-node: api api:Curve:noise:Vec2
-        float bp_value_12 = noise(bp_arg_arg0);
+        // bp-node: api api:Curve:isConvex:array<Vec2>@
+        bool bp_value_12 = isConvex(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_12;
     }
-    float Test500(Vec3 bp_arg_arg0)
+    float Test500(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
-        // bp-node: api api:Curve:noise:Vec3
-        float bp_value_13 = noise(bp_arg_arg0);
+        // bp-node: api api:Curve:noise:float,float,float
+        float bp_value_13 = noise(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_13;
     }
-    float Test501(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, float bp_arg_arg4)
+    float Test501(Vec2 bp_arg_arg0)
     {
-        // bp-node: api api:Curve:fractalNoise:float,float,float,uint,float
-        float bp_value_14 = fractalNoise(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
+        // bp-node: api api:Curve:noise:Vec2
+        float bp_value_14 = noise(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_14;
     }
-    void Test502(uint bp_arg_arg0)
+    float Test502(Vec3 bp_arg_arg0)
+    {
+        // bp-node: api api:Curve:noise:Vec3
+        float bp_value_15 = noise(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_15;
+    }
+    float Test503(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, float bp_arg_arg4)
+    {
+        // bp-node: api api:Curve:fractalNoise:float,float,float,uint,float
+        float bp_value_16 = fractalNoise(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
+        // bp-node: ret return
+        return bp_value_16;
+    }
+    void Test504(uint bp_arg_arg0)
     {
         // bp-node: api api:Curve:noiseSeed:uint
         noiseSeed(bp_arg_arg0);
     }
-    bool Test503(Entity@ bp_arg_arg0)
+    bool Test505(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).alive);
     }
-    void Test504(Entity@ bp_arg_arg0)
+    void Test506(Entity@ bp_arg_arg0)
     {
         // bp-node: api api:Entity:destroy:Entity@
         (bp_arg_arg0).destroy();
     }
-    string Test505(Entity@ bp_arg_arg0)
+    string Test507(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).name);
     }
-    void Test506(Entity@ bp_arg_arg0, string bp_arg_arg1)
+    void Test508(Entity@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_name:Entity@,string
         (bp_arg_arg0).name = bp_arg_arg1;
     }
-    Vec2 Test507(Entity@ bp_arg_arg0)
+    Vec2 Test509(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).position);
     }
-    void Test508(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    void Test510(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_position:Entity@,Vec2
         (bp_arg_arg0).position = bp_arg_arg1;
     }
-    float Test509(Entity@ bp_arg_arg0)
+    float Test511(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).x);
     }
-    void Test510(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test512(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_x:Entity@,float
         (bp_arg_arg0).x = bp_arg_arg1;
     }
-    float Test511(Entity@ bp_arg_arg0)
+    float Test513(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).y);
     }
-    void Test512(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test514(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_y:Entity@,float
         (bp_arg_arg0).y = bp_arg_arg1;
     }
-    Vec2 Test513(Entity@ bp_arg_arg0)
+    Vec2 Test515(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).worldPosition);
     }
-    float Test514(Entity@ bp_arg_arg0)
+    float Test516(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).rotation);
     }
-    void Test515(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test517(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_rotation:Entity@,float
         (bp_arg_arg0).rotation = bp_arg_arg1;
     }
-    Vec2 Test516(Entity@ bp_arg_arg0)
+    Vec2 Test518(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).scale);
     }
-    void Test517(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    void Test519(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_scale:Entity@,Vec2
         (bp_arg_arg0).scale = bp_arg_arg1;
     }
-    Entity@ Test518(Entity@ bp_arg_arg0)
+    Entity@ Test520(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).parent);
     }
-    void Test519(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1)
+    void Test521(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1)
     {
         // bp-node: api api:Entity:attach:Entity@,Entity@
         (bp_arg_arg0).attach(bp_arg_arg1);
     }
-    int Test520(Entity@ bp_arg_arg0)
+    int Test522(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).layer);
     }
-    void Test521(Entity@ bp_arg_arg0, int bp_arg_arg1)
+    void Test523(Entity@ bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_layer:Entity@,int
         (bp_arg_arg0).layer = bp_arg_arg1;
     }
-    bool Test522(Entity@ bp_arg_arg0)
+    bool Test524(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).visible);
     }
-    void Test523(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test525(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_visible:Entity@,bool
         (bp_arg_arg0).visible = bp_arg_arg1;
     }
-    void Test524(Entity@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    void Test526(Entity@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Entity:image:Entity@,Texture@,float,float
         (bp_arg_arg0).image(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test525(Entity@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3)
+    void Test527(Entity@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3)
     {
         // bp-node: api api:Entity:rect:Entity@,float,float,Color
         (bp_arg_arg0).rect(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-    }
-    void Test526(Entity@ bp_arg_arg0, float bp_arg_arg1, Color bp_arg_arg2)
-    {
-        // bp-node: api api:Entity:disc:Entity@,float,Color
-        (bp_arg_arg0).disc(bp_arg_arg1, bp_arg_arg2);
-    }
-    void Test527(Entity@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, Color bp_arg_arg3)
-    {
-        // bp-node: api api:Entity:label:Entity@,Font@,string,Color
-        (bp_arg_arg0).label(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog528 : Screen
 {
-    string Test528(Entity@ bp_arg_arg0)
+    void Test528(Entity@ bp_arg_arg0, float bp_arg_arg1, Color bp_arg_arg2)
+    {
+        // bp-node: api api:Entity:disc:Entity@,float,Color
+        (bp_arg_arg0).disc(bp_arg_arg1, bp_arg_arg2);
+    }
+    void Test529(Entity@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, Color bp_arg_arg3)
+    {
+        // bp-node: api api:Entity:label:Entity@,Font@,string,Color
+        (bp_arg_arg0).label(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+    }
+    string Test530(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).text);
     }
-    void Test529(Entity@ bp_arg_arg0, string bp_arg_arg1)
+    void Test531(Entity@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_text:Entity@,string
         (bp_arg_arg0).text = bp_arg_arg1;
     }
-    Color Test530(Entity@ bp_arg_arg0)
+    Color Test532(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).color);
     }
-    void Test531(Entity@ bp_arg_arg0, Color bp_arg_arg1)
+    void Test533(Entity@ bp_arg_arg0, Color bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_color:Entity@,Color
         (bp_arg_arg0).color = bp_arg_arg1;
     }
-    float Test532(Entity@ bp_arg_arg0)
+    float Test534(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).alpha);
     }
-    void Test533(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test535(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_alpha:Entity@,float
         (bp_arg_arg0).alpha = bp_arg_arg1;
     }
-    Blend Test534(Entity@ bp_arg_arg0)
+    Blend Test536(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).blend);
     }
-    void Test535(Entity@ bp_arg_arg0, Blend bp_arg_arg1)
+    void Test537(Entity@ bp_arg_arg0, Blend bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_blend:Entity@,Blend
         (bp_arg_arg0).blend = bp_arg_arg1;
     }
-    bool Test536(Entity@ bp_arg_arg0)
+    bool Test538(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).flip);
     }
-    void Test537(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test539(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_flip:Entity@,bool
         (bp_arg_arg0).flip = bp_arg_arg1;
     }
-    void Test538(Entity@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
+    void Test540(Entity@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Entity:sheet:Entity@,uint,uint
         (bp_arg_arg0).sheet(bp_arg_arg1, bp_arg_arg2);
     }
-    uint Test539(Entity@ bp_arg_arg0)
+    uint Test541(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).frame);
     }
-    void Test540(Entity@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test542(Entity@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_frame:Entity@,uint
         (bp_arg_arg0).frame = bp_arg_arg1;
     }
-    void Test541(Entity@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, float bp_arg_arg3, bool bp_arg_arg4)
+    void Test543(Entity@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, float bp_arg_arg3, bool bp_arg_arg4)
     {
         // bp-node: api api:Entity:play:Entity@,uint,uint,float,bool
         (bp_arg_arg0).play(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    bool Test542(Entity@ bp_arg_arg0)
+    bool Test544(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).played);
     }
-    Vec2 Test543(Entity@ bp_arg_arg0)
+    Vec2 Test545(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).velocity);
     }
-    void Test544(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    void Test546(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_velocity:Entity@,Vec2
         (bp_arg_arg0).velocity = bp_arg_arg1;
     }
-    float Test545(Entity@ bp_arg_arg0)
+    float Test547(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).spin);
     }
-    void Test546(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test548(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_spin:Entity@,float
         (bp_arg_arg0).spin = bp_arg_arg1;
     }
-    float Test547(Entity@ bp_arg_arg0)
+    float Test549(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).drag);
     }
-    void Test548(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test550(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_drag:Entity@,float
         (bp_arg_arg0).drag = bp_arg_arg1;
     }
-    float Test549(Entity@ bp_arg_arg0)
+    float Test551(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).gravity);
     }
-    void Test550(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test552(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_gravity:Entity@,float
         (bp_arg_arg0).gravity = bp_arg_arg1;
     }
-    float Test551(Entity@ bp_arg_arg0)
+    float Test553(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).bounce);
     }
-    void Test552(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test554(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_bounce:Entity@,float
         (bp_arg_arg0).bounce = bp_arg_arg1;
     }
-    bool Test553(Entity@ bp_arg_arg0)
+    bool Test555(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).solid);
     }
-    void Test554(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test556(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_solid:Entity@,bool
         (bp_arg_arg0).solid = bp_arg_arg1;
     }
-    float Test555(Entity@ bp_arg_arg0)
+    float Test557(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).mass);
     }
-    void Test556(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test558(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_mass:Entity@,float
         (bp_arg_arg0).mass = bp_arg_arg1;
     }
-    float Test557(Entity@ bp_arg_arg0)
+    float Test559(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).friction);
     }
-    void Test558(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test560(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_friction:Entity@,float
         (bp_arg_arg0).friction = bp_arg_arg1;
     }
-    void Test559(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    void Test561(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Entity:push:Entity@,Vec2
         (bp_arg_arg0).push(bp_arg_arg1);
     }
-    void Test560(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1, Vec2 bp_arg_arg2)
+    void Test562(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1, Vec2 bp_arg_arg2)
     {
         // bp-node: api api:Entity:push:Entity@,Vec2,Vec2
         (bp_arg_arg0).push(bp_arg_arg1, bp_arg_arg2);
     }
-    bool Test561(Entity@ bp_arg_arg0)
+    bool Test563(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).onGround);
     }
-    bool Test562(Entity@ bp_arg_arg0)
+    bool Test564(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).onCeiling);
     }
-    int Test563(Entity@ bp_arg_arg0)
+    int Test565(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).onWall);
     }
-    void Test564(Entity@ bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
+    void Test566(Entity@ bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
     {
         // bp-node: api api:Entity:circle:Entity@,float,uint,uint
         (bp_arg_arg0).circle(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test565(Entity@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
+    void Test567(Entity@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
     {
         // bp-node: api api:Entity:box:Entity@,float,float,uint,uint
         (bp_arg_arg0).box(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test566(Entity@ bp_arg_arg0, array<Vec2>@ bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
+    void Test568(Entity@ bp_arg_arg0, array<Vec2>@ bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
     {
         // bp-node: api api:Entity:polygon:Entity@,array<Vec2>@,uint,uint
         (bp_arg_arg0).polygon(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test567(Entity@ bp_arg_arg0, array<Vec2>@ bp_arg_arg1, bool bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
+    void Test569(Entity@ bp_arg_arg0, array<Vec2>@ bp_arg_arg1, bool bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
     {
         // bp-node: api api:Entity:chain:Entity@,array<Vec2>@,bool,uint,uint
         (bp_arg_arg0).chain(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    bool Test568(Entity@ bp_arg_arg0)
+    bool Test570(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).oneWay);
     }
-    void Test569(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test571(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_oneWay:Entity@,bool
         (bp_arg_arg0).oneWay = bp_arg_arg1;
     }
-    bool Test570(Entity@ bp_arg_arg0)
+    bool Test572(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).wall);
     }
-    bool Test571(Entity@ bp_arg_arg0)
+    bool Test573(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).occluder);
     }
-    void Test572(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test574(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_occluder:Entity@,bool
         (bp_arg_arg0).occluder = bp_arg_arg1;
     }
-    void Test573(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test575(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_wall:Entity@,bool
         (bp_arg_arg0).wall = bp_arg_arg1;
-    }
-    int Test574(Entity@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).group);
-    }
-    uint Test575(Entity@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).hits);
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog576 : Screen
 {
-    void Test576(Entity@ bp_arg_arg0, uint bp_arg_arg1)
+    int Test576(Entity@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).group);
+    }
+    uint Test577(Entity@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).hits);
+    }
+    void Test578(Entity@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_hits:Entity@,uint
         (bp_arg_arg0).hits = bp_arg_arg1;
     }
-    bool Test577(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1)
+    bool Test579(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1)
     {
         // bp-node: api api:Entity:touching:Entity@,Entity@
         bool bp_value_0 = (bp_arg_arg0).touching(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    float Test578(Entity@ bp_arg_arg0)
+    float Test580(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).lifetime);
     }
-    void Test579(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test581(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_lifetime:Entity@,float
         (bp_arg_arg0).lifetime = bp_arg_arg1;
     }
-    Entity@ Test580(Vec2 bp_arg_arg0)
+    Entity@ Test582(Vec2 bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::spawn:Vec2
         Entity@ bp_value_1 = Scene::spawn(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_1;
     }
-    Entity@ Test581(string bp_arg_arg0, Vec2 bp_arg_arg1)
+    Entity@ Test583(string bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Scene:Scene::spawn:string,Vec2
         Entity@ bp_value_2 = Scene::spawn(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_2;
     }
-    void Test582(string bp_arg_arg0)
+    void Test584(string bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::load:string
         Scene::load(bp_arg_arg0);
     }
-    void Test583(Canvas@ bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
+    void Test585(Canvas@ bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
     {
         // bp-node: api api:Scene:Scene::draw:Canvas@,int,int
         Scene::draw(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test584(Vec2 bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test586(Vec2 bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Scene:Scene::camera:Vec2,float,float
         Scene::camera(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    Vec2 Test585(Vec2 bp_arg_arg0)
+    Vec2 Test587(Vec2 bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::toWorld:Vec2
         Vec2 bp_value_3 = Scene::toWorld(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_3;
     }
-    Vec2 Test586(Vec2 bp_arg_arg0)
+    Vec2 Test588(Vec2 bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::toScreen:Vec2
         Vec2 bp_value_4 = Scene::toScreen(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_4;
     }
-    uint Test587()
+    uint Test589()
     {
         // bp-node: ret return
         return (Scene::count);
     }
-    uint Test588(uint bp_arg_arg0)
+    uint Test590(uint bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::countIn:uint
         uint bp_value_5 = Scene::countIn(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_5;
     }
-    int Test589(string bp_arg_arg0)
+    int Test591(string bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::group:string
         int bp_value_6 = Scene::group(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_6;
     }
-    Entity@ Test590(string bp_arg_arg0)
+    Entity@ Test592(string bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::find:string
         Entity@ bp_value_7 = Scene::find(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_7;
     }
-    Entity@ Test591(Vec2 bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2, Entity@ bp_arg_arg3)
+    Entity@ Test593(Vec2 bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2, Entity@ bp_arg_arg3)
     {
         // bp-node: api api:Scene:Scene::nearest:Vec2,float,uint,Entity@
         Entity@ bp_value_8 = Scene::nearest(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_8;
     }
-    array<Entity@>@ Test592(Vec2 bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2)
+    array<Entity@>@ Test594(Vec2 bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Scene:Scene::within:Vec2,float,uint
         array<Entity@>@ bp_value_9 = Scene::within(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_9;
     }
-    Entity@ Test593(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1, uint bp_arg_arg2)
+    Entity@ Test595(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Scene:Scene::raycast:Vec2,Vec2,uint:Vec2 out
         Vec2 bp_out_10 = Vec2(0.0f, 0.0f);
@@ -4372,156 +4382,156 @@ class BP_Catalog576 : Screen
         // bp-node: ret return
         return bp_value_11;
     }
-    Vec2 Test594()
+    Vec2 Test596()
     {
         // bp-node: ret return
         return (Scene::gravity);
     }
-    bool Test595()
+    bool Test597()
     {
         // bp-node: ret return
         return (Scene::showShapes);
     }
-    void Test596(bool bp_arg_arg0)
+    void Test598(bool bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::set_showShapes:bool
         Scene::showShapes = bp_arg_arg0;
     }
-    void Test597(Vec2 bp_arg_arg0)
+    void Test599(Vec2 bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::set_gravity:Vec2
         Scene::gravity = bp_arg_arg0;
     }
-    Color Test598()
+    Color Test600()
     {
         // bp-node: ret return
         return (Scene::ambient);
     }
-    void Test599(Color bp_arg_arg0)
+    void Test601(Color bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::set_ambient:Color
         Scene::ambient = bp_arg_arg0;
     }
-    int Test600()
+    int Test602()
     {
         // bp-node: ret return
         return (Scene::lightLayer);
     }
-    void Test601(int bp_arg_arg0)
+    void Test603(int bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::set_lightLayer:int
         Scene::lightLayer = bp_arg_arg0;
     }
-    void Test602(string bp_arg_arg0, Vec2 bp_arg_arg1, uint bp_arg_arg2)
+    void Test604(string bp_arg_arg0, Vec2 bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Scene:Scene::burst:string,Vec2,uint
         Scene::burst(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    bool Test603(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, float bp_arg_arg3)
+    bool Test605(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Scene:Scene::join:Entity@,Entity@,Vec2,float
         bool bp_value_12 = Scene::join(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_12;
     }
-    bool Test604(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6)
+    bool Test606(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6)
     {
         // bp-node: api api:Scene:Scene::hinge:Entity@,Entity@,Vec2,float,float,float,float
         bool bp_value_13 = Scene::hinge(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
         // bp-node: ret return
         return bp_value_13;
     }
-    bool Test605(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2)
+    bool Test607(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2)
     {
         // bp-node: api api:Scene:Scene::weld:Entity@,Entity@,Vec2
         bool bp_value_14 = Scene::weld(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_14;
     }
-    bool Test606(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, Vec2 bp_arg_arg3, float bp_arg_arg4)
+    bool Test608(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, Vec2 bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Scene:Scene::rope:Entity@,Entity@,Vec2,Vec2,float
         bool bp_value_15 = Scene::rope(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_15;
     }
-    bool Test607(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, Vec2 bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6)
+    bool Test609(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, Vec2 bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6)
     {
         // bp-node: api api:Scene:Scene::spring:Entity@,Entity@,Vec2,Vec2,float,float,float
         bool bp_value_16 = Scene::spring(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
         // bp-node: ret return
         return bp_value_16;
     }
-    bool Test608(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, Vec2 bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
+    bool Test610(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, Vec2 bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
     {
         // bp-node: api api:Scene:Scene::slider:Entity@,Entity@,Vec2,Vec2,float,float
         bool bp_value_17 = Scene::slider(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
         // bp-node: ret return
         return bp_value_17;
     }
-    bool Test609(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1, float bp_arg_arg2)
+    bool Test611(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Scene:Scene::drag:Entity@,Vec2,float
         bool bp_value_18 = Scene::drag(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_18;
     }
-    void Test610(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    void Test612(Entity@ bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Scene:Scene::dragTo:Entity@,Vec2
         Scene::dragTo(bp_arg_arg0, bp_arg_arg1);
     }
-    void Test611(Entity@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test613(Entity@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Scene:Scene::motor:Entity@,float,float
         Scene::motor(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    bool Test612(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6)
+    bool Test614(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6)
     {
         // bp-node: api api:Scene:Scene::wheel:Entity@,Entity@,Vec2,float,float,float,float
         bool bp_value_19 = Scene::wheel(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
         // bp-node: ret return
         return bp_value_19;
     }
-    bool Test613(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, Vec2 bp_arg_arg3, Vec2 bp_arg_arg4, Vec2 bp_arg_arg5, float bp_arg_arg6)
+    bool Test615(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, Vec2 bp_arg_arg3, Vec2 bp_arg_arg4, Vec2 bp_arg_arg5, float bp_arg_arg6)
     {
         // bp-node: api api:Scene:Scene::pulley:Entity@,Entity@,Vec2,Vec2,Vec2,Vec2,float
         bool bp_value_20 = Scene::pulley(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
         // bp-node: ret return
         return bp_value_20;
     }
-    bool Test614(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, float bp_arg_arg2)
+    bool Test616(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Scene:Scene::gear:Entity@,Entity@,float
         bool bp_value_21 = Scene::gear(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_21;
     }
-    bool Test615(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, float bp_arg_arg2)
+    bool Test617(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Scene:Scene::friction:Entity@,Entity@,float
         bool bp_value_22 = Scene::friction(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_22;
     }
-    bool Test616(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    bool Test618(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Scene:Scene::follow:Entity@,Entity@,float,float
         bool bp_value_23 = Scene::follow(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_23;
     }
-    void Test617(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, float bp_arg_arg3)
+    void Test619(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec2 bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Scene:Scene::followTarget:Entity@,Entity@,Vec2,float
         Scene::followTarget(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test618(Entity@ bp_arg_arg0)
+    void Test620(Entity@ bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::unjoin:Entity@
         Scene::unjoin(bp_arg_arg0);
     }
-    bool Test619(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1)
+    bool Test621(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1)
     {
         // bp-node: api api:Scene:Scene::contact:Entity@,Entity@:Vec2 out,Vec2 out,float out
         Vec2 bp_out_24 = Vec2(0.0f, 0.0f);
@@ -4531,280 +4541,268 @@ class BP_Catalog576 : Screen
         // bp-node: ret return
         return bp_value_27;
     }
-    bool Test620(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1, array<Vec2>@ bp_arg_arg2, bool bp_arg_arg3)
+    bool Test622(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1, array<Vec2>@ bp_arg_arg2, bool bp_arg_arg3)
     {
         // bp-node: api api:Scene:Scene::path:Vec2,Vec2,array<Vec2>@,bool
         bool bp_value_28 = Scene::path(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_28;
     }
-    bool Test621(Vec2 bp_arg_arg0)
+    bool Test623(Vec2 bp_arg_arg0)
     {
         // bp-node: api api:Scene:Scene::blocked:Vec2
         bool bp_value_29 = Scene::blocked(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_29;
     }
-    uint Test622(Vec2 bp_arg_arg0)
-    {
-        // bp-node: api api:Scene:Scene::tile:Vec2
-        uint bp_value_30 = Scene::tile(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_30;
-    }
-    void Test623(Vec2 bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Scene:Scene::setTile:Vec2,uint
-        Scene::setTile(bp_arg_arg0, bp_arg_arg1);
-    }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog624 : Screen
 {
-    void Test624(uint bp_arg_arg0, int bp_arg_arg1)
+    uint Test624(Vec2 bp_arg_arg0)
+    {
+        // bp-node: api api:Scene:Scene::tile:Vec2
+        uint bp_value_0 = Scene::tile(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_0;
+    }
+    void Test625(Vec2 bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Scene:Scene::setTile:Vec2,uint
+        Scene::setTile(bp_arg_arg0, bp_arg_arg1);
+    }
+    void Test626(uint bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Scene:Scene::terrain:uint,int
         Scene::terrain(bp_arg_arg0, bp_arg_arg1);
     }
-    Vec2 Test625()
+    Vec2 Test627()
     {
         // bp-node: ret return
         return (Scene::mapSize);
     }
-    uint Test626()
+    uint Test628()
     {
         // bp-node: ret return
         return (Scene::particles);
     }
-    void Test627()
+    void Test629()
     {
         // bp-node: api api:Scene:Scene::clearParticles:
         Scene::clearParticles();
     }
-    uint Test628()
+    uint Test630()
     {
         // bp-node: ret return
         return (Scene::drawn);
     }
-    uint Test629()
+    uint Test631()
     {
         // bp-node: ret return
         return (Scene::pairs);
     }
-    uint Test630()
+    uint Test632()
     {
         // bp-node: ret return
         return (Scene::contacts);
     }
-    Vec3 Test631(Entity@ bp_arg_arg0)
+    Vec3 Test633(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).place);
     }
-    void Test632(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    void Test634(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_place:Entity@,Vec3
         (bp_arg_arg0).place = bp_arg_arg1;
     }
-    Vec3 Test633(Entity@ bp_arg_arg0)
+    Vec3 Test635(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).worldPlace);
     }
-    Vec3 Test634(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    Vec3 Test636(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Entity:toSpace:Entity@,Vec3
-        Vec3 bp_value_0 = (bp_arg_arg0).toSpace(bp_arg_arg1);
+        Vec3 bp_value_1 = (bp_arg_arg0).toSpace(bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_0;
-    }
-    Vec3 Test635(Entity@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).angles);
-    }
-    void Test636(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
-    {
-        // bp-node: api api:Entity:set_angles:Entity@,Vec3
-        (bp_arg_arg0).angles = bp_arg_arg1;
+        return bp_value_1;
     }
     Vec3 Test637(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
-        return ((bp_arg_arg0).size);
+        return ((bp_arg_arg0).angles);
     }
     void Test638(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
-        // bp-node: api api:Entity:set_size:Entity@,Vec3
-        (bp_arg_arg0).size = bp_arg_arg1;
+        // bp-node: api api:Entity:set_angles:Entity@,Vec3
+        (bp_arg_arg0).angles = bp_arg_arg1;
     }
     Vec3 Test639(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
+        return ((bp_arg_arg0).size);
+    }
+    void Test640(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    {
+        // bp-node: api api:Entity:set_size:Entity@,Vec3
+        (bp_arg_arg0).size = bp_arg_arg1;
+    }
+    Vec3 Test641(Entity@ bp_arg_arg0)
+    {
+        // bp-node: ret return
         return ((bp_arg_arg0).forward);
     }
-    void Test640(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2)
+    void Test642(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Entity:face:Entity@,Vec3,float
         (bp_arg_arg0).face(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test641(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2)
+    void Test643(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Entity:turn:Entity@,Vec3,float
         (bp_arg_arg0).turn(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test642(Entity@ bp_arg_arg0, Model@ bp_arg_arg1)
+    void Test644(Entity@ bp_arg_arg0, Model@ bp_arg_arg1)
     {
         // bp-node: api api:Entity:model:Entity@,Model@
         (bp_arg_arg0).model(bp_arg_arg1);
     }
-    void Test643(Entity@ bp_arg_arg0, Mesh@ bp_arg_arg1, Color bp_arg_arg2)
+    void Test645(Entity@ bp_arg_arg0, Mesh@ bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Entity:mesh:Entity@,Mesh@,Color
         (bp_arg_arg0).mesh(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test644(Entity@ bp_arg_arg0, Solid bp_arg_arg1, Color bp_arg_arg2)
+    void Test646(Entity@ bp_arg_arg0, Solid bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Entity:shape:Entity@,Solid,Color
         (bp_arg_arg0).shape(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test645(Entity@ bp_arg_arg0, float bp_arg_arg1, Color bp_arg_arg2)
+    void Test647(Entity@ bp_arg_arg0, float bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Entity:glow:Entity@,float,Color
         (bp_arg_arg0).glow(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test646(Entity@ bp_arg_arg0, Texture@ bp_arg_arg1, bool bp_arg_arg2)
+    void Test648(Entity@ bp_arg_arg0, Texture@ bp_arg_arg1, bool bp_arg_arg2)
     {
         // bp-node: api api:Entity:skin:Entity@,Texture@,bool
         (bp_arg_arg0).skin(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test647(Entity@ bp_arg_arg0, Effect@ bp_arg_arg1)
+    void Test649(Entity@ bp_arg_arg0, Effect@ bp_arg_arg1)
     {
         // bp-node: api api:Entity:effect:Entity@,Effect@
         (bp_arg_arg0).effect(bp_arg_arg1);
     }
-    bool Test648(Entity@ bp_arg_arg0)
+    bool Test650(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).impostor);
     }
-    void Test649(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test651(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_impostor:Entity@,bool
         (bp_arg_arg0).impostor = bp_arg_arg1;
     }
-    void Test650(Entity@ bp_arg_arg0, Texture@ bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
+    void Test652(Entity@ bp_arg_arg0, Texture@ bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
     {
         // bp-node: api api:Entity:sprite:Entity@,Texture@,uint,uint
         (bp_arg_arg0).sprite(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    uint Test651(Entity@ bp_arg_arg0)
+    uint Test653(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).spriteFrame);
     }
-    void Test652(Entity@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test654(Entity@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_spriteFrame:Entity@,uint
         (bp_arg_arg0).spriteFrame = bp_arg_arg1;
     }
-    float Test653(Entity@ bp_arg_arg0)
+    float Test655(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).sway);
     }
-    void Test654(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test656(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_sway:Entity@,float
         (bp_arg_arg0).sway = bp_arg_arg1;
     }
-    float Test655(Entity@ bp_arg_arg0)
+    float Test657(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).shine);
     }
-    void Test656(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test658(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_shine:Entity@,float
         (bp_arg_arg0).shine = bp_arg_arg1;
     }
-    void Test657(Entity@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test659(Entity@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Entity:material:Entity@,float,float
         (bp_arg_arg0).material(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test658(Entity@ bp_arg_arg0)
+    void Test660(Entity@ bp_arg_arg0)
     {
         // bp-node: api api:Entity:clearCopies:Entity@
         (bp_arg_arg0).clearCopies();
     }
-    uint Test659(Entity@ bp_arg_arg0)
+    uint Test661(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).copies);
     }
-    float Test660(Entity@ bp_arg_arg0)
+    float Test662(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).glowing);
     }
-    void Test661(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test663(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_glowing:Entity@,float
         (bp_arg_arg0).glowing = bp_arg_arg1;
     }
-    bool Test662(Entity@ bp_arg_arg0)
+    bool Test664(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).twoSided);
     }
-    void Test663(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test665(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_twoSided:Entity@,bool
         (bp_arg_arg0).twoSided = bp_arg_arg1;
     }
-    bool Test664(Entity@ bp_arg_arg0)
+    bool Test666(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).shadow);
     }
-    void Test665(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test667(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_shadow:Entity@,bool
         (bp_arg_arg0).shadow = bp_arg_arg1;
     }
-    uint Test666(Entity@ bp_arg_arg0)
+    uint Test668(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).detail);
     }
-    void Test667(Entity@ bp_arg_arg0, Color bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, bool bp_arg_arg5)
+    void Test669(Entity@ bp_arg_arg0, Color bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, bool bp_arg_arg5)
     {
         // bp-node: api api:Entity:spotlight:Entity@,Color,float,float,float,bool
         (bp_arg_arg0).spotlight(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
     }
-    void Test668(Entity@ bp_arg_arg0, Color bp_arg_arg1, float bp_arg_arg2, bool bp_arg_arg3)
+    void Test670(Entity@ bp_arg_arg0, Color bp_arg_arg1, float bp_arg_arg2, bool bp_arg_arg3)
     {
         // bp-node: api api:Entity:light:Entity@,Color,float,bool
         (bp_arg_arg0).light(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    bool Test669(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, string bp_arg_arg2)
+    bool Test671(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, string bp_arg_arg2)
     {
         // bp-node: api api:Entity:attach:Entity@,Entity@,string
-        bool bp_value_1 = (bp_arg_arg0).attach(bp_arg_arg1, bp_arg_arg2);
-        // bp-node: ret return
-        return bp_value_1;
-    }
-    uint Test670(Entity@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).bones);
-    }
-    string Test671(Entity@ bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Entity:bone:Entity@,uint
-        string bp_value_2 = (bp_arg_arg0).bone(bp_arg_arg1);
+        bool bp_value_2 = (bp_arg_arg0).attach(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_2;
     }
@@ -4813,634 +4811,656 @@ class BP_Catalog624 : Screen
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog672 : Screen
 {
-    bool Test672(Entity@ bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2, float bp_arg_arg3)
+    uint Test672(Entity@ bp_arg_arg0)
     {
-        // bp-node: api api:Entity:animate:Entity@,string,bool,float
-        bool bp_value_0 = (bp_arg_arg0).animate(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: ret return
+        return ((bp_arg_arg0).bones);
+    }
+    string Test673(Entity@ bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Entity:bone:Entity@,uint
+        string bp_value_0 = (bp_arg_arg0).bone(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test673(Entity@ bp_arg_arg0)
+    bool Test674(Entity@ bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2, float bp_arg_arg3)
+    {
+        // bp-node: api api:Entity:animate:Entity@,string,bool,float
+        bool bp_value_1 = (bp_arg_arg0).animate(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: ret return
+        return bp_value_1;
+    }
+    bool Test675(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).animated);
     }
-    float Test674(Entity@ bp_arg_arg0)
+    float Test676(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).animationSpeed);
     }
-    void Test675(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test677(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_animationSpeed:Entity@,float
         (bp_arg_arg0).animationSpeed = bp_arg_arg1;
     }
-    float Test676(Entity@ bp_arg_arg0)
+    float Test678(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).animationTime);
     }
-    void Test677(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test679(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_animationTime:Entity@,float
         (bp_arg_arg0).animationTime = bp_arg_arg1;
     }
-    float Test678(Entity@ bp_arg_arg0)
+    float Test680(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).animationLength);
     }
-    bool Test679(Entity@ bp_arg_arg0, array<string>@ bp_arg_arg1, array<float>@ bp_arg_arg2, float bp_arg_arg3)
+    bool Test681(Entity@ bp_arg_arg0, array<string>@ bp_arg_arg1, array<float>@ bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Entity:animateBlend:Entity@,array<string>@,array<float>@,float
-        bool bp_value_1 = (bp_arg_arg0).animateBlend(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        bool bp_value_2 = (bp_arg_arg0).animateBlend(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
-        return bp_value_1;
+        return bp_value_2;
     }
-    float Test680(Entity@ bp_arg_arg0)
+    float Test682(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).blendBy);
     }
-    void Test681(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test683(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_blendBy:Entity@,float
         (bp_arg_arg0).blendBy = bp_arg_arg1;
     }
-    bool Test682(Entity@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2, bool bp_arg_arg3, float bp_arg_arg4)
+    bool Test684(Entity@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2, bool bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Entity:animateLayer:Entity@,string,string,bool,float
-        bool bp_value_2 = (bp_arg_arg0).animateLayer(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
+        bool bp_value_3 = (bp_arg_arg0).animateLayer(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
-        return bp_value_2;
+        return bp_value_3;
     }
-    void Test683(Entity@ bp_arg_arg0, float bp_arg_arg1)
+    void Test685(Entity@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Entity:stopLayer:Entity@,float
         (bp_arg_arg0).stopLayer(bp_arg_arg1);
     }
-    bool Test684(Entity@ bp_arg_arg0)
+    bool Test686(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).layerPlayed);
     }
-    bool Test685(Entity@ bp_arg_arg0)
+    bool Test687(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).rootMotion);
     }
-    void Test686(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test688(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_rootMotion:Entity@,bool
         (bp_arg_arg0).rootMotion = bp_arg_arg1;
     }
-    bool Test687(Entity@ bp_arg_arg0, string bp_arg_arg1, Vec3 bp_arg_arg2, float bp_arg_arg3)
+    bool Test689(Entity@ bp_arg_arg0, string bp_arg_arg1, Vec3 bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Entity:lookAt:Entity@,string,Vec3,float
-        bool bp_value_3 = (bp_arg_arg0).lookAt(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        bool bp_value_4 = (bp_arg_arg0).lookAt(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
-        return bp_value_3;
+        return bp_value_4;
     }
-    void Test688(Entity@ bp_arg_arg0)
+    void Test690(Entity@ bp_arg_arg0)
     {
         // bp-node: api api:Entity:lookAway:Entity@
         (bp_arg_arg0).lookAway();
     }
-    bool Test689(Entity@ bp_arg_arg0, string bp_arg_arg1, Vec3 bp_arg_arg2, float bp_arg_arg3)
+    bool Test691(Entity@ bp_arg_arg0, string bp_arg_arg1, Vec3 bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Entity:reach:Entity@,string,Vec3,float
-        bool bp_value_4 = (bp_arg_arg0).reach(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-        // bp-node: ret return
-        return bp_value_4;
-    }
-    bool Test690(Entity@ bp_arg_arg0, bool bp_arg_arg1, Vec3 bp_arg_arg2, float bp_arg_arg3)
-    {
-        // bp-node: api api:Entity:ragdoll:Entity@,bool,Vec3,float
-        bool bp_value_5 = (bp_arg_arg0).ragdoll(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        bool bp_value_5 = (bp_arg_arg0).reach(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_5;
     }
-    bool Test691(Entity@ bp_arg_arg0)
+    bool Test692(Entity@ bp_arg_arg0, bool bp_arg_arg1, Vec3 bp_arg_arg2, float bp_arg_arg3)
+    {
+        // bp-node: api api:Entity:ragdoll:Entity@,bool,Vec3,float
+        bool bp_value_6 = (bp_arg_arg0).ragdoll(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: ret return
+        return bp_value_6;
+    }
+    bool Test693(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).ragdolled);
     }
-    Vec3 Test692(Entity@ bp_arg_arg0)
+    Vec3 Test694(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).motion);
     }
-    void Test693(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    void Test695(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_motion:Entity@,Vec3
         (bp_arg_arg0).motion = bp_arg_arg1;
     }
-    Vec3 Test694(Entity@ bp_arg_arg0)
+    Vec3 Test696(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).turning);
     }
-    void Test695(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    void Test697(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_turning:Entity@,Vec3
         (bp_arg_arg0).turning = bp_arg_arg1;
     }
-    bool Test696(Entity@ bp_arg_arg0)
+    bool Test698(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).walker);
     }
-    void Test697(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test699(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_walker:Entity@,bool
         (bp_arg_arg0).walker = bp_arg_arg1;
     }
-    Vec3 Test698(Entity@ bp_arg_arg0)
+    Vec3 Test700(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).groundNormal);
     }
-    void Test699(Entity@ bp_arg_arg0, string bp_arg_arg1, float bp_arg_arg2)
+    void Test701(Entity@ bp_arg_arg0, string bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Entity:emit:Entity@,string,float
         (bp_arg_arg0).emit(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test700(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    void Test702(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Entity:push:Entity@,Vec3
         (bp_arg_arg0).push(bp_arg_arg1);
     }
-    void Test701(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2)
+    void Test703(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2)
     {
         // bp-node: api api:Entity:push:Entity@,Vec3,Vec3
         (bp_arg_arg0).push(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test702(Entity@ bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
+    void Test704(Entity@ bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
     {
         // bp-node: api api:Entity:sphere:Entity@,float,uint,uint
         (bp_arg_arg0).sphere(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test703(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
+    void Test705(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
     {
         // bp-node: api api:Entity:cube:Entity@,Vec3,uint,uint
         (bp_arg_arg0).cube(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test704(Entity@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
+    void Test706(Entity@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
     {
         // bp-node: api api:Entity:capsule:Entity@,float,float,uint,uint
         (bp_arg_arg0).capsule(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test705(Entity@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
+    void Test707(Entity@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Entity:exact:Entity@,uint,uint
         (bp_arg_arg0).exact(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test706(Entity@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4, bool bp_arg_arg5)
+    void Test708(Entity@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4, bool bp_arg_arg5)
     {
         // bp-node: api api:Entity:convex:Entity@,uint,uint,uint,uint,bool
         (bp_arg_arg0).convex(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
     }
-    Vec3 Test707(Entity@ bp_arg_arg0)
+    Vec3 Test709(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).colliderAt);
     }
-    void Test708(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    void Test710(Entity@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_colliderAt:Entity@,Vec3
         (bp_arg_arg0).colliderAt = bp_arg_arg1;
     }
-    bool Test709(Entity@ bp_arg_arg0)
+    bool Test711(Entity@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).streamed);
     }
-    void Test710(Entity@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test712(Entity@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Entity:set_streamed:Entity@,bool
         (bp_arg_arg0).streamed = bp_arg_arg1;
     }
-    Entity@ Test711(Vec3 bp_arg_arg0)
+    Entity@ Test713(Vec3 bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::spawn:Vec3
-        Entity@ bp_value_6 = Space::spawn(bp_arg_arg0);
+        Entity@ bp_value_7 = Space::spawn(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_6;
+        return bp_value_7;
     }
-    void Test712(Canvas@ bp_arg_arg0)
+    void Test714(Canvas@ bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::draw:Canvas@
         Space::draw(bp_arg_arg0);
     }
-    void Test713(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    void Test715(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::draw:Canvas@,float,float,float,float
         Space::draw(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test714(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2)
+    void Test716(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::camera:Vec3,Vec3,float
         Space::camera(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test715(Vec3 bp_arg_arg0, Color bp_arg_arg1)
+    void Test717(Vec3 bp_arg_arg0, Color bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::sun:Vec3,Color
         Space::sun(bp_arg_arg0, bp_arg_arg1);
     }
-    void Test716(Color bp_arg_arg0, Color bp_arg_arg1)
+    void Test718(Color bp_arg_arg0, Color bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::ambient:Color,Color
         Space::ambient(bp_arg_arg0, bp_arg_arg1);
     }
-    void Test717(Color bp_arg_arg0, Color bp_arg_arg1)
+    void Test719(Color bp_arg_arg0, Color bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::sky:Color,Color
         Space::sky(bp_arg_arg0, bp_arg_arg1);
-    }
-    void Test718(float bp_arg_arg0, float bp_arg_arg1)
-    {
-        // bp-node: api api:Space:Space::occlusion:float,float
-        Space::occlusion(bp_arg_arg0, bp_arg_arg1);
-    }
-    void Test719(float bp_arg_arg0)
-    {
-        // bp-node: api api:Space:Space::reflections:float
-        Space::reflections(bp_arg_arg0);
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog720 : Screen
 {
-    void Test720(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    void Test720(float bp_arg_arg0, float bp_arg_arg1)
+    {
+        // bp-node: api api:Space:Space::occlusion:float,float
+        Space::occlusion(bp_arg_arg0, bp_arg_arg1);
+    }
+    void Test721(float bp_arg_arg0)
+    {
+        // bp-node: api api:Space:Space::reflections:float
+        Space::reflections(bp_arg_arg0);
+    }
+    void Test722(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::focus:float,float,float,float,float
         Space::focus(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test721(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test723(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::autoExposure:float,float,float
         Space::autoExposure(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    bool Test722()
+    bool Test724()
     {
         // bp-node: ret return
         return (Space::showShapes);
     }
-    void Test723(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, Color bp_arg_arg2)
+    void Test725(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::debugLine:Vec3,Vec3,Color
         Space::debugLine(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test724(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, Color bp_arg_arg2)
+    void Test726(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::debugRay:Vec3,Vec3,Color
         Space::debugRay(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test725(Vec3 bp_arg_arg0, float bp_arg_arg1, Color bp_arg_arg2)
+    void Test727(Vec3 bp_arg_arg0, float bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::debugSphere:Vec3,float,Color
         Space::debugSphere(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test726(Vec3 bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3)
+    void Test728(Vec3 bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::debugGrid:Vec3,float,float,Color
         Space::debugGrid(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test727(bool bp_arg_arg0)
+    void Test729(bool bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_showShapes:bool
         Space::showShapes = bp_arg_arg0;
     }
-    bool Test728()
+    bool Test730()
     {
         // bp-node: ret return
         return (Space::showNavigation);
     }
-    void Test729(bool bp_arg_arg0)
+    void Test731(bool bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_showNavigation:bool
         Space::showNavigation = bp_arg_arg0;
     }
-    float Test730()
+    float Test732()
     {
         // bp-node: ret return
         return (Space::doppler);
     }
-    void Test731(float bp_arg_arg0)
+    void Test733(float bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_doppler:float
         Space::doppler = bp_arg_arg0;
     }
-    bool Test732()
+    bool Test734()
+    {
+        // bp-node: ret return
+        return (Space::copyDetail);
+    }
+    void Test735(bool bp_arg_arg0)
+    {
+        // bp-node: api api:Space:Space::set_copyDetail:bool
+        Space::copyDetail = bp_arg_arg0;
+    }
+    bool Test736()
     {
         // bp-node: ret return
         return (Space::copiesAtOnce);
     }
-    bool Test733()
+    bool Test737()
     {
         // bp-node: ret return
         return (Space::depthEffects);
     }
-    void Test734(Color bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test738(Color bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::fog:Color,float,float
         Space::fog(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test735(Model@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test739(Model@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::grass:Model@,float,float
         Space::grass(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    bool Test736(Vec3 bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, uint bp_arg_arg4)
+    bool Test740(Vec3 bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, uint bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::navigate:Vec3,float,float,float,uint
         bool bp_value_0 = Space::navigate(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test737(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, array<Vec3>@ bp_arg_arg2)
+    bool Test741(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, array<Vec3>@ bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::path:Vec3,Vec3,array<Vec3>@
         bool bp_value_1 = Space::path(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_1;
     }
-    bool Test738(Vec3 bp_arg_arg0)
+    bool Test742(Vec3 bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::walkable:Vec3
         bool bp_value_2 = Space::walkable(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_2;
     }
-    Vec3 Test739(Vec3 bp_arg_arg0)
+    Vec3 Test743(Vec3 bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::nearestWalkable:Vec3
         Vec3 bp_value_3 = Space::nearestWalkable(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_3;
     }
-    float Test740()
+    float Test744()
     {
         // bp-node: ret return
         return (Space::impostors);
     }
-    void Test741(float bp_arg_arg0)
+    void Test745(float bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_impostors:float
         Space::impostors = bp_arg_arg0;
     }
-    Vec3 Test742()
+    Vec3 Test746()
     {
         // bp-node: ret return
         return (Space::wind);
     }
-    void Test743(Vec3 bp_arg_arg0)
+    void Test747(Vec3 bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_wind:Vec3
         Space::wind = bp_arg_arg0;
     }
-    bool Test744()
+    bool Test748()
     {
         // bp-node: ret return
         return (Space::lines);
     }
-    void Test745(bool bp_arg_arg0)
+    void Test749(bool bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_lines:bool
         Space::lines = bp_arg_arg0;
     }
-    void Test746(float bp_arg_arg0, float bp_arg_arg1)
+    void Test750(float bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::shadows:float,float
         Space::shadows(bp_arg_arg0, bp_arg_arg1);
     }
-    bool Test747()
+    bool Test751()
     {
         // bp-node: ret return
         return (Space::hdr);
     }
-    bool Test748()
+    bool Test752()
     {
         // bp-node: ret return
         return (Space::rayTracing);
     }
-    void Test749(bool bp_arg_arg0)
+    void Test753(bool bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_rayTracing:bool
         Space::rayTracing = bp_arg_arg0;
     }
-    bool Test750()
+    bool Test754()
     {
         // bp-node: ret return
         return (Space::rayReflections);
     }
-    void Test751(bool bp_arg_arg0)
+    void Test755(bool bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_rayReflections:bool
         Space::rayReflections = bp_arg_arg0;
     }
-    uint Test752()
+    uint Test756()
     {
         // bp-node: ret return
         return (Space::raySamples);
     }
-    void Test753(uint bp_arg_arg0)
+    void Test757(uint bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_raySamples:uint
         Space::raySamples = bp_arg_arg0;
     }
-    float Test754()
+    float Test758()
     {
         // bp-node: ret return
         return (Space::raySunSize);
     }
-    void Test755(float bp_arg_arg0)
+    void Test759(float bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_raySunSize:float
         Space::raySunSize = bp_arg_arg0;
     }
-    float Test756()
+    float Test760()
     {
         // bp-node: ret return
         return (Space::rayLightSize);
     }
-    void Test757(float bp_arg_arg0)
+    void Test761(float bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_rayLightSize:float
         Space::rayLightSize = bp_arg_arg0;
     }
-    float Test758()
+    float Test762()
     {
         // bp-node: ret return
         return (Space::rayOcclusion);
     }
-    void Test759(float bp_arg_arg0)
+    void Test763(float bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_rayOcclusion:float
         Space::rayOcclusion = bp_arg_arg0;
     }
-    bool Test760()
+    bool Test764()
     {
         // bp-node: ret return
         return (Space::canTrace);
     }
-    bool Test761()
+    bool Test765()
     {
         // bp-node: ret return
         return (Space::traced);
     }
-    void Test762(bool bp_arg_arg0)
+    void Test766(bool bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_hdr:bool
         Space::hdr = bp_arg_arg0;
     }
-    float Test763()
+    float Test767()
     {
         // bp-node: ret return
         return (Space::exposure);
-    }
-    void Test764(float bp_arg_arg0)
-    {
-        // bp-node: api api:Space:Space::set_exposure:float
-        Space::exposure = bp_arg_arg0;
-    }
-    void Test765(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
-    {
-        // bp-node: api api:Space:Space::hdrBloom:float,float,float
-        Space::hdrBloom(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
-    }
-    bool Test766()
-    {
-        // bp-node: ret return
-        return (Space::floatPictures);
-    }
-    void Test767(float bp_arg_arg0)
-    {
-        // bp-node: api api:Space:Space::farthest:float
-        Space::farthest(bp_arg_arg0);
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog768 : Screen
 {
-    Vec3 Test768()
+    void Test768(float bp_arg_arg0)
+    {
+        // bp-node: api api:Space:Space::set_exposure:float
+        Space::exposure = bp_arg_arg0;
+    }
+    void Test769(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    {
+        // bp-node: api api:Space:Space::hdrBloom:float,float,float
+        Space::hdrBloom(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+    }
+    bool Test770()
+    {
+        // bp-node: ret return
+        return (Space::floatPictures);
+    }
+    void Test771(float bp_arg_arg0)
+    {
+        // bp-node: api api:Space:Space::farthest:float
+        Space::farthest(bp_arg_arg0);
+    }
+    Vec3 Test772()
     {
         // bp-node: ret return
         return (Space::gravity);
     }
-    void Test769(Vec3 bp_arg_arg0)
+    void Test773(Vec3 bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_gravity:Vec3
         Space::gravity = bp_arg_arg0;
     }
-    void Test770(float bp_arg_arg0)
+    void Test774(float bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::ground:float
         Space::ground(bp_arg_arg0);
     }
-    void Test771(float bp_arg_arg0, Color bp_arg_arg1)
+    void Test775(float bp_arg_arg0, Color bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::water:float,Color
         Space::water(bp_arg_arg0, bp_arg_arg1);
     }
-    uint Test772(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, Color bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
+    uint Test776(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, Color bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
     {
         // bp-node: api api:Space:Space::mist:Vec3,Vec3,Color,float,float,float
         uint bp_value_0 = Space::mist(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test773(uint bp_arg_arg0, Vec3 bp_arg_arg1)
+    bool Test777(uint bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::moveMist:uint,Vec3
         bool bp_value_1 = Space::moveMist(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_1;
     }
-    void Test774(uint bp_arg_arg0)
+    void Test778(uint bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::removeMist:uint
         Space::removeMist(bp_arg_arg0);
     }
-    void Test775()
+    void Test779()
     {
         // bp-node: api api:Space:Space::clearMists:
         Space::clearMists();
     }
-    bool Test776(Vec3 bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, float bp_arg_arg4)
+    bool Test780(Vec3 bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::voxels:Vec3,uint,uint,uint,float
         bool bp_value_2 = Space::voxels(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_2;
     }
-    void Test777()
+    void Test781()
     {
         // bp-node: api api:Space:Space::clearVoxels:
         Space::clearVoxels();
     }
-    uint Test778(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
+    uint Test782(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::voxel:int,int,int
         uint bp_value_3 = Space::voxel(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_3;
     }
-    bool Test779(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, uint bp_arg_arg3)
+    bool Test783(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, uint bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::setVoxel:int,int,int,uint
         bool bp_value_4 = Space::setVoxel(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_4;
     }
-    uint Test780(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4, int bp_arg_arg5, uint bp_arg_arg6)
+    uint Test784(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4, int bp_arg_arg5, uint bp_arg_arg6)
     {
         // bp-node: api api:Space:Space::fillVoxels:int,int,int,int,int,int,uint
         uint bp_value_5 = Space::fillVoxels(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
         // bp-node: ret return
         return bp_value_5;
     }
-    uint Test781(Vec3 bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2)
+    uint Test785(Vec3 bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::voxelBall:Vec3,float,uint
         uint bp_value_6 = Space::voxelBall(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_6;
     }
-    void Test782(uint bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, int bp_arg_arg3, float bp_arg_arg4)
+    void Test786(uint bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, int bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::voxelHills:uint,float,float,int,float
         Space::voxelHills(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test783(uint bp_arg_arg0, Color bp_arg_arg1, Color bp_arg_arg2)
+    void Test787(uint bp_arg_arg0, Color bp_arg_arg1, Color bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::voxelColor:uint,Color,Color
         Space::voxelColor(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    int Test784(int bp_arg_arg0, int bp_arg_arg1)
+    int Test788(int bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::voxelTop:int,int
         int bp_value_7 = Space::voxelTop(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_7;
     }
-    Vec3 Test785(Vec3 bp_arg_arg0)
+    Vec3 Test789(Vec3 bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::voxelCell:Vec3
         Vec3 bp_value_8 = Space::voxelCell(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_8;
     }
-    Vec3 Test786(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
+    Vec3 Test790(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::voxelPlace:int,int,int
         Vec3 bp_value_9 = Space::voxelPlace(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_9;
     }
-    bool Test787(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1)
+    bool Test791(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::voxelRay:Vec3,Vec3:Vec3 out,Vec3 out,Vec3 out
         Vec3 bp_out_10 = Vec3(0.0f, 0.0f, 0.0f);
@@ -5450,56 +5470,56 @@ class BP_Catalog768 : Screen
         // bp-node: ret return
         return bp_value_13;
     }
-    uint Test788()
+    uint Test792()
     {
         // bp-node: api api:Space:Space::voxelChunks:
         uint bp_value_14 = Space::voxelChunks();
         // bp-node: ret return
         return bp_value_14;
     }
-    uint Test789()
+    uint Test793()
     {
         // bp-node: api api:Space:Space::voxelsWaiting:
         uint bp_value_15 = Space::voxelsWaiting();
         // bp-node: ret return
         return bp_value_15;
     }
-    void Test790(string bp_arg_arg0)
+    void Test794(string bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::waterStyle:string
         Space::waterStyle(bp_arg_arg0);
     }
-    void Test791(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    void Test795(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::waterWaves:float,float,float,float
         Space::waterWaves(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test792(Color bp_arg_arg0, Color bp_arg_arg1)
+    void Test796(Color bp_arg_arg0, Color bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::waterColors:Color,Color
         Space::waterColors(bp_arg_arg0, bp_arg_arg1);
     }
-    void Test793(float bp_arg_arg0, float bp_arg_arg1)
+    void Test797(float bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::waterFoam:float,float
         Space::waterFoam(bp_arg_arg0, bp_arg_arg1);
     }
-    void Test794(uint bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, bool bp_arg_arg5)
+    void Test798(uint bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, bool bp_arg_arg5)
     {
         // bp-node: api api:Space:Space::land:uint,uint,float,float,float,bool
         Space::land(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
     }
-    void Test795(Pixels@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test799(Pixels@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::landFrom:Pixels@,float,float
         Space::landFrom(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test796(uint bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, uint bp_arg_arg4)
+    void Test800(uint bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, uint bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::endlessLand:uint,float,float,float,uint
         Space::endlessLand(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    bool Test797()
+    bool Test801()
     {
         // bp-node: api api:Space:Space::nextRegion::int out,int out,bool out
         int bp_out_16 = int(0);
@@ -5509,1794 +5529,1766 @@ class BP_Catalog768 : Screen
         // bp-node: ret return
         return bp_value_19;
     }
-    float Test798()
+    float Test802()
     {
         // bp-node: ret return
         return (Space::regionSize);
     }
-    uint Test799()
+    uint Test803()
     {
         // bp-node: ret return
         return (Space::regions);
     }
-    uint Test800()
+    uint Test804()
     {
         // bp-node: ret return
         return (Space::regionsWaiting);
     }
-    int Test801(string bp_arg_arg0, Vec3 bp_arg_arg1, bool bp_arg_arg2)
+    int Test805(string bp_arg_arg0, Vec3 bp_arg_arg1, bool bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::load:string,Vec3,bool
         int bp_value_20 = Space::load(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_20;
     }
-    Entity@ Test802(Json@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    Entity@ Test806(Json@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Space:Space::make:Json@,Vec3
         Entity@ bp_value_21 = Space::make(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_21;
     }
-    void Test803(Color bp_arg_arg0, Color bp_arg_arg1, Color bp_arg_arg2, Color bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
+    void Test807(Color bp_arg_arg0, Color bp_arg_arg1, Color bp_arg_arg2, Color bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
     {
         // bp-node: api api:Space:Space::landColors:Color,Color,Color,Color,float,float
         Space::landColors(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
     }
-    void Test804(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    void Test808(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::flatten:float,float,float
         Space::flatten(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    void Test805(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    void Test809(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::flatten:float,float,float,float
         Space::flatten(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test806(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    void Test810(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::raise:float,float,float,float
         Space::raise(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test807(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    void Test811(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::smooth:float,float,float,float
         Space::smooth(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    void Test808(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    void Test812(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::level:float,float,float,float,float
         Space::level(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test809(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3, float bp_arg_arg4)
+    void Test813(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, Color bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::paint:float,float,float,Color,float
         Space::paint(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test810(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, bool bp_arg_arg3)
+    void Test814(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, bool bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::hole:float,float,float,bool
         Space::hole(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    bool Test811()
+    bool Test815()
     {
         // bp-node: ret return
         return (Space::edges);
-    }
-    void Test812(bool bp_arg_arg0)
-    {
-        // bp-node: api api:Space:Space::set_edges:bool
-        Space::edges = bp_arg_arg0;
-    }
-    void Test813(Texture@ bp_arg_arg0)
-    {
-        // bp-node: api api:Space:Space::skyPicture:Texture@
-        Space::skyPicture(bp_arg_arg0);
-    }
-    string Test814()
-    {
-        // bp-node: ret return
-        return (Space::landEdits);
-    }
-    bool Test815(string bp_arg_arg0)
-    {
-        // bp-node: api api:Space:Space::restoreLand:string
-        bool bp_value_22 = Space::restoreLand(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_22;
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog816 : Screen
 {
-    float Test816(float bp_arg_arg0, float bp_arg_arg1)
+    void Test816(bool bp_arg_arg0)
     {
-        // bp-node: api api:Space:Space::height:float,float
-        float bp_value_0 = Space::height(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Space:Space::set_edges:bool
+        Space::edges = bp_arg_arg0;
+    }
+    void Test817(Texture@ bp_arg_arg0)
+    {
+        // bp-node: api api:Space:Space::skyPicture:Texture@
+        Space::skyPicture(bp_arg_arg0);
+    }
+    string Test818()
+    {
+        // bp-node: ret return
+        return (Space::landEdits);
+    }
+    bool Test819(string bp_arg_arg0)
+    {
+        // bp-node: api api:Space:Space::restoreLand:string
+        bool bp_value_0 = Space::restoreLand(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_0;
     }
-    Vec3 Test817(float bp_arg_arg0, float bp_arg_arg1)
+    float Test820(float bp_arg_arg0, float bp_arg_arg1)
     {
-        // bp-node: api api:Space:Space::normal:float,float
-        Vec3 bp_value_1 = Space::normal(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Space:Space::height:float,float
+        float bp_value_1 = Space::height(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_1;
     }
-    float Test818()
+    Vec3 Test821(float bp_arg_arg0, float bp_arg_arg1)
+    {
+        // bp-node: api api:Space:Space::normal:float,float
+        Vec3 bp_value_2 = Space::normal(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_2;
+    }
+    float Test822()
     {
         // bp-node: ret return
         return (Space::landSize);
     }
-    void Test819(FieldShape bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2, Color bp_arg_arg3, float bp_arg_arg4, FieldJoin bp_arg_arg5, float bp_arg_arg6)
+    void Test823(FieldShape bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2, Color bp_arg_arg3, float bp_arg_arg4, FieldJoin bp_arg_arg5, float bp_arg_arg6)
     {
         // bp-node: api api:Space:Space::field:FieldShape,Vec3,Vec3,Color,float,FieldJoin,float
         Space::field(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
     }
-    void Test820()
+    void Test824()
     {
         // bp-node: api api:Space:Space::clearField:
         Space::clearField();
     }
-    void Test821(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, uint bp_arg_arg4)
+    void Test825(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, uint bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::fieldLook:float,float,float,float,uint
         Space::fieldLook(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test822(string bp_arg_arg0, Vec3 bp_arg_arg1, uint bp_arg_arg2, Vec3 bp_arg_arg3)
+    void Test826(string bp_arg_arg0, Vec3 bp_arg_arg1, uint bp_arg_arg2, Vec3 bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::burst:string,Vec3,uint,Vec3
         Space::burst(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    bool Test823(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec3 bp_arg_arg2, float bp_arg_arg3)
+    bool Test827(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec3 bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::join:Entity@,Entity@,Vec3,float
-        bool bp_value_2 = Space::join(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-        // bp-node: ret return
-        return bp_value_2;
-    }
-    bool Test824(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec3 bp_arg_arg2, Vec3 bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
-    {
-        // bp-node: api api:Space:Space::hinge:Entity@,Entity@,Vec3,Vec3,float,float
-        bool bp_value_3 = Space::hinge(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
+        bool bp_value_3 = Space::join(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_3;
     }
-    bool Test825(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec3 bp_arg_arg2, Vec3 bp_arg_arg3, float bp_arg_arg4)
+    bool Test828(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec3 bp_arg_arg2, Vec3 bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5)
     {
-        // bp-node: api api:Space:Space::rope:Entity@,Entity@,Vec3,Vec3,float
-        bool bp_value_4 = Space::rope(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
+        // bp-node: api api:Space:Space::hinge:Entity@,Entity@,Vec3,Vec3,float,float
+        bool bp_value_4 = Space::hinge(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
         // bp-node: ret return
         return bp_value_4;
     }
-    bool Test826(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec3 bp_arg_arg2, Vec3 bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6)
+    bool Test829(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec3 bp_arg_arg2, Vec3 bp_arg_arg3, float bp_arg_arg4)
     {
-        // bp-node: api api:Space:Space::spring:Entity@,Entity@,Vec3,Vec3,float,float,float
-        bool bp_value_5 = Space::spring(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
+        // bp-node: api api:Space:Space::rope:Entity@,Entity@,Vec3,Vec3,float
+        bool bp_value_5 = Space::rope(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_5;
     }
-    void Test827(Entity@ bp_arg_arg0)
+    bool Test830(Entity@ bp_arg_arg0, Entity@ bp_arg_arg1, Vec3 bp_arg_arg2, Vec3 bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, float bp_arg_arg6)
+    {
+        // bp-node: api api:Space:Space::spring:Entity@,Entity@,Vec3,Vec3,float,float,float
+        bool bp_value_6 = Space::spring(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
+        // bp-node: ret return
+        return bp_value_6;
+    }
+    void Test831(Entity@ bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::unjoin:Entity@
         Space::unjoin(bp_arg_arg0);
     }
-    uint Test828()
+    uint Test832()
     {
         // bp-node: ret return
         return (Space::joints);
     }
-    bool Test829(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, uint bp_arg_arg2, Entity@ bp_arg_arg3)
+    bool Test833(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, uint bp_arg_arg2, Entity@ bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::raycast:Vec3,Vec3,uint,Entity@:Vec3 out,Vec3 out
-        Vec3 bp_out_6 = Vec3(0.0f, 0.0f, 0.0f);
         Vec3 bp_out_7 = Vec3(0.0f, 0.0f, 0.0f);
-        bool bp_value_8 = Space::raycast(bp_arg_arg0, bp_arg_arg1, bp_out_6, bp_out_7, bp_arg_arg2, bp_arg_arg3);
+        Vec3 bp_out_8 = Vec3(0.0f, 0.0f, 0.0f);
+        bool bp_value_9 = Space::raycast(bp_arg_arg0, bp_arg_arg1, bp_out_7, bp_out_8, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
-        return bp_value_8;
+        return bp_value_9;
     }
-    Entity@ Test830(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, uint bp_arg_arg2, Entity@ bp_arg_arg3)
+    Entity@ Test834(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, uint bp_arg_arg2, Entity@ bp_arg_arg3)
     {
         // bp-node: api api:Space:Space::pick:Vec3,Vec3,uint,Entity@:Vec3 out
-        Vec3 bp_out_9 = Vec3(0.0f, 0.0f, 0.0f);
-        Entity@ bp_value_10 = Space::pick(bp_arg_arg0, bp_arg_arg1, bp_out_9, bp_arg_arg2, bp_arg_arg3);
+        Vec3 bp_out_10 = Vec3(0.0f, 0.0f, 0.0f);
+        Entity@ bp_value_11 = Space::pick(bp_arg_arg0, bp_arg_arg1, bp_out_10, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
-        return bp_value_10;
+        return bp_value_11;
     }
-    bool Test831(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, Entity@ bp_arg_arg4)
+    bool Test835(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, Entity@ bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::sphereCast:Vec3,Vec3,float,uint,Entity@:Vec3 out,Vec3 out
-        Vec3 bp_out_11 = Vec3(0.0f, 0.0f, 0.0f);
         Vec3 bp_out_12 = Vec3(0.0f, 0.0f, 0.0f);
-        bool bp_value_13 = Space::sphereCast(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_out_11, bp_out_12, bp_arg_arg3, bp_arg_arg4);
+        Vec3 bp_out_13 = Vec3(0.0f, 0.0f, 0.0f);
+        bool bp_value_14 = Space::sphereCast(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_out_12, bp_out_13, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
-        return bp_value_13;
+        return bp_value_14;
     }
-    Entity@ Test832(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, Entity@ bp_arg_arg4)
+    Entity@ Test836(Vec3 bp_arg_arg0, Vec3 bp_arg_arg1, float bp_arg_arg2, uint bp_arg_arg3, Entity@ bp_arg_arg4)
     {
         // bp-node: api api:Space:Space::spherePick:Vec3,Vec3,float,uint,Entity@:Vec3 out
-        Vec3 bp_out_14 = Vec3(0.0f, 0.0f, 0.0f);
-        Entity@ bp_value_15 = Space::spherePick(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_out_14, bp_arg_arg3, bp_arg_arg4);
-        // bp-node: ret return
-        return bp_value_15;
-    }
-    Entity@ Test833(Texture@ bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5)
-    {
-        // bp-node: api api:Space:Space::decal:Texture@,Vec3,Vec3,float,float,Color
-        Entity@ bp_value_16 = Space::decal(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
+        Vec3 bp_out_15 = Vec3(0.0f, 0.0f, 0.0f);
+        Entity@ bp_value_16 = Space::spherePick(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_out_15, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_16;
     }
-    uint Test834()
+    Entity@ Test837(Texture@ bp_arg_arg0, Vec3 bp_arg_arg1, Vec3 bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, Color bp_arg_arg5)
+    {
+        // bp-node: api api:Space:Space::decal:Texture@,Vec3,Vec3,float,float,Color
+        Entity@ bp_value_17 = Space::decal(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
+        // bp-node: ret return
+        return bp_value_17;
+    }
+    uint Test838()
     {
         // bp-node: ret return
         return (Space::decals);
     }
-    void Test835(uint bp_arg_arg0)
+    void Test839(uint bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_decals:uint
         Space::decals = bp_arg_arg0;
     }
-    array<Entity@>@ Test836(Vec3 bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2)
+    array<Entity@>@ Test840(Vec3 bp_arg_arg0, float bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Space:Space::within:Vec3,float,uint
-        array<Entity@>@ bp_value_17 = Space::within(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        array<Entity@>@ bp_value_18 = Space::within(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
-        return bp_value_17;
+        return bp_value_18;
     }
-    bool Test837(Vec3 bp_arg_arg0)
+    bool Test841(Vec3 bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::toScreen:Vec3:Vec2 out
-        Vec2 bp_out_18 = Vec2(0.0f, 0.0f);
-        bool bp_value_19 = Space::toScreen(bp_arg_arg0, bp_out_18);
-        // bp-node: ret return
-        return bp_value_19;
-    }
-    Vec3 Test838(Vec2 bp_arg_arg0)
-    {
-        // bp-node: api api:Space:Space::ray:Vec2
-        Vec3 bp_value_20 = Space::ray(bp_arg_arg0);
+        Vec2 bp_out_19 = Vec2(0.0f, 0.0f);
+        bool bp_value_20 = Space::toScreen(bp_arg_arg0, bp_out_19);
         // bp-node: ret return
         return bp_value_20;
     }
-    Vec3 Test839()
+    Vec3 Test842(Vec2 bp_arg_arg0)
+    {
+        // bp-node: api api:Space:Space::ray:Vec2
+        Vec3 bp_value_21 = Space::ray(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_21;
+    }
+    Vec3 Test843()
     {
         // bp-node: ret return
         return (Space::eye);
     }
-    Vec3 Test840(Vec2 bp_arg_arg0)
+    Vec3 Test844(Vec2 bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::rayFrom:Vec2
-        Vec3 bp_value_21 = Space::rayFrom(bp_arg_arg0);
+        Vec3 bp_value_22 = Space::rayFrom(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_21;
+        return bp_value_22;
     }
-    float Test841()
+    float Test845()
     {
         // bp-node: ret return
         return (Space::orthographic);
     }
-    void Test842(float bp_arg_arg0)
+    void Test846(float bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_orthographic:float
         Space::orthographic = bp_arg_arg0;
     }
-    float Test843()
+    float Test847()
     {
         // bp-node: ret return
         return (Space::roll);
     }
-    void Test844(float bp_arg_arg0)
+    void Test848(float bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::set_roll:float
         Space::roll = bp_arg_arg0;
     }
-    uint Test845()
+    uint Test849()
     {
         // bp-node: ret return
         return (Space::drawn);
     }
-    uint Test846(uint bp_arg_arg0)
+    uint Test850(uint bp_arg_arg0)
     {
         // bp-node: api api:Space:Space::drawnAt:uint
-        uint bp_value_22 = Space::drawnAt(bp_arg_arg0);
+        uint bp_value_23 = Space::drawnAt(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_22;
+        return bp_value_23;
     }
-    uint Test847()
+    uint Test851()
     {
         // bp-node: ret return
         return (Space::hidden);
     }
-    uint Test848()
+    uint Test852()
     {
         // bp-node: ret return
         return (Space::triangles);
     }
-    uint Test849()
+    uint Test853()
     {
         // bp-node: ret return
         return (Space::contacts);
     }
-    Widget@ Test850(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    Widget@ Test854(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:column:Widget@,float
-        Widget@ bp_value_23 = (bp_arg_arg0).column(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_23;
-    }
-    Widget@ Test851(Widget@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
-    {
-        // bp-node: api api:Widget:sizeBox:Widget@,float,float
-        Widget@ bp_value_24 = (bp_arg_arg0).sizeBox(bp_arg_arg1, bp_arg_arg2);
+        Widget@ bp_value_24 = (bp_arg_arg0).column(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_24;
     }
-    Widget@ Test852(Widget@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, string bp_arg_arg3)
+    Widget@ Test855(Widget@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
-        // bp-node: api api:Widget:scaleBox:Widget@,float,float,string
-        Widget@ bp_value_25 = (bp_arg_arg0).scaleBox(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: api api:Widget:sizeBox:Widget@,float,float
+        Widget@ bp_value_25 = (bp_arg_arg0).sizeBox(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_25;
     }
-    bool Test853(Widget@ bp_arg_arg0, string bp_arg_arg1)
+    Widget@ Test856(Widget@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, string bp_arg_arg3)
     {
-        // bp-node: api api:Widget:setScaleMode:Widget@,string
-        bool bp_value_26 = (bp_arg_arg0).setScaleMode(bp_arg_arg1);
+        // bp-node: api api:Widget:scaleBox:Widget@,float,float,string
+        Widget@ bp_value_26 = (bp_arg_arg0).scaleBox(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_26;
     }
-    Widget@ Test854(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    bool Test857(Widget@ bp_arg_arg0, string bp_arg_arg1)
     {
-        // bp-node: api api:Widget:row:Widget@,float
-        Widget@ bp_value_27 = (bp_arg_arg0).row(bp_arg_arg1);
+        // bp-node: api api:Widget:setScaleMode:Widget@,string
+        bool bp_value_27 = (bp_arg_arg0).setScaleMode(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_27;
     }
-    Widget@ Test855(Widget@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2)
+    Widget@ Test858(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
-        // bp-node: api api:Widget:grid:Widget@,uint,float
-        Widget@ bp_value_28 = (bp_arg_arg0).grid(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Widget:row:Widget@,float
+        Widget@ bp_value_28 = (bp_arg_arg0).row(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_28;
     }
-    Widget@ Test856(Widget@ bp_arg_arg0)
+    Widget@ Test859(Widget@ bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2)
     {
-        // bp-node: api api:Widget:stack:Widget@
-        Widget@ bp_value_29 = (bp_arg_arg0).stack();
+        // bp-node: api api:Widget:grid:Widget@,uint,float
+        Widget@ bp_value_29 = (bp_arg_arg0).grid(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_29;
     }
-    Widget@ Test857(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    Widget@ Test860(Widget@ bp_arg_arg0)
     {
-        // bp-node: api api:Widget:scroll:Widget@,float
-        Widget@ bp_value_30 = (bp_arg_arg0).scroll(bp_arg_arg1);
+        // bp-node: api api:Widget:stack:Widget@
+        Widget@ bp_value_30 = (bp_arg_arg0).stack();
         // bp-node: ret return
         return bp_value_30;
     }
-    Widget@ Test858(Widget@ bp_arg_arg0)
+    Widget@ Test861(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
-        // bp-node: api api:Widget:panel:Widget@
-        Widget@ bp_value_31 = (bp_arg_arg0).panel();
+        // bp-node: api api:Widget:scroll:Widget@,float
+        Widget@ bp_value_31 = (bp_arg_arg0).scroll(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_31;
     }
-    Widget@ Test859(Widget@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
+    Widget@ Test862(Widget@ bp_arg_arg0)
     {
-        // bp-node: api api:Widget:label:Widget@,string,string
-        Widget@ bp_value_32 = (bp_arg_arg0).label(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Widget:panel:Widget@
+        Widget@ bp_value_32 = (bp_arg_arg0).panel();
         // bp-node: ret return
         return bp_value_32;
     }
-    Widget@ Test860(Widget@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
+    Widget@ Test863(Widget@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
     {
-        // bp-node: api api:Widget:paragraph:Widget@,string,string
-        Widget@ bp_value_33 = (bp_arg_arg0).paragraph(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Widget:label:Widget@,string,string
+        Widget@ bp_value_33 = (bp_arg_arg0).label(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_33;
-    }
-    Widget@ Test861(Widget@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
-    {
-        // bp-node: api api:Widget:image:Widget@,Texture@,float,float
-        Widget@ bp_value_34 = (bp_arg_arg0).image(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-        // bp-node: ret return
-        return bp_value_34;
-    }
-    Widget@ Test862(Widget@ bp_arg_arg0, float bp_arg_arg1)
-    {
-        // bp-node: api api:Widget:progress:Widget@,float
-        Widget@ bp_value_35 = (bp_arg_arg0).progress(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_35;
-    }
-    Widget@ Test863(Widget@ bp_arg_arg0)
-    {
-        // bp-node: api api:Widget:tabs:Widget@
-        Widget@ bp_value_36 = (bp_arg_arg0).tabs();
-        // bp-node: ret return
-        return bp_value_36;
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog864 : Screen
 {
-    Widget@ Test864(Widget@ bp_arg_arg0, string bp_arg_arg1)
+    Widget@ Test864(Widget@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
     {
-        // bp-node: api api:Widget:tab:Widget@,string
-        Widget@ bp_value_0 = (bp_arg_arg0).tab(bp_arg_arg1);
+        // bp-node: api api:Widget:paragraph:Widget@,string,string
+        Widget@ bp_value_0 = (bp_arg_arg0).paragraph(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_0;
     }
-    Widget@ Test865(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    Widget@ Test865(Widget@ bp_arg_arg0, Texture@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
-        // bp-node: api api:Widget:space:Widget@,float
-        Widget@ bp_value_1 = (bp_arg_arg0).space(bp_arg_arg1);
+        // bp-node: api api:Widget:image:Widget@,Texture@,float,float
+        Widget@ bp_value_1 = (bp_arg_arg0).image(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_1;
     }
-    Widget@ Test866(Widget@ bp_arg_arg0)
+    Widget@ Test866(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
-        // bp-node: api api:Widget:line:Widget@
-        Widget@ bp_value_2 = (bp_arg_arg0).line();
+        // bp-node: api api:Widget:progress:Widget@,float
+        Widget@ bp_value_2 = (bp_arg_arg0).progress(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_2;
     }
-    string Test867(Widget@ bp_arg_arg0)
+    Widget@ Test867(Widget@ bp_arg_arg0)
     {
+        // bp-node: api api:Widget:tabs:Widget@
+        Widget@ bp_value_3 = (bp_arg_arg0).tabs();
         // bp-node: ret return
-        return ((bp_arg_arg0).text);
+        return bp_value_3;
     }
-    void Test868(Widget@ bp_arg_arg0, string bp_arg_arg1)
+    Widget@ Test868(Widget@ bp_arg_arg0, string bp_arg_arg1)
     {
-        // bp-node: api api:Widget:set_text:Widget@,string
-        (bp_arg_arg0).text = bp_arg_arg1;
-    }
-    string Test869(Widget@ bp_arg_arg0)
-    {
+        // bp-node: api api:Widget:tab:Widget@,string
+        Widget@ bp_value_4 = (bp_arg_arg0).tab(bp_arg_arg1);
         // bp-node: ret return
-        return ((bp_arg_arg0).id);
+        return bp_value_4;
     }
-    void Test870(Widget@ bp_arg_arg0, string bp_arg_arg1)
+    Widget@ Test869(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
-        // bp-node: api api:Widget:set_id:Widget@,string
-        (bp_arg_arg0).id = bp_arg_arg1;
+        // bp-node: api api:Widget:space:Widget@,float
+        Widget@ bp_value_5 = (bp_arg_arg0).space(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_5;
+    }
+    Widget@ Test870(Widget@ bp_arg_arg0)
+    {
+        // bp-node: api api:Widget:line:Widget@
+        Widget@ bp_value_6 = (bp_arg_arg0).line();
+        // bp-node: ret return
+        return bp_value_6;
     }
     string Test871(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
-        return ((bp_arg_arg0).hint);
+        return ((bp_arg_arg0).text);
     }
     void Test872(Widget@ bp_arg_arg0, string bp_arg_arg1)
     {
-        // bp-node: api api:Widget:set_hint:Widget@,string
-        (bp_arg_arg0).hint = bp_arg_arg1;
+        // bp-node: api api:Widget:set_text:Widget@,string
+        (bp_arg_arg0).text = bp_arg_arg1;
     }
     string Test873(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
-        return ((bp_arg_arg0).style);
+        return ((bp_arg_arg0).id);
     }
     void Test874(Widget@ bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Widget:set_id:Widget@,string
+        (bp_arg_arg0).id = bp_arg_arg1;
+    }
+    string Test875(Widget@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).hint);
+    }
+    void Test876(Widget@ bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Widget:set_hint:Widget@,string
+        (bp_arg_arg0).hint = bp_arg_arg1;
+    }
+    string Test877(Widget@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).style);
+    }
+    void Test878(Widget@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_style:Widget@,string
         (bp_arg_arg0).style = bp_arg_arg1;
     }
-    bool Test875(Widget@ bp_arg_arg0)
+    bool Test879(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).visible);
     }
-    void Test876(Widget@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test880(Widget@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_visible:Widget@,bool
         (bp_arg_arg0).visible = bp_arg_arg1;
     }
-    bool Test877(Widget@ bp_arg_arg0)
+    bool Test881(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).enabled);
     }
-    void Test878(Widget@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test882(Widget@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_enabled:Widget@,bool
         (bp_arg_arg0).enabled = bp_arg_arg1;
     }
-    bool Test879(Widget@ bp_arg_arg0)
+    bool Test883(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).checked);
     }
-    void Test880(Widget@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test884(Widget@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_checked:Widget@,bool
         (bp_arg_arg0).checked = bp_arg_arg1;
     }
-    bool Test881(Widget@ bp_arg_arg0)
+    bool Test885(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).secret);
     }
-    void Test882(Widget@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test886(Widget@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_secret:Widget@,bool
         (bp_arg_arg0).secret = bp_arg_arg1;
     }
-    bool Test883(Widget@ bp_arg_arg0)
+    bool Test887(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).numeric);
     }
-    void Test884(Widget@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test888(Widget@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_numeric:Widget@,bool
         (bp_arg_arg0).numeric = bp_arg_arg1;
     }
-    bool Test885(Widget@ bp_arg_arg0)
+    bool Test889(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).wrap);
     }
-    void Test886(Widget@ bp_arg_arg0, bool bp_arg_arg1)
+    void Test890(Widget@ bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_wrap:Widget@,bool
         (bp_arg_arg0).wrap = bp_arg_arg1;
     }
-    float Test887(Widget@ bp_arg_arg0)
+    float Test891(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).value);
     }
-    void Test888(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test892(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_value:Widget@,float
         (bp_arg_arg0).value = bp_arg_arg1;
     }
-    float Test889(Widget@ bp_arg_arg0)
+    float Test893(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).low);
     }
-    void Test890(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test894(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_low:Widget@,float
         (bp_arg_arg0).low = bp_arg_arg1;
     }
-    float Test891(Widget@ bp_arg_arg0)
+    float Test895(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).high);
     }
-    void Test892(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test896(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_high:Widget@,float
         (bp_arg_arg0).high = bp_arg_arg1;
     }
-    float Test893(Widget@ bp_arg_arg0)
+    float Test897(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).step);
     }
-    void Test894(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test898(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_step:Widget@,float
         (bp_arg_arg0).step = bp_arg_arg1;
     }
-    int Test895(Widget@ bp_arg_arg0)
+    int Test899(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).chosen);
     }
-    void Test896(Widget@ bp_arg_arg0, int bp_arg_arg1)
+    void Test900(Widget@ bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_chosen:Widget@,int
         (bp_arg_arg0).chosen = bp_arg_arg1;
     }
-    string Test897(Widget@ bp_arg_arg0)
+    string Test901(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).chosenText);
     }
-    void Test898(Widget@ bp_arg_arg0, array<string>@ bp_arg_arg1)
+    void Test902(Widget@ bp_arg_arg0, array<string>@ bp_arg_arg1)
     {
         // bp-node: api api:Widget:items:Widget@,array<string>@
         (bp_arg_arg0).items(bp_arg_arg1);
     }
-    uint Test899(Widget@ bp_arg_arg0)
+    uint Test903(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).count);
     }
-    void Test900(Widget@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test904(Widget@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_count:Widget@,uint
         (bp_arg_arg0).count = bp_arg_arg1;
     }
-    void Test901(Widget@ bp_arg_arg0)
+    void Test905(Widget@ bp_arg_arg0)
     {
         // bp-node: api api:Widget:refresh:Widget@
         (bp_arg_arg0).refresh();
     }
-    uint Test902(Widget@ bp_arg_arg0)
+    uint Test906(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).columns);
     }
-    void Test903(Widget@ bp_arg_arg0, uint bp_arg_arg1)
+    void Test907(Widget@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_columns:Widget@,uint
         (bp_arg_arg0).columns = bp_arg_arg1;
     }
-    float Test904(Widget@ bp_arg_arg0)
+    float Test908(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).columnWidth);
     }
-    void Test905(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test909(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_columnWidth:Widget@,float
         (bp_arg_arg0).columnWidth = bp_arg_arg1;
     }
-    float Test906(Widget@ bp_arg_arg0)
+    float Test910(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).rowHeight);
     }
-    void Test907(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test911(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_rowHeight:Widget@,float
         (bp_arg_arg0).rowHeight = bp_arg_arg1;
-    }
-    uint Test908(Widget@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).limit);
-    }
-    void Test909(Widget@ bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Widget:set_limit:Widget@,uint
-        (bp_arg_arg0).limit = bp_arg_arg1;
-    }
-    int Test910(Widget@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).tag);
-    }
-    void Test911(Widget@ bp_arg_arg0, int bp_arg_arg1)
-    {
-        // bp-node: api api:Widget:set_tag:Widget@,int
-        (bp_arg_arg0).tag = bp_arg_arg1;
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog912 : Screen
 {
-    Widget@ Test912(Widget@ bp_arg_arg0)
+    uint Test912(Widget@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).limit);
+    }
+    void Test913(Widget@ bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Widget:set_limit:Widget@,uint
+        (bp_arg_arg0).limit = bp_arg_arg1;
+    }
+    int Test914(Widget@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).tag);
+    }
+    void Test915(Widget@ bp_arg_arg0, int bp_arg_arg1)
+    {
+        // bp-node: api api:Widget:set_tag:Widget@,int
+        (bp_arg_arg0).tag = bp_arg_arg1;
+    }
+    Widget@ Test916(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).widgetInstance);
     }
-    int Test913(Widget@ bp_arg_arg0, string bp_arg_arg1, int bp_arg_arg2)
+    int Test917(Widget@ bp_arg_arg0, string bp_arg_arg1, int bp_arg_arg2)
     {
         // bp-node: api api:Widget:getLocalInt:Widget@,string,int
         int bp_value_0 = (bp_arg_arg0).getLocalInt(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test914(Widget@ bp_arg_arg0, string bp_arg_arg1, int bp_arg_arg2)
+    bool Test918(Widget@ bp_arg_arg0, string bp_arg_arg1, int bp_arg_arg2)
     {
         // bp-node: api api:Widget:setLocalInt:Widget@,string,int
         bool bp_value_1 = (bp_arg_arg0).setLocalInt(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_1;
     }
-    float Test915(Widget@ bp_arg_arg0, string bp_arg_arg1, float bp_arg_arg2)
+    float Test919(Widget@ bp_arg_arg0, string bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Widget:getLocalFloat:Widget@,string,float
         float bp_value_2 = (bp_arg_arg0).getLocalFloat(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_2;
     }
-    bool Test916(Widget@ bp_arg_arg0, string bp_arg_arg1, float bp_arg_arg2)
+    bool Test920(Widget@ bp_arg_arg0, string bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Widget:setLocalFloat:Widget@,string,float
         bool bp_value_3 = (bp_arg_arg0).setLocalFloat(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_3;
     }
-    bool Test917(Widget@ bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2)
+    bool Test921(Widget@ bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2)
     {
         // bp-node: api api:Widget:getLocalBool:Widget@,string,bool
         bool bp_value_4 = (bp_arg_arg0).getLocalBool(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_4;
     }
-    bool Test918(Widget@ bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2)
+    bool Test922(Widget@ bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2)
     {
         // bp-node: api api:Widget:setLocalBool:Widget@,string,bool
         bool bp_value_5 = (bp_arg_arg0).setLocalBool(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_5;
     }
-    string Test919(Widget@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
+    string Test923(Widget@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
     {
         // bp-node: api api:Widget:getLocalText:Widget@,string,string
         string bp_value_6 = (bp_arg_arg0).getLocalText(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_6;
     }
-    bool Test920(Widget@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
+    bool Test924(Widget@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
     {
         // bp-node: api api:Widget:setLocalText:Widget@,string,string
         bool bp_value_7 = (bp_arg_arg0).setLocalText(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_7;
     }
-    int Test921(Widget@ bp_arg_arg0)
+    int Test925(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).index);
     }
-    float Test922(Widget@ bp_arg_arg0)
+    float Test926(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).width);
     }
-    void Test923(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test927(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_width:Widget@,float
         (bp_arg_arg0).width = bp_arg_arg1;
     }
-    float Test924(Widget@ bp_arg_arg0)
+    float Test928(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).height);
     }
-    void Test925(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test929(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_height:Widget@,float
         (bp_arg_arg0).height = bp_arg_arg1;
     }
-    float Test926(Widget@ bp_arg_arg0)
+    float Test930(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).minWidth);
     }
-    void Test927(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test931(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_minWidth:Widget@,float
         (bp_arg_arg0).minWidth = bp_arg_arg1;
     }
-    float Test928(Widget@ bp_arg_arg0)
+    float Test932(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).maxWidth);
     }
-    void Test929(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test933(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_maxWidth:Widget@,float
         (bp_arg_arg0).maxWidth = bp_arg_arg1;
     }
-    float Test930(Widget@ bp_arg_arg0)
+    float Test934(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).minHeight);
     }
-    void Test931(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test935(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_minHeight:Widget@,float
         (bp_arg_arg0).minHeight = bp_arg_arg1;
     }
-    float Test932(Widget@ bp_arg_arg0)
+    float Test936(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).maxHeight);
     }
-    void Test933(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test937(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_maxHeight:Widget@,float
         (bp_arg_arg0).maxHeight = bp_arg_arg1;
     }
-    bool Test934(Widget@ bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4)
+    bool Test938(Widget@ bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4)
     {
         // bp-node: api api:Widget:setGridSlot:Widget@,int,int,int,int
         bool bp_value_8 = (bp_arg_arg0).setGridSlot(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_8;
     }
-    float Test935(Widget@ bp_arg_arg0)
+    float Test939(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).grow);
     }
-    void Test936(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test940(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_grow:Widget@,float
         (bp_arg_arg0).grow = bp_arg_arg1;
     }
-    float Test937(Widget@ bp_arg_arg0)
+    float Test941(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).gap);
     }
-    void Test938(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test942(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_gap:Widget@,float
         (bp_arg_arg0).gap = bp_arg_arg1;
     }
-    float Test939(Widget@ bp_arg_arg0)
+    float Test943(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).padding);
     }
-    void Test940(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    void Test944(Widget@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_padding:Widget@,float
         (bp_arg_arg0).padding = bp_arg_arg1;
     }
-    void Test941(Widget@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    void Test945(Widget@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Widget:pad:Widget@,float,float,float,float
         (bp_arg_arg0).pad(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    Place Test942(Widget@ bp_arg_arg0)
+    Place Test946(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).align);
     }
-    void Test943(Widget@ bp_arg_arg0, Place bp_arg_arg1)
+    void Test947(Widget@ bp_arg_arg0, Place bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_align:Widget@,Place
         (bp_arg_arg0).align = bp_arg_arg1;
     }
-    Place Test944(Widget@ bp_arg_arg0)
+    Place Test948(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).justify);
     }
-    void Test945(Widget@ bp_arg_arg0, Place bp_arg_arg1)
+    void Test949(Widget@ bp_arg_arg0, Place bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_justify:Widget@,Place
         (bp_arg_arg0).justify = bp_arg_arg1;
     }
-    Place Test946(Widget@ bp_arg_arg0)
+    Place Test950(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).self);
     }
-    void Test947(Widget@ bp_arg_arg0, Place bp_arg_arg1)
+    void Test951(Widget@ bp_arg_arg0, Place bp_arg_arg1)
     {
         // bp-node: api api:Widget:set_self:Widget@,Place
         (bp_arg_arg0).self = bp_arg_arg1;
     }
-    string Test948(Widget@ bp_arg_arg0)
+    string Test952(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).anchor);
     }
-    Vec2 Test949(Widget@ bp_arg_arg0)
+    Vec2 Test953(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).offset);
     }
-    bool Test950(Widget@ bp_arg_arg0, string bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
+    bool Test954(Widget@ bp_arg_arg0, string bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3)
     {
         // bp-node: api api:Widget:setAnchor:Widget@,string,float,float
         bool bp_value_9 = (bp_arg_arg0).setAnchor(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_9;
     }
-    bool Test951(Widget@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
+    bool Test955(Widget@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
     {
         // bp-node: api api:Widget:setNavigation:Widget@,string,string
         bool bp_value_10 = (bp_arg_arg0).setNavigation(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_10;
     }
-    bool Test952(Widget@ bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2)
+    bool Test956(Widget@ bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2)
     {
         // bp-node: api api:Widget:controlAnimation:Widget@,string,bool
         bool bp_value_11 = (bp_arg_arg0).controlAnimation(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_11;
     }
-    float Test953(Widget@ bp_arg_arg0)
+    float Test957(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).animationTime);
     }
-    bool Test954(Widget@ bp_arg_arg0)
+    bool Test958(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).animationPlaying);
     }
-    Color Test955(Widget@ bp_arg_arg0)
+    Color Test959(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).color);
-    }
-    void Test956(Widget@ bp_arg_arg0, Color bp_arg_arg1)
-    {
-        // bp-node: api api:Widget:set_color:Widget@,Color
-        (bp_arg_arg0).color = bp_arg_arg1;
-    }
-    void Test957(Widget@ bp_arg_arg0, Texture@ bp_arg_arg1)
-    {
-        // bp-node: api api:Widget:set_picture:Widget@,Texture@
-        @(bp_arg_arg0).picture = bp_arg_arg1;
-    }
-    float Test958(Widget@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).scrolled);
-    }
-    void Test959(Widget@ bp_arg_arg0, float bp_arg_arg1)
-    {
-        // bp-node: api api:Widget:set_scrolled:Widget@,float
-        (bp_arg_arg0).scrolled = bp_arg_arg1;
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog960 : Screen
 {
-    Vec2 Test960(Widget@ bp_arg_arg0)
+    void Test960(Widget@ bp_arg_arg0, Color bp_arg_arg1)
+    {
+        // bp-node: api api:Widget:set_color:Widget@,Color
+        (bp_arg_arg0).color = bp_arg_arg1;
+    }
+    void Test961(Widget@ bp_arg_arg0, Texture@ bp_arg_arg1)
+    {
+        // bp-node: api api:Widget:set_picture:Widget@,Texture@
+        @(bp_arg_arg0).picture = bp_arg_arg1;
+    }
+    float Test962(Widget@ bp_arg_arg0)
+    {
+        // bp-node: ret return
+        return ((bp_arg_arg0).scrolled);
+    }
+    void Test963(Widget@ bp_arg_arg0, float bp_arg_arg1)
+    {
+        // bp-node: api api:Widget:set_scrolled:Widget@,float
+        (bp_arg_arg0).scrolled = bp_arg_arg1;
+    }
+    Vec2 Test964(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).place);
     }
-    Vec2 Test961(Widget@ bp_arg_arg0)
+    Vec2 Test965(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).size);
     }
-    bool Test962(Widget@ bp_arg_arg0)
+    bool Test966(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).focused);
     }
-    bool Test963(Widget@ bp_arg_arg0)
+    bool Test967(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).alive);
     }
-    Widget@ Test964(Widget@ bp_arg_arg0)
+    Widget@ Test968(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).parent);
     }
-    uint Test965(Widget@ bp_arg_arg0)
+    uint Test969(Widget@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).children);
     }
-    Widget@ Test966(Widget@ bp_arg_arg0, uint bp_arg_arg1)
+    Widget@ Test970(Widget@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Widget:child:Widget@,uint
         Widget@ bp_value_0 = (bp_arg_arg0).child(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    void Test967(Widget@ bp_arg_arg0)
+    void Test971(Widget@ bp_arg_arg0)
     {
         // bp-node: api api:Widget:focus:Widget@
         (bp_arg_arg0).focus();
     }
-    void Test968(Widget@ bp_arg_arg0)
+    void Test972(Widget@ bp_arg_arg0)
     {
         // bp-node: api api:Widget:press:Widget@
         (bp_arg_arg0).press();
     }
-    void Test969(Widget@ bp_arg_arg0)
+    void Test973(Widget@ bp_arg_arg0)
     {
         // bp-node: api api:Widget:remove:Widget@
         (bp_arg_arg0).remove();
     }
-    void Test970(Widget@ bp_arg_arg0)
+    void Test974(Widget@ bp_arg_arg0)
     {
         // bp-node: api api:Widget:clear:Widget@
         (bp_arg_arg0).clear();
     }
-    void Test971(Widget@ bp_arg_arg0)
+    void Test975(Widget@ bp_arg_arg0)
     {
         // bp-node: api api:Widget:close:Widget@
         (bp_arg_arg0).close();
     }
-    Widget@ Test972()
+    Widget@ Test976()
     {
         // bp-node: ret return
         return (Ui::root);
     }
-    void Test973(Canvas@ bp_arg_arg0)
+    void Test977(Canvas@ bp_arg_arg0)
     {
         // bp-node: api api:Ui:Ui::draw:Canvas@
         Ui::draw(bp_arg_arg0);
     }
-    void Test974(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    void Test978(Canvas@ bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: api api:Ui:Ui::draw:Canvas@,float,float,float,float
         Ui::draw(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
     }
-    void Test975(string bp_arg_arg0)
+    void Test979(string bp_arg_arg0)
     {
         // bp-node: api api:Ui:Ui::theme:string
         Ui::theme(bp_arg_arg0);
     }
-    void Test976(string bp_arg_arg0, Widget@ bp_arg_arg1)
+    void Test980(string bp_arg_arg0, Widget@ bp_arg_arg1)
     {
         // bp-node: api api:Ui:Ui::load:string,Widget@
         Ui::load(bp_arg_arg0, bp_arg_arg1);
     }
-    void Test977(string bp_arg_arg0)
+    void Test981(string bp_arg_arg0)
     {
         // bp-node: api api:Ui:Ui::words:string
         Ui::words(bp_arg_arg0);
     }
-    string Test978(string bp_arg_arg0)
+    string Test982(string bp_arg_arg0)
     {
         // bp-node: api api:Ui:Ui::word:string
         string bp_value_1 = Ui::word(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_1;
     }
-    Widget@ Test979(string bp_arg_arg0)
+    Widget@ Test983(string bp_arg_arg0)
     {
         // bp-node: api api:Ui:Ui::find:string
         Widget@ bp_value_2 = Ui::find(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_2;
     }
-    void Test980()
+    void Test984()
     {
         // bp-node: api api:Ui:Ui::clear:
         Ui::clear();
     }
-    Widget@ Test981()
+    Widget@ Test985()
     {
         // bp-node: api api:Ui:Ui::popup:
         Widget@ bp_value_3 = Ui::popup();
         // bp-node: ret return
         return bp_value_3;
     }
-    void Test982(string bp_arg_arg0, float bp_arg_arg1)
+    void Test986(string bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Ui:Ui::toast:string,float
         Ui::toast(bp_arg_arg0, bp_arg_arg1);
     }
-    Widget@ Test983()
+    Widget@ Test987()
     {
         // bp-node: ret return
         return (Ui::focused);
     }
-    bool Test984()
+    bool Test988()
     {
         // bp-node: ret return
         return (Ui::busy);
     }
-    bool Test985()
+    bool Test989()
     {
         // bp-node: ret return
         return (Ui::typing);
     }
-    float Test986()
+    float Test990()
     {
         // bp-node: ret return
         return (Ui::safeArea);
     }
-    void Test987(float bp_arg_arg0)
+    void Test991(float bp_arg_arg0)
     {
         // bp-node: api api:Ui:Ui::set_safeArea:float
         Ui::safeArea = bp_arg_arg0;
     }
-    void Test988(Message@ bp_arg_arg0, int bp_arg_arg1)
+    void Test992(Message@ bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Message:writeInt:Message@,int
         (bp_arg_arg0).writeInt(bp_arg_arg1);
     }
-    void Test989(Message@ bp_arg_arg0, float bp_arg_arg1)
+    void Test993(Message@ bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Message:writeFloat:Message@,float
         (bp_arg_arg0).writeFloat(bp_arg_arg1);
     }
-    void Test990(Message@ bp_arg_arg0, string bp_arg_arg1)
+    void Test994(Message@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Message:writeText:Message@,string
         (bp_arg_arg0).writeText(bp_arg_arg1);
     }
-    void Test991(Message@ bp_arg_arg0, Vec2 bp_arg_arg1)
+    void Test995(Message@ bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: api api:Message:writeVec2:Message@,Vec2
         (bp_arg_arg0).writeVec2(bp_arg_arg1);
     }
-    void Test992(Message@ bp_arg_arg0, Vec3 bp_arg_arg1)
+    void Test996(Message@ bp_arg_arg0, Vec3 bp_arg_arg1)
     {
         // bp-node: api api:Message:writeVec3:Message@,Vec3
         (bp_arg_arg0).writeVec3(bp_arg_arg1);
     }
-    int Test993(Message@ bp_arg_arg0)
+    int Test997(Message@ bp_arg_arg0)
     {
         // bp-node: api api:Message:readInt:Message@
         int bp_value_4 = (bp_arg_arg0).readInt();
         // bp-node: ret return
         return bp_value_4;
     }
-    float Test994(Message@ bp_arg_arg0)
+    float Test998(Message@ bp_arg_arg0)
     {
         // bp-node: api api:Message:readFloat:Message@
         float bp_value_5 = (bp_arg_arg0).readFloat();
         // bp-node: ret return
         return bp_value_5;
     }
-    string Test995(Message@ bp_arg_arg0)
+    string Test999(Message@ bp_arg_arg0)
     {
         // bp-node: api api:Message:readText:Message@
         string bp_value_6 = (bp_arg_arg0).readText();
         // bp-node: ret return
         return bp_value_6;
     }
-    Vec2 Test996(Message@ bp_arg_arg0)
+    Vec2 Test1000(Message@ bp_arg_arg0)
     {
         // bp-node: api api:Message:readVec2:Message@
         Vec2 bp_value_7 = (bp_arg_arg0).readVec2();
         // bp-node: ret return
         return bp_value_7;
     }
-    Vec3 Test997(Message@ bp_arg_arg0)
+    Vec3 Test1001(Message@ bp_arg_arg0)
     {
         // bp-node: api api:Message:readVec3:Message@
         Vec3 bp_value_8 = (bp_arg_arg0).readVec3();
         // bp-node: ret return
         return bp_value_8;
     }
-    bool Test998(Message@ bp_arg_arg0)
+    bool Test1002(Message@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).more);
     }
-    bool Test999(Message@ bp_arg_arg0)
+    bool Test1003(Message@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).whole);
     }
-    bool Test1000(Room@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2, uint bp_arg_arg3)
+    bool Test1004(Room@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2, uint bp_arg_arg3)
     {
         // bp-node: api api:Room:host:Room@,string,string,uint
         bool bp_value_9 = (bp_arg_arg0).host(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_9;
     }
-    bool Test1001(Room@ bp_arg_arg0, string bp_arg_arg1)
+    bool Test1005(Room@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Room:find:Room@,string
         bool bp_value_10 = (bp_arg_arg0).find(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_10;
     }
-    uint Test1002(Room@ bp_arg_arg0)
+    uint Test1006(Room@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).found);
     }
-    string Test1003(Room@ bp_arg_arg0, uint bp_arg_arg1)
+    string Test1007(Room@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Room:foundName:Room@,uint
         string bp_value_11 = (bp_arg_arg0).foundName(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_11;
     }
-    string Test1004(Room@ bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Room:foundAddress:Room@,uint
-        string bp_value_12 = (bp_arg_arg0).foundAddress(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_12;
-    }
-    uint Test1005(Room@ bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Room:foundPlayers:Room@,uint
-        uint bp_value_13 = (bp_arg_arg0).foundPlayers(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_13;
-    }
-    uint Test1006(Room@ bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Room:foundMost:Room@,uint
-        uint bp_value_14 = (bp_arg_arg0).foundMost(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_14;
-    }
-    bool Test1007(Room@ bp_arg_arg0, string bp_arg_arg1, uint bp_arg_arg2, string bp_arg_arg3)
-    {
-        // bp-node: api api:Room:join:Room@,string,uint,string
-        bool bp_value_15 = (bp_arg_arg0).join(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-        // bp-node: ret return
-        return bp_value_15;
-    }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog1008 : Screen
 {
-    bool Test1008(Room@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2, string bp_arg_arg3)
+    string Test1008(Room@ bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Room:join:Room@,string,string,string
-        bool bp_value_0 = (bp_arg_arg0).join(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: api api:Room:foundAddress:Room@,uint
+        string bp_value_0 = (bp_arg_arg0).foundAddress(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test1009(Room@ bp_arg_arg0, string bp_arg_arg1)
+    uint Test1009(Room@ bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Room:meet:Room@,string
-        bool bp_value_1 = (bp_arg_arg0).meet(bp_arg_arg1);
+        // bp-node: api api:Room:foundPlayers:Room@,uint
+        uint bp_value_1 = (bp_arg_arg0).foundPlayers(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_1;
     }
-    bool Test1010(Room@ bp_arg_arg0)
+    uint Test1010(Room@ bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Room:foundMost:Room@,uint
+        uint bp_value_2 = (bp_arg_arg0).foundMost(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_2;
+    }
+    bool Test1011(Room@ bp_arg_arg0, string bp_arg_arg1, uint bp_arg_arg2, string bp_arg_arg3)
+    {
+        // bp-node: api api:Room:join:Room@,string,uint,string
+        bool bp_value_3 = (bp_arg_arg0).join(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: ret return
+        return bp_value_3;
+    }
+    bool Test1012(Room@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2, string bp_arg_arg3)
+    {
+        // bp-node: api api:Room:join:Room@,string,string,string
+        bool bp_value_4 = (bp_arg_arg0).join(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: ret return
+        return bp_value_4;
+    }
+    bool Test1013(Room@ bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Room:meet:Room@,string
+        bool bp_value_5 = (bp_arg_arg0).meet(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_5;
+    }
+    bool Test1014(Room@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).met);
     }
-    bool Test1011(Room@ bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1015(Room@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Room:foundFar:Room@,uint
-        bool bp_value_2 = (bp_arg_arg0).foundFar(bp_arg_arg1);
+        bool bp_value_6 = (bp_arg_arg0).foundFar(bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_2;
+        return bp_value_6;
     }
-    bool Test1012(Room@ bp_arg_arg0, int bp_arg_arg1)
+    bool Test1016(Room@ bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Room:relayed:Room@,int
-        bool bp_value_3 = (bp_arg_arg0).relayed(bp_arg_arg1);
+        bool bp_value_7 = (bp_arg_arg0).relayed(bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_3;
+        return bp_value_7;
     }
-    void Test1013(Room@ bp_arg_arg0)
+    void Test1017(Room@ bp_arg_arg0)
     {
         // bp-node: api api:Room:leave:Room@
         (bp_arg_arg0).leave();
     }
-    RoomState Test1014(Room@ bp_arg_arg0)
+    RoomState Test1018(Room@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).state);
     }
-    bool Test1015(Room@ bp_arg_arg0)
+    bool Test1019(Room@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).hosting);
     }
-    int Test1016(Room@ bp_arg_arg0)
+    int Test1020(Room@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).me);
     }
-    uint Test1017(Room@ bp_arg_arg0)
+    uint Test1021(Room@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).players);
     }
-    uint Test1018(Room@ bp_arg_arg0)
+    uint Test1022(Room@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).most);
     }
-    bool Test1019(Room@ bp_arg_arg0, int bp_arg_arg1)
+    bool Test1023(Room@ bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Room:present:Room@,int
-        bool bp_value_4 = (bp_arg_arg0).present(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_4;
-    }
-    string Test1020(Room@ bp_arg_arg0, int bp_arg_arg1)
-    {
-        // bp-node: api api:Room:playerName:Room@,int
-        string bp_value_5 = (bp_arg_arg0).playerName(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_5;
-    }
-    int Test1021(Room@ bp_arg_arg0, int bp_arg_arg1)
-    {
-        // bp-node: api api:Room:ping:Room@,int
-        int bp_value_6 = (bp_arg_arg0).ping(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_6;
-    }
-    bool Test1022(Room@ bp_arg_arg0, Message@ bp_arg_arg1, bool bp_arg_arg2, int bp_arg_arg3)
-    {
-        // bp-node: api api:Room:send:Room@,Message@,bool,int
-        bool bp_value_7 = (bp_arg_arg0).send(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-        // bp-node: ret return
-        return bp_value_7;
-    }
-    Message@ Test1023(Room@ bp_arg_arg0)
-    {
-        // bp-node: api api:Room:receive:Room@
-        Message@ bp_value_8 = (bp_arg_arg0).receive();
+        bool bp_value_8 = (bp_arg_arg0).present(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_8;
     }
-    int Test1024(Room@ bp_arg_arg0)
+    string Test1024(Room@ bp_arg_arg0, int bp_arg_arg1)
     {
-        // bp-node: api api:Room:arrived:Room@
-        int bp_value_9 = (bp_arg_arg0).arrived();
+        // bp-node: api api:Room:playerName:Room@,int
+        string bp_value_9 = (bp_arg_arg0).playerName(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_9;
     }
-    int Test1025(Room@ bp_arg_arg0)
+    int Test1025(Room@ bp_arg_arg0, int bp_arg_arg1)
     {
-        // bp-node: api api:Room:departed:Room@
-        int bp_value_10 = (bp_arg_arg0).departed();
+        // bp-node: api api:Room:ping:Room@,int
+        int bp_value_10 = (bp_arg_arg0).ping(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_10;
     }
-    bool Test1026(Room@ bp_arg_arg0, Entity@ bp_arg_arg1, string bp_arg_arg2)
+    bool Test1026(Room@ bp_arg_arg0, Message@ bp_arg_arg1, bool bp_arg_arg2, int bp_arg_arg3)
     {
-        // bp-node: api api:Room:share:Room@,Entity@,string
-        bool bp_value_11 = (bp_arg_arg0).share(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Room:send:Room@,Message@,bool,int
+        bool bp_value_11 = (bp_arg_arg0).send(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_11;
     }
-    void Test1027(Room@ bp_arg_arg0, Entity@ bp_arg_arg1)
+    Message@ Test1027(Room@ bp_arg_arg0)
+    {
+        // bp-node: api api:Room:receive:Room@
+        Message@ bp_value_12 = (bp_arg_arg0).receive();
+        // bp-node: ret return
+        return bp_value_12;
+    }
+    int Test1028(Room@ bp_arg_arg0)
+    {
+        // bp-node: api api:Room:arrived:Room@
+        int bp_value_13 = (bp_arg_arg0).arrived();
+        // bp-node: ret return
+        return bp_value_13;
+    }
+    int Test1029(Room@ bp_arg_arg0)
+    {
+        // bp-node: api api:Room:departed:Room@
+        int bp_value_14 = (bp_arg_arg0).departed();
+        // bp-node: ret return
+        return bp_value_14;
+    }
+    bool Test1030(Room@ bp_arg_arg0, Entity@ bp_arg_arg1, string bp_arg_arg2)
+    {
+        // bp-node: api api:Room:share:Room@,Entity@,string
+        bool bp_value_15 = (bp_arg_arg0).share(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: ret return
+        return bp_value_15;
+    }
+    void Test1031(Room@ bp_arg_arg0, Entity@ bp_arg_arg1)
     {
         // bp-node: api api:Room:unshare:Room@,Entity@
         (bp_arg_arg0).unshare(bp_arg_arg1);
     }
-    int Test1028(Room@ bp_arg_arg0, Entity@ bp_arg_arg1)
+    int Test1032(Room@ bp_arg_arg0, Entity@ bp_arg_arg1)
     {
         // bp-node: api api:Room:ownerOf:Room@,Entity@
-        int bp_value_12 = (bp_arg_arg0).ownerOf(bp_arg_arg1);
+        int bp_value_16 = (bp_arg_arg0).ownerOf(bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_12;
+        return bp_value_16;
     }
-    uint Test1029(Room@ bp_arg_arg0)
+    uint Test1033(Room@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).copies);
     }
-    bool Test1030(Request@ bp_arg_arg0)
+    bool Test1034(Request@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).done);
     }
-    bool Test1031(Request@ bp_arg_arg0)
+    bool Test1035(Request@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).failed);
     }
-    int Test1032(Request@ bp_arg_arg0)
+    int Test1036(Request@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).status);
     }
-    string Test1033(Request@ bp_arg_arg0)
+    string Test1037(Request@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).text);
     }
-    string Test1034(Request@ bp_arg_arg0)
+    string Test1038(Request@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).error);
     }
-    uint Test1035(Request@ bp_arg_arg0)
+    uint Test1039(Request@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).received);
     }
-    float Test1036(Request@ bp_arg_arg0)
+    float Test1040(Request@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).progress);
     }
-    bool Test1037(WebSocket@ bp_arg_arg0)
+    bool Test1041(WebSocket@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).connecting);
     }
-    bool Test1038(WebSocket@ bp_arg_arg0)
+    bool Test1042(WebSocket@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).connected);
     }
-    bool Test1039(WebSocket@ bp_arg_arg0)
+    bool Test1043(WebSocket@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).closed);
     }
-    string Test1040(WebSocket@ bp_arg_arg0)
+    string Test1044(WebSocket@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).error);
     }
-    bool Test1041(WebSocket@ bp_arg_arg0, string bp_arg_arg1)
+    bool Test1045(WebSocket@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:WebSocket:send:WebSocket@,string
-        bool bp_value_13 = (bp_arg_arg0).send(bp_arg_arg1);
+        bool bp_value_17 = (bp_arg_arg0).send(bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_13;
+        return bp_value_17;
     }
-    bool Test1042(WebSocket@ bp_arg_arg0)
+    bool Test1046(WebSocket@ bp_arg_arg0)
     {
         // bp-node: api api:WebSocket:receive:WebSocket@:string out
-        string bp_out_14 = "";
-        bool bp_value_15 = (bp_arg_arg0).receive(bp_out_14);
+        string bp_out_18 = "";
+        bool bp_value_19 = (bp_arg_arg0).receive(bp_out_18);
         // bp-node: ret return
-        return bp_value_15;
+        return bp_value_19;
     }
-    void Test1043(WebSocket@ bp_arg_arg0)
+    void Test1047(WebSocket@ bp_arg_arg0)
     {
         // bp-node: api api:WebSocket:close:WebSocket@
         (bp_arg_arg0).close();
     }
-    bool Test1044(Connection@ bp_arg_arg0, string bp_arg_arg1)
+    bool Test1048(Connection@ bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Connection:connect:Connection@,string
-        bool bp_value_16 = (bp_arg_arg0).connect(bp_arg_arg1);
+        bool bp_value_20 = (bp_arg_arg0).connect(bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_16;
+        return bp_value_20;
     }
-    bool Test1045(Connection@ bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1049(Connection@ bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Connection:listen:Connection@,uint
-        bool bp_value_17 = (bp_arg_arg0).listen(bp_arg_arg1);
+        bool bp_value_21 = (bp_arg_arg0).listen(bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_17;
+        return bp_value_21;
     }
-    Connection@ Test1046(Connection@ bp_arg_arg0)
+    Connection@ Test1050(Connection@ bp_arg_arg0)
     {
         // bp-node: api api:Connection:accept:Connection@
-        Connection@ bp_value_18 = (bp_arg_arg0).accept();
+        Connection@ bp_value_22 = (bp_arg_arg0).accept();
         // bp-node: ret return
-        return bp_value_18;
+        return bp_value_22;
     }
-    void Test1047(Connection@ bp_arg_arg0)
+    void Test1051(Connection@ bp_arg_arg0)
     {
         // bp-node: api api:Connection:close:Connection@
         (bp_arg_arg0).close();
     }
-    bool Test1048(Connection@ bp_arg_arg0)
+    bool Test1052(Connection@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).connected);
     }
-    bool Test1049(Connection@ bp_arg_arg0)
+    bool Test1053(Connection@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).connecting);
     }
-    bool Test1050(Connection@ bp_arg_arg0)
+    bool Test1054(Connection@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).listening);
     }
-    uint Test1051(Connection@ bp_arg_arg0)
+    uint Test1055(Connection@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).port);
-    }
-    string Test1052(Connection@ bp_arg_arg0)
-    {
-        // bp-node: ret return
-        return ((bp_arg_arg0).address);
-    }
-    bool Test1053(Connection@ bp_arg_arg0, string bp_arg_arg1)
-    {
-        // bp-node: api api:Connection:send:Connection@,string
-        bool bp_value_19 = (bp_arg_arg0).send(bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_19;
-    }
-    string Test1054(Connection@ bp_arg_arg0)
-    {
-        // bp-node: api api:Connection:receive:Connection@
-        string bp_value_20 = (bp_arg_arg0).receive();
-        // bp-node: ret return
-        return bp_value_20;
-    }
-    bool Test1055(Connection@ bp_arg_arg0)
-    {
-        // bp-node: api api:Connection:receiveLine:Connection@:string out
-        string bp_out_21 = "";
-        bool bp_value_22 = (bp_arg_arg0).receiveLine(bp_out_21);
-        // bp-node: ret return
-        return bp_value_22;
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog1056 : Screen
 {
-    bool Test1056(Datagrams@ bp_arg_arg0, uint bp_arg_arg1)
+    string Test1056(Connection@ bp_arg_arg0)
     {
-        // bp-node: api api:Datagrams:open:Datagrams@,uint
-        bool bp_value_0 = (bp_arg_arg0).open(bp_arg_arg1);
+        // bp-node: ret return
+        return ((bp_arg_arg0).address);
+    }
+    bool Test1057(Connection@ bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Connection:send:Connection@,string
+        bool bp_value_0 = (bp_arg_arg0).send(bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    void Test1057(Datagrams@ bp_arg_arg0)
+    string Test1058(Connection@ bp_arg_arg0)
+    {
+        // bp-node: api api:Connection:receive:Connection@
+        string bp_value_1 = (bp_arg_arg0).receive();
+        // bp-node: ret return
+        return bp_value_1;
+    }
+    bool Test1059(Connection@ bp_arg_arg0)
+    {
+        // bp-node: api api:Connection:receiveLine:Connection@:string out
+        string bp_out_2 = "";
+        bool bp_value_3 = (bp_arg_arg0).receiveLine(bp_out_2);
+        // bp-node: ret return
+        return bp_value_3;
+    }
+    bool Test1060(Datagrams@ bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Datagrams:open:Datagrams@,uint
+        bool bp_value_4 = (bp_arg_arg0).open(bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_4;
+    }
+    void Test1061(Datagrams@ bp_arg_arg0)
     {
         // bp-node: api api:Datagrams:close:Datagrams@
         (bp_arg_arg0).close();
     }
-    bool Test1058(Datagrams@ bp_arg_arg0)
+    bool Test1062(Datagrams@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).opened);
     }
-    uint Test1059(Datagrams@ bp_arg_arg0)
+    uint Test1063(Datagrams@ bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).port);
     }
-    bool Test1060(Datagrams@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
+    bool Test1064(Datagrams@ bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
     {
         // bp-node: api api:Datagrams:send:Datagrams@,string,string
-        bool bp_value_1 = (bp_arg_arg0).send(bp_arg_arg1, bp_arg_arg2);
-        // bp-node: ret return
-        return bp_value_1;
-    }
-    bool Test1061(Datagrams@ bp_arg_arg0, uint bp_arg_arg1, string bp_arg_arg2)
-    {
-        // bp-node: api api:Datagrams:broadcast:Datagrams@,uint,string
-        bool bp_value_2 = (bp_arg_arg0).broadcast(bp_arg_arg1, bp_arg_arg2);
-        // bp-node: ret return
-        return bp_value_2;
-    }
-    bool Test1062(Datagrams@ bp_arg_arg0)
-    {
-        // bp-node: api api:Datagrams:receive:Datagrams@:string out,string out
-        string bp_out_3 = "";
-        string bp_out_4 = "";
-        bool bp_value_5 = (bp_arg_arg0).receive(bp_out_3, bp_out_4);
+        bool bp_value_5 = (bp_arg_arg0).send(bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_5;
     }
-    bool Test1063()
+    bool Test1065(Datagrams@ bp_arg_arg0, uint bp_arg_arg1, string bp_arg_arg2)
+    {
+        // bp-node: api api:Datagrams:broadcast:Datagrams@,uint,string
+        bool bp_value_6 = (bp_arg_arg0).broadcast(bp_arg_arg1, bp_arg_arg2);
+        // bp-node: ret return
+        return bp_value_6;
+    }
+    bool Test1066(Datagrams@ bp_arg_arg0)
+    {
+        // bp-node: api api:Datagrams:receive:Datagrams@:string out,string out
+        string bp_out_7 = "";
+        string bp_out_8 = "";
+        bool bp_value_9 = (bp_arg_arg0).receive(bp_out_7, bp_out_8);
+        // bp-node: ret return
+        return bp_value_9;
+    }
+    bool Test1067()
     {
         // bp-node: ret return
         return (Net::available);
     }
-    string Test1064()
+    string Test1068()
     {
         // bp-node: ret return
         return (Net::address);
     }
-    string Test1065()
+    string Test1069()
     {
         // bp-node: ret return
         return (Net::meetingPlace);
     }
-    void Test1066(string bp_arg_arg0)
+    void Test1070(string bp_arg_arg0)
     {
         // bp-node: api api:Net:Net::set_meetingPlace:string
         Net::meetingPlace = bp_arg_arg0;
     }
-    Request@ Test1067(string bp_arg_arg0)
+    Request@ Test1071(string bp_arg_arg0)
     {
         // bp-node: api api:Net:Net::get:string
-        Request@ bp_value_6 = Net::get(bp_arg_arg0);
+        Request@ bp_value_10 = Net::get(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_6;
+        return bp_value_10;
     }
-    Request@ Test1068(string bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
+    Request@ Test1072(string bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2)
     {
         // bp-node: api api:Net:Net::post:string,string,string
-        Request@ bp_value_7 = Net::post(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        Request@ bp_value_11 = Net::post(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
-        return bp_value_7;
+        return bp_value_11;
     }
-    bool Test1069()
+    bool Test1073()
     {
         // bp-node: ret return
         return (Xbox::available);
     }
-    int Test1070()
+    int Test1074()
     {
         // bp-node: ret return
         return (Xbox::cpuTemperature);
     }
-    int Test1071()
+    int Test1075()
     {
         // bp-node: ret return
         return (Xbox::boardTemperature);
     }
-    int Test1072()
+    int Test1076()
     {
         // bp-node: ret return
         return (Xbox::fan);
     }
-    void Test1073(int bp_arg_arg0)
+    void Test1077(int bp_arg_arg0)
     {
         // bp-node: api api:Xbox:Xbox::set_fan:int
         Xbox::fan = bp_arg_arg0;
     }
-    void Test1074(uint bp_arg_arg0)
+    void Test1078(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox:Xbox::set_light:uint
         Xbox::light = bp_arg_arg0;
     }
-    Tray Test1075()
+    Tray Test1079()
     {
         // bp-node: ret return
         return (Xbox::legacyTray);
     }
-    bool Test1076()
+    bool Test1080()
     {
         // bp-node: api api:Xbox:Xbox::openTray:
-        bool bp_value_8 = Xbox::openTray();
-        // bp-node: ret return
-        return bp_value_8;
-    }
-    bool Test1077()
-    {
-        // bp-node: api api:Xbox:Xbox::closeTray:
-        bool bp_value_9 = Xbox::closeTray();
-        // bp-node: ret return
-        return bp_value_9;
-    }
-    string Test1078(XboxText bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::text:XboxText
-        string bp_value_10 = Xbox::text(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_10;
-    }
-    uint Test1079(string bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::driveSize:string
-        uint bp_value_11 = Xbox::driveSize(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_11;
-    }
-    uint Test1080(string bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::driveFree:string
-        uint bp_value_12 = Xbox::driveFree(bp_arg_arg0);
+        bool bp_value_12 = Xbox::openTray();
         // bp-node: ret return
         return bp_value_12;
     }
-    array<string>@ Test1081(string bp_arg_arg0)
+    bool Test1081()
     {
-        // bp-node: api api:Xbox:Xbox::folders:string
-        array<string>@ bp_value_13 = Xbox::folders(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::closeTray:
+        bool bp_value_13 = Xbox::closeTray();
         // bp-node: ret return
         return bp_value_13;
     }
-    array<string>@ Test1082(string bp_arg_arg0)
+    string Test1082(XboxText bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::files:string
-        array<string>@ bp_value_14 = Xbox::files(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::text:XboxText
+        string bp_value_14 = Xbox::text(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_14;
     }
-    bool Test1083(string bp_arg_arg0)
+    uint Test1083(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::launch:string
-        bool bp_value_15 = Xbox::launch(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::driveSize:string
+        uint bp_value_15 = Xbox::driveSize(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_15;
     }
-    bool Test1084(string bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2, uint bp_arg_arg3)
+    uint Test1084(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::startFtp:string,string,bool,uint
-        bool bp_value_16 = Xbox::startFtp(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: api api:Xbox:Xbox::driveFree:string
+        uint bp_value_16 = Xbox::driveFree(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_16;
     }
-    void Test1085()
+    array<string>@ Test1085(string bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox::folders:string
+        array<string>@ bp_value_17 = Xbox::folders(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_17;
+    }
+    array<string>@ Test1086(string bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox::files:string
+        array<string>@ bp_value_18 = Xbox::files(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_18;
+    }
+    bool Test1087(string bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox::launch:string
+        bool bp_value_19 = Xbox::launch(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_19;
+    }
+    bool Test1088(string bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2, uint bp_arg_arg3)
+    {
+        // bp-node: api api:Xbox:Xbox::startFtp:string,string,bool,uint
+        bool bp_value_20 = Xbox::startFtp(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: ret return
+        return bp_value_20;
+    }
+    void Test1089()
     {
         // bp-node: api api:Xbox:Xbox::stopFtp:
         Xbox::stopFtp();
     }
-    bool Test1086()
+    bool Test1090()
     {
         // bp-node: ret return
         return (Xbox::ftpRunning);
     }
-    uint Test1087()
+    uint Test1091()
     {
         // bp-node: ret return
         return (Xbox::ftpClients);
     }
-    string Test1088()
+    string Test1092()
     {
         // bp-node: ret return
         return (Xbox::ftpLast);
     }
-    uint Test1089()
+    uint Test1093()
     {
         // bp-node: ret return
         return (Xbox::ftpKilobytes);
     }
-    void Test1090()
+    void Test1094()
     {
         // bp-node: api api:Xbox:Xbox::toDashboard:
         Xbox::toDashboard();
     }
-    void Test1091()
+    void Test1095()
     {
         // bp-node: api api:Xbox:Xbox::toFirmware:
         Xbox::toFirmware();
     }
-    void Test1092()
+    void Test1096()
     {
         // bp-node: api api:Xbox:Xbox::restart:
         Xbox::restart();
     }
-    void Test1093()
+    void Test1097()
     {
         // bp-node: api api:Xbox:Xbox::powerOff:
         Xbox::powerOff();
     }
-    bool Test1094(string bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::remove:string
-        bool bp_value_17 = Xbox::remove(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_17;
-    }
-    bool Test1095(string bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::removeFolder:string
-        bool bp_value_18 = Xbox::removeFolder(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_18;
-    }
-    bool Test1096(string bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::makeFolder:string
-        bool bp_value_19 = Xbox::makeFolder(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_19;
-    }
-    bool Test1097(string bp_arg_arg0, string bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox:Xbox::rename:string,string
-        bool bp_value_20 = Xbox::rename(bp_arg_arg0, bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_20;
-    }
     bool Test1098(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::exists:string
-        bool bp_value_21 = Xbox::exists(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::remove:string
+        bool bp_value_21 = Xbox::remove(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_21;
     }
     bool Test1099(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::isFolder:string
-        bool bp_value_22 = Xbox::isFolder(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::removeFolder:string
+        bool bp_value_22 = Xbox::removeFolder(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_22;
     }
-    uint64 Test1100(string bp_arg_arg0)
+    bool Test1100(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::fileSize:string
-        uint64 bp_value_23 = Xbox::fileSize(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::makeFolder:string
+        bool bp_value_23 = Xbox::makeFolder(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_23;
     }
-    uint Test1101(string bp_arg_arg0)
+    bool Test1101(string bp_arg_arg0, string bp_arg_arg1)
     {
-        // bp-node: api api:Xbox:Xbox::attributes:string
-        uint bp_value_24 = Xbox::attributes(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::rename:string,string
+        bool bp_value_24 = Xbox::rename(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_24;
     }
-    bool Test1102(string bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1102(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::setAttributes:string,uint
-        bool bp_value_25 = Xbox::setAttributes(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox::exists:string
+        bool bp_value_25 = Xbox::exists(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_25;
     }
-    array<int>@ Test1103(string bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1103(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::fileTime:string,uint
-        array<int>@ bp_value_26 = Xbox::fileTime(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox::isFolder:string
+        bool bp_value_26 = Xbox::isFolder(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_26;
     }
@@ -7305,1765 +7297,1773 @@ class BP_Catalog1056 : Screen
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog1104 : Screen
 {
-    bool Test1104(string bp_arg_arg0, uint bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4, int bp_arg_arg5, int bp_arg_arg6, int bp_arg_arg7)
+    uint64 Test1104(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::setFileTime:string,uint,int,int,int,int,int,int
-        bool bp_value_0 = Xbox::setFileTime(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7);
+        // bp-node: api api:Xbox:Xbox::fileSize:string
+        uint64 bp_value_0 = Xbox::fileSize(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test1105(string bp_arg_arg0, string bp_arg_arg1)
+    uint Test1105(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::mount:string,string
-        bool bp_value_1 = Xbox::mount(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox::attributes:string
+        uint bp_value_1 = Xbox::attributes(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_1;
     }
-    bool Test1106(string bp_arg_arg0)
+    bool Test1106(string bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Xbox:Xbox::unmount:string
-        bool bp_value_2 = Xbox::unmount(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::setAttributes:string,uint
+        bool bp_value_2 = Xbox::setAttributes(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_2;
     }
-    string Test1107(string bp_arg_arg0)
+    array<int>@ Test1107(string bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Xbox:Xbox::mounted:string
-        string bp_value_3 = Xbox::mounted(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::fileTime:string,uint
+        array<int>@ bp_value_3 = Xbox::fileTime(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_3;
     }
-    bool Test1108(string bp_arg_arg0)
+    bool Test1108(string bp_arg_arg0, uint bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4, int bp_arg_arg5, int bp_arg_arg6, int bp_arg_arg7)
     {
-        // bp-node: api api:Xbox:Xbox::dismount:string
-        bool bp_value_4 = Xbox::dismount(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::setFileTime:string,uint,int,int,int,int,int,int
+        bool bp_value_4 = Xbox::setFileTime(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7);
         // bp-node: ret return
         return bp_value_4;
     }
-    uint Test1109()
+    bool Test1109(string bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox::mount:string,string
+        bool bp_value_5 = Xbox::mount(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_5;
+    }
+    bool Test1110(string bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox::unmount:string
+        bool bp_value_6 = Xbox::unmount(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_6;
+    }
+    string Test1111(string bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox::mounted:string
+        string bp_value_7 = Xbox::mounted(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_7;
+    }
+    bool Test1112(string bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox::dismount:string
+        bool bp_value_8 = Xbox::dismount(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_8;
+    }
+    uint Test1113()
     {
         // bp-node: ret return
         return (Xbox::memoryUnits);
     }
-    string Test1110(uint bp_arg_arg0, uint bp_arg_arg1)
+    string Test1114(uint bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Xbox:Xbox::mountMemoryUnit:uint,uint
-        string bp_value_5 = Xbox::mountMemoryUnit(bp_arg_arg0, bp_arg_arg1);
+        string bp_value_9 = Xbox::mountMemoryUnit(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_5;
+        return bp_value_9;
     }
-    bool Test1111(uint bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1115(uint bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Xbox:Xbox::unmountMemoryUnit:uint,uint
-        bool bp_value_6 = Xbox::unmountMemoryUnit(bp_arg_arg0, bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_6;
-    }
-    bool Test1112(string bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox:Xbox::format:string,uint
-        bool bp_value_7 = Xbox::format(bp_arg_arg0, bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_7;
-    }
-    bool Test1113(uint bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox:Xbox::partition:uint,uint:uint64 out,uint64 out
-        uint64 bp_out_8 = uint64(0);
-        uint64 bp_out_9 = uint64(0);
-        bool bp_value_10 = Xbox::partition(bp_arg_arg0, bp_arg_arg1, bp_out_8, bp_out_9);
+        bool bp_value_10 = Xbox::unmountMemoryUnit(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_10;
     }
-    uint Test1114(uint bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1116(string bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Xbox:Xbox::portIn:uint,uint
-        uint bp_value_11 = Xbox::portIn(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox::format:string,uint
+        bool bp_value_11 = Xbox::format(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_11;
     }
-    void Test1115(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
+    bool Test1117(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox::partition:uint,uint:uint64 out,uint64 out
+        uint64 bp_out_12 = uint64(0);
+        uint64 bp_out_13 = uint64(0);
+        bool bp_value_14 = Xbox::partition(bp_arg_arg0, bp_arg_arg1, bp_out_12, bp_out_13);
+        // bp-node: ret return
+        return bp_value_14;
+    }
+    uint Test1118(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox::portIn:uint,uint
+        uint bp_value_15 = Xbox::portIn(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_15;
+    }
+    void Test1119(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Xbox:Xbox::portOut:uint,uint,uint
         Xbox::portOut(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
     }
-    uint Test1116(uint bp_arg_arg0, uint bp_arg_arg1)
+    uint Test1120(uint bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Xbox:Xbox::peek:uint,uint
-        uint bp_value_12 = Xbox::peek(bp_arg_arg0, bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_12;
-    }
-    bool Test1117(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
-    {
-        // bp-node: api api:Xbox:Xbox::poke:uint,uint,uint
-        bool bp_value_13 = Xbox::poke(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
-        // bp-node: ret return
-        return bp_value_13;
-    }
-    string Test1118(uint bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox:Xbox::peekBytes:uint,uint
-        string bp_value_14 = Xbox::peekBytes(bp_arg_arg0, bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_14;
-    }
-    bool Test1119(uint bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox:Xbox::readable:uint,uint
-        bool bp_value_15 = Xbox::readable(bp_arg_arg0, bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_15;
-    }
-    bool Test1120(uint bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox:Xbox::writable:uint,uint
-        bool bp_value_16 = Xbox::writable(bp_arg_arg0, bp_arg_arg1);
+        uint bp_value_16 = Xbox::peek(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_16;
     }
-    uint Test1121(uint bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1121(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
     {
-        // bp-node: api api:Xbox:Xbox::mapPhysical:uint,uint
-        uint bp_value_17 = Xbox::mapPhysical(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox::poke:uint,uint,uint
+        bool bp_value_17 = Xbox::poke(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_17;
     }
-    void Test1122(uint bp_arg_arg0, uint bp_arg_arg1)
+    string Test1122(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox::peekBytes:uint,uint
+        string bp_value_18 = Xbox::peekBytes(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_18;
+    }
+    bool Test1123(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox::readable:uint,uint
+        bool bp_value_19 = Xbox::readable(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_19;
+    }
+    bool Test1124(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox::writable:uint,uint
+        bool bp_value_20 = Xbox::writable(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_20;
+    }
+    uint Test1125(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox::mapPhysical:uint,uint
+        uint bp_value_21 = Xbox::mapPhysical(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_21;
+    }
+    void Test1126(uint bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Xbox:Xbox::unmapPhysical:uint,uint
         Xbox::unmapPhysical(bp_arg_arg0, bp_arg_arg1);
     }
-    uint Test1123(uint bp_arg_arg0)
+    uint Test1127(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox:Xbox::physicalOf:uint
-        uint bp_value_18 = Xbox::physicalOf(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_18;
-    }
-    bool Test1124(array<uint>@ bp_arg_arg0, array<uint>@ bp_arg_arg1, array<uint>@ bp_arg_arg2)
-    {
-        // bp-node: api api:Xbox:Xbox::portSteps:array<uint>@,array<uint>@,array<uint>@
-        bool bp_value_19 = Xbox::portSteps(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
-        // bp-node: ret return
-        return bp_value_19;
-    }
-    string Test1125(uint bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::setting:uint
-        string bp_value_20 = Xbox::setting(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_20;
-    }
-    uint Test1126(uint bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::settingType:uint
-        uint bp_value_21 = Xbox::settingType(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_21;
-    }
-    bool Test1127(uint bp_arg_arg0, string bp_arg_arg1, uint bp_arg_arg2)
-    {
-        // bp-node: api api:Xbox:Xbox::setSetting:uint,string,uint
-        bool bp_value_22 = Xbox::setSetting(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        uint bp_value_22 = Xbox::physicalOf(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_22;
     }
-    bool Test1128(uint bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1128(array<uint>@ bp_arg_arg0, array<uint>@ bp_arg_arg1, array<uint>@ bp_arg_arg2)
     {
-        // bp-node: api api:Xbox:Xbox::formatMemoryUnit:uint,uint
-        bool bp_value_23 = Xbox::formatMemoryUnit(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox::portSteps:array<uint>@,array<uint>@,array<uint>@
+        bool bp_value_23 = Xbox::portSteps(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_23;
     }
-    array<int>@ Test1129()
+    string Test1129(uint bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::universalTime:
-        array<int>@ bp_value_24 = Xbox::universalTime();
+        // bp-node: api api:Xbox:Xbox::setting:uint
+        string bp_value_24 = Xbox::setting(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_24;
     }
-    bool Test1130(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4, int bp_arg_arg5)
+    uint Test1130(uint bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox::setClock:int,int,int,int,int,int
-        bool bp_value_25 = Xbox::setClock(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
+        // bp-node: api api:Xbox:Xbox::settingType:uint
+        uint bp_value_25 = Xbox::settingType(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_25;
     }
-    uint Test1131()
+    bool Test1131(uint bp_arg_arg0, string bp_arg_arg1, uint bp_arg_arg2)
+    {
+        // bp-node: api api:Xbox:Xbox::setSetting:uint,string,uint
+        bool bp_value_26 = Xbox::setSetting(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        // bp-node: ret return
+        return bp_value_26;
+    }
+    bool Test1132(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox::formatMemoryUnit:uint,uint
+        bool bp_value_27 = Xbox::formatMemoryUnit(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_27;
+    }
+    array<int>@ Test1133()
+    {
+        // bp-node: api api:Xbox:Xbox::universalTime:
+        array<int>@ bp_value_28 = Xbox::universalTime();
+        // bp-node: ret return
+        return bp_value_28;
+    }
+    bool Test1134(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4, int bp_arg_arg5)
+    {
+        // bp-node: api api:Xbox:Xbox::setClock:int,int,int,int,int,int
+        bool bp_value_29 = Xbox::setClock(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
+        // bp-node: ret return
+        return bp_value_29;
+    }
+    uint Test1135()
     {
         // bp-node: ret return
         return (Xbox::launchKind);
     }
-    string Test1132()
+    string Test1136()
     {
         // bp-node: ret return
         return (Xbox::launchData);
     }
-    bool Test1133(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test1137(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Xbox:Xbox::launch:string,string
-        bool bp_value_26 = Xbox::launch(bp_arg_arg0, bp_arg_arg1);
+        bool bp_value_30 = Xbox::launch(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_26;
+        return bp_value_30;
     }
-    void Test1134(uint bp_arg_arg0, uint bp_arg_arg1)
+    void Test1138(uint bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Xbox:Xbox::toDashboard:uint,uint
         Xbox::toDashboard(bp_arg_arg0, bp_arg_arg1);
     }
-    array<string>@ Test1135()
+    array<string>@ Test1139()
     {
         // bp-node: api api:Xbox:Xbox::devices:
-        array<string>@ bp_value_27 = Xbox::devices();
+        array<string>@ bp_value_31 = Xbox::devices();
         // bp-node: ret return
-        return bp_value_27;
+        return bp_value_31;
     }
-    array<string>@ Test1136()
+    array<string>@ Test1140()
     {
         // bp-node: api api:Xbox:Xbox::drives:
-        array<string>@ bp_value_28 = Xbox::drives();
-        // bp-node: ret return
-        return bp_value_28;
-    }
-    bool Test1137(string bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::volume:string:string out,uint out,string out
-        string bp_out_29 = "";
-        uint bp_out_30 = uint(0);
-        string bp_out_31 = "";
-        bool bp_value_32 = Xbox::volume(bp_arg_arg0, bp_out_29, bp_out_30, bp_out_31);
+        array<string>@ bp_value_32 = Xbox::drives();
         // bp-node: ret return
         return bp_value_32;
     }
-    uint64 Test1138()
+    bool Test1141(string bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox::volume:string:string out,uint out,string out
+        string bp_out_33 = "";
+        uint bp_out_34 = uint(0);
+        string bp_out_35 = "";
+        bool bp_value_36 = Xbox::volume(bp_arg_arg0, bp_out_33, bp_out_34, bp_out_35);
+        // bp-node: ret return
+        return bp_value_36;
+    }
+    uint64 Test1142()
     {
         // bp-node: ret return
         return (Xbox::uptime);
     }
-    uint Test1139()
+    uint Test1143()
     {
         // bp-node: ret return
         return (Xbox::threads);
     }
-    uint Test1140()
+    uint Test1144()
     {
         // bp-node: ret return
         return (Xbox::handles);
     }
-    bool Test1141(uint bp_arg_arg0)
+    bool Test1145(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox:Xbox::setScratch:uint
-        bool bp_value_33 = Xbox::setScratch(bp_arg_arg0);
+        bool bp_value_37 = Xbox::setScratch(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_33;
+        return bp_value_37;
     }
-    void Test1142()
+    void Test1146()
     {
         // bp-node: api api:Xbox:Xbox::secureTrayEject:
         Xbox::secureTrayEject();
     }
-    uint Test1143(uint bp_arg_arg0)
+    uint Test1147(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox:Xbox::keepMemory:uint
-        uint bp_value_34 = Xbox::keepMemory(bp_arg_arg0);
+        uint bp_value_38 = Xbox::keepMemory(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_34;
+        return bp_value_38;
     }
-    void Test1144(uint bp_arg_arg0)
+    void Test1148(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox:Xbox::releaseMemory:uint
         Xbox::releaseMemory(bp_arg_arg0);
     }
-    uint Test1145()
+    uint Test1149()
     {
         // bp-node: ret return
         return (Xbox::fileCache);
     }
-    bool Test1146(uint bp_arg_arg0)
+    bool Test1150(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox:Xbox::setFileCache:uint
-        bool bp_value_35 = Xbox::setFileCache(bp_arg_arg0);
+        bool bp_value_39 = Xbox::setFileCache(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_35;
+        return bp_value_39;
     }
-    uint Test1147()
+    uint Test1151()
     {
         // bp-node: ret return
         return (Xbox::memoryMegabytes);
-    }
-    uint Test1148(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
-    {
-        // bp-node: api api:Xbox:Xbox::pciRead:uint,uint,uint,uint
-        uint bp_value_36 = Xbox::pciRead(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-        // bp-node: ret return
-        return bp_value_36;
-    }
-    uint64 Test1149(uint bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::msr:uint
-        uint64 bp_value_37 = Xbox::msr(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_37;
-    }
-    uint Test1150(uint bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox:Xbox::tvEncoderOption:uint,uint
-        uint bp_value_38 = Xbox::tvEncoderOption(bp_arg_arg0, bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_38;
-    }
-    bool Test1151()
-    {
-        // bp-node: api api:Xbox:Xbox::refurb::uint out,uint64 out
-        uint bp_out_39 = uint(0);
-        uint64 bp_out_40 = uint64(0);
-        bool bp_value_41 = Xbox::refurb(bp_out_39, bp_out_40);
-        // bp-node: ret return
-        return bp_value_41;
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog1152 : Screen
 {
-    bool Test1152()
+    uint Test1152(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3)
+    {
+        // bp-node: api api:Xbox:Xbox::pciRead:uint,uint,uint,uint
+        uint bp_value_0 = Xbox::pciRead(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: ret return
+        return bp_value_0;
+    }
+    uint64 Test1153(uint bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox::msr:uint
+        uint64 bp_value_1 = Xbox::msr(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_1;
+    }
+    uint Test1154(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox::tvEncoderOption:uint,uint
+        uint bp_value_2 = Xbox::tvEncoderOption(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_2;
+    }
+    bool Test1155()
+    {
+        // bp-node: api api:Xbox:Xbox::refurb::uint out,uint64 out
+        uint bp_out_3 = uint(0);
+        uint64 bp_out_4 = uint64(0);
+        bool bp_value_5 = Xbox::refurb(bp_out_3, bp_out_4);
+        // bp-node: ret return
+        return bp_value_5;
+    }
+    bool Test1156()
     {
         // bp-node: ret return
         return (Xbox::shuttingDown);
     }
-    int Test1153()
+    int Test1157()
     {
         // bp-node: ret return
         return (Xbox::powerDownIn);
     }
-    uint Test1154()
+    uint Test1158()
     {
         // bp-node: ret return
         return (Xbox::link);
     }
-    string Test1155()
+    string Test1159()
     {
         // bp-node: ret return
         return (Xbox::netConfig);
     }
-    bool Test1156(string bp_arg_arg0)
+    bool Test1160(string bp_arg_arg0)
     {
         // bp-node: api api:Xbox:Xbox::setNetConfig:string
-        bool bp_value_0 = Xbox::setNetConfig(bp_arg_arg0);
+        bool bp_value_6 = Xbox::setNetConfig(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_0;
+        return bp_value_6;
     }
-    string Test1157()
+    string Test1161()
     {
         // bp-node: ret return
         return (Xbox::netStatus);
     }
-    bool Test1158()
+    bool Test1162()
     {
         // bp-node: api api:Xbox:Xbox::restartNetwork:
-        bool bp_value_1 = Xbox::restartNetwork();
-        // bp-node: ret return
-        return bp_value_1;
-    }
-    bool Test1159(array<uint>@ bp_arg_arg0, array<uint>@ bp_arg_arg1, array<uint>@ bp_arg_arg2)
-    {
-        // bp-node: api api:Xbox:Xbox::setGamma:array<uint>@,array<uint>@,array<uint>@
-        bool bp_value_2 = Xbox::setGamma(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
-        // bp-node: ret return
-        return bp_value_2;
-    }
-    bool Test1160(uint bp_arg_arg0, bool bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox:Xbox::setTelevisionFilters:uint,bool
-        bool bp_value_3 = Xbox::setTelevisionFilters(bp_arg_arg0, bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_3;
-    }
-    bool Test1161(uint bp_arg_arg0, uint bp_arg_arg1, bool bp_arg_arg2, bool bp_arg_arg3)
-    {
-        // bp-node: api api:Xbox:Xbox::setVideoMode:uint,uint,bool,bool
-        bool bp_value_4 = Xbox::setVideoMode(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-        // bp-node: ret return
-        return bp_value_4;
-    }
-    int Test1162(uint bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox::padKind:uint
-        int bp_value_5 = Xbox::padKind(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_5;
-    }
-    bool Test1163(uint bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4)
-    {
-        // bp-node: api api:Xbox:Xbox::calibrateLightGun:uint,int,int,int,int
-        bool bp_value_6 = Xbox::calibrateLightGun(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
-        // bp-node: ret return
-        return bp_value_6;
-    }
-    int Test1164(uint bp_arg_arg0, uint bp_arg_arg1, bool bp_arg_arg2)
-    {
-        // bp-node: api api:Xbox:Xbox::busRead:uint,uint,bool
-        int bp_value_7 = Xbox::busRead(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        bool bp_value_7 = Xbox::restartNetwork();
         // bp-node: ret return
         return bp_value_7;
     }
-    bool Test1165(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, bool bp_arg_arg3)
+    bool Test1163(array<uint>@ bp_arg_arg0, array<uint>@ bp_arg_arg1, array<uint>@ bp_arg_arg2)
     {
-        // bp-node: api api:Xbox:Xbox::busWrite:uint,uint,uint,bool
-        bool bp_value_8 = Xbox::busWrite(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: api api:Xbox:Xbox::setGamma:array<uint>@,array<uint>@,array<uint>@
+        bool bp_value_8 = Xbox::setGamma(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_8;
     }
-    array<string>@ Test1166(string bp_arg_arg0)
+    bool Test1164(uint bp_arg_arg0, bool bp_arg_arg1)
     {
-        // bp-node: api api:Xbox:Xbox360::folders:string
-        array<string>@ bp_value_9 = Xbox360::folders(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::setTelevisionFilters:uint,bool
+        bool bp_value_9 = Xbox::setTelevisionFilters(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_9;
     }
-    array<string>@ Test1167(string bp_arg_arg0)
+    bool Test1165(uint bp_arg_arg0, uint bp_arg_arg1, bool bp_arg_arg2, bool bp_arg_arg3)
     {
-        // bp-node: api api:Xbox:Xbox360::files:string
-        array<string>@ bp_value_10 = Xbox360::files(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::setVideoMode:uint,uint,bool,bool
+        bool bp_value_10 = Xbox::setVideoMode(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_10;
     }
-    bool Test1168(string bp_arg_arg0)
+    int Test1166(uint bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox360::remove:string
-        bool bp_value_11 = Xbox360::remove(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::padKind:uint
+        int bp_value_11 = Xbox::padKind(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_11;
     }
-    bool Test1169(string bp_arg_arg0)
+    bool Test1167(uint bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4)
     {
-        // bp-node: api api:Xbox:Xbox360::removeFolder:string
-        bool bp_value_12 = Xbox360::removeFolder(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::calibrateLightGun:uint,int,int,int,int
+        bool bp_value_12 = Xbox::calibrateLightGun(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_12;
     }
-    bool Test1170(string bp_arg_arg0)
+    int Test1168(uint bp_arg_arg0, uint bp_arg_arg1, bool bp_arg_arg2)
     {
-        // bp-node: api api:Xbox:Xbox360::makeFolder:string
-        bool bp_value_13 = Xbox360::makeFolder(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox::busRead:uint,uint,bool
+        int bp_value_13 = Xbox::busRead(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_13;
     }
-    bool Test1171(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test1169(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, bool bp_arg_arg3)
     {
-        // bp-node: api api:Xbox:Xbox360::rename:string,string
-        bool bp_value_14 = Xbox360::rename(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox::busWrite:uint,uint,uint,bool
+        bool bp_value_14 = Xbox::busWrite(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_14;
     }
-    bool Test1172(string bp_arg_arg0)
+    array<string>@ Test1170(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox360::exists:string
-        bool bp_value_15 = Xbox360::exists(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox360::folders:string
+        array<string>@ bp_value_15 = Xbox360::folders(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_15;
     }
-    bool Test1173(string bp_arg_arg0)
+    array<string>@ Test1171(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox360::isFolder:string
-        bool bp_value_16 = Xbox360::isFolder(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox360::files:string
+        array<string>@ bp_value_16 = Xbox360::files(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_16;
     }
-    uint64 Test1174(string bp_arg_arg0)
+    bool Test1172(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox360::fileSize:string
-        uint64 bp_value_17 = Xbox360::fileSize(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox360::remove:string
+        bool bp_value_17 = Xbox360::remove(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_17;
     }
-    uint Test1175(string bp_arg_arg0)
+    bool Test1173(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox360::attributes:string
-        uint bp_value_18 = Xbox360::attributes(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox360::removeFolder:string
+        bool bp_value_18 = Xbox360::removeFolder(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_18;
     }
-    bool Test1176(string bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1174(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox360::setAttributes:string,uint
-        bool bp_value_19 = Xbox360::setAttributes(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox360::makeFolder:string
+        bool bp_value_19 = Xbox360::makeFolder(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_19;
     }
-    array<int>@ Test1177(string bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1175(string bp_arg_arg0, string bp_arg_arg1)
     {
-        // bp-node: api api:Xbox:Xbox360::fileTime:string,uint
-        array<int>@ bp_value_20 = Xbox360::fileTime(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox360::rename:string,string
+        bool bp_value_20 = Xbox360::rename(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_20;
     }
-    bool Test1178(string bp_arg_arg0, uint bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4, int bp_arg_arg5, int bp_arg_arg6, int bp_arg_arg7)
+    bool Test1176(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox360::setFileTime:string,uint,int,int,int,int,int,int
-        bool bp_value_21 = Xbox360::setFileTime(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7);
+        // bp-node: api api:Xbox:Xbox360::exists:string
+        bool bp_value_21 = Xbox360::exists(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_21;
     }
-    uint Test1179(uint bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1177(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox360::peek:uint,uint
-        uint bp_value_22 = Xbox360::peek(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox360::isFolder:string
+        bool bp_value_22 = Xbox360::isFolder(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_22;
     }
-    bool Test1180(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
+    uint64 Test1178(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox360::poke:uint,uint,uint
-        bool bp_value_23 = Xbox360::poke(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Xbox:Xbox360::fileSize:string
+        uint64 bp_value_23 = Xbox360::fileSize(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_23;
     }
-    string Test1181(uint bp_arg_arg0, uint bp_arg_arg1)
+    uint Test1179(string bp_arg_arg0)
     {
-        // bp-node: api api:Xbox:Xbox360::peekBytes:uint,uint
-        string bp_value_24 = Xbox360::peekBytes(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox360::attributes:string
+        uint bp_value_24 = Xbox360::attributes(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_24;
     }
-    bool Test1182(uint bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1180(string bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Xbox:Xbox360::readable:uint,uint
-        bool bp_value_25 = Xbox360::readable(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox360::setAttributes:string,uint
+        bool bp_value_25 = Xbox360::setAttributes(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_25;
     }
-    bool Test1183(uint bp_arg_arg0, uint bp_arg_arg1)
+    array<int>@ Test1181(string bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Xbox:Xbox360::writable:uint,uint
-        bool bp_value_26 = Xbox360::writable(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox360::fileTime:string,uint
+        array<int>@ bp_value_26 = Xbox360::fileTime(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_26;
     }
-    uint Test1184(uint bp_arg_arg0)
+    bool Test1182(string bp_arg_arg0, uint bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4, int bp_arg_arg5, int bp_arg_arg6, int bp_arg_arg7)
     {
-        // bp-node: api api:Xbox:Xbox360::physicalOf:uint
-        uint bp_value_27 = Xbox360::physicalOf(bp_arg_arg0);
+        // bp-node: api api:Xbox:Xbox360::setFileTime:string,uint,int,int,int,int,int,int
+        bool bp_value_27 = Xbox360::setFileTime(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6, bp_arg_arg7);
         // bp-node: ret return
         return bp_value_27;
     }
-    string Test1185(uint bp_arg_arg0, uint bp_arg_arg1)
+    uint Test1183(uint bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Xbox:Xbox360::setting:uint,uint
-        string bp_value_28 = Xbox360::setting(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: api api:Xbox:Xbox360::peek:uint,uint
+        uint bp_value_28 = Xbox360::peek(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_28;
     }
-    array<int>@ Test1186()
+    bool Test1184(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
     {
-        // bp-node: api api:Xbox:Xbox360::universalTime:
-        array<int>@ bp_value_29 = Xbox360::universalTime();
+        // bp-node: api api:Xbox:Xbox360::poke:uint,uint,uint
+        bool bp_value_29 = Xbox360::poke(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_29;
     }
-    bool Test1187(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4, int bp_arg_arg5)
+    string Test1185(uint bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Xbox:Xbox360::setClock:int,int,int,int,int,int
-        bool bp_value_30 = Xbox360::setClock(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
+        // bp-node: api api:Xbox:Xbox360::peekBytes:uint,uint
+        string bp_value_30 = Xbox360::peekBytes(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_30;
     }
-    uint64 Test1188()
+    bool Test1186(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox360::readable:uint,uint
+        bool bp_value_31 = Xbox360::readable(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_31;
+    }
+    bool Test1187(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox360::writable:uint,uint
+        bool bp_value_32 = Xbox360::writable(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_32;
+    }
+    uint Test1188(uint bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox360::physicalOf:uint
+        uint bp_value_33 = Xbox360::physicalOf(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_33;
+    }
+    string Test1189(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox:Xbox360::setting:uint,uint
+        string bp_value_34 = Xbox360::setting(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_34;
+    }
+    array<int>@ Test1190()
+    {
+        // bp-node: api api:Xbox:Xbox360::universalTime:
+        array<int>@ bp_value_35 = Xbox360::universalTime();
+        // bp-node: ret return
+        return bp_value_35;
+    }
+    bool Test1191(int bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2, int bp_arg_arg3, int bp_arg_arg4, int bp_arg_arg5)
+    {
+        // bp-node: api api:Xbox:Xbox360::setClock:int,int,int,int,int,int
+        bool bp_value_36 = Xbox360::setClock(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
+        // bp-node: ret return
+        return bp_value_36;
+    }
+    uint64 Test1192()
     {
         // bp-node: ret return
         return (Xbox360::uptime);
     }
-    string Test1189()
+    string Test1193()
     {
         // bp-node: ret return
         return (Xbox360::launchData);
     }
-    bool Test1190(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test1194(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Xbox:Xbox360::launch:string,string
-        bool bp_value_31 = Xbox360::launch(bp_arg_arg0, bp_arg_arg1);
+        bool bp_value_37 = Xbox360::launch(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_31;
+        return bp_value_37;
     }
-    array<string>@ Test1191()
+    array<string>@ Test1195()
     {
         // bp-node: api api:Xbox:Xbox360::devices:
-        array<string>@ bp_value_32 = Xbox360::devices();
-        // bp-node: ret return
-        return bp_value_32;
-    }
-    array<string>@ Test1192()
-    {
-        // bp-node: api api:Xbox:Xbox360::drives:
-        array<string>@ bp_value_33 = Xbox360::drives();
-        // bp-node: ret return
-        return bp_value_33;
-    }
-    string Test1193(string bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox360::mounted:string
-        string bp_value_34 = Xbox360::mounted(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_34;
-    }
-    bool Test1194(string bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox:Xbox360::volume:string:string out,uint out,string out
-        string bp_out_35 = "";
-        uint bp_out_36 = uint(0);
-        string bp_out_37 = "";
-        bool bp_value_38 = Xbox360::volume(bp_arg_arg0, bp_out_35, bp_out_36, bp_out_37);
+        array<string>@ bp_value_38 = Xbox360::devices();
         // bp-node: ret return
         return bp_value_38;
     }
-    bool Test1195()
+    array<string>@ Test1196()
+    {
+        // bp-node: api api:Xbox:Xbox360::drives:
+        array<string>@ bp_value_39 = Xbox360::drives();
+        // bp-node: ret return
+        return bp_value_39;
+    }
+    string Test1197(string bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox360::mounted:string
+        string bp_value_40 = Xbox360::mounted(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_40;
+    }
+    bool Test1198(string bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox:Xbox360::volume:string:string out,uint out,string out
+        string bp_out_41 = "";
+        uint bp_out_42 = uint(0);
+        string bp_out_43 = "";
+        bool bp_value_44 = Xbox360::volume(bp_arg_arg0, bp_out_41, bp_out_42, bp_out_43);
+        // bp-node: ret return
+        return bp_value_44;
+    }
+    bool Test1199()
     {
         // bp-node: ret return
         return (Window::available);
-    }
-    bool Test1196()
-    {
-        // bp-node: ret return
-        return (Window::fullscreen);
-    }
-    void Test1197(bool bp_arg_arg0)
-    {
-        // bp-node: api api:Window:Window::set_fullscreen:bool
-        Window::fullscreen = bp_arg_arg0;
-    }
-    string Test1198()
-    {
-        // bp-node: ret return
-        return (Window::title);
-    }
-    void Test1199(string bp_arg_arg0)
-    {
-        // bp-node: api api:Window:Window::set_title:string
-        Window::title = bp_arg_arg0;
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog1200 : Screen
 {
-    uint Test1200()
+    bool Test1200()
+    {
+        // bp-node: ret return
+        return (Window::fullscreen);
+    }
+    void Test1201(bool bp_arg_arg0)
+    {
+        // bp-node: api api:Window:Window::set_fullscreen:bool
+        Window::fullscreen = bp_arg_arg0;
+    }
+    string Test1202()
+    {
+        // bp-node: ret return
+        return (Window::title);
+    }
+    void Test1203(string bp_arg_arg0)
+    {
+        // bp-node: api api:Window:Window::set_title:string
+        Window::title = bp_arg_arg0;
+    }
+    uint Test1204()
     {
         // bp-node: ret return
         return (Window::width);
     }
-    uint Test1201()
+    uint Test1205()
     {
         // bp-node: ret return
         return (Window::height);
     }
-    bool Test1202(uint bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1206(uint bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Window:Window::resize:uint,uint
         bool bp_value_0 = Window::resize(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    Vec2 Test1203()
+    Vec2 Test1207()
     {
         // bp-node: ret return
         return (Window::place);
     }
-    void Test1204(Vec2 bp_arg_arg0)
+    void Test1208(Vec2 bp_arg_arg0)
     {
         // bp-node: api api:Window:Window::set_place:Vec2
         Window::place = bp_arg_arg0;
     }
-    bool Test1205(uint bp_arg_arg0, uint bp_arg_arg1)
+    bool Test1209(uint bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Window:Window::smallest:uint,uint
         bool bp_value_1 = Window::smallest(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_1;
     }
-    bool Test1206()
+    bool Test1210()
     {
         // bp-node: ret return
         return (Window::maximised);
     }
-    void Test1207(bool bp_arg_arg0)
+    void Test1211(bool bp_arg_arg0)
     {
         // bp-node: api api:Window:Window::set_maximised:bool
         Window::maximised = bp_arg_arg0;
     }
-    float Test1208()
+    float Test1212()
     {
         // bp-node: ret return
         return (Window::refreshRate);
     }
-    bool Test1209()
+    bool Test1213()
     {
         // bp-node: ret return
         return (Window::vsync);
     }
-    void Test1210(bool bp_arg_arg0)
+    void Test1214(bool bp_arg_arg0)
     {
         // bp-node: api api:Window:Window::set_vsync:bool
         Window::vsync = bp_arg_arg0;
     }
-    Pointer Test1211()
+    Pointer Test1215()
     {
         // bp-node: ret return
         return (Window::pointer);
     }
-    void Test1212(Pointer bp_arg_arg0)
+    void Test1216(Pointer bp_arg_arg0)
     {
         // bp-node: api api:Window:Window::set_pointer:Pointer
         Window::pointer = bp_arg_arg0;
     }
-    bool Test1213()
+    bool Test1217()
     {
         // bp-node: ret return
         return (Window::focused);
     }
-    uint Test1214()
+    uint Test1218()
     {
         // bp-node: ret return
         return (Window::displays);
     }
-    uint Test1215()
+    uint Test1219()
     {
         // bp-node: ret return
         return (Window::display);
     }
-    Vec2 Test1216(int bp_arg_arg0)
+    Vec2 Test1220(int bp_arg_arg0)
     {
         // bp-node: api api:Window:Window::displaySize:int
         Vec2 bp_value_2 = Window::displaySize(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_2;
     }
-    float Test1217()
+    float Test1221()
     {
         // bp-node: ret return
         return (Window::dpiScale);
     }
-    bool Test1218(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test1222(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Window:Window::message:string,string
         bool bp_value_3 = Window::message(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_3;
     }
-    bool Test1219(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test1223(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Window:Window::ask:string,string
         bool bp_value_4 = Window::ask(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_4;
     }
-    array<string>@ Test1220()
+    array<string>@ Test1224()
     {
         // bp-node: ret return
         return (System::arguments);
     }
-    string Test1221(string bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2, string bp_arg_arg3)
+    string Test1225(string bp_arg_arg0, string bp_arg_arg1, bool bp_arg_arg2, string bp_arg_arg3)
     {
         // bp-node: api api:System:System::chooseFile:string,string,bool,string
         string bp_value_5 = System::chooseFile(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
         // bp-node: ret return
         return bp_value_5;
     }
-    array<string>@ Test1222(string bp_arg_arg0)
+    array<string>@ Test1226(string bp_arg_arg0)
     {
         // bp-node: api api:System:System::chooseFolder:string
         array<string>@ bp_value_6 = System::chooseFolder(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_6;
     }
-    bool Test1223(string bp_arg_arg0)
+    bool Test1227(string bp_arg_arg0)
     {
         // bp-node: api api:System:System::writeChosen:string
         bool bp_value_7 = System::writeChosen(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_7;
     }
-    bool Test1224(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test1228(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:System:System::notify:string,string
         bool bp_value_8 = System::notify(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_8;
     }
-    bool Test1225()
+    bool Test1229()
     {
         // bp-node: ret return
         return (System::keepAwake);
     }
-    void Test1226(bool bp_arg_arg0)
+    void Test1230(bool bp_arg_arg0)
     {
         // bp-node: api api:System:System::set_keepAwake:bool
         System::keepAwake = bp_arg_arg0;
     }
-    bool Test1227(string bp_arg_arg0)
+    bool Test1231(string bp_arg_arg0)
     {
         // bp-node: api api:System:System::say:string
         bool bp_value_9 = System::say(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_9;
     }
-    void Test1228()
+    void Test1232()
     {
         // bp-node: api api:System:System::stopSaying:
         System::stopSaying();
     }
-    string Test1229()
+    string Test1233()
     {
         // bp-node: ret return
         return (System::clipboard);
     }
-    void Test1230(string bp_arg_arg0)
+    void Test1234(string bp_arg_arg0)
     {
         // bp-node: api api:System:System::set_clipboard:string
         System::clipboard = bp_arg_arg0;
     }
-    string Test1231()
+    string Test1235()
     {
         // bp-node: ret return
         return (System::locale);
     }
-    string Test1232()
+    string Test1236()
     {
         // bp-node: ret return
         return (System::language);
     }
-    int Test1233()
+    int Test1237()
     {
         // bp-node: ret return
         return (System::hour);
     }
-    int Test1234()
+    int Test1238()
     {
         // bp-node: ret return
         return (System::minute);
     }
-    int Test1235()
+    int Test1239()
     {
         // bp-node: ret return
         return (System::second);
     }
-    string Test1236(bool bp_arg_arg0)
+    string Test1240(bool bp_arg_arg0)
     {
         // bp-node: api api:System:System::clock:bool
         string bp_value_10 = System::clock(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_10;
     }
-    uint Test1237()
+    uint Test1241()
     {
         // bp-node: ret return
         return (System::processors);
     }
-    bool Test1238(string bp_arg_arg0)
+    bool Test1242(string bp_arg_arg0)
     {
         // bp-node: api api:System:System::open:string
         bool bp_value_11 = System::open(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_11;
     }
-    int Test1239()
+    int Test1243()
     {
         // bp-node: ret return
         return (System::battery);
     }
-    bool Test1240()
+    bool Test1244()
     {
         // bp-node: ret return
         return (System::charging);
     }
-    bool Test1241()
+    bool Test1245()
     {
         // bp-node: ret return
         return (Xbox360::available);
     }
-    int Test1242()
+    int Test1246()
     {
         // bp-node: ret return
         return (Xbox360::cpuTemperature);
     }
-    int Test1243()
+    int Test1247()
     {
         // bp-node: ret return
         return (Xbox360::gpuTemperature);
-    }
-    int Test1244()
-    {
-        // bp-node: ret return
-        return (Xbox360::memoryTemperature);
-    }
-    int Test1245()
-    {
-        // bp-node: ret return
-        return (Xbox360::boardTemperature);
-    }
-    Tray Test1246()
-    {
-        // bp-node: ret return
-        return (Xbox360::legacyTray);
-    }
-    string Test1247()
-    {
-        // bp-node: ret return
-        return (Xbox360::kernel);
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog1248 : Screen
 {
-    string Test1248()
+    int Test1248()
     {
         // bp-node: ret return
-        return (Xbox360::language);
+        return (Xbox360::memoryTemperature);
     }
-    string Test1249()
+    int Test1249()
     {
         // bp-node: ret return
-        return (Xbox360::player);
+        return (Xbox360::boardTemperature);
     }
-    string Test1250()
+    Tray Test1250()
     {
         // bp-node: ret return
-        return (Xbox360::region);
+        return (Xbox360::legacyTray);
     }
     string Test1251()
     {
         // bp-node: ret return
+        return (Xbox360::kernel);
+    }
+    string Test1252()
+    {
+        // bp-node: ret return
+        return (Xbox360::language);
+    }
+    string Test1253()
+    {
+        // bp-node: ret return
+        return (Xbox360::player);
+    }
+    string Test1254()
+    {
+        // bp-node: ret return
+        return (Xbox360::region);
+    }
+    string Test1255()
+    {
+        // bp-node: ret return
         return (Xbox360::video);
     }
-    bool Test1252()
+    bool Test1256()
     {
         // bp-node: api api:Xbox360:Xbox360::openTray:
         bool bp_value_0 = Xbox360::openTray();
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test1253()
+    bool Test1257()
     {
         // bp-node: api api:Xbox360:Xbox360::closeTray:
         bool bp_value_1 = Xbox360::closeTray();
         // bp-node: ret return
         return bp_value_1;
     }
-    void Test1254(uint bp_arg_arg0)
+    void Test1258(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::set_lights:uint
         Xbox360::lights = bp_arg_arg0;
     }
-    bool Test1255(string bp_arg_arg0)
+    bool Test1259(string bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::launch:string
         bool bp_value_2 = Xbox360::launch(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_2;
     }
-    void Test1256()
+    void Test1260()
     {
         // bp-node: api api:Xbox360:Xbox360::toDashboard:
         Xbox360::toDashboard();
     }
-    void Test1257()
+    void Test1261()
     {
         // bp-node: api api:Xbox360:Xbox360::restart:
         Xbox360::restart();
     }
-    void Test1258()
+    void Test1262()
     {
         // bp-node: api api:Xbox360:Xbox360::powerOff:
         Xbox360::powerOff();
     }
-    bool Test1259(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test1263(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Xbox360:Xbox360::mount:string,string
         bool bp_value_3 = Xbox360::mount(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_3;
     }
-    bool Test1260(string bp_arg_arg0)
+    bool Test1264(string bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::unmount:string
         bool bp_value_4 = Xbox360::unmount(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_4;
     }
-    uint Test1261(string bp_arg_arg0)
+    uint Test1265(string bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::driveSize:string
         uint bp_value_5 = Xbox360::driveSize(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_5;
     }
-    uint Test1262(string bp_arg_arg0)
+    uint Test1266(string bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::driveFree:string
         uint bp_value_6 = Xbox360::driveFree(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_6;
     }
-    bool Test1263()
+    bool Test1267()
     {
         // bp-node: ret return
         return (Xbox360::guideOpen);
     }
-    uint Test1264()
+    uint Test1268()
     {
         // bp-node: ret return
         return (Xbox360::storageChanges);
     }
-    uint Test1265()
+    uint Test1269()
     {
         // bp-node: ret return
         return (Xbox360::signInChanges);
     }
-    bool Test1266(string bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2, uint bp_arg_arg3, bool bp_arg_arg4)
+    bool Test1270(string bp_arg_arg0, string bp_arg_arg1, string bp_arg_arg2, uint bp_arg_arg3, bool bp_arg_arg4)
     {
         // bp-node: api api:Xbox360:Xbox360::askText:string,string,string,uint,bool
         bool bp_value_7 = Xbox360::askText(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_7;
     }
-    bool Test1267(string bp_arg_arg0, string bp_arg_arg1, array<string>@ bp_arg_arg2)
+    bool Test1271(string bp_arg_arg0, string bp_arg_arg1, array<string>@ bp_arg_arg2)
     {
         // bp-node: api api:Xbox360:Xbox360::askChoice:string,string,array<string>@
         bool bp_value_8 = Xbox360::askChoice(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_8;
     }
-    bool Test1268(uint bp_arg_arg0)
+    bool Test1272(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::askStorage:uint
         bool bp_value_9 = Xbox360::askStorage(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_9;
     }
-    bool Test1269(uint bp_arg_arg0)
+    bool Test1273(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::showSignIn:uint
         bool bp_value_10 = Xbox360::showSignIn(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_10;
     }
-    int Test1270()
+    int Test1274()
     {
         // bp-node: ret return
         return (Xbox360::asked);
     }
-    string Test1271()
+    string Test1275()
     {
         // bp-node: ret return
         return (Xbox360::answer);
     }
-    int Test1272()
+    int Test1276()
     {
         // bp-node: ret return
         return (Xbox360::choice);
     }
-    uint Test1273()
+    uint Test1277()
     {
         // bp-node: ret return
         return (Xbox360::storage);
     }
-    bool Test1274(uint bp_arg_arg0)
+    bool Test1278(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::useStorage:uint
         bool bp_value_11 = Xbox360::useStorage(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_11;
     }
-    bool Test1275(uint bp_arg_arg0)
+    bool Test1279(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::signedIn:uint
         bool bp_value_12 = Xbox360::signedIn(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_12;
     }
-    string Test1276(uint bp_arg_arg0)
+    string Test1280(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::playerName:uint
         string bp_value_13 = Xbox360::playerName(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_13;
     }
-    string Test1277(uint bp_arg_arg0)
+    string Test1281(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::playerId:uint
         string bp_value_14 = Xbox360::playerId(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_14;
     }
-    Pixels@ Test1278(uint bp_arg_arg0, bool bp_arg_arg1)
+    Pixels@ Test1282(uint bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:Xbox360:Xbox360::playerPicture:uint,bool
         Pixels@ bp_value_15 = Xbox360::playerPicture(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_15;
     }
-    int Test1279(uint bp_arg_arg0)
+    int Test1283(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::padKind:uint
         int bp_value_16 = Xbox360::padKind(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_16;
     }
-    int Test1280(uint bp_arg_arg0)
+    int Test1284(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::padFlags:uint
         int bp_value_17 = Xbox360::padFlags(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_17;
     }
-    uint Test1281()
+    uint Test1285()
     {
         // bp-node: ret return
         return (Xbox360::keyLocks);
     }
-    void Test1282(bool bp_arg_arg0)
+    void Test1286(bool bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::set_screenSaver:bool
         Xbox360::screenSaver = bp_arg_arg0;
     }
-    uint Test1283()
+    uint Test1287()
     {
         // bp-node: ret return
         return (Xbox360::speakers);
     }
-    int Test1284()
+    int Test1288()
     {
         // bp-node: ret return
         return (Xbox360::cameraState);
     }
-    bool Test1285(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
+    bool Test1289(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
     {
         // bp-node: api api:Xbox360:Xbox360::startCamera:uint,uint,uint
         bool bp_value_18 = Xbox360::startCamera(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_18;
     }
-    void Test1286()
+    void Test1290()
     {
         // bp-node: api api:Xbox360:Xbox360::stopCamera:
         Xbox360::stopCamera();
     }
-    Pixels@ Test1287()
+    Pixels@ Test1291()
     {
         // bp-node: api api:Xbox360:Xbox360::cameraFrame:
         Pixels@ bp_value_19 = Xbox360::cameraFrame();
         // bp-node: ret return
         return bp_value_19;
     }
-    Pixels@ Test1288(uint bp_arg_arg0, uint bp_arg_arg1)
+    Pixels@ Test1292(uint bp_arg_arg0, uint bp_arg_arg1)
     {
         // bp-node: api api:Xbox360:Xbox360::cameraSnapshot:uint,uint
         Pixels@ bp_value_20 = Xbox360::cameraSnapshot(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_20;
     }
-    int Test1289(uint bp_arg_arg0)
+    int Test1293(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::cameraSetting:uint
         int bp_value_21 = Xbox360::cameraSetting(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_21;
     }
-    bool Test1290(uint bp_arg_arg0, int bp_arg_arg1)
+    bool Test1294(uint bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Xbox360:Xbox360::setCameraSetting:uint,int
         bool bp_value_22 = Xbox360::setCameraSetting(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_22;
     }
-    bool Test1291(uint bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
+    bool Test1295(uint bp_arg_arg0, int bp_arg_arg1, int bp_arg_arg2)
     {
         // bp-node: api api:Xbox360:Xbox360::cameraView:uint,int,int
         bool bp_value_23 = Xbox360::cameraView(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
         // bp-node: ret return
         return bp_value_23;
     }
-    bool Test1292()
-    {
-        // bp-node: ret return
-        return (Xbox360::playerMusic);
-    }
-    string Test1293(array<uint>@ bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox360:Xbox360::smc:array<uint>@
-        string bp_value_24 = Xbox360::smc(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_24;
-    }
-    string Test1294(uint bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox360:Xbox360::profileSetting:uint,uint:uint out
-        uint bp_out_25 = uint(0);
-        string bp_value_26 = Xbox360::profileSetting(bp_arg_arg0, bp_arg_arg1, bp_out_25);
-        // bp-node: ret return
-        return bp_value_26;
-    }
-    bool Test1295(uint bp_arg_arg0, uint bp_arg_arg1, string bp_arg_arg2, uint bp_arg_arg3)
-    {
-        // bp-node: api api:Xbox360:Xbox360::setProfileSetting:uint,uint,string,uint
-        bool bp_value_27 = Xbox360::setProfileSetting(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
-        // bp-node: ret return
-        return bp_value_27;
-    }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog1296 : Screen
 {
-    string Test1296(string bp_arg_arg0)
+    bool Test1296()
     {
-        // bp-node: api api:Xbox360:Xbox360::compress:string
-        string bp_value_0 = Xbox360::compress(bp_arg_arg0);
+        // bp-node: ret return
+        return (Xbox360::playerMusic);
+    }
+    string Test1297(array<uint>@ bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox360:Xbox360::smc:array<uint>@
+        string bp_value_0 = Xbox360::smc(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_0;
     }
-    string Test1297(string bp_arg_arg0, uint bp_arg_arg1)
+    string Test1298(uint bp_arg_arg0, uint bp_arg_arg1)
     {
-        // bp-node: api api:Xbox360:Xbox360::decompress:string,uint
-        string bp_value_1 = Xbox360::decompress(bp_arg_arg0, bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_1;
-    }
-    bool Test1298()
-    {
-        // bp-node: api api:Xbox360:Xbox360::startKinect:
-        bool bp_value_2 = Xbox360::startKinect();
+        // bp-node: api api:Xbox360:Xbox360::profileSetting:uint,uint:uint out
+        uint bp_out_1 = uint(0);
+        string bp_value_2 = Xbox360::profileSetting(bp_arg_arg0, bp_arg_arg1, bp_out_1);
         // bp-node: ret return
         return bp_value_2;
     }
-    void Test1299()
+    bool Test1299(uint bp_arg_arg0, uint bp_arg_arg1, string bp_arg_arg2, uint bp_arg_arg3)
+    {
+        // bp-node: api api:Xbox360:Xbox360::setProfileSetting:uint,uint,string,uint
+        bool bp_value_3 = Xbox360::setProfileSetting(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
+        // bp-node: ret return
+        return bp_value_3;
+    }
+    string Test1300(string bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox360:Xbox360::compress:string
+        string bp_value_4 = Xbox360::compress(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_4;
+    }
+    string Test1301(string bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox360:Xbox360::decompress:string,uint
+        string bp_value_5 = Xbox360::decompress(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_5;
+    }
+    bool Test1302()
+    {
+        // bp-node: api api:Xbox360:Xbox360::startKinect:
+        bool bp_value_6 = Xbox360::startKinect();
+        // bp-node: ret return
+        return bp_value_6;
+    }
+    void Test1303()
     {
         // bp-node: api api:Xbox360:Xbox360::stopKinect:
         Xbox360::stopKinect();
     }
-    uint Test1300()
+    uint Test1304()
     {
         // bp-node: api api:Xbox360:Xbox360::readKinect:
-        uint bp_value_3 = Xbox360::readKinect();
-        // bp-node: ret return
-        return bp_value_3;
-    }
-    array<Vec3>@ Test1301(uint bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox360:Xbox360::joints:uint
-        array<Vec3>@ bp_value_4 = Xbox360::joints(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_4;
-    }
-    array<uint>@ Test1302(uint bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox360:Xbox360::jointsSure:uint
-        array<uint>@ bp_value_5 = Xbox360::jointsSure(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_5;
-    }
-    bool Test1303(uint bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, uint bp_arg_arg5)
-    {
-        // bp-node: api api:Xbox360:Xbox360::showAvatar:uint,float,float,float,float,uint
-        bool bp_value_6 = Xbox360::showAvatar(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
-        // bp-node: ret return
-        return bp_value_6;
-    }
-    bool Test1304(uint bp_arg_arg0, uint bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox360:Xbox360::animateAvatar:uint,uint
-        bool bp_value_7 = Xbox360::animateAvatar(bp_arg_arg0, bp_arg_arg1);
+        uint bp_value_7 = Xbox360::readKinect();
         // bp-node: ret return
         return bp_value_7;
     }
-    bool Test1305()
+    array<Vec3>@ Test1305(uint bp_arg_arg0)
     {
-        // bp-node: api api:Xbox360:Xbox360::startVoice:
-        bool bp_value_8 = Xbox360::startVoice();
+        // bp-node: api api:Xbox360:Xbox360::joints:uint
+        array<Vec3>@ bp_value_8 = Xbox360::joints(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_8;
     }
-    void Test1306()
+    array<uint>@ Test1306(uint bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox360:Xbox360::jointsSure:uint
+        array<uint>@ bp_value_9 = Xbox360::jointsSure(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_9;
+    }
+    bool Test1307(uint bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, uint bp_arg_arg5)
+    {
+        // bp-node: api api:Xbox360:Xbox360::showAvatar:uint,float,float,float,float,uint
+        bool bp_value_10 = Xbox360::showAvatar(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5);
+        // bp-node: ret return
+        return bp_value_10;
+    }
+    bool Test1308(uint bp_arg_arg0, uint bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox360:Xbox360::animateAvatar:uint,uint
+        bool bp_value_11 = Xbox360::animateAvatar(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_11;
+    }
+    bool Test1309()
+    {
+        // bp-node: api api:Xbox360:Xbox360::startVoice:
+        bool bp_value_12 = Xbox360::startVoice();
+        // bp-node: ret return
+        return bp_value_12;
+    }
+    void Test1310()
     {
         // bp-node: api api:Xbox360:Xbox360::stopVoice:
         Xbox360::stopVoice();
     }
-    bool Test1307(uint bp_arg_arg0)
+    bool Test1311(uint bp_arg_arg0)
     {
         // bp-node: api api:Xbox360:Xbox360::headset:uint
-        bool bp_value_9 = Xbox360::headset(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_9;
-    }
-    bool Test1308(uint bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox360:Xbox360::talking:uint
-        bool bp_value_10 = Xbox360::talking(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_10;
-    }
-    string Test1309(uint bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox360:Xbox360::voiceData:uint
-        string bp_value_11 = Xbox360::voiceData(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_11;
-    }
-    bool Test1310(uint64 bp_arg_arg0, string bp_arg_arg1)
-    {
-        // bp-node: api api:Xbox360:Xbox360::hearVoice:uint64,string
-        bool bp_value_12 = Xbox360::hearVoice(bp_arg_arg0, bp_arg_arg1);
-        // bp-node: ret return
-        return bp_value_12;
-    }
-    bool Test1311(uint64 bp_arg_arg0)
-    {
-        // bp-node: api api:Xbox360:Xbox360::remoteTalking:uint64
-        bool bp_value_13 = Xbox360::remoteTalking(bp_arg_arg0);
+        bool bp_value_13 = Xbox360::headset(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_13;
     }
-    uint64 Test1312(uint bp_arg_arg0)
+    bool Test1312(uint bp_arg_arg0)
     {
-        // bp-node: api api:Xbox360:Xbox360::xuid:uint
-        uint64 bp_value_14 = Xbox360::xuid(bp_arg_arg0);
+        // bp-node: api api:Xbox360:Xbox360::talking:uint
+        bool bp_value_14 = Xbox360::talking(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_14;
     }
-    bool Test1313()
+    string Test1313(uint bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox360:Xbox360::voiceData:uint
+        string bp_value_15 = Xbox360::voiceData(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_15;
+    }
+    bool Test1314(uint64 bp_arg_arg0, string bp_arg_arg1)
+    {
+        // bp-node: api api:Xbox360:Xbox360::hearVoice:uint64,string
+        bool bp_value_16 = Xbox360::hearVoice(bp_arg_arg0, bp_arg_arg1);
+        // bp-node: ret return
+        return bp_value_16;
+    }
+    bool Test1315(uint64 bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox360:Xbox360::remoteTalking:uint64
+        bool bp_value_17 = Xbox360::remoteTalking(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_17;
+    }
+    uint64 Test1316(uint bp_arg_arg0)
+    {
+        // bp-node: api api:Xbox360:Xbox360::xuid:uint
+        uint64 bp_value_18 = Xbox360::xuid(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_18;
+    }
+    bool Test1317()
     {
         // bp-node: ret return
         return (XboxOne::available);
     }
-    string Test1314()
+    string Test1318()
     {
         // bp-node: ret return
         return (XboxOne::model);
     }
-    string Test1315()
+    string Test1319()
     {
         // bp-node: ret return
         return (XboxOne::system);
     }
-    uint Test1316()
+    uint Test1320()
     {
         // bp-node: ret return
         return (XboxOne::memoryLimit);
     }
-    bool Test1317(string bp_arg_arg0)
+    bool Test1321(string bp_arg_arg0)
     {
         // bp-node: api api:XboxOne:XboxOne::open:string
-        bool bp_value_15 = XboxOne::open(bp_arg_arg0);
+        bool bp_value_19 = XboxOne::open(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_15;
+        return bp_value_19;
     }
-    bool Test1318()
+    bool Test1322()
     {
         // bp-node: ret return
         return (Windows::available);
     }
-    string Test1319()
+    string Test1323()
     {
         // bp-node: ret return
         return (Windows::version);
     }
-    string Test1320()
+    string Test1324()
     {
         // bp-node: ret return
         return (Windows::computer);
     }
-    string Test1321()
+    string Test1325()
     {
         // bp-node: ret return
         return (Windows::user);
     }
-    bool Test1322(string bp_arg_arg0)
+    bool Test1326(string bp_arg_arg0)
     {
         // bp-node: api api:Windows:Windows::open:string
-        bool bp_value_16 = Windows::open(bp_arg_arg0);
+        bool bp_value_20 = Windows::open(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_16;
+        return bp_value_20;
     }
-    bool Test1323(string bp_arg_arg0)
+    bool Test1327(string bp_arg_arg0)
     {
         // bp-node: api api:Windows:Windows::reveal:string
-        bool bp_value_17 = Windows::reveal(bp_arg_arg0);
+        bool bp_value_21 = Windows::reveal(bp_arg_arg0);
         // bp-node: ret return
-        return bp_value_17;
+        return bp_value_21;
     }
-    bool Test1324(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test1328(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Windows:Windows::run:string,string
-        bool bp_value_18 = Windows::run(bp_arg_arg0, bp_arg_arg1);
+        bool bp_value_22 = Windows::run(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
-        return bp_value_18;
+        return bp_value_22;
     }
-    int Test1325()
+    int Test1329()
     {
         // bp-node: ret return
         return (Windows::battery);
     }
-    bool Test1326()
+    bool Test1330()
     {
         // bp-node: ret return
         return (Windows::charging);
     }
-    bool Test1327()
+    bool Test1331()
     {
         // bp-node: ret return
         return (Windows::darkMode);
     }
-    string Test1328()
+    string Test1332()
     {
         // bp-node: ret return
         return (Windows::clipboard);
     }
-    void Test1329(string bp_arg_arg0)
+    void Test1333(string bp_arg_arg0)
     {
         // bp-node: api api:Windows:Windows::set_clipboard:string
         Windows::clipboard = bp_arg_arg0;
     }
-    bool Test1330()
+    bool Test1334()
     {
         // bp-node: ret return
         return (Windows::titleColors);
     }
-    bool Test1331()
+    bool Test1335()
     {
         // bp-node: ret return
         return (Windows::backdrops);
     }
-    TitleLook Test1332()
+    TitleLook Test1336()
     {
         // bp-node: ret return
         return (Windows::titleLook);
     }
-    void Test1333(TitleLook bp_arg_arg0)
+    void Test1337(TitleLook bp_arg_arg0)
     {
         // bp-node: api api:Windows:Windows::set_titleLook:TitleLook
         Windows::titleLook = bp_arg_arg0;
     }
-    Color Test1334()
+    Color Test1338()
     {
         // bp-node: ret return
         return (Windows::titleColor);
     }
-    void Test1335(Color bp_arg_arg0)
+    void Test1339(Color bp_arg_arg0)
     {
         // bp-node: api api:Windows:Windows::set_titleColor:Color
         Windows::titleColor = bp_arg_arg0;
     }
-    Color Test1336()
+    Color Test1340()
     {
         // bp-node: ret return
         return (Windows::titleTextColor);
     }
-    void Test1337(Color bp_arg_arg0)
+    void Test1341(Color bp_arg_arg0)
     {
         // bp-node: api api:Windows:Windows::set_titleTextColor:Color
         Windows::titleTextColor = bp_arg_arg0;
     }
-    Color Test1338()
+    Color Test1342()
     {
         // bp-node: ret return
         return (Windows::borderColor);
     }
-    void Test1339(Color bp_arg_arg0)
+    void Test1343(Color bp_arg_arg0)
     {
         // bp-node: api api:Windows:Windows::set_borderColor:Color
         Windows::borderColor = bp_arg_arg0;
-    }
-    bool Test1340()
-    {
-        // bp-node: ret return
-        return (Windows::noBorder);
-    }
-    void Test1341(bool bp_arg_arg0)
-    {
-        // bp-node: api api:Windows:Windows::set_noBorder:bool
-        Windows::noBorder = bp_arg_arg0;
-    }
-    Corners Test1342()
-    {
-        // bp-node: ret return
-        return (Windows::corners);
-    }
-    void Test1343(Corners bp_arg_arg0)
-    {
-        // bp-node: api api:Windows:Windows::set_corners:Corners
-        Windows::corners = bp_arg_arg0;
     }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog1344 : Screen
 {
-    Backdrop Test1344()
+    bool Test1344()
+    {
+        // bp-node: ret return
+        return (Windows::noBorder);
+    }
+    void Test1345(bool bp_arg_arg0)
+    {
+        // bp-node: api api:Windows:Windows::set_noBorder:bool
+        Windows::noBorder = bp_arg_arg0;
+    }
+    Corners Test1346()
+    {
+        // bp-node: ret return
+        return (Windows::corners);
+    }
+    void Test1347(Corners bp_arg_arg0)
+    {
+        // bp-node: api api:Windows:Windows::set_corners:Corners
+        Windows::corners = bp_arg_arg0;
+    }
+    Backdrop Test1348()
     {
         // bp-node: ret return
         return (Windows::backdrop);
     }
-    void Test1345(Backdrop bp_arg_arg0)
+    void Test1349(Backdrop bp_arg_arg0)
     {
         // bp-node: api api:Windows:Windows::set_backdrop:Backdrop
         Windows::backdrop = bp_arg_arg0;
     }
-    bool Test1346()
+    bool Test1350()
     {
         // bp-node: ret return
         return (Mac::available);
     }
-    string Test1347()
+    string Test1351()
     {
         // bp-node: ret return
         return (Mac::version);
     }
-    string Test1348()
+    string Test1352()
     {
         // bp-node: ret return
         return (Mac::computer);
     }
-    string Test1349()
+    string Test1353()
     {
         // bp-node: ret return
         return (Mac::user);
     }
-    bool Test1350(string bp_arg_arg0)
+    bool Test1354(string bp_arg_arg0)
     {
         // bp-node: api api:Mac:Mac::open:string
         bool bp_value_0 = Mac::open(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test1351(string bp_arg_arg0)
+    bool Test1355(string bp_arg_arg0)
     {
         // bp-node: api api:Mac:Mac::reveal:string
         bool bp_value_1 = Mac::reveal(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_1;
     }
-    bool Test1352(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test1356(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Mac:Mac::run:string,string
         bool bp_value_2 = Mac::run(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_2;
     }
-    int Test1353()
+    int Test1357()
     {
         // bp-node: ret return
         return (Mac::battery);
     }
-    bool Test1354()
+    bool Test1358()
     {
         // bp-node: ret return
         return (Mac::charging);
     }
-    bool Test1355()
+    bool Test1359()
     {
         // bp-node: ret return
         return (Mac::darkMode);
     }
-    string Test1356()
+    string Test1360()
     {
         // bp-node: ret return
         return (Mac::clipboard);
     }
-    void Test1357(string bp_arg_arg0)
+    void Test1361(string bp_arg_arg0)
     {
         // bp-node: api api:Mac:Mac::set_clipboard:string
         Mac::clipboard = bp_arg_arg0;
     }
-    bool Test1358()
+    bool Test1362()
     {
         // bp-node: ret return
         return (Linux::available);
     }
-    string Test1359()
+    string Test1363()
     {
         // bp-node: ret return
         return (Linux::distribution);
     }
-    string Test1360()
+    string Test1364()
     {
         // bp-node: ret return
         return (Linux::kernel);
     }
-    string Test1361()
+    string Test1365()
     {
         // bp-node: ret return
         return (Linux::desktop);
     }
-    string Test1362()
+    string Test1366()
     {
         // bp-node: ret return
         return (Linux::computer);
     }
-    string Test1363()
+    string Test1367()
     {
         // bp-node: ret return
         return (Linux::user);
     }
-    bool Test1364(string bp_arg_arg0)
+    bool Test1368(string bp_arg_arg0)
     {
         // bp-node: api api:Linux:Linux::open:string
         bool bp_value_3 = Linux::open(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_3;
     }
-    bool Test1365(string bp_arg_arg0, string bp_arg_arg1)
+    bool Test1369(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Linux:Linux::run:string,string
         bool bp_value_4 = Linux::run(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_4;
     }
-    int Test1366()
+    int Test1370()
     {
         // bp-node: ret return
         return (Linux::battery);
     }
-    bool Test1367()
+    bool Test1371()
     {
         // bp-node: ret return
         return (Linux::charging);
     }
-    Voice Test1368(Entity@ bp_arg_arg0, Sound@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, bool bp_arg_arg4)
+    Voice Test1372(Entity@ bp_arg_arg0, Sound@ bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, bool bp_arg_arg4)
     {
         // bp-node: api api:Entity:sound:Entity@,Sound@,float,float,bool
         Voice bp_value_5 = (bp_arg_arg0).sound(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
         // bp-node: ret return
         return bp_value_5;
     }
-    void Test1369(string bp_arg_arg0)
+    void Test1373(string bp_arg_arg0)
     {
         // bp-node: api api:Screens:Screens::push:string
         Screens::push(bp_arg_arg0);
     }
-    void Test1370()
+    void Test1374()
     {
         // bp-node: api api:Screens:Screens::pop:
         Screens::pop();
     }
-    void Test1371(string bp_arg_arg0)
+    void Test1375(string bp_arg_arg0)
     {
         // bp-node: api api:Screens:Screens::replace:string
         Screens::replace(bp_arg_arg0);
     }
-    void Test1372()
+    void Test1376()
     {
         // bp-node: api api:Screens:Screens::home:
         Screens::home();
     }
-    uint Test1373()
+    uint Test1377()
     {
         // bp-node: ret return
         return (Screens::count);
     }
-    string Test1374(uint bp_arg_arg0)
+    string Test1378(uint bp_arg_arg0)
     {
         // bp-node: api api:Screens:Screens::id:uint
         string bp_value_6 = Screens::id(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_6;
     }
-    string Test1375(uint bp_arg_arg0)
+    string Test1379(uint bp_arg_arg0)
     {
         // bp-node: api api:Screens:Screens::title:uint
         string bp_value_7 = Screens::title(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_7;
     }
-    string Test1376(uint bp_arg_arg0)
+    string Test1380(uint bp_arg_arg0)
     {
         // bp-node: api api:Screens:Screens::description:uint
         string bp_value_8 = Screens::description(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_8;
     }
-    string Test1377(uint bp_arg_arg0)
+    string Test1381(uint bp_arg_arg0)
     {
         // bp-node: api api:Screens:Screens::category:uint
         string bp_value_9 = Screens::category(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_9;
     }
-    string Test1378(uint bp_arg_arg0)
+    string Test1382(uint bp_arg_arg0)
     {
         // bp-node: api api:Screens:Screens::needs:uint
         string bp_value_10 = Screens::needs(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_10;
     }
-    void Test1379(string bp_arg_arg0, string bp_arg_arg1)
+    void Test1383(string bp_arg_arg0, string bp_arg_arg1)
     {
         // bp-node: api api:Screens:Screens::post:string,string
         Screens::post(bp_arg_arg0, bp_arg_arg1);
     }
-    float Test1380()
+    float Test1384()
     {
         // bp-node: ret return
         return (App::time);
     }
-    double Test1381()
+    double Test1385()
     {
         // bp-node: ret return
         return (App::now);
     }
-    float Test1382()
+    float Test1386()
     {
         // bp-node: ret return
         return (App::fps);
     }
-    bool Test1383()
+    bool Test1387()
     {
         // bp-node: api api:App:App::quit:
         bool bp_value_11 = App::quit();
         // bp-node: ret return
         return bp_value_11;
     }
-    Pixels@ Test1384()
+    Pixels@ Test1388()
     {
         // bp-node: api api:App:App::screenshot:
         Pixels@ bp_value_12 = App::screenshot();
         // bp-node: ret return
         return bp_value_12;
     }
-    uint Test1385()
+    uint Test1389()
     {
         // bp-node: ret return
         return (App::draws);
     }
-    string Test1386()
+    string Test1390()
     {
         // bp-node: ret return
         return (App::version);
     }
-    string Test1387()
+    string Test1391()
     {
         // bp-node: ret return
         return (App::commit);
-    }
-    string Test1388()
-    {
-        // bp-node: ret return
-        return (App::platform);
-    }
-    string Test1389()
-    {
-        // bp-node: ret return
-        return (App::gpu);
-    }
-    void Test1390(string bp_arg_arg0)
-    {
-        // bp-node: api api:App:App::set_gpu:string
-        App::gpu = bp_arg_arg0;
-    }
-    array<string>@ Test1391()
-    {
-        // bp-node: ret return
-        return (App::gpus);
     }
 }
 )BP",
@@ -9073,320 +9073,340 @@ class BP_Catalog1392 : Screen
     string Test1392()
     {
         // bp-node: ret return
+        return (App::platform);
+    }
+    string Test1393()
+    {
+        // bp-node: ret return
+        return (App::gpu);
+    }
+    void Test1394(string bp_arg_arg0)
+    {
+        // bp-node: api api:App:App::set_gpu:string
+        App::gpu = bp_arg_arg0;
+    }
+    array<string>@ Test1395()
+    {
+        // bp-node: ret return
+        return (App::gpus);
+    }
+    string Test1396()
+    {
+        // bp-node: ret return
         return (App::gpuChosen);
     }
-    uint Test1393()
+    uint Test1397()
     {
         // bp-node: ret return
         return (App::memoryKilobytes);
     }
-    uint Test1394()
+    uint Test1398()
     {
         // bp-node: ret return
         return (App::scriptKilobytes);
     }
-    uint Test1395()
+    uint Test1399()
     {
         // bp-node: ret return
         return (App::freeKilobytes);
     }
-    bool Test1396()
+    bool Test1400()
     {
         // bp-node: ret return
         return (App::development);
     }
-    void Test1397(bool bp_arg_arg0)
+    void Test1401(bool bp_arg_arg0)
     {
         // bp-node: api api:App:App::set_development:bool
         App::development = bp_arg_arg0;
     }
-    bool Test1398(uint bp_arg_arg0, bool bp_arg_arg1)
+    bool Test1402(uint bp_arg_arg0, bool bp_arg_arg1)
     {
         // bp-node: api api:App:App::debugger:uint,bool
         bool bp_value_0 = App::debugger(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_0;
     }
-    bool Test1399()
+    bool Test1403()
     {
         // bp-node: ret return
         return (App::debugging);
     }
-    uint Test1400()
+    uint Test1404()
     {
         // bp-node: ret return
         return (App::reloads);
     }
-    float Test1401(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
+    float Test1405(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).dot(bp_arg_arg1));
     }
-    float Test1402(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
+    float Test1406(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).cross(bp_arg_arg1));
     }
-    float Test1403(Vec2 bp_arg_arg0)
+    float Test1407(Vec2 bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).length());
     }
-    Vec2 Test1404(Vec2 bp_arg_arg0)
+    Vec2 Test1408(Vec2 bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).normalized());
     }
-    float Test1405(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
+    float Test1409(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).distance(bp_arg_arg1));
     }
-    float Test1406(Vec2 bp_arg_arg0)
+    float Test1410(Vec2 bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).angle());
     }
-    Vec2 Test1407(Vec2 bp_arg_arg0, float bp_arg_arg1)
+    Vec2 Test1411(Vec2 bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).rotated(bp_arg_arg1));
     }
-    Vec2 Test1408(Vec2 bp_arg_arg0)
+    Vec2 Test1412(Vec2 bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).perpendicular());
     }
-    Vec2 Test1409(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1, float bp_arg_arg2)
+    Vec2 Test1413(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).lerp(bp_arg_arg1, bp_arg_arg2));
     }
-    Vec2 Test1410(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1, float bp_arg_arg2)
+    Vec2 Test1414(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).moveTowards(bp_arg_arg1, bp_arg_arg2));
     }
-    Vec2 Test1411(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
+    Vec2 Test1415(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).reflect(bp_arg_arg1));
     }
-    Vec2 Test1412(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
+    Vec2 Test1416(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).min(bp_arg_arg1));
     }
-    Vec2 Test1413(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
+    Vec2 Test1417(Vec2 bp_arg_arg0, Vec2 bp_arg_arg1)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).max(bp_arg_arg1));
     }
-    float Test1414(Vec2 bp_arg_arg0)
+    float Test1418(Vec2 bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).lengthSquared());
     }
-    float Test1415()
+    float Test1419()
     {
         // bp-node: api api:Maths:random:
         float bp_value_1 = random();
         // bp-node: ret return
         return bp_value_1;
     }
-    float Test1416(float bp_arg_arg0, float bp_arg_arg1)
+    float Test1420(float bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Maths:random:float,float
         float bp_value_2 = random(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_2;
     }
-    int Test1417(int bp_arg_arg0, int bp_arg_arg1)
+    int Test1421(int bp_arg_arg0, int bp_arg_arg1)
     {
         // bp-node: api api:Maths:randomInt:int,int
         int bp_value_3 = randomInt(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_3;
     }
-    float Test1418(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    float Test1422(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: ret return
         return (lerp(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2));
     }
-    float Test1419(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    float Test1423(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: ret return
         return (inverseLerp(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2));
     }
-    float Test1420(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
+    float Test1424(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4)
     {
         // bp-node: ret return
         return (remap(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4));
     }
-    float Test1421(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    float Test1425(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: ret return
         return (wrap(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2));
     }
-    float Test1422(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    float Test1426(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: ret return
         return (moveTowards(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2));
     }
-    float Test1423(float bp_arg_arg0, float bp_arg_arg1)
+    float Test1427(float bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: ret return
         return (deltaAngle(bp_arg_arg0, bp_arg_arg1));
     }
-    float Test1424(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
+    float Test1428(float bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: ret return
         return (clamp(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2));
     }
-    float Test1425(float bp_arg_arg0, float bp_arg_arg1)
+    float Test1429(float bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: ret return
         return (min(bp_arg_arg0, bp_arg_arg1));
     }
-    float Test1426(float bp_arg_arg0, float bp_arg_arg1)
+    float Test1430(float bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: ret return
         return (max(bp_arg_arg0, bp_arg_arg1));
     }
-    float Test1427(float bp_arg_arg0)
+    float Test1431(float bp_arg_arg0)
     {
         // bp-node: ret return
         return (smooth(bp_arg_arg0));
     }
-    float Test1428(float bp_arg_arg0)
+    float Test1432(float bp_arg_arg0)
     {
         // bp-node: ret return
         return (bounce(bp_arg_arg0));
     }
-    float Test1429(Tween bp_arg_arg0)
+    float Test1433(Tween bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).value);
     }
-    bool Test1430(Tween bp_arg_arg0)
+    bool Test1434(Tween bp_arg_arg0)
     {
         // bp-node: ret return
         return ((bp_arg_arg0).done);
     }
-    void Test1431(Tween bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, Ease bp_arg_arg3)
+    void Test1435(Tween bp_arg_arg0, float bp_arg_arg1, float bp_arg_arg2, Ease bp_arg_arg3)
     {
         // bp-node: api api:Tween:go:Tween,float,float,Ease
         (bp_arg_arg0).go(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3);
     }
-    float Test1432(Ease bp_arg_arg0, float bp_arg_arg1)
+    float Test1436(Ease bp_arg_arg0, float bp_arg_arg1)
     {
         // bp-node: api api:Tween:ease:Ease,float
         float bp_value_4 = ease(bp_arg_arg0, bp_arg_arg1);
         // bp-node: ret return
         return bp_value_4;
     }
-    Curve@ Test1433()
+    Curve@ Test1437()
     {
         // bp-node: api api:Curve:Curve:
         Curve@ bp_value_5 = Curve();
         // bp-node: ret return
         return bp_value_5;
     }
-    Curve@ Test1434(array<Vec2>@ bp_arg_arg0)
+    Curve@ Test1438(array<Vec2>@ bp_arg_arg0)
     {
         // bp-node: api api:Curve:Curve:array<Vec2>@
         Curve@ bp_value_6 = Curve(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_6;
     }
-    Batch@ Test1435()
+    Batch@ Test1439()
     {
         // bp-node: api api:Batch:Batch:
         Batch@ bp_value_7 = Batch();
         // bp-node: ret return
         return bp_value_7;
     }
-    Batch@ Test1436(Texture@ bp_arg_arg0)
-    {
-        // bp-node: api api:Batch:Batch:Texture@
-        Batch@ bp_value_8 = Batch(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_8;
-    }
-    Packed@ Test1437()
-    {
-        // bp-node: api api:Packed:Packed:
-        Packed@ bp_value_9 = Packed();
-        // bp-node: ret return
-        return bp_value_9;
-    }
-    Packed@ Test1438(string bp_arg_arg0)
-    {
-        // bp-node: api api:Packed:Packed:string
-        Packed@ bp_value_10 = Packed(bp_arg_arg0);
-        // bp-node: ret return
-        return bp_value_10;
-    }
-    Zip@ Test1439()
-    {
-        // bp-node: api api:Zip:Zip:
-        Zip@ bp_value_11 = Zip();
-        // bp-node: ret return
-        return bp_value_11;
-    }
 }
 )BP",
 R"BP(// Generated by Nexgen Blueprint v1. Edit the .bp.json graph, not this file.
 class BP_Catalog1440 : Screen
 {
-    Zip@ Test1440(string bp_arg_arg0)
+    Batch@ Test1440(Texture@ bp_arg_arg0)
     {
-        // bp-node: api api:Zip:Zip:string
-        Zip@ bp_value_0 = Zip(bp_arg_arg0);
+        // bp-node: api api:Batch:Batch:Texture@
+        Batch@ bp_value_0 = Batch(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_0;
     }
-    Thread@ Test1441(string bp_arg_arg0)
+    Packed@ Test1441()
     {
-        // bp-node: api api:Thread:Thread:string
-        Thread@ bp_value_1 = Thread(bp_arg_arg0);
+        // bp-node: api api:Packed:Packed:
+        Packed@ bp_value_1 = Packed();
         // bp-node: ret return
         return bp_value_1;
     }
-    Channel@ Test1442(string bp_arg_arg0)
+    Packed@ Test1442(string bp_arg_arg0)
     {
-        // bp-node: api api:Channel:Channel:string
-        Channel@ bp_value_2 = Channel(bp_arg_arg0);
+        // bp-node: api api:Packed:Packed:string
+        Packed@ bp_value_2 = Packed(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_2;
     }
-    Samples@ Test1443(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
+    Zip@ Test1443()
     {
-        // bp-node: api api:Samples:Samples:uint,uint,uint
-        Samples@ bp_value_3 = Samples(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Zip:Zip:
+        Zip@ bp_value_3 = Zip();
         // bp-node: ret return
         return bp_value_3;
     }
-    AudioStream@ Test1444(uint bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2)
+    Zip@ Test1444(string bp_arg_arg0)
     {
-        // bp-node: api api:AudioStream:AudioStream:uint,uint,float
-        AudioStream@ bp_value_4 = AudioStream(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        // bp-node: api api:Zip:Zip:string
+        Zip@ bp_value_4 = Zip(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_4;
     }
-    float Test1445(Canvas@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
+    Thread@ Test1445(string bp_arg_arg0)
     {
-        // bp-node: api api:Canvas:paragraph:Canvas@,Font@,string,float,float,float,Color
-        float bp_value_5 = (bp_arg_arg0).paragraph(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
+        // bp-node: api api:Thread:Thread:string
+        Thread@ bp_value_5 = Thread(bp_arg_arg0);
         // bp-node: ret return
         return bp_value_5;
     }
-    void Test1446(Entity@ bp_arg_arg0, Color bp_arg_arg1, float bp_arg_arg2)
+    Channel@ Test1446(string bp_arg_arg0)
+    {
+        // bp-node: api api:Channel:Channel:string
+        Channel@ bp_value_6 = Channel(bp_arg_arg0);
+        // bp-node: ret return
+        return bp_value_6;
+    }
+    Samples@ Test1447(uint bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2)
+    {
+        // bp-node: api api:Samples:Samples:uint,uint,uint
+        Samples@ bp_value_7 = Samples(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        // bp-node: ret return
+        return bp_value_7;
+    }
+    AudioStream@ Test1448(uint bp_arg_arg0, uint bp_arg_arg1, float bp_arg_arg2)
+    {
+        // bp-node: api api:AudioStream:AudioStream:uint,uint,float
+        AudioStream@ bp_value_8 = AudioStream(bp_arg_arg0, bp_arg_arg1, bp_arg_arg2);
+        // bp-node: ret return
+        return bp_value_8;
+    }
+    float Test1449(Canvas@ bp_arg_arg0, Font@ bp_arg_arg1, string bp_arg_arg2, float bp_arg_arg3, float bp_arg_arg4, float bp_arg_arg5, Color bp_arg_arg6)
+    {
+        // bp-node: api api:Canvas:paragraph:Canvas@,Font@,string,float,float,float,Color
+        float bp_value_9 = (bp_arg_arg0).paragraph(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4, bp_arg_arg5, bp_arg_arg6);
+        // bp-node: ret return
+        return bp_value_9;
+    }
+    void Test1450(Entity@ bp_arg_arg0, Color bp_arg_arg1, float bp_arg_arg2)
     {
         // bp-node: api api:Entity:light:Entity@,Color,float
         (bp_arg_arg0).light(bp_arg_arg1, bp_arg_arg2);
     }
-    void Test1447(Entity@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
+    void Test1451(Entity@ bp_arg_arg0, uint bp_arg_arg1, uint bp_arg_arg2, uint bp_arg_arg3, uint bp_arg_arg4)
     {
         // bp-node: api api:Entity:convex:Entity@,uint,uint,uint,uint
         (bp_arg_arg0).convex(bp_arg_arg1, bp_arg_arg2, bp_arg_arg3, bp_arg_arg4);
