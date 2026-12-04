@@ -11,7 +11,7 @@
 #include "tools/blueprint/studio_appearance.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_script_objects.h"
-#include "tools/blueprint/studio_terrain_preview.h"
+#include "app/studio_terrain_preview.h"
 #include "tools/blueprint/studio_forest_preview.h"
 #include "tools/blueprint/studio_procedural_preview.h"
 #include "script/script_host.h"

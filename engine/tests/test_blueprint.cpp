@@ -18,7 +18,7 @@
 #include "scene/offline_model_bake.h"
 #include "scene/hulls.h"
 #include "tools/blueprint/native_compile.h"
-#include "tools/blueprint/studio_terrain_preview.h"
+#include "app/studio_terrain_preview.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/graph_geometry.h"
 #include "tools/blueprint/studio_appearance.h"
@@ -6681,6 +6681,31 @@ NX_TEST(nativeTerrainRegionBufferCallbackRuntime)
     NX_EXPECT(fabsf(space.heightAt(-40,6)-7.f)<0.01f&&fabsf(space.heightAt(20,6)-7.f)<0.01f);
     const auto west=space.groundColor(-40,6),east=space.groundColor(20,6);
     NX_EXPECT(west.r>0.99f&&west.g<0.01f&&east.r>0.99f&&east.b<0.01f);
+
+    // Exercise the actual editor path while a separate gameplay world is alive.
+    auto* gameplay=rig.services.world;
+    World* preview=create<World>(MemTag::Scene,rig.assets,rig.host,"region-editor",64,0);
+    ScriptHost* moduleHost=nullptr;
+    NX_EXPECT(preview!=nullptr);
+    if(!preview)return;
+    preview->space().init(&rig.solids);
+    const bool started=startStudioTerrainPreview(rig.services,*preview,doc,0,1,moduleHost,error);
+    if(!started)NX_ERROR("Isolated region preview: %s",error.c_str());
+    NX_EXPECT(started&&rig.services.world==gameplay);
+    if(started)
+    {
+        auto& isolated=preview->space();
+        for(unsigned frame=0;frame<30;++frame)isolated.streamEditorLand({0,0,0});
+        NX_EXPECT(isolated.regions()>=2&&fabsf(isolated.heightAt(-40,6)-7.f)<0.01f);
+        const auto tint=isolated.groundColor(-40,6);
+        NX_EXPECT(tint.r>0.99f&&tint.g<0.01f&&tint.b<0.01f);
+        isolated.streamEditorLand({2048,0,2048});
+        NX_EXPECT(fabsf(isolated.heightAt(2048,2048)-7.f)<0.01f);
+    }
+    releaseStudioPlacementWorld(preview,moduleHost);
+    NX_EXPECT(!preview&&!moduleHost&&rig.services.world==gameplay);
+    NX_EXPECT(!rig.host.findType(studioTerrainPreviewModule,"BP_NativeScreen"));
+    NX_EXPECT(space.hasLand()&&fabsf(space.heightAt(-40,6)-7.f)<0.01f);
 }
 
 NX_TEST(nativeIsolatedTerrainPreviewRuntime)

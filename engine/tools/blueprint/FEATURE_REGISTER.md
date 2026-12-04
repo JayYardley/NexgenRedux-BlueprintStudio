@@ -862,3 +862,7 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 ### Beta 9 callback terrain viewport lifetime (development)
 
 - 2425117 passed Quick 47330103039 and Windows Development 47330103023. Connect the terrain-only compiler to the existing isolated scene viewport world; run only the synthetic generator entry, restore Services.world, and retain the dedicated script module until native delegate/array destruction. Stream around the viewport focus, rebuild on graph revision, show status in the terrain inspector and script inventory. Ambiguous or invalid callback sites retain diagnostics instead of synthetic geometry. Add two-pass native lifetime/streaming/no-gameplay-side-effects regression. Sculpting callback terrain, explicit region preview lifecycle coverage and interactive/hardware acceptance remain outstanding. No numbered release; exact CI pending.
+
+### Beta 9 callback preview dependency boundary
+
+- dc094c9 Windows Development 47332516664 passed compilation, focused regressions and startup; Quick 47332516594 failed CheckSelfContained because an AngelScript runtime header was placed in the document tools directory. Move the native world/delegate integration to app/studio_terrain_preview.h, leaving the tools compiler independent of the runtime and retaining the existing dependency audit unchanged. Add direct region-buffer editor-world streaming/color/lifetime coverage alongside a separate live gameplay world. No release; exact revised verification pending. Callback brush authoring remains outstanding.

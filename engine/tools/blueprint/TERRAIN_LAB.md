@@ -51,3 +51,5 @@ The native compiler can now generate a separate terrain-only screen from a uniqu
 ### Callback terrain in the scene viewport
 
 The Scene workspace now initializes a unique eligible height/biome or region callback in a dedicated terrain-only script module attached to its isolated preview world. The native land streams around the viewport camera; changing a graph rebuilds its delegate and landscape. The Terrain generator inspector displays callback status and the Script objects inventory identifies the live preview. No project gameplay events run. Invalid or ambiguous generators require Play; brush authoring for callback terrain is not yet enabled. Preview reach remains capped at three. Interactive and physical Xbox acceptance remain separate.
+
+The native preview lifetime helper lives in the application layer, not the document compiler. The region callback regression additionally exercises the actual editor helper alongside a separate gameplay world, checks native region heights and colors, and verifies module teardown without changing that gameplay world.
