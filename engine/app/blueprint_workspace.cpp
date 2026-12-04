@@ -355,6 +355,7 @@ namespace nx
 
     void BlueprintWorkspace::close(Services& s)
     {
+        releasePosePreview();
         closeForestPreview();
         releaseSceneTexturePicker(s);
         if (!active()) return;
@@ -751,6 +752,7 @@ namespace nx
     {return m_assetBrowser||m_browsing||m_focus==5||m_focus==6||m_focus==9||m_focus==10||m_focus==11||m_focus==12||m_focus==13||m_focus==14||m_focus==15||m_focus==17||m_focus==18||m_focus==20||m_focus==21||m_focus==22||m_focus==23||m_focus==24||m_focus==25||m_focus==26||m_focus==27||m_focus==28||m_focus==29||m_focus==30||m_focus==31||m_focus==32;}
     void BlueprintWorkspace::resetGraphTabs()
     {
+        releasePosePreview();
         m_compileRevision=static_cast<size_t>(-1);m_compileSucceeded=false;
         m_outputEntries.clear();m_diffEntries.clear();m_outputDiff=false;m_outputOpen=false;m_outputQuery.clear();m_outputFirst=0;m_outputSelected=static_cast<size_t>(-1);
         m_locationBack.clear();m_locationForward.clear();m_graphBookmarks.clear();m_restoringLocation=false;
@@ -9818,14 +9820,21 @@ namespace nx
         m_sceneBrowserAsset.clear();m_sceneFirst=m_sceneAssetFirst=0;m_sceneNaming=false;m_focus=22;input.setTyping(false);
         m_status="Select a scene or shared camera sequence.";
     }
+    void BlueprintWorkspace::releasePosePreview()
+    {
+        if(m_poseWorld){destroy(m_poseWorld);m_poseWorld=nullptr;}
+        m_poseEntity=0;m_poseBoundSource.clear();m_poseWorldPath.clear();m_poseOrbit=false;
+    }
     bool BlueprintWorkspace::beginPoseAsset(const std::string& id,Input& input)
     {
+        releasePosePreview();
         if(!m_document.animationPoseAsset(id,m_poseDraft,m_status))return false;
         m_poseAsset=id;m_poseSource=m_document.visualAsset(id)->source;
         m_poseSelected=m_poseWire=m_poseDrag=-1;m_poseTyping=m_poseWeightDrag=false;
         m_poseModels.clear();m_poseModelIndex=0;m_poseModelsListed=m_posePlaying=m_poseScrubbing=false;
         m_posePreview={};m_posePreviewError.clear();m_posePhase=0;m_poseClock=0;
-        m_focus=32;input.setTyping(false);clearWire();m_status="Edit the pose graph, then Apply. Actor assignment is not available yet.";return true;
+        m_poseMeshMode=true;m_poseYaw=0.55f;m_posePitch=0.15f;m_poseZoom=1.f;
+        m_focus=32;input.setTyping(false);clearWire();m_status="Edit the graph, preview a model, then Apply. Assign the saved asset in actor Details.";return true;
     }
     void BlueprintWorkspace::refreshPosePreview(Services& s)
     {
@@ -9858,7 +9867,7 @@ namespace nx
             m_poseModelIndex=0;
         }
         if(m_poseModels.empty()||!s.assets)
-        {m_posePreview={};m_posePreviewError="Import a skeletal model in Media.";return;}
+        {releasePosePreview();m_posePreview={};m_posePreviewError="Import a skeletal model in Media.";return;}
         if(m_posePlaying&&m_posePreview.duration>0)
             m_posePhase=std::fmod(m_posePhase+dt/m_posePreview.duration,1.f);
         auto* asset=s.assets->model(m_poseModels[m_poseModelIndex].c_str());
@@ -9866,8 +9875,41 @@ namespace nx
         StudioPosePreview next;
         if(asset->failed)m_posePreviewError="Model failed to load.";
         else if(!asset->ready||!asset->model)m_posePreviewError="Loading model...";
-        else studioEvaluatePosePreview(m_poseDraft,*asset->model,m_posePhase,next,m_posePreviewError);
-        // No borrowed model pointer survives this frame or project switch.
+        else if(studioEvaluatePosePreview(m_poseDraft,*asset->model,m_posePhase,next,m_posePreviewError))
+        {
+            if(s.host&&s.solids&&asset->model->weights.count())
+            {
+                const auto* current=m_poseWorld?m_poseWorld->space().getAppearance(m_poseEntity):nullptr;
+                if(m_poseWorld&&(m_poseWorldPath!=m_poseModels[m_poseModelIndex]||!current||
+                    current->model!=asset||(current->poseGraph&&current->poseGraph->graph.model!=asset->model)))
+                    releasePosePreview();
+                if(!m_poseWorld)
+                {
+                    m_poseWorld=create<World>(MemTag::Scene,*s.assets,*s.host,"blueprint-pose-preview",16,0);
+                    if(m_poseWorld)
+                    {
+                        auto& space=m_poseWorld->space();space.init(s.solids);
+                        m_poseEntity=m_poseWorld->spawn({});
+                        if(m_poseEntity)space.setModel(m_poseEntity,asset);
+                        if(!m_poseEntity||!space.getAppearance(m_poseEntity))releasePosePreview();
+                        else m_poseWorldPath=m_poseModels[m_poseModelIndex];
+                    }
+                }
+                if(m_poseWorld)
+                {
+                    if(!studioBindPosePreviewActor(m_poseWorld->space(),m_poseEntity,m_poseDraft,m_posePhase,m_poseBoundSource,m_posePreviewError))
+                        releasePosePreview();
+                }
+                else m_posePreviewError="Mesh preview unavailable; showing skeleton.";
+            }
+            else
+            {
+                releasePosePreview();
+                m_posePreviewError="No weighted mesh; showing skeleton.";
+            }
+        }
+        if(!next.count)releasePosePreview();
+        // The private actor holds its own model reference until destroyed.
         s.assets->release(asset);
         m_posePreview=next;
     }
@@ -9875,8 +9917,28 @@ namespace nx
     {
         const auto& preview=m_posePreview;
         c.rect(934,347,224,178,studioCanvas);
-        c.text(*m_font,"LIVE SKELETON / GRAPH OUTPUT",940,350,accent);
-        if(preview.count)
+        c.text(*m_font,m_poseMeshMode&&m_poseWorld?"LIVE MESH":"LIVE SKELETON",940,350,accent);
+        studioButton(c,1080,349,72,22,studioRaised,studioBorder);
+        c.text(*m_font,m_poseMeshMode?"Bones":"Mesh",1116,351,text,Align::Center);
+        if(preview.count&&m_poseMeshMode&&m_poseWorld)
+        {
+            auto& space=m_poseWorld->space();
+            const auto* look=space.getAppearance(m_poseEntity);
+            const auto* model=studioAnimationModel(look);
+            if(model)
+            {
+                const float radius=std::clamp(model->radius,0.05f,10000.f);
+                const float distance=radius*3.8f*m_poseZoom;
+                const float horizontal=distance*std::cos(m_posePitch);
+                const Vec3 focus=model->middle;
+                space.setCamera(focus+Vec3(std::sin(m_poseYaw)*horizontal,distance*std::sin(m_posePitch),std::cos(m_poseYaw)*horizontal),focus,45);
+                space.setFar(std::max(400.f,distance*4.f));space.setShadows(0,0);
+                // Canvas drawing is translated by the modal, but Space's pixel
+                // viewport uses absolute design coordinates.
+                space.draw(c,938+modalX(),375+modalY(),216,146);
+            }
+        }
+        else if(preview.count)
         {
             float minX=preview.joints[0].x,maxX=minX,minY=preview.joints[0].y,maxY=minY;
             for(u32 i=1;i<preview.count;++i)
@@ -9904,16 +9966,28 @@ namespace nx
         c.text(*m_font,m_posePlaying?"Pause":"Play",972,536,text,Align::Center);
         c.rect(1010,541,140,6,studioField);c.circle(1010+140*m_posePhase,544,5,accent);
         c.text(*m_font,(sceneNumber(m_posePhase*100.f)+"% | "+std::to_string(preview.count)+" bones").c_str(),940,565,muted);
-        c.text(*m_font,"Preview only",940,584,muted);
+        c.clip(940,584,214,20);c.text(*m_font,m_poseMeshMode&&m_poseWorld?"Right drag: orbit | Wheel: zoom":m_posePreviewError.empty()?"Preview only":m_posePreviewError.c_str(),940,584,muted);c.noClip();
     }
     void BlueprintWorkspace::updatePoseEditor(Services& s,float x,float y,bool left,bool click)
     {
         auto& input=*s.input;
         refreshPosePreview(s);
-        const auto close=[&](){m_focus=0;input.setTyping(false);m_poseTyping=false;m_poseDrag=m_poseWire=-1;m_poseWeightDrag=m_posePlaying=m_poseScrubbing=false;m_posePreview={};m_assetBrowser=true;m_assetLibrary=true;};
+        const auto close=[&](){releasePosePreview();m_focus=0;input.setTyping(false);m_poseTyping=false;m_poseDrag=m_poseWire=-1;m_poseWeightDrag=m_posePlaying=m_poseScrubbing=false;m_posePreview={};m_assetBrowser=true;m_assetLibrary=true;};
+        if(click&&in(x,y,1080,349,1152,371)){m_poseMeshMode=!m_poseMeshMode;return;}
+        const bool orbit=input.raw().mouseButtons[1]||input.raw().mouseButtons[2];
+        if(m_poseMeshMode&&m_poseWorld&&(m_poseOrbit||in(x,y,938,375,1154,521)))
+        {
+            if(orbit)
+            {
+                if(m_poseOrbit){m_poseYaw+=(x-m_poseOrbitX)*0.012f;m_posePitch=std::clamp(m_posePitch+(y-m_poseOrbitY)*0.012f,-1.4f,1.4f);}
+                m_poseOrbit=true;m_poseOrbitX=x;m_poseOrbitY=y;return;
+            }
+            m_poseOrbit=false;
+            if(input.wheel()!=0){m_poseZoom=std::clamp(m_poseZoom*std::pow(0.88f,std::clamp(input.wheel(),-8.f,8.f)),0.55f,4.f);return;}
+        }
         if(click&&in(x,y,810,115,1150,150))
         {
-            if(!m_poseModels.empty()){m_poseModelIndex=(m_poseModelIndex+1)%m_poseModels.size();m_posePhase=0;}
+            if(!m_poseModels.empty()){releasePosePreview();m_posePreview={};m_poseModelIndex=(m_poseModelIndex+1)%m_poseModels.size();m_posePhase=0;m_poseZoom=1.f;}
             else m_poseModelsListed=false;
             return;
         }
@@ -12339,6 +12413,7 @@ namespace nx
     }
     void BlueprintWorkspace::update(Services& s)
     {
+        if(m_focus!=32&&m_poseWorld)releasePosePreview();
         if(m_visualInput!=27&&!m_sceneTexturePreviews.empty())releaseSceneTexturePicker(s);
         auto& input = *s.input;
         m_caretVisible=std::fmod(s.platform->seconds(),1.0)<0.55||input.typedCount()>0;
@@ -12375,6 +12450,7 @@ namespace nx
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
+            if(m_focus==32){releasePosePreview();m_posePreview={};m_posePlaying=m_poseScrubbing=m_poseTyping=false;m_focus=0;input.setTyping(false);m_assetBrowser=m_assetLibrary=true;m_status="Animation Blueprint draft discarded.";return;}
             if(m_focus==30){releaseRemotePreview(s);m_focus=27;return;}
             if(m_focus==29){m_actorEditName.clear();m_actorEditValue.clear();input.setTyping(false);m_focus=27;return;}
             if(m_focus==28){m_deployField=-1;input.setTyping(false);m_focus=27;return;}
@@ -13856,7 +13932,7 @@ namespace nx
         c.design(kWidth,kHeight);
         if(m_forestWorld){drawForestPreview(c);return;}
         if(m_tileActive){drawTileEditor(c);return;}
-        if(m_actorEditor){drawActorEditor(c);if(!m_visualInput&&!m_actorCollisionMenu)drawClassDock(c);drawStudioMenu(c);drawClassEdit(c);return;}
+        if(m_actorEditor){drawActorEditor(c);if(!m_visualInput&&!m_actorCollisionMenu&&!m_actorPoseMenu)drawClassDock(c);drawStudioMenu(c);drawClassEdit(c);return;}
         c.rect(0,0,kWidth,kHeight,studioCanvas);
         c.gradient(0,0,kWidth,kTop,studioChrome,studioPanel);
         c.rect(0,34,kWidth,1,studioBorder);

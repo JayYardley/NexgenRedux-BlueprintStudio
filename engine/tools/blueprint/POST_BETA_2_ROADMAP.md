@@ -333,3 +333,7 @@ Model components can select a stable Animation Blueprint asset reference; resolv
 ### Actor Animation Blueprint picker and preview transport (development)
 
 The actor component inspector uses a compact scrolling animation asset combo. The actor Animation Studio transport can play/pause/loop and scrub the bound graph in its native skinned viewport without advancing gameplay. This is not yet the independent Animation Blueprint canvas mesh preview. Next verify imported skinned models and export, add graph canvas mesh inspection and state machine authoring.
+
+### Independent Animation Blueprint mesh viewport (development)
+
+The graph editor now previews weighted meshes through an isolated native actor with phase transport and camera orbit/zoom, retaining alternate evaluated skeleton inspection. Invalid drafts do not display the previous mesh. The private preview is destroyed when leaving the editor and does not run gameplay. Next priorities: actual imported model visual acceptance, visual animation state-machine data/runtime and transition authoring, then rig controls, animation events and root motion. No physical hardware validation inferred.

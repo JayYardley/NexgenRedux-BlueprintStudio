@@ -713,6 +713,12 @@ namespace nx
         float m_poseDragX=0,m_poseDragY=0;
         bool m_poseTyping=false,m_poseWeightDrag=false;
         StudioPosePreview m_posePreview;
+        World* m_poseWorld=nullptr;
+        u32 m_poseEntity=0;
+        std::string m_poseBoundSource,m_poseWorldPath;
+        bool m_poseMeshMode=true,m_poseOrbit=false;
+        float m_poseYaw=0.55f,m_posePitch=0.15f,m_poseZoom=1.f,m_poseOrbitX=0,m_poseOrbitY=0;
+        void releasePosePreview();
         std::vector<std::string> m_poseModels;
         std::string m_posePreviewError;
         size_t m_poseModelIndex=0;

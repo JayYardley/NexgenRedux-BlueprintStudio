@@ -222,6 +222,20 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(space.worldPlace(entity).y==actorPlace.y);
     NX_EXPECT(studioSeekPoseGraph(look,0.95f)&&!studioAdvancePoseGraph(look,0.1f,false)&&look->poseGraph->playback.phase==1);
     NX_EXPECT(!studioSeekPoseGraph(look,NAN)&&!studioAdvancePoseGraph(look,-1,true));
+    // The canvas's private actor uses the same native skinning as the runtime.
+    auto canvasAsset=defaultPoseAsset();canvasAsset.nodes[0].kind=PoseGraphKind::Clip;canvasAsset.nodes[0].clip="Move";
+    std::string cachedSource;
+    NX_EXPECT(studioBindPosePreviewActor(space,entity,canvasAsset,0.5f,cachedSource,poseError));
+    NX_EXPECT(space.editorMeshBounds(entity,low,high)&&fabsf(low.y-8)<0.001f);
+    const auto sourceBefore=cachedSource;
+    NX_EXPECT(studioBindPosePreviewActor(space,entity,canvasAsset,0.75f,cachedSource,poseError)&&cachedSource==sourceBefore);
+    NX_EXPECT(space.editorMeshBounds(entity,low,high)&&fabsf(low.y-9)<0.001f);
+    canvasAsset.nodes[0].clip="Missing";
+    NX_EXPECT(!studioBindPosePreviewActor(space,entity,canvasAsset,0,cachedSource,poseError)&&cachedSource==sourceBefore);
+    NX_EXPECT(space.editorMeshBounds(entity,low,high)&&fabsf(low.y-9)<0.001f);
+    canvasAsset.nodes[0].kind=PoseGraphKind::Rest;canvasAsset.nodes[0].clip="";
+    NX_EXPECT(studioBindPosePreviewActor(space,entity,canvasAsset,0,cachedSource,poseError)&&cachedSource!=sourceBefore);
+    NX_EXPECT(space.editorMeshBounds(entity,low,high)&&fabsf(low.y-6)<0.001f);
     space.clearPoseGraph(entity);
     look->model=original;look->animation=-1;
     StudioBonePoint points[3];points[0].screen={10,10};points[0].visible=true;

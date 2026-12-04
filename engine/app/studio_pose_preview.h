@@ -1,5 +1,6 @@
 #pragma once
 #include "scene/pose_graph_runtime.h"
+#include "scene/space.h"
 #include "tools/blueprint/pose_graph_asset.h"
 
 namespace nx
@@ -11,6 +12,28 @@ namespace nx
         u32 count=0;
         float duration=0;
     };
+
+    // Rebind only when the validated draft or underlying model changes.
+    // The cache key belongs to the private preview actor, not the document.
+    inline bool studioBindPosePreviewActor(Space& space,u32 id,const PoseGraphAsset& asset,float phase,std::string& boundSource,std::string& error)
+    {
+        auto* look=space.getAppearance(id);
+        const auto* model=look&&look->model?look->model->model:nullptr;
+        if(!model){error="Preview model is not loaded.";return false;}
+        if(!std::isfinite(phase)){error="Invalid preview phase.";return false;}
+        std::string source;
+        if(!writePoseAsset(asset,source,error))return false;
+        if(!look->poseGraph||look->poseGraph->graph.model!=model||source!=boundSource)
+        {
+            PoseGraphDraft draft;
+            if(!lowerPoseAsset(asset,draft,error)||!space.setPoseGraph(id,draft,error))return false;
+            boundSource=std::move(source);
+        }
+        const float wanted=std::clamp(phase,0.f,1.f);
+        if(look->poseGraph->playback.phase!=wanted&&!space.seekActorPoseGraph(id,wanted))
+        {error="Cannot seek preview pose.";return false;}
+        error.clear();return true;
+    }
 
     inline bool studioEvaluatePosePreview(const PoseGraphAsset& asset,const ModelData& model,float phase,StudioPosePreview& out,std::string& error)
     {
