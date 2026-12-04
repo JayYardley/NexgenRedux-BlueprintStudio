@@ -487,7 +487,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2033);
+    NX_EXPECT(blueprintCatalogue().size()==2056);
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
@@ -840,10 +840,12 @@ NX_TEST(nativeBuiltinOperatorsHaveConsistentTypedPinsAndCompile)
         bool authored=doc.addNode(0,spec.id,0,0,error)&&doc.addNode(0,setter,0,0,error)&&
             doc.connect(0,0,"then",2,"in",error)&&doc.connect(0,1,"result",2,"value",error);
         for(const auto& p:spec.inputs)
-            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"hello":p.type=="bool"?"true":p.type=="Vec3"?"1,2,3":p.type=="Vec2"?"1,2":"2",error);
-        NX_EXPECT(authored&&compileBlueprint(doc,source,error));
+            authored=authored&&doc.setInputValue(0,1,p.name,p.type=="string"?"hello":p.type=="bool"?"true":p.type=="Vec3"?"1,2,3":p.type=="Vec2"?"1,2":p.type=="Quat"?"0,0,0,1":"2",error);
+        const bool compiled=authored&&compileBlueprint(doc,source,error);
+        if(!compiled)NX_ERROR("Operator %s: %s",spec.id.c_str(),error.c_str());
+        NX_EXPECT(compiled);
     }
-    NX_EXPECT(operators==114);
+    NX_EXPECT(operators==116);
 }
 
 NX_TEST(nativeProjectScreensOwnTheirStateAndFunctions)
@@ -3732,4 +3734,12 @@ NX_TEST(nativeQuaternionPinsAndFieldsRoundTrip)
     NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument restored;
     NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
     NX_EXPECT(source.find("Quat bp_var_rotation")!=std::string::npos&&source.find("Quat(Vec3(")!=std::string::npos);
+    NX_EXPECT(restored.graphs[0].nodes[2].kind=="var:set:Quat");
+    NX_EXPECT(restored.editVariableDeclaration("Screen","global orientation:Quat=0,0,0,1",error));
+    NX_EXPECT(restored.addVariableNode(0,"orientation",true,true,0,0,error));
+    NX_EXPECT(restored.addVariableNode(0,"rotation",false,false,0,0,error));
+    NX_EXPECT(restored.connect(0,2,"then",3,"in",error)&&restored.connect(0,4,"value",3,"value",error));
+    NX_EXPECT(restored.addVariableNode(0,"orientation",true,false,0,0,error));
+    NX_EXPECT(restored.serialize(bytes,error)&&compileBlueprint(restored,source,error));
+    NX_EXPECT(source.find("Quat bp_global_orientation")!=std::string::npos&&source.find("bp_global_orientation = bp_var_rotation")!=std::string::npos);
 }

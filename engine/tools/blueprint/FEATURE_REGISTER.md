@@ -826,3 +826,7 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 ### Beta 9 native quaternion value pins (development)
 
 - 3cb6564 passed Quick 47290248037 and Windows Development 47290248051. Add native Quat values to typed fields/globals, function signatures, Select and local capture; XYZW numeric components and identity defaults in the editor. Add native construction from components, Euler or axis-angle, composition, vector rotation, inverse, normalization, slerp, directions and angle comparison. Separate quaternion shader and mesh-copy nodes preserve existing Euler IDs, with normalized rotations at their runtime sinks. Add document round-trip and native instancing regression. No automatic Vec3 casts, arbitrary arrays, full reverse importer support, visual/hardware certification or release; exact new Quick and Windows results pending.
+
+### Beta 9 quaternion regression repair
+
+- Quick 47292811480 and Windows Development 47292811472 compiled but failed the new named quaternion field connection, generic operator tests and catalogue count. Use explicit ordinary value-type field/global get/set nodes rather than the custom-object typed resolver; retain all quaternion operations and test their inputs using identity XYZW, log failing operator IDs, check the exact increased 2056 catalogue entries and 116 operators. Extend named field/global round-trip assertions. Terrain/instancing runtime passed on the previous revision. No release or verification gate changes; exact corrected runs pending.

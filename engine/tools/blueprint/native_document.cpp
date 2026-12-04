@@ -150,6 +150,8 @@ namespace nx
             {"global:set:double","Set double global","Module variables","in:exec|value:double","then:exec"},
             {"global:get:string","Get string global","Module variables","","value:string"},
             {"global:set:string","Set string global","Module variables","in:exec|value:string","then:exec"},
+            {"global:get:Quat","Get quaternion global","Module variables","","value:Quat"},
+            {"global:set:Quat","Set quaternion global","Module variables","in:exec|value:Quat","then:exec"},
             {"var:get:bool","Get bool variable","Variables","","value:bool"},
             {"var:set:bool","Set bool variable","Variables","in:exec|value:bool","then:exec"},
             {"var:get:int","Get int variable","Variables","","value:int"},
@@ -172,6 +174,8 @@ namespace nx
             {"var:set:Vec3","Set Vec3 variable","Variables","in:exec|value:Vec3","then:exec"},
             {"var:get:Color","Get Color variable","Variables","","value:Color"},
             {"var:set:Color","Set Color variable","Variables","in:exec|value:Color","then:exec"},
+            {"var:get:Quat","Get quaternion variable","Variables","","value:Quat"},
+            {"var:set:Quat","Set quaternion variable","Variables","in:exec|value:Quat","then:exec"},
             {"create:pixels","Create pixels","Pixels","in:exec|width:uint|height:uint","then:exec|result:Pixels@","Pixels","","","","Pixels@","","in:width|in:height"},
             {"create:random","Create seeded random","Random","in:exec|seed:uint","then:exec|result:Random@","Random","","","","Random@","","in:seed"},
             {"create:playlist","Create music playlist","Playlist","in:exec","then:exec|result:Playlist@","Playlist","","","","Playlist@"},
@@ -4589,7 +4593,7 @@ namespace nx
             for(const auto& f:vars)if(f.name==variableName){type=f.type;break;}
         }
         if(setter&&!blueprintArrayElement(type).empty()){error="Use array element operations rather than whole-array assignment.";return false;}
-        const auto kind=(customTypeName(type)||customArrayType(type)||classTypeName(type)||type=="Quat"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@")?std::string(global?"typed:global:":"typed:field:")+(setter?"set":"get"):std::string(global?"global:":"var:")+(setter?"set:":"get:")+type;
+        const auto kind=(customTypeName(type)||customArrayType(type)||classTypeName(type)||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@")?std::string(global?"typed:global:":"typed:field:")+(setter?"set":"get"):std::string(global?"global:":"var:")+(setter?"set:":"get:")+type;
         if(type.empty()||!blueprintSpec(kind)||!context(g.name,kind,g.owner)){error="Variable is not available in this graph.";return false;}
         std::string id;do{id="n"+std::to_string(++m_nextId);}while(std::any_of(g.nodes.begin(),g.nodes.end(),[&](const Node& n){return n.id==id;}));
         Node added{id,kind,variableName,x,y};added.displayName=nodeDisplayName(graph,added);record(graph);g.nodes.push_back(std::move(added));error.clear();return true;
