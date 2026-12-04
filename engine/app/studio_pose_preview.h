@@ -19,17 +19,7 @@ namespace nx
         PoseGraphScratch scratch;Mat4 component[kModelBones];
         if(!evaluatePoseGraph(bound,phase,scratch,component)){error="Cannot evaluate pose.";return false;}
         StudioPosePreview next;next.count=model.bones.count();
-        // Match the graph's shared normalized phase; interpolate cycle lengths
-        // through the same slot plan as the skeletal poses.
-        float durations[kPoseGraphSlots]{};
-        for(unsigned i=0;i<bound.count;++i)
-        {
-            const auto& step=bound.steps[i];
-            if(step.kind==PoseGraphKind::Rest||step.kind==PoseGraphKind::Clip)durations[step.dest]=step.length;
-            else if(step.kind==PoseGraphKind::Blend)
-                durations[step.dest]=durations[step.a]+(durations[step.b]-durations[step.a])*step.weight;
-            else if(step.kind==PoseGraphKind::LocalToComponent)next.duration=durations[step.a];
-        }
+        next.duration=bound.duration;
         for(u32 i=0;i<next.count;++i)
         {
             const auto v=component[i].transformPoint({0,0,0});

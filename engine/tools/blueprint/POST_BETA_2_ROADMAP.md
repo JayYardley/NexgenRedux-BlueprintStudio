@@ -317,3 +317,7 @@ Project library creates and opens Animation Blueprint assets in a native graph e
 ### Live pose graph inspection (development)
 
 Animation Blueprint canvas now evaluates its draft against a selectable imported model and shows actual joint output, with synchronized phase playback/scrubbing and missing-clip diagnostics. This is editor-only skeletal inspection, not yet a skinned actor preview or gameplay asset binding.
+
+### Pose graph playback and skinning contract (development)
+
+Bound graphs now share a computed cycle duration across preview and runtime helpers; independent instance clocks can seek, pause, loop or stop at the end. The native evaluator exposes distinct component-joint and inverse-bind skin outputs, keeping caller-owned scratch. Next integrate explicit actor asset assignment and lifetime-safe binding with native Appearance/renderer, then export and verify actual skinned preview and console resource use. This slice does not activate pose graphs in gameplay.

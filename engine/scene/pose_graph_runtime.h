@@ -18,6 +18,7 @@ namespace nx
         const ModelData* model=nullptr; // borrowed; caller owns model lifetime
         BoundPoseStep steps[kPoseGraphNodes]{};
         unsigned count=0;
+        float duration=0; // synchronized cycle length, computed once at binding
     };
     struct PoseGraphScratch
     {
@@ -43,6 +44,7 @@ namespace nx
             if(parent!=-1){error="Invalid skeleton parent.";return false;}
         }
         BoundPoseGraph candidate;candidate.model=&model;candidate.count=plan.count;
+        float durations[kPoseGraphSlots]{};
         for(unsigned i=0;i<plan.count;++i)
         {
             const auto& step=plan.steps[i];auto& bound=candidate.steps[i];
@@ -58,12 +60,56 @@ namespace nx
                 for(u32 j=0;j<animation.count;++j)
                 {
                     const auto& channel=model.channels[animation.first+j];
-                    if(!channel.count||!channel.times||!channel.values){error="Invalid animation channel.";return false;}
+                    if(!channel.count||!channel.times||!channel.values||channel.bone>=model.bones.count()||
+                       (channel.path!=ModelPath::Place&&channel.path!=ModelPath::Turn&&channel.path!=ModelPath::Size))
+                    {error="Invalid animation channel.";return false;}
                 }
                 bound.length=animation.length;
             }
+            if(step.kind==PoseGraphKind::Rest||step.kind==PoseGraphKind::Clip)
+                durations[step.dest]=bound.length;
+            else if(step.kind==PoseGraphKind::Blend)
+                durations[step.dest]=durations[step.a]+(durations[step.b]-durations[step.a])*step.weight;
+            else if(step.kind==PoseGraphKind::LocalToComponent)
+                candidate.duration=durations[step.a];
         }
         out=candidate;error.clear();return true;
+    }
+
+    // Small per-instance transport; graph/model and scratch ownership stay separate.
+    // A rest-only or zero-duration graph remains stationary. Invalid edits never
+    // alter the clock; paused and completed non-looping instances retain their pose.
+    struct PoseGraphPlayback
+    {
+        float phase=0;
+        float speed=1;
+        bool playing=true,loop=true;
+    };
+
+    inline bool seekPoseGraph(PoseGraphPlayback& playback,float phase)
+    {
+        if(!std::isfinite(phase))return false;
+        playback.phase=std::clamp(phase,0.f,1.f);return true;
+    }
+
+    inline bool advancePoseGraph(const BoundPoseGraph& graph,PoseGraphPlayback& playback,float seconds)
+    {
+        if(!graph.model||!graph.count||!std::isfinite(graph.duration)||graph.duration<0||
+           !std::isfinite(seconds)||seconds<0||!std::isfinite(playback.phase)||
+           playback.phase<0||playback.phase>1||!std::isfinite(playback.speed)||playback.speed<0)return false;
+        if(!playback.playing||graph.duration==0||seconds==0||playback.speed==0)return true;
+        // Double intermediate avoids overflow for finite float inputs and
+        // supports crossing multiple cycles without a loop per crossing.
+        const double next=static_cast<double>(playback.phase)+
+            static_cast<double>(seconds)*static_cast<double>(playback.speed)/static_cast<double>(graph.duration);
+        if(playback.loop)
+            playback.phase=static_cast<float>(std::fmod(next,1.0));
+        else if(next>=1.0)
+        {
+            playback.phase=1;playback.playing=false;
+        }
+        else playback.phase=static_cast<float>(next);
+        return true;
     }
 
     // A synchronized normalized phase is supplied by the owning instance.
@@ -94,6 +140,17 @@ namespace nx
                 case PoseGraphKind::Output:break;
             }
         }
+        return true;
+    }
+
+    // Native renderer/bender expects inverse-bind skin matrices, while sockets
+    // and skeleton inspection need component joints. Reuse the same evaluation
+    // and native multiplication order, without another pose buffer.
+    inline bool evaluatePoseGraphSkin(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,Mat4 (&skin)[kModelBones])
+    {
+        if(!evaluatePoseGraph(graph,phase,scratch,skin))return false;
+        for(u32 i=0;i<graph.model->bones.count();++i)
+            skin[i]=skin[i]*graph.model->bones[i].inverseBind;
         return true;
     }
 }

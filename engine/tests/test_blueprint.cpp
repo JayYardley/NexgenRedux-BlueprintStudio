@@ -76,6 +76,8 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     ModelData model;ModelBone root{},child{};
     root.parent=-1;root.turn={0,0,0,1};root.size={1,1,1};root.place={1,0,0};
     child.parent=0;child.turn={0,0,0,1};child.size={1,1,1};child.place={0,2,0};
+    root.inverseBind=compose({-1,0,0},root.turn,root.size);
+    child.inverseBind=compose({-1,-2,0},child.turn,child.size);
     model.bones.push(root);model.bones.push(child);
     ModelAnimation clip{};clip.length=2;clip.count=1;clip.root=-1;
     ModelChannel channel{};channel.bone=1;channel.path=ModelPath::Place;channel.count=2;
@@ -102,6 +104,36 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     {
         const auto rootJoint=component[0].transformPoint({0,0,0}),childJoint=component[1].transformPoint({0,0,0});
         NX_EXPECT(fabsf(rootJoint.x-1)<0.001f&&fabsf(childJoint.y-3)<0.001f);
+        NX_EXPECT(bound.duration==1);
+        PoseGraphPlayback first,second;second.loop=false;
+        NX_EXPECT(advancePoseGraph(bound,first,0.25f)&&first.phase==0.25f&&second.phase==0);
+        NX_EXPECT(advancePoseGraph(bound,first,2)&&first.phase==0.25f);
+        NX_EXPECT(advancePoseGraph(bound,second,2)&&second.phase==1&&!second.playing);
+        NX_EXPECT(advancePoseGraph(bound,second,1)&&second.phase==1);
+        NX_EXPECT(!seekPoseGraph(first,NAN)&&first.phase==0.25f);
+        NX_EXPECT(!advancePoseGraph(bound,first,-1)&&first.phase==0.25f);
+        first.playing=false;
+        NX_EXPECT(advancePoseGraph(bound,first,1)&&first.phase==0.25f);
+        NX_EXPECT(seekPoseGraph(first,0.5f)&&first.phase==0.5f);
+        Mat4 skin[kModelBones];
+        NX_EXPECT(evaluatePoseGraphSkin(bound,first.phase,scratch,skin));
+        const auto skinRoot=skin[0].transformPoint({0,0,0}),skinChild=skin[1].transformPoint({0,0,0});
+        NX_EXPECT(fabsf(skinRoot.x)<0.001f&&fabsf(skinChild.y-1)<0.001f);
+        auto single=pose;single.count=3;
+        single.nodes[1]={PoseGraphKind::LocalToComponent,0};
+        single.nodes[2]={PoseGraphKind::Output,1};
+        BoundPoseGraph singleBound;
+        NX_EXPECT(bindPoseGraph(single,model,singleBound,poseError)&&singleBound.duration==2);
+        if(singleBound.model)
+        {
+            Mat4 stock[kModelBones];model.pose(0,1,stock);
+            NX_EXPECT(evaluatePoseGraphSkin(singleBound,0.5f,scratch,skin));
+            NX_EXPECT(fabsf(skin[1].transformPoint({0,0,0}).y-stock[1].transformPoint({0,0,0}).y)<0.001f);
+        }
+        auto restOnly=single;restOnly.nodes[0]={PoseGraphKind::Rest};
+        BoundPoseGraph staticBound;
+        NX_EXPECT(bindPoseGraph(restOnly,model,staticBound,poseError)&&staticBound.duration==0);
+        NX_EXPECT(advancePoseGraph(staticBound,first,1)&&first.phase==0.5f);
         NX_EXPECT(!evaluatePoseGraph(bound,NAN,scratch,component));
         auto bad=pose;bad.nodes[0].clip="missing";
         NX_EXPECT(!bindPoseGraph(bad,model,bound,poseError)&&bound.model==&model);
