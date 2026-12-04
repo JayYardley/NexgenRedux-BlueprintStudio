@@ -6,7 +6,7 @@
 #import <GameController/GameController.h>
 
 #include "base/log.h"
-#include "gpu/gl/gl_window.h"
+#include "platform/gl_window.h"
 #include "platform/machines.h"
 #include "platform/posix/platform_posix.h"
 
@@ -482,6 +482,7 @@ namespace nx
                 {
                     if (m_window)
                     {
+                        m_input.settle();
                         NSEvent* event = nil;
                         while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantPast] inMode:NSDefaultRunLoopMode dequeue:YES]) != nil)
                         {
@@ -492,8 +493,7 @@ namespace nx
                         if (!m_delegate->focused)
                         {
                             // Key-ups go elsewhere, so nothing may stay held.
-                            memset(m_input.keys, 0, sizeof(m_input.keys));
-                            memset(m_input.mouseButtons, 0, sizeof(m_input.mouseButtons));
+                            m_input.releaseAll();
                         }
                         if (m_pointer != nil && m_delegate->focused && !m_locked)
                         {
@@ -631,6 +631,22 @@ namespace nx
                 x = static_cast<int>(frame.origin.x);
                 y = static_cast<int>(top - frame.origin.y - frame.size.height);
                 return true;
+            }
+
+            // Enough of its top to take hold of, on a display that is there, as on Windows. Places are in points, from the
+            // first display's top left; its size is in pixels, taken as points here, which only makes the strip wider.
+            bool onScreen(int x, int y, u32 width, u32 height) const override
+            {
+                const CGFloat top = [[[NSScreen screens] firstObject] frame].size.height;
+                const NSRect strip = NSMakeRect(x, top - y - 40, width, 40);
+                for (NSScreen* screen in [NSScreen screens])
+                {
+                    if (NSIntersectsRect(strip, [screen frame]))
+                    {
+                        return height > 0;
+                    }
+                }
+                return false;
             }
 
             bool setWindowPlace(int x, int y) override
@@ -859,7 +875,7 @@ namespace nx
                     {
                         break;
                     }
-                    m_input.keys[static_cast<size_t>(translateKey([event keyCode]))] = type == NSEventTypeKeyDown;
+                    m_input.press(translateKey([event keyCode]), type == NSEventTypeKeyDown);
                     if (type == NSEventTypeKeyDown)
                     {
                         NSString* text = [event characters];
@@ -873,12 +889,11 @@ namespace nx
                             }
                         }
                     }
-                    m_input.keys[static_cast<size_t>(Key::None)] = false;
                     return;
                 case NSEventTypeFlagsChanged:
-                    m_input.keys[static_cast<size_t>(Key::Shift)] = ([event modifierFlags] & NSEventModifierFlagShift) != 0;
-                    m_input.keys[static_cast<size_t>(Key::Control)] = ([event modifierFlags] & NSEventModifierFlagControl) != 0;
-                    m_input.keys[static_cast<size_t>(Key::Alt)] = ([event modifierFlags] & NSEventModifierFlagOption) != 0;
+                    m_input.press(Key::Shift, ([event modifierFlags] & NSEventModifierFlagShift) != 0);
+                    m_input.press(Key::Control, ([event modifierFlags] & NSEventModifierFlagControl) != 0);
+                    m_input.press(Key::Alt, ([event modifierFlags] & NSEventModifierFlagOption) != 0);
                     break;
                 case NSEventTypeMouseMoved:
                 case NSEventTypeLeftMouseDragged:
@@ -1024,7 +1039,7 @@ namespace nx
                 const NSPoint at = [view convertPoint:[event locationInWindow] fromView:nil];
                 if (!down || NSPointInRect(at, [view bounds]))
                 {
-                    m_input.mouseButtons[button] = down;
+                    m_input.pressButton(button, down);
                 }
             }
 
@@ -1085,6 +1100,20 @@ namespace nx
             PadHaptics m_haptics[kMaxPads];
 
             // The same order as readPads gives them.
+            int padBattery(u32 pad) const override
+            {
+                @autoreleasepool
+                {
+                    GCController* controller = pad < kMaxPads ? controllerAt(pad) : nil;
+                    GCDeviceBattery* battery = controller != nil ? [controller battery] : nil;
+                    if (battery == nil || [battery batteryState] == GCDeviceBatteryStateUnknown)
+                    {
+                        return -1;
+                    }
+                    return static_cast<int>([battery batteryLevel] * 100.0f + 0.5f);
+                }
+            }
+
             static GCController* controllerAt(u32 pad)
             {
                 u32 next = 0;

@@ -13,9 +13,9 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [x] `README.md` — retained canonical Studio README; updated exact upstream archive
 - [x] `docs/Guide.md` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `docs/ScriptReference.md` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
-- [ ] `engine/CMakeLists.txt`
+- [x] `engine/CMakeLists.txt` — manually reconciled conflict hunks against bbe4102; compile pending
 - [x] `engine/README.md` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
-- [ ] `engine/app/main.cpp`
+- [x] `engine/app/main.cpp` — manually reconciled conflict hunks against bbe4102; compile pending
 - [x] `engine/assets/assets.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/assets/assets.h` — non-overlapping line changes combined; compile pending
 - [x] `engine/audio/audio.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
@@ -34,7 +34,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [ ] `engine/bindings/bindings.h`
 - [x] `engine/canvas/canvas.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/canvas/canvas.h` — non-overlapping line changes combined; compile pending
-- [ ] `engine/cmake/CheckSelfContained.cmake`
+- [x] `engine/cmake/CheckSelfContained.cmake` — manually reconciled conflict hunks against bbe4102; compile pending
 - [x] `engine/cmake/Xbox360.cmake` — upstream xcam library added to existing link list; compile pending
 - [x] `engine/gpu/d3d11/d3d11_device.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/gpu/d3d11/shaders/mesh.hlsl` — upstream unchanged since bbe4102; retain Studio blob
@@ -45,7 +45,7 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [x] `engine/gpu/gl/gl_device.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/gpu/gl/gl_window.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/gpu/gl/mesh_shaders.h` — upstream unchanged since bbe4102; retain Studio blob
-- [ ] `engine/gpu/gpu.h`
+- [x] `engine/gpu/gpu.h` — manually reconciled conflict hunks against bbe4102; compile pending
 - [x] `engine/gpu/mesh_uniforms.h` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/gpu/null/null_device.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/input/input.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
@@ -56,13 +56,13 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [x] `engine/platform/console_none.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/platform/linux/platform_linux.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/platform/machines.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
-- [ ] `engine/platform/macos/platform_macos.mm`
+- [x] `engine/platform/macos/platform_macos.mm` — manually reconciled conflict hunks against bbe4102; compile pending
 - [x] `engine/platform/platform.h` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/platform/posix/platform_posix.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/platform/posix/platform_posix.h` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/platform/stubs/xbox360.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/platform/uwp/platform_uwp.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
-- [ ] `engine/platform/win32/platform_win32.cpp`
+- [x] `engine/platform/win32/platform_win32.cpp` — manually reconciled conflict hunks against bbe4102; compile pending
 - [x] `engine/platform/windows/platform_windows.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/platform/windows/platform_windows.h` — non-overlapping line changes combined; compile pending
 - [x] `engine/platform/xbox360/machine_xbox360.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
@@ -78,10 +78,10 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [x] `engine/scene/space_load.cpp` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/scene/voxels.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/scene/world.h` — native Git merge did not report a textual conflict; semantic review and compile pending
-- [ ] `engine/screens/screens.cpp`
+- [x] `engine/screens/screens.cpp` — manually reconciled conflict hunks against bbe4102; compile pending
 - [x] `engine/screens/screens.h` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
-- [ ] `engine/script/script_host.cpp`
-- [ ] `engine/script/script_host.h`
+- [x] `engine/script/script_host.cpp` — manually reconciled conflict hunks against bbe4102; compile pending
+- [x] `engine/script/script_host.h` — manually reconciled conflict hunks against bbe4102; compile pending
 - [x] `engine/tests/rig.h` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [ ] `engine/tests/test_audio.cpp`
 - [x] `engine/tests/test_engine.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
@@ -97,11 +97,11 @@ Stage 1: 102 paths changed solely upstream copied verbatim by Git object ID, inc
 - [x] `engine/tools/cook/music.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [x] `engine/ui/draw.cpp` — native Git merge did not report a textual conflict; semantic review and compile pending
 - [ ] `engine/ui/theme.cpp`
-- [ ] `engine/ui/ui.cpp`
-- [ ] `engine/ui/ui.h`
+- [x] `engine/ui/ui.cpp` — manually reconciled conflict hunks against bbe4102; compile pending
+- [x] `engine/ui/ui.h` — manually reconciled conflict hunks against bbe4102; compile pending
 - [x] `engine/video/video.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/video/video.h` — non-overlapping line changes combined; compile pending
-- [ ] `engine/gpu/d3d12/d3d12_device.cpp`
+- [x] `engine/gpu/d3d12/d3d12_device.cpp` — manually reconciled conflict hunks against bbe4102; compile pending
 - [x] `engine/gpu/metal/metal_device.mm` — baseline-aware native three-way text merge succeeded; semantic review and compile pending
 - [x] `engine/gpu/spirv/shader_compiler.cpp` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
 - [x] `engine/gpu/spirv/shader_compiler.h` — Beta 9 blob matches previously integrated upstream bbe4102 exactly; advance to latest upstream blob
@@ -233,3 +233,5 @@ Previously integrated upstream baseline bbe4102 is an ancestor of e583a07b. Nonc
 - `engine/gpu/vulkan/vulkan_device.cpp`
 
 Media reconciliation: the prior pin is historical and remains recoverable at 6f4235eec315a32f4bb4f7eee2f7a6805360a819. All 100 permanent IDs and all 243 catalogued assets exist at bd51a2a45aa57558f651600d5bf2297c1567ba4b; 14 demo scripts differ, so behavioral/import certification requires the new native audit. Original upstream demos stay read-only; private editable templates and Save As policy unchanged.
+
+Reviewed interfaces: preserve Windows discovery, native Studio launch and preview overlays, screen fingerprinting, lightmap meshes and descriptor capacity; integrate web fetch flags, quick input press semantics, touch overlay, native cleanup, UI keyboard lift, and shared GPU helpers. Exact build and interactive verification still pending.

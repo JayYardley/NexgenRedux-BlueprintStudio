@@ -332,6 +332,7 @@ namespace nx
         float m_x = 0, m_y = 0, m_w = 1280, m_h = 720;
         unsigned m_designResolution=4; // no linked design by default
         float m_inputOffsetX=0,m_inputOffsetY=0,m_inputScaleX=1,m_inputScaleY=1;
+        float m_lift = 0;   // how far it is moved up, to keep what is typed into above the system's keyboard
         bool m_dirty = true;
         bool m_drawn = false;
         float m_time = 0;
