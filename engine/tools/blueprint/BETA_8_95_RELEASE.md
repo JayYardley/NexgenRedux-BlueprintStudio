@@ -1,6 +1,8 @@
 # Blueprint Studio Beta 8.95 — Windows release
 
-**Status: CI and interactive acceptance pending.**
+**Status: Development Quick and Windows CI passed; numbered release CI and interactive acceptance pending.**
+
+Development verification at `a3cb860`: [Quick](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/47236096750) and [Windows Development](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/47236096764) both passed. These are prerequisite evidence only; the numbered release must pass its own exact-commit checks.
 
 ## Scope
 - Source baseline: published Beta 8.9 `1307d33d8e28624d3a8574407406f729248b8547`.
