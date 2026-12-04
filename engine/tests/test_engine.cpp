@@ -359,10 +359,30 @@ NX_TEST(canvasBatches)
     w.device->endFrame();
     NX_EXPECT(w.canvas.draws() == 5 && w.device->stats().rejected == 0);
 
+#if defined(NX_GPU_DESKTOP_STREAM)
+    // A busy four-pane authoring frame must not exhaust the old 65536-vertex
+    // stream before its popup menus are drawn. Flush each pane separately.
+    w.device->beginFrame({});
+    w.canvas.begin();
+    for (int pane = 0; pane < 4; ++pane)
+    {
+        for (int i = 0; i < 4000; ++i)
+        {
+            w.canvas.rect(0, 0, 1, 1, {});
+        }
+        w.canvas.clip(0, 0, 1280, 720);
+        w.canvas.noClip();
+    }
+    w.canvas.rect(10, 10, 200, 28, {});
+    w.canvas.end();
+    w.device->endFrame();
+    NX_EXPECT(w.device->stats().vertices == 96006 && w.device->stats().rejected == 0);
+#endif
+
     // Far too much in one frame is left out, not written past the end.
     w.device->beginFrame({});
     w.canvas.begin();
-    for (int i = 0; i < 40000; i++)
+    for (u32 i = 0; i < gpu::kStreamVertices / 6 + 1024; i++)
     {
         w.canvas.rect(0, 0, 1, 1, {});
     }

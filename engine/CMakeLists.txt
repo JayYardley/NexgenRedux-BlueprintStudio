@@ -97,6 +97,11 @@ endif()
 add_library(nx_gpu STATIC gpu/null/null_device.cpp gpu/backends.cpp)
 target_link_libraries(nx_gpu PUBLIC nx_base)
 nx_options(nx_gpu)
+# Desktop authoring can draw four viewports, their overlays and the editor
+# chrome in one frame. Do not expand the stream on constrained game targets.
+if(NX_PLATFORM MATCHES "^(win32|linux|macos)$" OR NX_HEADLESS_TESTS)
+  target_compile_definitions(nx_gpu PUBLIC NX_GPU_DESKTOP_STREAM=1)
+endif()
 if(XBOXOG)
   target_sources(nx_gpu PRIVATE gpu/d3d8/d3d8_device.cpp)
   target_compile_definitions(nx_gpu PUBLIC NX_GPU_D3D8)

@@ -400,7 +400,11 @@ namespace nx::gpu
     };
 
     // Vertices that stream() can take in one frame.
+#if defined(NX_GPU_DESKTOP_STREAM)
+    constexpr u32 kStreamVertices = 262144; // 6 MiB per stream buffer, desktop authoring only
+#else
     constexpr u32 kStreamVertices = 65536;
+#endif
     // Largest texture side that every target supports.
     constexpr u32 kMaxTextureSize = 2048;
     constexpr u32 kStreamFull = 0xFFFFFFFFu;

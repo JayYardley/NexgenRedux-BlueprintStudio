@@ -255,3 +255,5 @@ The original sanitizer run also failed on the relocated formats header, already 
 ## Verification corrections
 
 Run 47264247856: eight of ten jobs passed. The engine unit suite reported 221 tests and 29075 checks with zero assertion failures, then LeakSanitizer found a 237-byte allocation from addPadMappings. Fix registry ownership without invalidating live pad pointers or bypassing tagged allocation accounting; regression covers replacement and addition. The first-person GUI shard created the expanded starter successfully but stopped on stale Beta 8-era graph and actor counts. Update its checks to 15 graphs, 26 placed actors, weapon functions and named expanded arena actors; preserve interaction and export checks. All release gates remain enabled. Reverification required before promotion.
+
+Run 47267248009 passed the corrected sanitizer and nine of ten jobs. Interaction reached the exit-four-viewports menu but repeated stream exhaustion prevented it from being painted. Desktop-only stream capacity is expanded, with a multi-pane draw regression and preserved overflow guard. Console/mobile/web limits unchanged; GUI revalidation outstanding.
