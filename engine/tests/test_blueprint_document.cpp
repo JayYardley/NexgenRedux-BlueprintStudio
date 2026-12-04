@@ -3315,6 +3315,31 @@ NX_TEST(nativeImportVectorArithmeticAndNativeMethods)
     std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
 }
 
+NX_TEST(nativeImportConstInputReferences)
+{
+    BlueprintDocument doc,reopened;std::string error,source,bytes;
+    const char* original=R"(class ReferenceDemo : Screen {
+        array<float> samples={2.0f,3.0f};
+        float magnitude(const Vec3 &in position) { return position.length(); }
+        float sample(const array<float> &in values) { return values[0]+values[1]; }
+        void tell(const string &in label) { Save::set("ref",label); }
+        void onEnter() {
+            if(magnitude(Vec3(3,4,0))>4.99f && sample(samples)>4.99f) tell("ok");
+        }
+    })";
+    if(!importBlueprintScreen(original,doc,error)||!doc.serialize(bytes,error)||!reopened.load(bytes.data(),bytes.size(),error)||!compileBlueprint(reopened,source,error))
+    {NX_ERROR("Read-only references: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(source.find("const Vec3 &in bp_arg_position")!=std::string::npos&&source.find("const array<float> &in bp_arg_values")!=std::string::npos&&source.find("const string &in bp_arg_label")!=std::string::npos);
+    const auto* fn=reopened.function("Screen","magnitude");NX_EXPECT(fn&&fn->parameters.size()==1&&fn->parameters[0].constRef);if(!fn)return;
+    const auto index=static_cast<size_t>(fn-reopened.graphs.data());
+    NX_EXPECT(reopened.functionSignature(index)=="float(position:const Vec3 &in)"&&reopened.editFunctionSignature(index,reopened.functionSignature(index),error));
+    for(const char* bad:{"class Bad : Screen {void f(Vec3 &out p){}}","class Bad : Screen {void f(const Vec3 &in p){p=Vec3();}}","class Bad : Screen {void f(const array<float> &in p){p[0]=1.0f;}}","class Bad : Screen {void f(const array<float> &in p){p.resize(1);}}"})
+    {
+        NX_EXPECT(!importBlueprintScreen(bad,doc,error));
+        std::string after;NX_EXPECT(doc.serialize(after,error)&&after==bytes);
+    }
+}
+
 NX_TEST(nativeImportChainedPureMemberReads)
 {
     BlueprintDocument doc,reopened;std::string error,source,bytes;

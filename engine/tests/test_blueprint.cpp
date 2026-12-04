@@ -3477,6 +3477,30 @@ NX_TEST(nativeImportedVectorArithmeticMatchesOriginal)
     }
 }
 
+NX_TEST(nativeImportedConstInputReferencesMatchOriginal)
+{
+    const std::string original=R"(class ReferenceDemo : Screen {
+        array<float> samples={2.0f,3.0f};
+        float magnitude(const Vec3 &in position) { return position.length(); }
+        float sample(const array<float> &in values) { return values[0]+values[1]; }
+        void tell(const string &in label) { Save::set("ref",label); }
+        void onEnter() {
+            if(magnitude(Vec3(3,4,0))>4.99f && sample(samples)>4.99f) tell("ok");
+        }
+    })";
+    BlueprintDocument doc;std::string error,generated;
+    if(!importBlueprintScreen(original,doc,error)||!compileBlueprint(doc,generated,error))
+    {NX_ERROR("Reference runtime import: %s",error.c_str());NX_EXPECT(false);return;}
+    for(const auto* code:std::vector<const std::string*>{&original,&generated})
+    {
+        Rig rig;NX_EXPECT(rig.ok);if(!rig.ok)return;
+        rig.platform.files["showcase/imported/screen.json"]="{\"title\":\"Read-only input references\"}";
+        rig.platform.files["showcase/imported/main.as"]=*code;
+        if(!rig.screens.init(rig.services,"showcase","imported")){NX_EXPECT(false);return;}
+        rig.step(3);NX_EXPECT(!rig.screens.failed()&&strcmp(rig.save.get("ref",""),"ok")==0);
+    }
+}
+
 NX_TEST(nativeImportedPureMemberChainsMatchOriginal)
 {
     const std::string original=R"(class MemberDemo : Screen {

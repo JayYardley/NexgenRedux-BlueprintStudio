@@ -28,7 +28,7 @@ namespace nx
         // Only valid for probes returned by the most recent receiverProbes call.
         bool (*receiverBlocked)(void*,const bakedIndirect::ReceiverProbe&,const Vec3&,float)=nullptr;
     };
-    struct BlueprintPin { std::string name, type; };
+    struct BlueprintPin { std::string name, type; bool constRef=false; };
     struct BlueprintNodeSpec
     {
         std::string id, title, category;

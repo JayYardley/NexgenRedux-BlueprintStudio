@@ -317,11 +317,19 @@ namespace nx
         bool listenerNode(const std::string& kind){return kind=="dispatch:bind-listener"||kind=="dispatch:unbind-listener";}
         bool signatureType(const std::string& type)
         {return blueprintLiteralType(type)||type=="Vec2"||type=="Vec3"||type=="Color"||type=="Entity@"||type=="Playlist@"||type=="WebSocket@"||type=="Widget@"||type=="Thread@"||type=="Channel@"||type=="Samples@"||type=="AudioStream@"||type=="Voice"||type=="Sound@"||type=="Curve@"||type=="Batch@"||type=="Packed@"||type=="Zip@"||type=="Font@"||type=="Texture@"||type=="Model@"||type=="Canvas@"||customTypeName(type)||classTypeName(type);}
+        bool constReferenceType(const std::string& type)
+        {
+            // Limit this first ABI pass to native value types and arrays of values.
+            const auto element=blueprintArrayElement(type);
+            const auto& value=element.empty()?type:element;
+            return value=="string"||value=="Vec2"||value=="Vec3"||value=="Color"||
+                value=="int"||value=="uint"||value=="int64"||value=="uint64"||value=="float"||value=="double"||value=="bool";
+        }
         bool validSignature(const std::vector<BlueprintPin>& parameters,const std::string& result,size_t limit=8)
         {
             if(parameters.size()>limit||(result!="void"&&!signatureType(result)))return false;
             std::unordered_set<std::string> names;
-            for(const auto& p:parameters)if(!identifier(p.name)||!signatureType(p.type)||!names.insert(p.name).second)return false;
+            for(const auto& p:parameters)if(!identifier(p.name)||!(p.constRef?constReferenceType(p.type):signatureType(p.type))||!names.insert(p.name).second)return false;
             return true;
         }
         bool validText(JsonTree::Value v){return v.isString()&&v.text()[0]&&std::strlen(v.text())<=512;}
@@ -2301,7 +2309,7 @@ namespace nx
                 {error="Construction must be a callable void() graph.";return false;}
                 const auto* base=function(parentBehaviour(owner),g.name);
                 if(base&&(g.inlineMacro||base->inlineMacro||base->returnType!=g.returnType||base->parameters.size()!=g.parameters.size()||
-                    !std::equal(base->parameters.begin(),base->parameters.end(),g.parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.name==b.name&&a.type==b.type;})))
+                    !std::equal(base->parameters.begin(),base->parameters.end(),g.parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.name==b.name&&a.type==b.type&&a.constRef==b.constRef;})))
                 {error="Override must preserve the inherited function signature: "+g.name;return false;}
             }
             // Check the actual virtual call graph for each concrete class, not
@@ -3765,7 +3773,11 @@ namespace nx
             {
                 if(!parameters.isArray()||parameters.count()>(std::string(value["dataRole"].text())=="struct"?32u:8u)){error="Invalid function parameters.";return false;}
                 for(auto p=parameters.first();p.exists();p=p.next())
-                    g.parameters.push_back({p["name"].text(),p["type"].text()});
+                {
+                    const auto mode=p["constRef"];
+                    if(mode.exists()&&mode.type()!=JsonTree::Type::Bool){error="Invalid parameter reference mode.";return false;}
+                    g.parameters.push_back({p["name"].text(),p["type"].text(),mode.flag()});
+                }
             }
             g.returnType=value["returnType"].text("void");
             const auto macro=value["inlineMacro"];
@@ -3794,7 +3806,7 @@ namespace nx
             if(objectType.exists()!=objectMethod.exists()||(objectType.exists()&&(!objectType.isString()||!objectMethod.isString()||!identifier(objectType.text())||!identifier(objectMethod.text()))))
             {error="Invalid object method metadata.";return false;}
             g.objectType=objectType.text();g.objectMethod=objectMethod.text();
-            if(!validSignature(g.parameters,g.returnType,g.dataRole=="struct"?32u:8u)||(g.kind!="function"&&(!g.parameters.empty()||g.returnType!="void")))
+            if(!validSignature(g.parameters,g.returnType,g.dataRole=="struct"?32u:8u)||(g.kind!="function"&&(!g.parameters.empty()||g.returnType!="void"))||((g.inlineMacro||g.dataRole=="struct"||g.dataRole=="enum")&&std::any_of(g.parameters.begin(),g.parameters.end(),[](const BlueprintPin& p){return p.constRef;})))
             {error="Invalid function signature in "+g.name;return false;}
             const auto declarations=value["fields"];
             if(declarations.exists())
@@ -4074,6 +4086,7 @@ namespace nx
                 for(const auto& p:g.parameters)
                 {
                     auto* item=parameters->add();if(!item||!text(*item,"name",p.name)||!text(*item,"type",p.type))return fail();
+                    if(p.constRef){auto* mode=item->put("constRef");if(!mode)return fail();mode->setFlag(true);}
                 }
             }
             if(!g.fields.empty())
@@ -5175,7 +5188,7 @@ namespace nx
                 {
                     const auto* handler=function(source->owner,v.value);
                     if(handler&&handler!=source&&handler->owner==source->owner&&handler->returnType=="void"&&!handler->inlineMacro&&!handler->sharedLibrary&&handler->dataRole!="coroutine"&&handler->parameters.size()==source->parameters.size()&&
-                        std::equal(handler->parameters.begin(),handler->parameters.end(),source->parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.type==b.type;})&&std::find(result.begin(),result.end(),handler)==result.end())result.push_back(handler);
+                        std::equal(handler->parameters.begin(),handler->parameters.end(),source->parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.type==b.type&&a.constRef==b.constRef;})&&std::find(result.begin(),result.end(),handler)==result.end())result.push_back(handler);
                 }
         return result;
     }
@@ -5372,11 +5385,11 @@ namespace nx
         {error="Invalid signature: up to eight uniquely named typed parameters.";return false;}
         auto& g=graphs[graph];
         if(visualWidgetUsesFunction(g.owner,g.name))
-        {if(g.returnType!=returnType||g.parameters.size()!=parameters.size()||!std::equal(g.parameters.begin(),g.parameters.end(),parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.type==b.type;})){error="Unbind the widget callback before changing its signature.";return false;}}
-        if(g.inlineMacro&&returnType!="void"){error="Inline macros currently require a void signature.";return false;}
+        {if(g.returnType!=returnType||g.parameters.size()!=parameters.size()||!std::equal(g.parameters.begin(),g.parameters.end(),parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.type==b.type&&a.constRef==b.constRef;})){error="Unbind the widget callback before changing its signature.";return false;}}
+        if(g.inlineMacro&&(returnType!="void"||std::any_of(parameters.begin(),parameters.end(),[](const BlueprintPin& p){return p.constRef;}))){error="Inline macros require a void, value-parameter signature.";return false;}
         const auto old=g.parameters;const auto oldReturn=g.returnType;
         if(oldReturn==returnType&&old.size()==parameters.size()&&
-            std::equal(old.begin(),old.end(),parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.name==b.name&&a.type==b.type;}))
+            std::equal(old.begin(),old.end(),parameters.begin(),[](const BlueprintPin& a,const BlueprintPin& b){return a.name==b.name&&a.type==b.type&&a.constRef==b.constRef;}))
         {error.clear();return true;}
         // A signature is a contract. Reject incompatible connected pins or stored input values.
         g.parameters=parameters;g.returnType=returnType;
@@ -5391,7 +5404,7 @@ namespace nx
         if(graph>=graphs.size()||graphs[graph].kind!="function")return "";
         const auto& g=graphs[graph];std::string s=(g.objectType.empty()?"":g.objectMethod=="constructor"?"constructor "+g.objectType+" ":"method "+g.objectType+"."+g.objectMethod+" ")+(g.dataRole.empty()?g.returnType:g.dataRole)+"(";
         for(size_t i=0;i<g.parameters.size();++i)
-        {if(i)s+=", ";s+=g.parameters[i].name;if(g.dataRole!="enum")s+=":"+g.parameters[i].type;}
+        {if(i)s+=", ";s+=g.parameters[i].name;if(g.dataRole!="enum")s+=":"+std::string(g.parameters[i].constRef?"const ":"")+g.parameters[i].type+(g.parameters[i].constRef?" &in":"");}
         return s+")";
     }
     bool BlueprintDocument::editFunctionSignature(size_t graph,const std::string& signature,std::string& error)
@@ -5429,7 +5442,14 @@ namespace nx
                 const auto comma=body.find(',',at);const auto item=trim(body.substr(at,comma==std::string::npos?comma:comma-at));
                 const auto colon=item.find(':');
                 if(result=="enum"&&colon==std::string::npos)parameters.push_back({item,"int"});
-                else {if(colon==std::string::npos)return fail();parameters.push_back({trim(item.substr(0,colon)),trim(item.substr(colon+1))});}
+                else
+                {
+                    if(colon==std::string::npos)return fail();
+                    auto type=trim(item.substr(colon+1));bool ref=false;
+                    if(type.starts_with("const ")&&type.ends_with(" &in"))
+                    {type=trim(type.substr(6,type.size()-10));ref=true;}
+                    parameters.push_back({trim(item.substr(0,colon)),type,ref});
+                }
                 if(comma==std::string::npos)break;
                 at=comma+1;
             }

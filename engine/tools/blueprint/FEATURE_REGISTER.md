@@ -789,3 +789,6 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 
 ### Beta 9 Windows audit follow-up
 - 318c02e6 Windows 47257392205 completed the 100-demo audit: 3 direct / 0 adapted / 97 blocked, with Bouncing Sphere, Lighting Lab and vector original/generated playback passing. Native runtime all-operator test also had four scalar literals for Vec2 input pins; fix alongside previous document test corrections. Report grouped diagnostic counts and inspect real const &in parameter sources in REDUX_REFERENCE_LIBRARY.md. No release; next candidate exact verification outstanding.
+
+### Beta 9 read-only function references (development)
+- Prior 43d346d Quick 47258291989 passed; Windows 47258292222 still running at inspection. Add optional constRef metadata to graph signature pins, persisted in native JSON, compared for signature/override compatibility and edited via name:const Type &in. Compiler emits native const &in for ordinary, object and shared functions; inline macros and data declarations cannot use this mode. Import value types and supported arrays of values; reject writes, non-const/out/inout references and handle references. Add transactional import, round-trip, edit and original/generated playback tests. Actual demo conversion counts pending; no numbered release.

@@ -1183,7 +1183,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
                     const auto entry=std::find_if(method.nodes.begin(),method.nodes.end(),[](const BlueprintDocument::Node& n){return n.kind=="entry";});
                     if(entry==method.nodes.end()){error="Missing object method entry.";return false;}
                     const auto index=static_cast<size_t>(entry-method.nodes.begin());
-                    std::string signature;for(const auto& p:method.parameters){if(!signature.empty())signature+=", ";signature+=p.type+" bp_arg_"+p.name;}
+                    std::string signature;for(const auto& p:method.parameters){if(!signature.empty())signature+=", ";signature+=(p.constRef?"const "+p.type+" &in":p.type)+" bp_arg_"+p.name;}
                     const auto start=result.size();
                     result+="    "+(method.objectMethod=="constructor"?type:method.returnType+" bp_method_"+method.objectMethod)+"("+signature+")\n    {\n";
                     spans.push_back({start,result.size(),{gi,index}});
@@ -1208,7 +1208,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
                 if(!e.flow(index,"then",1,0))return false;
                 continue;
             }
-            std::string signature;for(const auto& p:g.parameters){if(!signature.empty())signature+=", ";signature+=p.type+" bp_arg_"+p.name;}
+            std::string signature;for(const auto& p:g.parameters){if(!signature.empty())signature+=", ";signature+=(p.constRef?"const "+p.type+" &in":p.type)+" bp_arg_"+p.name;}
             const auto start=result.size();result+=g.returnType+" bp_lib_"+g.name+"("+signature+")\n{\n";
             spans.push_back({start,result.size(),{gi,index}});
             Emitter e{document,g,result,error,std::vector<bool>(g.nodes.size(),false),std::vector<bool>(g.nodes.size(),false),gi,location,spans};
@@ -1235,7 +1235,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
                 if(entry==g.nodes.end()){error="Missing widget graph entry.";return false;}
                 const auto index=static_cast<size_t>(entry-g.nodes.begin());
                 std::string signature;
-                for(const auto& p:g.parameters){if(!signature.empty())signature+=", ";signature+=p.type+" bp_arg_"+p.name;}
+                for(const auto& p:g.parameters){if(!signature.empty())signature+=", ";signature+=(p.constRef?"const "+p.type+" &in":p.type)+" bp_arg_"+p.name;}
                 const auto start=result.size();result+="    "+g.returnType+" bp_fn_"+g.name+"("+signature+")\n    {\n";
                 spans.push_back({start,result.size(),{gi,index}});
                 Emitter e{document,g,result,error,std::vector<bool>(g.nodes.size(),false),std::vector<bool>(g.nodes.size(),false),gi,location,spans};
@@ -1273,7 +1273,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
             const auto key="bp_listener_"+std::to_string(g.name.size())+"_"+g.name+"_";
             for(const auto* handler:listeners)result+="    bool "+key+handler->name+" = false;\n";
             std::string signature,args;
-            for(const auto& p:g.parameters){if(!args.empty()){args+=", ";signature+=", ";}args+="bp_arg_"+p.name;signature+=p.type+" bp_arg_"+p.name;}
+            for(const auto& p:g.parameters){if(!args.empty()){args+=", ";signature+=", ";}args+="bp_arg_"+p.name;signature+=(p.constRef?"const "+p.type+" &in":p.type)+" bp_arg_"+p.name;}
             result+="    void bp_broadcast_"+g.name+"("+signature+")\n    {\n";
             result+="        bool bp_primary = bp_bound_"+g.name+";\n";
             for(size_t i=0;i<listeners.size();++i)result+="        bool bp_snapshot_"+std::to_string(i)+" = "+key+listeners[i]->name+";\n";
@@ -1370,7 +1370,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
             if(graph.kind=="function")for(const auto& p:graph.parameters)
             {
                 if(!signature.empty())signature+=", ";
-                signature+=p.type+" bp_arg_"+p.name;
+                signature+=(p.constRef?"const "+p.type+" &in":p.type)+" bp_arg_"+p.name;
             }
             const size_t start=result.size();
             result+="    "+(graph.kind=="function"?graph.returnType:"void")+" "+(graph.kind=="function"?"bp_fn_"+graph.name:graph.name)+"("+signature+")\n    {\n";

@@ -75,7 +75,7 @@ namespace nx
                 const auto two=source.substr(i,2);
                 if(two=="::"||two=="=="||two=="!="||two=="<="||two==">="||two=="&&"||two=="||"||two=="+="||two=="-="||two=="*="||two=="/="||two=="%="||two=="++"||two=="--")
                 {tokens.push_back({Kind::Symbol,two,atLine});i+=2;continue;}
-                if(std::string("{}[]();:?,.=@+-*/%<>!").find(c)!=std::string::npos)
+                if(std::string("{}[]();:?,.=@+-*/%<>!&").find(c)!=std::string::npos)
                 {tokens.push_back({Kind::Symbol,std::string(1,c),atLine});++i;continue;}
                 return fail("Unsupported character or directive; source was not converted.");
             }
@@ -199,6 +199,27 @@ namespace nx
                 if(doc.dataType(type)||type==currentObject)type="BP_Data_"+type;
                 if(take("@"))type+="@";
                 return true;
+            }
+            bool parameter(BlueprintPin& pin)
+            {
+                pin.constRef=take("const");
+                if(!declaredType(pin.type))return false;
+                if(pin.constRef)
+                {
+                    if(!expect("&")||!expect("in"))return false;
+                    const auto element=blueprintArrayElement(pin.type);
+                    const auto& value=element.empty()?pin.type:element;
+                    if(value!="string"&&value!="Vec2"&&value!="Vec3"&&value!="Color"&&value!="int"&&value!="uint"&&
+                        value!="int64"&&value!="uint64"&&value!="float"&&value!="double"&&value!="bool")
+                        return fail("Unsupported read-only reference parameter type.");
+                }
+                else if(is("&"))return fail("Writable or non-const reference parameters are not supported.");
+                return name(pin.name);
+            }
+            bool readOnlyParameter(const std::string& name)const
+            {
+                const auto& params=doc.graphs[graph].parameters;
+                return std::any_of(params.begin(),params.end(),[&](const BlueprintPin& p){return p.constRef&&p.name==name;});
             }
             bool add(const std::string& kind,size_t& index,const std::string& ref="")
             {
@@ -883,6 +904,7 @@ namespace nx
                 if(take("["))
                 {
                     if(!prefix.empty())return fail("Unsupported array assignment.");
+                    if(!instanceOnly&&readOnlyParameter(id))return fail("Cannot mutate a read-only reference parameter.");
                     Value array,index,v;if(!field(id,array,instanceOnly)||!arrayIndex(index))return false;
                     const auto element=blueprintArrayElement(array.type);
                     if(element.empty())return fail("Unsupported array element type.");
@@ -907,6 +929,7 @@ namespace nx
                     chain(flow,n);return true;
                 }
                 const auto receiverName=id;
+                if(!instanceOnly&&readOnlyParameter(receiverName))return fail("Cannot write or invoke an action on a read-only reference parameter.");
                 Value target;const Value* member=nullptr;
                 if(take(".")){if(!field(id,target,instanceOnly)||!name(id))return false;member=&target;}
                 const bool increment=!prefix.empty()||is("++")||is("--");
@@ -1238,7 +1261,7 @@ namespace nx
                             do
                             {
                                 BlueprintPin p;
-                                if(parameters.size()>=8||!declaredType(p.type)||!name(p.name)||!supported(p.type))
+                                if(parameters.size()>=8||!parameter(p)||(!p.constRef&&!supported(p.type)))
                                     return fail("Unsupported function parameter.");
                                 if(std::any_of(parameters.begin(),parameters.end(),[&](const BlueprintPin& q){return q.name==p.name;}))
                                     return fail("Duplicate function parameter.");
@@ -1293,7 +1316,7 @@ namespace nx
                                     if(!is(")"))do
                                     {
                                         BlueprintPin p;
-                                        if(method.parameters.size()>=8||!declaredType(p.type)||!name(p.name))return fail("Invalid object method parameter.");
+                                        if(method.parameters.size()>=8||!parameter(p))return fail("Invalid object method parameter.");
                                         method.parameters.push_back(std::move(p));
                                     }while(take(","));
                                     if(!expect(")")||!is("{"))return fail("Expected object method body.");
@@ -1453,7 +1476,7 @@ namespace nx
                     if(f.name!=h.name||f.type!=h.type||f.initialized!=h.initialized||f.value!=h.value)return false;
                 }
                 for(size_t i=0;i<x->parameters.size();++i)
-                    if(x->parameters[i].name!=y.parameters[i].name||x->parameters[i].type!=y.parameters[i].type)return false;
+                    if(x->parameters[i].name!=y.parameters[i].name||x->parameters[i].type!=y.parameters[i].type||x->parameters[i].constRef!=y.parameters[i].constRef)return false;
                 for(size_t i=0;i<x->nodes.size();++i)
                 {
                     const auto& n=x->nodes[i];const auto& m=y.nodes[i];
