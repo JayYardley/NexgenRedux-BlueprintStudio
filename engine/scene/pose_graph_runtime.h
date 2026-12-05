@@ -13,6 +13,7 @@ namespace nx
         int a=-1,b=-1,dest=-1,clip=-1;
         float weight=0.5f,length=0;
         bool mask[kModelBones]{};
+        int weightParameter=-1;
     };
     struct BoundPoseGraph
     {
@@ -49,7 +50,7 @@ namespace nx
         for(unsigned i=0;i<plan.count;++i)
         {
             const auto& step=plan.steps[i];auto& bound=candidate.steps[i];
-            bound.kind=step.kind;bound.a=step.a;bound.b=step.b;bound.dest=step.dest;bound.weight=step.weight;
+            bound.kind=step.kind;bound.a=step.a;bound.b=step.b;bound.dest=step.dest;bound.weight=step.weight;bound.weightParameter=step.weightParameter;
             if(step.kind==PoseGraphKind::Clip)
             {
                 bound.clip=model.findAnimation(step.clip.c_str());
@@ -140,7 +141,7 @@ namespace nx
 
     // Expose the terminal local pose to the native actor's existing pose path.
     // Returned storage is borrowed from scratch until the next evaluation.
-    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch)
+    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,const float* parameters=nullptr)
     {
         if(!graph.model||!graph.count||graph.count>kPoseGraphNodes||!std::isfinite(phase))return nullptr;
         const auto& model=*graph.model;
@@ -158,7 +159,15 @@ namespace nx
                 {
                     auto* dest=scratch.locals[step.dest];const auto* a=scratch.locals[step.a];
                     if(dest!=a)for(u32 j=0;j<model.bones.count();++j)dest[j]=a[j];
-                    if(step.a!=step.b)model.mix(dest,scratch.locals[step.b],step.weight,step.kind==PoseGraphKind::LayeredBlend?step.mask:nullptr);
+                    float weight=step.weight;
+                    if(parameters&&step.weightParameter>=0)
+                    {
+                        if(step.weightParameter>=static_cast<int>(kPoseParameters))return nullptr;
+                        const float value=parameters[step.weightParameter];
+                        if(!std::isfinite(value))return nullptr;
+                        weight=std::clamp(value,0.f,1.f);
+                    }
+                    if(step.a!=step.b&&weight>0)model.mix(dest,scratch.locals[step.b],weight,step.kind==PoseGraphKind::LayeredBlend?step.mask:nullptr);
                     break;
                 }
                 case PoseGraphKind::LocalToComponent:

@@ -68,7 +68,15 @@ NX_TEST(nativeLayeredPoseAssetAndBudget)
     BlueprintDocument doc;doc.create();std::string id,bytes;
     NX_EXPECT(doc.createVisualAsset("animation",id,error)&&doc.setAnimationPoseAsset(id,asset,error)&&doc.serialize(bytes,error));
     BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.animationPoseAsset(id,restored,error)&&restored.nodes[static_cast<unsigned>(layer)].kind==PoseGraphKind::LayeredBlend);
-    asset.nodes[static_cast<unsigned>(layer)].weight=2;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+    auto& layerNode=asset.nodes[static_cast<unsigned>(layer)];
+    layerNode.weightParameter=2;
+    NX_EXPECT(writePoseAsset(asset,source,error)&&readPoseAsset(source,restored,error)&&restored.nodes[static_cast<unsigned>(layer)].weightParameter==2);
+    auto machine=defaultPoseStateMachine();machine.states[0].pose=asset;machine.parameterNames[2]="AimWeight";
+    NX_EXPECT(writePoseStateMachine(machine,source,error));
+    PoseStateMachine machineCopy;
+    NX_EXPECT(readPoseStateMachine(source,machineCopy,error)&&machineCopy.states[0].pose.nodes[static_cast<unsigned>(layer)].weightParameter==2);
+    layerNode.weightParameter=static_cast<int>(kPoseParameters);NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+    layerNode.weightParameter=-1;layerNode.weight=2;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
 }
 NX_TEST(nativePoseStateMachineSchemaAndTransitions)
 {

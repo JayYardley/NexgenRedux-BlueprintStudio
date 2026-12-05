@@ -12,6 +12,7 @@ namespace nx
         std::string clip;
         float weight=0.5f,x=0,y=0;
         std::string maskRoot{};
+        int weightParameter=-1;
     };
     struct PoseGraphAsset
     {
@@ -55,7 +56,7 @@ namespace nx
             };
             const int a=resolve(n.a),b=resolve(n.b);
             if(a==-2||b==-2){error="Missing pose link target.";return false;}
-            draft.nodes[i]={n.kind,a,b,n.clip,n.weight,n.maskRoot};
+            draft.nodes[i]={n.kind,a,b,n.clip,n.weight,n.maskRoot,n.weightParameter};
         }
         PoseGraphPlan plan;if(!compilePoseGraph(draft,plan,error))return false;
         out=std::move(draft);return true;
@@ -79,6 +80,14 @@ namespace nx
             dst.id=n["id"].text();dst.a=n["a"].text();dst.b=n["b"].text();dst.clip=n["clip"].text();
             if(n["maskRoot"].exists()&&!n["maskRoot"].isString()){error="Invalid mask root.";return false;}
             if(n["maskRoot"].exists())dst.maskRoot=n["maskRoot"].text();
+            const auto parameter=n["weightParameter"];
+            if(parameter.exists())
+            {
+                const double index=parameter.exact();
+                if(!parameter.isNumber()||!(index>=0&&index<kPoseParameters&&std::floor(index)==index))
+                {error="Invalid blend weight parameter.";return false;}
+                dst.weightParameter=static_cast<int>(index);
+            }
             dst.weight=n["weight"].number();dst.x=n["x"].number();dst.y=n["y"].number();
             if(!std::isfinite(dst.weight)||dst.weight<0||dst.weight>1){error="Invalid pose node weight.";return false;}
         }
@@ -102,6 +111,7 @@ namespace nx
             source+="{\"id\":";jsonQuote(source,n.id);source+=",\"kind\":";jsonQuote(source,poseKindName(n.kind));
             source+=",\"a\":";jsonQuote(source,n.a);source+=",\"b\":";jsonQuote(source,n.b);source+=",\"clip\":";jsonQuote(source,n.clip);
             if(n.kind==PoseGraphKind::LayeredBlend){source+=",\"maskRoot\":";jsonQuote(source,n.maskRoot);}
+            if(n.weightParameter>=0)source+=",\"weightParameter\":"+std::to_string(n.weightParameter);
             source+=",\"weight\":"+std::to_string(n.weight)+",\"x\":"+std::to_string(n.x)+",\"y\":"+std::to_string(n.y)+"}";
         }
         source+="]}";PoseGraphAsset checked;if(!readPoseAsset(source,checked,error))return false;

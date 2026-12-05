@@ -10093,8 +10093,14 @@ namespace nx
         {
             auto& n=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
             if((n.kind==PoseGraphKind::Clip||n.kind==PoseGraphKind::LayeredBlend)&&in(x,y,940,250,1150,282)){m_poseTyping=true;input.setTyping(true);return;}
-            if(poseGraphTwoInputs(n.kind)&&in(x,y,940,300,1150,332))
+            if(poseGraphTwoInputs(n.kind)&&in(x,y,940,300,1150,324))
             {m_poseWeightDrag=true;n.weight=std::clamp((x-950.f)/190.f,0.f,1.f);return;}
+            if(m_statePose>=0&&poseGraphTwoInputs(n.kind)&&in(x,y,940,325,1150,347))
+            {
+                n.weightParameter=n.weightParameter+1>=static_cast<int>(kPoseParameters)?-1:n.weightParameter+1;
+                m_status=n.weightParameter<0?"Fixed blend weight.":"Gameplay parameter controls blend in state Test mode.";
+                return;
+            }
         }
         for(unsigned i=m_poseDraft.count;i>0;--i)
         {
@@ -10182,8 +10188,15 @@ namespace nx
             }
             if(poseGraphTwoInputs(n.kind))
             {
-                c.text(*m_font,("Weight "+sceneNumber(n.weight)).c_str(),940,286,text);
+                c.text(*m_font,((n.weightParameter>=0?"Preview weight ":"Weight ")+sceneNumber(n.weight)).c_str(),940,286,text);
                 c.rect(950,309,190,6,studioField);c.circle(950+190*n.weight,312,6,local);
+                if(m_statePose>=0)
+                {
+                    const std::string source=n.weightParameter>=0&&n.weightParameter<static_cast<int>(kPoseParameters)?
+                        "Input: "+m_stateDraft.parameterNames[static_cast<unsigned>(n.weightParameter)]:"Input: Fixed";
+                    studioButton(c,940,325,210,22,studioRaised,studioBorder);
+                    c.clip(944,325,202,22);c.text(*m_font,source.c_str(),945,327,text);c.noClip();
+                }
             }
         }
         drawPosePreview(c);

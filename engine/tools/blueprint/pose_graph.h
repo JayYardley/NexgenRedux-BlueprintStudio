@@ -13,6 +13,7 @@ namespace nx
     enum class PoseGraphSpace { Local, Component };
     constexpr unsigned kPoseGraphNodes=16;
     constexpr unsigned kPoseGraphSlots=4;
+    constexpr unsigned kPoseParameters=4;
     struct PoseGraphNode
     {
         PoseGraphKind kind=PoseGraphKind::Rest;
@@ -20,6 +21,7 @@ namespace nx
         std::string clip{};
         float weight=0.5f;
         std::string maskRoot{};
+        int weightParameter=-1; // stable state-machine slot; -1 uses authored weight
     };
     struct PoseGraphDraft
     {
@@ -33,6 +35,7 @@ namespace nx
         std::string clip;
         float weight=0.5f;
         std::string maskRoot{};
+        int weightParameter=-1; // stable state-machine slot; -1 uses authored weight
     };
     struct PoseGraphPlan
     {
@@ -63,6 +66,9 @@ namespace nx
                    poseGraphSpace(graph.nodes[static_cast<unsigned>(source)].kind)!=space)return false;
                 ++uses[static_cast<unsigned>(source)];return true;
             };
+            if(n.weightParameter<-1||n.weightParameter>=static_cast<int>(kPoseParameters)||
+               (n.weightParameter>=0&&!poseGraphTwoInputs(n.kind)))
+            {error="Invalid blend weight parameter slot.";return false;}
             switch(n.kind)
             {
                 case PoseGraphKind::Rest:
@@ -114,7 +120,7 @@ namespace nx
         {
             const auto index=static_cast<unsigned>(order[i]);
             const auto& n=graph.nodes[index];
-            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;step.maskRoot=n.maskRoot;
+            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;step.maskRoot=n.maskRoot;step.weightParameter=n.weightParameter;
             if(n.a>=0)step.a=slots[static_cast<unsigned>(n.a)];
             if(n.b>=0)step.b=slots[static_cast<unsigned>(n.b)];
             // The first input can be overwritten only when all remaining reads are

@@ -5,7 +5,7 @@ namespace nx
 {
     // Bounded, separate state machine asset schema. Each state contains a full
     // typed pose graph; transition links refer to stable IDs, not array order.
-    constexpr unsigned kPoseStates=4,kPoseTransitions=12,kPoseParameters=4;
+    constexpr unsigned kPoseStates=4,kPoseTransitions=12;
     enum class PoseTransitionRule { Requested, Phase, AtLeast, Below };
     struct PoseState
     {

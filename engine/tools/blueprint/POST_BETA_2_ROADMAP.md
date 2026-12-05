@@ -361,3 +361,7 @@ Stable four-slot animation parameters support editable names, named runtime/grap
 ### Native layered animation (development)
 
 Layered Blend pose node supports one exact skeletal branch mask and a static weight, including inside state machines, exported actors and private preview. Existing four-buffer budget retained. Next: dynamic weights, independent overlay clocks, additive and weighted masks, IK, root motion and notifications. No real-model or physical Xbox acceptance inferred.
+
+### Gameplay-driven blend weights (development)
+
+Blend and Layered Blend inside state pose graphs can read one stable named scalar slot, clamped to 0–1 at pose evaluation. Fixed authored weights remain for isolated preview and standalone graphs. State playback and crossfades use independent per-actor values without another pose buffer. Next: independent overlay clocks, additive poses, IK, root motion and notifications.

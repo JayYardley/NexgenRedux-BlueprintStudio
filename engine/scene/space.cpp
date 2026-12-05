@@ -777,7 +777,11 @@ float4 effect(float2 uv, float4 color)
     {
         auto* a=getAppearance(id);
         if(!a)return false;
-        if(a->poseState)return setPoseStateParameter(a->poseState->playback,parameter,value);
+        if(a->poseState)
+        {
+            if(!setPoseStateParameter(a->poseState->playback,parameter,value))return false;
+            a->bentReady=false;return true;
+        }
         return a->pendingPoseState&&a->model&&!a->model->failed&&setPoseStateParameter(a->pendingPoseState->inputs,parameter,value);
     }
     bool Space::actorPoseParameterNamed(u32 id,const std::string& name,float value)

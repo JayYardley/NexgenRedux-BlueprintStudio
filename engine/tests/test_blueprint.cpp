@@ -178,6 +178,27 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
         NX_EXPECT(!bindPoseStateMachine(invalid,model,boundMachine,poseError)&&boundMachine.model==&model);
         NX_EXPECT(b.state==0&&b.outgoing==-1&&b.current.phase==0);
     }
+    {
+        auto machine=defaultPoseStateMachine();
+        auto& graph=machine.states[0].pose;
+        graph.nodes[0].kind=PoseGraphKind::Clip;graph.nodes[0].clip="Move";
+        int overlay=-1,layer=-1;
+        NX_EXPECT(addPoseDraftNode(graph,PoseGraphKind::Rest,0,0,overlay)&&addPoseDraftNode(graph,PoseGraphKind::LayeredBlend,0,0,layer));
+        NX_EXPECT(connectPoseDraft(graph,0,static_cast<unsigned>(layer),false)&&connectPoseDraft(graph,static_cast<unsigned>(overlay),static_cast<unsigned>(layer),true)&&connectPoseDraft(graph,static_cast<unsigned>(layer),1,false));
+        auto& node=graph.nodes[static_cast<unsigned>(layer)];node.maskRoot="Spine";node.weightParameter=1;node.weight=0.25f;
+        BoundPoseStateMachine dynamicMachine;NX_EXPECT(bindPoseStateMachine(machine,model,dynamicMachine,poseError));
+        PoseStatePlayback one,two;NX_EXPECT(resetPoseStateMachine(dynamicMachine,one)&&resetPoseStateMachine(dynamicMachine,two));
+        one.current.phase=two.current.phase=0.5f;
+        BonePose locals[kModelBones];
+        NX_EXPECT(evaluatePoseStateLocals(dynamicMachine,one,scratch,locals)&&fabsf(locals[1].place.y-4)<0.001f);
+        NX_EXPECT(setPoseStateParameter(one,1,0.5f)&&evaluatePoseStateLocals(dynamicMachine,one,scratch,locals)&&fabsf(locals[1].place.y-3)<0.001f);
+        NX_EXPECT(evaluatePoseStateLocals(dynamicMachine,two,scratch,locals)&&fabsf(locals[1].place.y-4)<0.001f);
+        NX_EXPECT(setPoseStateParameter(one,1,2)&&evaluatePoseStateLocals(dynamicMachine,one,scratch,locals)&&fabsf(locals[1].place.y-2)<0.001f);
+        NX_EXPECT(setPoseStateParameter(one,1,-2)&&evaluatePoseStateLocals(dynamicMachine,one,scratch,locals)&&fabsf(locals[1].place.y-4)<0.001f);
+        const auto* fallback=evaluatePoseGraphLocals(dynamicMachine.poses[0],0.5f,scratch);
+        NX_EXPECT(fallback&&fabsf(fallback[1].place.y-3.5f)<0.001f);
+        NX_EXPECT(one.current.phase==0.5f&&two.current.phase==0.5f);
+    }
     auto previewAsset=defaultPoseAsset();
     previewAsset.nodes[0].kind=PoseGraphKind::Clip;previewAsset.nodes[0].clip="Move";
     StudioPosePreview preview;
