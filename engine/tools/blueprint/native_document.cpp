@@ -961,7 +961,7 @@ namespace nx
                         if(std::string(child.key())=="animationBlueprint"&&child.type()!=JsonTree::Type::Null)
                         {
                             const auto found=ids.find(child.text());
-                            if(!child.isString()||found==ids.end()||assets[found->second].kind!="animation")
+                            if(!child.isString()||found==ids.end()||(assets[found->second].kind!="animation"&&assets[found->second].kind!="state-machine"))
                             {error="Missing Animation Blueprint reference in "+a.id;return false;}
                         }
                         if((child.isObject()||child.isArray())&&!self(self,child))return false;
@@ -2985,11 +2985,11 @@ namespace nx
             const auto* model=item->find("model");
             const auto* pose=visualAsset(ref->text());
             if(ref->type()!=JsonValue::Type::String||!model||model->type()!=JsonValue::Type::String||
-               !pose||pose->kind!="animation")
+               !pose||(pose->kind!="animation"&&pose->kind!="state-machine"))
             {error="Animation Blueprint requires a valid model and animation asset.";return false;}
             JsonValue graph;if(!graph.parse(pose->source.data(),pose->source.size(),error))return false;
             item->remove("animationBlueprint");
-            auto* field=item->put("poseGraph");if(!field||!field->setCopy(graph))return false;
+            auto* field=item->put(pose->kind=="state-machine"?"poseStateMachine":"poseGraph");if(!field||!field->setCopy(graph))return false;
             changed=true;
         }
         json=changed?root.write(true):source;
@@ -3682,7 +3682,7 @@ namespace nx
                 else
                 {
                     const auto* pose=visualAsset(value);
-                    if(!item->find("model")||!pose||pose->kind!="animation")
+                    if(!item->find("model")||!pose||(pose->kind!="animation"&&pose->kind!="state-machine"))
                     {error="Select a model component and a valid Animation Blueprint.";return false;}
                     if(!text(*item,"animationBlueprint",value))return false;
                 }

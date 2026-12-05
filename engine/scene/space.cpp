@@ -2,6 +2,7 @@
 #include "scene/reflection_probe.h"
 #include "scene/model_bake.h"
 #include "scene/pose_graph_runtime.h"
+#include "scene/pose_state_runtime.h"
 #include "scene/offline_model_bake.h"
 #include "base/log.h"
 #include "scene/world.h"
@@ -427,6 +428,8 @@ float4 effect(float2 uv, float4 color)
     {
         destroy(a.poseGraph);a.poseGraph=nullptr;
         destroy(a.pendingPoseGraph);a.pendingPoseGraph=nullptr;
+        destroy(a.poseState);a.poseState=nullptr;
+        destroy(a.pendingPoseState);a.pendingPoseState=nullptr;
         if (a.model)
         {
             m_assets.release(a.model);
@@ -561,6 +564,8 @@ float4 effect(float2 uv, float4 color)
             m_assets.addRef(model);
             destroy(a->poseGraph);a->poseGraph=nullptr;
             destroy(a->pendingPoseGraph);a->pendingPoseGraph=nullptr;
+            destroy(a->poseState);a->poseState=nullptr;
+            destroy(a->pendingPoseState);a->pendingPoseState=nullptr;
             destroy(a->modelBake);a->modelBake=nullptr;a->bakedModelReady=a->bakedModelUv2=false;
             if(a->bakedLightmap){m_assets.release(a->bakedLightmap);a->bakedLightmap=nullptr;}
             if(a->bakedSurface&&m_solids&&m_solids->device())m_solids->device()->destroyMesh(a->bakedSurface);
@@ -659,7 +664,7 @@ float4 effect(float2 uv, float4 color)
         {
             return false;
         }
-        if(a->poseGraph||a->pendingPoseGraph)clearPoseGraph(id);
+        if(a->poseGraph||a->pendingPoseGraph||a->poseState||a->pendingPoseState)clearPoseGraph(id);
         if (animation != a->animation || (!loop && a->time >= a->model->model->animations[static_cast<u32>(animation)].length))
         {
             a->before = a->animation;
@@ -683,6 +688,8 @@ float4 effect(float2 uv, float4 color)
         if(!instance){error="Not enough memory for actor pose graph.";return false;}
         instance->graph=candidate;instance->playback=PoseGraphPlayback{};
         a->poseGraph=instance;
+        destroy(a->poseState);a->poseState=nullptr;
+        destroy(a->pendingPoseState);a->pendingPoseState=nullptr;
         destroy(a->pendingPoseGraph);a->pendingPoseGraph=nullptr;
         a->animation=a->before=-1;
         a->waiting[0]=0;a->time=a->beforeTime=a->change=a->changeFor=0;
@@ -696,6 +703,8 @@ float4 effect(float2 uv, float4 color)
         if(!a)return;
         destroy(a->poseGraph);a->poseGraph=nullptr;
         destroy(a->pendingPoseGraph);a->pendingPoseGraph=nullptr;
+        destroy(a->poseState);a->poseState=nullptr;
+        destroy(a->pendingPoseState);a->pendingPoseState=nullptr;
         a->bentReady=false;
     }
 
@@ -709,7 +718,7 @@ float4 effect(float2 uv, float4 color)
         if(!compilePoseGraph(graph,plan,error))return false;
         auto* pending=create<PoseGraphDraft>(MemTag::Scene,graph);
         if(!pending){error="Not enough memory for pending Animation Blueprint.";return false;}
-        destroy(a->pendingPoseGraph);a->pendingPoseGraph=pending;
+        clearPoseGraph(id);a->pendingPoseGraph=pending;
         error.clear();return true;
     }
 
@@ -724,6 +733,63 @@ float4 effect(float2 uv, float4 color)
         destroy(draft);
     }
 
+    bool Space::setPoseStateMachine(u32 id,const PoseStateMachine& machine,std::string& error)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->model||!a->model->model){error="Actor model is not loaded.";return false;}
+        auto* candidate=create<PoseStateInstance>(MemTag::Scene);
+        if(!candidate){error="Not enough memory for animation state machine.";return false;}
+        if(!bindPoseStateMachine(machine,*a->model->model,candidate->machine,error)||
+           !resetPoseStateMachine(candidate->machine,candidate->playback))
+        {destroy(candidate);if(error.empty())error="Invalid state machine entry.";return false;}
+        clearPoseGraph(id);a->poseState=candidate;
+        a->animation=a->before=-1;a->waiting[0]=0;
+        a->time=a->beforeTime=a->change=a->changeFor=0;a->bentReady=false;
+        error.clear();return true;
+    }
+    bool Space::queuePoseStateMachine(u32 id,const PoseStateMachine& machine,std::string& error)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->model){error="State machine requires a model.";return false;}
+        if(a->model->model)return setPoseStateMachine(id,machine,error);
+        if(a->model->failed){error="State machine model failed to load.";return false;}
+        PoseStatePlan plan;if(!compilePoseStateMachine(machine,plan,error))return false;
+        auto* pending=create<PoseStateMachine>(MemTag::Scene,machine);
+        if(!pending){error="Not enough memory for pending state machine.";return false;}
+        clearPoseGraph(id);a->pendingPoseState=pending;error.clear();return true;
+    }
+    void Space::resolvePendingPoseState(Appearance& a)
+    {
+        if(!a.pendingPoseState)return;
+        if(a.model&&!a.model->model&&!a.model->failed)return;
+        auto* draft=a.pendingPoseState;a.pendingPoseState=nullptr;
+        std::string error;
+        if(!setPoseStateMachine(m_world.idOf(a.owner),*draft,error))
+            NX_WARN("Animation state machine binding failed for actor %u: %s",a.owner,error.c_str());
+        destroy(draft);
+    }
+    bool Space::actorPoseParameter(u32 id,u32 parameter,float value)
+    {
+        auto* a=getAppearance(id);
+        return a&&a->poseState&&setPoseStateParameter(a->poseState->playback,parameter,value);
+    }
+    bool Space::actorRequestPoseState(u32 id,const char* state)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->poseState||!state)return false;
+        auto& instance=*a->poseState;
+        for(unsigned i=0;i<instance.machine.stateCount;++i)
+            if(instance.machine.names[i]==state)return requestPoseState(instance.machine,instance.playback,i);
+        return false;
+    }
+    bool Space::advanceActorPoseState(u32 id,float seconds)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->poseState||!a->model||a->poseState->machine.model!=a->model->model)return false;
+        auto& instance=*a->poseState;
+        if(!advancePoseStateMachine(instance.machine,instance.playback,seconds))return false;
+        a->bentReady=false;return true;
+    }
     bool Space::seekActorPoseGraph(u32 id,float phase)
     {
         auto* a=getAppearance(id);
@@ -751,6 +817,10 @@ float4 effect(float2 uv, float4 color)
     bool Space::played(u32 id) const
     {
         const Appearance* a = const_cast<Space*>(this)->getAppearance(id);
+        if(a&&a->poseState)
+        {
+            const auto& p=*a->poseState;return p.playback.outgoing<0&&!p.playback.current.loop&&p.playback.current.phase>=1;
+        }
         if(a&&a->poseGraph)
         {
             const auto& p=*a->poseGraph;
@@ -929,14 +999,15 @@ float4 effect(float2 uv, float4 color)
         m_animFrame++;
         for (Appearance& a : m_appearances)
         {
-            resolvePendingPoseGraph(a);
+            resolvePendingPoseGraph(a);resolvePendingPoseState(a);
             if (a.waiting[0] && a.model && a.model->model)
             {
                 const int found = a.model->model->findAnimation(a.waiting);
                 a.waiting[0] = 0;
-                if(found>=0||!a.poseGraph)
+                if(found>=0||(!a.poseGraph&&!a.poseState))
                 {
                     destroy(a.poseGraph);a.poseGraph=nullptr;
+                    destroy(a.poseState);a.poseState=nullptr;
                     a.animation=found;a.time=0;a.loop=true;a.bentReady=false;
                 }
             }
@@ -979,6 +1050,14 @@ float4 effect(float2 uv, float4 color)
                     }
                     m->ragdoll->leaving -= m->ragdoll->leaving > 0 ? dt : 0;
                 }
+            }
+            if(a.poseState)
+            {
+                auto& instance=*a.poseState;
+                if(instance.machine.model==a.model->model)advancePoseStateMachine(instance.machine,instance.playback,dt);
+                const u32 every=a.detail==0?1u:a.detail==1?2u:4u;
+                a.bentReady=a.bentReady&&(m_animFrame+a.owner)%every!=0;
+                continue;
             }
             if(a.poseGraph)
             {
@@ -1176,8 +1255,14 @@ float4 effect(float2 uv, float4 color)
     void Space::posed(const Appearance& a, BonePose* bones) const
     {
         const ModelData& model = *a.model->model;
+        const bool state=a.poseState&&a.poseState->machine.model==&model;
         const bool graph=a.poseGraph&&a.poseGraph->graph.model==&model;
-        if(graph)
+        if(state)
+        {
+            PoseGraphScratch scratch;
+            if(!evaluatePoseStateLocals(a.poseState->machine,a.poseState->playback,scratch,bones))model.sample(-1,0,bones);
+        }
+        else if(graph)
         {
             PoseGraphScratch scratch;
             const auto* local=evaluatePoseGraphLocals(a.poseGraph->graph,a.poseGraph->playback.phase,scratch);
@@ -1185,7 +1270,7 @@ float4 effect(float2 uv, float4 color)
             else model.sample(-1,0,bones);
         }
         else sampleTrack(a, a.animation, a.time, bones);
-        if (!graph&&a.change > 0 && a.changeFor > 0)
+        if (!state&&!graph&&a.change > 0 && a.changeFor > 0)
         {
             BonePose was[kModelBones];
             sampleTrack(a, a.before, a.beforeTime, was);
@@ -1193,7 +1278,7 @@ float4 effect(float2 uv, float4 color)
             memcpy(bones, was, sizeof(BonePose) * model.bones.count());
         }
         const Moves* m = a.moves;
-        if (!graph&&m && m->root)
+        if (!state&&!graph&&m && m->root)
         {
             // Where the animation has carried it, the whole thing now is: the bone stays over the middle.
             int done = -1;
@@ -1345,7 +1430,7 @@ float4 effect(float2 uv, float4 color)
         {
             return false;
         }
-        if(a->poseGraph||a->pendingPoseGraph)clearPoseGraph(id);
+        if(a->poseGraph||a->pendingPoseGraph||a->poseState||a->pendingPoseState)clearPoseGraph(id);
         // Kept in order of where they are.
         for (u32 i = 0; i < count; i++)
         {
@@ -2634,7 +2719,7 @@ float4 effect(float2 uv, float4 color)
     }
     void Space::draw(Canvas& canvas, float x, float y, float w, float h)
     {
-        for(auto& a:m_appearances)if(a.pendingPoseGraph)resolvePendingPoseGraph(a);
+        for(auto& a:m_appearances){if(a.pendingPoseGraph)resolvePendingPoseGraph(a);if(a.pendingPoseState)resolvePendingPoseState(a);}
         refreshActorCamera(false);
         if (m_solids == nullptr || !m_solids->make())
         {

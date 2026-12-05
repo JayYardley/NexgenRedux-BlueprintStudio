@@ -345,3 +345,7 @@ Separate stable-ID state machine schema and native transition runtime support fo
 ### Visual state machine authoring (development)
 
 Independent reusable state-machine assets persist through project save/load and undo, with native draggable state canvas, entry, directed transitions, conditions and blend times, and full nested pose editor per state. Parent Apply is transactional. Next integrate the runtime into actor Appearance and export, add gameplay parameter/request APIs and native active-state preview. No runtime assignment or physical Xbox acceptance claimed.
+
+### Actor state-machine runtime binding (development)
+
+State machines can be assigned using the same actor model Animation Blueprint picker, and exported as native actor state machine JSON. Native Appearance handles deferred loading, transition clocks, skinned pose output and safe cleanup. Native C++ parameter and name-request API is available; gameplay graph/script nodes are next, along with interactive state-machine canvas preview. Root motion and physical Xbox profiling remain pending.

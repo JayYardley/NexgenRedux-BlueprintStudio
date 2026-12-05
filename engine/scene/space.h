@@ -223,6 +223,8 @@ namespace nx
     struct ModelBake;
     struct PoseGraphDraft;
     struct PoseGraphInstance;
+    struct PoseStateMachine;
+    struct PoseStateInstance;
 
     struct Appearance
     {
@@ -263,6 +265,8 @@ namespace nx
         struct Moves* moves;     // owned; what more it does, once it is asked for
         PoseGraphInstance* poseGraph; // owned; only allocated for explicitly bound actors
         PoseGraphDraft* pendingPoseGraph; // owned until the asynchronous model arrives
+        PoseStateInstance* poseState; // mutually exclusive with poseGraph
+        PoseStateMachine* pendingPoseState;
         Copies* copies;          // owned; drawn at each of these instead of once, if there are any
     };
 
@@ -416,6 +420,11 @@ namespace nx
         bool setPoseGraph(u32 id,const PoseGraphDraft& graph,std::string& error);
         void clearPoseGraph(u32 id);
         bool queuePoseGraph(u32 id,const PoseGraphDraft& graph,std::string& error);
+        bool setPoseStateMachine(u32 id,const PoseStateMachine& machine,std::string& error);
+        bool queuePoseStateMachine(u32 id,const PoseStateMachine& machine,std::string& error);
+        bool actorPoseParameter(u32 id,u32 parameter,float value);
+        bool actorRequestPoseState(u32 id,const char* state);
+        bool advanceActorPoseState(u32 id,float seconds);
         bool seekActorPoseGraph(u32 id,float phase);
         bool actorPoseTransport(u32 id,bool playing,bool loop,float speed);
         // Several animations mixed by a number, as idle, walk and run by speed. False if any isn't there.
@@ -909,6 +918,7 @@ namespace nx
         void poseOf(const Appearance& a, Mat4* out) const;
         void posed(const Appearance& a, BonePose* out) const;
         void resolvePendingPoseGraph(Appearance& a);
+        void resolvePendingPoseState(Appearance& a);
         void ragdollPose(const Appearance& a, BonePose* bones) const;
         void reachWith(const Appearance& a, BonePose* bones, u32 lower, const Vec3& place, float amount) const;
         void followRagdoll(Appearance& a);

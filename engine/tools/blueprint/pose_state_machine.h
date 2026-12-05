@@ -77,7 +77,8 @@ namespace nx
         for(unsigned i=machine.transitionCount;i>0;--i)
             if(machine.transitions[i-1].from==id||machine.transitions[i-1].to==id)removePoseTransition(machine,i-1);
         for(unsigned i=index;i+1<machine.stateCount;++i)machine.states[i]=std::move(machine.states[i+1]);
-        machine.states[--machine.stateCount]={};
+        PoseState empty;
+        machine.states[--machine.stateCount]=std::move(empty);
         if(machine.entry==id)machine.entry=machine.states[0].id;
         return true;
     }
@@ -142,12 +143,9 @@ namespace nx
 
     // Deliberately a separate versioned format, not a silent reinterpretation
     // of existing version-one Animation Blueprint assets.
-    inline bool readPoseStateMachine(const std::string& source,PoseStateMachine& out,std::string& error)
+    inline bool readPoseStateMachineValue(JsonTree::Value root,PoseStateMachine& out,std::string& error)
     {
-        JsonTree tree;
-        if(source.size()>64*1024||!tree.parse(source.data(),source.size()))
-        {error="Invalid state machine JSON.";return false;}
-        const auto root=tree.root(),states=root["states"],links=root["transitions"];
+        const auto states=root["states"],links=root["transitions"];
         if(!root.isObject()||!root["version"].isNumber()||root["version"].exact()!=1||
            std::string(root["kind"].text())!="pose-state-machine"||!root["entry"].isString()||
            !states.isArray()||!links.isArray()||!states.count()||states.count()>kPoseStates||links.count()>kPoseTransitions)
@@ -178,6 +176,13 @@ namespace nx
         }
         PoseStatePlan checked;if(!compilePoseStateMachine(next,checked,error))return false;
         out=std::move(next);return true;
+    }
+    inline bool readPoseStateMachine(const std::string& source,PoseStateMachine& out,std::string& error)
+    {
+        JsonTree tree;
+        if(source.size()>64*1024||!tree.parse(source.data(),source.size()))
+        {error="Invalid state machine JSON.";return false;}
+        return readPoseStateMachineValue(tree.root(),out,error);
     }
     inline bool writePoseStateMachine(const PoseStateMachine& machine,std::string& out,std::string& error)
     {

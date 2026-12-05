@@ -172,6 +172,21 @@ NX_TEST(nativeActorAnimationBlueprintAssignment)
     NX_EXPECT(restored.load(saved.data(),saved.size(),error)&&restored.visualActorRuntimeSource(child,source,error)&&source.find("Walk")!=std::string::npos);
     NX_EXPECT(restored.setVisualActorProperty(actor,0,"model","",error)&&restored.visualActorRuntimeSource(actor,source,error)&&source.find("poseGraph")==std::string::npos);
 }
+NX_TEST(nativeActorStateMachineAssignment)
+{
+    BlueprintDocument doc;doc.create();std::string actor,machine,error,source,saved;
+    NX_EXPECT(doc.createVisualAsset("actor",actor,error)&&doc.createVisualAsset("state-machine",machine,error));
+    NX_EXPECT(!doc.setVisualActorProperty(actor,0,"animationBlueprint",machine,error));
+    NX_EXPECT(doc.setVisualActorProperty(actor,0,"model","asset:model/robot.glb",error));
+    NX_EXPECT(doc.setVisualActorProperty(actor,0,"animationBlueprint",machine,error));
+    NX_EXPECT(!doc.removeVisualAsset(machine,error));
+    NX_EXPECT(doc.visualActorRuntimeSource(actor,source,error));
+    JsonTree tree;NX_EXPECT(tree.parse(source.data(),source.size())&&tree.root()["entities"][0u]["poseStateMachine"].isObject());
+    NX_EXPECT(doc.placeVisualActor("Screen",actor,"0,0,0",error)&&compileBlueprint(doc,source,error)&&source.find("poseStateMachine")!=std::string::npos);
+    NX_EXPECT(doc.serialize(saved,error));
+    BlueprintDocument restored;NX_EXPECT(restored.load(saved.data(),saved.size(),error)&&restored.visualActorRuntimeSource(actor,source,error)&&source.find("poseStateMachine")!=std::string::npos);
+    NX_EXPECT(restored.setVisualActorProperty(actor,0,"animationBlueprint","",error)&&restored.removeVisualAsset(machine,error));
+}
 NX_TEST(nativeStaticPlaneLightmapBake)
 {
     BlueprintDocument doc;doc.create();std::string error,plane,box,light,bytes,source;

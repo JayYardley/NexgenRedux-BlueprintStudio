@@ -10,6 +10,7 @@ namespace nx
     {
         const ModelData* model=nullptr;
         BoundPoseGraph poses[kPoseStates]{};
+        std::string names[kPoseStates];
         bool loop[kPoseStates]{};
         PoseTransitionPlan transitions[kPoseTransitions]{};
         unsigned stateCount=0,transitionCount=0,entry=0;
@@ -21,10 +22,10 @@ namespace nx
         for(unsigned i=0;i<plan.stateCount;++i)
         {
             if(!bindPoseGraph(plan.poses[i],model,next.poses[i],error)){error=asset.states[i].id+": "+error;return false;}
-            next.loop[i]=plan.loop[i];
+            next.loop[i]=plan.loop[i];next.names[i]=asset.states[i].id;
         }
         for(unsigned i=0;i<plan.transitionCount;++i)next.transitions[i]=plan.transitions[i];
-        out=next;error.clear();return true;
+        out=std::move(next);error.clear();return true;
     }
     struct PoseStatePlayback
     {
@@ -35,6 +36,11 @@ namespace nx
         float parameters[kPoseParameters]{};
         int requested=-1;
         bool paused=false;
+    };
+    struct PoseStateInstance
+    {
+        BoundPoseStateMachine machine;
+        PoseStatePlayback playback;
     };
     inline bool resetPoseStateMachine(const BoundPoseStateMachine& machine,PoseStatePlayback& out)
     {

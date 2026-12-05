@@ -13,6 +13,7 @@
 #include "tools/blueprint/studio_script_objects.h"
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
+#include "scene/pose_state_runtime.h"
 #include "tools/blueprint/studio_forest_preview.h"
 #include "tools/blueprint/studio_procedural_preview.h"
 #include "script/script_host.h"
@@ -6820,11 +6821,12 @@ namespace nx
         if(id!=m_actorAnimationEntity)
         {
             m_actorAnimationEntity=id;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
-            if(!look->poseGraph&&!look->pendingPoseGraph&&!studioAnimationClip(look)&&model->animations.count())studioSelectAnimation(space,id,0);
+            if(!look->poseGraph&&!look->pendingPoseGraph&&!look->poseState&&!look->pendingPoseState&&!studioAnimationClip(look)&&model->animations.count())studioSelectAnimation(space,id,0);
         }
+        const bool stateMachine=look->poseState!=nullptr;
         const bool poseGraph=look->poseGraph!=nullptr;
-        if(poseGraph||(m_actorBlendPreview&&studioBlendDuration(look)<=0))m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
-        if(m_actorAnimationPlaying&&!(poseGraph?studioAdvancePoseGraph(look,delta,m_actorAnimationLoop):
+        if(stateMachine||poseGraph||(m_actorBlendPreview&&studioBlendDuration(look)<=0))m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=false;
+        if(m_actorAnimationPlaying&&!(stateMachine?space.advanceActorPoseState(id,delta):poseGraph?studioAdvancePoseGraph(look,delta,m_actorAnimationLoop):
             m_actorBlendPreview?studioAdvanceBlend(look,delta,m_actorAnimationLoop):studioAdvanceAnimation(look,delta,m_actorAnimationLoop)))m_actorAnimationPlaying=false;
         if(m_actorAnimationBone>=0&&static_cast<u32>(m_actorAnimationBone)>=model->bones.count())m_actorAnimationBone=-1;
         const auto* clip=studioAnimationClip(look);
@@ -6911,6 +6913,12 @@ namespace nx
         if(y<top+22||y>=top+46||x<panelLeft+6||x>=panelRight-6)return true;
         const int control=static_cast<int>((x-panelLeft-6)/width);
         if(control==5){m_actorAnimationSkeleton=!m_actorAnimationSkeleton;return true;}
+        if(stateMachine)
+        {
+            if(control==2)m_actorAnimationPlaying=!m_actorAnimationPlaying;
+            if(control==4){resetPoseStateMachine(look->poseState->machine,look->poseState->playback);look->bentReady=false;m_actorAnimationPlaying=false;}
+            return true;
+        }
         if(poseGraph)
         {
             if(control==2&&look->poseGraph->graph.duration>0)
@@ -7044,24 +7052,33 @@ namespace nx
         const auto* model=studioAnimationModel(look);
         const auto* clip=studioAnimationClip(look);
         c.clip(left+6,top,width-12,height);
+        const bool stateMachine=look&&look->poseState;
         const bool poseGraph=look&&look->poseGraph;
-        const bool blending=!poseGraph&&m_actorBlendPreview&&studioBlendDuration(look)>0;
+        const bool blending=!stateMachine&&!poseGraph&&m_actorBlendPreview&&studioBlendDuration(look)>0;
         StudioBlendDraft draft;
         const bool hasDraft=blending&&draft.read(look);
-        const std::string heading=poseGraph?"ANIMATION BLUEPRINT / Skinned preview":hasDraft?std::string("BLEND SPACE / ")+std::to_string(draft.count)+" samples":clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
+        const std::string heading=stateMachine?"STATE MACHINE / Skinned preview":poseGraph?"ANIMATION BLUEPRINT / Skinned preview":hasDraft?std::string("BLEND SPACE / ")+std::to_string(draft.count)+" samples":clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
         c.text(*m_font,heading.c_str(),left+6,top+3,accent);
         const unsigned controls=8u;
         const float cell=(width-12)/static_cast<float>(controls);
+        const char* stateLabels[]={"","",m_actorAnimationPlaying?"Pause":"Play","","Reset",m_actorAnimationSkeleton?"Bones on":"Bones off","",""};
         const char* labels[]={poseGraph?"":blending?"Clip A":"Previous",poseGraph?"":blending?"Clip B":"Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off",poseGraph?"":blending?"Build graph":"Set default",m_actorAnimationSkeleton?"Bones on":"Bones off",poseGraph?"":blending?"Single clip":"Blend",poseGraph?"":blending?"States":"Clip graph"};
         for(unsigned i=0;i<controls;++i)
         {
             const float xx=left+6+cell*static_cast<float>(i);
-            const bool available=i==5?model&&model->bones.count():poseGraph?(i==3||(i==2&&look->poseGraph->graph.duration>0)):i==6?blending|| (model&&model->animations.count()>1):blending?true:clip!=nullptr;
+            const bool available=i==5?model&&model->bones.count():stateMachine?(i==2||i==4):poseGraph?(i==3||(i==2&&look->poseGraph->graph.duration>0)):i==6?blending|| (model&&model->animations.count()>1):blending?true:clip!=nullptr;
             studioButton(c,xx,top+22,cell-3,24,available?studioRaised:studioField,i==5&&m_actorAnimationSkeleton?accent:studioBorder);
-            c.text(*m_font,labels[i],xx+(cell-3)*0.5f,top+25,available?text:muted,Align::Center);
+            c.text(*m_font,stateMachine?stateLabels[i]:labels[i],xx+(cell-3)*0.5f,top+25,available?text:muted,Align::Center);
         }
         const float a=left+10,z=end-10;
-        if(poseGraph||clip||blending)
+        if(stateMachine)
+        {
+            const auto& p=*look->poseState;const auto& clock=p.playback;
+            c.rect(a,top+55,z-a,8,studioField);c.rect(a,top+55,(z-a)*clock.current.phase,8,accent);
+            const std::string label=(clock.outgoing>=0?p.machine.names[static_cast<unsigned>(clock.outgoing)]+" > ":std::string())+p.machine.names[clock.state]+" | "+sceneNumber(clock.current.phase*100.f)+"%";
+            c.text(*m_font,label.c_str(),a,top+68,muted);
+        }
+        else if(poseGraph||clip||blending)
         {
             const float part=poseGraph?look->poseGraph->playback.phase:blending?std::clamp(look->time,0.f,1.f):clip->length>0?std::clamp(look->time/clip->length,0.f,1.f):0.f;
             c.rect(a,top+55,z-a,8,studioField);c.rect(a,top+55,(z-a)*part,8,accent);
@@ -7189,7 +7206,7 @@ namespace nx
         if(m_actorPoseMenu)
         {
             std::vector<std::string> choices{""};
-            for(const auto& a:m_document.visualAssets())if(a.kind=="animation")choices.push_back(a.id);
+            for(const auto& a:m_document.visualAssets())if(a.kind=="animation"||a.kind=="state-machine")choices.push_back(a.id);
             const size_t visible=std::min(size_t(8),choices.size());
             m_actorPoseMenuFirst=std::min(m_actorPoseMenuFirst,choices.size()-visible);
             const float menuX=kWidth-m_actorRightPanel+8;
@@ -7410,7 +7427,7 @@ namespace nx
                     m_actorPoseMenu=true;m_actorPoseMenuY=item.y+16;m_actorPoseMenuFirst=0;
                     const std::string current=entries[static_cast<u32>(m_visualComponent)]["animationBlueprint"].text();
                     size_t index=1;
-                    for(const auto& a:m_document.visualAssets())if(a.kind=="animation")
+                    for(const auto& a:m_document.visualAssets())if(a.kind=="animation"||a.kind=="state-machine")
                     {
                         if(a.id==current){m_actorPoseMenuFirst=index>3?index-3:0;break;}
                         ++index;
@@ -7609,7 +7626,7 @@ namespace nx
         if(m_actorPoseMenu)
         {
             std::vector<std::string> choices{""};
-            for(const auto& a:m_document.visualAssets())if(a.kind=="animation")choices.push_back(a.id);
+            for(const auto& a:m_document.visualAssets())if(a.kind=="animation"||a.kind=="state-machine")choices.push_back(a.id);
             const size_t visible=std::min(size_t(8),choices.size()),first=std::min(m_actorPoseMenuFirst,choices.size()-visible);
             const float menuX=right+8,topMenu=std::max(kTop,comboMenuTop(m_actorPoseMenuY,18,static_cast<unsigned>(visible),kBottom));
             const std::string current=tree.root()["entities"][static_cast<u32>(m_visualComponent)]["animationBlueprint"].text();
@@ -8010,7 +8027,7 @@ namespace nx
             c.clip(630,195,selected->kind=="actor"?180.f:370.f,32);c.text(*m_font,(selected->id+" / "+selected->title).c_str(),630,201,accent);c.noClip();
             if(selected->kind=="actor")button(815,193,185,"Create child class");
             if(selected->kind=="animation"){button(630,232,370,"Open Animation Blueprint");c.text(*m_font,"Assign saved pose graphs in actor Details.",630,280,muted);}
-            else if(selected->kind=="state-machine"){button(630,232,370,"Open State Machine");c.text(*m_font,"Author states and transitions; actor binding pending.",630,280,muted);}
+            else if(selected->kind=="state-machine"){button(630,232,370,"Open State Machine");c.text(*m_font,"Assign saved state machines in actor Details.",630,280,muted);}
             else if(selected->kind=="sequence"){button(630,232,370,"Open Sequencer");c.text(*m_font,"Place this asset from Scenes.",630,280,muted);}
             else if(selected->kind=="theme")
             {
