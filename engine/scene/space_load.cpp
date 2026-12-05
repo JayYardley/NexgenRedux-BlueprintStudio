@@ -437,7 +437,7 @@ namespace nx
             }
         }
         const auto poseGraph=json["poseGraph"],poseState=json["poseStateMachine"];
-        if(poseGraph.exists()&&poseState.exists())return m_world.fail(file,poseState.line(),"Actor cannot have both animation graph and state machine.");
+        if(poseGraph.exists()&&poseState.exists())return m_world.fail(file,poseState.line(),"%s","Actor cannot have both animation graph and state machine.");
         if(poseState.exists())
         {
             PoseStateMachine machine;std::string error;

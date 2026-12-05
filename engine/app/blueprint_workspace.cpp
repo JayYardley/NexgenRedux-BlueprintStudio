@@ -9863,11 +9863,8 @@ namespace nx
         m_poseMeshMode=true;m_poseYaw=0.55f;m_posePitch=0.15f;m_poseZoom=1.f;
         m_focus=32;input.setTyping(false);clearWire();m_status="Edit the graph, preview a model, then Apply. Assign the saved asset in actor Details.";return true;
     }
-    void BlueprintWorkspace::refreshPosePreview(Services& s)
+    void BlueprintWorkspace::listPoseModels(Services& s)
     {
-        const double now=s.platform->seconds();
-        const float dt=m_poseClock>0?static_cast<float>(std::clamp(now-m_poseClock,0.0,0.1)):0.f;
-        m_poseClock=now;
         if(!m_poseModelsListed)
         {
             m_poseModelsListed=true;m_poseModels.clear();
@@ -9893,6 +9890,13 @@ namespace nx
             }
             m_poseModelIndex=0;
         }
+    }
+    void BlueprintWorkspace::refreshPosePreview(Services& s)
+    {
+        const double now=s.platform->seconds();
+        const float dt=m_poseClock>0?static_cast<float>(std::clamp(now-m_poseClock,0.0,0.1)):0.f;
+        m_poseClock=now;
+        listPoseModels(s);
         if(m_poseModels.empty()||!s.assets)
         {releasePosePreview();m_posePreview={};m_posePreviewError="Import a skeletal model in Media.";return;}
         if(m_posePlaying&&m_posePreview.duration>0)
@@ -10194,11 +10198,12 @@ namespace nx
         m_stateAsset=id;m_stateSource=m_document.visualAsset(id)->source;
         m_stateSelected=poseStateIndex(m_stateDraft,m_stateDraft.entry);
         m_stateTransition=m_stateWire=m_stateDrag=m_statePose=-1;m_stateField=0;
+        m_stateTesting=m_stateTestPlaying=false;
         m_focus=33;input.setTyping(false);clearWire();m_status="Edit state machine; Apply saves one undoable transaction.";return true;
     }
     void BlueprintWorkspace::closeStateEditor(Input& input)
     {
-        releasePosePreview();m_statePose=m_stateWire=m_stateDrag=-1;m_stateField=0;
+        releasePosePreview();m_statePose=m_stateWire=m_stateDrag=-1;m_stateField=0;m_stateTesting=m_stateTestPlaying=false;
         m_focus=0;m_assetBrowser=m_assetLibrary=true;input.setTyping(false);
     }
     void BlueprintWorkspace::openStatePose(Input& input)
@@ -10212,9 +10217,127 @@ namespace nx
         m_poseMeshMode=true;m_poseYaw=0.55f;m_posePitch=0.15f;m_poseZoom=1.f;
         m_focus=32;input.setTyping(false);
     }
+    void BlueprintWorkspace::refreshStateTest(Services& s)
+    {
+        const double now=s.platform->seconds();
+        const float delta=m_poseClock>0?static_cast<float>(std::clamp(now-m_poseClock,0.0,0.1)):0.f;
+        m_poseClock=now;listPoseModels(s);
+        if(m_poseModels.empty()||!s.assets||!s.host||!s.solids)
+        {releasePosePreview();m_posePreviewError="Import a skeletal model in Media.";return;}
+        auto* asset=s.assets->model(m_poseModels[m_poseModelIndex].c_str());
+        if(!asset){releasePosePreview();m_posePreviewError="Could not request model.";return;}
+        const auto* current=m_poseWorld?m_poseWorld->space().getAppearance(m_poseEntity):nullptr;
+        if(m_poseWorld&&(!current||current->model!=asset||!current->poseState||
+            current->poseState->machine.model!=asset->model||m_poseWorldPath!=m_poseModels[m_poseModelIndex]))
+            releasePosePreview();
+        if(asset->failed)m_posePreviewError="Model failed to load.";
+        else if(!asset->ready||!asset->model)m_posePreviewError="Loading model...";
+        else if(!m_poseWorld)
+        {
+            m_poseWorld=create<World>(MemTag::Scene,*s.assets,*s.host,"blueprint-state-preview",16,0);
+            if(m_poseWorld)
+            {
+                auto& space=m_poseWorld->space();space.init(s.solids);m_poseEntity=m_poseWorld->spawn({});
+                if(m_poseEntity)space.setModel(m_poseEntity,asset);
+                if(!m_poseEntity||!space.setPoseStateMachine(m_poseEntity,m_stateDraft,m_posePreviewError))releasePosePreview();
+                else m_poseWorldPath=m_poseModels[m_poseModelIndex];
+            }
+            else m_posePreviewError="Preview allocation failed.";
+        }
+        if(m_poseWorld&&m_stateTestPlaying&&!m_poseWorld->space().advanceActorPoseState(m_poseEntity,delta))
+        {m_stateTestPlaying=false;m_posePreviewError="State playback failed.";}
+        s.assets->release(asset);
+    }
+    void BlueprintWorkspace::updateStateTest(Services& s,float x,float y,bool click)
+    {
+        if(click&&in(x,y,960,115,1150,150))
+        {releasePosePreview();m_stateTesting=m_stateTestPlaying=false;return;}
+        if(click&&in(x,y,940,160,1150,188))
+        {
+            releasePosePreview();m_stateTestPlaying=false;
+            if(!m_poseModels.empty())m_poseModelIndex=(m_poseModelIndex+1)%m_poseModels.size();
+            else m_poseModelsListed=false;
+        }
+        refreshStateTest(s);
+        if(!m_poseWorld)return;
+        auto& space=m_poseWorld->space();auto* look=space.getAppearance(m_poseEntity);
+        if(!look||!look->poseState)return;
+        auto& p=*look->poseState;
+        if(click&&in(x,y,940,354,1006,381)){m_stateTestPlaying=!m_stateTestPlaying;return;}
+        if(click&&in(x,y,1012,354,1078,381)){m_stateTestPlaying=false;space.advanceActorPoseState(m_poseEntity,1.f/60.f);return;}
+        if(click&&in(x,y,1084,354,1150,381)){m_stateTestPlaying=false;resetPoseStateMachine(p.machine,p.playback);look->bentReady=false;return;}
+        for(unsigned i=0;i<kPoseParameters;++i)
+        {
+            const float y0=414+30.f*static_cast<float>(i);
+            if(in(x,y,940,y0,1150,y0+28))
+            {
+                const float wheel=s.input->wheel();
+                if(wheel!=0||click)
+                {
+                    const float delta=wheel!=0?std::clamp(wheel,-8.f,8.f)*0.1f:x<1045?-0.1f:0.1f;
+                    space.actorPoseParameter(m_poseEntity,i,std::clamp(p.playback.parameters[i]+delta,-1000.f,1000.f));
+                }
+                return;
+            }
+        }
+        if(click&&in(x,y,940,550,1150,582)&&m_stateSelected>=0)
+        {space.actorRequestPoseState(m_poseEntity,m_stateDraft.states[static_cast<unsigned>(m_stateSelected)].id.c_str());return;}
+        if(click)
+            for(unsigned i=m_stateDraft.stateCount;i>0;--i)
+            {
+                const auto& state=m_stateDraft.states[i-1];
+                const float xx=120+std::clamp(state.x,0.f,610.f),yy=175+std::clamp(state.y,0.f,340.f);
+                if(in(x,y,xx,yy,xx+150,yy+72)){m_stateSelected=static_cast<int>(i-1);return;}
+            }
+    }
+    void BlueprintWorkspace::drawStateTest(Canvas& c)
+    {
+        const auto button=[&](float x,float y,float w,float height,const std::string& label)
+        {studioButton(c,x,y,w,height,studioRaised,studioBorder);c.clip(x+2,y,w-4,height);c.text(*m_font,label.c_str(),x+w*0.5f,y+3,text,Align::Center);c.noClip();};
+        std::string name="Select preview model";
+        if(!m_poseModels.empty()){const auto& path=m_poseModels[m_poseModelIndex];name=path.substr(path.find_last_of('/')+1)+" >";}
+        button(940,160,210,28,name);
+        c.rect(940,194,210,152,studioCanvas);
+        auto* look=m_poseWorld?m_poseWorld->space().getAppearance(m_poseEntity):nullptr;
+        if(look&&look->poseState)
+        {
+            auto& space=m_poseWorld->space();const auto* model=studioAnimationModel(look);
+            if(model)
+            {
+                const float distance=std::clamp(model->radius,0.05f,10000.f)*3.8f;
+                const auto focus=model->middle;
+                space.setCamera(focus+Vec3(distance*0.5f,distance*0.15f,distance*0.85f),focus,45);
+                space.setFar(std::max(400.f,distance*4.f));space.setShadows(0,0);
+                space.draw(c,940+modalX(),194+modalY(),210,152);
+            }
+            const auto& p=*look->poseState;
+            button(940,354,66,27,m_stateTestPlaying?"Pause":"Play");button(1012,354,66,27,"Step");button(1084,354,66,27,"Reset");
+            const auto& clock=p.playback;
+            const std::string active=p.machine.names[clock.state]+" | "+sceneNumber(clock.current.phase*100.f)+"%";
+            c.clip(940,384,210,22);c.text(*m_font,active.c_str(),942,386,accent);c.noClip();
+            for(unsigned i=0;i<kPoseParameters;++i)
+                button(940,414+30.f*static_cast<float>(i),210,28,"- P"+std::to_string(i)+" = "+sceneNumber(clock.parameters[i])+" +");
+            button(940,550,210,32,"Request selected state");
+            if(clock.outgoing>=0)
+            {
+                const float ratio=std::clamp(clock.blendElapsed/clock.blendSeconds,0.f,1.f);
+                c.rect(940,588,210,7,studioField);c.rect(940,588,210*ratio,7,accent);
+            }
+        }
+        else
+        {c.clip(942,200,206,140);c.text(*m_font,m_posePreviewError.c_str(),944,205,muted);c.noClip();}
+    }
     void BlueprintWorkspace::updateStateEditor(Services& s,float x,float y,bool left,bool click)
     {
         auto& input=*s.input;
+        if(m_stateTesting){updateStateTest(s,x,y,click);return;}
+        if(!m_stateField&&click&&in(x,y,960,115,1150,150))
+        {
+            PoseStatePlan plan;if(!compilePoseStateMachine(m_stateDraft,plan,m_status))return;
+            releasePosePreview();m_poseModels.clear();m_poseModelIndex=0;m_poseModelsListed=false;
+            m_stateTesting=true;m_stateTestPlaying=false;m_poseClock=0;m_stateDrag=m_stateWire=-1;
+            m_posePreviewError.clear();return;
+        }
         if(m_stateField)
         {
             for(u32 i=0;i<input.typedCount();++i)
@@ -10331,6 +10454,9 @@ namespace nx
         button(120,115,130,33,"+ State");button(260,115,130,33,"Delete state");
         button(400,115,130,33,"Set entry");button(540,115,130,33,m_stateWire>=0?"Pick target":"Link states");
         button(680,115,130,33,"Edit pose");button(820,115,130,33,"Delete link");
+        button(960,115,190,33,m_stateTesting?"Back to editing":"Test state machine");
+        const auto* testLook=m_stateTesting&&m_poseWorld?m_poseWorld->space().getAppearance(m_poseEntity):nullptr;
+        const auto* testState=testLook?testLook->poseState:nullptr;
         c.rect(112,158,802,449,studioCanvas);
         const auto px=[](const PoseState& state){return 120+std::clamp(state.x,0.f,610.f);};
         const auto py=[](const PoseState& state){return 175+std::clamp(state.y,0.f,340.f);};
@@ -10343,7 +10469,8 @@ namespace nx
             const float ax=px(from)+75,ay=py(from)+36,bx=px(to)+75,by=py(to)+36;
             const float dx=bx-ax,dy=by-ay,length=std::hypot(dx,dy);if(length<1)continue;
             const float ux=dx/length,uy=dy/length,edge=std::min(75.f/std::max(0.001f,std::abs(ux)),36.f/std::max(0.001f,std::abs(uy)));
-            const auto ink=static_cast<int>(i)==m_stateTransition?accent:muted;
+            const bool active=testState&&testState->playback.outgoing==a&&static_cast<int>(testState->playback.state)==b;
+            const auto ink=active?Color{0.28f,0.92f,0.48f,1}:static_cast<int>(i)==m_stateTransition?accent:muted;
             const float endX=bx-ux*edge,endY=by-uy*edge;
             c.line(ax+ux*edge,ay+uy*edge,endX,endY,2,ink);
             c.line(endX,endY,endX-ux*11-uy*5,endY-uy*11+ux*5,2,ink);
@@ -10352,12 +10479,15 @@ namespace nx
         for(unsigned i=0;i<m_stateDraft.stateCount;++i)
         {
             const auto& state=m_stateDraft.states[i];const float x=px(state),y=py(state);
-            studioButton(c,x,y,150,72,studioRaised,static_cast<int>(i)==m_stateSelected?accent:studioBorder);
+            const bool active=testState&&testState->playback.state==i;
+            const bool outgoing=testState&&testState->playback.outgoing==static_cast<int>(i);
+            studioButton(c,x,y,150,72,active?Color{0.16f,0.38f,0.24f,1}:studioRaised,active||outgoing?Color{0.28f,0.92f,0.48f,1}:static_cast<int>(i)==m_stateSelected?accent:studioBorder);
             c.clip(x+4,y+4,142,64);c.text(*m_font,state.id.c_str(),x+75,y+9,text,Align::Center);
             c.text(*m_font,state.id==m_stateDraft.entry?"ENTRY":state.loop?"Loop":"One shot",x+75,y+31,accent,Align::Center);
             c.text(*m_font,(std::to_string(state.pose.count)+" pose nodes").c_str(),x+75,y+49,muted,Align::Center);c.noClip();
         }
         c.noClip();
+        if(m_stateTesting){drawStateTest(c);c.text(*m_font,"Preview only | Parameters: click +/- or wheel | Select a state and Request",120,616,muted);return;}
         if(m_stateSelected>=0)
         {
             const auto& state=m_stateDraft.states[static_cast<unsigned>(m_stateSelected)];
@@ -12646,7 +12776,7 @@ namespace nx
     }
     void BlueprintWorkspace::update(Services& s)
     {
-        if(m_focus!=32&&m_poseWorld)releasePosePreview();
+        if(m_focus!=32&&!(m_focus==33&&m_stateTesting)&&m_poseWorld)releasePosePreview();
         if(m_visualInput!=27&&!m_sceneTexturePreviews.empty())releaseSceneTexturePicker(s);
         auto& input = *s.input;
         m_caretVisible=std::fmod(s.platform->seconds(),1.0)<0.55||input.typedCount()>0;
@@ -12683,7 +12813,7 @@ namespace nx
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
-            if(m_focus==33){if(m_stateField){m_stateField=0;input.setTyping(false);}else closeStateEditor(input);return;}
+            if(m_focus==33){if(m_stateTesting){releasePosePreview();m_stateTesting=m_stateTestPlaying=false;}else if(m_stateField){m_stateField=0;input.setTyping(false);}else closeStateEditor(input);return;}
             if(m_focus==32){releasePosePreview();m_posePreview={};m_posePlaying=m_poseScrubbing=m_poseTyping=false;input.setTyping(false);if(m_statePose>=0){m_statePose=-1;m_focus=33;}else{m_focus=0;m_assetBrowser=m_assetLibrary=true;}m_status="Pose draft discarded.";return;}
             if(m_focus==30){releaseRemotePreview(s);m_focus=27;return;}
             if(m_focus==29){m_actorEditName.clear();m_actorEditValue.clear();input.setTyping(false);m_focus=27;return;}

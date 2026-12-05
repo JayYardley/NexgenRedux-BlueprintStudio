@@ -790,6 +790,23 @@ float4 effect(float2 uv, float4 color)
         if(!advancePoseStateMachine(instance.machine,instance.playback,seconds))return false;
         a->bentReady=false;return true;
     }
+    std::string Space::actorPoseStateName(u32 id) const
+    {
+        const auto* a=const_cast<Space*>(this)->getAppearance(id);
+        if(!a||!a->poseState)return {};
+        const auto& p=*a->poseState;
+        return p.playback.state<p.machine.stateCount?p.machine.names[p.playback.state]:std::string();
+    }
+    float Space::actorPoseStatePhase(u32 id) const
+    {
+        const auto* a=const_cast<Space*>(this)->getAppearance(id);
+        return a&&a->poseState?a->poseState->playback.current.phase:0.f;
+    }
+    bool Space::actorPoseTransitioning(u32 id) const
+    {
+        const auto* a=const_cast<Space*>(this)->getAppearance(id);
+        return a&&a->poseState&&a->poseState->playback.outgoing>=0;
+    }
     bool Space::seekActorPoseGraph(u32 id,float phase)
     {
         auto* a=getAppearance(id);

@@ -275,11 +275,15 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     asset.model=&model;space.update(1);
     NX_EXPECT(look->poseState&&!look->pendingPoseState&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-8)<0.001f);
     NX_EXPECT(space.actorPoseParameter(entity,0,1)&&!space.actorPoseParameter(entity,4,1));
+    NX_EXPECT(space.actorPoseStateName(entity)=="state-1"&&fabsf(space.actorPoseStatePhase(entity)-0.5f)<0.001f&&!space.actorPoseTransitioning(entity));
     NX_EXPECT(!space.actorRequestPoseState(entity,"missing")&&space.actorRequestPoseState(entity,"state-2"));
     NX_EXPECT(space.advanceActorPoseState(entity,0.25f)&&space.editorMeshBounds(entity,low,high)&&fabsf(low.y-7.25f)<0.001f);
+    NX_EXPECT(space.actorPoseStateName(entity)=="state-2"&&space.actorPoseTransitioning(entity));
     NX_EXPECT(!space.setPoseStateMachine(entity,PoseStateMachine{},poseError)&&look->poseState);
     NX_EXPECT(space.advanceActorPoseState(entity,0.25f)&&space.editorMeshBounds(entity,low,high)&&fabsf(low.y-6)<0.001f);
-    NX_EXPECT(space.play(entity,"Move",true,0)&&!look->poseState&&!look->pendingPoseState);
+    NX_EXPECT(!space.actorPoseTransitioning(entity));
+    NX_EXPECT(space.play(entity,"Move",true,0)&&!look->poseState&&!look->pendingPoseState&&space.actorPoseStateName(entity).empty());
+    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
     NX_EXPECT(space.setPoseStateMachine(entity,actorMachine,poseError)&&space.setPoseGraph(entity,pose,poseError)&&!look->poseState&&look->poseGraph);
     space.clearPoseGraph(entity);
     look->model=original;look->animation=-1;

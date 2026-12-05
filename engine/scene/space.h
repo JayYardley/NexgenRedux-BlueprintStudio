@@ -425,6 +425,9 @@ namespace nx
         bool actorPoseParameter(u32 id,u32 parameter,float value);
         bool actorRequestPoseState(u32 id,const char* state);
         bool advanceActorPoseState(u32 id,float seconds);
+        std::string actorPoseStateName(u32 id) const;
+        float actorPoseStatePhase(u32 id) const;
+        bool actorPoseTransitioning(u32 id) const;
         bool seekActorPoseGraph(u32 id,float phase);
         bool actorPoseTransport(u32 id,bool playing,bool loop,float speed);
         // Several animations mixed by a number, as idle, walk and run by speed. False if any isn't there.

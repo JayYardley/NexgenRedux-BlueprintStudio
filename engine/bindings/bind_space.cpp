@@ -468,6 +468,16 @@ namespace nx
             }
         }
         bool entityAnimate(const std::string& name, bool loop, float change, EntityRef* e) { return e->world && e->world->space().play(e->id, name.c_str(), loop, change); }
+        bool entityPoseParameter(u32 parameter,float value,EntityRef* e)
+        {return e->world&&e->world->space().actorPoseParameter(e->id,parameter,value);}
+        bool entityRequestPoseState(const std::string& state,EntityRef* e)
+        {return e->world&&e->world->space().actorRequestPoseState(e->id,state.c_str());}
+        std::string entityPoseState(const EntityRef* e)
+        {return e->world?e->world->space().actorPoseStateName(e->id):std::string();}
+        float entityPosePhase(const EntityRef* e)
+        {return e->world?e->world->space().actorPoseStatePhase(e->id):0.f;}
+        bool entityPoseTransitioning(const EntityRef* e)
+        {return e->world&&e->world->space().actorPoseTransitioning(e->id);}
         bool entityAttachBone(EntityRef* parent, const std::string& bone, EntityRef* e)
         {
             return e->world && (parent == nullptr || parent->world == e->world) && e->world->space().attachToBone(e->id, parent ? parent->id : 0, bone.c_str());
@@ -1200,6 +1210,11 @@ namespace nx
         b.method("string bone(uint index) const", NX_OBJ_LAST(entityBone), "The name of one.");
         b.method("bool animate(const string &in name, bool loop = true, float change = 0.25)", NX_OBJ_LAST(entityAnimate), "Plays one of its model's animations, changing to it over some seconds. Asking again for what is playing does nothing. False if it isn't there, or hasn't arrived.");
         b.method("bool get_animated() const property", NX_OBJ_LAST(getAnimated), "Whether an animation that doesn't loop has finished.");
+        b.method("bool poseParameter(uint parameter, float value)", NX_OBJ_LAST(entityPoseParameter), "Studio: set a finite state machine parameter (0-3); false without a bound state machine.");
+        b.method("bool requestPoseState(const string &in state)", NX_OBJ_LAST(entityRequestPoseState), "Studio: request a named state; transitions still require a matching rule.");
+        b.method("string get_poseState() const property", NX_OBJ_LAST(entityPoseState), "Studio: active state identifier, or empty if not bound.");
+        b.method("float get_posePhase() const property", NX_OBJ_LAST(entityPosePhase), "Studio: normalized phase of active state.");
+        b.method("bool get_poseTransitioning() const property", NX_OBJ_LAST(entityPoseTransitioning), "Studio: whether the state machine is crossfading.");
         b.method("float get_animationSpeed() const property", NX_OBJ_LAST(getAnimationSpeed), "How fast its animation plays.");
         b.method("void set_animationSpeed(float) property", NX_OBJ_LAST(setAnimationSpeed), "1 is normal.");
         b.method("float get_animationTime() const property", NX_OBJ_LAST(getAnimationTime), "How many seconds into its animation it is; 0 if none plays, or a blend does.");

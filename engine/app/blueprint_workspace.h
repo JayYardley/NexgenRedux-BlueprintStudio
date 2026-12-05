@@ -713,6 +713,11 @@ namespace nx
         std::string m_stateAsset,m_stateSource,m_stateFieldText;
         int m_stateSelected=-1,m_stateTransition=-1,m_stateWire=-1,m_stateDrag=-1,m_statePose=-1,m_stateField=0;
         float m_stateDragX=0,m_stateDragY=0;
+        bool m_stateTesting=false,m_stateTestPlaying=false;
+        void refreshStateTest(Services& s);
+        void updateStateTest(Services& s,float x,float y,bool click);
+        void drawStateTest(Canvas& c);
+        void listPoseModels(Services& s);
         bool beginStateAsset(const std::string& id,Input& input);
         void updateStateEditor(Services& s,float x,float y,bool left,bool click);
         void drawStateEditor(Canvas& c);

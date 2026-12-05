@@ -349,3 +349,7 @@ Independent reusable state-machine assets persist through project save/load and 
 ### Actor state-machine runtime binding (development)
 
 State machines can be assigned using the same actor model Animation Blueprint picker, and exported as native actor state machine JSON. Native Appearance handles deferred loading, transition clocks, skinned pose output and safe cleanup. Native C++ parameter and name-request API is available; gameplay graph/script nodes are next, along with interactive state-machine canvas preview. Root motion and physical Xbox profiling remain pending.
+
+### Gameplay control and state-machine test mode (development)
+
+Native graph nodes and AngelScript Entity methods can set scalar inputs, request a named state, inspect active ID, phase and crossfade status. State canvas Test mode binds the current draft in a private preview actor, highlights live state/transition, displays skinned output and permits play/pause/reset/step, temporary parameter edits and requests. No changes are saved while testing. Next: validate real models, improve parameter naming/startup handling and transition ergonomics, then layered poses, bone masks, IK and root-motion evaluation. No physical Xbox acceptance inferred.
