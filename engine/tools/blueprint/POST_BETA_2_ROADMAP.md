@@ -353,3 +353,7 @@ State machines can be assigned using the same actor model Animation Blueprint pi
 ### Gameplay control and state-machine test mode (development)
 
 Native graph nodes and AngelScript Entity methods can set scalar inputs, request a named state, inspect active ID, phase and crossfade status. State canvas Test mode binds the current draft in a private preview actor, highlights live state/transition, displays skinned output and permits play/pause/reset/step, temporary parameter edits and requests. No changes are saved while testing. Next: validate real models, improve parameter naming/startup handling and transition ergonomics, then layered poses, bone masks, IK and root-motion evaluation. No physical Xbox acceptance inferred.
+
+### Named parameters and deferred startup controls (development)
+
+Stable four-slot animation parameters support editable names, named runtime/graph setters and isolated test labels; legacy indices remain compatible. Pending model bindings retain latest scalar values and valid state request until loaded, with no unbounded queue. Next: layered poses and bone masks, IK, root motion, animation events and manual hardware validation.

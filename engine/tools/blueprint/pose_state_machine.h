@@ -27,7 +27,13 @@ namespace nx
         PoseTransition transitions[kPoseTransitions]{};
         unsigned stateCount=0,transitionCount=0;
         std::string entry;
+        std::string parameterNames[kPoseParameters]={"P0","P1","P2","P3"};
     };
+    inline int poseParameterIndex(const std::string* names,const std::string& name)
+    {
+        for(unsigned i=0;i<kPoseParameters;++i)if(names[i]==name)return static_cast<int>(i);
+        return -1;
+    }
     struct PoseTransitionPlan
     {
         unsigned from=0,to=0;
@@ -107,6 +113,9 @@ namespace nx
     {
         if(!machine.stateCount||machine.stateCount>kPoseStates||machine.transitionCount>kPoseTransitions)
         {error="State machine exceeds the state or transition budget.";return false;}
+        for(unsigned i=0;i<kPoseParameters;++i)
+            if(!poseNodeId(machine.parameterNames[i])||poseParameterIndex(machine.parameterNames,machine.parameterNames[i])!=static_cast<int>(i))
+            {error="Invalid or duplicate parameter name.";return false;}
         PoseStatePlan next;next.stateCount=machine.stateCount;next.transitionCount=machine.transitionCount;
         for(unsigned i=0;i<machine.stateCount;++i)
         {
@@ -151,6 +160,16 @@ namespace nx
            !states.isArray()||!links.isArray()||!states.count()||states.count()>kPoseStates||links.count()>kPoseTransitions)
         {error="Invalid state machine schema.";return false;}
         PoseStateMachine next;next.entry=root["entry"].text();next.stateCount=states.count();next.transitionCount=links.count();
+        const auto names=root["parameterNames"];
+        if(names.exists())
+        {
+            if(!names.isArray()||names.count()!=kPoseParameters){error="Invalid parameter names.";return false;}
+            for(unsigned i=0;i<kPoseParameters;++i)
+            {
+                if(!names[i].isString()){error="Invalid parameter name.";return false;}
+                next.parameterNames[i]=names[i].text();
+            }
+        }
         for(unsigned i=0;i<next.stateCount;++i)
         {
             const auto v=states[i];auto& state=next.states[i];
@@ -188,7 +207,16 @@ namespace nx
     {
         PoseStatePlan checked;if(!compilePoseStateMachine(machine,checked,error))return false;
         std::string source="{\"version\":1,\"kind\":\"pose-state-machine\",\"entry\":";
-        jsonQuote(source,machine.entry);source+=",\"states\":[";
+        jsonQuote(source,machine.entry);
+        bool customNames=false;
+        for(unsigned i=0;i<kPoseParameters;++i)if(machine.parameterNames[i]!="P"+std::to_string(i))customNames=true;
+        if(customNames)
+        {
+            source+=",\"parameterNames\":[";
+            for(unsigned i=0;i<kPoseParameters;++i){if(i)source+=",";jsonQuote(source,machine.parameterNames[i]);}
+            source+="]";
+        }
+        source+=",\"states\":[";
         for(unsigned i=0;i<machine.stateCount;++i)
         {
             const auto& state=machine.states[i];std::string pose;

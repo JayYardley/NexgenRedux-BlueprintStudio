@@ -70,6 +70,7 @@ namespace nx
             {"quat:right","Quaternion right vector","Math / Quaternion","target:Quat","result:Vec3","right","","member","pure","Vec3"},
             {"quat:angle-to","Angle between quaternions","Math / Quaternion","target:Quat|other:Quat","result:float","angleTo","","member","pure","float","","in:other"},
             {"pose-state:parameter","Set animation parameter","Animation / State Machine","in:exec|target:Entity@|parameter:uint|value:float","then:exec|result:bool","poseParameter","","member","","bool","","in:parameter|in:value","parameter:uint(0)|value:float(0)"},
+            {"pose-state:parameter-name","Set named animation parameter","Animation / State Machine","in:exec|target:Entity@|name:string|value:float","then:exec|result:bool","poseParameterNamed","","member","","bool","","in:name|in:value","value:float(0)"},
             {"pose-state:request","Request animation state","Animation / State Machine","in:exec|target:Entity@|state:string","then:exec|result:bool","requestPoseState","","member","","bool","","in:state",""},
             {"pose-state:active","Get active animation state","Animation / State Machine","target:Entity@","result:string","get_poseState","get","member","pure","string"},
             {"pose-state:phase","Get animation state phase","Animation / State Machine","target:Entity@","result:float","get_posePhase","get","member","pure","float"},

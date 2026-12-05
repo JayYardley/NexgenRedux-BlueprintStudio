@@ -10316,7 +10316,7 @@ namespace nx
             const std::string active=p.machine.names[clock.state]+" | "+sceneNumber(clock.current.phase*100.f)+"%";
             c.clip(940,384,210,22);c.text(*m_font,active.c_str(),942,386,accent);c.noClip();
             for(unsigned i=0;i<kPoseParameters;++i)
-                button(940,414+30.f*static_cast<float>(i),210,28,"- P"+std::to_string(i)+" = "+sceneNumber(clock.parameters[i])+" +");
+                button(940,414+30.f*static_cast<float>(i),210,28,"- "+m_stateDraft.parameterNames[i]+" = "+sceneNumber(clock.parameters[i])+" +");
             button(940,550,210,32,"Request selected state");
             if(clock.outgoing>=0)
             {
@@ -10360,6 +10360,13 @@ namespace nx
                             accepted=true;
                         }
                     }
+                    else if(m_stateField>=4&&m_stateField<4+static_cast<int>(kPoseParameters))
+                    {
+                        const auto index=static_cast<unsigned>(m_stateField-4);
+                        const int used=poseParameterIndex(m_stateDraft.parameterNames,m_stateFieldText);
+                        if(poseNodeId(m_stateFieldText)&&(used<0||used==static_cast<int>(index)))
+                        {m_stateDraft.parameterNames[index]=m_stateFieldText;accepted=true;}
+                    }
                     else if(m_stateTransition>=0)
                     {
                         char* end=nullptr;const float value=std::strtof(m_stateFieldText.c_str(),&end);
@@ -10398,6 +10405,12 @@ namespace nx
             if(!asset||asset->source!=m_stateSource){m_status="State machine changed; reopen it.";return;}
             if(m_document.setAnimationStateAsset(m_stateAsset,m_stateDraft,m_status)){closeStateEditor(input);m_status="State machine saved. Ctrl+Z undoes the edit.";}
             return;
+        }
+        for(unsigned i=0;i<kPoseParameters;++i)
+        {
+            const float xx=470+170.f*static_cast<float>(i);
+            if(in(x,y,xx,76,xx+164,104))
+            {m_stateField=4+static_cast<int>(i);m_stateFieldText=m_stateDraft.parameterNames[i];input.setTyping(true);return;}
         }
         if(in(x,y,120,115,250,150))
         {if(addPoseState(m_stateDraft,m_stateSelected)){m_stateTransition=m_stateWire=-1;}else m_status="Four-state budget reached.";return;}
@@ -10451,6 +10464,9 @@ namespace nx
         c.text(*m_font,"ANIMATION / STATE MACHINE",120,80,accent);
         const auto button=[&](float x,float y,float w,float height,const std::string& label)
         {studioButton(c,x,y,w,height,studioRaised,studioBorder);c.clip(x+2,y,w-4,height);c.text(*m_font,label.c_str(),x+w*0.5f,y+3,text,Align::Center);c.noClip();};
+        if(!m_stateTesting)
+            for(unsigned i=0;i<kPoseParameters;++i)
+                button(470+170.f*static_cast<float>(i),76,164,28,"P"+std::to_string(i)+": "+m_stateDraft.parameterNames[i]);
         button(120,115,130,33,"+ State");button(260,115,130,33,"Delete state");
         button(400,115,130,33,"Set entry");button(540,115,130,33,m_stateWire>=0?"Pick target":"Link states");
         button(680,115,130,33,"Edit pose");button(820,115,130,33,"Delete link");
@@ -10503,7 +10519,7 @@ namespace nx
         if(m_stateTransition>=0)
         {
             const auto& t=m_stateDraft.transitions[static_cast<unsigned>(m_stateTransition)];
-            button(940,540,100,25,poseTransitionName(t.rule));button(1050,540,100,25,"Param "+std::to_string(t.parameter));
+            button(940,540,100,25,poseTransitionName(t.rule));button(1050,540,100,25,m_stateDraft.parameterNames[t.parameter]);
             button(940,570,100,26,"At "+sceneNumber(t.threshold));button(1050,570,100,26,sceneNumber(t.seconds)+" s");
         }
         PoseStatePlan plan;std::string why;const bool valid=compilePoseStateMachine(m_stateDraft,plan,why);
@@ -10511,7 +10527,7 @@ namespace nx
         button(910,610,120,36,"Apply");button(1040,610,120,36,"Cancel");
         if(m_stateField)
         {
-            c.rect(350,270,580,140,studioChrome);c.text(*m_font,m_stateField==1?"State identifier":m_stateField==2?"Transition threshold":"Crossfade seconds (0-10)",370,285,accent);
+            c.rect(350,270,580,140,studioChrome);c.text(*m_font,m_stateField==1?"State identifier":m_stateField==2?"Transition threshold":m_stateField==3?"Crossfade seconds (0-10)":"Parameter name (unique)",370,285,accent);
             c.rect(370,320,540,36,studioField);c.clip(375,320,530,36);drawEntryText(c,m_stateFieldText.c_str(),380,327,text,true);c.noClip();
             c.text(*m_font,"Enter = Apply | Escape = Cancel",370,370,muted);
         }

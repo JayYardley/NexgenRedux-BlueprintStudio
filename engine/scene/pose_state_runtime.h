@@ -11,6 +11,7 @@ namespace nx
         const ModelData* model=nullptr;
         BoundPoseGraph poses[kPoseStates]{};
         std::string names[kPoseStates];
+        std::string parameterNames[kPoseParameters];
         bool loop[kPoseStates]{};
         PoseTransitionPlan transitions[kPoseTransitions]{};
         unsigned stateCount=0,transitionCount=0,entry=0;
@@ -24,6 +25,7 @@ namespace nx
             if(!bindPoseGraph(plan.poses[i],model,next.poses[i],error)){error=asset.states[i].id+": "+error;return false;}
             next.loop[i]=plan.loop[i];next.names[i]=asset.states[i].id;
         }
+        for(unsigned i=0;i<kPoseParameters;++i)next.parameterNames[i]=asset.parameterNames[i];
         for(unsigned i=0;i<plan.transitionCount;++i)next.transitions[i]=plan.transitions[i];
         out=std::move(next);error.clear();return true;
     }
@@ -41,6 +43,13 @@ namespace nx
     {
         BoundPoseStateMachine machine;
         PoseStatePlayback playback;
+    };
+    // Allocated only for actors awaiting their model, not for every Appearance.
+    struct PendingPoseState
+    {
+        PoseStateMachine asset;
+        PoseStatePlayback inputs;
+        explicit PendingPoseState(const PoseStateMachine& machine):asset(machine){}
     };
     inline bool resetPoseStateMachine(const BoundPoseStateMachine& machine,PoseStatePlayback& out)
     {

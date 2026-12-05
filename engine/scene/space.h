@@ -225,6 +225,7 @@ namespace nx
     struct PoseGraphInstance;
     struct PoseStateMachine;
     struct PoseStateInstance;
+    struct PendingPoseState;
 
     struct Appearance
     {
@@ -266,7 +267,7 @@ namespace nx
         PoseGraphInstance* poseGraph; // owned; only allocated for explicitly bound actors
         PoseGraphDraft* pendingPoseGraph; // owned until the asynchronous model arrives
         PoseStateInstance* poseState; // mutually exclusive with poseGraph
-        PoseStateMachine* pendingPoseState;
+        PendingPoseState* pendingPoseState;
         Copies* copies;          // owned; drawn at each of these instead of once, if there are any
     };
 
@@ -423,6 +424,7 @@ namespace nx
         bool setPoseStateMachine(u32 id,const PoseStateMachine& machine,std::string& error);
         bool queuePoseStateMachine(u32 id,const PoseStateMachine& machine,std::string& error);
         bool actorPoseParameter(u32 id,u32 parameter,float value);
+        bool actorPoseParameterNamed(u32 id,const std::string& name,float value);
         bool actorRequestPoseState(u32 id,const char* state);
         bool advanceActorPoseState(u32 id,float seconds);
         std::string actorPoseStateName(u32 id) const;

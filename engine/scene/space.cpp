@@ -754,7 +754,7 @@ float4 effect(float2 uv, float4 color)
         if(a->model->model)return setPoseStateMachine(id,machine,error);
         if(a->model->failed){error="State machine model failed to load.";return false;}
         PoseStatePlan plan;if(!compilePoseStateMachine(machine,plan,error))return false;
-        auto* pending=create<PoseStateMachine>(MemTag::Scene,machine);
+        auto* pending=create<PendingPoseState>(MemTag::Scene,machine);
         if(!pending){error="Not enough memory for pending state machine.";return false;}
         clearPoseGraph(id);a->pendingPoseState=pending;error.clear();return true;
     }
@@ -764,19 +764,42 @@ float4 effect(float2 uv, float4 color)
         if(a.model&&!a.model->model&&!a.model->failed)return;
         auto* draft=a.pendingPoseState;a.pendingPoseState=nullptr;
         std::string error;
-        if(!setPoseStateMachine(m_world.idOf(a.owner),*draft,error))
+        if(!setPoseStateMachine(m_world.idOf(a.owner),draft->asset,error))
             NX_WARN("Animation state machine binding failed for actor %u: %s",a.owner,error.c_str());
+        else
+        {
+            for(unsigned i=0;i<kPoseParameters;++i)a.poseState->playback.parameters[i]=draft->inputs.parameters[i];
+            a.poseState->playback.requested=draft->inputs.requested;
+        }
         destroy(draft);
     }
     bool Space::actorPoseParameter(u32 id,u32 parameter,float value)
     {
         auto* a=getAppearance(id);
-        return a&&a->poseState&&setPoseStateParameter(a->poseState->playback,parameter,value);
+        if(!a)return false;
+        if(a->poseState)return setPoseStateParameter(a->poseState->playback,parameter,value);
+        return a->pendingPoseState&&a->model&&!a->model->failed&&setPoseStateParameter(a->pendingPoseState->inputs,parameter,value);
+    }
+    bool Space::actorPoseParameterNamed(u32 id,const std::string& name,float value)
+    {
+        auto* a=getAppearance(id);
+        if(!a)return false;
+        const auto* names=a->poseState?a->poseState->machine.parameterNames:a->pendingPoseState?a->pendingPoseState->asset.parameterNames:nullptr;
+        if(!names)return false;
+        const int parameter=poseParameterIndex(names,name);
+        return parameter>=0&&actorPoseParameter(id,static_cast<u32>(parameter),value);
     }
     bool Space::actorRequestPoseState(u32 id,const char* state)
     {
         auto* a=getAppearance(id);
-        if(!a||!a->poseState||!state)return false;
+        if(!a||!state)return false;
+        if(!a->poseState)
+        {
+            if(!a->pendingPoseState||!a->model||a->model->failed)return false;
+            const int target=poseStateIndex(a->pendingPoseState->asset,state);
+            if(target<0)return false;
+            a->pendingPoseState->inputs.requested=target;return true;
+        }
         auto& instance=*a->poseState;
         for(unsigned i=0;i<instance.machine.stateCount;++i)
             if(instance.machine.names[i]==state)return requestPoseState(instance.machine,instance.playback,i);

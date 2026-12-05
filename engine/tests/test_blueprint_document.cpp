@@ -82,6 +82,12 @@ NX_TEST(nativePoseStateMachineSchemaAndTransitions)
     bad=machine;bad.transitionCount=0;
     NX_EXPECT(!compilePoseStateMachine(bad,plan,error));
     NX_EXPECT(!readPoseStateMachine("{}",restored,error)&&restored.entry=="idle");
+    NX_EXPECT(readPoseStateMachine(source,restored,error)&&restored.parameterNames[0]=="P0");
+    machine.parameterNames[0]="Speed";machine.parameterNames[1]="Grounded";
+    NX_EXPECT(writePoseStateMachine(machine,source,error)&&readPoseStateMachine(source,restored,error));
+    NX_EXPECT(restored.parameterNames[0]=="Speed"&&poseParameterIndex(restored.parameterNames,"Grounded")==1);
+    machine.parameterNames[1]="Speed";NX_EXPECT(!compilePoseStateMachine(machine,plan,error));
+    machine.parameterNames[1]="bad name";NX_EXPECT(!compilePoseStateMachine(machine,plan,error));
 }
 NX_TEST(nativeStateMachineProjectAssetEditing)
 {
@@ -181,7 +187,9 @@ NX_TEST(nativeStateMachineGameplayNodes)
     NX_EXPECT(doc.connect(0,0,"then",1,"in",error)&&doc.connect(0,1,"then",2,"in",error)&&doc.connect(0,2,"then",3,"in",error));
     NX_EXPECT(doc.connect(0,1,"result",2,"target",error)&&doc.connect(0,1,"result",3,"target",error));
     NX_EXPECT(doc.setInputValue(0,2,"parameter","0",error)&&doc.setInputValue(0,2,"value","1",error)&&doc.setInputValue(0,3,"state","state-2",error));
-    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("poseParameter(")!=std::string::npos&&source.find("requestPoseState(")!=std::string::npos);
+    NX_EXPECT(doc.addNode(0,"pose-state:parameter-name",700,100,error)&&doc.connect(0,3,"then",4,"in",error)&&doc.connect(0,1,"result",4,"target",error));
+    NX_EXPECT(doc.setInputValue(0,4,"name","Speed",error)&&doc.setInputValue(0,4,"value","2",error));
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("poseParameter(")!=std::string::npos&&source.find("requestPoseState(")!=std::string::npos&&source.find("poseParameterNamed(")!=std::string::npos);
     NX_EXPECT(doc.serialize(bytes,error));
     BlueprintDocument restored;NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
     for(const auto* id:{"pose-state:active","pose-state:phase","pose-state:transitioning"})
@@ -671,7 +679,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2072);
+    NX_EXPECT(blueprintCatalogue().size()==2073);
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
