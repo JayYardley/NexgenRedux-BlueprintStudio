@@ -176,6 +176,7 @@ NX_TEST(nativeStateMachineGameplayNodes)
 {
     BlueprintDocument doc;doc.create();std::string error,source,bytes;
     NX_EXPECT(doc.addNode(0,"api:Space:Space::spawn:Vec3",100,100,error));
+    NX_EXPECT(doc.setInputValue(0,1,"place","0,0,0",error));
     NX_EXPECT(doc.addNode(0,"pose-state:parameter",300,100,error)&&doc.addNode(0,"pose-state:request",500,100,error));
     NX_EXPECT(doc.connect(0,0,"then",1,"in",error)&&doc.connect(0,1,"then",2,"in",error)&&doc.connect(0,2,"then",3,"in",error));
     NX_EXPECT(doc.connect(0,1,"result",2,"target",error)&&doc.connect(0,1,"result",3,"target",error));

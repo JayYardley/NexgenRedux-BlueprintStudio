@@ -6962,16 +6962,16 @@ namespace nx
             else if(control==4||control==7)
             {
                 size_t graph=0;
-                const bool stateMachine=control==7;
+                const bool authorStates=control==7;
                 std::vector<std::string> names;std::vector<float> points;
                 for(u32 i=0;i<draft.count;++i){names.emplace_back(model->animations[draft.clips[i]].name);points.push_back(draft.points[i]);}
-                const bool authored=stateMachine?m_document.authorActorBlend(m_visualSelection,m_visualComponent,names.front(),names.back(),m_actorBlendWeight,graph,m_status,true):
+                const bool authored=authorStates?m_document.authorActorBlend(m_visualSelection,m_visualComponent,names.front(),names.back(),m_actorBlendWeight,graph,m_status,true):
                     m_document.authorActorBlend(m_visualSelection,m_visualComponent,names.front(),names.back(),m_actorBlendWeight,graph,m_status,false,"",names,points);
                 if(authored)
                 {
                     saveActorTab();m_actorEditor=false;m_assetBrowser=false;m_actorAnimationOpen=false;
                     releasePlacementPreview();selectGraph(graph);
-                    m_status=stateMachine?"Two endpoint states authored. Drive animationStateB from gameplay.":"Blend space authored. Edit blendClips, blendPoints and blendWeight in the graph.";
+                    m_status=authorStates?"Two endpoint states authored. Drive animationStateB from gameplay.":"Blend space authored. Edit blendClips, blendPoints and blendWeight in the graph.";
                 }
             }
             return true;
