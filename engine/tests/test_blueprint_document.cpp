@@ -83,6 +83,32 @@ NX_TEST(nativePoseStateMachineSchemaAndTransitions)
     NX_EXPECT(!compilePoseStateMachine(bad,plan,error));
     NX_EXPECT(!readPoseStateMachine("{}",restored,error)&&restored.entry=="idle");
 }
+NX_TEST(nativeStateMachineProjectAssetEditing)
+{
+    BlueprintDocument doc;doc.create();std::string id,error,before,after,source;
+    NX_EXPECT(doc.createVisualAsset("state-machine",id,error));
+    PoseStateMachine machine;
+    NX_EXPECT(doc.animationStateAsset(id,machine,error)&&machine.stateCount==1);
+    NX_EXPECT(doc.serialize(before,error));
+    int state=-1,transition=-1;
+    NX_EXPECT(addPoseState(machine,state)&&state==1);
+    NX_EXPECT(!doc.setAnimationStateAsset(id,machine,error));
+    NX_EXPECT(connectPoseStates(machine,0,1,transition)&&transition==0);
+    NX_EXPECT(!connectPoseStates(machine,0,1,transition));
+    NX_EXPECT(connectPoseStates(machine,1,0,transition)&&transition==1);
+    machine.states[1].pose.nodes[0].kind=PoseGraphKind::Clip;machine.states[1].pose.nodes[0].clip="Walk";
+    machine.transitions[0].rule=PoseTransitionRule::AtLeast;machine.transitions[0].threshold=0.3f;
+    NX_EXPECT(doc.setAnimationStateAsset(id,machine,error)&&doc.serialize(after,error));
+    BlueprintDocument restored;PoseStateMachine copy;
+    NX_EXPECT(restored.load(after.data(),after.size(),error)&&restored.animationStateAsset(id,copy,error));
+    NX_EXPECT(copy.stateCount==2&&copy.transitionCount==2&&copy.states[1].pose.nodes[0].clip=="Walk");
+    NX_EXPECT(compileBlueprint(restored,source,error)); // standalone authoring assets do not emit gameplay yet
+    NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
+    NX_EXPECT(doc.redo()&&doc.serialize(source,error)&&source==after);
+    copy.entry=copy.states[1].id;
+    NX_EXPECT(removePoseState(copy,1)&&copy.entry==copy.states[0].id&&copy.transitionCount==0);
+    NX_EXPECT(!removePoseState(copy,0)&&restored.setAnimationStateAsset(id,copy,error));
+}
 NX_TEST(nativePoseCanvasDraftEditing)
 {
     auto asset=defaultPoseAsset();int clip=-1,blend=-1;std::string error;PoseGraphDraft draft;

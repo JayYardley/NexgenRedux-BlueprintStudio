@@ -6,6 +6,7 @@
 #include "tools/blueprint/studio_tile_edit.h"
 #include "tools/blueprint/studio_sequence_curve.h"
 #include "tools/blueprint/pose_graph_asset.h"
+#include "tools/blueprint/pose_state_machine.h"
 #include "app/studio_pose_preview.h"
 #include "audio/audio.h"
 #include "canvas/canvas.h"
@@ -708,6 +709,15 @@ namespace nx
         std::string m_remoteStopKey;
         BlueprintLocation m_remotePaused;
         PoseGraphAsset m_poseDraft;
+        PoseStateMachine m_stateDraft;
+        std::string m_stateAsset,m_stateSource,m_stateFieldText;
+        int m_stateSelected=-1,m_stateTransition=-1,m_stateWire=-1,m_stateDrag=-1,m_statePose=-1,m_stateField=0;
+        float m_stateDragX=0,m_stateDragY=0;
+        bool beginStateAsset(const std::string& id,Input& input);
+        void updateStateEditor(Services& s,float x,float y,bool left,bool click);
+        void drawStateEditor(Canvas& c);
+        void openStatePose(Input& input);
+        void closeStateEditor(Input& input);
         std::string m_poseAsset,m_poseSource;
         int m_poseSelected=-1,m_poseWire=-1,m_poseDrag=-1;
         float m_poseDragX=0,m_poseDragY=0;

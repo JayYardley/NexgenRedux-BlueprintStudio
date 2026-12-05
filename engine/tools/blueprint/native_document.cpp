@@ -1,5 +1,6 @@
 #include "tools/blueprint/native_document.h"
 #include "tools/blueprint/pose_graph_asset.h"
+#include "tools/blueprint/pose_state_machine.h"
 #include "tools/blueprint/studio_script_objects.h"
 #include "script/breakpoint_condition.h"
 #include "ui/grid_slot.h"
@@ -911,7 +912,7 @@ namespace nx
             {
                 const auto& a=assets[i];
                 if(!blueprintAssetName(a.id,true)||!ids.emplace(a.id,i).second||
-                    (a.kind!="actor"&&a.kind!="widget"&&a.kind!="theme"&&a.kind!="sequence"&&a.kind!="animation")||a.title.empty()||a.title.size()>128||
+                    (a.kind!="actor"&&a.kind!="widget"&&a.kind!="theme"&&a.kind!="sequence"&&a.kind!="animation"&&a.kind!="state-machine")||a.title.empty()||a.title.size()>128||
                     std::any_of(a.title.begin(),a.title.end(),[](unsigned char c){return c<32||c==127;})||
                     a.source.empty()||a.source.size()>64*1024||a.source.find('\0')!=std::string::npos||
                     a.dependencies.size()>32)
@@ -933,6 +934,7 @@ namespace nx
                     {error="Invalid or duplicate widget variable: "+f.name;return false;}
                 }
                 if(a.kind=="animation"){PoseGraphAsset pose;if(!a.dependencies.empty()||!readPoseAsset(a.source,pose,error)){error="Invalid animation asset: "+a.id+" "+error;return false;}}
+                if(a.kind=="state-machine"){PoseStateMachine machine;if(!a.dependencies.empty()||!readPoseStateMachine(a.source,machine,error)){error="Invalid state machine asset: "+a.id+" "+error;return false;}}
                 if(a.kind=="sequence"){std::vector<BlueprintCameraKey> keys;if(!tree.root()["keys"].isString()||!blueprintCameraKeys(tree.root()["keys"].text(),keys,error)||!a.dependencies.empty()){error="Invalid camera sequence asset: "+a.id;return false;}}
             }
             for(const auto& a:assets)
@@ -943,7 +945,7 @@ namespace nx
                     const auto found=ids.find(dependency);
                     if(found==ids.end()||!seen.insert(dependency).second)
                     {error="Missing or duplicate visual asset dependency: "+a.id+" -> "+dependency;return false;}
-                    if((a.kind=="widget"&&assets[found->second].kind=="actor")||a.kind=="theme"||assets[found->second].kind=="sequence"||assets[found->second].kind=="animation"||a.kind=="animation")
+                    if((a.kind=="widget"&&assets[found->second].kind=="actor")||a.kind=="theme"||assets[found->second].kind=="sequence"||assets[found->second].kind=="animation"||a.kind=="animation"||assets[found->second].kind=="state-machine"||a.kind=="state-machine")
                     {error="Invalid visual asset dependency kind: "+a.id;return false;}
                 }
             }
@@ -1012,7 +1014,7 @@ namespace nx
     }
     bool BlueprintDocument::createVisualAsset(const std::string& kind,std::string& id,std::string& error)
     {
-        if(kind!="actor"&&kind!="widget"&&kind!="theme"&&kind!="sequence"&&kind!="animation"){error="Unknown visual asset kind.";return false;}
+        if(kind!="actor"&&kind!="widget"&&kind!="theme"&&kind!="sequence"&&kind!="animation"&&kind!="state-machine"){error="Unknown visual asset kind.";return false;}
         if(m_visualAssets.size()>=128){error="Visual asset limit reached.";return false;}
         // The ID is independent of the user-facing name. At this stage there
         // are no external scene-instance references; dependency links are checked.
@@ -1025,6 +1027,11 @@ namespace nx
         {
             assets.back().title="New Animation Blueprint";
             if(!writePoseAsset(defaultPoseAsset(),assets.back().source,error))return false;
+        }
+        if(kind=="state-machine")
+        {
+            assets.back().title="New Animation State Machine";
+            if(!writePoseStateMachine(defaultPoseStateMachine(),assets.back().source,error))return false;
         }
         if(!replaceVisualAssets(assets,error))return false;
         id=next;return true;
@@ -1045,6 +1052,23 @@ namespace nx
             a.source=source;return replaceVisualAssets(assets,error);
         }
         error="Unknown animation asset.";return false;
+    }
+    bool BlueprintDocument::animationStateAsset(const std::string& id,PoseStateMachine& machine,std::string& error)const
+    {
+        const auto* asset=visualAsset(id);
+        if(!asset||asset->kind!="state-machine"){error="Unknown state machine asset.";return false;}
+        return readPoseStateMachine(asset->source,machine,error);
+    }
+    bool BlueprintDocument::setAnimationStateAsset(const std::string& id,const PoseStateMachine& machine,std::string& error)
+    {
+        std::string source;if(!writePoseStateMachine(machine,source,error))return false;
+        auto assets=m_visualAssets;
+        for(auto& a:assets)if(a.id==id&&a.kind=="state-machine")
+        {
+            if(a.source==source){error.clear();return true;}
+            a.source=source;return replaceVisualAssets(assets,error);
+        }
+        error="Unknown state machine asset.";return false;
     }
     bool BlueprintDocument::cameraSequenceKeys(const std::string& id,std::vector<BlueprintCameraKey>& keys,std::string& error) const
     {

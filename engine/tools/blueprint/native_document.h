@@ -7,6 +7,7 @@
 namespace nx
 {
     struct PoseGraphAsset;
+    struct PoseStateMachine;
     struct Mat4;
     struct Vec3;
     namespace bakedIndirect {struct Patch;struct ReceiverProbe;struct EmitterSamples;struct ExpandedPatches;}
@@ -150,6 +151,8 @@ namespace nx
         bool createVisualAsset(const std::string& kind,std::string& id,std::string& error);
         bool animationPoseAsset(const std::string& id,PoseGraphAsset& asset,std::string& error) const;
         bool setAnimationPoseAsset(const std::string& id,const PoseGraphAsset& asset,std::string& error);
+        bool animationStateAsset(const std::string& id,PoseStateMachine& machine,std::string& error) const;
+        bool setAnimationStateAsset(const std::string& id,const PoseStateMachine& machine,std::string& error);
         bool cameraSequenceKeys(const std::string& id,std::vector<BlueprintCameraKey>& keys,std::string& error) const;
         bool setCameraSequenceKeys(const std::string& id,const std::vector<BlueprintCameraKey>& keys,std::string& error);
         bool promoteCameraSequence(size_t graph,size_t node,const std::string& title,const std::vector<BlueprintCameraKey>& keys,std::string& id,std::string& error);

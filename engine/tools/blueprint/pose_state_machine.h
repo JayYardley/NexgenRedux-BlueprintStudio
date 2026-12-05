@@ -48,6 +48,49 @@ namespace nx
         for(unsigned i=0;i<machine.stateCount;++i)if(machine.states[i].id==id)return static_cast<int>(i);
         return -1;
     }
+    inline PoseStateMachine defaultPoseStateMachine()
+    {
+        PoseStateMachine machine;machine.stateCount=1;machine.entry="state-1";
+        machine.states[0]={"state-1",defaultPoseAsset(),true,60,120};
+        return machine;
+    }
+    inline bool addPoseState(PoseStateMachine& machine,int& selected)
+    {
+        if(machine.stateCount>=kPoseStates)return false;
+        unsigned serial=1;std::string id;
+        do{id="state-"+std::to_string(serial++);}while(poseStateIndex(machine,id)>=0);
+        selected=static_cast<int>(machine.stateCount);
+        machine.states[machine.stateCount++]={id,defaultPoseAsset(),true,60.f+180.f*static_cast<float>(selected%3),120.f+100.f*static_cast<float>(selected/3)};
+        if(machine.entry.empty())machine.entry=id;
+        return true;
+    }
+    inline bool removePoseTransition(PoseStateMachine& machine,unsigned index)
+    {
+        if(index>=machine.transitionCount)return false;
+        for(unsigned i=index;i+1<machine.transitionCount;++i)machine.transitions[i]=std::move(machine.transitions[i+1]);
+        machine.transitions[--machine.transitionCount]={};return true;
+    }
+    inline bool removePoseState(PoseStateMachine& machine,unsigned index)
+    {
+        if(index>=machine.stateCount||machine.stateCount<=1)return false;
+        const auto id=machine.states[index].id;
+        for(unsigned i=machine.transitionCount;i>0;--i)
+            if(machine.transitions[i-1].from==id||machine.transitions[i-1].to==id)removePoseTransition(machine,i-1);
+        for(unsigned i=index;i+1<machine.stateCount;++i)machine.states[i]=std::move(machine.states[i+1]);
+        machine.states[--machine.stateCount]={};
+        if(machine.entry==id)machine.entry=machine.states[0].id;
+        return true;
+    }
+    inline bool connectPoseStates(PoseStateMachine& machine,unsigned from,unsigned to,int& selected)
+    {
+        if(from>=machine.stateCount||to>=machine.stateCount||from==to||machine.transitionCount>=kPoseTransitions)return false;
+        const auto& a=machine.states[from].id;const auto& b=machine.states[to].id;
+        for(unsigned i=0;i<machine.transitionCount;++i)
+            if(machine.transitions[i].from==a&&machine.transitions[i].to==b)return false;
+        selected=static_cast<int>(machine.transitionCount);
+        machine.transitions[machine.transitionCount++]={a,b,PoseTransitionRule::Requested,0,0,0.2f};
+        return true;
+    }
     inline const char* poseTransitionName(PoseTransitionRule rule)
     {
         switch(rule)

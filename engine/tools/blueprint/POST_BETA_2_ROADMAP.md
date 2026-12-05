@@ -341,3 +341,7 @@ The graph editor now previews weighted meshes through an isolated native actor w
 ### Bounded state machine foundation (development)
 
 Separate stable-ID state machine schema and native transition runtime support four full typed pose states, twelve transitions, four scalar parameters, independent playback and noninterruptible crossfade. Explicit request, phase and threshold rules use deterministic authored order. This foundation is not registered as a project asset and is not yet connected to actor playback. Next connect state-machine assets and visual state/transition authoring, integrate actor lifetime, expose parameter/request nodes and preview the active state. Keep existing pose asset compatibility and validate physical Xbox resource costs.
+
+### Visual state machine authoring (development)
+
+Independent reusable state-machine assets persist through project save/load and undo, with native draggable state canvas, entry, directed transitions, conditions and blend times, and full nested pose editor per state. Parent Apply is transactional. Next integrate the runtime into actor Appearance and export, add gameplay parameter/request APIs and native active-state preview. No runtime assignment or physical Xbox acceptance claimed.
