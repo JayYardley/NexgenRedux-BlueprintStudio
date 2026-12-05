@@ -199,6 +199,28 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
         NX_EXPECT(fallback&&fabsf(fallback[1].place.y-3.5f)<0.001f);
         NX_EXPECT(one.current.phase==0.5f&&two.current.phase==0.5f);
     }
+    {
+        // The authored graph cycle is two seconds, while its overlay clip
+        // runs on its own native time and survives graph phase wrapping.
+        auto timed=pose;timed.nodes[0].timing=PoseClipTiming::Loop;
+        timed.nodes[2].weight=0.5f; // one-second graph cycle
+        BoundPoseGraph timedBound;NX_EXPECT(bindPoseGraph(timed,model,timedBound,poseError)&&timedBound.duration==1);
+        PoseGraphPlayback clock,other;
+        NX_EXPECT(advancePoseGraph(timedBound,clock,1.5f)&&clock.phase==0.5f&&clock.elapsed==1.5&&other.elapsed<0);
+        const auto* local=evaluatePoseGraphLocals(timedBound,clock.phase,scratch,nullptr,clock.elapsed);
+        NX_EXPECT(local&&fabsf(local[1].place.y-3.5f)<0.001f);
+        NX_EXPECT(advancePoseGraph(timedBound,clock,1)&&clock.phase==0.5f&&clock.elapsed==2.5);
+        local=evaluatePoseGraphLocals(timedBound,clock.phase,scratch,nullptr,clock.elapsed);
+        NX_EXPECT(local&&fabsf(local[1].place.y-2.5f)<0.001f);
+        timed.nodes[0].timing=PoseClipTiming::Once;
+        NX_EXPECT(bindPoseGraph(timed,model,timedBound,poseError));
+        local=evaluatePoseGraphLocals(timedBound,clock.phase,scratch,nullptr,clock.elapsed);
+        NX_EXPECT(local&&fabsf(local[1].place.y-4)<0.001f);
+        NX_EXPECT(seekPoseGraph(clock,0.5f)&&clock.elapsed<0);
+        local=evaluatePoseGraphLocals(timedBound,clock.phase,scratch,nullptr,clock.elapsed);
+        NX_EXPECT(local&&fabsf(local[1].place.y-2.5f)<0.001f);
+        clock.playing=false;NX_EXPECT(advancePoseGraph(timedBound,clock,1)&&clock.elapsed<0);
+    }
     auto previewAsset=defaultPoseAsset();
     previewAsset.nodes[0].kind=PoseGraphKind::Clip;previewAsset.nodes[0].clip="Move";
     StudioPosePreview preview;

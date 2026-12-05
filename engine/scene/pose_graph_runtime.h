@@ -14,6 +14,7 @@ namespace nx
         float weight=0.5f,length=0;
         bool mask[kModelBones]{};
         int weightParameter=-1;
+        PoseClipTiming timing=PoseClipTiming::Synchronized;
     };
     struct BoundPoseGraph
     {
@@ -50,7 +51,7 @@ namespace nx
         for(unsigned i=0;i<plan.count;++i)
         {
             const auto& step=plan.steps[i];auto& bound=candidate.steps[i];
-            bound.kind=step.kind;bound.a=step.a;bound.b=step.b;bound.dest=step.dest;bound.weight=step.weight;bound.weightParameter=step.weightParameter;
+            bound.kind=step.kind;bound.a=step.a;bound.b=step.b;bound.dest=step.dest;bound.weight=step.weight;bound.weightParameter=step.weightParameter;bound.timing=step.timing;
             if(step.kind==PoseGraphKind::Clip)
             {
                 bound.clip=model.findAnimation(step.clip.c_str());
@@ -105,12 +106,13 @@ namespace nx
         float phase=0;
         float speed=1;
         bool playing=true,loop=true;
+        double elapsed=-1; // negative sentinel: derive from phase after a seek
     };
 
     inline bool seekPoseGraph(PoseGraphPlayback& playback,float phase)
     {
         if(!std::isfinite(phase))return false;
-        playback.phase=std::clamp(phase,0.f,1.f);return true;
+        playback.phase=std::clamp(phase,0.f,1.f);playback.elapsed=-1;return true;
     }
 
     inline bool advancePoseGraph(const BoundPoseGraph& graph,PoseGraphPlayback& playback,float seconds)
@@ -121,8 +123,11 @@ namespace nx
         if(!playback.playing||graph.duration==0||seconds==0||playback.speed==0)return true;
         // Double intermediate avoids overflow for finite float inputs and
         // supports crossing multiple cycles without a loop per crossing.
-        const double next=static_cast<double>(playback.phase)+
-            static_cast<double>(seconds)*static_cast<double>(playback.speed)/static_cast<double>(graph.duration);
+        const double delta=static_cast<double>(seconds)*static_cast<double>(playback.speed);
+        const double next=static_cast<double>(playback.phase)+delta/static_cast<double>(graph.duration);
+        const double elapsed=playback.elapsed<0?static_cast<double>(playback.phase)*graph.duration:playback.elapsed;
+        if(!std::isfinite(elapsed+delta))return false;
+        playback.elapsed=elapsed+(playback.loop?delta:std::min(delta,static_cast<double>(1.f-playback.phase)*graph.duration));
         if(playback.loop)
             playback.phase=static_cast<float>(std::fmod(next,1.0));
         else if(next>=1.0)
@@ -141,11 +146,13 @@ namespace nx
 
     // Expose the terminal local pose to the native actor's existing pose path.
     // Returned storage is borrowed from scratch until the next evaluation.
-    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,const float* parameters=nullptr)
+    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,const float* parameters=nullptr,double elapsed=-1)
     {
         if(!graph.model||!graph.count||graph.count>kPoseGraphNodes||!std::isfinite(phase))return nullptr;
         const auto& model=*graph.model;
         phase=std::clamp(phase,0.f,1.f);
+        if(!std::isfinite(elapsed))return nullptr;
+        if(elapsed<0)elapsed=static_cast<double>(phase)*graph.duration;
         for(unsigned i=0;i<graph.count;++i)
         {
             const auto& step=graph.steps[i];
@@ -153,7 +160,14 @@ namespace nx
             {
                 case PoseGraphKind::Rest:
                 case PoseGraphKind::Clip:
-                    model.sample(step.clip,phase*step.length,scratch.locals[step.dest]);break;
+                {
+                    float time=phase*step.length;
+                    if(step.length>0&&step.timing==PoseClipTiming::Loop)
+                        time=static_cast<float>(std::fmod(elapsed,static_cast<double>(step.length)));
+                    else if(step.length>0&&step.timing==PoseClipTiming::Once)
+                        time=static_cast<float>(std::min(elapsed,static_cast<double>(step.length)));
+                    model.sample(step.clip,time,scratch.locals[step.dest]);break;
+                }
                 case PoseGraphKind::Blend:
                 case PoseGraphKind::LayeredBlend:
                 {
@@ -180,9 +194,9 @@ namespace nx
 
     // Component output is model-space joint transforms, NOT world transforms
     // or inverse-bind skin matrices. Inputs must be a successfully bound graph.
-    inline bool evaluatePoseGraph(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,Mat4 (&component)[kModelBones])
+    inline bool evaluatePoseGraph(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,Mat4 (&component)[kModelBones],double elapsed=-1)
     {
-        const auto* locals=evaluatePoseGraphLocals(graph,phase,scratch);
+        const auto* locals=evaluatePoseGraphLocals(graph,phase,scratch,nullptr,elapsed);
         if(!locals)return false;
         graph.model->place(locals,component);
         return true;

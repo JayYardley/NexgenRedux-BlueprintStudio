@@ -13,6 +13,7 @@ namespace nx
         float weight=0.5f,x=0,y=0;
         std::string maskRoot{};
         int weightParameter=-1;
+        PoseClipTiming timing=PoseClipTiming::Synchronized;
     };
     struct PoseGraphAsset
     {
@@ -56,7 +57,7 @@ namespace nx
             };
             const int a=resolve(n.a),b=resolve(n.b);
             if(a==-2||b==-2){error="Missing pose link target.";return false;}
-            draft.nodes[i]={n.kind,a,b,n.clip,n.weight,n.maskRoot,n.weightParameter};
+            draft.nodes[i]={n.kind,a,b,n.clip,n.weight,n.maskRoot,n.weightParameter,n.timing};
         }
         PoseGraphPlan plan;if(!compilePoseGraph(draft,plan,error))return false;
         out=std::move(draft);return true;
@@ -88,6 +89,13 @@ namespace nx
                 {error="Invalid blend weight parameter.";return false;}
                 dst.weightParameter=static_cast<int>(index);
             }
+            const auto timing=n["timing"];
+            if(timing.exists())
+            {
+                const double mode=timing.exact();
+                if(!timing.isNumber()||!(mode>=0&&mode<=2&&std::floor(mode)==mode)){error="Invalid clip timing.";return false;}
+                dst.timing=static_cast<PoseClipTiming>(static_cast<int>(mode));
+            }
             dst.weight=n["weight"].number();dst.x=n["x"].number();dst.y=n["y"].number();
             if(!std::isfinite(dst.weight)||dst.weight<0||dst.weight>1){error="Invalid pose node weight.";return false;}
         }
@@ -112,6 +120,7 @@ namespace nx
             source+=",\"a\":";jsonQuote(source,n.a);source+=",\"b\":";jsonQuote(source,n.b);source+=",\"clip\":";jsonQuote(source,n.clip);
             if(n.kind==PoseGraphKind::LayeredBlend){source+=",\"maskRoot\":";jsonQuote(source,n.maskRoot);}
             if(n.weightParameter>=0)source+=",\"weightParameter\":"+std::to_string(n.weightParameter);
+            if(n.timing!=PoseClipTiming::Synchronized)source+=",\"timing\":"+std::to_string(static_cast<int>(n.timing));
             source+=",\"weight\":"+std::to_string(n.weight)+",\"x\":"+std::to_string(n.x)+",\"y\":"+std::to_string(n.y)+"}";
         }
         source+="]}";PoseGraphAsset checked;if(!readPoseAsset(source,checked,error))return false;

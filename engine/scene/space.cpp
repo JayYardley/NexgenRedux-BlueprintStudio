@@ -1309,7 +1309,7 @@ float4 effect(float2 uv, float4 color)
         else if(graph)
         {
             PoseGraphScratch scratch;
-            const auto* local=evaluatePoseGraphLocals(a.poseGraph->graph,a.poseGraph->playback.phase,scratch);
+            const auto* local=evaluatePoseGraphLocals(a.poseGraph->graph,a.poseGraph->playback.phase,scratch,nullptr,a.poseGraph->playback.elapsed);
             if(local)memcpy(bones,local,sizeof(BonePose)*model.bones.count());
             else model.sample(-1,0,bones);
         }

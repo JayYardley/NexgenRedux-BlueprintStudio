@@ -10,6 +10,17 @@ namespace nx
     enum class PoseGraphKind { Rest, Clip, Blend, LocalToComponent, Output, LayeredBlend };
     inline bool poseGraphTwoInputs(PoseGraphKind kind)
     {return kind==PoseGraphKind::Blend||kind==PoseGraphKind::LayeredBlend;}
+    enum class PoseClipTiming { Synchronized, Loop, Once };
+    inline const char* poseClipTimingName(PoseClipTiming timing)
+    {
+        switch(timing)
+        {
+            case PoseClipTiming::Synchronized:return "Synchronized";
+            case PoseClipTiming::Loop:return "Independent loop";
+            case PoseClipTiming::Once:return "Independent once";
+        }
+        return "Invalid timing";
+    }
     enum class PoseGraphSpace { Local, Component };
     constexpr unsigned kPoseGraphNodes=16;
     constexpr unsigned kPoseGraphSlots=4;
@@ -22,6 +33,7 @@ namespace nx
         float weight=0.5f;
         std::string maskRoot{};
         int weightParameter=-1; // stable state-machine slot; -1 uses authored weight
+        PoseClipTiming timing=PoseClipTiming::Synchronized;
     };
     struct PoseGraphDraft
     {
@@ -36,6 +48,7 @@ namespace nx
         float weight=0.5f;
         std::string maskRoot{};
         int weightParameter=-1; // stable state-machine slot; -1 uses authored weight
+        PoseClipTiming timing=PoseClipTiming::Synchronized;
     };
     struct PoseGraphPlan
     {
@@ -69,6 +82,9 @@ namespace nx
             if(n.weightParameter<-1||n.weightParameter>=static_cast<int>(kPoseParameters)||
                (n.weightParameter>=0&&!poseGraphTwoInputs(n.kind)))
             {error="Invalid blend weight parameter slot.";return false;}
+            if((n.timing!=PoseClipTiming::Synchronized&&n.timing!=PoseClipTiming::Loop&&n.timing!=PoseClipTiming::Once)||
+               (n.timing!=PoseClipTiming::Synchronized&&n.kind!=PoseGraphKind::Clip))
+            {error="Invalid clip timing mode.";return false;}
             switch(n.kind)
             {
                 case PoseGraphKind::Rest:
@@ -120,7 +136,7 @@ namespace nx
         {
             const auto index=static_cast<unsigned>(order[i]);
             const auto& n=graph.nodes[index];
-            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;step.maskRoot=n.maskRoot;step.weightParameter=n.weightParameter;
+            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;step.maskRoot=n.maskRoot;step.weightParameter=n.weightParameter;step.timing=n.timing;
             if(n.a>=0)step.a=slots[static_cast<unsigned>(n.a)];
             if(n.b>=0)step.b=slots[static_cast<unsigned>(n.b)];
             // The first input can be overwritten only when all remaining reads are

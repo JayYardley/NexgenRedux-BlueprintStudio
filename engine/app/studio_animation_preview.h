@@ -26,9 +26,10 @@ namespace nx
         auto& transport=instance.playback;
         if(instance.graph.duration<=0)return false;
         const float previous=transport.phase;
+        const double previousElapsed=transport.elapsed;
         transport.playing=true;transport.loop=loop;
         if(!advancePoseGraph(instance.graph,transport,std::min(seconds,0.1f)))return false;
-        if(previous!=transport.phase)look->bentReady=false;
+        if(previous!=transport.phase||previousElapsed!=transport.elapsed)look->bentReady=false;
         return transport.playing;
     }
 

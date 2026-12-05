@@ -9859,7 +9859,7 @@ namespace nx
         m_poseAsset=id;m_poseSource=m_document.visualAsset(id)->source;
         m_poseSelected=m_poseWire=m_poseDrag=-1;m_poseTyping=m_poseWeightDrag=false;
         m_poseModels.clear();m_poseModelIndex=0;m_poseModelsListed=m_posePlaying=m_poseScrubbing=false;
-        m_posePreview={};m_posePreviewError.clear();m_posePhase=0;m_poseClock=0;
+        m_posePreview={};m_posePreviewError.clear();m_posePhase=0;m_poseClock=0;m_poseElapsed=0;
         m_poseMeshMode=true;m_poseYaw=0.55f;m_posePitch=0.15f;m_poseZoom=1.f;
         m_focus=32;input.setTyping(false);clearWire();m_status="Edit the graph, preview a model, then Apply. Assign the saved asset in actor Details.";return true;
     }
@@ -9900,13 +9900,16 @@ namespace nx
         if(m_poseModels.empty()||!s.assets)
         {releasePosePreview();m_posePreview={};m_posePreviewError="Import a skeletal model in Media.";return;}
         if(m_posePlaying&&m_posePreview.duration>0)
+        {
             m_posePhase=std::fmod(m_posePhase+dt/m_posePreview.duration,1.f);
+            m_poseElapsed+=dt;
+        }
         auto* asset=s.assets->model(m_poseModels[m_poseModelIndex].c_str());
         if(!asset){m_posePreview={};m_posePreviewError="Could not request model.";return;}
         StudioPosePreview next;
         if(asset->failed)m_posePreviewError="Model failed to load.";
         else if(!asset->ready||!asset->model)m_posePreviewError="Loading model...";
-        else if(studioEvaluatePosePreview(m_poseDraft,*asset->model,m_posePhase,next,m_posePreviewError))
+        else if(studioEvaluatePosePreview(m_poseDraft,*asset->model,m_posePhase,next,m_posePreviewError,m_poseElapsed))
         {
             if(s.host&&s.solids&&asset->model->weights.count())
             {
@@ -9928,7 +9931,7 @@ namespace nx
                 }
                 if(m_poseWorld)
                 {
-                    if(!studioBindPosePreviewActor(m_poseWorld->space(),m_poseEntity,m_poseDraft,m_posePhase,m_poseBoundSource,m_posePreviewError))
+                    if(!studioBindPosePreviewActor(m_poseWorld->space(),m_poseEntity,m_poseDraft,m_posePhase,m_poseBoundSource,m_posePreviewError,m_poseElapsed))
                         releasePosePreview();
                 }
                 else m_posePreviewError="Mesh preview unavailable; showing skeleton.";
@@ -10018,14 +10021,14 @@ namespace nx
         }
         if(click&&in(x,y,810,115,1150,150))
         {
-            if(!m_poseModels.empty()){releasePosePreview();m_posePreview={};m_poseModelIndex=(m_poseModelIndex+1)%m_poseModels.size();m_posePhase=0;m_poseZoom=1.f;}
+            if(!m_poseModels.empty()){releasePosePreview();m_posePreview={};m_poseModelIndex=(m_poseModelIndex+1)%m_poseModels.size();m_posePhase=0;m_poseElapsed=0;m_poseZoom=1.f;}
             else m_poseModelsListed=false;
             return;
         }
         if(click&&in(x,y,940,532,1004,560)){m_posePlaying=!m_posePlaying;return;}
         if(m_poseScrubbing||(click&&in(x,y,1010,532,1150,560)))
         {
-            if(left){m_poseScrubbing=true;m_posePlaying=false;m_posePhase=std::clamp((x-1010.f)/140.f,0.f,1.f);}
+            if(left){m_poseScrubbing=true;m_posePlaying=false;m_posePhase=std::clamp((x-1010.f)/140.f,0.f,1.f);m_poseElapsed=static_cast<double>(m_posePhase)*m_posePreview.duration;}
             else m_poseScrubbing=false;
             return;
         }
@@ -10093,6 +10096,11 @@ namespace nx
         {
             auto& n=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
             if((n.kind==PoseGraphKind::Clip||n.kind==PoseGraphKind::LayeredBlend)&&in(x,y,940,250,1150,282)){m_poseTyping=true;input.setTyping(true);return;}
+            if(n.kind==PoseGraphKind::Clip&&in(x,y,940,300,1150,324))
+            {
+                n.timing=static_cast<PoseClipTiming>((static_cast<int>(n.timing)+1)%3);
+                return;
+            }
             if(poseGraphTwoInputs(n.kind)&&in(x,y,940,300,1150,324))
             {m_poseWeightDrag=true;n.weight=std::clamp((x-950.f)/190.f,0.f,1.f);return;}
             if(m_statePose>=0&&poseGraphTwoInputs(n.kind)&&in(x,y,940,325,1150,347))
@@ -10186,6 +10194,11 @@ namespace nx
                 drawEntryText(c,field.c_str(),950,256,text,m_poseTyping);c.noClip();
                 c.text(*m_font,n.kind==PoseGraphKind::Clip?"Exact model clip name":"Bone + descendants",940,234,muted);
             }
+            if(n.kind==PoseGraphKind::Clip)
+            {
+                studioButton(c,940,300,210,24,studioRaised,studioBorder);
+                c.text(*m_font,poseClipTimingName(n.timing),1045,303,text,Align::Center);
+            }
             if(poseGraphTwoInputs(n.kind))
             {
                 c.text(*m_font,((n.weightParameter>=0?"Preview weight ":"Weight ")+sceneNumber(n.weight)).c_str(),940,286,text);
@@ -10228,7 +10241,7 @@ namespace nx
         m_poseDraft=m_stateDraft.states[static_cast<unsigned>(m_statePose)].pose;
         m_poseSelected=m_poseWire=m_poseDrag=-1;m_poseTyping=m_poseWeightDrag=false;
         m_poseModels.clear();m_poseModelIndex=0;m_poseModelsListed=m_posePlaying=m_poseScrubbing=false;
-        m_posePreview={};m_posePreviewError.clear();m_posePhase=0;m_poseClock=0;
+        m_posePreview={};m_posePreviewError.clear();m_posePhase=0;m_poseClock=0;m_poseElapsed=0;
         m_poseMeshMode=true;m_poseYaw=0.55f;m_posePitch=0.15f;m_poseZoom=1.f;
         m_focus=32;input.setTyping(false);
     }

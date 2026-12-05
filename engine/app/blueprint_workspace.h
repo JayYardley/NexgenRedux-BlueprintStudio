@@ -738,7 +738,7 @@ namespace nx
         std::string m_posePreviewError;
         size_t m_poseModelIndex=0;
         float m_posePhase=0;
-        double m_poseClock=0;
+        double m_poseClock=0,m_poseElapsed=0;
         bool m_poseModelsListed=false,m_posePlaying=false,m_poseScrubbing=false;
         void refreshPosePreview(Services& s);
         void drawPosePreview(Canvas& c);

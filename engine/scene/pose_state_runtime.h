@@ -122,11 +122,11 @@ namespace nx
         {
             if(!std::isfinite(state.blendSeconds)||state.blendSeconds<=0||!std::isfinite(state.blendElapsed)||
                state.blendElapsed<0||state.blendElapsed>state.blendSeconds)return false;
-            const auto* before=evaluatePoseGraphLocals(machine.poses[static_cast<unsigned>(state.outgoing)],state.previous.phase,scratch,state.parameters);
+            const auto* before=evaluatePoseGraphLocals(machine.poses[static_cast<unsigned>(state.outgoing)],state.previous.phase,scratch,state.parameters,state.previous.elapsed);
             if(!before)return false;
             for(u32 i=0;i<count;++i)output[i]=before[i];
         }
-        const auto* now=evaluatePoseGraphLocals(machine.poses[state.state],state.current.phase,scratch,state.parameters);
+        const auto* now=evaluatePoseGraphLocals(machine.poses[state.state],state.current.phase,scratch,state.parameters,state.current.elapsed);
         if(!now)return false;
         if(state.outgoing>=0)machine.model->mix(output,now,state.blendElapsed/state.blendSeconds);
         else for(u32 i=0;i<count;++i)output[i]=now[i];

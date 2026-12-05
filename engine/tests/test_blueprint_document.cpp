@@ -76,7 +76,14 @@ NX_TEST(nativeLayeredPoseAssetAndBudget)
     PoseStateMachine machineCopy;
     NX_EXPECT(readPoseStateMachine(source,machineCopy,error)&&machineCopy.states[0].pose.nodes[static_cast<unsigned>(layer)].weightParameter==2);
     layerNode.weightParameter=static_cast<int>(kPoseParameters);NX_EXPECT(!lowerPoseAsset(asset,draft,error));
-    layerNode.weightParameter=-1;layerNode.weight=2;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+    layerNode.weightParameter=-1;
+    asset.nodes[static_cast<unsigned>(overlay)].timing=PoseClipTiming::Once;
+    NX_EXPECT(writePoseAsset(asset,source,error)&&readPoseAsset(source,restored,error)&&restored.nodes[static_cast<unsigned>(overlay)].timing==PoseClipTiming::Once);
+    layerNode.timing=PoseClipTiming::Loop;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+    layerNode.timing=PoseClipTiming::Synchronized;
+    asset.nodes[static_cast<unsigned>(overlay)].timing=static_cast<PoseClipTiming>(3);NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+    asset.nodes[static_cast<unsigned>(overlay)].timing=PoseClipTiming::Synchronized;
+    layerNode.weight=2;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
 }
 NX_TEST(nativePoseStateMachineSchemaAndTransitions)
 {
