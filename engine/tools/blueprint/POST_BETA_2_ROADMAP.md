@@ -357,3 +357,7 @@ Native graph nodes and AngelScript Entity methods can set scalar inputs, request
 ### Named parameters and deferred startup controls (development)
 
 Stable four-slot animation parameters support editable names, named runtime/graph setters and isolated test labels; legacy indices remain compatible. Pending model bindings retain latest scalar values and valid state request until loaded, with no unbounded queue. Next: layered poses and bone masks, IK, root motion, animation events and manual hardware validation.
+
+### Native layered animation (development)
+
+Layered Blend pose node supports one exact skeletal branch mask and a static weight, including inside state machines, exported actors and private preview. Existing four-buffer budget retained. Next: dynamic weights, independent overlay clocks, additive and weighted masks, IK, root motion and notifications. No real-model or physical Xbox acceptance inferred.

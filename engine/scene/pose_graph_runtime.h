@@ -12,6 +12,7 @@ namespace nx
         PoseGraphKind kind=PoseGraphKind::Rest;
         int a=-1,b=-1,dest=-1,clip=-1;
         float weight=0.5f,length=0;
+        bool mask[kModelBones]{};
     };
     struct BoundPoseGraph
     {
@@ -66,10 +67,29 @@ namespace nx
                 }
                 bound.length=animation.length;
             }
+            if(step.kind==PoseGraphKind::LayeredBlend)
+            {
+                int root=-1;
+                for(u32 j=0;j<model.bones.count();++j)
+                {
+                    const auto& name=model.bones[j].name;
+                    if(step.maskRoot==std::string(name,std::find(name,name+sizeof(name),'\0')))
+                    {
+                        if(root>=0){error="Ambiguous mask bone: "+step.maskRoot;return false;}
+                        root=static_cast<int>(j);
+                    }
+                }
+                if(root<0){error="Missing mask bone: "+step.maskRoot;return false;}
+                for(u32 j=0;j<model.bones.count();++j)
+                    for(int at=static_cast<int>(j);at>=0;at=model.bones[static_cast<u32>(at)].parent)
+                        if(at==root){bound.mask[j]=true;break;}
+            }
             if(step.kind==PoseGraphKind::Rest||step.kind==PoseGraphKind::Clip)
                 durations[step.dest]=bound.length;
             else if(step.kind==PoseGraphKind::Blend)
                 durations[step.dest]=durations[step.a]+(durations[step.b]-durations[step.a])*step.weight;
+            else if(step.kind==PoseGraphKind::LayeredBlend)
+                durations[step.dest]=durations[step.a]>0?durations[step.a]:durations[step.b];
             else if(step.kind==PoseGraphKind::LocalToComponent)
                 candidate.duration=durations[step.a];
         }
@@ -134,10 +154,11 @@ namespace nx
                 case PoseGraphKind::Clip:
                     model.sample(step.clip,phase*step.length,scratch.locals[step.dest]);break;
                 case PoseGraphKind::Blend:
+                case PoseGraphKind::LayeredBlend:
                 {
                     auto* dest=scratch.locals[step.dest];const auto* a=scratch.locals[step.a];
                     if(dest!=a)for(u32 j=0;j<model.bones.count();++j)dest[j]=a[j];
-                    if(step.a!=step.b)model.mix(dest,scratch.locals[step.b],step.weight);
+                    if(step.a!=step.b)model.mix(dest,scratch.locals[step.b],step.weight,step.kind==PoseGraphKind::LayeredBlend?step.mask:nullptr);
                     break;
                 }
                 case PoseGraphKind::LocalToComponent:

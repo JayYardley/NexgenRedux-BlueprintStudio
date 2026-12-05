@@ -55,6 +55,21 @@ NX_TEST(nativeTypedPoseGraphValidationAndScratchBudget)
     crowded.nodes[9]={PoseGraphKind::LocalToComponent,8};crowded.nodes[10]={PoseGraphKind::Output,9};
     NX_EXPECT(!compilePoseGraph(crowded,plan,error)&&plan.count==6);
 }
+NX_TEST(nativeLayeredPoseAssetAndBudget)
+{
+    auto asset=defaultPoseAsset();int overlay=-1,layer=-1;std::string error,source;PoseGraphDraft draft;PoseGraphPlan plan;
+    NX_EXPECT(addPoseDraftNode(asset,PoseGraphKind::Clip,100,250,overlay)&&addPoseDraftNode(asset,PoseGraphKind::LayeredBlend,280,250,layer));
+    NX_EXPECT(connectPoseDraft(asset,0,static_cast<unsigned>(layer),false)&&connectPoseDraft(asset,static_cast<unsigned>(overlay),static_cast<unsigned>(layer),true)&&connectPoseDraft(asset,static_cast<unsigned>(layer),1,false));
+    NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+    asset.nodes[static_cast<unsigned>(layer)].maskRoot="Spine";
+    NX_EXPECT(lowerPoseAsset(asset,draft,error)&&compilePoseGraph(draft,plan,error)&&plan.slots==2);
+    NX_EXPECT(writePoseAsset(asset,source,error));PoseGraphAsset restored;
+    NX_EXPECT(readPoseAsset(source,restored,error)&&restored.nodes[static_cast<unsigned>(layer)].maskRoot=="Spine");
+    BlueprintDocument doc;doc.create();std::string id,bytes;
+    NX_EXPECT(doc.createVisualAsset("animation",id,error)&&doc.setAnimationPoseAsset(id,asset,error)&&doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.animationPoseAsset(id,restored,error)&&restored.nodes[static_cast<unsigned>(layer)].kind==PoseGraphKind::LayeredBlend);
+    asset.nodes[static_cast<unsigned>(layer)].weight=2;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+}
 NX_TEST(nativePoseStateMachineSchemaAndTransitions)
 {
     PoseStateMachine machine;machine.stateCount=2;machine.transitionCount=2;machine.entry="idle";

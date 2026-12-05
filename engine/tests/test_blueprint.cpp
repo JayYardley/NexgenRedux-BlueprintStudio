@@ -77,6 +77,7 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     ModelData model;ModelBone root{},child{};
     root.parent=-1;root.turn={0,0,0,1};root.size={1,1,1};root.place={1,0,0};
     child.parent=0;child.turn={0,0,0,1};child.size={1,1,1};child.place={0,2,0};
+    snprintf(root.name,sizeof(root.name),"Root");snprintf(child.name,sizeof(child.name),"Spine");
     root.inverseBind=compose({-1,0,0},root.turn,root.size);
     child.inverseBind=compose({-1,-2,0},child.turn,child.size);
     model.bones.push(root);model.bones.push(child);
@@ -139,6 +140,17 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
         auto bad=pose;bad.nodes[0].clip="missing";
         NX_EXPECT(!bindPoseGraph(bad,model,bound,poseError)&&bound.model==&model);
         NX_EXPECT(evaluatePoseGraph(bound,1,scratch,component)&&fabsf(component[1].transformPoint({0,0,0}).y-4)<0.001f);
+        auto layered=pose;layered.nodes[2].kind=PoseGraphKind::LayeredBlend;layered.nodes[2].maskRoot="Spine";layered.nodes[2].weight=1;
+        BoundPoseGraph layerBound;
+        NX_EXPECT(bindPoseGraph(layered,model,layerBound,poseError)&&layerBound.duration==2);
+        NX_EXPECT(!layerBound.steps[2].mask[0]&&layerBound.steps[2].mask[1]);
+        NX_EXPECT(evaluatePoseGraph(layerBound,0.5f,scratch,component)&&fabsf(component[1].transformPoint({0,0,0}).y-2)<0.001f&&fabsf(component[0].transformPoint({0,0,0}).x-1)<0.001f);
+        layered.nodes[2].maskRoot="Root";
+        NX_EXPECT(bindPoseGraph(layered,model,layerBound,poseError)&&layerBound.steps[2].mask[0]&&layerBound.steps[2].mask[1]);
+        layered.nodes[2].maskRoot="Missing";
+        NX_EXPECT(!bindPoseGraph(layered,model,layerBound,poseError)&&layerBound.steps[2].mask[1]);
+        layered.nodes[2].maskRoot="Spine";layered.nodes[2].weight=0;
+        NX_EXPECT(bindPoseGraph(layered,model,layerBound,poseError)&&evaluatePoseGraph(layerBound,0.5f,scratch,component)&&fabsf(component[1].transformPoint({0,0,0}).y-4)<0.001f);
     }
     // Full typed poses inside states; independent clocks and crossfade using
     // the native local-pose mixer and the same four-slot scratch.

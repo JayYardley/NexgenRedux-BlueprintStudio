@@ -11,6 +11,7 @@ namespace nx
         PoseGraphKind kind=PoseGraphKind::Rest;
         std::string clip;
         float weight=0.5f,x=0,y=0;
+        std::string maskRoot{};
     };
     struct PoseGraphAsset
     {
@@ -24,6 +25,7 @@ namespace nx
             case PoseGraphKind::Rest:return "rest";
             case PoseGraphKind::Clip:return "clip";
             case PoseGraphKind::Blend:return "blend";
+            case PoseGraphKind::LayeredBlend:return "layered-blend";
             case PoseGraphKind::LocalToComponent:return "local-to-component";
             case PoseGraphKind::Output:return "output";
         }
@@ -53,7 +55,7 @@ namespace nx
             };
             const int a=resolve(n.a),b=resolve(n.b);
             if(a==-2||b==-2){error="Missing pose link target.";return false;}
-            draft.nodes[i]={n.kind,a,b,n.clip,n.weight};
+            draft.nodes[i]={n.kind,a,b,n.clip,n.weight,n.maskRoot};
         }
         PoseGraphPlan plan;if(!compilePoseGraph(draft,plan,error))return false;
         out=std::move(draft);return true;
@@ -71,10 +73,12 @@ namespace nx
                !n["clip"].isString()||!n["weight"].isNumber()||!n["x"].isNumber()||!n["y"].isNumber())
             {error="Invalid pose node fields.";return false;}
             bool found=false;
-            for(const auto kind:{PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LocalToComponent,PoseGraphKind::Output})
+            for(const auto kind:{PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LocalToComponent,PoseGraphKind::Output,PoseGraphKind::LayeredBlend})
                 if(std::string(n["kind"].text())==poseKindName(kind)){dst.kind=kind;found=true;break;}
             if(!found){error="Unknown pose node kind.";return false;}
             dst.id=n["id"].text();dst.a=n["a"].text();dst.b=n["b"].text();dst.clip=n["clip"].text();
+            if(n["maskRoot"].exists()&&!n["maskRoot"].isString()){error="Invalid mask root.";return false;}
+            if(n["maskRoot"].exists())dst.maskRoot=n["maskRoot"].text();
             dst.weight=n["weight"].number();dst.x=n["x"].number();dst.y=n["y"].number();
             if(!std::isfinite(dst.weight)||dst.weight<0||dst.weight>1){error="Invalid pose node weight.";return false;}
         }
@@ -97,6 +101,7 @@ namespace nx
             if(!std::isfinite(n.weight)||n.weight<0||n.weight>1){error="Invalid pose node weight.";return false;}
             source+="{\"id\":";jsonQuote(source,n.id);source+=",\"kind\":";jsonQuote(source,poseKindName(n.kind));
             source+=",\"a\":";jsonQuote(source,n.a);source+=",\"b\":";jsonQuote(source,n.b);source+=",\"clip\":";jsonQuote(source,n.clip);
+            if(n.kind==PoseGraphKind::LayeredBlend){source+=",\"maskRoot\":";jsonQuote(source,n.maskRoot);}
             source+=",\"weight\":"+std::to_string(n.weight)+",\"x\":"+std::to_string(n.x)+",\"y\":"+std::to_string(n.y)+"}";
         }
         source+="]}";PoseGraphAsset checked;if(!readPoseAsset(source,checked,error))return false;
@@ -129,7 +134,7 @@ namespace nx
         if(from>=asset.count||to>=asset.count||from==to)return false;
         const auto& source=asset.nodes[from];auto& target=asset.nodes[to];
         if(source.kind==PoseGraphKind::Output||target.kind==PoseGraphKind::Rest||target.kind==PoseGraphKind::Clip||
-           (second&&target.kind!=PoseGraphKind::Blend)||poseGraphSpace(source.kind)!=(target.kind==PoseGraphKind::Output?PoseGraphSpace::Component:PoseGraphSpace::Local))return false;
+           (second&&!poseGraphTwoInputs(target.kind))||poseGraphSpace(source.kind)!=(target.kind==PoseGraphKind::Output?PoseGraphSpace::Component:PoseGraphSpace::Local))return false;
         bool seen[kPoseGraphNodes]{};
         const auto reaches=[&](auto&& self,unsigned at)->bool
         {

@@ -7,7 +7,9 @@ namespace nx
 {
     // Authoring metadata deliberately has no scene, asset, script or GPU dependency.
     // Index-based links are a draft format; persisted stable IDs belong to the asset layer.
-    enum class PoseGraphKind { Rest, Clip, Blend, LocalToComponent, Output };
+    enum class PoseGraphKind { Rest, Clip, Blend, LocalToComponent, Output, LayeredBlend };
+    inline bool poseGraphTwoInputs(PoseGraphKind kind)
+    {return kind==PoseGraphKind::Blend||kind==PoseGraphKind::LayeredBlend;}
     enum class PoseGraphSpace { Local, Component };
     constexpr unsigned kPoseGraphNodes=16;
     constexpr unsigned kPoseGraphSlots=4;
@@ -17,6 +19,7 @@ namespace nx
         int a=-1,b=-1;
         std::string clip{};
         float weight=0.5f;
+        std::string maskRoot{};
     };
     struct PoseGraphDraft
     {
@@ -29,6 +32,7 @@ namespace nx
         int a=-1,b=-1,dest=-1;
         std::string clip;
         float weight=0.5f;
+        std::string maskRoot{};
     };
     struct PoseGraphPlan
     {
@@ -68,6 +72,10 @@ namespace nx
                     if(n.a!=-1||n.b!=-1||n.clip.empty()||n.clip.size()>64){error="Clip needs a valid name and no pose input.";return false;}
                     for(unsigned char c:n.clip)if(c<32||c==127){error="Invalid clip name.";return false;}
                     break;
+                case PoseGraphKind::LayeredBlend:
+                    if(n.maskRoot.empty()||n.maskRoot.size()>64){error="Layered blend requires a bone name.";return false;}
+                    for(unsigned char c:n.maskRoot)if(c<32||c==127){error="Invalid mask bone name.";return false;}
+                    [[fallthrough]];
                 case PoseGraphKind::Blend:
                     if(!link(n.a,PoseGraphSpace::Local)||!link(n.b,PoseGraphSpace::Local)||
                        !std::isfinite(n.weight)||n.weight<0||n.weight>1)
@@ -106,14 +114,14 @@ namespace nx
         {
             const auto index=static_cast<unsigned>(order[i]);
             const auto& n=graph.nodes[index];
-            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;
+            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;step.maskRoot=n.maskRoot;
             if(n.a>=0)step.a=slots[static_cast<unsigned>(n.a)];
             if(n.b>=0)step.b=slots[static_cast<unsigned>(n.b)];
             // The first input can be overwritten only when all remaining reads are
             // this step (including a blend with the same source on both pins).
             if(poseGraphSpace(n.kind)==PoseGraphSpace::Local)
             {
-                if(n.kind==PoseGraphKind::Blend&&uses[static_cast<unsigned>(n.a)]==(n.a==n.b?2u:1u))
+                if(poseGraphTwoInputs(n.kind)&&uses[static_cast<unsigned>(n.a)]==(n.a==n.b?2u:1u))
                     step.dest=step.a;
                 else
                     for(unsigned j=0;j<kPoseGraphSlots;++j)if(!live[j]){step.dest=static_cast<int>(j);break;}
