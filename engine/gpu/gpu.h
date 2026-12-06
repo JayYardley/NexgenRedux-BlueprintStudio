@@ -169,7 +169,18 @@ namespace nx::gpu
 
     // --- Three dimensions: y up, right-handed, depth 0 near to 1 far, front faces counter-clockwise ---
 
-    constexpr u32 kLights = 16;        // in a view
+#if defined(NX_GPU_D3D8) || defined(NX_GPU_D3D9)
+    constexpr u32 kLights = 16;        // in a view: the old consoles light each thing by its own few
+#else
+    constexpr u32 kLights = 128;       // in a view, where the GPU takes so many (Device::viewLights)
+#endif
+    constexpr u32 kFewLights = 16;     // in a view, elsewhere, or unless Space is asked for many
+    // Which lights reach each part of a view: kClusterX across, kClusterY down and kClusterZ deep, each with up to
+    // kClusterLights. A picture kClusterX * kClusterLights / 4 wide and kClusterY * kClusterZ high, four lights to a pixel, by their place in
+    // the view's list, 255 none; the slices deep from clusterNear, log(distance / near) * clusterScale.
+    constexpr u32 kClusterX = 16, kClusterY = 9, kClusterZ = 24, kClusterLights = 32;
+    // More lights' shadows, in tiles a quarter of a layer: a spotlight's one, a light all round six.
+    constexpr u32 kShadowTiles = 16;
     constexpr u32 kMeshLights = 8;     // on a mesh, at most: Device::lightsPerMesh says how many
     constexpr u32 kFieldShapes = 24;
     constexpr u32 kShadowSize = 2048;
@@ -184,6 +195,11 @@ namespace nx::gpu
         Vec3 aim = { 0, 0, 1 };
         float outer = -2, inner = -2;
         bool shadows = false;    // cast where the GPU can: a spotlight's, or one all round, as six faces of a cube
+        // A panel's: so wide along its side and so high, shining from its face the way it aims, lit as the whole of it
+        // where things are lit physically, and as a spotlight of half all round elsewhere. 0 for none.
+        Vec3 side = { 1, 0, 0 };
+        float width = 0, height = 0;
+        int tile = -1;           // its shadows, in View::tileShadows from this one: a spotlight's one, all round six
     };
 
     // What everything in a picture has in common.
@@ -210,6 +226,11 @@ namespace nx::gpu
         // -z), and the light in the view's list, or -1.
         Mat4 pointShadows[6];
         int pointShadowLight = -1;
+        // What each tile of more lights' shadows sees (see PointLight::tile), where the GPU has them (Device::shadowTiles).
+        Mat4 tileShadows[kShadowTiles];
+        // Which lights reach each part of the view, where the GPU takes many (see kClusterX); none: each thing's own few.
+        Texture clusters;
+        float clusterNear = 0.5f, clusterScale = 0;
         Scissor area;            // where on the screen; not enabled: all of it
         // What shiny things lit physically show of the sky: a picture all round, twice as wide as high; or the sky's
         // colours, where they are drawn; or else the ambient light.
@@ -231,6 +252,15 @@ namespace nx::gpu
         // all round, in metres, 0 for not at all.
         u32 raySamples = 4;
         float raySunSize = 1.5f, rayLightSize = 0.15f, rayOcclusion = 0.8f;
+        // Haze, where the GPU has it (Device::hazes): air that the sun's and each light's light shows in, in shafts where
+        // shadows fall across it. How thick it is, a metre, at hazeHeight and below, 0 for none; how fast it thins above
+        // that, a metre; how much more of the light goes on ahead than back, 0 to 0.95; the colour it scatters; steps
+        // along each pixel's way; and how far over the sky.
+        float haze = 0, hazeHeight = 0, hazeThinning = 0, hazeAhead = 0.6f, hazeReach = 120;
+        Color hazeColor = { 1, 1, 1, 1 };
+        u32 hazeSteps = 24;
+        // Skin drawn with its alpha one half, for spaceLook to spread the light under it (SpaceLook::scatter).
+        bool skinMarked = false;
     };
 
     // One thing rays can hit: some of a mesh's triangles (count 0: all from first), where it is, and what it looks like
@@ -289,10 +319,38 @@ namespace nx::gpu
         // shaders; elsewhere as glow and shine say. Maps as glTF's: its normals, metal in blue and roughness in
         // green, light of its own, and how much light reaches it in red; none for those it hasn't.
         bool physical = false;
+        bool skin = false;       // lit as skin is, light coming out round its edges: a material named "skin..."
+        bool eye = false;        // lit as an eye: its iris deeper than its wet front, shadowed by the lids ("eye...")
+        bool hair = false;       // lit as hair, along its strands, which run down its picture ("hair...")
+        float iris[3] = { 0.5f, 0.5f, 0.1f };   // an eye's: the middle of its iris in its picture, and how wide
+        bool hairInRed = false;  // skin's: its metal and roughness map's red, which glTF leaves unused, says where it is hair
+        float wrinkles[3] = {};  // skin's: how deep its three areas of wrinkles are, 0 to 1, in its occlusion map's
+                                 // green, blue and alpha, which glTF leaves unused
         float metal = 0, rough = 1;
         float normalStrength = 1, occlusionStrength = 1;
         Color emissive = { 0, 0, 0, 0 };
+        // Light probes': the light from all round where it is, from +x, -x, +y, -y, +z and -z, in place of the view's
+        // sky and ground. Not probed: theirs.
+        bool probed = false;
+        Color probeLight[6];
+        // And where the GPU can, for each pixel: the probes as volume (in place of one of its own), six slabs deep, one
+        // a way, each light's square root over probeMost; their low corner, 1 / their spacing, and how many each way.
+        // probeMost 0: not.
+        Vec3 probeLow;
+        float probeStep = 0, probeMost = 0;
+        u32 probeAcross[3] = {};
+        // A reflection box it is in, where the GPU has shaders: what shines shows its picture, all round as the sky's
+        // is, in the sky's place, seen from reflectFrom, as if on the walls of the box from reflectLow to reflectHigh.
+        Texture reflection;
+        Vec3 reflectLow, reflectHigh, reflectFrom;
+        float reflectMips = 0;
         Texture normalMap, materialMap, emissiveMap, occlusionMap;
+        // Where the GPU tessellates: each triangle cut into up to so many pieces an edge, the most nearer than
+        // tessNear metres and none from tessFar; rounded between its corners' directions by tessRound (0 to 1); and
+        // pushed out along them by heightMap's red, by tessDepth metres at 1.
+        float tessellate = 0;
+        float tessNear = 2, tessFar = 30, tessRound = 0, tessDepth = 0;
+        Texture heightMap;
         Texture lightmap; // optional separate UV stream for static diffuse lighting
     };
 
@@ -341,6 +399,7 @@ namespace nx::gpu
         float bloom = 0.4f;      // how much spills, 0 for none
         float threshold = 1;     // how bright before it spills: 1 is white
         float spread = 1;
+        bool plain = false;      // only brought back as it is, cut off at white: for a space without it on an HDR screen
     };
 
     // Particles kept and moved on the GPU, many more than the CPU could: their places and speeds in float pictures.
@@ -374,9 +433,30 @@ namespace nx::gpu
         float focusFalloff = 6;       // metres beyond those to the most blurred
         float focusBlur = 0;          // pixels across the most blurred, at 720 high
         float bokeh = 1;              // how much the brightest spread into discs
+        float scatter = 0;            // light spread under skin, 0 to 1, where the view marked it (skinMarked)
+        float scatterWidth = 0.004f;  // metres on the skin it reaches, red the furthest
         float exposure = 0;           // brightness that auto exposure aims for, 0 to 1; 0 for none
         float exposureRange = 2.5f;   // as much brighter or darker as it may make it
         float exposureAdapt = 0.05f;  // of the way there this frame
+        // With reflections: the sky where nothing on the screen is found, 0 to 1, its top and horizon; puddles over
+        // what faces up (0 for all of it alike, 1 for all puddle), so many metres across, and rain rippling them.
+        float reflectSky = 0;
+        Color skyTop = { 0.25f, 0.5f, 0.9f, 1 }, skyHorizon = { 0.75f, 0.85f, 0.95f, 1 };
+        float puddles = 0, puddleSize = 3, rain = 0, time = 0;
+        // Where the eye is in the world and its right, up and ahead, for where puddles are.
+        float eye[3] = {}, right[3] = { 1, 0, 0 }, up[3] = { 0, 1, 0 }, ahead[3] = { 0, 0, 1 };
+
+        // What reflectPs is given.
+        void reflectValues(float (&values)[kEffectValues]) const
+        {
+            const float all[28] = { reflections, reflectSky, puddles, rain, skyTop.r, skyTop.g, skyTop.b, puddleSize, skyHorizon.r, skyHorizon.g,
+                                    skyHorizon.b, time, eye[0], eye[1], eye[2], 0, right[0], right[1], right[2], 0, up[0], up[1], up[2], 0,
+                                    ahead[0], ahead[1], ahead[2], 0 };
+            for (u32 i = 0; i < kEffectValues; i++)
+            {
+                values[i] = i < 28 ? all[i] : 0;
+            }
+        }
     };
 
     // Editor-only additions to the authored view. Ray effects take precedence only
@@ -410,6 +490,13 @@ namespace nx::gpu
 #endif
     // Largest texture side that every target supports.
     constexpr u32 kMaxTextureSize = 2048;
+    // A model's own pictures are halved down to this: on the original Xbox, with its 64 MB, a head's eight 1024 by 1024
+    // pictures are more than there is room for.
+#if defined(NX_GPU_D3D8)
+    constexpr u32 kModelPictureSize = 512;
+#else
+    constexpr u32 kModelPictureSize = kMaxTextureSize;
+#endif
     constexpr u32 kStreamFull = 0xFFFFFFFFu;
 
     class Device
@@ -430,7 +517,17 @@ namespace nx::gpu
         virtual Texture createTexture(const TextureData& data) = 0;
         // A cube of pixels, r, g, b, a, size on each side (a power of two), that repeats. Destroyed as a texture. None
         // where there are none.
-        virtual Texture createVolume(const u8* pixels, u32 size) { (void)pixels; (void)size; return {}; }
+        virtual Texture createVolume(const u8* pixels, u32 size)
+        {
+            return size != 0 && (size & (size - 1)) == 0 && size <= 256 ? createVolume(pixels, size, size, size) : Texture{};
+        }
+        // As that, but any size up to 2048 each way, rows of width across, height of them a slice, depth slices. None
+        // where it can't (the Xboxes).
+        virtual Texture createVolume(const u8* pixels, u32 width, u32 height, u32 depth)
+        {
+            (void)pixels; (void)width; (void)height; (void)depth;
+            return {};
+        }
         // A table of what each colour becomes, size on each side (a power of two, up to 64): r, g, b, a, with red
         // changing fastest, then green, then blue; the first is for black and the last for white. Destroyed as a
         // texture. None where colours can't be graded.
@@ -466,6 +563,9 @@ namespace nx::gpu
         // A picture's pixels, RGBA, top row first: not while it is drawn into. False where it can't be read back.
         virtual bool readTarget(Texture target, u8* pixels, size_t size) { (void)target; (void)pixels; (void)size; return false; }
         virtual void endTarget() {}
+        // The screen as it is now, into a picture made by createTarget as big as it is: what was drawn last frame, for
+        // an effect to read (as extra1) the next. False if this GPU can't.
+        virtual bool keepPicture(Texture target) { (void)target; return false; }
         virtual TextureInfo textureInfo(Texture texture) = 0;
 
         // False when there is nothing to draw to this frame (a minimised window); skip the frame.
@@ -497,8 +597,18 @@ namespace nx::gpu
         // one after another where it can't.
         // How many of the lights that reach a mesh light it.
         virtual u32 lightsPerMesh() const { return 4; }
+        // How many lights a view may have, and whether each pixel can be lit by those of View::clusters.
+        virtual u32 viewLights() const { return kFewLights; }
+        // How many tiles of more lights' shadows it has: beginShadows' layers 9 on are those tiles.
+        virtual u32 shadowTiles() const { return 0; }
         // Whether drawCopies draws them at once.
         virtual bool copiesAtOnce() const { return false; }
+        // Whether what it draws is seen through View::haze.
+        virtual bool hazes() const { return false; }
+        // Whether what shines shows MeshDraw::reflection, a reflection box's picture, in place of the sky's.
+        virtual bool reflectionBoxes() const { return false; }
+        // Whether it cuts triangles into more as it draws them (MeshDraw::tessellate): hull and domain shaders.
+        virtual bool tessellates() const { return false; }
         virtual void drawCopies(const MeshDraw& draw, const MeshCopy* copies, u32 count)
         {
             MeshDraw one = draw;
@@ -591,6 +701,24 @@ namespace nx::gpu
         // Whether it has float pictures: for light brighter than white, and particles on the GPU.
         virtual bool floatPictures() const { return false; }
         virtual void endHdr(const Hdr& hdr, const Scissor& area) { (void)hdr; (void)area; }
+
+        // HDR10: the screen sent to a display in HDR as it wants it, so that light brighter than white (a space's with
+        // hdr) is shown brighter than white, up to the display's brightest. Whether the display the window is on is in
+        // HDR now, and its brightest and the system's white on it in nits, 0 where it doesn't say.
+        virtual bool hdrDisplay(float& peak, float& white)
+        {
+            peak = white = 0;
+            return false;
+        }
+        // On or off, from the next frame: white is how bright white is shown (the interface's, and what a space keeps
+        // as white), peak the brightest anything is. False where it can't be on.
+        virtual bool setHdrOutput(bool on, float white, float peak)
+        {
+            (void)white;
+            (void)peak;
+            return !on;
+        }
+        virtual bool hdrOutput() const { return false; }
 
         // Particles on the GPU, as many as `most` or a few more. None where it can't.
         virtual Swarm createSwarm(u32 most) { (void)most; return {}; }

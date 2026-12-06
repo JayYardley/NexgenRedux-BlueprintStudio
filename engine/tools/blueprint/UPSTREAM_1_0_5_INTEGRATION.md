@@ -83,7 +83,7 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 ## Pending overlaps (33)
 
 - [ ] .github/workflows/engine.yml
-- [ ] README.md
+- [x] README.md — retain canonical Studio README, archive exact upstream source
 - [x] docs/ScriptReference.md — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/CMakeLists.txt — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/README.md — complete upstream patch applied with unique exact contexts; compile/semantic review pending
@@ -99,7 +99,7 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [x] engine/gpu/d3d8/d3d8_device.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/gpu/gl/gl_device.cpp
 - [ ] engine/gpu/gl/mesh_shaders.h
-- [ ] engine/gpu/gpu.h
+- [x] engine/gpu/gpu.h — combine tessellation fields and Studio lightmap member; semantic/compile review pending
 - [ ] engine/gpu/mesh_uniforms.h
 - [ ] engine/gpu/metal/metal_device.mm
 - [ ] engine/gpu/vulkan/vulkan_device.cpp
@@ -146,3 +146,7 @@ Native Assets::write permits upstream's flat own: JSON export, preserving existi
 ## Three-way reconciliation batch 4
 
 Validated base-to-branch line diff reconstruction on both sides and combined only disjoint or identical edit ranges. Resolved: engine/ui/ui.h, engine/ui/ui.cpp. Conflicted files untouched.
+
+## GPU interface and README policy
+
+Preserve Studio lightmap texture member alongside upstream tessellation and height map fields; combine all other disjoint changes. Root README matches canonical Studio source, exact upstream README archived. Shader constant layouts and all backend implementations still require coordinated reconciliation.

@@ -102,9 +102,9 @@ a compiler and the platform's SDK, downloads nothing, and uses no SDL or GLFW.
 - **Scenes** — entities with behaviours, prefabs, tile maps, particles, collision and 2D physics (circles, boxes, polygons,
   hills of chains, platforms solid from above, and hinges with motors, welds, ropes, springs, rails, sprung wheels, pulleys,
   gears, friction from above, following and dragging), described in plain text files.
-- **3D** — glTF, FBX, OBJ, STL and PLY models, with animation (crossfades, blends by speed, layers, root motion, heads that look, limbs that reach, states and ragdolls), lights, shadows, fog, sky, water and mist; hills and endless land that streams as you go; worlds of blocks to dig and build in; rigid
-  bodies and characters that walk; culling and levels of detail; ray-marched shapes; particles; split screen.
-- **Shaders** — bloom, blur, decals, ambient occlusion, screen-space reflections, depth of field with bokeh and auto exposure where the GPU can, colour grading with looks and .cube tables (on the original Xbox too), and effects of your own over the picture (with depth and the sun, for god rays) or on things: one file for every GPU that has shaders.
+- **3D** — glTF, FBX, OBJ, STL and PLY models, with animation (crossfades, blends by speed and which way, layers, root motion, heads that look, limbs that reach, a graph of states that changes by itself with marks for footsteps, made and saved in the Animation editor showcase, animations borrowed from another rig, and ragdolls), cutscenes on a timeline, lights (up to 128 in a view, each part of it lit by its own), shadows (from as many as eight lights at once), light probes for light that bounces, found again as it changes, reflection boxes, fog, sky, water and mist; hills and endless land that streams as you go; worlds of blocks to dig and build in; rigid
+  bodies and characters that walk, and ways for them over and under floors; culling and levels of detail; ray-marched shapes; particles; split screen.
+- **Shaders** — light brighter than white, shown brighter still on an HDR10 display (or a Mac's with extended range), bloom, blur, decals, ambient occlusion, screen-space reflections, depth of field with bokeh and auto exposure where the GPU can, colour grading with looks and .cube tables (on the original Xbox too), and effects of your own over the picture (with depth and the sun, for god rays) or on things: one file for every GPU that has shaders.
 - **Interfaces** — widgets with layout, gamepad focus, themes, lists of any length, dialogs and a keyboard on the screen; from
   scripts or from files, in any of several languages.
 - **Networking** — rooms to play in on the local network or over the internet, by way of a meeting place that any build runs with `--meeting`; entities shared in a room, kept alike in every player's game and followed smoothly; TCP, UDP, WebSockets, and HTTPS and WSS with certificates that are checked.
@@ -148,7 +148,7 @@ The [latest release](https://github.com/Team-Resurgent/NexgenRedux/releases/late
 | `Nexgen-macos-arm64`, `-macos-x64` | Unzip and open the app. It isn't notarised: the first time, right-click it and choose Open |
 | `Nexgen-uwp-x64` | Xbox One, Xbox Series or Windows, in Developer Mode: install the `.cer` and then the package, or upload the package in the Xbox Device Portal |
 | `Nexgen-xbox-og` | Copy the folder to the console, or run the `.iso` in xemu or from an ODE |
-| `Nexgen-android-arm64.apk` | An arm64 phone or tablet with Vulkan 1.1 or later: allow installing unknown apps and open it, or `adb install` it |
+| `Nexgen-android-arm64.apk` | An arm64 phone or tablet with Vulkan 1.1 or later: allow installing unknown apps and open it, or `adb install` it. Saves are in `Android/data/com.teamresurgent.nexgen/files`, reached from a computer over USB; a game of your own goes there as `media` |
 | `Nexgen-web` | A browser with WebGL 2: serve the folder from a web server (`python3 -m http.server` in it will do) and open `nexgen.html`; a browser won't run it from the file itself |
 | `Nexgen-vscode.vsix` | Debugs scripts in VS Code: `code --install-extension Nexgen-vscode.vsix` |
 
@@ -229,3 +229,6 @@ The engine includes unmodified copies of [AngelScript](https://www.angelcode.com
 [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), [glslang](https://github.com/KhronosGroup/glslang), [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross),
 [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers), [volk](https://github.com/zeux/volk), and [libogg](https://github.com/xiph/ogg), [libvorbis](https://github.com/xiph/vorbis) and [Brotli](https://github.com/google/brotli)'s decoder for the cook tool, under their own licences in
 `engine/third_party`, a submodule of its own ([NexgenRedux-ThirdParty](https://github.com/Team-Resurgent/NexgenRedux-ThirdParty)).
+
+The Face screen's head is Female_Adult_07 from Microsoft's [Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox)
+avatar library (MIT License, Copyright (c) 2020 Microsoft), with its ARKit face shapes by Fang Ma and Matias Volonte.
