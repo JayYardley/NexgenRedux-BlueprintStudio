@@ -103,7 +103,7 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [ ] engine/gpu/mesh_uniforms.h
 - [ ] engine/gpu/metal/metal_device.mm
 - [ ] engine/gpu/vulkan/vulkan_device.cpp
-- [ ] engine/platform/posix/platform_posix.cpp
+- [x] engine/platform/posix/platform_posix.cpp — nonoverlapping three-way line edits; compile/semantic review pending
 - [ ] engine/platform/windows/platform_windows.cpp
 - [x] engine/scene/land.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/scene/nav.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
@@ -134,3 +134,7 @@ All upstream hunk addition/deletion counts matched the compare result; each comp
 ## Media and docs reconciliation
 
 Both pins are fast-forward (media +37, docs +31). No prior reference IDs or asset paths removed. Catalogue regenerated to 121 IDs and 266 media paths; native audit count updated. No original demo edits. Native import and behavior verification pending.
+
+## Three-way reconciliation batch 3
+
+Validated base-to-branch line diff reconstruction on both sides and combined only disjoint or identical edit ranges. Resolved: engine/platform/posix/platform_posix.cpp. No changes written to conflicted files.
