@@ -11,10 +11,12 @@
 #include "scene/frustum.h"
 #include "scene/land_edits.h"
 #include "scene/land_shape.h"
+#include "scene/light_probes.h"
 #include "scene/mists.h"
 #include "scene/nav_grid.h"
 #include "scene/particles3.h"
 #include "scene/water.h"
+#include "scene/planet.h"
 #include "scene/voxels.h"
 
 #include <string>
@@ -26,9 +28,9 @@ namespace nx
     // Meshes that every screen can use, made once.
     enum class Solid : u8 { None, Box, Sphere, Cylinder, Cone, Torus, Capsule, Plane, Count };
 
-    // How a space's edges are smoothed: not at all, by a pass over the finished view, or with many samples to a pixel
-    // (which is the first where the view's look reads depth, or the GPU can't).
-    enum class Antialias : u8 { Off, Fxaa, Msaa };
+    // How a space's edges are smoothed: not at all, by a pass over the finished view, with many samples to a pixel (which
+    // is the first where the view's look reads depth, or the GPU can't), or over time (the first where it can't).
+    enum class Antialias : u8 { Off, Fxaa, Msaa, Taa };
 
     class SolidMeshes : NonCopyable
     {
@@ -54,11 +56,25 @@ namespace nx
         void setAntialias(Antialias a) { m_antialias = a; }
         // The pass that smooths edges, made when first needed; none where the GPU has no effects.
         gpu::Effect fxaa();
+        // The pass that smooths over time and blurs by motion, the same.
+        gpu::Effect temporal();
+        // A picture as big as the screen, for what it showed last frame; made again when the screen's size changes, and
+        // then fresh. None where there are none.
+        gpu::Texture history(u32 width, u32 height, bool& fresh);
+        // A small picture of what moved by itself this frame, kMovers across and four down, written each frame; none
+        // where pictures can't be written over.
+        gpu::Texture movers(const u8* rgba);
+        // When the screen can't be kept, it isn't tried again.
+        bool keepFailed() const { return m_keepFailed; }
+        void setKeepFailed() { m_keepFailed = true; }
 
     private:
         Antialias m_antialias = Antialias::Off;
-        gpu::Effect m_fxaa;
-        bool m_fxaaTried = false;
+        gpu::Effect m_fxaa, m_temporal;
+        bool m_fxaaTried = false, m_temporalTried = false, m_keepFailed = false;
+        gpu::Texture m_history, m_movers;
+        bool m_moversTried = false;
+        u32 m_historyWidth = 0, m_historyHeight = 0;
         gpu::Device* m_device = nullptr;
         bool m_made = false;
         const void* m_domeOwner = nullptr;
@@ -173,6 +189,13 @@ namespace nx
     };
 
     struct Moves;
+    struct SoftBody;
+    // Things moving by themselves that smoothing over time and motion blur follow at once.
+    inline constexpr u32 kMovers = 16;
+    namespace touch
+    {
+        struct Touchable;
+    }
 
     // What it looks like.
     // Copies of an entity's look, each placed from where it is: drawn at each of them instead of once, many at once
@@ -232,6 +255,8 @@ namespace nx
         u32 owner;
         Asset* model;          // held
         Asset* texture;        // held; instead of the model's own
+        Asset* heights;        // held; a height map that pushes it out where it is tessellated
+        float tessellate, tessNear, tessFar, tessRound, tessDepth;   // see gpu::MeshDraw
         Asset* bakedLightmap;  // held; optional static untextured plane lighting
         gpu::Mesh bakedSurface; // prelit surface/model vertex colours, owned
         ModelBake* modelBake;  // owned until static model upload completes
@@ -275,11 +300,18 @@ namespace nx
     struct Moves
     {
         static constexpr u32 kBlends = 8;
-        // Animations at points along a line, mixed by where `blendBy` is between them, their steps kept together.
-        u8 blend[kBlends];
-        float blendAt[kBlends];
-        u32 blendCount;
-        float blendBy;
+        // Animations at points along a line, mixed by where `by` is between them; or at points on a plane, by where
+        // (by, byY) is among them. Their steps kept together.
+        struct Blends
+        {
+            u8 blend[kBlends];
+            float at[kBlends], atY[kBlends];
+            u32 count;
+            bool plane;
+            float by, byY;
+        };
+        Blends blends;
+        Blends was;   // one being changed from, to another
         // One played over some bones, and what hangs from them, on top of the rest.
         int layer, layerBone;
         float layerTime, layerWeight, layerRate;   // how much of it there is, and how fast that changes a second
@@ -296,6 +328,10 @@ namespace nx
         float reachAmount[kReaches], reachWanted[kReaches];
         // The highest moving bone's travel moves the whole thing instead.
         bool root;
+        // Morph weights held by script over what the animations say, one for each of the model's morphs: NaN where
+        // none is held. Owned; made the first time one is held.
+        float* shapes;
+        u32 shapeCount;
         struct Ragdoll* ragdoll;   // owned; made the first time it goes limp
     };
 
@@ -321,6 +357,7 @@ namespace nx
         // where it is full. -2 for both: all round.
         float outer, inner;
         bool shadows;            // a spotlight's, where the GPU can
+        float width, height;     // a panel's, across the entity and up it, shining the way it faces; 0 for none
     };
 
     struct Collider3
@@ -411,6 +448,9 @@ namespace nx
         Body3* getBody(u32 id);
         void setModel(u32 id, Asset* model);
         void setTexture(u32 id, Asset* texture);
+        // Cut into more triangles as it is drawn, where the GPU tessellates: see gpu::MeshDraw. 0 most for none.
+        void setTessellation(u32 id, float most, Asset* heights, float depth, float round, float near, float far);
+        bool tessellates() const { return m_solids && m_solids->device() && m_solids->device()->tessellates(); }
         void setCustom(u32 id, CustomMesh* mesh);
         void setSolid(u32 id, Solid solid);
         void setEffect(u32 id, EffectUse* effect);
@@ -434,7 +474,8 @@ namespace nx
         bool seekActorPoseGraph(u32 id,float phase);
         bool actorPoseTransport(u32 id,bool playing,bool loop,float speed);
         // Several animations mixed by a number, as idle, walk and run by speed. False if any isn't there.
-        bool blend(u32 id, const char* const* names, const float* at, u32 count, float change);
+        // With atY, at points on a plane rather than along a line: by speed ahead and sideways, say.
+        bool blend(u32 id, const char* const* names, const float* at, u32 count, float change, const float* atY = nullptr);
         // One over a bone and those under it, as a wave while walking. False if either isn't there.
         bool playLayer(u32 id, const char* animation, const char* bone, bool loop, float change);
         void stopLayer(u32 id, float change);
@@ -448,6 +489,23 @@ namespace nx
         // False if it has no model that bends.
         bool ragdoll(u32 id, bool on, float mass, const Vec3& push, float change);
         bool ragdolled(u32 id) const;
+        // Makes it a sheet of cloth, so wide and so high, of columns by rows of points: hanging down from where it is,
+        // across its own x, falling, blown by the wind, kept out of what has a collider and of the land, and pushing
+        // what moves a little. pins: "top", "left", "corners" or "none". weight is kilograms a square metre. False if
+        // there is no room.
+        bool cloth(u32 id, u32 columns, u32 rows, float width, float height, const char* pins, float weight);
+        // Holds one of its points where it is now, moving with an entity (0: the cloth's own, so that moving it moves
+        // what is pinned), or lets it go. False if it isn't cloth or there is no such point.
+        bool pinCloth(u32 id, u32 column, u32 row, u32 to, bool on);
+        bool isCloth(u32 id) const;
+        // Makes it soft: a ball or a box of points over its skin, so big across each way, of mass kilograms, falling,
+        // bouncing and wobbling, kept apart by springs (stiffness 0 to 1, how much they and its shape hold it), filled
+        // to pressure times its volume, kept out of what has a collider, the land and other soft things, and pushing
+        // what moves. detail is squares along each edge (2 to 12). It moves its entity as it goes. False if there is no room.
+        bool softBody(u32 id, bool ball, const Vec3& size, float mass, float stiffness, float pressure, u32 detail);
+        // Changes how its points move, metres a second: those within reach of a place, less further out (reach 0: all).
+        bool pushSoft(u32 id, const Vec3& place, const Vec3& velocity, float reach);
+        bool isSoft(u32 id) const;
         // A picture laid over whatever is drawn at a place, facing a way (the surface's), so big across and turned by
         // degrees: what doesn't bend there, the land and the ground, cut to a square. Its own entity, or 0 if there is
         // nothing there. Past the limit, the oldest goes.
@@ -457,6 +515,7 @@ namespace nx
         gpu::SpaceLook& look() { return m_look; }
         void setExposureSpeed(float speed) { m_exposureSpeed = speed > 0 ? speed : 0.01f; }
         bool seesDepth() const { return m_solids && m_solids->device() && m_solids->device()->seesDepth(); }
+        bool hazes() const { return m_solids && m_solids->device() && m_solids->device()->hazes(); }
         bool copiesAtOnce() const { return m_solids && m_solids->device() && m_solids->device()->copiesAtOnce(); }
         void setDecalLimit(u32 limit) { m_decalLimit = limit; }
         Moves* moves(u32 id);   // made if it isn't there
@@ -467,6 +526,15 @@ namespace nx
         bool attachToBone(u32 id, u32 parent, const char* bone);
         u32 boneCount(u32 id);
         const char* boneName(u32 id, u32 index);
+        // Its model's morph targets, by name: each name once, though a mesh of several materials has it for each.
+        u32 morphCount(u32 id);
+        const char* morphName(u32 id, u32 index);
+        // Holds every morph of that name at a weight, over what the animations say. False if there is none.
+        bool holdMorph(u32 id, const char* name, float weight);
+        // Lets one go back to the animations, or every one for nullptr.
+        void releaseMorph(u32 id, const char* name);
+        // Its weight now; 0 if it isn't there.
+        float morphWeight(u32 id, const char* name);
         void removed(u32 index);
         void transform(u32 index);
         bool bonePose(u32 owner, Spatial& s, Mat4& out);
@@ -504,6 +572,58 @@ namespace nx
         bool traced() const { return m_traced; }
         gpu::Hdr& hdrLook() { return m_hdrLook; }
 
+        // --- Light probes: the light from all round, found at places over a box of the world, lights what is near them ---
+        // Starts finding it, every spacing metres over size round middle: a few each frame as the space is drawn, then
+        // all again lit by what was found, for light that bounces twice. Those already found light things meanwhile.
+        // False if there would be none, or too many (LightProbes::kMost).
+        bool bakeLight(const Vec3& middle, const Vec3& size, float spacing);
+        bool lightBaking() const { return m_bakePass != 0; }
+        // How far the last bake has gone, 0 to 1; 1 when there is none going.
+        float lightBaked() const;
+        // What was found, as JSON text, to keep; and that again. Empty, and false, if there is none.
+        std::string lightProbes() const { return m_probes.text(); }
+        bool setLightProbes(const std::string& text);
+        void forgetLight();
+        u32 lightProbeCount() const { return m_probes.count(); }
+        // Keeps finding it again as the frames go, in place, each probe once every seconds (no more than perFrame a frame,
+        // up to 16), lit by what was found before: for light that changes, the sun going round or a door opening. Each
+        // reflection box's picture is taken again after each time round. False, and none, if there are no probes; 0
+        // seconds stops.
+        bool relight(float seconds, u32 perFrame = 16);
+        bool relighting() const { return m_relightSeconds > 0; }
+        // Off: things are lit by the sky and the ground as before, and the probes are kept.
+        void setLightProbesOn(bool on) { m_probesOn = on; }
+        bool lightProbesOn() const { return m_probesOn; }
+        // Where the GPU can (on Windows, Linux and macOS), each pixel is lit by the probes round it, not each thing by
+        // those round its middle. Off: each thing, as everywhere else. On at first.
+        void setLightProbesEachPixel(bool on) { m_probesEachPixel = on; }
+        bool lightProbesEachPixel() const { return m_probesEachPixel; }
+        // Whether the last view's pixels were lit so.
+        bool lightProbesByPixel() const { return m_probeVolume && m_probesEachPixel && m_probesOn; }
+        // The light all round a place, as things there are lit: false where no probe reaches.
+        bool lightAt(const Vec3& place, gpu::Color (&out)[6]) const { return m_probes.at(place, out); }
+
+        // --- Reflection boxes: what shines inside a box shows a picture all round, taken from a place in it ---
+        // Where the GPU shows them (canReflect: not the Xboxes), things lit physically within the box from low to high show
+        // the box's picture in place of the sky, as if on its walls, so a room is seen where it is. Without a picture,
+        // it is taken from from, of the space as drawn, in a frame soon (after any light being found). Up to
+        // kReflectionBoxes; -1 if there are already that many, or the box is empty. Where boxes overlap, the smallest.
+        static constexpr u32 kReflectionBoxes = 16;
+        static constexpr u32 kReflectionWidth = 256;   // a picture taken: twice as wide as high
+        int addReflectionBox(const Vec3& low, const Vec3& high, const Vec3& from, const u8* rgba = nullptr, u32 width = 0, u32 height = 0);
+        // Every box's picture taken again, but those given.
+        void retakeReflections();
+        bool reflectionsTaking() const;
+        void forgetReflections();
+        u32 reflectionBoxCount() const { return m_reflectionCount; }
+        // A box's picture, to keep: false if there is none yet.
+        bool reflectionPixels(u32 box, const u8*& rgba, u32& width, u32& height) const;
+        // Off: what shines shows the sky as before, and the boxes are kept.
+        void setReflectionBoxesOn(bool on) { m_reflectionsOn = on; }
+        bool reflectionBoxesOn() const { return m_reflectionsOn; }
+        // Whether this GPU shows them; where it doesn't, no pictures are taken.
+        bool canReflect() const { return m_solids && m_solids->device() && m_solids->device()->reflectionBoxes(); }
+
         // --- Sound ---
 
         // A voice that gets quieter with distance and comes from where it is: from an entity, or a place.
@@ -531,13 +651,44 @@ namespace nx
         // The camera rolled about the way it looks, in degrees, clockwise as it sees.
         void setRoll(float degrees) { m_roll = degrees; }
         float roll() const { return m_roll; }
+        // Which way is up for the camera, before it is rolled: +y at first; away from a planet's middle, on one.
+        void setCameraUp(const Vec3& up) { m_cameraUp = up.dot(up) > 1e-8f ? up.normalized() : Vec3(0, 1, 0); }
+        Vec3 cameraUp() const { return m_cameraUp; }
         // Where a ray through a place on the screen starts: the eye, or in orthographic, on the picture.
         Vec3 rayStart(const Vec2& screen) const;
         void setCamera(const Vec3& from, const Vec3& to, float angle) { m_cameraEntity=0; m_cameraUp={0,1,0}; m_from = from; m_to = to; m_focusTo[m_focusCount < 4 ? m_focusCount : 3] = to; m_focus[m_focusCount < 4 ? m_focusCount++ : 3] = from; m_angle = angle < 5 ? 5 : angle > 150 ? 150 : angle; }
         void setSun(const Vec3& direction, const gpu::Color& color) { m_sun = direction.normalized(); m_sunColor = color; }
         void setAmbient(const gpu::Color& sky, const gpu::Color& ground) { m_ambientSky = sky; m_ambientGround = ground; }
+        const gpu::Color& ambientSky() const { return m_ambientSky; }
+        const gpu::Color& ambientGround() const { return m_ambientGround; }
         void setSky(const gpu::Color& top, const gpu::Color& horizon) { m_skyTop = top; m_skyHorizon = horizon; m_hasSky = true; }
         void setFog(const gpu::Color& color, float start, float end) { m_fog = color; m_fogStart = start; m_fogEnd = end; }
+        // Air that light shows in: how thick, a metre, at a height and below (0: none), how fast it thins above it, a
+        // metre, and the colour it scatters. Where the GPU can't, fog of its colour, if there is no fog of the scene's own.
+        void setHaze(float thickness, const gpu::Color& color, float height, float thinning)
+        {
+            m_haze = thickness > 0 ? thickness : 0;
+            m_hazeColor = color;
+            m_hazeHeight = height;
+            m_hazeThinning = thinning > 0 ? thinning : 0;
+        }
+        float haze() const { return m_haze; }
+        // How much more of the light goes on ahead than back, 0 to 0.95; steps along each pixel's way, 4 to 64; how far
+        // over the sky, in metres.
+        void setHazeAhead(float ahead) { m_hazeAhead = ahead < 0 ? 0 : ahead > 0.95f ? 0.95f : ahead; }
+        float hazeAhead() const { return m_hazeAhead; }
+        void setHazeSteps(u32 steps) { m_hazeSteps = steps < 4 ? 4 : steps > 64 ? 64 : steps; }
+        u32 hazeSteps() const { return m_hazeSteps; }
+        void setHazeReach(float metres) { m_hazeReach = metres > 1 ? metres : 1; }
+        float hazeReach() const { return m_hazeReach; }
+        // Everything blurred along the way it moves across the screen as the camera moves: 1 as much as it moved in a
+        // frame, 0 (as at first) not at all. Where the GPU sees depth, for a view of the whole screen.
+        void setMotionBlur(float amount) { m_motionBlur = amount < 0 ? 0 : amount > 4 ? 4 : amount; }
+        // Whether smoothing over time and motion blur follow what moves by itself, as well as the camera: up to
+        // kMovers things on the screen at once, each as it moved as a whole.
+        void setObjectMotion(bool on) { m_objectMotion = on; }
+        bool objectMotion() const { return m_objectMotion; }
+        float motionBlur() const { return m_motionBlur; }
         // Only edges, to see how things are made.
         // Tufts of a model over the land near the camera, where it is green: so many to a square metre, out to a
         // distance. None without a model.
@@ -555,7 +706,7 @@ namespace nx
         void setSpriteFrame(u32 id, u32 frame);
         // Where things can walk, in squares over a part of the world: what is under each, from above, of the
         // groups given; a step between squares no higher than a climb. Up to 256 squares a side.
-        bool navigate(const Vec3& middle, float size, float cell, float climb, u32 groups);
+        bool navigate(const Vec3& middle, float size, float cell, float climb, u32 groups, u32 floors = 1, float headroom = 1.8f);
         // The squares are kept in m_nav (see nav_grid.h); these hand on to it.
         void clearNav() { m_nav.clear(); }
         bool hasNav() const { return m_nav.has(); }
@@ -583,6 +734,15 @@ namespace nx
         void setLines(bool lines) { m_lines = lines; }
         bool lines() const { return m_lines; }
         void setShadows(float strength, float distance) { m_shadowStrength = strength; m_shadowDistance = distance; }
+        // Many lights: up to gpu::kLights in a view, each pixel lit by those that reach its part of it, where the GPU
+        // can; else the nearest few, each thing by its strongest. More lights' shadows: how many more lights cast them,
+        // in tiles, where the GPU has them.
+        void setManyLights(bool on) { m_manyLights = on; }
+        bool manyLights() const { return m_manyLights; }
+        void setMoreShadows(u32 lights) { m_moreShadows = lights > gpu::kShadowTiles ? gpu::kShadowTiles : lights; }
+        u32 moreShadows() const { return m_moreShadows; }
+        // The last view drawn: its lights, the parts of it they reach, their shadows' tiles.
+        const gpu::View& lastView() const { return m_lastView; }
         void setFar(float distance) { m_far = distance < 1 ? 1 : distance; }
         void setGravity(const Vec3& gravity) { m_gravity = gravity; }
         Vec3 gravity() const { return m_gravity; }
@@ -598,6 +758,10 @@ namespace nx
         void setWaterFoam(float shore, float crests) { m_waters.setFoam(shore, crests); }
         // Flat colours in bands, and a hard line of foam, for a drawn look.
         void setWaterCartoon(bool on) { m_waters.setCartoon(on); }
+        // An open ocean of waves of every length the wind makes, or 0 wind for the four trains.
+        void setWaterOcean(float wind, float direction, float choppy) { m_waters.setOcean(wind, direction, choppy); }
+        // The water's height at a place, as last drawn, and which way it faces; below -9e5 if there is none.
+        float waterHeight(float x, float z, Vec3* normal = nullptr) const { return m_waters.heightAt(x, z, normal); }
 
         // --- Land ---
 
@@ -675,6 +839,11 @@ namespace nx
             m_landChanges++;
             return true;
         }
+        // A planet: see planet.h. Gone when the screen changes.
+        Planet& planet() { return m_planet; }
+        const Planet& planet() const { return m_planet; }
+        void makePlanet(u32 seed, float radius, float height, float sea) { m_planet.make(m_solids ? m_solids->device() : nullptr, seed, radius, height, sea); }
+        void clearPlanet() { m_planet.clear(m_solids ? m_solids->device() : nullptr); }
         void clearVoxels()
         {
             m_voxels.clear(m_solids ? m_solids->device() : nullptr);
@@ -923,6 +1092,9 @@ namespace nx
         // Every bone of its model now, ready for the vertices.
         void poseOf(const Appearance& a, Mat4* out) const;
         void posed(const Appearance& a, BonePose* out) const;
+        // Each morph's weight now, from the animations and what script holds: room for the model's morphs.
+        void shapesOf(const Appearance& a, float* out) const;
+        void sampleTrackShapes(const Appearance& a, int animation, float time, float* out, bool* touched) const;
         void resolvePendingPoseGraph(Appearance& a);
         void resolvePendingPoseState(Appearance& a);
         void ragdollPose(const Appearance& a, BonePose* bones) const;
@@ -960,6 +1132,8 @@ namespace nx
         void drawSwarms(gpu::Device& device) { m_particles.drawSwarms(device, m_world, m_gravity, dayLight()); }
         // Colliders and where things can walk, drawn as lines over the view.
         void drawOverlays();
+        // A few probes' views drawn and what they see found, as part of a frame.
+        void bakeStep(Canvas& canvas);
         void listen(float dt);
         void startSounds();
 
@@ -1161,6 +1335,7 @@ namespace nx
         void refreshActorCamera(bool focus);
         float m_angle = 60, m_far = 400;
         float m_ortho = 0, m_roll = 0;
+        Vec3 m_cameraUp = { 0, 1, 0 };
         bool m_lastOrtho = false;
         Vec3 m_sun = { 0.4f, 0.8f, 0.45f };
         gpu::Color m_sunColor = { 0.9f, 0.86f, 0.78f, 1 };
@@ -1168,6 +1343,65 @@ namespace nx
         gpu::Color m_skyTop = { 0.25f, 0.5f, 0.9f, 1 }, m_skyHorizon = { 0.75f, 0.85f, 0.95f, 1 };
         gpu::Color m_fog = { 0.75f, 0.85f, 0.95f, 1 };
         float m_fogStart = 1e6f, m_fogEnd = 2e6f;
+        float m_haze = 0, m_hazeHeight = 0, m_hazeThinning = 0, m_hazeAhead = 0.6f, m_hazeReach = 120;
+        // Over time: how the last frame saw the world (unnudged), whether that is known and the screen was kept, and
+        // which nudge is next.
+        float m_motionBlur = 0;
+        bool m_objectMotion = false;
+        // Where each appearance's middle was last frame, by its index, for what moves by itself.
+        struct WasAt
+        {
+            u32 owner;
+            Vec3 middle;
+        };
+        GrowArray<WasAt> m_wasAt;
+        u32 moversFor(const Mat4& seen, const gpu::View& view, gpu::Texture& texture, float& range);
+        Mat4 m_seenBefore;
+        bool m_seenValid = false, m_keptValid = false;
+        // Light probes, those in use and those being found; which pass (0 none, 1, 2) and which probe is next; drawing a
+        // probe's views now; and the picture they are drawn into.
+        LightProbes m_probes, m_probesNext;
+        bool m_probesOn = true, m_baking = false;
+        bool m_bakeShadowsKept = false;   // a light probe's views after its first: the sun's shadows are kept
+        u32 m_bakePass = 0, m_bakeNext = 0;
+        gpu::Texture m_bakeTarget;
+        // The probes as a volume, for each pixel; remade when they change.
+        gpu::Texture m_probeVolume;
+        float m_probeMost = 0;
+        bool m_probesEachPixel = true, m_probeVolumeStale = false;
+        void makeProbeVolume(gpu::Device& device);
+        struct ReflectionBox
+        {
+            Vec3 low, high, from;
+            GrowArray<u8> rgba;       // its picture, top row first; none until taken
+            u32 width = 0, height = 0;
+            gpu::Texture picture;     // made from rgba when it is drawn
+            float mips = 0;
+            bool given = false, wanted = false, stale = false;
+        };
+        ReflectionBox m_reflections[kReflectionBoxes];
+        u32 m_reflectionCount = 0;
+        bool m_reflectionsOn = true;
+        gpu::Texture m_reflectTarget;
+        void reflectStep(Canvas& canvas);
+        // Those probes' light found as they are now, into those of into: false if this GPU can't.
+        bool findLight(Canvas& canvas, LightProbes& into, const u32* probes, u32 count, bool dark);
+        // The same in two halves: drawn, and read back and folded in (a frame later, the GPU not waited for).
+        bool drawLight(Canvas& canvas, LightProbes& into, const u32* probes, u32 count, bool dark);
+        bool readLight(LightProbes& into, const u32* probes, u32 count);
+        void relightStep(Canvas& canvas);
+        float m_relightSeconds = 0, m_relightOwed = 0;
+        u32 m_relightMost = 16, m_relightNext = 0;
+        u32 m_relightDrawn = 0, m_relightProbes[16] = {};   // drawn last frame, to be read
+        bool m_relightRound = false;                        // and those were the last of a time round
+        // Six views from each place, face pixels square, side by side, a row each, into a target face * 6 wide; with
+        // no light from all round, if dark. False if it couldn't be drawn into.
+        bool drawAround(Canvas& canvas, gpu::Texture target, u32 face, u32 high, const Vec3* places, u32 count, bool dark);
+        void makeReflections(gpu::Device& device);
+        void pickReflection(const Vec3& middle, gpu::MeshDraw& draw) const;
+        u32 m_nudge = 0;
+        gpu::Color m_hazeColor = { 1, 1, 1, 1 };
+        u32 m_hazeSteps = 24;
         float m_shadowStrength = 0.75f, m_shadowDistance = 40;
         bool m_lines = false, m_edges = false, m_hasSky = false, m_hasGround = false;
         float m_ground = 0;
@@ -1216,7 +1450,41 @@ namespace nx
         u32 m_cardsDrawn = 0;
         u32 m_animFrame = 0;
         Mists m_mists;
+        // Cloth: each sheet's points are a run of m_clothPoints, and its pins hold some of them to entities.
+        struct ClothPoint
+        {
+            Vec3 place, before;
+            bool pinned;
+        };
+        struct Cloth
+        {
+            u32 owner;             // its entity's id
+            u32 columns, rows, first;
+            float across, down, weight;
+            CustomMesh* mesh;      // held
+        };
+        struct ClothPin
+        {
+            u32 cloth;             // its entity's id
+            u32 point;             // within the sheet
+            u32 to;                // an entity's id, whose own space local is in
+            Vec3 local;
+        };
+        GrowArray<Cloth> m_cloths;
+        GrowArray<ClothPoint> m_clothPoints;
+        GrowArray<ClothPin> m_clothPins;
+        void moveCloths(float dt);
+        void removeCloth(u32 index);
+        Cloth* findCloth(u32 id);
+        bool clothFrame(u32 id, Mat4& world);
+        void touchables(const Vec3& low, const Vec3& high, u32 skip, GrowArray<touch::Touchable, MemTag::General>& out);
+        // Soft bodies, each its own.
+        GrowArray<SoftBody*> m_softs;
+        void moveSofts(float dt);
+        void removeSoft(u32 index);
+        SoftBody* findSoft(u32 id) const;
         Voxels m_voxels;
+        Planet m_planet;
         NavGrid m_nav;
 
         bool m_landOn = false, m_started = false;
@@ -1262,6 +1530,11 @@ namespace nx
         bool m_editorColliderChildren = false;
         bool m_showShapes = false;      // colliders drawn as lines: grey walls, green bodies, blue walkers, orange ragdolls, yellow areas
         bool m_showNavigation = false;  // where things can walk, from navigate
+        bool m_manyLights = false;
+        u32 m_moreShadows = 0;
+        gpu::Texture m_clusterMap;      // which lights reach each part of the view, made again each frame
+        GrowArray<u8, MemTag::General> m_clusterBytes;
+        void buildClusters(gpu::View& view);
         float m_doppler = 0;      // how much sounds in space bend with how fast they come and go; 1 as they would
     private:
         float m_exposureSpeed = 2;
