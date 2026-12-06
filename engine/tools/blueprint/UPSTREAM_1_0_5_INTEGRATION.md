@@ -84,13 +84,13 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 
 - [ ] .github/workflows/engine.yml
 - [ ] README.md
-- [ ] docs/ScriptReference.md
+- [x] docs/ScriptReference.md — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/CMakeLists.txt
-- [ ] engine/README.md
+- [x] engine/README.md — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/bindings/bind_json.cpp
-- [ ] engine/bindings/bind_machines.cpp
+- [x] engine/bindings/bind_machines.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/bindings/bind_space.cpp
-- [ ] engine/bindings/bind_ui.cpp
+- [x] engine/bindings/bind_ui.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/cmake/CheckSelfContained.cmake
 - [ ] engine/gpu/d3d11/d3d11_device.cpp
 - [ ] engine/gpu/d3d11/shaders/mesh.hlsl
@@ -105,14 +105,14 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [ ] engine/gpu/vulkan/vulkan_device.cpp
 - [ ] engine/platform/posix/platform_posix.cpp
 - [ ] engine/platform/windows/platform_windows.cpp
-- [ ] engine/scene/land.cpp
-- [ ] engine/scene/nav.cpp
+- [x] engine/scene/land.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
+- [x] engine/scene/nav.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/scene/space.cpp
 - [ ] engine/scene/space.h
-- [ ] engine/scene/world.cpp
+- [x] engine/scene/world.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/tests/rig.h
-- [ ] engine/tests/test_space.cpp
-- [ ] engine/tests/test_ui.cpp
+- [x] engine/tests/test_space.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
+- [x] engine/tests/test_ui.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/ui/ui.cpp
 - [ ] engine/ui/ui.h
 
@@ -122,3 +122,7 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [ ] NexgenRedux-Media: bd51a2a45aa57558f651600d5bf2297c1567ba4b -> 1a43e5a7b0e9f828ec38c4509c91c5896ab763f1
 
 Verify permanent educational IDs and asset inventory against new media; regenerate reference catalogue, API catalogues and fixtures. Preserve read-only originals, Studio README policy, release workflows, native pose graph/controller, Studio editor, rendering and lighting functionality. Upstream adds native animation graphs, blend spaces, marks, retargeting, morphs, cloth, soft bodies, ocean/planet, lighting/reflections, tessellation and HDR. Reconcile APIs without removing saved-project compatibility. No numbered release.
+
+## Context-exact reconciliation batch 1
+
+All upstream hunk addition/deletion counts matched the compare result; each complete original hunk matched exactly once in Studio text. 9 paths combined; 5 remain from this batch. No partial hunk changes written to unresolved files. No compile claims.

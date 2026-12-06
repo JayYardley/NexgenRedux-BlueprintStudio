@@ -2,7 +2,9 @@
 #include "rig.h"
 
 #include "assets/geometry.h"
+#include "assets/model.h"
 #include "scene/hulls.h"
+#include "scene/light_probes.h"
 #include "scene/world.h"
 
 #include <math.h>
@@ -1174,6 +1176,86 @@ NX_TEST(thingsAreHeldByBones)
     r.step(3);
 }
 
+NX_TEST(animationsAreBorrowedByOtherRigs)
+{
+    Place p;
+    Asset* robotAsset = p.rig.assets.model("showcase/shared/model/robot.glb");
+    Asset* twinAsset = p.rig.assets.model("showcase/shared/model/robot-far.glb");
+    Asset* woodAsset = p.rig.assets.model("showcase/shared/model/mannequin.glb");
+    Asset* pineAsset = p.rig.assets.model("showcase/shared/model/pine.glb");
+    p.rig.assets.finish();
+    NX_EXPECT(robotAsset->model && twinAsset->model && woodAsset->model && pineAsset->model);
+    if (!robotAsset->model || !twinAsset->model || !woodAsset->model || !pineAsset->model)
+    {
+        return;
+    }
+    ModelData& robot = *robotAsset->model;
+    ModelData& twin = *twinAsset->model;
+    ModelData& wood = *woodAsset->model;
+    auto at = [](const ModelData& m, int animation, float time, Mat4* out) {
+        BonePose pose[kModelBones];
+        m.sample(animation, time, pose);
+        m.place(pose, out);
+    };
+    auto placeOf = [](const Mat4& m) { return Vec3(m.m[12], m.m[13], m.m[14]); };
+
+    // The same bones, the same way at rest: what is borrowed is what it was.
+    NX_EXPECT(twin.borrow(robot, "walk", "same-") == 1 && twin.borrow(robot, "walk", "same-") == 0);
+    const int walk = twin.findAnimation("walk"), same = twin.findAnimation("same-walk");
+    NX_EXPECT(same >= 0 && fabsf(twin.animations[static_cast<u32>(same)].length - twin.animations[static_cast<u32>(walk)].length) < 0.001f);
+    float worst = 0;
+    for (float t = 0; t < 0.86f; t += 0.07f)
+    {
+        Mat4 a[kModelBones], b[kModelBones];
+        at(twin, walk, t, a);
+        at(twin, same, t, b);
+        for (u32 i = 0; i < twin.bones.count(); i++)
+        {
+            worst = fmaxf(worst, (placeOf(a[i]) - placeOf(b[i])).length());
+        }
+    }
+    NX_EXPECT(worst < 0.02f);
+
+    // Another rig: other names, other lengths, each bone turned its own way at rest. It has none of its own.
+    NX_EXPECT(wood.animations.count() == 0);
+    NX_EXPECT(wood.borrow(robot) == robot.animations.count() && wood.animations.count() == robot.animations.count());
+    int hand = -1, head = -1, hips = -1, foot = -1;
+    for (u32 i = 0; i < wood.bones.count(); i++)
+    {
+        hand = strcmp(wood.bones[i].name, "mixamorig:RightHand") == 0 ? static_cast<int>(i) : hand;
+        head = strcmp(wood.bones[i].name, "mixamorig:Head") == 0 ? static_cast<int>(i) : head;
+        hips = strcmp(wood.bones[i].name, "mixamorig:Hips") == 0 ? static_cast<int>(i) : hips;
+        foot = strcmp(wood.bones[i].name, "mixamorig:LeftFoot") == 0 ? static_cast<int>(i) : foot;
+    }
+    NX_EXPECT(hand >= 0 && head >= 0 && hips >= 0 && foot >= 0);
+    Mat4 rest[kModelBones], waving[kModelBones], walking[kModelBones];
+    at(wood, -1, 0, rest);
+    // Its right arm up, as the robot's is when it waves; still at rest, it is down.
+    const int wave = wood.findAnimation("wave");
+    at(wood, wave, 0.8f, waving);
+    NX_EXPECT(placeOf(rest[hand]).y < placeOf(rest[head]).y && placeOf(waving[hand]).y > placeOf(waving[head]).y);
+    // A leg swings forward as it walks, and the stride carries the hips on, further for longer legs.
+    const int walkWood = wood.findAnimation("walk");
+    float reach = 0;
+    for (float t = 0; t < 0.86f; t += 0.05f)
+    {
+        at(wood, walkWood, t, walking);
+        reach = fmaxf(reach, placeOf(walking[foot]).z - placeOf(rest[foot]).z);
+    }
+    NX_EXPECT(reach > 0.1f);
+    const int stride = wood.findAnimation("stride");
+    NX_EXPECT(wood.animations[static_cast<u32>(stride)].root == hips);
+    Mat4 end[kModelBones];
+    at(wood, stride, 0.86f, end);
+    const float carried = placeOf(end[hips]).z - placeOf(rest[hips]).z;
+    NX_EXPECT(carried > 1.3f && carried < 2.2f);
+    // Nothing to fit them to.
+    NX_EXPECT(pineAsset->model->borrow(robot) == 0 && pineAsset->model->animations.count() == 0);
+    // Pairs say which bones are which, before any are matched by name.
+    const char* pairs[] = { "mixamorig:RightForeArm=hand.r", "nothing=hand.l" };
+    NX_EXPECT(wood.borrow(robot, "wave", "paired-", pairs, 2) == 1);
+}
+
 NX_TEST(animationsBlendLayerTravelAndLook)
 {
     Place p;
@@ -1211,17 +1293,40 @@ NX_TEST(animationsBlendLayerTravelAndLook)
     const u32 mixed = robot({ 0, 0, 0 }), ran = robot(apart);
     NX_EXPECT(!p.space.blend(mixed, wrong, points, 2, 0));
     NX_EXPECT(p.space.blend(mixed, names, points, 3, 0));
-    p.space.moves(mixed)->blendBy = 4;
+    p.space.moves(mixed)->blends.by = 4;
     NX_EXPECT(p.space.play(ran, "run", true, 0));
     const u32 mixedHand = holder(mixed, "hand.r"), ranHand = holder(ran, "hand.r");
     p.step(20);
     NX_EXPECT(close(where(mixedHand) + apart, where(ranHand), 0.01f));
     NX_EXPECT(!p.space.played(mixed));
     // Between two it is neither, and still moves.
-    p.space.moves(mixed)->blendBy = 2.75f;
+    p.space.moves(mixed)->blends.by = 2.75f;
     const Vec3 between = where(mixedHand);
     p.step(7);
     NX_EXPECT(!close(where(mixedHand) + apart, where(ranHand), 0.01f) && !close(where(mixedHand), between, 0.01f));
+
+    // On a plane, at one of its points it is that animation alone; between, a mix.
+    const float xs[] = { 0, 0, 1 }, ys[] = { 0, 1, 0 };
+    const Vec3 far(0, 0, 20);
+    const u32 flat = robot(far), walked = robot(far + apart);
+    NX_EXPECT(p.space.blend(flat, names, xs, 3, 0, ys));
+    NX_EXPECT(p.space.moves(flat)->blends.plane && p.space.moves(flat)->blends.count == 3);
+    p.space.moves(flat)->blends.by = 0;
+    p.space.moves(flat)->blends.byY = 1;
+    NX_EXPECT(p.space.play(walked, "walk", true, 0));
+    const u32 flatHand = holder(flat, "hand.r"), walkedHand = holder(walked, "hand.r");
+    p.step(20);
+    NX_EXPECT(close(where(flatHand) + apart, where(walkedHand), 0.01f));
+    p.space.moves(flat)->blends.by = 0.4f;
+    p.space.moves(flat)->blends.byY = 0.4f;
+    p.step(3);
+    NX_EXPECT(!close(where(flatHand) + apart, where(walkedHand), 0.01f));
+    // Asked for other animations, it changes from the blend there was; for the same ones, only the points move.
+    NX_EXPECT(p.space.blend(flat, names, points, 3, 0.5f));
+    NX_EXPECT(p.space.moves(flat)->was.count == 3 && p.space.moves(flat)->was.plane && !p.space.moves(flat)->blends.plane);
+    p.step(3);
+    NX_EXPECT(p.space.blend(flat, names, points, 3, 0.5f));
+    NX_EXPECT(p.space.moves(flat)->blends.count == 3);
 
     // A layer moves only the bones under it.
     const u32 waving = robot({ 10, 0, 0 }), walking = robot(Vec3(10, 0, 0) + apart);
@@ -1481,6 +1586,234 @@ NX_TEST(animationStatesTravel)
     r.step(2);
     r.screens.push("shapes");
     for (int i = 0; i < 200 && (i < 5 || r.screens.depth() > 1); i++)
+    {
+        r.step();
+    }
+    NX_EXPECT(!r.screens.failed() && r.screens.depth() == 1);
+}
+
+NX_TEST(animationStatesByThemselves)
+{
+    Rig r;
+    NX_EXPECT(r.ok);
+    r.platform.extraPath = "showcase/shapes/main.as";
+    r.platform.extraText = std::string("#") + R"(include "engine:states.as"
+        class A : Screen
+        {
+            Entity@ robot;
+            AnimationStates@ moves;
+            array<string> been;
+            int frames = 0, heard = 0, happened = 0;
+            void check(bool good) { if (!good) { array<int> nope; nope[1] = 0; } }
+            void came(const string &in state) { been.insertLast(state); }
+            void step(const string &in state, const string &in mark) { check(state == "move" && mark == "step"); heard++; }
+            void onEnter()
+            {
+                @robot = Space::spawn(Vec3());
+                robot.model(Assets::model("shared:model/robot.glb"));
+                @moves = AnimationStates(robot);
+                @moves.entered = AnimationEntered(this.came);
+                @moves.heard = AnimationHeard(this.step);
+                moves.addBlend("move", array<string> = { "idle", "walk", "left", "right" }, array<Vec2> = { Vec2(0, 0), Vec2(0, 1.5f), Vec2(-1.5f, 0), Vec2(1.5f, 0) }, "side", "ahead");
+                moves.add("jump", "jump", false, "move");
+                moves.add("wave", "wave", false, "move");
+                moves.link("*", "jump", 0.1f).when("jump");
+                moves.link("move", "wave", 0.2f).when("wave").when("speed", "<", 0.4f);
+                moves.mark("move", 0.25f, "step");
+                moves.mark("move", 0.75f, "step");
+                moves.start("move");
+                moves.set("ahead", 1.5f);
+                moves.set("speed", 1.5f);
+            }
+            void update(float dt)
+            {
+                frames++;
+                if (frames == 20)
+                    moves.trigger("wave");
+                if (frames == 50)
+                    moves.set("speed", 0.0f);
+                if (frames == 56)
+                    moves.trigger("jump");
+                moves.update(dt);
+                if (moves.happened("step"))
+                    happened++;
+                if (frames == 30)
+                {
+                    // A blend follows its values; a trigger waits while the rest of its link doesn't hold.
+                    check(abs(robot.blendAt.y - 1.5f) < 0.001f && robot.animationPhase > 0 && robot.animationPhase < 1);
+                    check(moves.state == "move" && moves.get("wave") == 1);
+                }
+                if (frames == 50)
+                    check(heard >= 1 && heard == happened);
+                if (frames == 52)
+                    check(moves.state == "wave" && moves.get("wave") == 0);
+                if (frames == 57)
+                    check(moves.state == "jump" && moves.get("jump") == 0);
+                if (frames == 130)
+                {
+                    // From any state to the jump, and on to what comes after it.
+                    check(been.length() == 4 && been[0] == "move" && been[1] == "wave" && been[2] == "jump" && been[3] == "move");
+                    Screens::home();
+                }
+            }
+            void draw(Canvas@ c) { Space::draw(c); }
+        }
+    )";
+    NX_EXPECT(r.screens.init(r.services, "showcase", "main"));
+    r.step(2);
+    r.screens.push("shapes");
+    for (int i = 0; i < 220 && (i < 5 || r.screens.depth() > 1); i++)
+    {
+        r.step();
+    }
+    NX_EXPECT(!r.screens.failed() && r.screens.depth() == 1);
+}
+
+NX_TEST(animationStatesKept)
+{
+    Rig r;
+    NX_EXPECT(r.ok);
+    r.platform.extraPath = "showcase/shapes/main.as";
+    r.platform.extraText = std::string("#") + R"(include "engine:states.as"
+        class A : Screen
+        {
+            void check(bool good) { if (!good) { array<int> nope; nope[1] = 0; } }
+            void onEnter()
+            {
+                Entity@ robot = Space::spawn(Vec3());
+                robot.model(Assets::model("shared:model/robot.glb"));
+                AnimationStates moves(robot);
+                moves.addBlend("move", array<string> = { "idle", "walk", "left" }, array<Vec2> = { Vec2(0, 0), Vec2(0, 1.5f), Vec2(-1.5f, 0) }, "side", "ahead");
+                moves.addBlend("run", array<string> = { "walk", "run" }, array<float> = { 1.5f, 4 }, "speed");
+                moves.add("leap", "jump", false, "move");
+                moves.mark("move", 0.25f, "step");
+                moves.mark("move", 0.75f, "step");
+                moves.link("*", "leap", 0.1f).when("jump");
+                moves.link("move", "run", 0.3f, false, true).when("speed", ">", 2).whenNot("tired");
+                moves.find("leap").place = Vec2(120, 40);
+                moves.start("move");
+                string text = moves.text();
+
+                // Read again it is the same graph, and its file the same text.
+                AnimationStates again(robot);
+                check(again.read(text) && again.text() == text);
+                check(again.first == "move" && again.states.length() == 3 && again.links.length() == 2);
+                check(again.find("move").atPlane.length() == 3 && again.find("move").byY == "ahead" && again.find("move").markNames[1] == "step");
+                check(again.find("run").at[1] == 4 && again.find("leap").animation == "jump" && !again.find("leap").loop && again.find("leap").place.x == 120);
+                check(again.links[1].atEnd && again.links[1].conditions.length() == 2 && again.links[1].conditions[0].than == 2);
+                check(!again.read("not a graph") && again.states.length() == 3);
+
+                // Kept beside the files dropped on the window, for a tool to take.
+                check(Assets::write("own:test-moves.json", text) && Assets::read("own:test-moves.json") == text);
+                AnimationStates loaded(robot);
+                check(loaded.load("own:test-moves.json") && loaded.text() == text);
+                loaded.start();
+                check(loaded.state == "move");
+                Screens::home();
+            }
+            void draw(Canvas@ c) { Space::draw(c); }
+        }
+    )";
+    NX_EXPECT(r.screens.init(r.services, "showcase", "main"));
+    r.step(2);
+    r.screens.push("shapes");
+    for (int i = 0; i < 20 && (i < 5 || r.screens.depth() > 1); i++)
+    {
+        r.step();
+    }
+    NX_EXPECT(!r.screens.failed() && r.screens.depth() == 1);
+}
+
+NX_TEST(cutscenesPlayAndKeep)
+{
+    Rig r;
+    NX_EXPECT(r.ok);
+    r.platform.extraPath = "showcase/shapes/main.as";
+    r.platform.extraText = std::string("#") + R"(include "engine:cutscene.as"
+        class A : Screen
+        {
+            Cutscene scene;
+            Entity@ robot;
+            int frames = 0;
+            int heardCount = 0;
+            void check(bool good) { if (!good) { array<int> nope; nope[1] = 0; } }
+            void onHeard(const string &in mark) { heardCount++; }
+            bool near(float a, float b) { return abs(a - b) < 0.001f; }
+            void onEnter()
+            {
+                @robot = Space::spawn(Vec3());
+                robot.model(Assets::model("shared:model/robot.glb"));
+                scene.actor("robot", robot);
+                scene.camera(2, Vec3(10, 2, 0), Vec3(0, 1, 0), 40, "line");
+                scene.camera(0, Vec3(0, 2, 10), Vec3(0, 1, 0));
+                scene.camera(4, Vec3(0, 2, -10), Vec3(0, 1, 0), 40, "cut");
+                scene.move(0, "robot", Vec3(0, 0, 0), 350);
+                scene.move(2, "robot", Vec3(2, 0, 0), 10, "ease");
+                scene.animate(0, "robot", "walk");
+                scene.animate(2, "robot", "wave", false);
+                scene.mark(1.5f, "half");
+                scene.say(3, 2, "Robot", "Hello");
+                scene.fade(0, 0, Color(0, 0, 0, 1));
+                scene.fade(0, 1, Color(0, 0, 0, 0));
+                scene.bars(0, 1, 1);
+                @scene.heard = CutsceneHeard(this.onHeard);
+
+                // In time order whatever order they were given in; as long as its last key and what that lasts.
+                check(scene.keys[0].kind == "camera" && scene.keys[0].from.z == 10 && near(scene.length, 5));
+                Vec3 from, to;
+                float angle, facing;
+                check(scene.cameraAt(1, from, to, angle) && near(from.x, 5) && near(from.z, 5) && near(angle, 50));
+                check(scene.cameraAt(3, from, to, angle) && near(from.x, 10));      // cut: there only at its time
+                check(scene.cameraAt(9, from, to, angle) && near(from.z, -10));     // after the last, held there
+                Vec3 place;
+                check(scene.moveAt("robot", 1, place, facing) && near(place.x, 1) && near(facing, 360));   // the short way round
+                check(scene.moveAt("robot", 0.5f, place, facing) && place.x < 0.5f);                       // easing in
+                check(near(scene.fadeAt(0).a, 1) && near(scene.fadeAt(0.5f).a, 0.5f) && near(scene.fadeAt(2).a, 0));
+
+                // Played, the mark is heard once as it is passed, and it ends.
+                scene.play();
+                check(scene.playing && near(robot.place.x, 0));
+                for (int i = 0; i < 4; i++)
+                {
+                    scene.update(0.5f);
+                    check(scene.happened("half") == (i == 2));
+                }
+                check(heardCount == 1 && near(scene.time, 2) && near(robot.place.x, 2) && near(scene.level("bars", 0), 1));
+                for (int i = 0; i < 8; i++)
+                    scene.update(0.5f);
+                check(scene.ended && !scene.playing && near(scene.time, 5));
+                scene.seek(0.5f);
+                check(near(scene.level("bars", 0), 0.5f) && heardCount == 1);
+
+                // Kept as JSON and read again, the same.
+                string text = scene.text();
+                Cutscene again;
+                check(again.read(text) && again.text() == text && again.keys.length() == scene.keys.length());
+                check(!again.read("not a cutscene") && again.keys.length() == scene.keys.length());
+                check(Assets::write("own:test-scene.json", text));
+                Cutscene loaded;
+                check(loaded.load("own:test-scene.json") && loaded.text() == text);
+            }
+            void update(float dt)
+            {
+                frames++;
+                if (frames == 6)
+                {
+                    // Seeking plays what each actor played then, that far into it.
+                    scene.seek(2.5f);
+                    check(near(robot.animationTime, 0.5f) && robot.animationLength == Assets::model("shared:model/robot.glb").animationLength("wave"));
+                    scene.seek(1);
+                    check(robot.animationLength == Assets::model("shared:model/robot.glb").animationLength("walk"));
+                    Screens::home();
+                }
+            }
+            void draw(Canvas@ c) { Space::draw(c); scene.draw(c, Assets::font("engine:freesans.sfn", 20)); }
+        }
+    )";
+    NX_EXPECT(r.screens.init(r.services, "showcase", "main"));
+    r.step(2);
+    r.screens.push("shapes");
+    for (int i = 0; i < 30 && (i < 5 || r.screens.depth() > 1); i++)
     {
         r.step();
     }
@@ -1952,6 +2285,47 @@ NX_TEST(waysRoundWhatIsInTheWay)
     NX_EXPECT(!p.space.findPath({ 0, 0, -6 }, { 0, 0, -18 }, way) && way.count() >= 2 && way[way.count() - 1].z > -15);
 }
 
+NX_TEST(waysBetweenFloors)
+{
+    Place p;
+    p.space.setGround(0);
+    // A floor three metres up, room to walk under it, and a ramp up to it at one side.
+    p.rig.platform.extraPath = "floors.json";
+    p.rig.platform.extraText = R"({ "entities": [
+        { "shape": "box", "place": [5, 2.85, 0], "size": [10, 0.3, 10], "cube": [1, 1, 1], "wall": true, "group": 2 },
+        { "shape": "box", "place": [-3.97, 1.41, -4], "size": [8.8, 0.2, 2], "angles": [0, 0, 20.56], "cube": [1, 1, 1], "wall": true, "group": 2 } ] })";
+    NX_EXPECT(p.space.load("floors.json", "showcase/shapes", {}, false) == 2);
+    p.step(2);
+    // One floor: only the top of what is there; under the floor can't be walked.
+    NX_EXPECT(p.space.navigate({ 0, 0, 0 }, 30, 0.5f, 0.6f, 0xFFFD));
+    NX_EXPECT(p.space.walkable({ 5, 3, 2 }) && !p.space.walkable({ 5, 0, 2 }));
+    // Two: both, and a way from the one to the other, down the ramp and back under.
+    NX_EXPECT(p.space.navigate({ 0, 0, 0 }, 30, 0.5f, 0.6f, 0xFFFD, 2));
+    NX_EXPECT(p.space.walkable({ 5, 3, 2 }) && p.space.walkable({ 5, 0, 2 }) && p.space.walkable({ -4, 1.5f, -4 }));
+    GrowArray<Vec3> way;
+    NX_EXPECT(p.space.findPath({ 5, 3, 2 }, { 5, 0, 2 }, way));
+    // Down the ramp: a leg along it, beside the floor, that falls most of the way.
+    bool ramp = false, leftFloor = false;
+    for (u32 i = 0; i < way.count(); i++)
+    {
+        leftFloor = leftFloor || way[i].x < 0.5f;
+        ramp = ramp || (i + 1 < way.count() && way[i].x < 0.5f && way[i + 1].x < 0.5f && way[i].y - way[i + 1].y > 2);
+    }
+    NX_EXPECT(ramp && leftFloor && fabsf(way[way.count() - 1].y) < 0.05f && fabsf(way[0].y - 3) < 0.05f);
+    // Each step along it no higher than a climb.
+    for (u32 i = 0; i + 1 < way.count(); i++)
+    {
+        const Vec3 d = way[i + 1] - way[i];
+        const float flat = sqrtf(d.x * d.x + d.z * d.z);
+        NX_EXPECT(fabsf(d.y) <= flat * 0.45f + 0.6f);
+    }
+    // Under the floor, straight across, it stays under it.
+    NX_EXPECT(p.space.findPath({ 1, 0, 3 }, { 9, 0, 3 }, way) && way.count() == 2 && fabsf(way[1].y) < 0.05f);
+    // Too little room under a floor: none there.
+    NX_EXPECT(p.space.navigate({ 0, 0, 0 }, 30, 0.5f, 0.6f, 0xFFFD, 2, 3.0f));
+    NX_EXPECT(p.space.walkable({ 5, 3, 2 }) && !p.space.walkable({ 5, 0, 2 }));
+}
+
 NX_TEST(mistsComeAndGo)
 {
     Place p;
@@ -2054,7 +2428,7 @@ NX_TEST(everyModelCanBeUsed)
         p.space.setModel(id, asset);
         if (strcmp(name, "robot") == 0)
         {
-            NX_EXPECT(asset->model->animations.count() == 7 && asset->model->weights.count() > 0);
+            NX_EXPECT(asset->model->animations.count() == 10 && asset->model->weights.count() > 0);
             NX_EXPECT(p.space.play(id, "walk", true, 0.2f));
             p.step(10);
             NX_EXPECT(p.space.play(id, "jump", false, 0.2f));
@@ -2208,4 +2582,205 @@ NX_TEST(copiesAreSortedIntoCells)
     NX_EXPECT(holds(17));
     c.changed();
     NX_EXPECT(!c.sorted);
+}
+
+// Light probes: the eight round a place, by how near, those buried left out; six views folded into six colours; and
+// kept as text and read back.
+NX_TEST(lightProbesBlendFoldAndKeep)
+{
+    LightProbes probes;
+    NX_EXPECT(probes.begin({ 0, 0, 0 }, { 2, 2, 2 }, 2));
+    NX_EXPECT(probes.count() == 8);
+    for (u32 p = 0; p < probes.count(); p++)
+    {
+        // Brighter the higher it is, from +x only.
+        float light[18] = {};
+        light[0] = probes.placeOf(p).y > 0 ? 1.0f : 0.0f;
+        probes.setLight(p, light);
+    }
+    gpu::Color six[6];
+    NX_EXPECT(probes.at({ 0, 0, 0 }, six) && fabsf(six[0].r - 0.5f) < 1e-4f && six[1].r == 0);
+    NX_EXPECT(probes.at({ 0, 0.5f, 0 }, six) && fabsf(six[0].r - 0.75f) < 1e-4f);
+    NX_EXPECT(!probes.at({ 0, 5, 0 }, six));
+    // The four below buried: only those above are left.
+    for (u32 p = 0; p < probes.count(); p++)
+    {
+        probes.setBuried(p, probes.placeOf(p).y < 0);
+    }
+    NX_EXPECT(probes.at({ 0, 0, 0 }, six) && fabsf(six[0].r - 1) < 1e-4f);
+    // As a volume: two by two by twelve, the brightest 1; those buried take the light of those above them.
+    {
+        GrowArray<u8> pixels;
+        float most = 0;
+        NX_EXPECT(probes.volume(pixels, most) && pixels.count() == 2 * 2 * 12 * 4 && fabsf(most - 1) < 1e-6f);
+        NX_EXPECT(pixels[0] == 255 && pixels[3] == 255);                  // probe 0, buried, +x
+        NX_EXPECT(pixels[(1 * 2 * 2 * 2 + 0) * 4] == 0);                  // probe 0, -x: its slab, two deep further on
+        NX_EXPECT(pixels[(0 * 2 + 1) * 2 * 4 + 0] == 255);                // probe 2, above it, +x
+        LightProbes none;
+        NX_EXPECT(!none.volume(pixels, most) && most == 0);
+    }
+
+    // Each view all one grey: every way that grey. Then white only ahead, +x: +x the most.
+    constexpr u32 face = LightProbes::kFace, pitch = face * 6 * 4;
+    static u8 row[face * pitch];
+    memset(row, 128, sizeof(row));
+    const Vec3 ways[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+    const Vec3 ups[6] = { { 0, 1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 }, { 0, 1, 0 }, { 0, 1, 0 } };
+    Vec3 rights[6];
+    for (u32 f = 0; f < 6; f++)
+    {
+        rights[f] = ways[f].cross(ups[f]);
+    }
+    float light[18];
+    LightProbes::fold(row, pitch, rights, ups, ways, 1, light);
+    for (float v : light)
+    {
+        NX_EXPECT(fabsf(v - 128 / 255.0f) < 1e-3f);
+    }
+    memset(row, 0, sizeof(row));
+    for (u32 y = 0; y < face; y++)
+    {
+        memset(row + y * pitch, 255, face * 4);
+    }
+    LightProbes::fold(row, pitch, rights, ups, ways, 1, light);
+    NX_EXPECT(light[0] > 0.5f && light[3] == 0 && light[6] > 0 && light[6] < light[0]);
+
+    // As text and back: the same to within a part in a hundred, and the buried still buried.
+    probes.setLight(7, light);
+    const std::string text = probes.text();
+    LightProbes again;
+    NX_EXPECT(again.read(text) && again.count() == 8 && again.buried(0) && !again.buried(7));
+    for (u32 k = 0; k < 18; k++)
+    {
+        NX_EXPECT(fabsf(again.lightOf(7)[k] - light[k]) <= light[k] * 0.01f + 1e-3f);
+    }
+    NX_EXPECT(!again.read("{\"lightProbes\":1}") && !again.has());
+
+    // The space lit by them, and off again.
+    Place place;
+    NX_EXPECT(place.space.setLightProbes(text) && place.space.lightProbeCount() == 8);
+    NX_EXPECT(place.space.lightAt({ 0, 1, 0 }, six));
+    // Found again as the frames go: while there are some; stopped by 0, and by forgetting them.
+    NX_EXPECT(place.space.relight(2, 40) && place.space.relighting());
+    NX_EXPECT(place.space.relight(0) && !place.space.relighting());
+    NX_EXPECT(place.space.relight(1) && place.space.relighting());
+    place.space.forgetLight();
+    NX_EXPECT(!place.space.relighting() && !place.space.relight(1) && !place.space.relighting());
+    NX_EXPECT(place.space.lightProbeCount() == 0);
+
+    // Six views each one colour, the way it looks, unfolded all round: straight up is +y's, round from -x is -x's,
+    // a quarter further round -z's, and straight down -y's.
+    {
+        constexpr u32 size = 8, across = size * 6 * 4, width = 32;
+        static u8 views[size * across];
+        for (u32 y = 0; y < size; y++)
+        {
+            for (u32 x = 0; x < size * 6; x++)
+            {
+                u8* p = views + y * across + x * 4;
+                p[0] = static_cast<u8>((x / size) * 40);
+                p[1] = p[2] = 0;
+                p[3] = 255;
+            }
+        }
+        static u8 round[width * width / 2 * 4];
+        LightProbes::unfold(views, across, size, rights, ups, ways, round, width);
+        const auto at = [&](u32 x, u32 y) { return round[(y * width + x) * 4]; };
+        NX_EXPECT(at(0, 0) == 80 && at(width / 2, 0) == 80);         // +y
+        NX_EXPECT(at(0, width / 4) == 40);                           // -x
+        NX_EXPECT(at(width / 4, width / 4) == 200);                  // -z
+        NX_EXPECT(at(width / 2, width / 4) == 0);                    // +x
+        NX_EXPECT(at(width / 4, width / 2 - 1) == 120 && round[3] == 255);   // -y
+    }
+
+    // Reflection boxes: one given a picture, one to be taken; none that are empty, nor more than sixteen.
+    {
+        static u8 picture[4 * 2 * 4];
+        memset(picture, 90, sizeof(picture));
+        NX_EXPECT(place.space.addReflectionBox({ 0, 0, 0 }, { 4, 3, 4 }, { 2, 1, 2 }, picture, 4, 2) == 0);
+        NX_EXPECT(place.space.addReflectionBox({ 5, 0, 0 }, { 1, 3, 4 }, { 3, 1, 2 }) == 1);   // its corners either way round
+        NX_EXPECT(place.space.addReflectionBox({ 0, 0, 0 }, { 0, 3, 4 }, { 0, 1, 2 }) == -1);
+        NX_EXPECT(place.space.reflectionBoxCount() == 2 && place.space.reflectionsTaking());
+        const u8* rgba = nullptr;
+        u32 w = 0, h = 0;
+        NX_EXPECT(place.space.reflectionPixels(0, rgba, w, h) && w == 4 && h == 2 && rgba[5] == 90);
+        NX_EXPECT(!place.space.reflectionPixels(1, rgba, w, h) && !place.space.reflectionPixels(2, rgba, w, h));
+        for (u32 i = 2; i < Space::kReflectionBoxes; i++)
+        {
+            place.space.addReflectionBox({ 0, 0, 0 }, { 1, 1, 1 }, { 0.5f, 0.5f, 0.5f });
+        }
+        NX_EXPECT(place.space.addReflectionBox({ 0, 0, 0 }, { 1, 1, 1 }, { 0.5f, 0.5f, 0.5f }) == -1);
+        place.space.forgetReflections();
+        NX_EXPECT(place.space.reflectionBoxCount() == 0 && !place.space.reflectionsTaking());
+    }
+}
+
+NX_TEST(manyLightsAndMoreShadows)
+{
+    Place p;
+    p.space.setGround(0);
+    p.space.setCamera({ 0, 8, 20 }, { 0, 0, 0 }, 45);
+    // Forty little lights in a row, a spotlight and two lights all round that cast shadows.
+    const auto light = [&](const Vec3& at, float range, bool round, bool shadows)
+    {
+        const u32 id = p.world.spawn({});
+        p.space.spatial(id)->place = at;
+        Light3* l = p.space.light(id);
+        l->color = { 1, 0.5f, 0.25f, 1 };
+        l->range = range;
+        l->outer = l->inner = round ? -2.0f : 0.8f;
+        l->shadows = shadows;
+        p.space.transform(id & 0xFFFF);
+    };
+    for (int i = 0; i < 40; i++)
+    {
+        light({ static_cast<float>(i - 20) * 0.8f, 1, 0 }, 3, true, false);
+    }
+    light({ 0, 6, 2 }, 12, false, true);
+    light({ -4, 2, 3 }, 8, true, true);
+    light({ 4, 2, 3 }, 8, true, true);
+    p.step();
+    // At first, as ever: the 16 nearest, no parts, nothing in tiles.
+    p.draw();
+    const gpu::View& seen = p.space.lastView();
+    NX_EXPECT(seen.lightCount == gpu::kFewLights && !seen.clusters);
+    for (u32 i = 0; i < seen.lightCount; i++)
+    {
+        NX_EXPECT(seen.lights[i].tile < 0);
+    }
+    // Many: all of them, and each part of the view told which reach it.
+    p.space.setManyLights(true);
+    p.draw();
+    NX_EXPECT(seen.lightCount == 43 && seen.clusters && seen.clusterScale > 0);
+    // More shadows: here every one that casts them, as this GPU has no spotlight's or light all round's own; a spotlight
+    // in one tile, each light all round in six, none over another.
+    p.space.setMoreShadows(4);
+    p.draw();
+    u32 tiled = 0, tiles = 0;
+    bool overlap = false;
+    u32 used = 0;
+    for (u32 i = 0; i < seen.lightCount; i++)
+    {
+        const gpu::PointLight& l = seen.lights[i];
+        if (l.tile < 0)
+        {
+            continue;
+        }
+        const u32 n = l.outer < -1.5f ? 6 : 1;
+        for (u32 t = static_cast<u32>(l.tile); t < static_cast<u32>(l.tile) + n; t++)
+        {
+            overlap = overlap || (used & (1u << t)) != 0;
+            used |= 1u << t;
+        }
+        tiled++;
+        tiles += n;
+    }
+    NX_EXPECT(tiled == 3 && tiles == 13 && !overlap && tiles <= gpu::kShadowTiles);
+    // Asked for more than there are tiles: no more than there is room for.
+    p.space.setMoreShadows(100);
+    NX_EXPECT(p.space.moreShadows() == gpu::kShadowTiles);
+    // Cleared: back as at first.
+    p.space.clear();
+    NX_EXPECT(!p.space.manyLights() && p.space.moreShadows() == 0);
+    NX_EXPECT(p.rig.device->stats().rejected == 0);
 }
