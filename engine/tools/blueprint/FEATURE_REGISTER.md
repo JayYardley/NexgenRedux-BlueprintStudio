@@ -1010,3 +1010,5 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Upstream 1.0.5 staging (not build ready)
 
 - Compare exact common ancestor 0ff0fec to d1e0f9b: 81 commits, 106 changed paths. Stage 71 exact upstream-only blobs on isolated staging branch; 33 overlaps and 2 submodule pins held. See UPSTREAM_1_0_5_INTEGRATION.md. Preserve production/development head; no upstream merge parent until all conflicts reconciled. No build, release or hardware acceptance claimed.
+
+- Exact 43019ff Quick 47647060774 and Windows 47647060754 passed. Upstream media/docs pins advance on staging; all 100 prior reference IDs and 243 assets retained, 121 IDs and 266 asset paths now catalogued. Staging still not build-ready.

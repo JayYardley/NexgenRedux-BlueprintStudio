@@ -118,8 +118,8 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 
 ## Held submodules (2)
 
-- [ ] NexgenRedux-Docs: 0d3bead9710922a429c10c03941f2c0c34e8f1b7 -> 0ac34e8980630fd2664200100b4d7f45acf5d0d8
-- [ ] NexgenRedux-Media: bd51a2a45aa57558f651600d5bf2297c1567ba4b -> 1a43e5a7b0e9f828ec38c4509c91c5896ab763f1
+- [x] NexgenRedux-Docs: 0d3bead9710922a429c10c03941f2c0c34e8f1b7 -> 0ac34e8980630fd2664200100b4d7f45acf5d0d8
+- [x] NexgenRedux-Media: bd51a2a45aa57558f651600d5bf2297c1567ba4b -> 1a43e5a7b0e9f828ec38c4509c91c5896ab763f1
 
 Verify permanent educational IDs and asset inventory against new media; regenerate reference catalogue, API catalogues and fixtures. Preserve read-only originals, Studio README policy, release workflows, native pose graph/controller, Studio editor, rendering and lighting functionality. Upstream adds native animation graphs, blend spaces, marks, retargeting, morphs, cloth, soft bodies, ocean/planet, lighting/reflections, tessellation and HDR. Reconcile APIs without removing saved-project compatibility. No numbered release.
 
@@ -130,3 +130,7 @@ All upstream hunk addition/deletion counts matched the compare result; each comp
 ## Context-exact reconciliation batch 2
 
 All upstream hunk addition/deletion counts matched the compare result; each complete original hunk matched exactly once in Studio text. 2 paths combined; 13 remain from this batch. No partial hunk changes written to unresolved files. No compile claims.
+
+## Media and docs reconciliation
+
+Both pins are fast-forward (media +37, docs +31). No prior reference IDs or asset paths removed. Catalogue regenerated to 121 IDs and 266 media paths; native audit count updated. No original demo edits. Native import and behavior verification pending.

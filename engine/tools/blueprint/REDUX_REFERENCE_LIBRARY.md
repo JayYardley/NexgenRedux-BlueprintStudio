@@ -1,6 +1,6 @@
 # Permanent Redux reference library
 
-Pinned media revision: `bd51a2a45aa57558f651600d5bf2297c1567ba4b`. All 100 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
+Pinned media revision: `1a43e5a7b0e9f828ec38c4509c91c5896ab763f1`. All 121 folders containing showcase main.as are represented, including the showcase home and scene editor. The compiled catalogue is independent of user file lists; deleting a working copy never removes a reference. Opening a converted demo creates fresh private native assets and an editable document; save it under a user project name to keep modifications.
 
 ## Acceptance states
 
@@ -93,3 +93,7 @@ All 100 permanent reference IDs and 243 asset paths were compared against the co
 
 ### Beta 9 quaternion importer
 Native quaternion constructors, literal identity/XYZW defaults, value variables and read-only function parameters, pure rotation methods and typed multiplication now have graph mappings. Arbitrary initializer expressions, quaternion component mutation, compound assignment and unsupported native APIs remain explicit diagnostics. The permanent media and educational reference policy are unchanged. The exact audit and original/generated runtime comparison must pass before claiming demo conversion improvements.
+
+### Upstream 1.0.5 media staging
+
+All 100 previous educational IDs and 243 assets are preserved. New catalogue contains 121 screens and 266 asset/shared paths. Added screens: animator, bounce, cloth, crowds, cutscene, daylight, face, floors, fracture, graph, haze, jelly, manylights, mirror, morphs, ocean, planet, retarget, smooth, tessellation, wet. Media pin is 37 commits ahead with no removed files; docs pin is 31 commits ahead. Regenerated from the exact pinned tree, not assumptions. Original media remains read-only; run exact native import and behavioral audits before acceptance. No parity claim.

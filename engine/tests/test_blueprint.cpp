@@ -7011,7 +7011,7 @@ NX_TEST(nativeReduxPermanentReferenceCatalogueAudit)
     if(!r.screens.init(r.services,"audit","main")){NX_EXPECT(false);return;}
     r.step(3);r.screens.setDevelopmentPaused(true);
     const auto entries=blueprintReferenceCatalogue(r.platform);
-    NX_EXPECT(entries.size()==100);
+    NX_EXPECT(entries.size()==121);
     size_t direct=0,adaptations=0,blocked=0;
     for(const auto& entry:entries)
     {
