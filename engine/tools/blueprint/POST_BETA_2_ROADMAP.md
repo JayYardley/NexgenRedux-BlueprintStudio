@@ -369,3 +369,7 @@ Blend and Layered Blend inside state pose graphs can read one stable named scala
 ### Independent clip timing (development)
 
 Clip players may retain synchronized phase, independently loop at native duration or hold their final pose after one native-duration play. The containing graph/state still owns its start, stop and seek transport. Real-time preview uses the same elapsed time as runtime sampling. Next: individual clip retrigger/rate, additive blending, IK, root motion, notifications and hardware validation.
+
+### Clip player rate and gameplay restart (development)
+
+Independent players have authored playback rates and targeted restart by stable node ID in active state or standalone graph. Fixed-size per-instance restart origins preserve locomotion phase and other layers. Next: additive pose blending, inverse kinematics, root motion, notifications, dynamic rates and hardware validation.

@@ -426,6 +426,7 @@ namespace nx
         bool actorPoseParameter(u32 id,u32 parameter,float value);
         bool actorPoseParameterNamed(u32 id,const std::string& name,float value);
         bool actorRequestPoseState(u32 id,const char* state);
+        bool actorRestartPoseClip(u32 id,const std::string& nodeId);
         bool advanceActorPoseState(u32 id,float seconds);
         std::string actorPoseStateName(u32 id) const;
         float actorPoseStatePhase(u32 id) const;

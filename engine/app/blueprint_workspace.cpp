@@ -10099,6 +10099,14 @@ namespace nx
             if(n.kind==PoseGraphKind::Clip&&in(x,y,940,300,1150,324))
             {
                 n.timing=static_cast<PoseClipTiming>((static_cast<int>(n.timing)+1)%3);
+                if(n.timing==PoseClipTiming::Synchronized)n.clipRate=1;
+                return;
+            }
+            if(n.kind==PoseGraphKind::Clip&&n.timing!=PoseClipTiming::Synchronized&&in(x,y,940,325,1150,347))
+            {
+                const float rates[]={0.25f,0.5f,1.f,1.5f,2.f,4.f};
+                const float oldRate=n.clipRate;n.clipRate=rates[0];
+                for(float rate:rates)if(rate>oldRate){n.clipRate=rate;break;}
                 return;
             }
             if(poseGraphTwoInputs(n.kind)&&in(x,y,940,300,1150,324))
@@ -10198,6 +10206,11 @@ namespace nx
             {
                 studioButton(c,940,300,210,24,studioRaised,studioBorder);
                 c.text(*m_font,poseClipTimingName(n.timing),1045,303,text,Align::Center);
+                if(n.timing!=PoseClipTiming::Synchronized)
+                {
+                    studioButton(c,940,325,210,22,studioRaised,studioBorder);
+                    c.text(*m_font,("Rate: "+sceneNumber(n.clipRate)+"x").c_str(),1045,327,text,Align::Center);
+                }
             }
             if(poseGraphTwoInputs(n.kind))
             {

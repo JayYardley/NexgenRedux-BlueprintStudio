@@ -220,6 +220,18 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
         local=evaluatePoseGraphLocals(timedBound,clock.phase,scratch,nullptr,clock.elapsed);
         NX_EXPECT(local&&fabsf(local[1].place.y-2.5f)<0.001f);
         clock.playing=false;NX_EXPECT(advancePoseGraph(timedBound,clock,1)&&clock.elapsed<0);
+        timed.nodes[0].nodeId="reload";timed.nodes[0].clipRate=2;
+        NX_EXPECT(bindPoseGraph(timed,model,timedBound,poseError));
+        clock.playing=true;
+        NX_EXPECT(advancePoseGraph(timedBound,clock,1)&&clock.phase==0.5f);
+        NX_EXPECT(restartPoseClip(timedBound,clock,"reload")&&!restartPoseClip(timedBound,clock,"missing"));
+        local=evaluatePoseGraphLocals(timedBound,clock.phase,scratch,nullptr,clock.elapsed,clock.clipOrigins);
+        NX_EXPECT(local&&fabsf(local[1].place.y-2)<0.001f);
+        NX_EXPECT(advancePoseGraph(timedBound,clock,0.25f)&&clock.phase==0.75f);
+        local=evaluatePoseGraphLocals(timedBound,clock.phase,scratch,nullptr,clock.elapsed,clock.clipOrigins);
+        NX_EXPECT(local&&fabsf(local[1].place.y-2.5f)<0.001f);
+        NX_EXPECT(other.clipOrigins[0]==0&&clock.clipOrigins[0]>0);
+        NX_EXPECT(seekPoseGraph(clock,0.5f)&&clock.clipOrigins[0]==0);
     }
     auto previewAsset=defaultPoseAsset();
     previewAsset.nodes[0].kind=PoseGraphKind::Clip;previewAsset.nodes[0].clip="Move";
@@ -342,7 +354,15 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(space.advanceActorPoseState(entity,0.25f)&&space.editorMeshBounds(entity,low,high)&&fabsf(low.y-6)<0.001f);
     NX_EXPECT(!space.actorPoseTransitioning(entity));
     NX_EXPECT(space.play(entity,"Move",true,0)&&!look->poseState&&!look->pendingPoseState&&space.actorPoseStateName(entity).empty());
-    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
+    NX_EXPECT(!space.actorRestartPoseClip(entity,"rest"));
+    auto restartMachine=actorMachine;
+    restartMachine.states[0].pose.nodes[0].timing=PoseClipTiming::Once;
+    NX_EXPECT(space.setPoseStateMachine(entity,restartMachine,poseError)&&space.advanceActorPoseState(entity,0.5f));
+    NX_EXPECT(space.actorRestartPoseClip(entity,"rest")&&!space.actorRestartPoseClip(entity,"missing"));
+    NX_EXPECT(space.actorPoseStateName(entity)=="state-1"&&space.actorPoseStatePhase(entity)==0.25f);
+    NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
+    space.clearPoseGraph(entity);
+    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
     asset.model=nullptr;
     NX_EXPECT(space.queuePoseStateMachine(entity,actorMachine,poseError)&&space.actorRequestPoseState(entity,"state-2"));
     NX_EXPECT(space.actorRequestPoseState(entity,"state-1")&&space.actorRequestPoseState(entity,"state-2"));

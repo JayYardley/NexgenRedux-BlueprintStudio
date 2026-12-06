@@ -15,6 +15,8 @@ namespace nx
         bool mask[kModelBones]{};
         int weightParameter=-1;
         PoseClipTiming timing=PoseClipTiming::Synchronized;
+        float clipRate=1;
+        std::string nodeId{};
     };
     struct BoundPoseGraph
     {
@@ -51,7 +53,8 @@ namespace nx
         for(unsigned i=0;i<plan.count;++i)
         {
             const auto& step=plan.steps[i];auto& bound=candidate.steps[i];
-            bound.kind=step.kind;bound.a=step.a;bound.b=step.b;bound.dest=step.dest;bound.weight=step.weight;bound.weightParameter=step.weightParameter;bound.timing=step.timing;
+            bound.kind=step.kind;bound.a=step.a;bound.b=step.b;bound.dest=step.dest;bound.weight=step.weight;bound.weightParameter=step.weightParameter;bound.timing=step.timing;bound.clipRate=step.clipRate;
+            if(step.kind==PoseGraphKind::Clip&&step.timing!=PoseClipTiming::Synchronized)bound.nodeId=step.nodeId;
             if(step.kind==PoseGraphKind::Clip)
             {
                 bound.clip=model.findAnimation(step.clip.c_str());
@@ -107,12 +110,15 @@ namespace nx
         float speed=1;
         bool playing=true,loop=true;
         double elapsed=-1; // negative sentinel: derive from phase after a seek
+        double clipOrigins[kPoseGraphNodes]{}; // elapsed at last explicit restart, by bound step
     };
 
     inline bool seekPoseGraph(PoseGraphPlayback& playback,float phase)
     {
         if(!std::isfinite(phase))return false;
-        playback.phase=std::clamp(phase,0.f,1.f);playback.elapsed=-1;return true;
+        playback.phase=std::clamp(phase,0.f,1.f);playback.elapsed=-1;
+        for(auto& origin:playback.clipOrigins)origin=0;
+        return true;
     }
 
     inline bool advancePoseGraph(const BoundPoseGraph& graph,PoseGraphPlayback& playback,float seconds)
@@ -138,6 +144,21 @@ namespace nx
         return true;
     }
 
+    inline bool restartPoseClip(const BoundPoseGraph& graph,PoseGraphPlayback& playback,const std::string& nodeId)
+    {
+        if(nodeId.empty()||!graph.model||graph.count>kPoseGraphNodes)return false;
+        const double elapsed=playback.elapsed<0?static_cast<double>(playback.phase)*graph.duration:playback.elapsed;
+        if(!std::isfinite(elapsed)||elapsed<0)return false;
+        for(unsigned i=0;i<graph.count;++i)
+        {
+            const auto& step=graph.steps[i];
+            if(step.kind==PoseGraphKind::Clip&&step.timing!=PoseClipTiming::Synchronized&&step.nodeId==nodeId)
+            {
+                playback.clipOrigins[i]=elapsed;return true;
+            }
+        }
+        return false;
+    }
     struct PoseGraphInstance
     {
         BoundPoseGraph graph;
@@ -146,7 +167,7 @@ namespace nx
 
     // Expose the terminal local pose to the native actor's existing pose path.
     // Returned storage is borrowed from scratch until the next evaluation.
-    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,const float* parameters=nullptr,double elapsed=-1)
+    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,const float* parameters=nullptr,double elapsed=-1,const double* clipOrigins=nullptr)
     {
         if(!graph.model||!graph.count||graph.count>kPoseGraphNodes||!std::isfinite(phase))return nullptr;
         const auto& model=*graph.model;
@@ -162,10 +183,15 @@ namespace nx
                 case PoseGraphKind::Clip:
                 {
                     float time=phase*step.length;
-                    if(step.length>0&&step.timing==PoseClipTiming::Loop)
-                        time=static_cast<float>(std::fmod(elapsed,static_cast<double>(step.length)));
-                    else if(step.length>0&&step.timing==PoseClipTiming::Once)
-                        time=static_cast<float>(std::min(elapsed,static_cast<double>(step.length)));
+                    if(step.length>0&&step.timing!=PoseClipTiming::Synchronized)
+                    {
+                        const double origin=clipOrigins?clipOrigins[i]:0;
+                        const double localTime=std::max(0.0,elapsed-origin)*step.clipRate;
+                        if(!std::isfinite(origin)||!std::isfinite(localTime))return nullptr;
+                        time=step.timing==PoseClipTiming::Loop?
+                            static_cast<float>(std::fmod(localTime,static_cast<double>(step.length))):
+                            static_cast<float>(std::min(localTime,static_cast<double>(step.length)));
+                    }
                     model.sample(step.clip,time,scratch.locals[step.dest]);break;
                 }
                 case PoseGraphKind::Blend:

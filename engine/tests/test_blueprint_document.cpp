@@ -78,7 +78,11 @@ NX_TEST(nativeLayeredPoseAssetAndBudget)
     layerNode.weightParameter=static_cast<int>(kPoseParameters);NX_EXPECT(!lowerPoseAsset(asset,draft,error));
     layerNode.weightParameter=-1;
     asset.nodes[static_cast<unsigned>(overlay)].timing=PoseClipTiming::Once;
-    NX_EXPECT(writePoseAsset(asset,source,error)&&readPoseAsset(source,restored,error)&&restored.nodes[static_cast<unsigned>(overlay)].timing==PoseClipTiming::Once);
+    asset.nodes[static_cast<unsigned>(overlay)].clipRate=2;
+    NX_EXPECT(writePoseAsset(asset,source,error)&&readPoseAsset(source,restored,error)&&restored.nodes[static_cast<unsigned>(overlay)].timing==PoseClipTiming::Once&&restored.nodes[static_cast<unsigned>(overlay)].clipRate==2);
+    NX_EXPECT(lowerPoseAsset(restored,draft,error)&&draft.nodes[static_cast<unsigned>(overlay)].nodeId==restored.nodes[static_cast<unsigned>(overlay)].id);
+    asset.nodes[static_cast<unsigned>(overlay)].clipRate=0;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+    asset.nodes[static_cast<unsigned>(overlay)].clipRate=1;
     layerNode.timing=PoseClipTiming::Loop;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
     layerNode.timing=PoseClipTiming::Synchronized;
     asset.nodes[static_cast<unsigned>(overlay)].timing=static_cast<PoseClipTiming>(3);NX_EXPECT(!lowerPoseAsset(asset,draft,error));
@@ -219,7 +223,9 @@ NX_TEST(nativeStateMachineGameplayNodes)
     NX_EXPECT(doc.setInputValue(0,2,"parameter","0",error)&&doc.setInputValue(0,2,"value","1",error)&&doc.setInputValue(0,3,"state","state-2",error));
     NX_EXPECT(doc.addNode(0,"pose-state:parameter-name",700,100,error)&&doc.connect(0,3,"then",4,"in",error)&&doc.connect(0,1,"result",4,"target",error));
     NX_EXPECT(doc.setInputValue(0,4,"name","Speed",error)&&doc.setInputValue(0,4,"value","2",error));
-    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("poseParameter(")!=std::string::npos&&source.find("requestPoseState(")!=std::string::npos&&source.find("poseParameterNamed(")!=std::string::npos);
+    NX_EXPECT(doc.addNode(0,"pose-state:restart-clip",900,100,error)&&doc.connect(0,4,"then",5,"in",error)&&doc.connect(0,1,"result",5,"target",error));
+    NX_EXPECT(doc.setInputValue(0,5,"nodeId","pose-1",error));
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("poseParameter(")!=std::string::npos&&source.find("requestPoseState(")!=std::string::npos&&source.find("poseParameterNamed(")!=std::string::npos&&source.find("restartPoseClip(")!=std::string::npos);
     NX_EXPECT(doc.serialize(bytes,error));
     BlueprintDocument restored;NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
     for(const auto* id:{"pose-state:active","pose-state:phase","pose-state:transitioning"})
@@ -709,7 +715,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2073);
+    NX_EXPECT(blueprintCatalogue().size()==2074);
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);

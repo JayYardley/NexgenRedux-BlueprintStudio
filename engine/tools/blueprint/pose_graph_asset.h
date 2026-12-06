@@ -14,6 +14,7 @@ namespace nx
         std::string maskRoot{};
         int weightParameter=-1;
         PoseClipTiming timing=PoseClipTiming::Synchronized;
+        float clipRate=1;
     };
     struct PoseGraphAsset
     {
@@ -57,7 +58,7 @@ namespace nx
             };
             const int a=resolve(n.a),b=resolve(n.b);
             if(a==-2||b==-2){error="Missing pose link target.";return false;}
-            draft.nodes[i]={n.kind,a,b,n.clip,n.weight,n.maskRoot,n.weightParameter,n.timing};
+            draft.nodes[i]={n.kind,a,b,n.clip,n.weight,n.maskRoot,n.weightParameter,n.timing,n.clipRate,n.id};
         }
         PoseGraphPlan plan;if(!compilePoseGraph(draft,plan,error))return false;
         out=std::move(draft);return true;
@@ -96,6 +97,11 @@ namespace nx
                 if(!timing.isNumber()||!(mode>=0&&mode<=2&&std::floor(mode)==mode)){error="Invalid clip timing.";return false;}
                 dst.timing=static_cast<PoseClipTiming>(static_cast<int>(mode));
             }
+            if(n["clipRate"].exists())
+            {
+                if(!n["clipRate"].isNumber()){error="Invalid clip rate.";return false;}
+                dst.clipRate=n["clipRate"].number();
+            }
             dst.weight=n["weight"].number();dst.x=n["x"].number();dst.y=n["y"].number();
             if(!std::isfinite(dst.weight)||dst.weight<0||dst.weight>1){error="Invalid pose node weight.";return false;}
         }
@@ -121,6 +127,7 @@ namespace nx
             if(n.kind==PoseGraphKind::LayeredBlend){source+=",\"maskRoot\":";jsonQuote(source,n.maskRoot);}
             if(n.weightParameter>=0)source+=",\"weightParameter\":"+std::to_string(n.weightParameter);
             if(n.timing!=PoseClipTiming::Synchronized)source+=",\"timing\":"+std::to_string(static_cast<int>(n.timing));
+            if(n.clipRate!=1)source+=",\"clipRate\":"+std::to_string(n.clipRate);
             source+=",\"weight\":"+std::to_string(n.weight)+",\"x\":"+std::to_string(n.x)+",\"y\":"+std::to_string(n.y)+"}";
         }
         source+="]}";PoseGraphAsset checked;if(!readPoseAsset(source,checked,error))return false;

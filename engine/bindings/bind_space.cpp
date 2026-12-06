@@ -472,6 +472,8 @@ namespace nx
         {return e->world&&e->world->space().actorPoseParameter(e->id,parameter,value);}
         bool entityPoseParameterNamed(const std::string& name,float value,EntityRef* e)
         {return e->world&&e->world->space().actorPoseParameterNamed(e->id,name,value);}
+        bool entityRestartPoseClip(const std::string& nodeId,EntityRef* e)
+        {return e->world&&e->world->space().actorRestartPoseClip(e->id,nodeId);}
         bool entityRequestPoseState(const std::string& state,EntityRef* e)
         {return e->world&&e->world->space().actorRequestPoseState(e->id,state.c_str());}
         std::string entityPoseState(const EntityRef* e)
@@ -1214,6 +1216,7 @@ namespace nx
         b.method("bool get_animated() const property", NX_OBJ_LAST(getAnimated), "Whether an animation that doesn't loop has finished.");
         b.method("bool poseParameter(uint parameter, float value)", NX_OBJ_LAST(entityPoseParameter), "Studio: set a finite state machine parameter (0-3); false without a bound state machine.");
         b.method("bool poseParameterNamed(const string &in name, float value)", NX_OBJ_LAST(entityPoseParameterNamed), "Studio: set a named scalar parameter; accepts pending state machine inputs.");
+        b.method("bool restartPoseClip(const string &in nodeId)", NX_OBJ_LAST(entityRestartPoseClip), "Studio: restart an independent clip by its pose node ID in the active graph/state.");
         b.method("bool requestPoseState(const string &in state)", NX_OBJ_LAST(entityRequestPoseState), "Studio: request a named state; transitions still require a matching rule.");
         b.method("string get_poseState() const property", NX_OBJ_LAST(entityPoseState), "Studio: active state identifier, or empty if not bound.");
         b.method("float get_posePhase() const property", NX_OBJ_LAST(entityPosePhase), "Studio: normalized phase of active state.");

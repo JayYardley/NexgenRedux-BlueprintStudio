@@ -34,6 +34,8 @@ namespace nx
         std::string maskRoot{};
         int weightParameter=-1; // stable state-machine slot; -1 uses authored weight
         PoseClipTiming timing=PoseClipTiming::Synchronized;
+        float clipRate=1;
+        std::string nodeId{};
     };
     struct PoseGraphDraft
     {
@@ -49,6 +51,8 @@ namespace nx
         std::string maskRoot{};
         int weightParameter=-1; // stable state-machine slot; -1 uses authored weight
         PoseClipTiming timing=PoseClipTiming::Synchronized;
+        float clipRate=1;
+        std::string nodeId{};
     };
     struct PoseGraphPlan
     {
@@ -85,6 +89,12 @@ namespace nx
             if((n.timing!=PoseClipTiming::Synchronized&&n.timing!=PoseClipTiming::Loop&&n.timing!=PoseClipTiming::Once)||
                (n.timing!=PoseClipTiming::Synchronized&&n.kind!=PoseGraphKind::Clip))
             {error="Invalid clip timing mode.";return false;}
+            if(!std::isfinite(n.clipRate)||n.clipRate<0.25f||n.clipRate>4||
+               (n.clipRate!=1&&(n.kind!=PoseGraphKind::Clip||n.timing==PoseClipTiming::Synchronized)))
+            {error="Independent clip rate must be 0.25–4.";return false;}
+            if(!n.nodeId.empty())
+                for(int j=0;j<i;++j)if(graph.nodes[static_cast<unsigned>(j)].nodeId==n.nodeId)
+                {error="Duplicate runtime pose node ID.";return false;}
             switch(n.kind)
             {
                 case PoseGraphKind::Rest:
@@ -136,7 +146,7 @@ namespace nx
         {
             const auto index=static_cast<unsigned>(order[i]);
             const auto& n=graph.nodes[index];
-            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;step.maskRoot=n.maskRoot;step.weightParameter=n.weightParameter;step.timing=n.timing;
+            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;step.maskRoot=n.maskRoot;step.weightParameter=n.weightParameter;step.timing=n.timing;step.clipRate=n.clipRate;step.nodeId=n.nodeId;
             if(n.a>=0)step.a=slots[static_cast<unsigned>(n.a)];
             if(n.b>=0)step.b=slots[static_cast<unsigned>(n.b)];
             // The first input can be overwritten only when all remaining reads are

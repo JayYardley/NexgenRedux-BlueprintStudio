@@ -793,6 +793,22 @@ float4 effect(float2 uv, float4 color)
         const int parameter=poseParameterIndex(names,name);
         return parameter>=0&&actorPoseParameter(id,static_cast<u32>(parameter),value);
     }
+    bool Space::actorRestartPoseClip(u32 id,const std::string& nodeId)
+    {
+        auto* a=getAppearance(id);
+        if(!a)return false;
+        bool restarted=false;
+        if(a->poseState)
+        {
+            auto& instance=*a->poseState;
+            if(instance.playback.state>=instance.machine.stateCount)return false;
+            restarted=restartPoseClip(instance.machine.poses[instance.playback.state],instance.playback.current,nodeId);
+        }
+        else if(a->poseGraph)
+            restarted=restartPoseClip(a->poseGraph->graph,a->poseGraph->playback,nodeId);
+        if(restarted)a->bentReady=false;
+        return restarted;
+    }
     bool Space::actorRequestPoseState(u32 id,const char* state)
     {
         auto* a=getAppearance(id);
@@ -1309,7 +1325,7 @@ float4 effect(float2 uv, float4 color)
         else if(graph)
         {
             PoseGraphScratch scratch;
-            const auto* local=evaluatePoseGraphLocals(a.poseGraph->graph,a.poseGraph->playback.phase,scratch,nullptr,a.poseGraph->playback.elapsed);
+            const auto* local=evaluatePoseGraphLocals(a.poseGraph->graph,a.poseGraph->playback.phase,scratch,nullptr,a.poseGraph->playback.elapsed,a.poseGraph->playback.clipOrigins);
             if(local)memcpy(bones,local,sizeof(BonePose)*model.bones.count());
             else model.sample(-1,0,bones);
         }
