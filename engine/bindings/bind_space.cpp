@@ -130,6 +130,25 @@ namespace nx
             m->changed = true;
             m->data.clear();
         }
+        bool meshBoxCell(const Vec3& half, CScriptArray* seeds, u32 which, const Color& outside, const Color& inside, float gap, Vec3& middle, float& volume, CustomMesh* m)
+        {
+            middle = {};
+            volume = 0;
+            if (seeds == nullptr || seeds->GetSize() == 0 || seeds->GetSize() > 4096)
+            {
+                return false;
+            }
+            GrowArray<Vec3, MemTag::Frame> points;
+            for (u32 i = 0; i < seeds->GetSize(); i++)
+            {
+                if (!points.push(*static_cast<const Vec3*>(seeds->At(i))))
+                {
+                    return false;
+                }
+            }
+            m->changed = true;
+            return boxCell(half, points.begin(), points.count(), which, outside, inside, gap, m->data, middle, volume);
+        }
 
         float modelRadius(const ModelRef* m) { return m->asset->model ? m->asset->model->radius : 0; }
         Vec3 modelLow(const ModelRef* m) { return m->asset->model ? m->asset->model->low : Vec3(); }
@@ -158,6 +177,21 @@ namespace nx
                 }
             }
             return 0;
+        }
+        u32 modelBorrow(const ModelRef* from, const std::string& only, const std::string& prefix, const CScriptArray* pairs, ModelRef* m)
+        {
+            if (!from || !m->asset->model || !from->asset->model)
+            {
+                scriptError("both models must have arrived first");
+                return 0;
+            }
+            const char* said[kModelBones];
+            u32 count = 0;
+            for (u32 i = 0; pairs && i < pairs->GetSize() && count < kModelBones; i++)
+            {
+                said[count++] = static_cast<const std::string*>(pairs->At(i))->c_str();
+            }
+            return m->asset->model->borrow(*from->asset->model, only.c_str(), prefix.c_str(), said, count);
         }
         u32 modelBones(const ModelRef* m) { return m->asset->model ? m->asset->model->bones.count() : 0; }
         std::string modelBone(u32 index, const ModelRef* m) { return index < modelBones(m) ? m->asset->model->bones[index].name : ""; }
@@ -290,6 +324,18 @@ namespace nx
                     a->repeat = repeat;
                 }
             }
+        }
+        void entityTessellate(float most, const TextureRef* heights, float depth, float round, float near, float far, EntityRef* e)
+        {
+            if (e->world)
+            {
+                e->world->space().setTessellation(e->id, most, heights ? heights->asset : nullptr, depth, round, near, far);
+            }
+        }
+        float getTessellation(const EntityRef* e)
+        {
+            const Appearance* a = e->world ? e->world->space().getAppearance(e->id) : nullptr;
+            return a ? a->tessellate : 0;
         }
         const Appearance* someLook(const EntityRef* e) { return e->world ? e->world->space().getAppearance(e->id) : nullptr; }
         float getShine(const EntityRef* e) { const Appearance* a = someLook(e); return a ? a->shine : 0; }
@@ -434,6 +480,7 @@ namespace nx
                 l->range = range > 0.01f ? range : 0.01f;
                 l->outer = l->inner = -2;
                 l->shadows = shadows;
+                l->width = l->height = 0;
             }
         }
         void entitySpotlight(const Color& color, float range, float angle, float softness, bool shadows, EntityRef* e)
@@ -451,6 +498,25 @@ namespace nx
                 l->outer = cosf(half);
                 l->inner = cosf(half * (1 - std::min(std::max(softness, 0.0f), 1.0f)) - 0.0001f);
                 l->shadows = shadows;
+                l->width = l->height = 0;
+            }
+        }
+        void entityPanelLight(const Color& color, float width, float height, float range, EntityRef* e)
+        {
+            if (e->world == nullptr)
+            {
+                return;
+            }
+            if (Light3* l = e->world->space().light(e->id))
+            {
+                // Lit whole where things are lit physically; elsewhere a spotlight of half all round, fading to its edge.
+                l->color = color;
+                l->range = range > 0.01f ? range : 0.01f;
+                l->outer = 0;
+                l->inner = 0.5f;
+                l->shadows = false;
+                l->width = std::max(width, 0.001f);
+                l->height = std::max(height, 0.001f);
             }
         }
         void entityEmit(const std::string& style, float rate, EntityRef* e)
@@ -488,6 +554,24 @@ namespace nx
         }
         u32 entityBones(EntityRef* e) { return e->world ? e->world->space().boneCount(e->id) : 0; }
         std::string entityBone(u32 index, EntityRef* e) { return e->world ? e->world->space().boneName(e->id, index) : ""; }
+        u32 entityMorphs(EntityRef* e) { return e->world ? e->world->space().morphCount(e->id) : 0; }
+        std::string entityMorphName(u32 index, EntityRef* e) { return e->world ? e->world->space().morphName(e->id, index) : ""; }
+        bool entityMorph(const std::string& name, float weight, EntityRef* e) { return e->world && e->world->space().holdMorph(e->id, name.c_str(), weight); }
+        float entityMorphWeight(const std::string& name, EntityRef* e) { return e->world ? e->world->space().morphWeight(e->id, name.c_str()) : 0; }
+        void entityUnmorph(const std::string& name, EntityRef* e)
+        {
+            if (e->world)
+            {
+                e->world->space().releaseMorph(e->id, name.c_str());
+            }
+        }
+        void entityUnmorphAll(EntityRef* e)
+        {
+            if (e->world)
+            {
+                e->world->space().releaseMorph(e->id, nullptr);
+            }
+        }
         bool getAnimated(const EntityRef* e) { return e->world == nullptr || e->world->space().played(e->id); }
         bool entityBlend(CScriptArray* names, CScriptArray* at, float change, EntityRef* e)
         {
@@ -504,9 +588,35 @@ namespace nx
             }
             return e->world->space().blend(e->id, list, points, names->GetSize(), change);
         }
+        bool entityBlendPlane(CScriptArray* names, CScriptArray* at, float change, EntityRef* e)
+        {
+            if (e->world == nullptr || names == nullptr || at == nullptr || names->GetSize() != at->GetSize() || names->GetSize() > Moves::kBlends)
+            {
+                return false;
+            }
+            const char* list[Moves::kBlends];
+            float xs[Moves::kBlends], ys[Moves::kBlends];
+            for (u32 i = 0; i < names->GetSize(); i++)
+            {
+                list[i] = static_cast<const std::string*>(names->At(i))->c_str();
+                const Vec2& p = *static_cast<const Vec2*>(at->At(i));
+                xs[i] = p.x;
+                ys[i] = p.y;
+            }
+            return e->world->space().blend(e->id, list, xs, names->GetSize(), change, ys);
+        }
         Moves* movesOf(const EntityRef* e) { return e->world ? e->world->space().moves(e->id) : nullptr; }
-        float getBlendBy(const EntityRef* e) { const Appearance* a = someLook(e); return a && a->moves ? a->moves->blendBy : 0; }
-        void setBlendBy(float v, EntityRef* e) { if (Moves* m = movesOf(e)) m->blendBy = v; }
+        float getBlendBy(const EntityRef* e) { const Appearance* a = someLook(e); return a && a->moves ? a->moves->blends.by : 0; }
+        void setBlendBy(float v, EntityRef* e) { if (Moves* m = movesOf(e)) m->blends.by = v; }
+        Vec2 getBlendAt(const EntityRef* e) { const Appearance* a = someLook(e); return a && a->moves ? Vec2(a->moves->blends.by, a->moves->blends.byY) : Vec2(); }
+        void setBlendAt(const Vec2& v, EntityRef* e)
+        {
+            if (Moves* m = movesOf(e))
+            {
+                m->blends.by = v.x;
+                m->blends.byY = v.y;
+            }
+        }
         bool getRootMotion(const EntityRef* e) { const Appearance* a = someLook(e); return a && a->moves && a->moves->root; }
         void setRootMotion(bool v, EntityRef* e) { if (Moves* m = movesOf(e)) m->root = v; }
         bool entityAnimateLayer(const std::string& name, const std::string& bone, bool loop, float change, EntityRef* e)
@@ -529,6 +639,36 @@ namespace nx
             return e->world->space().ragdoll(e->id, limp, body && body->mass > 0 ? body->mass : 60, push, change);
         }
         bool getRagdolled(const EntityRef* e) { return e->world && e->world->space().ragdolled(e->id); }
+        bool entityCloth(u32 columns, u32 rows, float width, float height, const std::string& pins, float weight, EntityRef* e)
+        {
+            if (pins != "top" && pins != "left" && pins != "corners" && pins != "none")
+            {
+                scriptError("pins are top, left, corners or none");
+                return false;
+            }
+            return e->world && e->world->space().cloth(e->id, columns, rows, width, height, pins.c_str(), weight);
+        }
+        bool entityPinCloth(u32 column, u32 row, EntityRef* to, EntityRef* e)
+        {
+            return e->world && e->world->space().pinCloth(e->id, column, row, to ? to->id : 0, true);
+        }
+        bool entityUnpinCloth(u32 column, u32 row, EntityRef* e) { return e->world && e->world->space().pinCloth(e->id, column, row, 0, false); }
+        bool getIsCloth(const EntityRef* e) { return e->world && e->world->space().isCloth(e->id); }
+        bool entitySoftBody(const std::string& shape, const Vec3& size, float mass, float stiffness, float pressure, u32 detail, EntityRef* e)
+        {
+            if (shape != "ball" && shape != "box")
+            {
+                scriptError("a soft body is a ball or a box");
+                return false;
+            }
+            return e->world && e->world->space().softBody(e->id, shape == "ball", size, mass, stiffness, pressure, detail);
+        }
+        bool entitySoftPush(const Vec3& velocity, EntityRef* e) { return e->world && e->world->space().pushSoft(e->id, {}, velocity, 0); }
+        bool entitySoftPoke(const Vec3& place, const Vec3& velocity, float reach, EntityRef* e)
+        {
+            return e->world && e->world->space().pushSoft(e->id, place, velocity, reach > 0.001f ? reach : 0.001f);
+        }
+        bool getIsSoft(const EntityRef* e) { return e->world && e->world->space().isSoft(e->id); }
         bool entityReach(const std::string& bone, const Vec3& place, float amount, EntityRef* e)
         {
             return e->world && e->world->space().reach(e->id, bone.c_str(), place, amount);
@@ -549,6 +689,17 @@ namespace nx
                 ? &a->model->model->animations[static_cast<u32>(a->animation)] : nullptr;
         }
         float getAnimationTime(const EntityRef* e) { const Appearance* a = someLook(e); return playing(a) ? a->time : 0; }
+        // How far through: a blend's time is already that.
+        float getAnimationPhase(const EntityRef* e)
+        {
+            const Appearance* a = someLook(e);
+            if (a && a->animation == -2)
+            {
+                return a->time;
+            }
+            const ModelAnimation* m = playing(a);
+            return m && m->length > 0 ? a->time / m->length : 0;
+        }
         float getAnimationLength(const EntityRef* e) { const ModelAnimation* m = playing(someLook(e)); return m ? m->length : 0; }
         void setAnimationTime(float v, EntityRef* e)
         {
@@ -567,6 +718,25 @@ namespace nx
             a->time = v < 0 ? 0 : v > m->length ? m->length : v;
             a->change = 0;
             a->bentReady = false;
+        }
+
+        // A point of its animation, 0 to 1, or of a blend's steps, which go round.
+        void setAnimationPhase(float v, EntityRef* e)
+        {
+            Appearance* a = lookOf(e);
+            if (a && a->animation == -2)
+            {
+                v -= floorf(v);
+                a->time = v;
+                a->change = 0;
+                a->bentReady = false;
+                return;
+            }
+            const ModelAnimation* m = playing(a);
+            if (m != nullptr)
+            {
+                setAnimationTime(v * m->length, e);
+            }
         }
 
         void collide(EntityRef* e, Shape3 shape, const Vec3& half, u32 group, u32 hits)
@@ -639,10 +809,45 @@ namespace nx
         void spaceAmbient(const Color& sky, const Color& ground) { space().setAmbient(sky, ground); }
         void spaceSky(const Color& top, const Color& horizon) { space().setSky(top, horizon); }
         void spaceFog(const Color& color, float start, float end) { space().setFog(color, start, end); }
+        void spaceHaze(float thickness, const Color& color, float height, float thinning) { space().setHaze(thickness, color, height, thinning); }
+        bool spaceHazes() { return space().hazes(); }
+        float spaceHazeAhead() { return space().hazeAhead(); }
+        void spaceSetHazeAhead(float v) { space().setHazeAhead(v); }
+        u32 spaceHazeSteps() { return space().hazeSteps(); }
+        void spaceSetHazeSteps(u32 v) { space().setHazeSteps(v); }
+        float spaceHazeReach() { return space().hazeReach(); }
+        float spaceMotionBlur() { return space().motionBlur(); }
+        bool spaceObjectMotion() { return space().objectMotion(); }
+        void spaceSetObjectMotion(bool on) { space().setObjectMotion(on); }
+        void spacePlanet(u32 seed, float radius, float height, float sea) { space().makePlanet(seed, radius, height, sea); }
+        void spaceClearPlanet() { space().clearPlanet(); }
+        bool spaceHasPlanet() { return space().planet().has(); }
+        Vec3 spacePlanetPlace() { return space().planet().place(); }
+        void spaceSetPlanetPlace(const Vec3& place) { space().planet().setPlace(place); }
+        Quat spacePlanetTurn() { return space().planet().turn(); }
+        void spaceSetPlanetTurn(const Quat& turn) { space().planet().setTurn(turn.normalized()); }
+        float spacePlanetRadius() { return space().planet().radius(); }
+        float spacePlanetSea() { return space().planet().sea(); }
+        float spacePlanetHeight(const Vec3& direction) { return space().planet().height(direction); }
+        float spacePlanetAltitude(const Vec3& at) { return space().planet().altitude(at); }
+        void spacePlanetColors(const Color& sand, const Color& grass, const Color& rock, const Color& snow, const Color& shallow, const Color& deep)
+        {
+            const gpu::Color colors[6] = { sand, grass, rock, snow, shallow, deep };
+            space().planet().setColors(colors);
+        }
+        float spacePlanetDetail() { return space().planet().detail(); }
+        void spaceSetPlanetDetail(float detail) { space().planet().setDetail(detail); }
+        void spacePlanetAir(float thickness, const Color& scatter, float haze) { space().planet().setAir(thickness, scatter, haze); }
+        void spacePlanetClouds(float cover, float height, float speed) { space().planet().setClouds(cover, height, speed); }
+        u32 spacePlanetPieces() { return space().planet().drawn(); }
+        u32 spacePlanetWaiting() { return space().planet().waiting(); }
+        void spaceSetMotionBlur(float amount) { space().setMotionBlur(amount); }
+        void spaceSetHazeReach(float v) { space().setHazeReach(v); }
         Vec3 spaceWind() { return space().wind(); }
         void spaceGrass(const ModelRef* tuft, float perSquareMetre, float distance) { space().setGrass(tuft ? tuft->asset : nullptr, perSquareMetre, distance); }
         float spaceImpostors() { return space().impostors(); }
         bool spaceNavigate(const Vec3& middle, float size, float cell, float climb, u32 groups) { return space().navigate(middle, size, cell, climb, groups); }
+        bool spaceNavigateFloors(const Vec3& middle, float size, float cell, float climb, u32 groups, u32 floors, float headroom) { return space().navigate(middle, size, cell, climb, groups, floors, headroom); }
         bool spacePath(const Vec3& from, const Vec3& to, CScriptArray* out)
         {
             GrowArray<Vec3> way;
@@ -685,6 +890,60 @@ namespace nx
         bool spaceCanTrace() { return services().device && services().device->rayTracing(); }
         bool spaceTraced() { return space().traced(); }
         void spaceSetHdr(bool on) { space().setHdr(on); }
+        bool spaceBakeLight(const Vec3& middle, const Vec3& size, float spacing) { return space().bakeLight(middle, size, spacing); }
+        bool spaceLightBaking() { return space().lightBaking(); }
+        float spaceLightBaked() { return space().lightBaked(); }
+        std::string spaceLightProbeText() { return space().lightProbes(); }
+        bool spaceUseLightProbes(const std::string& text) { return space().setLightProbes(text); }
+        void spaceForgetLight() { space().forgetLight(); }
+        bool spaceGetLightProbes() { return space().lightProbesOn(); }
+        void spaceSetLightProbes(bool on) { space().setLightProbesOn(on); }
+        u32 spaceLightProbeCount() { return space().lightProbeCount(); }
+        bool spaceGetProbesEachPixel() { return space().lightProbesEachPixel(); }
+        void spaceSetProbesEachPixel(bool on) { space().setLightProbesEachPixel(on); }
+        bool spaceProbesInPixels() { return space().lightProbesByPixel(); }
+        bool spaceRelight(float seconds, u32 perFrame) { return space().relight(seconds, perFrame); }
+        bool spaceRelighting() { return space().relighting(); }
+        int spaceReflectionBox(const Vec3& low, const Vec3& high, const Vec3& from, const Pixels* picture)
+        {
+            const u8* rgba = nullptr;
+            u32 width = 0, height = 0;
+            if (picture && !pixelsOf(picture, rgba, width, height))
+            {
+                return -1;
+            }
+            return space().addReflectionBox(low, high, from, rgba, width, height);
+        }
+        void spaceRetakeReflections() { space().retakeReflections(); }
+        bool spaceReflectionsTaking() { return space().reflectionsTaking(); }
+        void spaceForgetReflections() { space().forgetReflections(); }
+        u32 spaceReflectionBoxCount() { return space().reflectionBoxCount(); }
+        Pixels* spaceReflectionPicture(int box)
+        {
+            const u8* rgba = nullptr;
+            u32 width = 0, height = 0;
+            return box >= 0 && space().reflectionPixels(static_cast<u32>(box), rgba, width, height) ? pixelsFromRgba(rgba, width, height) : nullptr;
+        }
+        bool spaceGetReflectionBoxes() { return space().reflectionBoxesOn(); }
+        bool spaceCanReflect() { return space().canReflect(); }
+        void spaceSetReflectionBoxes(bool on) { space().setReflectionBoxesOn(on); }
+        // As a thing facing that way there is lit from all round: the probes' light, or else the sky's and the ground's.
+        Color spaceLightAt(const Vec3& place, const Vec3& facing)
+        {
+            const Vec3 n = facing.dot(facing) > 1e-12f ? facing.normalized() : Vec3(0, 1, 0);
+            gpu::Color six[6];
+            if (!space().lightProbesOn() || !space().lightAt(place, six))
+            {
+                const gpu::Color sky = space().ambientSky(), ground = space().ambientGround();
+                const float t = n.y * 0.5f + 0.5f;
+                return Color(ground.r + (sky.r - ground.r) * t, ground.g + (sky.g - ground.g) * t, ground.b + (sky.b - ground.b) * t, 1);
+            }
+            const float q[3] = { n.x * n.x, n.y * n.y, n.z * n.z };
+            const gpu::Color& x = six[n.x >= 0 ? 0 : 1];
+            const gpu::Color& y = six[n.y >= 0 ? 2 : 3];
+            const gpu::Color& z = six[n.z >= 0 ? 4 : 5];
+            return Color(q[0] * x.r + q[1] * y.r + q[2] * z.r, q[0] * x.g + q[1] * y.g + q[2] * z.g, q[0] * x.b + q[1] * y.b + q[2] * z.b, 1);
+        }
         float spaceGetExposure() { return space().hdrLook().exposure; }
         void spaceSetExposure(float v) { space().hdrLook().exposure = v > 0 ? v : 0.0001f; }
         void spaceHdrBloom(float strength, float threshold, float spread)
@@ -703,6 +962,14 @@ namespace nx
         void spaceWaterWaves(float height, float length, float speed, float choppy) { space().setWaterWaves(height, length, speed, choppy); }
         void spaceWaterColors(const Color& shallow, const Color& deep) { space().setWaterColors(shallow, deep); }
         void spaceWaterFoam(float shore, float crests) { space().setWaterFoam(shore, crests); }
+        void spaceWaterOcean(float wind, float direction, float choppy) { space().setWaterOcean(wind, direction, choppy); }
+        float spaceWaterHeight(float x, float z) { return space().waterHeight(x, z); }
+        Vec3 spaceWaterNormal(float x, float z)
+        {
+            Vec3 n(0, 1, 0);
+            space().waterHeight(x, z, &n);
+            return n;
+        }
         u32 spaceMist(const Vec3& middle, const Vec3& size, const Color& color, float thickness, float swirl, float grain) { return space().addMist(middle, size, color, thickness, swirl, grain); }
         bool spaceMoveMist(u32 id, const Vec3& middle) { return space().moveMist(id, middle); }
         void spaceRemoveMist(u32 id) { space().removeMist(id); }
@@ -725,12 +992,14 @@ namespace nx
         {
             Space& s = space();
             s.setWaterCartoon(name == "cartoon");
-            if (name == "calm") { s.setWaterWaves(0.05f, 6, 0.6f, 0); s.setWaterFoam(0.5f, 0); }
+            s.setWaterOcean(name == "ocean" ? 11.0f : 0.0f, 25, 1);
+            if (name == "ocean") { s.setWaterFoam(1, 1); }
+            else if (name == "calm") { s.setWaterWaves(0.05f, 6, 0.6f, 0); s.setWaterFoam(0.5f, 0); }
             else if (name == "sea") { s.setWaterWaves(0.18f, 9, 1, 0.2f); s.setWaterFoam(1, 0); }
             else if (name == "choppy") { s.setWaterWaves(0.45f, 10, 1.2f, 0.75f); s.setWaterFoam(1, 0.6f); }
             else if (name == "storm") { s.setWaterWaves(1.3f, 18, 1.3f, 0.9f); s.setWaterFoam(1, 1); }
             else if (name == "cartoon") { s.setWaterWaves(0.12f, 8, 0.8f, 0.3f); s.setWaterFoam(1.2f, 0); }
-            else scriptError("water styles are calm, sea, choppy, storm and cartoon");
+            else scriptError("water styles are calm, sea, choppy, storm, cartoon and ocean");
         }
         void spaceLand(u32 seed, u32 squares, float spacing, float height, float roughness, bool island)
         {
@@ -910,7 +1179,18 @@ namespace nx
             space().look().occlusion = clampFloat(strength, 0, 1);
             space().look().occlusionRadius = radius > 0.05f ? radius : 0.05f;
         }
-        void spaceReflections(float strength) { space().look().reflections = clampFloat(strength, 0, 1); }
+        void spaceReflections(float strength, float sky)
+        {
+            space().look().reflections = clampFloat(strength, 0, 1);
+            space().look().reflectSky = clampFloat(sky, 0, 1);
+        }
+        void spacePuddles(float cover, float size, float rain)
+        {
+            gpu::SpaceLook& l = space().look();
+            l.puddles = clampFloat(cover, 0, 1);
+            l.puddleSize = size > 0.1f ? size : 0.1f;
+            l.rain = clampFloat(rain, 0, 1);
+        }
         void spaceFocus(float distance, float depth, float blur, float falloff, float bokeh)
         {
             gpu::SpaceLook& l = space().look();
@@ -920,6 +1200,12 @@ namespace nx
             l.focusFalloff = falloff > 0.01f ? falloff : 0.01f;
             l.bokeh = clampFloat(bokeh, 0, 4);
         }
+        void spaceSkinScatter(float strength, float width)
+        {
+            gpu::SpaceLook& l = space().look();
+            l.scatter = clampFloat(strength, 0, 1);
+            l.scatterWidth = clampFloat(width, 0.001f, 0.05f);
+        }
         void spaceExposure(float brightness, float range, float speed)
         {
             space().look().exposure = clampFloat(brightness, 0, 1);
@@ -927,6 +1213,7 @@ namespace nx
             space().setExposureSpeed(speed);
         }
         bool spaceSeesDepth() { return space().seesDepth(); }
+        bool spaceTessellates() { return space().tessellates(); }
         bool spaceCopiesAtOnce() { return space().copiesAtOnce(); }
         bool spaceCopyDetail() { return space().copyDetail(); }
         void spaceSetCopyDetail(bool on) { space().setCopyDetail(on); }
@@ -998,6 +1285,10 @@ namespace nx
             }
         }
         void spaceSetShowShapes(bool v) { space().m_showShapes = v; }
+        bool spaceManyLights() { return space().manyLights(); }
+        void spaceSetManyLights(bool v) { space().setManyLights(v); }
+        u32 spaceMoreShadows() { return space().moreShadows(); }
+        void spaceSetMoreShadows(u32 v) { space().setMoreShadows(v); }
         bool spaceShowNavigation() { return space().m_showNavigation; }
         void spaceSetShowNavigation(bool v) { space().m_showNavigation = v; }
         void spaceSetDoppler(float v) { space().m_doppler = clampFloat(v, 0, 4); }
@@ -1088,6 +1379,8 @@ namespace nx
         float spaceGetOrthographic() { return space().orthographic(); }
         void spaceRoll(float degrees) { space().setRoll(degrees); }
         float spaceGetRoll() { return space().roll(); }
+        Vec3 spaceCameraUp() { return space().cameraUp(); }
+        void spaceSetCameraUp(const Vec3& up) { space().setCameraUp(up); }
         Vec3 spaceRayStart(const Vec2& screen) { return space().rayStart(screen); }
         u32 spaceDrawn() { return space().stats().drawn; }
         u32 spaceHidden() { return space().stats().hidden; }
@@ -1111,6 +1404,7 @@ namespace nx
         b.method("uint get_animations() const property", NX_OBJ_LAST(modelAnimations), "How many it has.");
         b.method("string animation(uint index) const", NX_OBJ_LAST(modelAnimation), "The name of one.");
         b.method("float animationLength(const string &in name) const", NX_OBJ_LAST(modelAnimationLength), "How many seconds one lasts; 0 if it isn't there.");
+        b.method("uint borrow(const Model@+ from, const string &in only = \"\", const string &in prefix = \"\", const array<string>@+ pairs = null)", NX_OBJ_LAST(modelBorrow), "Takes another model's animations, or the one called `only`, fitted to its own bones: retargeting. Bones are matched by name, the same or the same part of a body (\"mixamorig:LeftForeArm\" is \"forearm.L\"), and each turns as much as its match does from how it stands at rest, so both should rest the same way, in a T or an A. Steps are scaled by how high the hips are. `pairs` say which of its bones some of ours are, as \"ours=theirs\", before the rest are matched. Each is added as prefix and its name, for all who use this model. How many were added; 0 if too few bones match.");
         b.method("uint get_bones() const property", NX_OBJ_LAST(modelBones), "How many bones it bends by, which things can be attached to.");
         b.method("string bone(uint index) const", NX_OBJ_LAST(modelBone), "The name of one, such as \"hand.r\".");
 
@@ -1160,6 +1454,7 @@ namespace nx
         b.method("void move(uint firstVertex, const Vec3 &in place, const Vec3 &in angles = Vec3(), const Vec3 &in size = Vec3(1, 1, 1))", NX_OBJ_LAST(meshMove), "Moves everything from a vertex on: resized, then turned, then moved.");
         b.method("void smooth()", NX_OBJ_LAST(meshSmooth), "Works out the normals from the triangles.");
         b.method("void clear()", NX_OBJ_LAST(meshClear), "Takes everything out.");
+        b.method("bool boxCell(const Vec3 &in half, const array<Vec3>@+ seeds, uint which, const Color &in outside, const Color &in inside, float gap, Vec3 &out middle, float &out volume)", NX_OBJ_LAST(meshBoxCell), "Adds one piece of a box broken around points: what of the box (half so big each way about its middle) is nearer seeds[which] than any other seed, flat-faced, the box's outside one colour and the broken faces another, shrunk toward its own middle by gap metres. It is added about that middle, which is given back with how big it is in cubic metres, as engine:fracture.as's shatter() uses it. False if nothing of the box is nearest that seed.");
     }
 
     void bindSpace(Binder& b)
@@ -1183,6 +1478,9 @@ namespace nx
         b.method("void shape(Solid solid, const Color &in color = White)", NX_OBJ_LAST(entitySolid), "Looks like a simple shape.");
         b.method("void glow(float size, const Color &in color)", NX_OBJ_LAST(entityGlow), "Looks like a soft ball of light. `light` is what lights other things.");
         b.method("void skin(Texture@+ texture, bool repeat = false)", NX_OBJ_LAST(entitySkin), "Puts an image on it, instead of any of the model's own.");
+        b.method("void tessellate(float most, Texture@+ heights = null, float depth = 0.05, float round = 0, float near = 2, float far = 30)", NX_OBJ_LAST(entityTessellate),
+                 "Cuts each of its triangles into more as it is drawn, where `Space::tessellates`: each edge into up to `most` pieces (up to 64) nearer than `near` metres, fewer further off and none from `far`. `round` (0 to 1) bulges them between its corners' directions, so a few flat faces look round; `heights`' red pushes them out along those directions, from where they are made out to `depth` metres at white, and turns them as it slopes: cobbles, bark, a rock's cracks. 0 most for none. Elsewhere it is drawn as it is.");
+        b.method("float get_tessellation() const property", NX_OBJ_LAST(getTessellation), "The most pieces an edge is cut into; 0 for none.");
         b.method("void effect(Effect@+ effect)", NX_OBJ_LAST(entityEffect), "Colours it, and may move its corners, with a shader of your own; null for none. Where there are no shaders it stays as it is.");
         b.method("bool get_impostor() const property", NX_OBJ_LAST(getImpostor), "Whether, further away than `Space::impostors`, it is drawn as a picture of itself.");
         b.method("void set_impostor(bool) property", NX_OBJ_LAST(setImpostor), "Further away than `Space::impostors`, drawn as a picture of itself, made from its model: for trees and the like, of which there are many.");
@@ -1208,10 +1506,18 @@ namespace nx
         b.method("uint get_detail() const property", NX_OBJ_LAST(getDetail), "The level it was last drawn at: 0 is all of it, 2 the least.");
         b.method("void spotlight(const Color &in color, float range, float angle = 45, float softness = 0.3, bool shadows = false)", NX_OBJ_LAST(entitySpotlight),
                  "Lights what is ahead of it, the way it faces, in a cone so many degrees across, softening over so much of that from its edge (0 sharp, 1 all the way): a torch, a stage light, a car's lamps. In space; `light` lights all round. With shadows, the nearest such that is seen casts them, on Windows, Linux and macOS.");
+        b.method("void panelLight(const Color &in color, float width, float height, float range = 5)", NX_OBJ_LAST(entityPanelLight),
+                 "Makes it a panel of light, so many metres across it and up it, shining the way it faces and lighting what is within range metres in front: what is lit physically sees all of it, softly lit and with a highlight as wide as the panel, as from a softbox or a window; elsewhere it is a spotlight of half all round. Its colour is how bright it is a metre away. No shadows. light or spotlight make it a light of those kinds again.");
         b.method("void light(const Color &in color, float range, bool shadows = false)", NX_OBJ_LAST(entityLight), "Lights what is near it: in space, what is within so many metres, all round, and with shadows the nearest such that is seen casts them, as six faces of a cube, on Windows, UWP, Linux and macOS; on the plane, so many units round it, fading to nothing, with shadows behind solid tiles and occluders, while Scene::ambient isn't white. A range of 0 puts out a light on the plane.");
         b.method("bool attach(Entity@+ parent, const string &in bone)", NX_OBJ_LAST(entityAttachBone), "Moves with one of the parent's model's bones, by name, as a hand holds a sword or a head wears a hat: its place, turn and size are then from that bone, and it follows every animation. False if either isn't in space.");
         b.method("uint get_bones() const property", NX_OBJ_LAST(entityBones), "How many bones its model has, once it has come.");
         b.method("string bone(uint index) const", NX_OBJ_LAST(entityBone), "The name of one.");
+        b.method("uint get_morphs() const property", NX_OBJ_LAST(entityMorphs), "How many morph targets (blend shapes) its model has, by name, once it has come.");
+        b.method("string morphName(uint index) const", NX_OBJ_LAST(entityMorphName), "The name of one, such as \"jawOpen\".");
+        b.method("bool morph(const string &in name, float weight)", NX_OBJ_LAST(entityMorph), "Holds a morph target at a weight, 0 its rest and 1 all of the shape (more or less is allowed), over whatever its animations do to it, until `unmorph`. False if it isn't there, or the model hasn't arrived.");
+        b.method("float morph(const string &in name) const", NX_OBJ_LAST(entityMorphWeight), "A morph target's weight now, from its animations or as held; 0 if it isn't there.");
+        b.method("void unmorph(const string &in name)", NX_OBJ_LAST(entityUnmorph), "Lets a held morph target go back to what its animations do.");
+        b.method("void unmorph()", NX_OBJ_LAST(entityUnmorphAll), "Lets every held morph target go.");
         b.method("bool animate(const string &in name, bool loop = true, float change = 0.25)", NX_OBJ_LAST(entityAnimate), "Plays one of its model's animations, changing to it over some seconds. Asking again for what is playing does nothing. False if it isn't there, or hasn't arrived.");
         b.method("bool get_animated() const property", NX_OBJ_LAST(getAnimated), "Whether an animation that doesn't loop has finished.");
         b.method("bool poseParameter(uint parameter, float value)", NX_OBJ_LAST(entityPoseParameter), "Studio: set a finite state machine parameter (0-3); false without a bound state machine.");
@@ -1223,10 +1529,15 @@ namespace nx
         b.method("bool get_poseTransitioning() const property", NX_OBJ_LAST(entityPoseTransitioning), "Studio: whether the state machine is crossfading.");
         b.method("float get_animationSpeed() const property", NX_OBJ_LAST(getAnimationSpeed), "How fast its animation plays.");
         b.method("void set_animationSpeed(float) property", NX_OBJ_LAST(setAnimationSpeed), "1 is normal.");
+        b.method("float get_animationPhase() const property", NX_OBJ_LAST(getAnimationPhase), "How far through its animation it is, 0 to 1: of a blend, how far through its steps. For things to happen at a point of it, a foot coming down.");
+        b.method("void set_animationPhase(float) property", NX_OBJ_LAST(setAnimationPhase), "Goes to a point of its animation, 0 to 1, or of a blend's steps, at once, as animationTime does: to scrub through either with animationSpeed 0.");
         b.method("float get_animationTime() const property", NX_OBJ_LAST(getAnimationTime), "How many seconds into its animation it is; 0 if none plays, or a blend does.");
         b.method("void set_animationTime(float) property", NX_OBJ_LAST(setAnimationTime), "Goes to a moment of its animation, at once: wrapped round if it loops, else kept within it. With animationSpeed 0 it stays there, to scrub through one or pose it.");
         b.method("float get_animationLength() const property", NX_OBJ_LAST(getAnimationLength), "How many seconds its animation lasts; 0 if none plays, or a blend does.");
-        b.method("bool animateBlend(array<string>@+ names, array<float>@+ at, float change = 0.25)", NX_OBJ_LAST(entityBlend), "Plays several of its model's animations at once, mixed by `blendBy`: each is at a point along a line, as idle at 0, walk at 1.5 and run at 4 for its speed, and between two points it is some of each, their steps kept together. Changes to it over some seconds; asking again only changes the points. Up to 8. False if any isn't there, or the model hasn't arrived.");
+        b.method("bool animateBlend(array<string>@+ names, array<float>@+ at, float change = 0.25)", NX_OBJ_LAST(entityBlend), "Plays several of its model's animations at once, mixed by `blendBy`: each is at a point along a line, as idle at 0, walk at 1.5 and run at 4 for its speed, and between two points it is some of each, their steps kept together. Changes to it over some seconds; asking again with the same animations only changes the points, and with others changes from the blend there was. Up to 8. False if any isn't there, or the model hasn't arrived.");
+        b.method("bool animateBlend(array<string>@+ names, array<Vec2>@+ at, float change = 0.25)", NX_OBJ_LAST(entityBlendPlane), "The same with each at a point on a plane, mixed by where `blendAt` is among them: a blend space of speed sideways and ahead, say, as idle at (0, 0), walk at (0, 1.5), run at (0, 4), stepping left at (-1.5, 0) and right at (1.5, 0). At a point it is all that one; between, each by how far it is toward it from each of the others. Changing to other animations, or from a line to a plane, changes over some seconds from the blend there was. Up to 8.");
+        b.method("Vec2 get_blendAt() const property", NX_OBJ_LAST(getBlendAt), "Where among the points of a plane's `animateBlend` it is.");
+        b.method("void set_blendAt(const Vec2 &in) property", NX_OBJ_LAST(setBlendAt), "Where among the points of a plane's `animateBlend` it is: its speed sideways and ahead, say.");
         b.method("float get_blendBy() const property", NX_OBJ_LAST(getBlendBy), "Where along the line of `animateBlend` it is.");
         b.method("void set_blendBy(float) property", NX_OBJ_LAST(setBlendBy), "Where along the line of `animateBlend` it is: its speed, say.");
         b.method("bool animateLayer(const string &in name, const string &in bone, bool loop = true, float change = 0.25)", NX_OBJ_LAST(entityAnimateLayer), "Plays an animation over one bone and those that hang from it, on top of the rest, as waving while walking: \"chest\" for the top half. Comes in over some seconds. Asking again for what is playing does nothing. False if either isn't there.");
@@ -1239,6 +1550,14 @@ namespace nx
         b.method("bool reach(const string &in bone, const Vec3 &in place, float amount = 1)", NX_OBJ_LAST(entityReach), "Bends a bone and the one above it, over whatever the animation does, so that the bone's end touches a place: \"hand.r\" on a lever, \"foot.l\" on a step. Its end is where the bone below it starts, or as far again as it is from the one above. Up to four at once; amount 0 lets one go, smoothly, and it can be asked every update as the place moves. False if the bone isn't there.");
         b.method("bool ragdoll(bool limp, const Vec3 &in push = Vec3(), float change = 0.6f)", NX_OBJ_LAST(entityRagdoll), "Goes limp: a body for each bone of its model that moves some of its skin, pinned where the bones meet and swinging only so far, falls as it is pushed, sent off at a speed as well as how it was moving; its own collider isn't there meanwhile, and what hits a body hits it. `push` on it then pushes the body nearest the place. false gets it up again, into whatever it plays, over some seconds. False if its model doesn't bend.");
         b.method("bool get_ragdolled() const property", NX_OBJ_LAST(getRagdolled), "Whether it is limp.");
+        b.method("bool cloth(uint columns, uint rows, float width, float height, const string &in pins = \"top\", float weight = 0.3f)", NX_OBJ_LAST(entityCloth), "Makes it a sheet of cloth, so many metres wide and high, of columns by rows of points (2 to 64 each way): hanging down from where it is across its own x, facing its +z, it falls, blows in the wind, drapes over what has a collider and the land, and pushes what moves a little. pins holds its top edge, its left edge (a flag), its top corners, or none of it; moving the entity moves what is pinned to it. weight is kilograms a square metre: 0.3 a curtain, 0.1 silk, 1 a heavy canvas. Its texture and color work as a mesh's. False if there is no room.");
+        b.method("bool pinCloth(uint column, uint row, Entity@ to = null)", NX_OBJ_LAST(entityPinCloth), "Holds one of its points where it is now, moving with another entity (a hand, a pole, a cart) or, with null, with the cloth's own entity. False if it isn't cloth or there is no such point.");
+        b.method("bool unpinCloth(uint column, uint row)", NX_OBJ_LAST(entityUnpinCloth), "Lets one of its points go: it falls with the rest.");
+        b.method("bool get_isCloth() const property", NX_OBJ_LAST(getIsCloth), "Whether it is cloth.");
+        b.method("bool softBody(const string &in shape = \"ball\", const Vec3 &in size = Vec3(1, 1, 1), float mass = 1, float stiffness = 0.5f, float pressure = 1, uint detail = 6)", NX_OBJ_LAST(entitySoftBody), "Makes it soft: a ball or a box so many metres across each way, of mass kilograms, its skin points held together by springs and filled as a balloon is. It falls, bounces, wobbles and settles, kept out of what has a collider, the land and other soft things, pushing what moves. stiffness is 0 to 1: 0.1 a water balloon, 0.4 a jelly, 0.9 a rubber ball. pressure is how full it is kept, 1 as it was made; more blows it up. detail is squares along each edge, 2 to 12. It moves and turns its entity as it goes, and moving the entity moves it. Its texture and color work as a mesh's. False if there is no room.");
+        b.method("bool softPush(const Vec3 &in motion)", NX_OBJ_LAST(entitySoftPush), "Adds to how all of a soft body moves, metres a second: a jump, a throw. False if it isn't soft.");
+        b.method("bool softPoke(const Vec3 &in place, const Vec3 &in motion, float reach = 0.3f)", NX_OBJ_LAST(entitySoftPoke), "Adds to how the soft body's skin moves near a place, metres a second, less further out to reach: a finger, a blow. False if it isn't soft.");
+        b.method("bool get_isSoft() const property", NX_OBJ_LAST(getIsSoft), "Whether it is a soft body.");
 
         b.method("Vec3 get_motion() const property", NX_OBJ_LAST(getMotion), "Metres a second.");
         b.method("void set_motion(const Vec3 &in) property", NX_OBJ_LAST(setMotion), "Sets it going.");
@@ -1288,9 +1607,15 @@ namespace nx
         b.function("void ambient(const Color &in sky, const Color &in ground)", NX_FN(spaceAmbient), "Light from everywhere: on what faces up, and on what faces down.");
         b.function("void sky(const Color &in top, const Color &in horizon)", NX_FN(spaceSky), "Draws a sky, with the sun in it. Without one, what is on the canvas already is behind.");
         b.function("void occlusion(float strength = 1, float radius = 0.6)", NX_FN(spaceOcclusion), "Darkens corners, creases and what is under things, as light reaches them less: ambient occlusion, from how far away each pixel is, within so many metres. 0 for none. Where `depthEffects`.");
-        b.function("void reflections(float strength = 0.6)", NX_FN(spaceReflections), "Shows what is around in what faces up, wet floors and still water, where it is on the screen: screen-space reflections. 0 for none. Where `depthEffects`.");
+        b.function("void reflections(float strength = 0.6, float sky = 0)", NX_FN(spaceReflections), "Shows what is around in what faces up, wet floors and still water, where it is on the screen: screen-space reflections. 0 for none. sky, 0 to 1, shows the sky's colours where what would be reflected isn't on the screen. Where `depthEffects`.");
+        b.function("void puddles(float cover, float size = 3, float rain = 0)", NX_FN(spacePuddles), "With reflections: what faces up is wet, darker and reflecting a little, with puddles lying over cover of it (0 to 1; 0, the default, reflects all of it alike), about size metres across, that reflect as mirrors; rain, 0 to 1, rings spreading on them as drops fall.");
         b.function("void focus(float distance, float depth = 1, float blur = 10, float falloff = 6, float bokeh = 1)", NX_FN(spaceFocus), "Depth of field: sharp at so many metres and depth either side, blurred further from it, most so falloff metres on, by blur pixels across (at 720 high); the brightest spread into round bokeh, by bokeh. A distance of 0 for none. Where `depthEffects`.");
+        b.function("void skinScatter(float strength = 1, float width = 0.004f)", NX_FN(spaceSkinScatter), "Light spread under skin: on what is lit as skin, its light blurred a little across it, red furthest, as far as width metres on the skin, so its shadows' edges glow and it looks soft rather than painted. Strength 0 to 1, 0 for none. Where `depthEffects`; not into pictures.");
         b.function("void autoExposure(float brightness = 0.4, float range = 2.5, float speed = 2)", NX_FN(spaceExposure), "Makes the view brighter or darker, gradually, toward an average brightness (0 to 1), by as much as range times either way, as eyes adjust going in and out of the dark. 0 for none. Where `depthEffects`.");
+        b.function("bool get_manyLights() property", NX_FN(spaceManyLights), "Whether a view may have many lights.");
+        b.function("void set_manyLights(bool) property", NX_FN(spaceSetManyLights), "Many lights: up to 128 in a view, each part of the picture lit by as many as 32 of those that reach it, where the GPU can (Direct3D 11 and 12, Vulkan, Metal, OpenGL). Off at first, and elsewhere: the 16 nearest, each thing lit by its 8 strongest.");
+        b.function("uint get_moreShadows() property", NX_FN(spaceMoreShadows), "How many more lights cast shadows.");
+        b.function("void set_moreShadows(uint) property", NX_FN(spaceSetMoreShadows), "More lights' shadows: besides the nearest spotlight and light all round that cast them, as many more of the nearest lights that cast shadows (Entity::light's shadows), each in tiles of a map of their own: a spotlight takes 1, a light all round 6, of 16. 0 at first; where the GPU has them, as manyLights.");
         b.function("bool get_showShapes() property", NX_FN(spaceShowShapes), "Whether colliders are drawn.");
         b.function("void debugLine(const Vec3 &in from, const Vec3 &in to, const Color &in color = White)", NX_FN(spaceDebugLine), "A line in space, drawn by Space::draw until the script asks for others in a later update: ask for them each update, as things move. For seeing what a script does: where it aims, what it sees. Up to 20000 lines.");
         b.function("void debugRay(const Vec3 &in from, const Vec3 &in way, const Color &in color = White)", NX_FN(spaceDebugRay), "An arrow from a place along a direction, as long as it is.");
@@ -1305,10 +1630,42 @@ namespace nx
         b.function("bool get_copyDetail() property", NX_FN(spaceCopyDetail), "Whether each copy has a level of detail of its own, by how big it looks, and is left out when too small to see, as an entity of its own is. Off at first: every copy at its entity's level, and all drawn.");
         b.function("void set_copyDetail(bool) property", NX_FN(spaceSetCopyDetail), "Turns it on or off, at any time.");
         b.function("bool get_copiesAtOnce() property", NX_FN(spaceCopiesAtOnce), "Whether an entity's copies are drawn all at once here, as on Windows, Linux and macOS, or one after another, as on the Xboxes: the same either way, only slower.");
+        b.function("bool get_tessellates() property", NX_FN(spaceTessellates), "Whether this GPU cuts triangles into more as it draws them, for Entity.tessellate: Direct3D 11 and 12, Vulkan where the GPU has tessellationShader, OpenGL 4, Metal and the Xbox 360 (a whole draw cut evenly, up to 15).");
         b.function("bool get_depthEffects() property", NX_FN(spaceSeesDepth), "Whether this GPU can do occlusion, reflections, focus and autoExposure, and depthAt in picture effects: everywhere but the original Xbox.");
         b.function("void fog(const Color &in color, float start, float end)", NX_FN(spaceFog), "Hides what is far away.");
+        b.function("void haze(float thickness, const Color &in color = White, float height = 0, float thinning = 0)", NX_FN(spaceHaze), "Air that light shows in: the sun's in shafts where shadows fall across it, and each light's, a spotlight's as a cone. How thick it is, how much of the light a metre of it scatters (0.01 a haze, 0.1 a thick smoke; 0 for none); the colour it scatters; and above a height, how fast it thins, a metre (0: not at all). Where the GPU can't (hazes), fog of its colour, if there is no other fog. Gone when the screen changes.");
+        b.function("bool get_hazes() property", NX_FN(spaceHazes), "Whether this GPU draws haze as it is, light in it: everywhere but the original Xbox and the Xbox 360, where it is fog.");
+        b.function("float get_hazeAhead() property", NX_FN(spaceHazeAhead), "How much more of the light haze sends on ahead than back, 0 (as much every way) to 0.95; 0.6 at first, so it shines most looking toward the light.");
+        b.function("void set_hazeAhead(float) property", NX_FN(spaceSetHazeAhead), "Sets it.");
+        b.function("uint get_hazeSteps() property", NX_FN(spaceHazeSteps), "How many steps haze is worked out in along the way to each pixel, 4 to 64: 24 at first; fewer is faster and grainier.");
+        b.function("void set_hazeSteps(uint) property", NX_FN(spaceSetHazeSteps), "Sets them.");
+        b.function("float get_hazeReach() property", NX_FN(spaceHazeReach), "How far, in metres, haze is worked out over the sky: 120 at first.");
+        b.function("void set_hazeReach(float) property", NX_FN(spaceSetHazeReach), "Sets it.");
+        b.function("void planet(uint seed, float radius, float height, float sea = 0)", NX_FN(spacePlanet), "A whole planet, round: land and sea over a ball of so many metres, its land up to about height above and below that, the sea at sea metres. Seen from orbit to a few metres up, finer where the camera is near; the same land at every distance. Its middle is at planetPlace, 0, 0, 0 at first. Gone when the screen changes.");
+        b.function("void clearPlanet()", NX_FN(spaceClearPlanet), "Takes it away.");
+        b.function("bool get_hasPlanet() property", NX_FN(spaceHasPlanet), "Whether there is one.");
+        b.function("Vec3 get_planetPlace() property", NX_FN(spacePlanetPlace), "Where its middle is.");
+        b.function("void set_planetPlace(const Vec3 &in) property", NX_FN(spaceSetPlanetPlace), "Moves it: to keep the camera near 0, 0, 0 and the planet moving instead, as is best far from the middle.");
+        b.function("Quat get_planetTurn() property", NX_FN(spacePlanetTurn), "How it is turned about its middle.");
+        b.function("void set_planetTurn(const Quat &in) property", NX_FN(spaceSetPlanetTurn), "Turns it: to spin it through its day.");
+        b.function("float get_planetRadius() property", NX_FN(spacePlanetRadius), "Metres from its middle to 0 height.");
+        b.function("float get_planetSea() property", NX_FN(spacePlanetSea), "How high the sea is, from the radius.");
+        b.function("float planetHeight(const Vec3 &in direction)", NX_FN(spacePlanetHeight), "How high the land is toward a direction from its middle, in its own frame (before its turn): metres from the radius, below the sea too. The same as is drawn: for land made around a landing place with endlessLand, so that it matches.");
+        b.function("float planetAltitude(const Vec3 &in at)", NX_FN(spacePlanetAltitude), "How high a place is above the land or the sea under it.");
+        b.function("void planetColors(const Color &in sand, const Color &in grass, const Color &in rock, const Color &in snow, const Color &in shallow, const Color &in deep)", NX_FN(spacePlanetColors), "Its colours: sand by the sea, grass above, rock high up and where it is steep, snow on the tops and toward the poles, and the sea shallow and deep. Made again.");
+        b.function("float get_planetDetail() property", NX_FN(spacePlanetDetail), "How fine it is near the camera: 1 at first, 2 twice as fine, from 0.25 to 4.");
+        b.function("void set_planetDetail(float) property", NX_FN(spaceSetPlanetDetail), "Sets it.");
+        b.function("void planetAir(float thickness, const Color &in scatter = Color(0.175, 0.41, 1), float haze = 1)", NX_FN(spacePlanetAir), "Air around it, so many metres thick (0 for none): the sky blue from the ground and a blue rim from orbit, red at sunset, and the land faded with distance. scatter is how much of each colour it scatters (Earth's, blue first, to begin with); haze is the dust that whitens it toward the sun. Where the GPU sees depth.");
+        b.function("void planetClouds(float cover, float height, float speed = 10)", NX_FN(spacePlanetClouds), "Clouds in its air: how much of the sky they cover, 0 (none) to 1, how many metres up, and how fast they go, metres a second. Lit by the sun through the air, with their shadows on the land.");
+        b.function("uint get_planetPieces() property", NX_FN(spacePlanetPieces), "How many pieces of it were drawn last frame.");
+        b.function("uint get_planetWaiting() property", NX_FN(spacePlanetWaiting), "How many are being made.");
+        b.function("float get_motionBlur() property", NX_FN(spaceMotionBlur), "How much everything is blurred along the way it moves across the screen as the camera moves: 1 as far as it moved in a frame, 0 (as at first) not at all, up to 4. Where the GPU sees depth, for a view of the whole screen in perspective; not with AntialiasMsaa.");
+        b.function("void set_motionBlur(float) property", NX_FN(spaceSetMotionBlur), "Sets it.");
+        b.function("bool get_objectMotion() property", NX_FN(spaceObjectMotion), "Whether AntialiasTaa and motionBlur follow what moves by itself as well as the camera: a car, a ball, someone walking, each as it moves as a whole, up to 16 on the screen at once, those that show it most. Off at first.");
+        b.function("void set_objectMotion(bool) property", NX_FN(spaceSetObjectMotion), "Sets it.");
         b.function("void grass(Model@+ tuft, float perSquareMetre = 3, float distance = 30)", NX_FN(spaceGrass), "Grows tufts of a model over the land near the camera, where it is green, flat enough and dry, coloured as the land is there; they bend in the wind. null for none.");
         b.function("bool navigate(const Vec3 &in middle, float size, float cell = 1, float climb = 0.6f, uint groups = 0xFFFD)", NX_FN(spaceNavigate), "Works out where things can walk, in squares over a part of the world as it is now: what is under each square, of the groups given (all but group 1, those that walk, unless told otherwise), not too steep and not under water; a step from one to the next no higher than a climb. Up to 256 squares a side. Again if the world changes.");
+        b.function("bool navigate(const Vec3 &in middle, float size, float cell, float climb, uint groups, uint floors, float headroom = 1.8f)", NX_FN(spaceNavigateFloors), "The same with up to `floors` floors over each square (8 at most), one above another: a building's storeys, a bridge over a road, a balcony. Each must have headroom over it, up to what is above it. Ways go between them where they meet within a climb, by ramps and stairs, and `findPath` and `walkable` go by the floor nearest the height of the place given. Each floor more takes as much room again.");
         b.function("bool path(const Vec3 &in from, const Vec3 &in to, array<Vec3>@+ way)", NX_FN(spacePath), "The way from one place to another, round what is in the way, made as straight as it can be: the places to go through, the first where it starts. False if the end can't be reached, and then the way as near to it as can be got.");
         b.function("bool walkable(const Vec3 &in at)", NX_FN(spaceWalkable), "Whether something can walk there, as `navigate` worked it out.");
         b.function("Vec3 nearestWalkable(const Vec3 &in at)", NX_FN(spaceNearestWalkable), "The nearest place that can be walked on, or the place itself if there is none.");
@@ -1320,6 +1677,30 @@ namespace nx
         b.function("void set_lines(bool) property", NX_FN(spaceSetLines), "Draws only those, to see how things are made.");
         b.function("void shadows(float strength, float distance = 40)", NX_FN(spaceShadows), "How dark they are, 0 to 1, and how far they reach. Simple ones are drawn where the GPU can't do real ones.");
         b.function("bool get_hdr() property", NX_FN(spaceGetHdr), "Whether it is drawn in light brighter than white.");
+        b.function("bool bakeLight(const Vec3 &in middle, const Vec3 &in size, float spacing = 2)", NX_FN(spaceBakeLight), "Finds the light from all round at places every `spacing` metres over a box `size` across round `middle`: light probes. Each draws what it sees six ways, so the sky, the sun and lights, and what they light, colour it; then all again, lit by what was found, for light that bounces twice. A few are done each frame as the space is drawn (`lightBaking`, `lightBaked`). Then each thing is lit from all round by those near it, in place of `ambient`: a red wall's light on the floor beside it, a room darker than the open air. Those inside the land or a collider are left out. False if there would be none, or more than 32768.");
+        b.function("bool get_lightBaking() property", NX_FN(spaceLightBaking), "Whether `bakeLight` is still going.");
+        b.function("float get_lightBaked() property", NX_FN(spaceLightBaked), "How far `bakeLight` has gone, 0 to 1; 1 when it is done.");
+        b.function("string lightProbeText()", NX_FN(spaceLightProbeText), "The light probes found, as JSON, to keep: `Assets::write(\"asset:yard-light.json\", Space::lightProbeText())`. Empty if there are none.");
+        b.function("bool useLightProbes(const string &in json)", NX_FN(spaceUseLightProbes), "Light probes kept before, so they needn't be found again: `Space::useLightProbes(Assets::read(\"asset:yard-light.json\"))`. False if it isn't them.");
+        b.function("void forgetLight()", NX_FN(spaceForgetLight), "No more light probes: things are lit by `ambient` again. They go when the screen changes, too.");
+        b.function("bool get_lightProbes() property", NX_FN(spaceGetLightProbes), "Whether light probes light things, where there are any. On at first.");
+        b.function("void set_lightProbes(bool) property", NX_FN(spaceSetLightProbes), "Off, things are lit by `ambient` as before, and the probes are kept for when it is on.");
+        b.function("uint get_lightProbeCount() property", NX_FN(spaceLightProbeCount), "How many light probes there are.");
+        b.function("bool get_lightProbesEachPixel() property", NX_FN(spaceGetProbesEachPixel), "Whether each pixel is lit by the light probes round it, where the GPU can (Windows, Linux and macOS), rather than each thing by those round its middle: a long wall lit along its length, the floor redder only near a red wall. On at first.");
+        b.function("void set_lightProbesEachPixel(bool) property", NX_FN(spaceSetProbesEachPixel), "Off, each thing is lit by the light probes round its middle, as on the Xboxes.");
+        b.function("int reflectionBox(const Vec3 &in low, const Vec3 &in high, const Vec3 &in from, Pixels@+ picture = null)", NX_FN(spaceReflectionBox), "A box of the world, from low to high, in which what shines (lit physically, by `Entity::material`) shows a picture all round, seen from `from`, in place of the sky, as if on the box's walls: a polished floor shows the room it is in, where it is. Without a picture, one is taken of the space as drawn, from `from`, in a frame soon, after any light probes being found (`reflectionsTaking`); or give one kept before, `Assets::pixels(\"asset:hall.png\")`. Where the GPU shows them (`canReflect`): not the Xboxes. Up to 16; where boxes overlap, the smallest that a thing's middle is in. Its number, or -1 if there are 16, or the box is empty.");
+        b.function("void retakeReflections()", NX_FN(spaceRetakeReflections), "Every box's picture taken again, but those given: after the room has changed.");
+        b.function("bool get_reflectionsTaking() property", NX_FN(spaceReflectionsTaking), "Whether boxes' pictures are still to be taken: one a frame.");
+        b.function("void forgetReflections()", NX_FN(spaceForgetReflections), "No more reflection boxes: what shines shows the sky again. They go when the screen changes, too.");
+        b.function("uint get_reflectionBoxCount() property", NX_FN(spaceReflectionBoxCount), "How many reflection boxes there are.");
+        b.function("Pixels@ reflectionPicture(int box)", NX_FN(spaceReflectionPicture), "A box's picture, to keep: `Space::reflectionPicture(0).save(\"saved:hall.png\")`, then put with the screen's files to give to `reflectionBox`. Null until it is taken, or where the GPU can't read one back.");
+        b.function("bool get_canReflect() property", NX_FN(spaceCanReflect), "Whether this GPU shows reflection boxes: on Windows, Linux and macOS, not the Xboxes, where what shines shows the sky as before and no pictures are taken.");
+        b.function("bool get_reflectionBoxes() property", NX_FN(spaceGetReflectionBoxes), "Whether reflection boxes are shown in what shines. On at first.");
+        b.function("void set_reflectionBoxes(bool) property", NX_FN(spaceSetReflectionBoxes), "Off, what shines shows the sky as before, and the boxes are kept.");
+        b.function("bool relight(float seconds = 4, uint perFrame = 16)", NX_FN(spaceRelight), "Keeps finding the light probes' light again as the frames go, each where it is, once every `seconds`, lit by what was found before: for light that changes, the sun going round, a door opening, a lamp lit. No more than `perFrame` a frame (up to 16): each is six small views of the space, so fewer on the Xboxes. After each time round, every reflection box's picture is taken again too. False if there are no probes to find (`bakeLight` or `useLightProbes` first); 0 seconds stops.");
+        b.function("bool get_relighting() property", NX_FN(spaceRelighting), "Whether `relight` is going.");
+        b.function("bool get_lightProbesInPixels() property", NX_FN(spaceProbesInPixels), "Whether pixels are lit by the light probes round them now: there are some, they and `lightProbesEachPixel` are on, and the GPU can.");
+        b.function("Color lightAt(const Vec3 &in place, const Vec3 &in facing = Vec3(0, 1, 0))", NX_FN(spaceLightAt), "The light from all round on what faces that way there, as things are lit: from the light probes, or else `ambient`. For a sprite or a particle to be lit as what is beside it.");
         b.function("bool get_rayTracing() property", NX_FN(spaceGetRays), "Whether it is asked to be traced by rays.");
         b.function("void set_rayTracing(bool) property", NX_FN(spaceSetRays), "Traces it by rays, where the GPU can (`canTrace`): the sun and every light cast shadows, softened by how wide each is (`raySunSize`, `rayLightSize`), from what is out of view too, corners are darkened (`rayOcclusion`), and with `rayReflections`, what is smooth and lit physically shows what is really around it. Elsewhere it is drawn as it was. A game that lets the player choose keeps the choice itself.");
         b.function("bool get_rayReflections() property", NX_FN(spaceGetRayReflections), "Whether rays show what is around in what is smooth, with `rayTracing`. On at first.");
@@ -1362,10 +1743,13 @@ namespace nx
         b.function("bool voxelRay(const Vec3 &in from, const Vec3 &in to, Vec3 &out cell, Vec3 &out face, Vec3 &out hit)", NX_FN(spaceVoxelRay), "The first block on a line, which way the face it meets looks, and where: cell plus face is where a new block would go.");
         b.function("uint voxelChunks()", NX_FN(spaceVoxelChunks), "How many chunks of 16 blocks each way have anything in them.");
         b.function("uint voxelsWaiting()", NX_FN(spaceVoxelsWaiting), "How many chunks are still to be made into triangles: a few are, each frame.");
-        b.function("void waterStyle(const string &in style)", NX_FN(spaceWaterStyle), "How the water moves and looks: calm, sea, choppy, storm or cartoon.");
+        b.function("void waterStyle(const string &in style)", NX_FN(spaceWaterStyle), "How the water moves and looks: calm, sea, choppy, storm, cartoon, or ocean: open sea, waves of every length a wind makes.");
         b.function("void waterWaves(float height = 0.18f, float length = 9, float speed = 1, float choppy = 0.2f)", NX_FN(spaceWaterWaves), "How high the waves are, how long from one to the next, how fast as waves that long go, and how sharp their crests: 0 round, 1 pointed.");
         b.function("void waterColors(const Color &in shallow, const Color &in deep)", NX_FN(spaceWaterColors), "Its colour where it is shallow and where it is deep; alpha is how much it hides.");
         b.function("void waterFoam(float shore = 1, float crests = 0)", NX_FN(spaceWaterFoam), "How much foam where it meets the land, and on the tops of waves.");
+        b.function("void waterOcean(float wind = 11, float direction = 25, float choppy = 1)", NX_FN(spaceWaterOcean), "An open ocean: waves of every length a wind this strong (metres a second) makes, blowing toward a direction (degrees about y, 0 toward +z), their crests as sharp as choppy (0 round, about 1 as the sea has them), with foam where they break. Another wind's sea comes in over a second as the one before fades out. A wind of 0 goes back to waterWaves' four trains. On the CPU, the same everywhere.");
+        b.function("float waterHeight(float x, float z)", NX_FN(spaceWaterHeight), "The water's surface at a place, waves and all, as it was last drawn (in open water; shallows aren't taken in). Below -900000 if there is no water. To float things on it.");
+        b.function("Vec3 waterNormal(float x, float z)", NX_FN(spaceWaterNormal), "Which way the water's surface faces at a place, as it was last drawn: up, tipped by the waves.");
         b.function("void land(uint seed, uint squares, float spacing, float height, float roughness = 0.5, bool island = false)", NX_FN(spaceLand), "Makes hills: so many squares each way (a multiple of 64, up to 256), metres to a square, and about how high. An island goes down all round, to below 0.");
         b.function("void landFrom(const Pixels@+ heights, float spacing = 1, float height = 20)", NX_FN(spaceLandFrom), "Makes land as a picture says: the brighter, the higher, from 0 to so many metres. A pixel to each square, up to 256 each way, its middle at 0, 0. Raise, flatten and paint it as any land.");
         b.function("void endlessLand(uint seed, float spacing, float height, float roughness = 0.5, uint reach = 5)", NX_FN(spaceEndless), "The same without end: regions of 32 squares are made in the background as the camera comes near, up to so many away, and go when it leaves.");
@@ -1419,6 +1803,8 @@ namespace nx
         b.function("void set_orthographic(float) property", NX_FN(spaceOrthographic), "Sets it; 0 for perspective. Looks that read depth (occlusion, reflections, focus, exposure, depthAt) are for perspective.");
         b.function("float get_roll() property", NX_FN(spaceGetRoll), "Degrees the camera is rolled about the way it looks, clockwise as it sees: a plane banking, a car leaning into a bend.");
         b.function("void set_roll(float) property", NX_FN(spaceRoll), "Rolls it; 0, as at first, keeps it level.");
+        b.function("Vec3 get_cameraUp() property", NX_FN(spaceCameraUp), "Which way is up for the camera before it is rolled: Vec3(0, 1, 0) at first.");
+        b.function("void set_cameraUp(const Vec3 &in) property", NX_FN(spaceSetCameraUp), "Sets it: on a planet, away from its middle, so that the horizon is level wherever on it the camera is.");
         b.function("uint get_drawn() property", NX_FN(spaceDrawn), "How many entities were drawn last.");
         b.function("uint drawnAt(uint level)", NX_FN(spaceDrawnAt), "How many at a level of detail: 0 is all of it, 2 the least.");
         b.function("uint get_hidden() property", NX_FN(spaceHidden), "How many were out of sight or too small.");
