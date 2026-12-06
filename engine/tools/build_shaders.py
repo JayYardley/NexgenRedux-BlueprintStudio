@@ -17,11 +17,15 @@ FILES = {
     "mesh": [("meshVs", "meshVs", "vs_4_0"), ("meshPs", "meshPs", "ps_4_0"), ("shadowVs", "shadowVs", "vs_4_0"), ("meshCopiesVs", "meshCopiesVs", "vs_4_0"), ("shadowCopiesVs", "shadowCopiesVs", "vs_4_0"),
              ("screenVs", "screenVs", "vs_4_0"), ("skyPs", "skyPs", "ps_4_0"), ("fieldPs", "fieldPs", "ps_4_0")],
     "post": [("blurPs", "blurPs", "ps_4_0"), ("copyPs", "copyPs", "ps_4_0"), ("gradePs", "gradePs", "ps_4_0"), ("occlusionPs", "occlusionPs", "ps_4_0"), ("occludePs", "occludePs", "ps_4_0"),
-             ("reflectPs", "reflectPs", "ps_4_0"), ("focusPs", "focusPs", "ps_4_0"), ("meterPs", "meterPs", "ps_4_0"), ("exposePs", "exposePs", "ps_4_0"),
-             ("tonemapPs", "tonemapPs", "ps_4_0")],
+             ("reflectPs", "reflectPs", "ps_4_0"), ("focusPs", "focusPs", "ps_4_0"), ("scatterPs", "scatterPs", "ps_4_0"), ("meterPs", "meterPs", "ps_4_0"), ("exposePs", "exposePs", "ps_4_0"),
+             ("tonemapPs", "tonemapPs", "ps_4_0"), ("presentPs", "presentPs", "ps_4_0")],
     "swarm": [("swarmStepPs", "swarmStepPs", "ps_4_0"), ("swarmFreshVs", "swarmFreshVs", "vs_4_0"), ("swarmFreshPs", "swarmFreshPs", "ps_4_0"),
               ("swarmVs", "swarmVs", "vs_4_0"), ("swarmPs", "swarmPs", "ps_4_0")],
 }
+
+
+# Tessellation's, shader model 5.0: for feature level 11 only, so compiled apart, with NX_TESS.
+TESS = [("meshTessVs", "meshTessVs", "vs_5_0"), ("meshHs", "meshHs", "hs_5_0"), ("meshDs", "meshDs", "ds_5_0")]
 
 
 # Direct3D 12's with rays: shader model 6.5, compiled by dxc.
@@ -66,6 +70,11 @@ def main():
                 subprocess.run([fxc, "/nologo", "/T", profile.replace("_4_0", "_5_0"), "/E", entry, "/O3", "/WX", "/Qstrip_debug",
                                 "/Qstrip_reflect", "/Fo", str(binary), str(SHADERS / (file + ".hlsl"))], check=True)
                 twelve.append(array(name, binary.read_bytes()))
+        for name, entry, profile in TESS:
+            binary = pathlib.Path(tmp) / (name + ".cso")
+            subprocess.run([fxc, "/nologo", "/T", profile, "/E", entry, "/D", "NX_TESS", "/O3", "/WX", "/Qstrip_debug",
+                            "/Qstrip_reflect", "/Fo", str(binary), str(SHADERS / "mesh.hlsl")], check=True)
+            twelve.append(array(name, binary.read_bytes()))
         # And with rays (DXR 1.1's ray queries, shader model 6.5, by dxc, signed by its dxil.dll): what space draws.
         dxc = find_dxc()
         for name, entry, profile in RAYS:
@@ -85,6 +94,11 @@ def main():
                 binary = pathlib.Path(tmp) / (name + ".cso")
                 subprocess.run([fxc, "/nologo", "/T", profile, "/E", entry, "/O3", "/WX", "/Qstrip_debug",
                                 "/Qstrip_reflect", "/Fo", str(binary), str(SHADERS / (file + ".hlsl"))], check=True)
+                out.append(array(name, binary.read_bytes()))
+            for name, entry, profile in (TESS if file == "mesh" else []):
+                binary = pathlib.Path(tmp) / (name + ".cso")
+                subprocess.run([fxc, "/nologo", "/T", profile, "/E", entry, "/D", "NX_TESS", "/O3", "/WX", "/Qstrip_debug",
+                                "/Qstrip_reflect", "/Fo", str(binary), str(SHADERS / "mesh.hlsl")], check=True)
                 out.append(array(name, binary.read_bytes()))
         out.append("}")
         target = SHADERS / (file + "_shaders.h")

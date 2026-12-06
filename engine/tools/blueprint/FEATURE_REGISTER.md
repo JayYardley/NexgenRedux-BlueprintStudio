@@ -1006,3 +1006,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Individual clip player rate and restart (development)
 
 - Exact 51c7552 Quick 47468994511 and Windows 47468994588 passed. Independent clip player rates persist in optional clipRate field with validated 0.25–4 range; selector and existing visible stable node ID enable targeted playback. Native graph compiler retains stable IDs through topological lowering; bind maps independent clip IDs, playback owns a bounded per-step elapsed-origin array, no extra pose buffers. New Studio gameplay restart node and Entity method target only active/bound graph, refresh skin, preserve base phase and outgoing crossfade clock. No pending retrigger queue, no automatic blend activation or dynamic rates. Tests cover serialization, invalid rates, generated source, script signatures, native per-clip restart, per-instance origin, seek reset and actor pose refresh. Catalogue 2074, upstream reference fixtures unchanged. Exact CI pending; additive poses, IK, root motion, notifications and hardware validation outstanding. No numbered release.
+
+### Upstream 1.0.5 staging (not build ready)
+
+- Compare exact common ancestor 0ff0fec to d1e0f9b: 81 commits, 106 changed paths. Stage 71 exact upstream-only blobs on isolated staging branch; 33 overlaps and 2 submodule pins held. See UPSTREAM_1_0_5_INTEGRATION.md. Preserve production/development head; no upstream merge parent until all conflicts reconciled. No build, release or hardware acceptance claimed.

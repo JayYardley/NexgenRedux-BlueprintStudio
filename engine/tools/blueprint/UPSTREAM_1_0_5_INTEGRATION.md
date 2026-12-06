@@ -1,0 +1,124 @@
+# Upstream 1.0.5 integration staging — NOT BUILD READY
+
+Beta 9 base: 43019ff91ce4d5c2355316bb06263f6962f05172
+Upstream target: d1e0f9b484db317c487d04dd28a02b90108d3267
+Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
+
+81 incoming commits, 106 changed paths. Partial staging only; do not promote or publish until all overlaps and media pins are reconciled, actual merge parent recorded and exact verification passes.
+
+## Exact upstream-only blob changes (71)
+
+- VERSION
+- docs/Guide.md
+- engine/assets/geometry.cpp
+- engine/assets/geometry.h
+- engine/assets/import.cpp
+- engine/assets/import.h
+- engine/assets/import_fbx.cpp
+- engine/assets/model.cpp
+- engine/assets/model.h
+- engine/base/curve.cpp
+- engine/base/math.cpp
+- engine/base/math.h
+- engine/base/utf8.h
+- engine/canvas/canvas.cpp
+- engine/cmake/CheckCookModel.cmake
+- engine/cmake/CheckCookSettings.cmake
+- engine/gpu/common.h
+- engine/gpu/d3d11/shaders/mesh_shaders.h
+- engine/gpu/d3d11/shaders/post.hlsl
+- engine/gpu/d3d11/shaders/post_shaders.h
+- engine/gpu/d3d12/d3d12_shaders.h
+- engine/gpu/d3d9/d3d9_device.cpp
+- engine/gpu/d3d9/d3d9_shaders.h
+- engine/gpu/d3d9/space_shaders360.h
+- engine/gpu/gl/space_shaders.h
+- engine/gpu/null/null_device.cpp
+- engine/gpu/spirv/shader_compiler.cpp
+- engine/gpu/spirv/shader_compiler.h
+- engine/gpu/windows_display.h
+- engine/platform/android/AndroidManifest.xml
+- engine/platform/android/platform_android.cpp
+- engine/scene/cards.cpp
+- engine/scene/cloth.cpp
+- engine/scene/convex.cpp
+- engine/scene/fields.cpp
+- engine/scene/hulls.cpp
+- engine/scene/land_shape.cpp
+- engine/scene/light_bake.cpp
+- engine/scene/light_probes.cpp
+- engine/scene/light_probes.h
+- engine/scene/mist.cpp
+- engine/scene/nav_grid.cpp
+- engine/scene/nav_grid.h
+- engine/scene/particles3.cpp
+- engine/scene/paths2d.cpp
+- engine/scene/physics.cpp
+- engine/scene/physics3.cpp
+- engine/scene/planet.cpp
+- engine/scene/planet.h
+- engine/scene/sculpt.cpp
+- engine/scene/sharing.cpp
+- engine/scene/soft.cpp
+- engine/scene/touch.h
+- engine/scene/voxels.cpp
+- engine/scene/water.cpp
+- engine/scene/water.h
+- engine/tests/test_base.cpp
+- engine/tests/test_import.cpp
+- engine/tests/test_json.cpp
+- engine/tools/build_shaders.py
+- engine/tools/cook-ui/Cooker.cs
+- engine/tools/cook-ui/MainWindow.axaml
+- engine/tools/cook-ui/MainWindow.axaml.cs
+- engine/tools/cook-ui/ModelWindow.axaml
+- engine/tools/cook-ui/ModelWindow.axaml.cs
+- engine/tools/cook-ui/README.md
+- engine/tools/cook/cook.cpp
+- engine/tools/cook/model.cpp
+- engine/tools/make_media.py
+- engine/tools/make_models.py
+- engine/tools/record/record.py
+
+## Pending overlaps (33)
+
+- [ ] .github/workflows/engine.yml
+- [ ] README.md
+- [ ] docs/ScriptReference.md
+- [ ] engine/CMakeLists.txt
+- [ ] engine/README.md
+- [ ] engine/bindings/bind_json.cpp
+- [ ] engine/bindings/bind_machines.cpp
+- [ ] engine/bindings/bind_space.cpp
+- [ ] engine/bindings/bind_ui.cpp
+- [ ] engine/cmake/CheckSelfContained.cmake
+- [ ] engine/gpu/d3d11/d3d11_device.cpp
+- [ ] engine/gpu/d3d11/shaders/mesh.hlsl
+- [ ] engine/gpu/d3d11/shaders/mesh_source.h
+- [ ] engine/gpu/d3d12/d3d12_device.cpp
+- [ ] engine/gpu/d3d8/d3d8_device.cpp
+- [ ] engine/gpu/gl/gl_device.cpp
+- [ ] engine/gpu/gl/mesh_shaders.h
+- [ ] engine/gpu/gpu.h
+- [ ] engine/gpu/mesh_uniforms.h
+- [ ] engine/gpu/metal/metal_device.mm
+- [ ] engine/gpu/vulkan/vulkan_device.cpp
+- [ ] engine/platform/posix/platform_posix.cpp
+- [ ] engine/platform/windows/platform_windows.cpp
+- [ ] engine/scene/land.cpp
+- [ ] engine/scene/nav.cpp
+- [ ] engine/scene/space.cpp
+- [ ] engine/scene/space.h
+- [ ] engine/scene/world.cpp
+- [ ] engine/tests/rig.h
+- [ ] engine/tests/test_space.cpp
+- [ ] engine/tests/test_ui.cpp
+- [ ] engine/ui/ui.cpp
+- [ ] engine/ui/ui.h
+
+## Held submodules (2)
+
+- [ ] NexgenRedux-Docs: 0d3bead9710922a429c10c03941f2c0c34e8f1b7 -> 0ac34e8980630fd2664200100b4d7f45acf5d0d8
+- [ ] NexgenRedux-Media: bd51a2a45aa57558f651600d5bf2297c1567ba4b -> 1a43e5a7b0e9f828ec38c4509c91c5896ab763f1
+
+Verify permanent educational IDs and asset inventory against new media; regenerate reference catalogue, API catalogues and fixtures. Preserve read-only originals, Studio README policy, release workflows, native pose graph/controller, Studio editor, rendering and lighting functionality. Upstream adds native animation graphs, blend spaces, marks, retargeting, morphs, cloth, soft bodies, ocean/planet, lighting/reflections, tessellation and HDR. Reconcile APIs without removing saved-project compatibility. No numbered release.

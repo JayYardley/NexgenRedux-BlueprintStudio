@@ -16,6 +16,13 @@ namespace nx
         int texture;        // in the model, or -1
         bool twoSided;
         bool indoors;       // of a material whose name begins so: the sun doesn't reach it
+        bool skin;          // of a material whose name begins so: lit as skin
+        bool eye, hair;     // of a material whose name begins so: lit as an eye is, or hair
+        float iris[3];      // an eye's: the middle of its iris in its picture, and how wide it is there (its extras' "iris")
+        bool hairInRed;     // skin's: its metal and roughness map's red says where it is hair (its extras' "hair": "red")
+        // Skin's: three areas of wrinkles, deep in its occlusion map's green, blue and alpha, each as deep as the most
+        // of up to six of the model's morphs (its extras' "wrinkles": three lists of their names); -1 for none.
+        i16 wrinkles[3][6];
         bool see;           // through: drawn after everything solid
         float glow;
         // As glTF's metal and roughness: lit physically where the GPU can. Maps in the model, or -1.
@@ -35,17 +42,35 @@ namespace nx
         char name[24];
     };
 
-    enum class ModelPath : u8 { Place, Turn, Size };
+    enum class ModelPath : u8 { Place, Turn, Size, Shapes };
+
+    // One of a mesh's morph targets: a shape its vertices are moved toward by a weight, as a smile or a blink.
+    struct ModelMorph
+    {
+        char name[32];
+        u32 node;           // whose mesh it is: a channel of weights names the node
+        u32 target;         // which of that mesh's
+        float rest;         // its weight when nothing sets it
+        u32 first, count;   // its deltas
+    };
+
+    // How far one vertex moves at weight 1.
+    struct ModelMorphDelta
+    {
+        u32 vertex;
+        float place[3], normal[3];
+    };
 
     // How one bone changes over time.
     struct ModelChannel
     {
-        u32 bone;
+        u32 bone;           // for Shapes, the node whose mesh's weights it sets
         ModelPath path;
         bool stepped;
         u32 count;
         float* times;
-        float* values;      // 3 or 4 for each time
+        float* values;      // 3 or 4 for each time, or for Shapes one for each target of the mesh
+        u32 width;          // values for each time
     };
 
     struct ModelAnimation
@@ -89,6 +114,8 @@ namespace nx
         GrowArray<ModelChannel, MemTag::General> channels;
         GrowArray<ModelAnimation, MemTag::General> animations;
         GrowArray<ModelWeight, MemTag::General> weights;  // empty: it doesn't bend
+        GrowArray<ModelMorph, MemTag::General> morphs;
+        GrowArray<ModelMorphDelta, MemTag::General> morphDeltas;
         GrowArray<ModelTexture, MemTag::General> textures;
         Vec3 middle;
         float radius = 0;
@@ -118,8 +145,19 @@ namespace nx
         void place(const BonePose* bones, Mat4* out) const;
         // From those, what the vertices are given.
         void finish(const BonePose* bones, Mat4* out) const;
-        // Every vertex of the first level, moved by the bones.
-        void bend(const Mat4* bones, gpu::MeshVertex* out) const;
+        // The weight of each morph at a time of an animation, or at rest for -1: room for morphs.count(). Where
+        // `touched` isn't null, it marks those the animation sets.
+        void sampleShapes(int animation, float time, float* out, bool* touched = nullptr) const;
+        // The first morph of that name, or -1.
+        int findMorph(const char* name) const;
+        // Takes another model's animations (all, or the one called `only`), fitted to its own bones: matched by name,
+        // the same or as the same part of a body (hips, left forearm, ...), and turned as much from how each stands at rest.
+        // Each is added as `prefix` and its name, unless there is one so called. `pairs` may say which of its bones some of
+        // ours are, as "ours=theirs", before any are matched. How many were added; 0 if too few bones match. Not while it
+        // is being drawn.
+        u32 borrow(const ModelData& from, const char* only = nullptr, const char* prefix = "", const char* const* pairs = nullptr, u32 pairCount = 0);
+        // Every vertex of the first level, moved toward its morphs by their weights (if not null), then by the bones.
+        void bend(const Mat4* bones, gpu::MeshVertex* out, const float* shapes = nullptr) const;
     };
 
     // A .glb, or another kind that import.h turns into one, with the files it names read by `read`. nullptr,

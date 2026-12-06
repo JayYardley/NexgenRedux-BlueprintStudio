@@ -594,11 +594,12 @@ Angles are easier to say; turns put together are better as quats.
 | A model | `model`, and `animate("walk")` to play one of its animations, changing smoothly from the last |
 | A simple shape | `shape(SolidBox, Red)`: a box, ball, cylinder, cone, ring, capsule or sheet |
 | A mesh of your own | `mesh`, with a `Mesh` built from boxes, balls and triangles |
-| A soft light | `glow`. `light` is what lights other things all round, `spotlight` what is ahead of it: the eight strongest reach each thing, four on the Xboxes |
+| A soft light | `glow`. `light` is what lights other things all round, `spotlight` what is ahead of it, `panelLight` a softbox: the eight strongest reach each thing, four on the Xboxes |
 
 A model is a glTF (`.glb` or `.gltf`), FBX, OBJ, STL or PLY file, with up to 128 bones and 65536 vertices, and the files it names in its
 own folder. Anything but a `.glb` is turned into one as it loads; the cook tool does it beforehand, and has to for an FBX on the
-original Xbox. FBX and glTF bring bones and animations; OBJ brings materials and pictures; STL and PLY are shapes. The engine makes two simpler versions as it loads,
+original Xbox. FBX and glTF bring bones, animations and blend shapes; OBJ brings materials and pictures; STL and PLY are shapes. `cook model info` says
+what the engine makes of one: its parts and how each is lit, its shapes, its animations and what may not work. The engine makes two simpler versions as it loads,
 and draws those when it is small on the screen. What can't be seen isn't drawn.
 
 `Space::sun`, `ambient`, `sky`, `fog` and `shadows` set the scene. Shadows are the shape of what casts them, on the original Xbox too,
@@ -610,6 +611,33 @@ A model is lit as its glTF materials say, physically: its colour, how metal and 
 metal and roughness, of light of its own, and of how much light reaches it. A polished metal shows the sky, its picture
 (`Space::skyPicture`) or its colours, blurred the rougher it is; a plastic shows a little of it at a slant. The sun and the
 lights near it make highlights that spread as it roughens. Shapes and meshes of your own are lit as `shine` and `glowing` say.
+
+A material whose name begins with `skin` is lit as skin: light goes in and comes out further round, red furthest, so
+the edge between lit and dark is soft and warm rather than a plastic's sharp line. Its highlight is as any other's.
+Where `Space::depthEffects`, `Space::skinScatter` spreads its light a little further, across it after it is drawn, red
+furthest: a few millimetres on the skin, not across an edge or onto what isn't skin. The skin's own freckles and pores
+stay, and its colour bleeds, warm into its shadows. The **Face** screen's head is so lit.
+
+A material whose name begins with `eye` is lit as an eye. Its iris lies deeper than its clear front, so it shifts as
+you look from the side. Its wet front bulges over the iris and catches each light as a small bright spot, and the
+sky too. Its lids shade it away from the iris, most from above. The material's glTF extras say where the iris is in
+its picture, as its middle and its radius, from 0 to 1 across the picture: `"extras": {"iris": [0.263, 0.932, 0.017]}`.
+The **Face** finishes hers as eyes are: a thin film of tears along each lower lid where it meets the eye, a strip of
+glassy, see-through stuff that moves with her lids, and the pink, wet corners inside them, both made by `make_models.py`.
+
+A material whose name begins with `hair` is lit as hair, its strands running down its picture. Light comes round it,
+and its strands shine where the light falls across them (Kajiya and Kay's way). The shine is white, and a second one
+further down the strands takes the hair's own colour. Hair painted on a skin picture can be lit so too: give the
+skin material `"extras": {"hair": "red"}`. The red of its metal and roughness map, which glTF leaves unused, then says
+how much of it is hair at each pixel. The **Face** screen's eyes, hair cards and painted hair are so lit.
+
+Skin can wrinkle as its model's shapes are made: lines across the forehead as the brows lift, creases between them in a
+frown, and lines at the eyes' corners in a squint or a smile. Paint how deep the grooves are, in three areas, in the
+green, blue and alpha of the skin's occlusion map; glTF reads only its red, so keep the red as it was (white if
+nothing is shaded). Then name in the material's extras the shapes that deepen each area, up to six each:
+`"extras": {"wrinkles": [["browInnerUp"], ["browDown_L", "browDown_R"], ["eyeSquint_L", "eyeSquint_R"]]}`. Each area
+is as deep as the most made of its shapes, whether its animations or `morph` make them. Its grooves bend
+the light as a bump would, and are darker inside. The **Face** screen's head wrinkles so.
 
 It is on Windows, Linux, macOS and the Xbox 360. The original Xbox has no shaders for it, nor room for the maps: its models
 are lit as before, and a part with light of its own glows. The **Materials** showcase has plastics and metals from polished
@@ -634,6 +662,34 @@ what is nearest the camera, and the nearest spotlight asked for them casts shado
 round: it sees six ways, as the faces of a cube, each drawn at half the size of the others. On UWP too. Spotlights are on
 every GPU, the original Xbox's own lights among them. The **Spotlights** showcase has them sweeping a stage, a lantern
 wandering among the dancers with its shadows falling every way, and by day the sun's shadows.
+
+A view takes the 16 lights nearest the camera. For more, set `Space::manyLights`: up to 128 in a view, the view cut into
+parts (16 across, 9 down and 24 deep, thinner nearer), and each pixel lit by as many as 32 of the lights that reach its
+part, rather than each thing by its eight strongest. More lights can cast shadows too: `Space::moreShadows` is how many
+more, besides the nearest spotlight and light all round, each drawn in tiles of a map of their own, a spotlight in one and
+a light all round in six, sixteen tiles in all. Both are off at first, and need Direct3D 11 or 12, Vulkan, Metal or
+OpenGL; elsewhere things are lit as before.
+
+```cpp
+Space::manyLights = true;    // a hundred fireflies, each lighting what it passes
+Space::moreShadows = 6;      // four more spotlights and two lanterns with shadows of their own
+```
+
+The **Many lights** showcase has a hundred little lights drifting over a square of columns and dancers, four spotlights
+sweeping it and two lanterns wandering, all casting shadows; Accept and Alternate turn each off to compare.
+
+`panelLight(color, width, height, range)` makes it a panel of light, so many metres across the entity and up it, shining
+the way it faces: a softbox, a window, a lit sign. What is lit physically sees all of it, softly lit by as much of it as
+it can see and with a highlight as wide as the panel, rather than a pinpoint; its colour is how bright it is a metre
+away, brighter nearer. It casts no shadows, so it suits fill light beside a spotlight that does. On the Xbox 360 it is lit
+from its middle, and where things aren't lit physically, the original Xbox among them, it is a spotlight of half all round.
+The **Face** has one, as fill on the side of her face the key light doesn't reach:
+
+```cpp
+Entity@ fill = Space::spawn(Vec3(-0.75f, 0.15f, 0.85f));
+fill.face(Vec3(0.75f, -0.15f, -0.85f));
+fill.panelLight(Color(0.5f, 0.5f, 0.53f), 0.6f, 0.9f, 4);
+```
 
 ### Copies
 
@@ -675,6 +731,9 @@ robot.lookAway();
 
 - **Blends** mix animations by a number, usually speed: idle at 0, walk at 1.5 metres a second, run at 4. Between two points the
   robot is some of each, and both are kept at the same point of their steps, so the feet don't stumble. `animate` changes back.
+  Given `Vec2` points they are on a plane, mixed by `blendAt`: speed sideways and ahead, as idle at (0, 0), walk at (0, 1.5),
+  backing off at (0, -1.5) and stepping left and right at (-1.5, 0) and (1.5, 0), so one facing a foe walks round it. Asking for
+  other animations changes from the blend there was over some seconds; asking for the same ones only moves their points.
 - **A layer** plays an animation over one bone and every bone that hangs from it: waving with `"chest"` while the legs keep
   walking. It comes in and goes over a quarter of a second; `layerPlayed` says when one that doesn't loop has finished.
 - **Root motion** moves the whole thing as far as the animation carries its highest moving bone along the ground, which way it faces,
@@ -686,6 +745,8 @@ The Moves demo has one of each, and the robot's "stride" is a walk that goes for
 `robot.animationTime` is how many seconds into its one animation it is, and setting it goes there at once: with
 `animationSpeed = 0` it stays, to scrub through an animation or pose it by hand. `robot.animationLength`, and the model's
 `animationLength("wave")`, say how long one lasts.
+`robot.animationPhase` is how far through it is, 0 to 1, and of a blend how far through its steps: a foot comes down at the
+same phase whatever the speed. Setting it goes there at once, in a blend too, to scrub through one.
 
 `robot.reach("hand.r", place)` bends a limb's two bones, over whatever it plays, so that its end touches a place: a hand on a lever,
 a foot on a step. Up to four at once; amount 0 lets one go. In the Moves demo, Fire makes the robots reach for the drone.
@@ -706,6 +767,136 @@ moves.start("idle");
 moves.update(dt);
 moves.travel(jumping ? "leap" : speed > 0.1f ? "walk" : "idle");
 ```
+
+Or the graph goes by itself, from values the game sets each update. A link given conditions goes when they all hold, from its
+state or, from `"*"`, from any; a trigger stays set until a change uses it. A blend state follows its values, on a line or a
+plane, and marks at phases of a state are heard as they are passed, each update or by a callback:
+
+```cpp
+moves.addBlend("move", array<string> = { "idle", "walk", "run", "back", "left", "right" },
+               array<Vec2> = { Vec2(0, 0), Vec2(0, 1.5f), Vec2(0, 4), Vec2(0, -1.5f), Vec2(-1.5f, 0), Vec2(1.5f, 0) }, "side", "ahead");
+moves.add("jump", "jump", false, "move");
+moves.add("wave", "wave", false, "move");
+moves.link("*", "jump", 0.1f).when("jump");                           // from anywhere, when asked
+moves.link("move", "wave", 0.3f).when("wave").when("speed", "<", 0.4f);   // only standing
+moves.mark("move", 0.25f, "step");                                     // a foot down
+moves.mark("move", 0.75f, "step");
+// each update:
+moves.set("side", sideways);  moves.set("ahead", forwards);  moves.set("speed", speed);
+if (Input::pressed("accept")) moves.trigger("jump");
+moves.update(dt);
+if (moves.happened("step")) footstep.play();
+```
+
+Conditions compare a value with `>`, `<`, `>=`, `<=`, `==` or `!=`; `when("grounded")` and `whenNot("grounded")` are true and
+false. `@moves.heard = AnimationHeard(this.onMark)` is told each mark with its state. The Animation graph demo walks a robot round
+a drone like this, its steps heard, and the robot model has "back", "left" and "right" for it.
+
+A graph can be kept as a file: `moves.text()` is its JSON (states, blends, marks, links and their conditions, and where each
+box sits), `moves.read(text)` builds it again from that, and `moves.load("asset:robot-moves.json")` from a file. `start()` with
+no name goes to the state it starts in. The **Animation editor** showcase makes one by hand: choose a model (yours too, dropped
+on the window), add states and blends, drag a blend's points and the graph's boxes, link them with conditions, scrub the
+timeline and put marks on it, then run the graph with the stick and buttons and save it as `own:` JSON for your game to load.
+`nexgen --screen animator -- mine.glb mine-moves.json` opens your own files from the start.
+
+### Moves from another model
+
+A model can take another's animations, fitted to its own bones: retargeting. `mine.borrow(theirs)` bakes each of
+`theirs`'s animations onto `mine`, and then any entity with `mine` plays them by name. Bones are matched by name, the
+same name or the same part of a body: "mixamorig:LeftForeArm", "Bip01 L Forearm", "forearm.L" and "lowerarm_l" are all
+the left forearm, and a rig with one bone down each leg has it as the upper leg. Each bone of `mine` turns as much as its
+match turns from how it stands at rest, whatever way its own axes point, so both should rest the same way, both in a T
+or both arms down; the hips' steps are scaled by how high the hips are. Bones a rig calls something else can be paired
+by hand, as "ours=theirs".
+
+```cpp
+Model@ wood = Assets::model("shared:model/mannequin.glb");     // Mixamo's names, no animations of its own
+Model@ robot = Assets::model("shared:model/robot.glb");
+// once both are ready:
+wood.borrow(robot);                                             // all ten, by their names
+wood.borrow(robot, "wave", "robot-");                           // one, as "robot-wave"
+wood.borrow(robot, "", "", array<string> = { "mixamorig:LeftForeArm=hand.l" });
+```
+
+It returns how many it added, 0 if too few bones match. They are the model's from then on, for everyone who shows it.
+The **Borrowed moves** showcase has the mannequin play the robot's beside it; drop a model of your own on it to give
+it them too.
+
+### Cutscenes
+
+`#include "engine:cutscene.as"` brings in `Cutscene`: keys on a timeline for where the camera is and looks, where actors
+stand and face and what they play, words under the picture, sounds, fades, black bars, and marks the game hears. The
+camera and actors go smoothly through their keys, a curve through all of them, or each key says it eases in, goes in a
+line or cuts. `seek(time)` goes to any moment, the actors' animations too, as a timeline is scrubbed; `skip()` to the end.
+
+```cpp
+Cutscene scene;
+scene.actor("Robo", robot);
+scene.fade(0, 0, Color(0, 0, 0, 1));                             // from black
+scene.fade(0.2f, 1.2f, Color(0, 0, 0, 0));
+scene.bars(0, 1, 1);
+scene.camera(0, Vec3(-7, 2.4f, 7), Vec3(-3.5f, 1, 0), 50);
+scene.camera(3.4f, Vec3(2.7f, 1.75f, 1.5f), Vec3(-1.2f, 1.25f, 0), 38, "cut");
+scene.move(0, "Robo", Vec3(-5, 0, 1.6f), 70);
+scene.move(3, "Robo", Vec3(-1.2f, 0, 0), 90, "ease");
+scene.animate(0, "Robo", "walk");
+scene.animate(3.5f, "Robo", "wave", false);
+scene.say(3.5f, 2.4f, "Robo", "Hello! Nice joints.");
+scene.sound(3.5f, "shared:sound/bell.wav");
+scene.mark(9, "dance");                                          // scene.happened("dance"), or @scene.heard
+scene.play();
+// each update: scene.update(dt);   in draw, after Space::draw: scene.draw(c, font);
+```
+
+While it plays it sets Space's camera. It keeps as JSON, `text()`, `read(text)` and `load(name)`, its actors by name.
+The **Cutscene** showcase is a short scene of the robot and the mannequin, with its timeline shown under it to scrub.
+
+### Morph targets
+
+A glTF or FBX model can carry shapes of itself, morph targets or blend shapes: a smile, a blink, a squash. Each vertex is
+pulled toward each shape by its weight, before the bones move it, so a face can talk while its head is carried by an
+animation. Its animations can set the weights over time, as they move bones, and they are mixed as bones are: changes,
+blends and layers (a layer sets only the shapes its animation moves).
+
+```cpp
+for (uint i = 0; i < head.morphs; i++)
+    print(head.morphName(i));                   // "jawOpen", "eyeBlink_L", ...
+head.morph("jawOpen", 0.6f);                   // held there, over whatever its animations do
+float open = head.morph("jawOpen");            // what it is now
+head.unmorph("jawOpen");                       // back to the animations; unmorph() lets all go
+```
+
+Only the vertices a shape moves are kept, whether the file has every vertex or only those (sparse). It works on every
+GPU, the original Xbox too, as bending does: on the CPU, for each model near enough to see. Shapes named as capture
+apps name them (ARKit's 52) drive any face the same way. The **Morphs** screen mixes a blob's shapes by hand and plays
+its own animation of weights; the **Face** screen has a head with all 52, Female_Adult_07 of Microsoft's
+[Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) people (MIT), who blinks, glances, follows the pointer,
+plays expressions from her file, wears a mood you mix and talks with what the microphone hears.
+
+A face recorded with Live Link Face on an iPhone is a CSV of those 52 over time; `cook model face face.glb take.csv`
+makes it an animation of the model's shapes, named for the take, to play as any other (Nexgen Cook's Model window does it too).
+
+### Tessellation
+
+Where the GPU has a tessellation stage, a model can be cut into more triangles as it is drawn: many near the eye, none
+far off, so a close look costs more only where it is close. Cut finely, a few flat faces can be bulged round between
+their corners' directions, and a height map can push them out, which makes stones stand up out of a street, not just
+look as if they do.
+
+```cpp
+if (space.tessellates)
+{
+    street.tessellate(32, cobblesHeight, 0.1f);   // up to 32 pieces an edge, pushed out up to 10 cm at white
+    ball.tessellate(16, null, 0, 1);               // no heights: just rounded between its corners
+}
+street.tessellate(0);                              // back to as it was made
+```
+
+The cut goes from `most` pieces an edge nearer than `near` metres down to none at `far`. The height map's red pushes
+outward only, so it never sinks below its shadow, which is cast as the model was made. Where there is no tessellation
+stage the model is drawn as it is, so the call is safe everywhere. It works on Direct3D 11 and 12, Vulkan (where the GPU has `tessellationShader`), OpenGL 4 (Linux, and macOS's 4.1), Metal and the Xbox 360, whose own tessellator (Xenos's) cuts a whole draw evenly, as finely as its nearest point needs, up to 15 pieces an edge; not on WebGL or the original Xbox. Metal has no stage that chooses how finely each triangle is cut, so there the CPU works it out from the mesh as it is drawn. The **Tessellation**
+screen has a cobbled street and a ball with six sides; Alternate shows the lines and Left and Right change how finely
+it is cut.
 
 ### Ragdolls
 
@@ -754,6 +945,67 @@ Vec3 at, normal;
 if (Space::sphereCast(target, wanted, 0.3f, at, normal))
     camera = at;                    // as near as it can be without going into the wall
 ```
+
+### Cloth
+
+`cloth(columns, rows, width, height, pins, weight)` makes an entity a sheet of cloth, hanging down from where it is across
+its own x: points kept so far from those beside them, falling, blown by `Space::wind` as they face it, and kept out of
+whatever has a collider and of the ground, its points and the middle of each square, pushing what moves as they go. `pins` holds its `"top"` edge (a
+curtain), its `"left"` (a flag), its `"corners"`, or `"none"` of it (a sheet thrown over something). Moving the entity moves
+what is pinned to it; `pinCloth(column, row, other)` holds a point to something else, a hand or a cart, and `unpinCloth`
+lets it go. weight is kilograms a square metre: the lighter, the more the wind moves it.
+
+```cpp
+Entity@ flag = Space::spawn(Vec3(1.5f, 6, 0));
+flag.cloth(24, 15, 3, 1.9f, "left", 0.2f);
+flag.skin(Assets::texture("flag.png"));
+```
+
+It is worked out on the CPU, a few hundred points to a thousand or so in a scene, the original Xbox included, where it
+is made right fewer times a step. The **Cloth** showcase has a flag, a sheet dropped over a ball and a box, and a curtain
+that balls are thrown at.
+
+### Soft bodies
+
+`softBody(shape, size, mass, stiffness, pressure, detail)` makes an entity soft: a `"ball"` or a `"box"` so many metres
+across each way, its skin a net of points held together by springs, kept as full as it was made (times `pressure`, which
+blows it up past 1) and pulled back toward its own shape as it turns. It falls, squashes, wobbles and settles, kept out of
+whatever has a collider, of the land and of other soft things, so that soft things pile up. What moves pushes into it and
+is pushed back: a ball dropped on a jelly dents it and rests on it or bounces off. `stiffness` runs from 0 to 1: about
+0.1 a water balloon, 0.3 a jelly, 0.9 a rubber ball. `detail` is squares along each edge, 2 to 12; 6 is plenty for most.
+
+It moves and turns its entity as it goes, so `place` is where it is now, and setting `place` or `angles` moves the whole of
+it there. `softPush(motion)` adds to how all of it moves, a jump or a throw; `softPoke(place, motion, reach)` to how its
+skin moves near a place, a finger or a blow.
+
+```cpp
+Entity@ jelly = Space::spawn(Vec3(0, 1, 0));
+jelly.shape(SolidBox, Color(0.9f, 0.2f, 0.3f));
+jelly.softBody("box", Vec3(1, 1, 1), 2, 0.3f);
+jelly.softPoke(jelly.place + Vec3(0, 0.3f, 0.5f), Vec3(0, 0, -8), 0.6f);
+```
+
+Like cloth it is worked out on the CPU, every soft thing together, a few thousand points in a scene (about a thousand on
+the original Xbox, with fewer steps). The **Jelly** showcase has four jellies from wobbly to firm with balls dropped on
+them, a pile of soft balls and boxes in a tray, and a big jelly poked beside a bouncing water balloon.
+
+### Breaking things
+
+`#include "engine:fracture.as"` brings in `shatter`, which breaks a box (a crate, a brick, a pane of glass) into pieces
+where it is hit. Each piece is a body of its own with a convex collider, where the box was and moving as it was, thrown out
+from the hit; they are smaller near the hit and larger further from it, the box's colour outside and another where it
+broke. The original goes, and its mass is shared out among them.
+
+```cpp
+array<Entity@>@ bits = shatter(crate, 12, hitPlace, 3, Color(0.7f, 0.5f, 0.3f), Color(0.9f, 0.8f, 0.6f));
+for (uint i = 0; i < bits.length(); i++)
+    bits[i].lifetime = 8;        // gone after a while
+```
+
+The pieces are cut from the box around points scattered in it, each what is nearer its point than any other, by
+`Mesh.boxCell` in the engine; the rest is a script, so a game can change it. On the original Xbox a pane in 26 pieces
+breaks in about 16 ms, a frame, and they fall at 60 frames a second. The **Fracture** showcase has a wall
+a ball goes through, a pane broken where it is struck, and crates that burst as they land.
 
 ### A world to walk in
 
@@ -938,8 +1190,30 @@ guard.route = { Vec3(-10, 0, 0), Vec3(10, 0, 0), Vec3(10, 0, 12) };
 
 Ways round what is in the way come from the engine: `Space::navigate(middle, size)` works out where things can walk, in
 squares over a part of the world, and `Space::path(from, to, way)` gives the shortest way between two places, made as
-straight as it can be. In a scene file, a thing with a `"role"` moves by itself as the level's crowd, and a patrol's
+straight as it can be. Where floors are over each other, a building's storeys or a bridge over a road, give it
+how many: `Space::navigate(middle, size, 0.5f, 0.6f, 0xFFFD, 3)` finds up to three over each square, each with room to
+stand (`headroom`, 1.8 metres unless told), and ways go between them by ramps and stairs; `path` and `walkable` go by the
+floor nearest the height asked about. The **Floors** showcase has robots going between the ground, a floor and the one
+above it. In a scene file, a thing with a `"role"` moves by itself as the level's crowd, and a patrol's
 `"route"` is the waypoints of that name; the editor has both. The **Guards** showcase is a game of getting past them.
+
+For hundreds at once, a market or a stadium, `#include "engine:people.as"` brings in `People`. They walk about an area,
+each to somewhere and then stand a while, keep out of each other's way, and run from what `fear(place, radius)` says is
+coming. However many there are, only a few models are posed each frame (walking at six points of the stride, running
+and standing at three; fewer if you say) and everyone is a copy of one of them, in its own place, facing its own way,
+tinted and sized its own, so a crowd costs little more than its copies. `farModel(model, from)` gives a plainer one, with
+the same bones and animations, for those further than so far from the camera.
+
+```cpp
+People town(Assets::model("shared:model/robot.glb"), Vec3(-20, 0, -20), Vec3(20, 0, 20));
+town.farModel(Assets::model("shared:model/robot-far.glb"), 24);
+for (uint i = 0; i < 400; i++)
+    town.add(Vec3(random(-20, 20), 0, random(-20, 20)), hsv(random(0, 1), 0.4f, 0.9f));
+...each update: town.update(dt);        // town.fear(boulder.place, 6) as it rolls through
+```
+
+They are a script, so a game can give them more to do. The **Crowds** showcase is a square of 400 and a boulder; on the
+original Xbox 100, without shadows, at 60 frames a second (each copy that shadows fall on costs it about twice as much).
 
 ### Water
 
@@ -950,6 +1224,14 @@ that lean and break white), `storm`, or `cartoon` (flat light and a hard line of
 on the CPU, so they look and cost the same everywhere; a scene file says `"seaStyle"` in its sky, and the editor has it on
 the Sky tab. The **Water** showcase goes round an island in each style.
 
+`ocean` is the open sea instead: `Space::waterOcean(wind, direction, choppy)` makes waves of every length a wind of so many
+metres a second raises (a Tessendorf spectrum, made into a sea each frame by FFT), sharp-crested by choppy, with foam where
+they fold. It is two tiles that repeat, a large one for the swell and a small one for the chop, worked out on the CPU like
+the rest: 64 by 64 points each, 32 on the original Xbox. Another wind's sea comes in over a second, the one before fading
+out as it still moves. A wind of 0 goes back to the trains of waves. To float things on
+it, `Space::waterHeight(x, z)` and `waterNormal(x, z)` say where the surface is, as it was drawn. The **Ocean** showcase is
+boats riding a breeze, a fresh wind and a gale.
+
 ### Mist, smoke and fire
 
 `Space::mist(middle, size, color, thickness, swirl, grain)` puts a box of mist in the world that can be walked into: billows
@@ -959,6 +1241,59 @@ and grey over a fire it is smoke; small, orange and swift it is the fire's glow.
 `removeMist`. It is drawn as slices that face the camera, coloured from a texture with three dimensions, which every
 platform has, the original Xbox included; there, where there is less to fill the screen with, with fewer slices. The
 **Mist** showcase is a valley at dawn.
+
+### Haze
+
+`Space::haze(thickness, color, height, thinning)` fills the air with something light shows in: dust in a barn, smoke
+on a stage, the haze of a summer's day. The sun comes through it in shafts where shadows fall across it, through the
+gaps in a wall or the leaves of a wood, and each light glows in it, a spotlight as a cone, with the shadows of what is
+in the way if it casts them. thickness is how much of the light a metre of it scatters (0.01 is a light haze, 0.1 thick
+smoke; 0 for none), color the colour it scatters, and above height it thins, by thinning a metre, so that it can lie in
+a valley. It is gone when the screen changes.
+
+```cpp
+Space::shadows(1, 24);                          // the shafts are where the sun's shadows are not
+Space::haze(0.05f, Color(1, 0.88f, 0.7f));      // dust
+Space::hazeAhead = 0.25f;                       // smoke on a stage, seen as well from the side
+```
+
+`Space::hazeAhead` is how much more of the light goes on ahead than back, 0 to 0.95: 0.6 at first, so it shines most
+looking toward the light. `Space::hazeSteps` is how many steps it is worked out in on the way to each pixel, 24 at
+first (fewer are faster and grainier, for a game's settings), and `Space::hazeReach` how far over the sky, 120 metres.
+It is worked out as each thing is drawn, on Windows, Linux, macOS, Android and the Xbox One; `Space::hazes` says so. On
+the original Xbox and the Xbox 360 it is fog of its colour, as the light lights it, unless the scene has fog of its own.
+The **Haze** showcase is a dusty barn by day and a stage in smoke at night.
+
+### Planets
+
+`Space::planet(seed, radius, height, sea)` makes a whole world, round: land and sea over a ball of `radius` metres,
+its land up to about `height` above and below that, and the sea at `sea` metres. It is seen from orbit down to a few
+metres up. The ball is a cube blown round, each face cut into four again and again where the camera is near, and every
+piece is made on another thread, so the land comes in finer as the camera comes down. The land is the same at every
+distance: `Space::planetHeight(direction)` gives its height toward a direction, as it is drawn, so land made around a
+landing place with `endlessLand` can match it. `Space::planetAltitude(place)` is how high a place is above the land or
+sea under it. `Space::planetColors` sets its sand, grass, rock, snow and shallow and deep sea. It is gone when the
+screen changes.
+
+```cpp
+Space::planet(7, 60000, 2500);                    // 60 km round, mountains to 2.5 km, the sea at 0
+Space::planetAir(30000);                          // a sky: blue from the ground, a rim from orbit, red at sunset
+Space::planetClouds(0.5f, 2600, 40);              // half the sky, 2.6 km up, going 40 metres a second
+Space::cameraUp = (eye - Space::planetPlace).normalized();   // the horizon level wherever the camera is
+```
+
+`Space::planetAir(thickness, scatter, haze)` puts air round it, worked out along the way to each pixel. Light is
+scattered blue first, so the sky is blue and the sunset red, and the land is faded with distance. `scatter` is how much
+of each colour it scatters, and `haze` the dust that whitens it toward the sun. The air is as thick as Earth's, however
+thick it is: make it about ten times as thick as the land is high. `Space::planetClouds(cover, height, speed)` is a layer
+of clouds in it, lit by the sun through the air, with their shadows on the land. Air and clouds need a GPU that sees
+depth.
+
+`Space::planetPlace` and `Space::planetTurn` move and turn it. Turn it through its day; and far from the middle, keep
+the camera near 0, 0, 0 and move the planet instead, as `float`s are exact only so far. Near it, nothing nearer the
+camera than about a two-hundredth of its height is drawn, and it is seen to the horizon, so that depth is exact enough.
+`Space::planetDetail` makes it finer or coarser near the camera (1 at first), and `Space::planetPieces` says how many
+pieces were drawn. The **Planet** showcase goes from orbit down through the clouds and on over the mountains.
 
 ### Blocks
 
@@ -1010,7 +1345,8 @@ shown follows from where the camera is and which way it faces. In a scene file i
 ### Files that players bring
 
 `Assets::list("own:")` has the names of the player's own files, and `Assets::dropped()` those that were just dropped on the window. They
-are loaded like any others: `Assets::model("own:chair.obj")`.
+are loaded like any others: `Assets::model("own:chair.obj")`. A tool may write one of its own there too, a JSON file:
+`Assets::write("own:chair-moves.json", text)`, beside the others in `<saves>/own`.
 
 ### Particles and sounds in space
 
@@ -1056,6 +1392,21 @@ highlights stay coloured, and bright things spill light. Looks that read depth c
 Windows, Linux and macOS (`Space::floatPictures`); elsewhere it is drawn as before. In the **Bright Light** showcase,
 Alternate shows the same the old way.
 
+```cpp
+if (Window::canHdr10)                 // the display is in HDR: Windows' "Use HDR", or a Mac's that shows more than white
+    Window::hdr10 = true;             // the screen sent as HDR10; off at first, and the player's choice to keep
+Window::paperWhite = 250;             // nits: how bright white is, the interface's too; 0 for the system's own
+Window::peakBrightness = 1000;        // nits: the brightest anything is; 0 for what the display says it reaches
+```
+
+On a display in HDR, `Window::hdr10` sends the screen as HDR10, so what a space with `hdr` keeps brighter than white is
+shown brighter than white: it rolls off towards the display's brightest instead of towards white. The interface, text
+and spaces without `hdr` are as bright as `paperWhite`, cut off at white as on any other screen, so a menu doesn't
+dazzle. It is shown from the next frame, and a game that lets the player choose keeps the choice itself, with
+`Save::set`, with sliders for the two brightnesses if it likes. With Direct3D 11 and 12 and Vulkan; with Metal, as
+macOS's extended range, where white is the system's own and the brightest counted from it as 200 nits. A capture is as
+it would be without, white and brighter white. In the **Bright Light** showcase, Fire turns it on and off.
+
 ### Ray tracing
 
 ```cpp
@@ -1072,7 +1423,9 @@ Space::rayOcclusion = 0.8f;           // metres: corners and where things stand 
 
 Traced by rays, the sun and every light cast shadows, from what is out of view as well, not only the sun, a spotlight
 and one light all round as shadow maps have them; and what is smooth and lit physically shows what is really round it:
-the things themselves, lit by the sun and the lights, where shadow maps and the sky are all it showed before. Everything
+the things themselves, lit by the sun and the lights, where shadow maps and the sky are all it showed before. What is
+seen in a reflection shines too, with the lights' highlights, and what is mirror-like in it mirrors once more: a chrome
+ball seen in a polished floor shows what is round it, not only the sky. Everything
 solid is traced: shapes, meshes, models and their copies, dancers as they move, the land, blocks, and the shapes that
 melt (as triangles standing in for them, made again as they change; not where they repeat for ever). Shadows are as soft
 as the sun or the light is wide: sharp where something touches what it falls on, softer the further it falls. Each is
@@ -1090,6 +1443,95 @@ any, to compare. A game that lets the player choose keeps the choice itself. The
 Tracing** showcase is a stage at dusk with a chrome ball, a gold ring, dancers and orbs of light, each casting its own
 shadow; Accept turns the rays off and on. **Traced Hills** is the land, a tower of blocks and melting shapes under a low
 sun; Up and Down make the sun wider or narrower, and Left and Right turn the darkened corners off and on.
+
+### Light probes
+
+```cpp
+void onEnter()
+{
+    // Kept from before, or found again: probes a metre apart over the room.
+    if (!Space::useLightProbes(Assets::read("asset:light.json")))
+        Space::bakeLight(Vec3(0, 2, 0), Vec3(9.6f, 3.6f, 9.6f), 1);
+}
+
+void onUpdate(float dt)
+{
+    if (Space::lightBaking)
+        status.text = "Finding the light: " + int(Space::lightBaked * 100) + "%";
+    else if (saving)
+        Assets::write("asset:light.json", Space::lightProbeText());   // kept for next time
+}
+```
+
+Light from all round is the sky's and the ground's, the same everywhere, unless the space has light probes: places in
+rows over a box of the world, each with the light that reaches it from six ways (+x, -x, +y, -y, +z and -z). Each thing
+is then lit from all round by the probes nearest its middle, by which way each part of it faces: inside a room, by the
+light that comes in through its window and off its walls, redder by a red wall, rather than by the open sky. `bakeLight`
+finds them over a few frames, as the space is drawn: each probe's six views are drawn by the engine itself, small, and
+what they see becomes its light. They are found twice, the second time lit by the first, so light that bounces once off
+a wall is in them as well. Probes inside something solid, or under the land, have none of their own, and those beside
+them stand in for them. `lightBaked` says how far it has got, and `lightBaking` whether it still is.
+
+`lightProbeText` gives them as JSON, about 50 characters a probe, and `useLightProbes` takes them back, so a game finds
+them while it is made and ships them. `Space::lightProbes = false` lights from the sky and ground again without
+forgetting them; `forgetLight` forgets them; `lightAt(place, facing)` is the light they give a place, facing a way. With
+none, nothing is drawn differently.
+
+Every GPU uses them: Direct3D 11 and 12, Vulkan, Metal and OpenGL, and the 360, by which way each pixel faces; the
+original Xbox has a light from all round and one from above, made from them. On Windows, Linux and macOS each pixel is
+lit by the probes round that very pixel, from a volume made of them that the GPU blends between: a long wall is lit
+along its length, and the floor is redder only near the red wall. On the Xboxes each thing is lit by the probes round
+its middle. `Space::lightProbesEachPixel = false` lights each thing so everywhere, to compare; `lightProbesInPixels`
+says whether pixels are lit by them now. Finding them reads back what was drawn, which every GPU can but which is slow
+on the original Xbox (about 40 seconds for a room of 400): games for the Xboxes should ship them found. In the **Light
+Probes** showcase a room is lit by the sun through a window, and by what bounces off its red and green walls; Accept
+turns the probes off and on, Up finds them again, and Down lights each thing rather than each pixel.
+
+### Reflection boxes
+
+```cpp
+floor.material(0, 0.03f);             // polished: it shows what is round it
+ball.material(1, 0.04f);              // chrome
+// The room, from just under its floor to its ceiling; its picture taken from its middle.
+Space::reflectionBox(Vec3(-5, -0.2f, -5), Vec3(5, 4, 5), Vec3(0, 1.6f, 0));
+```
+
+What shines (lit physically, by `Entity::material` or a model's own) shows the sky all round it, which is right outdoors
+but not in a room: a polished floor indoors would show a blue sky. A reflection box is a box of the world with a picture
+all round, taken from a place in it: what shines inside the box shows that picture in place of the sky. The way each
+pixel sees is followed to the box's walls and that place is looked up from where the picture was taken, so the room
+is seen where it is, and moves as the camera does, not as if far off. The rougher, the more blurred. A thing is in the
+box its middle is in; where boxes overlap, the smallest. Up to 16.
+
+Without a picture, `reflectionBox` takes one of the space as drawn, in a frame soon after any light probes have been
+found, six small views from that place; `reflectionsTaking` says whether any are left, and `retakeReflections` takes
+them all again after the room has changed. `reflectionPicture(box)` gives a picture to keep, and
+`reflectionBox(low, high, from, Assets::pixels("asset:hall.png"))` uses it, so a game ships it. `reflectionBoxes =
+false` shows the sky again, to compare. They are shown on Windows, Linux and macOS (`canReflect`); on the Xboxes what
+shines shows the sky as before, and no pictures are taken. The **Reflection Boxes** showcase is the Light Probes room
+with a polished floor, a chrome ball and a block of gold; Accept turns the box off and on, and Up takes its picture
+again.
+
+### Light that changes
+
+```cpp
+Space::useLightProbes(Assets::read("asset:light.json"));   // or bakeLight
+Space::relight(3);                    // each probe found again every three seconds, as the sun goes round
+Space::relight(120, 1);               // on the original Xbox: one a frame at most, each every two minutes
+Space::relight(0);                    // stops: the light from all round stays as it is
+```
+
+Light probes and reflection boxes are found once, for light that stays. Where it changes (the sun going round, a door
+opening, a lamp lit) `Space::relight(seconds, perFrame)` keeps finding the probes' light again as the frames go, each
+where it is, every probe once every `seconds`, lit by what was found before, so light that bounces builds up as it
+did when they were first found. No more than `perFrame` are found a frame (up to 16), each six small views of the
+space, read back the frame after so that the GPU isn't waited for, and the sun's shadows drawn once for all six; after
+each time round each pixel's volume is made again, and each reflection box's picture is taken again. `relighting` says
+whether it is going. On Windows, Linux and macOS three seconds for a room of 400 costs little; on the original Xbox
+`relight(120, 1)` keeps the **Daylight** showcase at about 45 frames a second rather than 50, its day slowed to three
+minutes to match, and on the 360 `relight(8, 4)`. The **Daylight** showcase is the polished room as the sun goes round outside, from morning
+low on one side of the window to evening on the other; Accept stops it, to see the light from all round stay as it was
+while the sun moves on.
 
 ### Shapes that melt
 
@@ -1136,6 +1578,8 @@ A `list` may have any number of rows: it makes those that can be seen and uses t
 be a view of `Space`. With a gamepad, a `field` brings up a keyboard on the screen.
 
 `Ui::dialog` asks something, `Ui::toast` says something, and `Ui::popup` is a page in front of the page.
+`Ui::navigate = false` leaves the pad and arrow keys to the game, while the mouse still works the page: as the Animation
+editor does while its graph runs. Something in front still takes them.
 
 ### Pages, themes and languages from files
 
@@ -1327,11 +1771,24 @@ Space::occlusion(1, 0.6f);          // corners and creases darker, within 0.6 me
 Space::reflections(0.6f);           // wet floors and still water show what is around
 Space::focus(5, 1, 12);             // sharp at 5 metres, 1 either side; 12 pixels of blur, with bokeh
 Space::autoExposure(0.4f);          // brighter in the dark and darker in the light, gradually
+Space::skinScatter(1, 0.004f);      // light spread under skin, 4 mm across it
 ```
 
 Each takes 0 for none. Reflections show only what is on the screen and in what faces up; the further a pixel is from the focus, the
 more it is blurred, and the brightest spread into round bokeh. The Lens demo has them all, god rays and decals too, behind a frosted
 panel.
+
+For a wet street, reflections can show the sky where what would be reflected isn't on the screen, and puddles:
+
+```cpp
+Space::reflections(0.8f, 1);        // and the sky's colours where nothing on the screen is found
+Space::puddles(0.45f, 2.5f, 1);     // puddles over 45% of the ground, 2.5 metres across, rain on them
+```
+
+With `puddles`, what faces up is damp, darker and reflecting a little, and puddles lie over `cover` of it, from 0 to 1,
+staying where they are in the world as the camera moves; they are darker still and reflect as mirrors. `rain`, from 0 to
+1, spreads rings on them where drops fall. `puddles(0)`, as at first, reflects all of what faces up alike. The **Wet
+street** showcase goes from dry to reflections, the sky in them, puddles and rain.
 
 ### Decals
 
@@ -1929,7 +2386,8 @@ Window::fullscreen = true;                 // over the whole screen, without a b
 Window::title = "Level 3";
 Window::resize(1600, 900);                 // its inside, in pixels, while it isn't full-screen
 Window::vsync = false;                     // as many frames as it can make; consoles always wait for the refresh
-Window::antialias = AntialiasMsaa;         // smooth edges in space: AntialiasFxaa, AntialiasMsaa, or AntialiasOff
+Window::antialias = AntialiasTaa;          // smooth edges in space: AntialiasFxaa, AntialiasMsaa, AntialiasTaa, or AntialiasOff
+Window::hdr10 = Window::canHdr10;          // brighter than white on a display in HDR (see Light brighter than white)
 Window::pointer = PointerHand;             // over a button; PointerText over a field, PointerCrosshair to aim
 Window::pointerPicture(Assets::pixels("asset:sword.png"), 2, 2);   // a picture as the pointer, pointing from 2, 2
 if (!Window::focused) pause();             // the player is in another window
@@ -1948,8 +2406,12 @@ edge shows them for a while. It is drawn with Vulkan: 1.3, or 1.1 with the exten
 render passes. The Back button is Escape, and a pad connected to the phone is a pad as anywhere else. A `field` tapped
 brings up the phone's own keyboard, and what is typed on it is typed into the field, as on keys; the page moves up while
 the field would be under it. A keyboard connected to the phone types too. While another app is
-in front, the game waits, and `onSleep` and `onWake` are called. Its media are in its package and its saves in the app's
-own storage. It starts on its side, either way up; `System::orientation` turns it upright (`OrientationPortrait`), or lets
+in front, the game waits, and `onSleep` and `onWake` are called. Its media are in its package. Its saves, and the
+player's `own` files, are in the app's folder on the phone's shared storage, `Android/data/com.teamresurgent.nexgen/files`:
+a computer sees it when the phone is plugged in over USB, and `adb pull` copies it, so nothing made on the phone is
+lost. Uninstalling asks whether to keep it. A game of your own plays there too: make and cook it on a computer, then copy
+its media folder, `game.json` and all, into that folder as `media`, and it is played in place of the package's.
+Take the folder away to play the package's again. It starts on its side, either way up; `System::orientation` turns it upright (`OrientationPortrait`), or lets
 it turn as the player turns it (`OrientationAny`), and the window's width and height follow once it has turned.
 
 ```cpp
@@ -2001,7 +2463,25 @@ if (Input::touchPadShown) hudBottom = 0.7f;   // keep what matters out from unde
 `Window::antialias` smooths the edges of things in space, for every view; a game that lets the player choose keeps the choice itself, with `Save::set`: `AntialiasFxaa` by a
 pass over each view once it is drawn, cheap and on every GPU with effects; `AntialiasMsaa` with four samples to a pixel on
 Windows, Linux and macOS, the cleanest. A view whose look reads its depth (occlusion, reflections, focus, exposure) is smoothed
-as by FXAA instead, and so is every view where the GPU can't. Text and the interface stay sharp either way.
+as by FXAA instead, and so is every view where the GPU can't. `AntialiasTaa` smooths over time: each frame is nudged by
+a different part of a pixel, and each pixel takes in what was at the same place in the world last frame, found from how
+far away it is and where the camera was, kept within the colours around it now so that what moves leaves little ghost. It
+is as clean as MSAA, works with every look, and is what wires, fences and painted lines need to stop crawling as the camera
+moves; what moves by itself is a little soft, unless `objectMotion` is on. It is for a view of the whole screen in perspective, on Windows, Linux,
+macOS and the Xbox 360; other views, and GPUs that can't, are smoothed as by FXAA. Text and the interface stay sharp
+whichever it is.
+
+`Space::motionBlur` blurs everything along the way it moves across the screen as the camera moves: 1 as far as it moved
+in a frame, 0 (as at first) not at all, up to 4. It needs what TAA needs, but not TAA itself, and isn't there with MSAA;
+it is gone when the screen changes.
+
+`Space::objectMotion = true` has both follow what moves by itself as well as the camera: a car, a ball, someone walking.
+Up to 16 things on the screen that moved since last frame, those that show it most, are each taken as an upright ball
+stretched round their box, as they are placed; a pixel whose place is inside one moved across the screen as its middle
+did. TAA takes in where such a pixel was, so what moves stays sharp, and motion blur blurs it along its way while what
+stands still stays sharp. A thing is followed as it moves as a whole, not its turning or its parts, and the blur stays
+within its own outline. Off at first, and gone when the screen changes. The **Smooth** showcase is a yard of fences,
+wires and a lattice tower, gone round with each of them in turn, and a ball rolling quickly past with the camera still.
 
 The engine remembers the window as the player left it, as any program does: its size and place, whether it was maximised or
 full-screen, and vsync. It opens so next time; a game that sets them as it starts sets them over that. Runs that are to be
@@ -2416,7 +2896,7 @@ j.set("score", 40);                                  // text, flags, places, col
 Assets::write("asset:level.json", j.write());
 ```
 
-`Assets::write` writes only a screen's own `asset:` files that end in `.json`. With `--dev` it is the file in the media; otherwise
+`Assets::write` writes only a screen's own `asset:` files that end in `.json`, or an `own:` one of its own name. With `--dev` it is the file in the media; otherwise
 it is kept with the saves, on consoles too, and `Assets::read` and `Space::load` read that one from then on. `Assets::forget` goes
 back to the one that came with the screen.
 
@@ -2478,6 +2958,7 @@ int card = r.randomInt(0, 51);
 - A scene may have 4096 entities and 1500 particles at once; elsewhere 16384 and 8000.
 - Build the disc with the cook tool, which makes images a quarter to an eighth of the size in memory and sounds a quarter,
   under the same names.
+- A model's own pictures are halved down to 512 by 512 as it loads, so that a head with eight of 1024 fits.
 - Three dimensions use the fixed pipeline: lights are worked out at corners, so give a floor plenty of squares. Ray-marched shapes
   become triangles. Effects are stand-ins.
 - Live reload works with a `dev` folder beside the title: copy changed scripts to the console over the network and the screen
