@@ -89,7 +89,7 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [x] engine/README.md — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/bindings/bind_json.cpp — reviewed conflict resolution; compile/semantic review pending
 - [x] engine/bindings/bind_machines.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
-- [ ] engine/bindings/bind_space.cpp
+- [x] engine/bindings/bind_space.cpp — 41 upstream and 6 Studio disjoint line edit ranges; native registration/compile pending
 - [x] engine/bindings/bind_ui.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/cmake/CheckSelfContained.cmake — reviewed conflict resolution; compile/semantic review pending
 - [ ] engine/gpu/d3d11/d3d11_device.cpp
@@ -108,7 +108,7 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [x] engine/scene/land.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/scene/nav.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/scene/space.cpp
-- [ ] engine/scene/space.h
+- [x] engine/scene/space.h — combined distinct tessellation/baked-lightmap fields and morph/pose resolver declarations; runtime implementation pending
 - [x] engine/scene/world.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/tests/rig.h — reviewed conflict resolution; compile/semantic review pending
 - [x] engine/tests/test_space.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
@@ -150,3 +150,7 @@ Validated base-to-branch line diff reconstruction on both sides and combined onl
 ## GPU interface and README policy
 
 Preserve Studio lightmap texture member alongside upstream tessellation and height map fields; combine all other disjoint changes. Root README matches canonical Studio source, exact upstream README archived. Shader constant layouts and all backend implementations still require coordinated reconciliation.
+
+## Three-way reconciliation batch 5
+
+Reconstructed both sides from the actual common ancestor before merging. Space bindings retain the Studio pose-control methods alongside upstream script bindings. Space header retains both upstream tessellation/morph declarations and Studio bake/pose declarations; the corresponding space.cpp implementation is still unresolved. Shader constant layout must put all upstream fields before Studio-only appended probe fields to preserve the new precompiled prefix; reconcile all backend/source variants together, including upstream local reflection selection versus Studio parallax correction. No shader changes in this batch. Workflow delta is optional Android signing; current Studio engine workflow has no Android job, so retain pending disposition rather than replacing release gates. 95 of 106 paths reconciled; 11 remain. Exact CI is pending, staging remains NOT BUILD READY.
