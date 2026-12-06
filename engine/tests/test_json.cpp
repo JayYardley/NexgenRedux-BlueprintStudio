@@ -192,6 +192,17 @@ NX_TEST(screensWriteTheirOwnFiles)
         NX_EXPECT(bad.screens.failed() && bad.platform.kept.empty() && bad.platform.written.empty());
     }
 
+    // Plain JSON tool export is readable; reserved Studio files and traversal remain forbidden.
+    Rig exportRig;
+    open(exportRig, "class A : Screen { void onEnter() { Assets::write(\"own:motion.json\", \"[]\"); Save::set(\"export\", Assets::read(\"own:motion.json\")); } }");
+    NX_EXPECT(!exportRig.screens.failed()&&exportRig.platform.files["own/motion.json"]=="[]"&&strcmp(exportRig.save.get("export",""),"[]")==0);
+    for(const char* name:{"own:../motion.json","own:Blueprint-Recovery.json","own:blueprint-project-demo.json","own:demo.bp.json"})
+    {
+        Rig blocked;
+        open(blocked,(std::string("class A : Screen { void onEnter() { Assets::write(\"")+name+"\", \"[]\"); } }").c_str());
+        NX_EXPECT(blocked.screens.failed()&&blocked.platform.written.empty());
+    }
+
     // Nothing at all, unattended.
     Rig u;
     u.save.setReadOnly();

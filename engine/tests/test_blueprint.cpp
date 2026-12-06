@@ -3690,6 +3690,7 @@ NX_TEST(nativeSceneEditorSessionUsesInstalledScriptAndWritesOnlyProjectScenes)
             Save::set("scene_loaded", Assets::read("asset:scene.json"));
             Save::set("allowed", Assets::write("asset:scene.json", "{\"ground\":2}")?"yes":"no");
             Save::set("blocked", Assets::write("asset:other.json", "{}")?"no":"yes");
+            Save::set("own_blocked", Assets::write("own:motion.json", "{}")?"no":"yes");
             Save::set("loose", Assets::list("own:").length()==0?"hidden":"visible");
             Assets::forget("asset:scene.json");
         }
@@ -3706,6 +3707,7 @@ NX_TEST(nativeSceneEditorSessionUsesInstalledScriptAndWritesOnlyProjectScenes)
     NX_EXPECT(!r.screens.failed()&&r.services.sceneEditorAssets&&r.services.previewAssets);
     NX_EXPECT(strcmp(r.services.save->get("allowed",""),"yes")==0&&strcmp(r.services.save->get("blocked",""),"yes")==0);
     NX_EXPECT(strcmp(r.services.save->get("loose",""),"hidden")==0);
+    NX_EXPECT(strcmp(r.services.save->get("own_blocked",""),"yes")==0&&!r.platform.files.count("own/motion.json"));
     NX_EXPECT(strstr(r.services.save->get("scene_loaded",""),"entities")!=nullptr);
     NX_EXPECT(r.platform.files[base+"scene.json"]=="{\"ground\":2}");
     std::string preview;unsigned omitted=0;

@@ -162,9 +162,9 @@ namespace nx::test
         bool writeFile(const char* path, const void* data, size_t size) override
         {
             written = path;
-            if(workspaceFiles&&strncmp(path,"own/",4)==0)
+            if(strncmp(path,"own/",4)==0)
             {
-                if(failOwnWrites)return false;
+                if(workspaceFiles&&failOwnWrites)return false;
                 files[path].assign(static_cast<const char*>(data),size);
             }
             return true;

@@ -47,6 +47,8 @@ foreach(_file IN LISTS _sources)
         continue()
       elseif(_header MATCHES "^(${_platform})\\.h$" AND _name MATCHES "^(platform/|gpu/|base/thread_|audio/output_|net/|tests/test_net|tests/test_ftp)")
         continue()
+      elseif(_header STREQUAL "xmmintrin.h" AND _name STREQUAL "base/math.h")
+        continue()   # the compiler's own: SSE's square root
       elseif(_header STREQUAL "shobjidl.h" AND _name STREQUAL "platform/win32/studio_debug_window.h")
         # Windows SDK native file/folder picker; no external dependency.
         continue()

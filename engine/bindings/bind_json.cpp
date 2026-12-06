@@ -232,6 +232,23 @@ namespace nx
             return std::string(reinterpret_cast<const char*>(file.data), file.size);
         }
 
+        // Plain own: JSON exports must not overwrite Studio-managed project/recovery files.
+        bool ownJson(const std::string& name)
+        {
+            const size_t ending = name.size() > 9 ? name.size() - 5 : 0;
+            if (ending == 0 || name.compare(0, 4, "own:") != 0 || name.compare(ending, 5, ".json") != 0 || ending - 4 > 60)
+                return false;
+            for (size_t i = 4; i < ending; i++)
+            {
+                const char c = name[i];
+                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.') || (c == '.' && i == 4))
+                    return false;
+            }
+            std::string folded=name.substr(4);
+            for(char& c:folded)if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');
+            return !protectedBlueprintDrop(folded);
+        }
+
         bool editorSceneName(const std::string& name)
         {
             if(name=="asset:scenes.json"||name=="asset:scene.json")return true;
@@ -263,9 +280,16 @@ namespace nx
                 return s.platform->readFile(path,written,MemTag::General)&&written.size==text.size()&&
                     memcmp(written.data,text.data(),text.size())==0;
             }
+            if (ownJson(name))
+            {
+                if(text.size()>kMaxFile){scriptError("that is too long to write");return false;}
+                // A private preview must never modify the user's loose files.
+                return s.save->readOnly() || (!s.previewAssets && resolveAsset(s,name.c_str(),path,sizeof(path)) &&
+                    s.platform->writeFile(path,text.data(),text.size()));
+            }
             if (!keptName(s, name, kept) || !resolveAsset(s, name.c_str(), path, sizeof(path)))
             {
-                scriptError("only asset: files that end in .json can be written, with short, plain names (" + name + ")");
+                scriptError("only asset: or permitted own: files that end in .json can be written, with short, plain names (" + name + ")");
                 return false;
             }
             if (text.size() > kMaxFile)
@@ -534,7 +558,7 @@ namespace nx
         b.function("array<string>@ list(const string &in folder)", NX_FN(listFiles), "The names of the files in a folder: `own:`, or `asset:`, `shared:` or `engine:` and a name.");
         b.function("array<string>@ dropped()", NX_FN(dropped), "The names of files that were dropped on the window since it last asked. They are in `own:`, which is kept from one time to the next.");
         b.function("void forget(const string &in name)", NX_FN(forgetText), "Goes back to the file that came with the screen, and loses what was written over it. While developing it is the only one, and nothing is done.");
-        b.function("bool write(const string &in name, const string &in text)", NX_FN(writeText), "Writes one of the screen's own files: `asset:` something `.json`. While developing it is the file itself; otherwise it is kept with the saves, and read from there from then on. False if it couldn't be.");
+        b.function("bool write(const string &in name, const string &in text)", NX_FN(writeText), "Writes one of the screen's own files: `asset:` something `.json`. While developing it is the file itself; otherwise it is kept with the saves, and read from there from then on. Or `own:` something `.json`, a plain export beside dropped files, excluding managed Studio files. False if it couldn't be.");
         b.names("");
 
         b.section("Files", "Text files of the game's own, kept with its saves for every screen of it: logs, replays, levels the player made. Names are short and plain, as `log.txt`, and a file holds up to a megabyte.");

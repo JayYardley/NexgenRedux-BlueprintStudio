@@ -352,7 +352,7 @@ namespace nx
         {
             wchar_t folder[kMaxPath];
             if (!mediaPath("own", L"", folder)) return false;
-            CreateDirectoryW(m_saves, nullptr);
+            makeFolders(m_saves);
             if (!CreateDirectoryW(folder, nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
         }
         return mediaPath(path, L"", full) && mediaPath(path, L".new", fresh) && swapIn(full, fresh, path, data, size);

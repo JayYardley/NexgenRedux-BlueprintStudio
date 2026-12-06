@@ -87,11 +87,11 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [x] docs/ScriptReference.md — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/CMakeLists.txt — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/README.md — complete upstream patch applied with unique exact contexts; compile/semantic review pending
-- [ ] engine/bindings/bind_json.cpp
+- [x] engine/bindings/bind_json.cpp — reviewed conflict resolution; compile/semantic review pending
 - [x] engine/bindings/bind_machines.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/bindings/bind_space.cpp
 - [x] engine/bindings/bind_ui.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
-- [ ] engine/cmake/CheckSelfContained.cmake
+- [x] engine/cmake/CheckSelfContained.cmake — reviewed conflict resolution; compile/semantic review pending
 - [ ] engine/gpu/d3d11/d3d11_device.cpp
 - [ ] engine/gpu/d3d11/shaders/mesh.hlsl
 - [ ] engine/gpu/d3d11/shaders/mesh_source.h
@@ -104,13 +104,13 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [ ] engine/gpu/metal/metal_device.mm
 - [ ] engine/gpu/vulkan/vulkan_device.cpp
 - [x] engine/platform/posix/platform_posix.cpp — nonoverlapping three-way line edits; compile/semantic review pending
-- [ ] engine/platform/windows/platform_windows.cpp
+- [x] engine/platform/windows/platform_windows.cpp — reviewed conflict resolution; compile/semantic review pending
 - [x] engine/scene/land.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/scene/nav.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/scene/space.cpp
 - [ ] engine/scene/space.h
 - [x] engine/scene/world.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
-- [ ] engine/tests/rig.h
+- [x] engine/tests/rig.h — reviewed conflict resolution; compile/semantic review pending
 - [x] engine/tests/test_space.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/tests/test_ui.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/ui/ui.cpp
@@ -138,3 +138,7 @@ Both pins are fast-forward (media +37, docs +31). No prior reference IDs or asse
 ## Three-way reconciliation batch 3
 
 Validated base-to-branch line diff reconstruction on both sides and combined only disjoint or identical edit ranges. Resolved: engine/platform/posix/platform_posix.cpp. No changes written to conflicted files.
+
+## Reviewed file and platform conflicts
+
+Native Assets::write permits upstream's flat own: JSON export, preserving existing scene-editor asset permission checks, preview read-only isolation, byte cap and reserved managed/recovery names (case-insensitive). Windows creates missing save ancestors and retains checked atomic replacement. Test rig now persists ordinary own: exports while retaining workspace failure injection. Self-contained checker allows compiler SSE header only for base/math.h. Added export and scene-editor isolation tests. Exact CI pending.
