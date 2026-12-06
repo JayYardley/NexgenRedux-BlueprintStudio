@@ -113,8 +113,8 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [x] engine/tests/rig.h — reviewed conflict resolution; compile/semantic review pending
 - [x] engine/tests/test_space.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/tests/test_ui.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
-- [ ] engine/ui/ui.cpp
-- [ ] engine/ui/ui.h
+- [x] engine/ui/ui.cpp — nonoverlapping three-way line edits; compile/semantic review pending
+- [x] engine/ui/ui.h — nonoverlapping three-way line edits; compile/semantic review pending
 
 ## Held submodules (2)
 
@@ -142,3 +142,7 @@ Validated base-to-branch line diff reconstruction on both sides and combined onl
 ## Reviewed file and platform conflicts
 
 Native Assets::write permits upstream's flat own: JSON export, preserving existing scene-editor asset permission checks, preview read-only isolation, byte cap and reserved managed/recovery names (case-insensitive). Windows creates missing save ancestors and retains checked atomic replacement. Test rig now persists ordinary own: exports while retaining workspace failure injection. Self-contained checker allows compiler SSE header only for base/math.h. Added export and scene-editor isolation tests. Exact CI pending.
+
+## Three-way reconciliation batch 4
+
+Validated base-to-branch line diff reconstruction on both sides and combined only disjoint or identical edit ranges. Resolved: engine/ui/ui.h, engine/ui/ui.cpp. Conflicted files untouched.
