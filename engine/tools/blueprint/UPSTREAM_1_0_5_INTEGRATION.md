@@ -85,7 +85,7 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [ ] .github/workflows/engine.yml
 - [ ] README.md
 - [x] docs/ScriptReference.md — complete upstream patch applied with unique exact contexts; compile/semantic review pending
-- [ ] engine/CMakeLists.txt
+- [x] engine/CMakeLists.txt — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/README.md — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/bindings/bind_json.cpp
 - [x] engine/bindings/bind_machines.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
@@ -96,7 +96,7 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [ ] engine/gpu/d3d11/shaders/mesh.hlsl
 - [ ] engine/gpu/d3d11/shaders/mesh_source.h
 - [ ] engine/gpu/d3d12/d3d12_device.cpp
-- [ ] engine/gpu/d3d8/d3d8_device.cpp
+- [x] engine/gpu/d3d8/d3d8_device.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/gpu/gl/gl_device.cpp
 - [ ] engine/gpu/gl/mesh_shaders.h
 - [ ] engine/gpu/gpu.h
@@ -126,3 +126,7 @@ Verify permanent educational IDs and asset inventory against new media; regenera
 ## Context-exact reconciliation batch 1
 
 All upstream hunk addition/deletion counts matched the compare result; each complete original hunk matched exactly once in Studio text. 9 paths combined; 5 remain from this batch. No partial hunk changes written to unresolved files. No compile claims.
+
+## Context-exact reconciliation batch 2
+
+All upstream hunk addition/deletion counts matched the compare result; each complete original hunk matched exactly once in Studio text. 2 paths combined; 13 remain from this batch. No partial hunk changes written to unresolved files. No compile claims.
