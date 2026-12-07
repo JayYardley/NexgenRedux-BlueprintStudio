@@ -212,6 +212,95 @@ namespace nx
         return studioSeekBlend(look,phase,look->moves->blends.by)&&(loop||phase<1);
     }
 
+    // Planar blends use the native gradient-band weights and cycle duration.
+    // Draft coordinates are normalized editor values, not a new runtime format.
+    struct StudioPlanarBlendDraft
+    {
+        u32 count=0;
+        u32 clips[Moves::kBlends]{};
+        float x[Moves::kBlends]{},y[Moves::kBlends]{};
+        bool valid(const ModelData* model) const
+        {
+            if(count<3||count>Moves::kBlends)return false;
+            for(u32 i=0;i<count;++i)
+            {
+                if(!std::isfinite(x[i])||!std::isfinite(y[i])||x[i]<0||x[i]>1||y[i]<0||y[i]>1)return false;
+                for(u32 j=0;j<i;++j)
+                {
+                    const float dx=x[i]-x[j],dy=y[i]-y[j];
+                    if(!studioBlendAvailable(model,clips[j],clips[i])||dx*dx+dy*dy<0.0001f)return false;
+                }
+            }
+            return true;
+        }
+        bool read(const Appearance* look)
+        {
+            if(!look||look->animation!=-2||!look->moves||!look->moves->blends.plane)return false;
+            const auto& b=look->moves->blends;
+            if(b.count>Moves::kBlends)return false;
+            StudioPlanarBlendDraft candidate;candidate.count=b.count;
+            for(u32 i=0;i<b.count;++i){candidate.clips[i]=b.blend[i];candidate.x[i]=b.at[i];candidate.y[i]=b.atY[i];}
+            if(!candidate.valid(studioAnimationModel(look)))return false;
+            *this=candidate;return true;
+        }
+        bool fromLine(const StudioBlendDraft& line,const ModelData* model)
+        {
+            if(!line.valid(model)||line.count<3)return false;
+            StudioPlanarBlendDraft candidate;candidate.count=line.count;
+            for(u32 i=0;i<line.count;++i)
+            {
+                candidate.clips[i]=line.clips[i];candidate.x[i]=line.points[i];
+                candidate.y[i]=(i>0&&i+1<line.count&&i%2)?1.f:0.f;
+            }
+            if(!candidate.valid(model))return false;
+            *this=candidate;return true;
+        }
+        bool move(const ModelData* model,u32 index,float px,float py)
+        {
+            if(index>=count||!std::isfinite(px)||!std::isfinite(py))return false;
+            auto candidate=*this;candidate.x[index]=std::clamp(px,0.f,1.f);candidate.y[index]=std::clamp(py,0.f,1.f);
+            if(!candidate.valid(model))return false;
+            *this=candidate;return true;
+        }
+        bool apply(Space& space,u32 entity,float phase,float bx,float by) const;
+    };
+
+    inline bool studioSeekPlanarBlend(Appearance* look,float phase,float x,float y)
+    {
+        StudioPlanarBlendDraft draft;
+        if(!draft.read(look)||!std::isfinite(phase)||!std::isfinite(x)||!std::isfinite(y))return false;
+        look->time=std::clamp(phase,0.f,1.f);
+        look->moves->blends.by=std::clamp(x,0.f,1.f);look->moves->blends.byY=std::clamp(y,0.f,1.f);
+        look->change=0;look->speed=0;look->bentReady=false;return true;
+    }
+
+    inline bool StudioPlanarBlendDraft::apply(Space& space,u32 entity,float phase,float bx,float by) const
+    {
+        auto* look=space.getAppearance(entity);const auto* model=studioAnimationModel(look);
+        if(!valid(model)||!std::isfinite(phase)||!std::isfinite(bx)||!std::isfinite(by))return false;
+        const char* names[Moves::kBlends]{};
+        for(u32 i=0;i<count;++i)names[i]=model->animations[clips[i]].name;
+        return space.blend(entity,names,x,count,0,y)&&studioSeekPlanarBlend(look,phase,bx,by);
+    }
+
+    inline float studioPlanarBlendDuration(Space& space,u32 entity)
+    {
+        StudioPlanarBlendDraft draft;
+        const auto* look=space.getAppearance(entity);
+        if(!draft.read(look)||!std::isfinite(look->moves->blends.by)||!std::isfinite(look->moves->blends.byY))return 0;
+        return space.editorBlendDuration(entity);
+    }
+
+    inline bool studioAdvancePlanarBlend(Space& space,u32 entity,float delta,bool loop)
+    {
+        const float duration=studioPlanarBlendDuration(space,entity);
+        auto* look=space.getAppearance(entity);
+        if(duration<=0||!std::isfinite(duration)||!std::isfinite(delta)||delta<0||!std::isfinite(look->time))return false;
+        float phase=look->time+std::min(delta,0.1f)/duration;
+        if(loop&&phase>=1)phase=std::fmod(phase,1.f);
+        return studioSeekPlanarBlend(look,phase,look->moves->blends.by,look->moves->blends.byY)&&(loop||phase<1);
+    }
+
     // Project each real joint once; skip points behind the camera or outside the viewport.
     struct StudioBonePoint {Vec2 screen;bool visible=false;};
     inline u32 studioProjectSkeleton(Space& space,u32 entity,StudioBonePoint (&points)[kModelBones],

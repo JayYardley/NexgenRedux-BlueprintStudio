@@ -279,6 +279,18 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     u32 selected=0;NX_EXPECT(!draft.add(&model,selected)); // all three clips are used
     NX_EXPECT(draft.remove(1)&&draft.add(&model,selected)&&selected==1&&draft.points[1]==0.5f);
     NX_EXPECT(draft.apply(space,entity,0.5f,0.5f));
+    StudioPlanarBlendDraft plane;
+    NX_EXPECT(plane.fromLine(draft,&model)&&plane.count==3);
+    NX_EXPECT(plane.apply(space,entity,0.5f,0,0));
+    NX_EXPECT(fabsf(studioPlanarBlendDuration(space,entity)-2)<0.001f);
+    NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-8)<0.001f);
+    NX_EXPECT(studioSeekPlanarBlend(look,0.5f,0.5f,1)&&fabsf(studioPlanarBlendDuration(space,entity)-1)<0.001f);
+    NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
+    StudioPlanarBlendDraft loadedPlane;NX_EXPECT(loadedPlane.read(look)&&loadedPlane.count==3);
+    NX_EXPECT(!loadedPlane.move(&model,1,0,0)&&loadedPlane.x[1]==0.5f&&loadedPlane.y[1]==1);
+    NX_EXPECT(loadedPlane.move(&model,1,0.25f,0.75f)&&loadedPlane.apply(space,entity,0.95f,0.25f,0.75f));
+    NX_EXPECT(studioAdvancePlanarBlend(space,entity,0.1f,true)&&fabsf(look->time-0.05f)<0.001f);
+    NX_EXPECT(!studioSeekPlanarBlend(look,0.5f,NAN,0)&&fabsf(look->time-0.05f)<0.001f);
     NX_EXPECT(studioSelectAnimation(space,entity,0)&&studioAnimationClip(look)&&studioBlendDuration(look)==0);
     // Bind a saved graph draft to an actual native actor. The ordinary renderer,
     // editor bounds and skeleton all consume Space::posed, not a separate preview.

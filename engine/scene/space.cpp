@@ -1680,6 +1680,16 @@ float4 effect(float2 uv, float4 color)
         return animation >= 0 && static_cast<u32>(animation) < model.animations.count() ? model.animations[static_cast<u32>(animation)].length : 0;
     }
 
+    float Space::editorBlendDuration(u32 id)
+    {
+        const auto* a=getAppearance(id);
+        if(!a||!a->model||!a->model->model||a->animation!=kBlended||!a->moves)return 0;
+        const auto& b=a->moves->blends;
+        if(!b.count||b.count>Moves::kBlends)return 0;
+        for(u32 i=0;i<b.count;++i)if(b.blend[i]>=a->model->model->animations.count())return 0;
+        return trackLength(*a,a->animation);
+    }
+
     void Space::sampleTrack(const Appearance& a, int animation, float time, BonePose* out) const
     {
         const ModelData& model = *a.model->model;

@@ -321,10 +321,10 @@ namespace nx
         unsigned m_actorAnimationEntity=0;
         bool m_actorAnimationSkeleton=false;
         int m_actorAnimationBone=-1;
-        bool m_actorBlendPreview=false,m_actorBlendDrag=false;
+        bool m_actorBlendPreview=false,m_actorBlendDrag=false,m_actorBlendPlanar=false;
         unsigned m_actorBlendSelected=0;
         bool m_actorBlendPointDrag=false;
-        float m_actorBlendWeight=0.5f;
+        float m_actorBlendWeight=0.5f,m_actorBlendY=0.5f;
         void drawActorSkeleton(Canvas& canvas,float right);
         double m_actorAnimationClock=0;
         bool updateActorAnimation(Services& services,float x,float y,bool left,bool click,float right);
