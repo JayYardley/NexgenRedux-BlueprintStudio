@@ -1197,3 +1197,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget clip name search (development)
 
 - Add bounded case-insensitive ASCII substring search over native clip names, combined with RT_ filter, clearing/reclamping pagination on query changes. Search captures actor input while the clip browser is open; Escape or outside click closes it and releases typing, and preview reset invalidates the query. Regression covers mixed case, combined filters, no matches, native indices and pagination. Prior d6ab2af Quick 47845594915 passed; Windows 47845594779 was pending during preparation. No runtime catalogue or numbered release changes; exact CI and interactive acceptance pending.
+
+### Shared clip browser in Actor Animation Studio (development)
+
+- Extract the retarget clip picker input and drawing into shared editor methods; use it on the selected actor model as well as the donor. Click the single-clip heading to browse/search/filter native clip metadata and select a preview clip by original index, without changing authored startup animation until Set default. Pause transport and capture input while open; reject graph/state-machine/blend/morph modes and close if selection or model disappears. Existing retarget selection still rebuilds its private bake. Existing native page/filter tests exercise shared data path; new UI interaction remains unverified. Prior b32ea32 Quick 47846617517 passed; Windows 47846617608 pending at preparation. No catalogue or numbered release change.

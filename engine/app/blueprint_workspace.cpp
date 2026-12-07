@@ -6815,6 +6815,77 @@ namespace nx
     {
         clearRetargetPlayback();m_actorRetarget=false;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;m_retargetStatus.clear();
     }
+    int BlueprintWorkspace::updateAnimationClipBrowser(Services& s,const ModelData& model,float x,float y,bool click,float a,float z,float top)
+    {
+        const float cell=(z-a-12)/4.f;
+        if(click&&!in(x,y,a,top,z,kBottom-4))
+        {m_retargetClipBrowser=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();return -1;}
+        auto& page=m_retargetClipPage;
+        bool changed=false;
+        for(u32 i=0;i<s.input->typedCount();++i)
+        {
+            const auto ch=s.input->typed(i);
+            if(ch==8&&!m_retargetClipQuery.empty()){m_retargetClipQuery.pop_back();changed=true;}
+            else if(ch>=32&&ch<127&&m_retargetClipQuery.size()<96){m_retargetClipQuery+=static_cast<char>(ch);changed=true;}
+        }
+        if(click&&in(x,y,z-72,top+66,z-6,top+89)){m_retargetClipQuery.clear();changed=true;}
+        page.refresh(model,changed?0:page.first,m_retargetClipsOnly,m_retargetClipQuery);
+        u32 first=page.first;
+        if(in(x,y,a+6,top+91,z-6,top+211))
+        {
+            if(s.input->wheel()>0&&first)--first;
+            if(s.input->wheel()<0&&first+6<page.total)++first;
+            if(click)
+            {
+                const auto row=static_cast<u32>((y-top-91)/20);
+                if(row<page.count)
+                {
+                    const int picked=static_cast<int>(page.rows[row].index);
+                    m_retargetClipBrowser=false;page.clear();return picked;
+                }
+            }
+        }
+        if(click&&cell>0&&in(x,y,a+6,top+220,z-6,top+244))
+        {
+            const int action=static_cast<int>((x-a-6)/cell);
+            if(action==0){m_retargetClipsOnly=!m_retargetClipsOnly;first=0;}
+            if(action==1)first=first>6?first-6:0;
+            if(action==2&&first+6<page.total)first+=6;
+            if(action==3){m_retargetClipBrowser=false;page.clear();return -1;}
+        }
+        page.refresh(model,first,m_retargetClipsOnly,m_retargetClipQuery);
+        return -1;
+    }
+    void BlueprintWorkspace::drawAnimationClipBrowser(Canvas& c,float a,float z,float top,u32 selected)
+    {
+        const float width=z-a;
+        const auto& page=m_retargetClipPage;
+        studioButton(c,a+6,top+66,width-84,23,studioField,accent);
+        c.clip(a+10,top+66,std::max(1.f,width-94),23);
+        c.text(*m_font,m_retargetClipQuery.empty()?"Type to search clips...":m_retargetClipQuery.c_str(),a+10,top+69,m_retargetClipQuery.empty()?muted:text);
+        c.noClip();
+        studioButton(c,z-72,top+66,66,23,studioRaised,studioBorder);
+        c.text(*m_font,"Clear",z-39,top+69,text,Align::Center);
+        for(u32 i=0;i<page.count;++i)
+        {
+            const auto& row=page.rows[i];const float y=top+91+20.f*i;
+            c.rect(a+6,y,width-12,19,row.index==selected?studioSelected:studioField);
+            c.clip(a+10,y,std::max(1.f,width-190),19);
+            c.text(*m_font,row.name.empty()?"(Unnamed)":row.name.c_str(),a+10,y+1,text);c.noClip();
+            const std::string details=sceneNumber(row.duration)+" s | "+std::to_string(row.channels)+" channels";
+            c.text(*m_font,details.c_str(),z-10,y+1,muted,Align::Right);
+        }
+        if(!page.count)c.text(*m_font,"No matching clips.",a+10,top+98,muted);
+        const char* actions[]={m_retargetClipsOnly?"RT_ only":"All clips","Prev page","Next page","Close"};
+        const float cell=(width-12)/4.f;
+        for(int i=0;i<4;++i)
+        {
+            const float xx=a+6+cell*i;
+            studioButton(c,xx,top+220,cell-3,22,studioRaised,studioBorder);
+            c.text(*m_font,actions[i],xx+(cell-3)*0.5f,top+222,text,Align::Center);
+        }
+        c.text(*m_font,("Scroll or select a clip | "+std::to_string(page.total?page.first+1:0)+"-"+std::to_string(page.first+page.count)+" / "+std::to_string(page.total)).c_str(),a+6,top+250,muted);
+    }
     bool BlueprintWorkspace::updateActorRetarget(Services& s,const ModelData* model,float x,float y,bool left,bool click,float right,float dt)
     {
         const float a=kLeft+8,z=right-8,top=kBottom-278;
@@ -6872,41 +6943,11 @@ namespace nx
                 }
                 if(m_retargetClipBrowser)
                 {
-                    auto& page=m_retargetClipPage;
-                    bool changed=false;
-                    for(u32 i=0;i<s.input->typedCount();++i)
+                    const int picked=updateAnimationClipBrowser(s,donor,x,y,click,a,z,top);
+                    if(picked>=0)
                     {
-                        const auto ch=s.input->typed(i);
-                        if(ch==8&&!m_retargetClipQuery.empty()){m_retargetClipQuery.pop_back();changed=true;}
-                        else if(ch>=32&&ch<127&&m_retargetClipQuery.size()<96){m_retargetClipQuery+=static_cast<char>(ch);changed=true;}
+                        m_retargetClip=static_cast<u32>(picked);m_retargetBuild=true;m_retargetPreview.clear();
                     }
-                    if(click&&in(x,y,z-72,top+66,z-6,top+89)){m_retargetClipQuery.clear();changed=true;}
-                    page.refresh(donor,changed?0:page.first,m_retargetClipsOnly,m_retargetClipQuery);
-                    u32 first=page.first;
-                    if(in(x,y,a+6,top+91,z-6,top+211))
-                    {
-                        if(s.input->wheel()>0&&first)--first;
-                        if(s.input->wheel()<0&&first+6<page.total)++first;
-                        if(click)
-                        {
-                            const auto row=static_cast<u32>((y-top-91)/20);
-                            if(row<page.count)
-                            {
-                                m_retargetClip=page.rows[row].index;m_retargetBuild=true;
-                                m_retargetPreview.clear();m_retargetClipBrowser=false;page.clear();
-                                s.assets->release(asset);return true;
-                            }
-                        }
-                    }
-                    if(click&&cell>0&&in(x,y,a+6,top+220,z-6,top+244))
-                    {
-                        const int action=static_cast<int>((x-a-6)/cell);
-                        if(action==0){m_retargetClipsOnly=!m_retargetClipsOnly;first=0;}
-                        if(action==1)first=first>6?first-6:0;
-                        if(action==2&&first+6<page.total)first+=6;
-                        if(action==3){m_retargetClipBrowser=false;page.clear();s.assets->release(asset);return true;}
-                    }
-                    page.refresh(donor,first,m_retargetClipsOnly,m_retargetClipQuery);
                     s.assets->release(asset);return inside;
                 }
                 if(click&&cell>0&&in(x,y,a+6,top+91,z-6,top+115))
@@ -7053,26 +7094,7 @@ namespace nx
             const auto& p=m_retargetPreview;
             if(m_retargetClipBrowser)
             {
-                const auto& page=m_retargetClipPage;
-                studioButton(c,a+6,top+66,width-84,23,studioField,accent);
-                c.clip(a+10,top+66,std::max(1.f,width-94),23);
-                c.text(*m_font,m_retargetClipQuery.empty()?"Type to search source clips...":m_retargetClipQuery.c_str(),a+10,top+69,m_retargetClipQuery.empty()?muted:text);
-                c.noClip();
-                studioButton(c,z-72,top+66,66,23,studioRaised,studioBorder);
-                c.text(*m_font,"Clear",z-39,top+69,text,Align::Center);
-                for(u32 i=0;i<page.count;++i)
-                {
-                    const auto& row=page.rows[i];const float y=top+91+20.f*i;
-                    c.rect(a+6,y,width-12,19,row.index==m_retargetClip?studioSelected:studioField);
-                    c.clip(a+10,y,std::max(1.f,width-190),19);
-                    c.text(*m_font,row.name.empty()?"(Unnamed)":row.name.c_str(),a+10,y+1,text);c.noClip();
-                    const std::string details=sceneNumber(row.duration)+" s | "+std::to_string(row.channels)+" channels";
-                    c.text(*m_font,details.c_str(),z-10,y+1,muted,Align::Right);
-                }
-                if(!page.count)c.text(*m_font,"No matching source clips.",a+10,top+98,muted);
-                const char* actions[]={m_retargetClipsOnly?"RT_ only":"All clips","Prev page","Next page","Close"};
-                buttons(top+220,actions);
-                c.text(*m_font,("Scroll or select a clip | "+std::to_string(page.total?page.first+1:0)+"-"+std::to_string(page.first+page.count)+" / "+std::to_string(page.total)).c_str(),a+6,top+250,muted);
+                drawAnimationClipBrowser(c,a,z,top,m_retargetClip);
                 c.noClip();return;
             }
             studioButton(c,a+6,top+66,width-12,23,studioRaised,studioBorder);
@@ -7190,6 +7212,10 @@ namespace nx
             if(id!=m_actorAnimationEntity){clearRetargetPlayback();m_actorAnimationEntity=id;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;}
             return updateActorRetarget(s,model,x,y,left,click,right,delta);
         }
+        if(m_retargetClipBrowser&&(!model||id!=m_actorAnimationEntity||look->poseGraph||look->pendingPoseGraph||look->poseState||look->pendingPoseState))
+        {
+            m_retargetClipBrowser=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();return true;
+        }
         if(!model)
         {
             if(m_placementWorld&&m_actorMorphEditing)m_actorMorphPreview.restore(m_placementWorld->space(),m_actorAnimationEntity);
@@ -7208,6 +7234,26 @@ namespace nx
             m_actorBlendPlanar?studioAdvancePlanarBlend(space,id,delta,m_actorAnimationLoop):m_actorBlendPreview?studioAdvanceBlend(look,delta,m_actorAnimationLoop):studioAdvanceAnimation(look,delta,m_actorAnimationLoop)))m_actorAnimationPlaying=false;
         if(m_actorAnimationBone>=0&&static_cast<u32>(m_actorAnimationBone)>=model->bones.count())m_actorAnimationBone=-1;
         const auto morphs=space.morphCount(id);
+        const bool canBrowse=!stateMachine&&!poseGraph&&!look->pendingPoseGraph&&!look->pendingPoseState&&!m_actorMorphPanel&&!m_actorBlendPreview&&model->animations.count();
+        if(m_retargetClipBrowser)
+        {
+            if(!canBrowse){m_retargetClipBrowser=false;m_retargetClipPage.clear();return true;}
+            const int picked=updateAnimationClipBrowser(s,*model,x,y,click,panelLeft,panelRight,kBottom-278);
+            if(picked>=0)
+            {
+                if(studioSelectAnimation(space,id,static_cast<u32>(picked)))m_status="Selected preview clip; Set default saves it.";
+                else m_status="Could not select this animation clip.";
+            }
+            return true;
+        }
+        const float headingRight=panelRight-(model->bones.count()?(morphs?216.f:108.f):morphs?108.f:6.f);
+        if(canBrowse&&click&&in(x,y,panelLeft+6,top+1,headingRight-6,top+21))
+        {
+            m_actorAnimationPlaying=m_actorAnimationScrub=false;
+            m_retargetClipBrowser=true;m_retargetClipsOnly=false;m_retargetClipQuery.clear();
+            m_retargetClipPage.refresh(*model,look->animation>=0?static_cast<u32>(look->animation):0u,false);
+            m_retargetClipTyping=true;s.input->setTyping(true);return true;
+        }
         const float retargetX=panelRight-(morphs?216.f:108.f);
         if(!m_actorMorphPanel&&model->bones.count()&&click&&in(x,y,retargetX,top+1,retargetX+102,top+21))
         {
@@ -7701,6 +7747,17 @@ namespace nx
     {
         if(!m_actorAnimationOpen)return;
         if(m_actorRetarget){drawActorRetarget(c,right);return;}
+        if(m_retargetClipBrowser)
+        {
+            const float a=kLeft+8,z=right-8,top=kBottom-278;
+            if(z-a<90)return;
+            c.rect(a,top,z-a,274,studioPanel);c.rectLine(a,top,z-a,274,1,studioBorder);
+            c.text(*m_font,"ANIMATION STUDIO / Browse model clips",a+6,top+3,accent);
+            const auto id=actorPreviewEntity();
+            const auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
+            drawAnimationClipBrowser(c,a,z,top,look&&look->animation>=0?static_cast<u32>(look->animation):static_cast<u32>(-1));
+            return;
+        }
         const float height=m_actorMorphPanel?(m_actorMorphEditing?268.f:114.f):m_actorBlendPlanar?286.f:m_actorBlendPreview?184.f:114.f;
         const float left=kLeft+8,end=right-8,top=kBottom-height-4,width=end-left;
         if(width<40)return;
@@ -7793,7 +7850,9 @@ namespace nx
         const std::string heading=stateMachine?"STATE MACHINE / Skinned preview":poseGraph?"ANIMATION BLUEPRINT / Skinned preview":hasPlane?std::string("2D BLEND SPACE / ")+std::to_string(plane.count)+" samples":hasDraft?std::string("BLEND SPACE / ")+std::to_string(draft.count)+" samples":clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
         c.noClip();
         c.clip(left+6,top,std::max(1.f,width-(model&&model->bones.count()?(morphs?228.f:120.f):morphs?120.f:12.f)),21);
-        c.text(*m_font,heading.c_str(),left+6,top+3,accent);c.noClip();
+        const bool canBrowse=model&&model->animations.count()&&!stateMachine&&!poseGraph&&!look->pendingPoseGraph&&!look->pendingPoseState&&!m_actorBlendPreview;
+        const std::string browseHeading=canBrowse?heading+" | Browse clips":heading;
+        c.text(*m_font,browseHeading.c_str(),left+6,top+3,accent);c.noClip();
         c.clip(left+6,top,width-12,height);
         if(morphs)
         {
@@ -7898,7 +7957,7 @@ namespace nx
         auto& input=*s.input;
         // While searching, the clip browser owns actor input. Outside clicks close it
         // rather than changing the selection under a pending search.
-        if(m_actorAnimationOpen&&m_actorRetarget&&m_retargetClipBrowser)
+        if(m_actorAnimationOpen&&m_retargetClipBrowser)
         {
             updateActorAnimation(s,x,y,left,click,kWidth-m_actorRightPanel);
             if(!m_retargetClipBrowser&&m_retargetClipTyping){m_retargetClipTyping=false;input.setTyping(false);}

@@ -337,6 +337,8 @@ namespace nx
         void clearRetargetPlayback();
         std::string m_retargetStatus;
         void resetRetargetDraft();
+        int updateAnimationClipBrowser(Services& s,const ModelData& model,float x,float y,bool click,float a,float z,float top);
+        void drawAnimationClipBrowser(Canvas& c,float a,float z,float top,u32 selected);
         bool updateActorRetarget(Services& s,const ModelData* model,float x,float y,bool left,bool click,float right,float dt);
         void drawActorRetarget(Canvas& c,float right);
         bool m_actorMorphPanel=false,m_actorMorphDrag=false;

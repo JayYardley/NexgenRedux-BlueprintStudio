@@ -116,3 +116,6 @@ Click the clip heading in Retarget > Preview to open the source clip browser. Si
 
 ### Search source clips
 The clip browser accepts up to 96 printable ASCII characters and matches names case-insensitively, in combination with RT_ only. Backspace removes characters, Clear resets the query and pagination, and Escape or an outside click returns to preview without selecting a clip. Search is local to the current browser and does not rename or modify assets.
+
+### Browse an actor's own clips
+In ordinary single-clip Actor Animation Studio, click the animation heading to open the same searchable clip selector used in retargeting, now listing the selected component's model. Selecting a row changes only the private preview; Set default remains the explicit authored startup animation action. The browser is not offered when a graph, state machine, blend or morph editing mode controls the preview. Escape or Close returns without selecting; source and actor clip browsing share the same native index and filter logic.
