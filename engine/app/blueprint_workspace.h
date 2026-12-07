@@ -10,6 +10,7 @@
 #include "app/studio_pose_preview.h"
 #include "app/studio_animation_preview.h"
 #include "app/studio_retarget_draft.h"
+#include "app/studio_retarget_preview.h"
 #include "audio/audio.h"
 #include "canvas/canvas.h"
 #include "platform/platform.h"
@@ -325,9 +326,13 @@ namespace nx
         bool m_actorRetarget=false;
         size_t m_retargetRow=0,m_retargetFirst=0;
         StudioRetargetDraft m_retargetDraft;
+        StudioRetargetPreview m_retargetPreview;
+        bool m_retargetPreviewMode=false,m_retargetBuild=false,m_retargetScrub=false;
+        u32 m_retargetClip=0;
+        void clearRetargetPlayback();
         std::string m_retargetStatus;
         void resetRetargetDraft();
-        bool updateActorRetarget(Services& s,const ModelData* model,float x,float y,bool click,float right);
+        bool updateActorRetarget(Services& s,const ModelData* model,float x,float y,bool left,bool click,float right,float dt);
         void drawActorRetarget(Canvas& c,float right);
         bool m_actorMorphPanel=false,m_actorMorphDrag=false;
         unsigned m_actorMorphIndex=0;

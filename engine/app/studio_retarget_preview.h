@@ -1,0 +1,142 @@
+#pragma once
+#include "app/studio_retarget_draft.h"
+#include "base/memory.h"
+#include <cmath>
+#include <cstring>
+#include <cstdint>
+#include <memory>
+
+namespace nx
+{
+    struct StudioRetargetSkeleton
+    {
+        Vec2 joints[kModelBones]{},center{};
+        int parents[kModelBones]{};
+        u32 count=0;
+        float width=1,height=1;
+    };
+
+    // Own only the private baked skeleton and channels, never GPU/mesh resources.
+    class StudioRetargetPreview
+    {
+        struct DeleteModel {void operator()(ModelData* p) const {destroy(p);}};
+        std::unique_ptr<ModelData,DeleteModel> m_baked;
+        std::uintptr_t m_target=0,m_source=0;
+        u32 m_clip=0;
+        static std::uintptr_t identity(const ModelData& m){return reinterpret_cast<std::uintptr_t>(&m);}
+        static bool finite(const Vec3& v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
+        static bool skeleton(const ModelData& model,int clip,float seconds,StudioRetargetSkeleton& out)
+        {
+            BonePose pose[kModelBones];Mat4 matrices[kModelBones];
+            StudioRetargetSkeleton next;
+            if(!model.bones.count()||model.bones.count()>kModelBones)return false;
+            const auto project=[](const Vec3& v){return Vec2{v.x-v.z*0.4f,-v.y+(v.x+v.z)*0.15f};};
+            model.sample(-1,0,pose);model.place(pose,matrices);
+            float minX=0,maxX=0,minY=0,maxY=0;
+            for(u32 i=0;i<model.bones.count();++i)
+            {
+                const auto p=project(matrices[i].transformPoint({}));
+                if(!std::isfinite(p.x)||!std::isfinite(p.y))return false;
+                if(!i){minX=maxX=p.x;minY=maxY=p.y;}
+                else {minX=std::min(minX,p.x);maxX=std::max(maxX,p.x);minY=std::min(minY,p.y);maxY=std::max(maxY,p.y);}
+            }
+            next.center={(minX+maxX)*0.5f,(minY+maxY)*0.5f};
+            next.width=std::max(0.001f,maxX-minX);next.height=std::max(0.001f,maxY-minY);
+            if(!std::isfinite(next.width)||!std::isfinite(next.height)||!std::isfinite(next.center.x)||!std::isfinite(next.center.y))return false;
+            model.sample(clip,seconds,pose);model.place(pose,matrices);
+            next.count=model.bones.count();
+            for(u32 i=0;i<next.count;++i)
+            {
+                next.joints[i]=project(matrices[i].transformPoint({}));next.parents[i]=model.bones[i].parent;
+                if(!std::isfinite(next.joints[i].x)||!std::isfinite(next.joints[i].y))return false;
+            }
+            out=next;return true;
+        }
+    public:
+        StudioRetargetSkeleton donor{},destination{};
+        std::string clipName;
+        float duration=0,time=0;
+        bool playing=false,loop=true;
+        bool ready() const {return m_baked!=nullptr;}
+        void clear()
+        {
+            m_baked.reset();m_target=m_source=0;m_clip=0;donor={};destination={};
+            clipName.clear();duration=time=0;playing=false;
+        }
+        bool matches(const ModelData& target,const ModelData& source,u32 clip) const
+        {return ready()&&m_target==identity(target)&&m_source==identity(source)&&m_clip==clip;}
+        bool build(const ModelData& target,const ModelData& source,const StudioRetargetDraft& draft,u32 clip,std::string& error)
+        {
+            clear();
+            if(!draft.ready||draft.destination.size()!=target.bones.count()||draft.source.size()!=source.bones.count()||
+               draft.overrides.size()!=draft.destination.size()||clip>=source.animations.count())
+            {error="Select a mapped source clip.";return false;}
+            ModelBorrowMapping mapping;
+            if(!target.inspectBorrowMapping(source,mapping)){error="Invalid skeleton.";return false;}
+            std::vector<std::string> pairs;std::vector<const char*> pointers;
+            for(size_t i=0;i<draft.destination.size();++i)
+            {
+                if(draft.destination[i]!=target.bones[static_cast<u32>(i)].name){error="Destination changed.";return false;}
+                const int s=draft.overrides[i];
+                if(s< -1||s>=static_cast<int>(draft.source.size())){error="Invalid mapping override.";return false;}
+                if(s>=0)pairs.push_back(draft.destination[i]+"="+draft.source[static_cast<size_t>(s)]);
+            }
+            for(size_t i=0;i<draft.source.size();++i)
+                if(draft.source[i]!=source.bones[static_cast<u32>(i)].name){error="Source changed.";return false;}
+            for(const auto& pair:pairs)pointers.push_back(pair.c_str());
+            if(!target.inspectBorrowMapping(source,mapping,pointers.data(),static_cast<u32>(pointers.size()))||mapping.invalidPairs||mapping.matched<3)
+            {error="At least three valid bone matches are required.";return false;}
+            const auto& a=source.animations[clip];
+            if(!memchr(a.name,0,sizeof(a.name))||!a.name[0]||!std::isfinite(a.length)||a.length<0||a.length>120||
+               a.first>source.channels.count()||a.count>source.channels.count()-a.first)
+            {error="Invalid or over-120-second clip.";return false;}
+            for(u32 i=0;i<source.animations.count();++i)
+                if(i!=clip&&(!memchr(source.animations[i].name,0,sizeof(a.name))||!strcmp(a.name,source.animations[i].name)))
+                {error="Clip name is ambiguous or invalid.";return false;}
+            // Conservative worst-case native key storage, including hip translation.
+            const size_t steps=static_cast<size_t>(std::ceil(a.length*30.f))+1;
+            if(steps*(static_cast<size_t>(mapping.matched)+1)*5*sizeof(float)>8u*1024u*1024u)
+            {error="Preview exceeds the 8 MiB key budget.";return false;}
+            for(u32 i=0;i<a.count;++i)
+            {
+                const auto& c=source.channels[a.first+i];
+                if(c.path==ModelPath::Shapes)continue;
+                if((c.path!=ModelPath::Turn&&c.path!=ModelPath::Place&&c.path!=ModelPath::Size)||
+                   c.bone>=source.bones.count()||!c.count||!c.times||!c.values||c.width!=(c.path==ModelPath::Turn?4u:3u))
+                {error="Invalid skeletal channel.";return false;}
+            }
+            if(!finite(target.low)||!finite(target.high)||!finite(source.low)||!finite(source.high))
+            {error="Invalid model bounds.";return false;}
+            std::unique_ptr<ModelData,DeleteModel> baked(create<ModelData>(MemTag::General));
+            if(!baked){error="Preview allocation failed.";return false;}
+            baked->low=target.low;baked->high=target.high;
+            for(u32 i=0;i<target.bones.count();++i)
+                if(!baked->bones.push(target.bones[i])){error="Preview skeleton allocation failed.";return false;}
+            if(baked->borrow(source,a.name,"",pointers.data(),static_cast<u32>(pointers.size()))!=1||baked->animations.count()!=1)
+            {error="Native retarget bake failed.";return false;}
+            StudioRetargetSkeleton left,right;
+            if(!skeleton(source,static_cast<int>(clip),0,left)||!skeleton(*baked,0,0,right))
+            {error="Invalid evaluated skeleton.";return false;}
+            donor=left;destination=right;duration=a.length;clipName=a.name;
+            m_target=identity(target);m_source=identity(source);m_clip=clip;m_baked=std::move(baked);
+            error.clear();return true;
+        }
+        bool seek(const ModelData& source,float seconds)
+        {
+            if(!ready()||m_source!=identity(source)||!std::isfinite(seconds)||m_clip>=source.animations.count())return false;
+            const float t=std::clamp(seconds,0.f,duration);
+            StudioRetargetSkeleton a,b;
+            if(!skeleton(source,static_cast<int>(m_clip),t,a)||!skeleton(*m_baked,0,t,b)){clear();return false;}
+            donor=a;destination=b;time=t;return true;
+        }
+        bool advance(const ModelData& source,float seconds)
+        {
+            if(!ready()||!std::isfinite(seconds)||seconds<0)return false;
+            if(!playing||duration<=0)return true;
+            const double next=static_cast<double>(time)+seconds;
+            const float t=loop?static_cast<float>(std::fmod(next,duration)):static_cast<float>(std::min(next,static_cast<double>(duration)));
+            if(!loop&&next>=duration)playing=false;
+            return seek(source,t);
+        }
+    };
+}

@@ -21,6 +21,7 @@
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
 #include "app/studio_retarget_draft.h"
+#include "app/studio_retarget_preview.h"
 #include "scene/pose_graph_runtime.h"
 #include "scene/two_bone_ik.h"
 #include "scene/pose_state_runtime.h"
@@ -120,6 +121,42 @@ NX_TEST(nativeRetargetMapping)
     NX_EXPECT(to.borrow(from,"Rest","Copy-",pairs,3)==1);
     NX_EXPECT(to.animations.count()==1&&to.findAnimation("Copy-Rest")==0&&to.channels.count()==5);
     NX_EXPECT(from.animations.count()==1&&!from.channels.count());
+}
+
+NX_TEST(nativeRetargetPrivatePreview)
+{
+    ModelData from,to;
+    from.low=to.low={0,0,0};from.high=to.high={0,3,0};
+    for(auto* model:{&from,&to})
+    {
+        ModelBone b{};b.size={1,1,1};b.turn={};b.parent=-1;
+        snprintf(b.name,sizeof(b.name),"Hips");model->bones.push(b);
+        b.parent=0;b.place={0,1,0};snprintf(b.name,sizeof(b.name),"Head");model->bones.push(b);
+        b.parent=1;b.place={0,1,0};snprintf(b.name,sizeof(b.name),"Tip");model->bones.push(b);
+    }
+    ModelChannel channel{};channel.bone=0;channel.path=ModelPath::Place;channel.count=2;channel.width=3;
+    channel.times=static_cast<float*>(memAlloc(2*sizeof(float),MemTag::General));
+    channel.values=static_cast<float*>(memAlloc(6*sizeof(float),MemTag::General));
+    NX_EXPECT(channel.times&&channel.values);
+    if(!channel.times||!channel.values){memFree(channel.times);memFree(channel.values);return;}
+    channel.times[0]=0;channel.times[1]=1;
+    const float values[]={0,0,0,1,0,0};memcpy(channel.values,values,sizeof(values));from.channels.push(channel);
+    ModelAnimation clip{};snprintf(clip.name,sizeof(clip.name),"Walk");clip.length=1;clip.count=1;clip.root=0;from.animations.push(clip);
+    StudioRetargetDraft draft;StudioRetargetPreview preview;std::string error;
+    NX_EXPECT(draft.refresh(to,from)&&preview.build(to,from,draft,0,error));
+    NX_EXPECT(preview.ready()&&preview.matches(to,from,0)&&preview.duration==1);
+    NX_EXPECT(preview.seek(from,0.5f));
+    NX_EXPECT(fabsf(preview.donor.joints[0].x-0.5f)<0.002f&&fabsf(preview.destination.joints[0].x-0.5f)<0.002f);
+    NX_EXPECT(preview.destination.count==3&&preview.destination.parents[2]==1);
+    NX_EXPECT(!preview.seek(from,NAN)&&preview.time==0.5f);
+    preview.playing=true;preview.loop=false;
+    NX_EXPECT(preview.advance(from,2)&&preview.time==1&&!preview.playing);
+    preview.playing=true;preview.loop=true;
+    NX_EXPECT(preview.advance(from,0.25f)&&fabsf(preview.time-0.25f)<0.001f);
+    NX_EXPECT(!to.animations.count()&&!to.channels.count()&&from.animations.count()==1&&from.channels.count()==1);
+    from.animations[0].length=121;
+    NX_EXPECT(!preview.build(to,from,draft,0,error)&&!preview.ready()&&!preview.destination.count);
+    NX_EXPECT(!to.animations.count()&&!to.channels.count());
 }
 
 NX_TEST(nativeTwoBoneIK)

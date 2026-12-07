@@ -6804,38 +6804,94 @@ namespace nx
         {saveActorTab();m_actorEditor=false;m_assetBrowser=false;releasePlacementPreview();selectGraph(i);m_status=construction?"Construction runs at actor spawn, before Start.":"Actor event graph. Return to viewport with the Actor viewport tab.";return;}
         m_status="Class graph not found.";
     }
+    void BlueprintWorkspace::clearRetargetPlayback()
+    {
+        m_retargetPreview.clear();m_retargetPreviewMode=m_retargetBuild=m_retargetScrub=false;m_retargetClip=0;
+    }
     void BlueprintWorkspace::resetRetargetDraft()
     {
-        m_actorRetarget=false;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;m_retargetStatus.clear();
+        clearRetargetPlayback();m_actorRetarget=false;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;m_retargetStatus.clear();
     }
-    bool BlueprintWorkspace::updateActorRetarget(Services& s,const ModelData* model,float x,float y,bool click,float right)
+    bool BlueprintWorkspace::updateActorRetarget(Services& s,const ModelData* model,float x,float y,bool left,bool click,float right,float dt)
     {
         const float a=kLeft+8,z=right-8,top=kBottom-278;
         const bool inside=in(x,y,a,top,z,kBottom-4);
         const float cell=(z-a-12)/4.f;
         listPoseModels(s);
-        if(click&&in(x,y,a+6,top+23,z-6,top+45)&&cell>0)
+        const float nav=(z-a-12)/5.f;
+        if(click&&in(x,y,a+6,top+23,z-6,top+45)&&nav>0)
         {
-            const int control=static_cast<int>((x-a-6)/cell);
+            const int control=static_cast<int>((x-a-6)/nav);
             if(control==0){resetRetargetDraft();return true;}
             if(control==1||control==2)
             {
                 if(!m_poseModels.empty())m_poseModelIndex=(m_poseModelIndex+m_poseModels.size()+(control==1?m_poseModels.size()-1:1))%m_poseModels.size();
-                m_retargetDraft.clear();m_retargetFirst=m_retargetRow=0;
+                clearRetargetPlayback();m_retargetDraft.clear();m_retargetFirst=m_retargetRow=0;
             }
             if(control==3)
             {
-                m_poseModelsListed=false;listPoseModels(s);m_retargetDraft.clear();m_retargetFirst=m_retargetRow=0;
+                m_poseModelsListed=false;listPoseModels(s);clearRetargetPlayback();m_retargetDraft.clear();m_retargetFirst=m_retargetRow=0;
+            }
+            if(control==4)
+            {
+                if(m_retargetPreviewMode)clearRetargetPlayback();
+                else {m_retargetPreviewMode=true;m_retargetBuild=true;}
             }
         }
-        if(!model||!model->bones.count()){m_retargetDraft.clear();m_retargetStatus="Select a skeletal model component.";return inside;}
-        if(m_poseModels.empty()||!s.assets){m_retargetDraft.clear();m_retargetStatus="Import a source model in Media.";return inside;}
+        if(!model||!model->bones.count()){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Select a skeletal model component.";return inside;}
+        if(m_poseModels.empty()||!s.assets){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Import a source model in Media.";return inside;}
         auto* asset=s.assets->model(m_poseModels[m_poseModelIndex].c_str());
-        if(!asset){m_retargetDraft.clear();m_retargetStatus="Could not request source model.";return inside;}
-        if(asset->failed){m_retargetDraft.clear();m_retargetStatus="Source model failed to load.";}
-        else if(!asset->ready||!asset->model){m_retargetDraft.clear();m_retargetStatus="Loading source model...";}
-        else if(asset->model==model){m_retargetDraft.clear();m_retargetStatus="Choose a different source model.";}
-        else if(!m_retargetDraft.refresh(*model,*asset->model)){m_retargetStatus="Invalid or missing source/destination skeleton.";}
+        if(!asset){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Could not request source model.";return inside;}
+        if(asset->failed){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Source model failed to load.";}
+        else if(!asset->ready||!asset->model){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Loading source model...";}
+        else if(asset->model==model){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Choose a different source model.";}
+        else if(!m_retargetDraft.refresh(*model,*asset->model)){m_retargetPreview.clear();m_retargetScrub=false;m_retargetStatus="Invalid or missing source/destination skeleton.";}
+        else if(m_retargetPreviewMode)
+        {
+            const auto& donor=*asset->model;
+            const auto clips=donor.animations.count();
+            if(!clips){m_retargetPreview.clear();m_retargetStatus="Source has no animation clips.";}
+            else
+            {
+                m_retargetClip=std::min(m_retargetClip,clips-1);
+                if(click&&cell>0&&in(x,y,a+6,top+91,z-6,top+115))
+                {
+                    const int action=static_cast<int>((x-a-6)/cell);
+                    if(action==0||action==1)
+                    {
+                        m_retargetClip=action==0?(m_retargetClip?m_retargetClip-1:clips-1):(m_retargetClip+1)%clips;
+                        m_retargetBuild=true;
+                    }
+                    if(action==2&&m_retargetPreview.ready())
+                    {
+                        if(!m_retargetPreview.playing&&m_retargetPreview.time>=m_retargetPreview.duration)m_retargetPreview.seek(donor,0);
+                        if(m_retargetPreview.duration>0)m_retargetPreview.playing=!m_retargetPreview.playing;
+                    }
+                    if(action==3)m_retargetPreview.loop=!m_retargetPreview.loop;
+                }
+                if(click&&in(x,y,a+6,top+184,z-6,top+208))m_retargetBuild=true;
+                if(m_retargetBuild)
+                {
+                    m_retargetBuild=false;m_retargetScrub=false;
+                    m_retargetPreview.build(*model,donor,m_retargetDraft,m_retargetClip,m_retargetStatus);
+                }
+                if(m_retargetPreview.ready()&&!m_retargetPreview.matches(*model,donor,m_retargetClip))
+                {
+                    m_retargetPreview.clear();m_retargetScrub=false;m_retargetStatus="Model changed. Rebuild preview.";
+                }
+                const float trackLeft=a+10,trackRight=z-10;
+                if(m_retargetPreview.ready()&&trackRight>trackLeft&&
+                   (m_retargetScrub||(click&&in(x,y,trackLeft,top+125,trackRight,top+151))))
+                {
+                    m_retargetScrub=left;m_retargetPreview.playing=false;
+                    if(left&&!m_retargetPreview.seek(donor,m_retargetPreview.duration*std::clamp((x-trackLeft)/(trackRight-trackLeft),0.f,1.f)))
+                    {m_retargetPreview.clear();m_retargetStatus="Preview sampling failed.";}
+                }
+                else if(m_retargetPreview.ready()&&!m_retargetPreview.advance(donor,dt))
+                {m_retargetPreview.clear();m_retargetStatus="Preview sampling failed.";}
+            }
+            s.assets->release(asset);return inside||m_retargetScrub;
+        }
         else
         {
             m_retargetStatus.clear();
@@ -6887,12 +6943,69 @@ namespace nx
                 c.text(*m_font,labels[i],x+(cell-3)*0.5f,y+2,text,Align::Center);
             }
         };
-        const char* navigation[]={"Back","Prev source","Next source","Refresh"};
-        buttons(top+23,navigation);
+        const char* navigation[]={"Back","Prev source","Next source","Refresh",m_retargetPreviewMode?"Mapping":"Preview"};
+        const float nav=(width-12)/5.f;
+        for(int i=0;i<5;++i)
+        {
+            const float x=a+6+nav*i;studioButton(c,x,top+23,nav-3,22,studioRaised,studioBorder);
+            c.text(*m_font,navigation[i],x+(nav-3)*0.5f,top+25,text,Align::Center);
+        }
         const std::string path=m_poseModels.empty()?"No source model":m_poseModels[m_poseModelIndex];
         c.text(*m_font,("Source: "+path.substr(path.find_last_of('/')+1)).c_str(),a+6,top+49,text);
         if(!m_retargetDraft.ready)
         {c.text(*m_font,m_retargetStatus.c_str(),a+6,top+73,muted);c.noClip();return;}
+        if(m_retargetPreviewMode)
+        {
+            const auto& p=m_retargetPreview;
+            c.text(*m_font,(p.ready()?std::string("Clip: ")+p.clipName:"Retargeted clip preview").c_str(),a+6,top+69,accent);
+            const char* transport[]={"Prev clip","Next clip",p.playing?"Pause":"Play",p.loop?"Loop on":"Loop off"};
+            buttons(top+91,transport);
+            const float trackLeft=a+10,trackRight=z-10;
+            c.rect(trackLeft,top+134,trackRight-trackLeft,8,studioField);
+            if(p.ready())
+            {
+                const float phase=p.duration>0?p.time/p.duration:0.f;
+                c.rect(trackLeft,top+134,(trackRight-trackLeft)*phase,8,accent);
+                c.circle(trackLeft+(trackRight-trackLeft)*phase,top+138,5,text);
+                c.text(*m_font,(sceneNumber(p.time)+" / "+sceneNumber(p.duration)+" s | Native 30 Hz bake").c_str(),a+6,top+156,text);
+            }
+            else c.text(*m_font,m_retargetStatus.c_str(),a+6,top+156,muted);
+            studioButton(c,a+6,top+184,width-12,24,studioRaised,studioBorder);
+            c.text(*m_font,"Rebuild preview",a+width*0.5f,top+187,text,Align::Center);
+            c.text(*m_font,"Private skeleton preview; mesh and shared assets unchanged.",a+6,top+220,muted);
+            c.noClip();
+            const float upper=kTop+44,lower=top-4,half=width*0.5f;
+            if(lower>upper+40)
+            {
+                c.rect(a,upper,width,lower-upper,studioCanvas);
+                c.rectLine(a,upper,width,lower-upper,1,studioBorder);
+                c.rect(a+half,upper,1,lower-upper,studioBorder);
+                const auto draw=[&](const StudioRetargetSkeleton& frame,float x,const char* label,const Color& ink,int selected)
+                {
+                    c.clip(x+2,upper+2,half-4,lower-upper-4);
+                    c.text(*m_font,label,x+half*0.5f,upper+5,ink,Align::Center);
+                    if(frame.count&&half>24&&lower>upper+56)
+                    {
+                        const float scale=std::min((half-24)*0.85f/frame.width,(lower-upper-52)*0.85f/frame.height);
+                        const auto screen=[&](u32 i){return Vec2{x+half*0.5f,(upper+lower+22)*0.5f}+(frame.joints[i]-frame.center)*scale;};
+                        for(u32 i=0;i<frame.count;++i)
+                        {
+                            const int parent=frame.parents[i];const auto b=screen(i);
+                            if(parent>=0&&static_cast<u32>(parent)<frame.count)
+                            {const auto a0=screen(static_cast<u32>(parent));c.line(a0.x,a0.y,b.x,b.y,1.5f,ink);}
+                        }
+                        for(u32 i=0;i<frame.count;++i)
+                        {const auto b=screen(i);const bool active=static_cast<int>(i)==selected;c.circle(b.x,b.y,active?5.f:3.f,active?accent:ink);}
+                    }
+                    c.noClip();
+                };
+                int selectedSource=-1;
+                if(m_retargetRow<m_retargetDraft.mapping.count)selectedSource=m_retargetDraft.mapping.entries[m_retargetRow].source;
+                draw(p.donor,a,"Source animation",Color{0.3f,0.8f,0.95f,1.f},selectedSource);
+                draw(p.destination,a+half,"Retargeted destination",Color{0.4f,0.9f,0.55f,1.f},static_cast<int>(m_retargetRow));
+            }
+            return;
+        }
         const auto& draft=m_retargetDraft;
         c.text(*m_font,("Mapped "+std::to_string(draft.mapping.matched)+"/"+std::to_string(draft.mapping.count)+" | Destination / Source / Match").c_str(),a+6,top+69,muted);
         const float col=(width-12)/3.f;
@@ -6940,8 +7053,8 @@ namespace nx
         const auto* model=studioAnimationModel(look);
         if(m_actorRetarget)
         {
-            if(id!=m_actorAnimationEntity){m_actorAnimationEntity=id;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;}
-            return updateActorRetarget(s,model,x,y,click,right);
+            if(id!=m_actorAnimationEntity){clearRetargetPlayback();m_actorAnimationEntity=id;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;}
+            return updateActorRetarget(s,model,x,y,left,click,right,delta);
         }
         if(!model)
         {
@@ -7421,7 +7534,7 @@ namespace nx
 
     void BlueprintWorkspace::drawActorSkeleton(Canvas& c,float right)
     {
-        if(!m_actorAnimationOpen||!m_actorAnimationSkeleton||!m_placementWorld)return;
+        if(!m_actorAnimationOpen||!m_actorAnimationSkeleton||!m_placementWorld||m_retargetPreviewMode)return;
         const auto id=actorPreviewEntity();auto& space=m_placementWorld->space();
         const auto* model=studioAnimationModel(id?space.getAppearance(id):nullptr);
         if(!model)return;
