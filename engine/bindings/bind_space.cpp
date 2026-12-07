@@ -554,6 +554,8 @@ namespace nx
         {return e->world&&e->world->space().actorPosePelvis(e->id,bone,maxDrop,seconds,response);}
         bool entityPoseIKAlignment(const std::string& nodeId,const Vec3& soleAxis,float influence,float maxAngle,EntityRef* e)
         {return e->world&&e->world->space().actorPoseIKAlignment(e->id,nodeId,soleAxis,influence,maxAngle);}
+        bool entityPoseIKGroundSmoothing(const std::string& nodeId,float heightResponse,float normalResponse,float maxLag,EntityRef* e)
+        {return e->world&&e->world->space().actorPoseIKGroundSmoothing(e->id,nodeId,heightResponse,normalResponse,maxLag);}
         bool entityRequestPoseState(const std::string& state,EntityRef* e)
         {return e->world&&e->world->space().actorRequestPoseState(e->id,state.c_str());}
         std::string entityPoseState(const EntityRef* e)
@@ -1544,6 +1546,7 @@ namespace nx
         b.method("bool poseIKLockGround(const string &in nodeId, bool contact, float above, float below, float offset, float minUp, uint groups, float maxDrift, float seconds, float blendSeconds)", NX_OBJ_LAST(entityPoseIKLockGround), "Studio: hold ground IK horizontal position during contact; replant on excess drift, blend influence on contact or release.");
         b.method("bool posePelvis(const string &in bone, float maxDrop, float seconds, float response)", NX_OBJ_LAST(entityPosePelvis), "Studio: lower a shared pelvis before serial terminal leg IK using sampled ground targets; call after foot probes.");
         b.method("bool poseIKAlignment(const string &in nodeId, const Vec3 &in soleAxis, float influence, float maxAngle)", NX_OBJ_LAST(entityPoseIKAlignment), "Studio: configure ground normal alignment for the IK tip, with local sole axis and maximum correction in degrees.");
+        b.method("bool poseIKGroundSmoothing(const string &in nodeId, float heightResponse, float normalResponse, float maxLag)", NX_OBJ_LAST(entityPoseIKGroundSmoothing), "Studio: configure optional bounded downward height and normal smoothing for retained terrain foot locks.");
         b.method("bool requestPoseState(const string &in state)", NX_OBJ_LAST(entityRequestPoseState), "Studio: request a named state; transitions still require a matching rule.");
         b.method("string get_poseState() const property", NX_OBJ_LAST(entityPoseState), "Studio: active state identifier, or empty if not bound.");
         b.method("float get_posePhase() const property", NX_OBJ_LAST(entityPosePhase), "Studio: normalized phase of active state.");

@@ -220,6 +220,24 @@ NX_TEST(nativeGroundIKAlignment)
     NX_EXPECT(!alignPoseIKTip(Mat4::scale({-1,1,1}),foot,{0,1,0},normal,1,90)&&foot.turn.w==1);
     NX_EXPECT(alignPoseIKTip(Mat4{},foot,{0,1,0},normal,0,90)&&foot.turn.w==1);
 }
+NX_TEST(nativeGroundIKSmoothing)
+{
+    BoundPoseStep step;
+    step.ikHeightResponse=0.1f;step.ikNormalResponse=0.1f;step.ikHeightLag=0.2f;
+    step.ikGroundNormalValid=true;step.ikGroundNormal=Vec3{0,1,1}.normalized();
+    step.ikTarget={2,0,3};
+    smoothPoseIKGround(step,0.1f,{0,1,0},0.1f);
+    NX_EXPECT(fabsf(step.ikTarget.y-0.1f*std::exp(-1.f))<0.002f&&step.ikTarget.x==2&&step.ikTarget.z==3);
+    NX_EXPECT(step.ikGroundNormal.z>0&&step.ikGroundNormal.z<0.7071f&&fabsf(step.ikGroundNormal.length()-1)<0.002f);
+    step.ikTarget.y=0;smoothPoseIKGround(step,2,{0,1,0},0);
+    NX_EXPECT(fabsf(step.ikTarget.y-0.2f)<0.002f);
+    step.ikTarget.y=1;smoothPoseIKGround(step,0,{0,1,0},0.1f);
+    NX_EXPECT(step.ikTarget.y==1);
+    step.ikHeightResponse=0;step.ikNormalResponse=0;step.ikTarget.y=0;
+    const Vec3 normal=step.ikGroundNormal;
+    smoothPoseIKGround(step,1,{0,1,0},0.1f);
+    NX_EXPECT(step.ikTarget.y==0&&(step.ikGroundNormal-normal).length()<0.002f);
+}
 NX_TEST(nativeGroundIKProbe)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
@@ -298,6 +316,15 @@ NX_TEST(nativeGroundIKProbe)
         NX_EXPECT(space.actorPoseIKTarget(entity,"foot",{1,-1,0},{0,0,2}));
         NX_EXPECT(step&&!step->ikGroundMode&&!step->ikSuspended&&step->ikGroundBlend==1&&!step->ikGroundNormalValid);
         model.bones[0].place.x=0;
+        NX_EXPECT(space.actorPoseIKGroundSmoothing(entity,"foot",0.1f,0.1f,0.2f));
+        NX_EXPECT(!space.actorPoseIKGroundSmoothing(entity,"foot",-1,0.1f,0.2f));
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f));
+        space.setGround(-0.1f);
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f));
+        NX_EXPECT(step&&fabsf(step->ikTarget.y-0.1f*std::exp(-1.f))<0.002f);
+        space.setGround(0);
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f));
+        NX_EXPECT(step&&fabsf(step->ikTarget.y-0.1f)<0.002f);
         // A narrow supporting box moves and rotates under the locked foot.
         const u32 platform=world.spawn({});
         space.spatial(platform)->place={1.75f,0.25f,0};
@@ -695,7 +722,7 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(space.actorPoseStateName(entity)=="state-1"&&space.actorPoseStatePhase(entity)==0.25f);
     NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
     space.clearPoseGraph(entity);
-    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool ik=e.poseIKTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool worldIK=e.poseIKWorldTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool ground=e.poseIKGround(\"ik\",Vec3(1,0,0),Vec3(0,1,0),0.5f,1,0.05f,0.5f,65535); bool plant=e.poseIKAutoGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535); bool locked=e.poseIKLockGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535,0.5f,0.016f,0.1f); bool pelvis=e.posePelvis(\"Pelvis\",0.3f,0.016f,0.1f); bool align=e.poseIKAlignment(\"ik\",Vec3(0,1,0),1,45); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
+    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool ik=e.poseIKTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool worldIK=e.poseIKWorldTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool ground=e.poseIKGround(\"ik\",Vec3(1,0,0),Vec3(0,1,0),0.5f,1,0.05f,0.5f,65535); bool plant=e.poseIKAutoGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535); bool locked=e.poseIKLockGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535,0.5f,0.016f,0.1f); bool pelvis=e.posePelvis(\"Pelvis\",0.3f,0.016f,0.1f); bool align=e.poseIKAlignment(\"ik\",Vec3(0,1,0),1,45); bool smoothing=e.poseIKGroundSmoothing(\"ik\",0.1f,0.1f,0.1f); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
     asset.model=nullptr;
     NX_EXPECT(space.queuePoseStateMachine(entity,actorMachine,poseError)&&space.actorRequestPoseState(entity,"state-2"));
     NX_EXPECT(space.actorRequestPoseState(entity,"state-1")&&space.actorRequestPoseState(entity,"state-2"));

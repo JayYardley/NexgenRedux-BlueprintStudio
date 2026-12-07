@@ -30,6 +30,7 @@ namespace nx
         bool ikGroundSampled=false,ikGroundNormalValid=false;
         Vec3 ikGroundNormal{0,1,0},ikSoleAxis{0,1,0};
         float ikAlignWeight=0,ikAlignMax=45;
+        float ikHeightResponse=0,ikNormalResponse=0,ikHeightLag=0.1f;
         float ikMinBend=0,ikMaxBend=180;
     };
     struct BoundPoseGraph
@@ -219,6 +220,39 @@ namespace nx
            !std::isfinite(maxAngle)||maxAngle<0||maxAngle>180)return false;
         step->ikSoleAxis=soleAxis/length;step->ikAlignWeight=influence;step->ikAlignMax=maxAngle;
         return true;
+    }
+
+    inline bool setPoseIKGroundSmoothing(BoundPoseGraph& graph,const std::string& nodeId,float heightResponse,float normalResponse,float maxLag)
+    {
+        auto* step=findPoseIKStep(graph,nodeId);
+        if(!step||!std::isfinite(heightResponse)||heightResponse<0||heightResponse>10||
+           !std::isfinite(normalResponse)||normalResponse<0||normalResponse>10||
+           !std::isfinite(maxLag)||maxLag<0||maxLag>10)return false;
+        step->ikHeightResponse=heightResponse;step->ikNormalResponse=normalResponse;step->ikHeightLag=maxLag;
+        return true;
+    }
+
+    // Filter retained terrain contacts only, never a newly acquired contact
+    // or a moving collider. Rising ground is immediate; downward lag is
+    // bounded. The raw ray remains authoritative for validity.
+    inline void smoothPoseIKGround(BoundPoseStep& step,float previousY,const Vec3& previousNormal,float seconds)
+    {
+        if(step.ikHeightResponse>0&&previousY>step.ikTarget.y)
+        {
+            const float lag=(previousY-step.ikTarget.y)*std::exp(-seconds/step.ikHeightResponse);
+            step.ikTarget.y=std::min(10000.f,step.ikTarget.y+std::min(lag,step.ikHeightLag));
+        }
+        if(step.ikNormalResponse>0&&step.ikGroundNormalValid)
+        {
+            const float alpha=1.f-std::exp(-seconds/step.ikNormalResponse);
+            const Vec3 before=previousNormal.normalized(),after=step.ikGroundNormal;
+            if(ikFinite(before)&&before.length()>0.5f)
+            {
+                const Quat arc=ikShortestArc(before,after,ikPerpendicular(before));
+                const Vec3 filtered=Quat::slerp(Quat{},arc,alpha).rotate(before).normalized();
+                if(ikFinite(filtered)&&filtered.y>0)step.ikGroundNormal=filtered;
+            }
+        }
     }
 
     // Only serial terminal IK chains can share one upstream pelvis offset.

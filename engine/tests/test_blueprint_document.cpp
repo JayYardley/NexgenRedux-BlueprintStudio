@@ -287,7 +287,9 @@ NX_TEST(nativeStateMachineGameplayNodes)
     NX_EXPECT(doc.setInputValue(0,11,"bone","Pelvis",error));
     NX_EXPECT(doc.addNode(0,"pose-state:ik-align",2300,100,error)&&doc.connect(0,11,"then",12,"in",error)&&doc.connect(0,1,"result",12,"target",error));
     NX_EXPECT(doc.setInputValue(0,12,"nodeId","ik",error));
-    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("poseIKAlignment(")!=std::string::npos&&source.find("posePelvis(")!=std::string::npos&&source.find("poseIKLockGround(")!=std::string::npos&&source.find("poseIKAutoGround(")!=std::string::npos&&source.find("poseIKGround(")!=std::string::npos&&source.find("poseIKWorldTarget(")!=std::string::npos&&source.find("poseIKTarget(")!=std::string::npos&&source.find("poseParameter(")!=std::string::npos&&source.find("requestPoseState(")!=std::string::npos&&source.find("poseParameterNamed(")!=std::string::npos&&source.find("restartPoseClip(")!=std::string::npos);
+    NX_EXPECT(doc.addNode(0,"pose-state:ik-smoothing",2500,100,error)&&doc.connect(0,12,"then",13,"in",error)&&doc.connect(0,1,"result",13,"target",error));
+    NX_EXPECT(doc.setInputValue(0,13,"nodeId","ik",error));
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("poseIKGroundSmoothing(")!=std::string::npos&&source.find("poseIKAlignment(")!=std::string::npos&&source.find("posePelvis(")!=std::string::npos&&source.find("poseIKLockGround(")!=std::string::npos&&source.find("poseIKAutoGround(")!=std::string::npos&&source.find("poseIKGround(")!=std::string::npos&&source.find("poseIKWorldTarget(")!=std::string::npos&&source.find("poseIKTarget(")!=std::string::npos&&source.find("poseParameter(")!=std::string::npos&&source.find("requestPoseState(")!=std::string::npos&&source.find("poseParameterNamed(")!=std::string::npos&&source.find("restartPoseClip(")!=std::string::npos);
     NX_EXPECT(doc.serialize(bytes,error));
     BlueprintDocument restored;NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
     for(const auto* id:{"pose-state:active","pose-state:phase","pose-state:transitioning"})
@@ -777,7 +779,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2181);
+    NX_EXPECT(blueprintCatalogue().size()==2182);
     NX_EXPECT(blueprintSpec("animation:morph-phase"));
     NX_EXPECT(blueprintSpec("animation:morph-curve"));
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));

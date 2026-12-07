@@ -1181,6 +1181,9 @@ float4 effect(float2 uv, float4 color)
         const Vec3 drift{center.x-anchor.x,0,center.z-anchor.z};
         const bool keep=retained&&drift.length()<=maxDrift;
         const float oldBlend=keep?step->ikGroundBlend:0.f;
+        const float oldHeight=step->ikTarget.y;
+        const Vec3 oldNormal=step->ikGroundNormal;
+        const bool oldNormalValid=step->ikGroundNormalValid;
         const Vec3 reference=center;
         if(keep){center.x=anchor.x;center.z=anchor.z;}
         // Revalidate the predicted anchor every gameplay call. If the ray
@@ -1193,6 +1196,7 @@ float4 effect(float2 uv, float4 color)
         // Preserve the original local contact on the same support, rather
         // than accumulating raycast precision error on every update.
         if(same&&supportId&&step->ikGroundAnchorValid)step->ikGroundAnchor=localAnchor;
+        if(same&&!supportId&&oldNormalValid)smoothPoseIKGround(*step,oldHeight,oldNormal,seconds);
         step->ikGroundMode=true;step->ikGroundLocked=true;
         step->ikGroundBlend=std::min(1.f,(same?oldBlend:0.f)+amount);
         step->ikGroundSampled=true;step->ikGroundDrop=referenceY-step->ikTarget.y;
@@ -1227,6 +1231,22 @@ float4 effect(float2 uv, float4 color)
         }
         else if(a->poseGraph&&a->poseGraph->graph.model==a->model->model)
             changed=setPoseIKAlignment(a->poseGraph->graph,nodeId,soleAxis,influence,maxAngle);
+        if(changed)a->bentReady=false;
+        return changed;
+    }
+    bool Space::actorPoseIKGroundSmoothing(u32 id,const std::string& nodeId,float heightResponse,float normalResponse,float maxLag)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->model||!a->model->model)return false;
+        bool changed=false;
+        if(a->poseState&&a->poseState->machine.model==a->model->model)
+        {
+            auto& instance=*a->poseState;const auto active=instance.playback.state;
+            if(active<instance.machine.stateCount&&active<kPoseStates)
+                changed=setPoseIKGroundSmoothing(instance.machine.poses[active],nodeId,heightResponse,normalResponse,maxLag);
+        }
+        else if(a->poseGraph&&a->poseGraph->graph.model==a->model->model)
+            changed=setPoseIKGroundSmoothing(a->poseGraph->graph,nodeId,heightResponse,normalResponse,maxLag);
         if(changed)a->bentReady=false;
         return changed;
     }
