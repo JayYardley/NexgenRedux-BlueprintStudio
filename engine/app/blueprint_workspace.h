@@ -336,7 +336,8 @@ namespace nx
         std::string m_mediaAnimationPath,m_mediaAnimationReference;
         bool m_retargetClipTyping=false;
         void clearRetargetPlayback();
-        std::string m_retargetStatus;
+        std::string m_retargetStatus,m_retargetProfileVariant;
+        bool m_retargetProfileTyping=false;
         void resetRetargetDraft();
         int updateAnimationClipBrowser(Services& s,const ModelData& model,float x,float y,bool click,float a,float z,float top);
         void drawAnimationClipBrowser(Canvas& c,float a,float z,float top,u32 selected);

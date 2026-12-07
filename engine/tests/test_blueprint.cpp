@@ -112,6 +112,14 @@ NX_TEST(nativeRetargetMapping)
     NX_EXPECT(studioReadRetargetProfile(to,from,profile,restored,error)&&restored.overrides==draft.overrides&&restored.mapping.matched==5);
     const auto key=studioRetargetProfileName(draft.targetRig,draft.sourceRig);
     NX_EXPECT(key==studioRetargetProfileName(restored.targetRig,restored.sourceRig)&&key!=studioRetargetProfileName(draft.sourceRig,draft.targetRig));
+    std::string named;
+    NX_EXPECT(studioRetargetProfileName(draft.targetRig,draft.sourceRig,"walk")!=key);
+    NX_EXPECT(studioRetargetProfileName(draft.targetRig,draft.sourceRig,"../bad").empty());
+    NX_EXPECT(studioWriteRetargetProfile(to,from,draft,named,error,"walk"));
+    NX_EXPECT(!studioReadRetargetProfile(to,from,named,restored,error)&&restored.overrides[3]==4);
+    NX_EXPECT(!studioReadRetargetProfile(to,from,profile,restored,error,"walk"));
+    NX_EXPECT(!studioReadRetargetProfile(to,from,named,restored,error,"run"));
+    NX_EXPECT(studioReadRetargetProfile(to,from,named,restored,error,"walk")&&restored.overrides==draft.overrides);
     to.bones[3].parent=2;
     NX_EXPECT(!studioReadRetargetProfile(to,from,profile,restored,error)&&restored.overrides[3]==4);
     NX_EXPECT(draft.refresh(to,from)&&draft.overrides[3]==-1);

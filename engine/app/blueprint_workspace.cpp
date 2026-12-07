@@ -6814,7 +6814,7 @@ namespace nx
     }
     void BlueprintWorkspace::resetRetargetDraft()
     {
-        clearRetargetPlayback();m_actorRetarget=false;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;m_retargetStatus.clear();
+        clearRetargetPlayback();m_actorRetarget=false;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;m_retargetStatus.clear();m_retargetProfileVariant.clear();
     }
     int BlueprintWorkspace::updateAnimationClipBrowser(Services& s,const ModelData& model,float x,float y,bool click,float a,float z,float top)
     {
@@ -6899,6 +6899,23 @@ namespace nx
         }
         listPoseModels(s);
         const float nav=(z-a-12)/5.f;
+        if(m_retargetProfileTyping)
+        {
+            for(u32 i=0;i<s.input->typedCount();++i)
+            {
+                const auto ch=s.input->typed(i);
+                if(ch==13){m_retargetProfileTyping=false;break;}
+                if(ch==8&&!m_retargetProfileVariant.empty())m_retargetProfileVariant.pop_back();
+                else if(ch>=32&&ch<127&&m_retargetProfileVariant.size()<32)
+                {
+                    const char value=static_cast<char>(ch>='A'&&ch<='Z'?ch+('a'-'A'):ch);
+                    if(studioRetargetProfileVariant(std::string(1,value)))m_retargetProfileVariant+=value;
+                }
+            }
+            if(click)m_retargetProfileTyping=false;
+            if(!m_retargetProfileTyping)s.input->setTyping(false);
+            return true;
+        }
         if(click&&in(x,y,a+6,top+23,z-6,top+45)&&nav>0)
         {
             const int control=static_cast<int>((x-a-6)/nav);
@@ -7051,11 +7068,21 @@ namespace nx
             }
             if(click&&in(x,y,a+6,top+248,z-6,top+270))
             {
-                const bool save=x<(a+z)*0.5f;
-                std::string error;
-                if(studioRetargetProfileFile(*s.platform,m_document.assetRoot,*model,*asset->model,m_retargetDraft,save,error))
-                    m_status=save?"Retarget profile saved in shared project media.":"Retarget profile loaded.";
-                else m_status=error;
+                const float profileCell=(z-a-12)/3.f;
+                if(profileCell>0)
+                {
+                    const int action=static_cast<int>((x-a-6)/profileCell);
+                    if(action==0){m_retargetProfileTyping=true;s.input->setTyping(true);}
+                    else
+                    {
+                        const bool save=action==1;
+                        std::string error;
+                        const std::string label=m_retargetProfileVariant.empty()?"default":m_retargetProfileVariant;
+                        if(studioRetargetProfileFile(*s.platform,m_document.assetRoot,*model,*asset->model,m_retargetDraft,save,error,m_retargetProfileVariant))
+                            m_status=(save?"Saved retarget profile: ":"Loaded retarget profile: ")+label;
+                        else m_status=error;
+                    }
+                }
             }
             m_actorAnimationBone=static_cast<int>(m_retargetRow);
         }
@@ -7182,11 +7209,14 @@ namespace nx
         }
         const char* editing[]={"Prev bone","Next bone","Auto match","Reset all"};
         buttons(top+220,editing);
-        const float profileCell=(width-12)*0.5f;
-        studioButton(c,a+6,top+248,profileCell-3,22,studioRaised,studioBorder);
+        const float profileCell=(width-12)/3.f;
+        studioButton(c,a+6,top+248,profileCell-3,22,studioField,m_retargetProfileTyping?accent:studioBorder);
+        c.noClip();c.clip(a+9,top+248,std::max(1.f,profileCell-9),22);
+        c.text(*m_font,m_retargetProfileVariant.empty()?"Default (name)":m_retargetProfileVariant.c_str(),a+10,top+250,text);c.noClip();
         studioButton(c,a+6+profileCell,top+248,profileCell-3,22,studioRaised,studioBorder);
-        c.text(*m_font,"Save profile",a+6+profileCell*0.5f,top+250,text,Align::Center);
-        c.text(*m_font,"Load profile",a+6+profileCell*1.5f,top+250,text,Align::Center);
+        studioButton(c,a+6+profileCell*2.f,top+248,profileCell-3,22,studioRaised,studioBorder);
+        c.text(*m_font,"Save profile",a+6+profileCell*1.5f,top+250,text,Align::Center);
+        c.text(*m_font,"Load profile",a+6+profileCell*2.5f,top+250,text,Align::Center);
         c.noClip();
     }
     bool BlueprintWorkspace::updateActorAnimation(Services& s,float x,float y,bool left,bool click,float right)
@@ -7976,6 +8006,12 @@ namespace nx
         auto& input=*s.input;
         // While searching, the clip browser owns actor input. Outside clicks close it
         // rather than changing the selection under a pending search.
+        if(m_actorAnimationOpen&&m_actorRetarget&&m_retargetProfileTyping)
+        {
+            updateActorAnimation(s,x,y,left,false,kWidth-m_actorRightPanel);
+            if(click){m_retargetProfileTyping=false;input.setTyping(false);}
+            return;
+        }
         if(m_actorAnimationOpen&&m_retargetClipBrowser)
         {
             updateActorAnimation(s,x,y,left,click,kWidth-m_actorRightPanel);
@@ -13901,6 +13937,8 @@ namespace nx
             updateFloatingPanels(s);
         }
         rememberVisualTab();refreshWidgetPreview(s);refreshPlacementPreview(s);refreshContentPreviews(s);
+        if(m_retargetProfileTyping&&(!m_actorEditor||!m_actorAnimationOpen||!m_actorRetarget||m_retargetPreviewMode))
+        {m_retargetProfileTyping=false;input.setTyping(false);}
         if(!m_mediaAnimationPath.empty()&&(!m_assetBrowser||m_assetLibrary||m_audioEditor))
         {m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_retargetClipBrowser=false;m_retargetClipPage.clear();}
         if(m_retargetClipTyping&&(!m_retargetClipBrowser||(m_mediaAnimationPath.empty()&&m_focus!=32&&(!m_actorEditor||!m_actorAnimationOpen))))
@@ -13921,7 +13959,7 @@ namespace nx
             if(m_widgetSplitter||m_splitter||m_sceneSplitter){m_widgetSplitter=m_splitter=m_sceneSplitter=0;saveLayout(s);return;}
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
-            if(m_actorEditor){if(m_retargetClipBrowser){m_retargetClipBrowser=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();if(m_retargetClipTyping){m_retargetClipTyping=false;input.setTyping(false);}return;}if(m_actorPoseMenu){m_actorPoseMenu=false;return;}if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_actorAnimationOpen&&!m_visualInput&&m_actorDragAxis<0){m_actorAnimationOpen=false;releasePlacementPreview();return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
+            if(m_actorEditor){if(m_retargetProfileTyping){m_retargetProfileTyping=false;input.setTyping(false);return;}if(m_retargetClipBrowser){m_retargetClipBrowser=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();if(m_retargetClipTyping){m_retargetClipTyping=false;input.setTyping(false);}return;}if(m_actorPoseMenu){m_actorPoseMenu=false;return;}if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_actorAnimationOpen&&!m_visualInput&&m_actorDragAxis<0){m_actorAnimationOpen=false;releasePlacementPreview();return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
             if(!m_sceneTerrainStroke.empty()){releasePlacementPreview();m_status="Terrain stroke cancelled.";return;}
             if(m_assetBrowser){if(m_widgetDesigner&&!m_widgetChoiceProperty.empty()){m_widgetChoiceProperty.clear();return;}if(m_widgetDesigner&&m_targetResolutionMenu){m_targetResolutionMenu=false;return;}if(m_sceneCollisionMenu){m_sceneCollisionMenu=false;return;}if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}

@@ -1217,3 +1217,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Clip browser Windows compilation repair (development)
 
 - Exact d57534d Quick 47848713865 passed; Windows 47848713441 failed compiling blueprint_workspace.cpp:11213 in both Studio and regression executables (C4244 promoted to C2220). Conditional integer widths for the Clip Player field and its clipping region were passed to float Canvas arguments. Use float literals in both branches. Runtime regression, startup and artifact steps were skipped by the failed build; reference import reporting failed downstream. No warning suppression, feature removal or release. Exact new CI pending.
+
+### Named retarget profile variants (development)
+
+- Exact a495aa7 Quick 47921858884 passed; Windows 47921858802 compiled, passed focused regression and startup smoke, uploaded development artifact at review (final job completion pending). Add editable profile variant name in mapping panel; empty retains existing default filename and format. Named files use pair key plus bounded lowercase ASCII slug, serialize variant and verify exact name and rig identity before load/replace. No auto-save, no deletion or automatic profile discovery; Enter/outside click ends name editing, Escape exits typing. Existing explicit save/load and transactional validation retained. Regression covers default compatibility, unsafe names, variant mismatch and named roundtrip. Exact CI and UI acceptance pending; no numbered release.

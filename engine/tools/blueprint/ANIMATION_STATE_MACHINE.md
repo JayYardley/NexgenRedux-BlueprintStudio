@@ -130,3 +130,6 @@ In an Animation Blueprint or a state's internal pose graph, select a Clip Player
 Click a GLB, glTF or FBX model in Screen or Shared Media to inspect its embedded animation clips. Search, filter and select a row to report the exact asset:/shared: model reference and clip name in the Media status. This is a read-only inventory: it does not change the model, actor, graph or startup clip. Escape or Close returns to Media. Models without clips show an empty list; standalone animation editing is not yet available.
 
 The Clip Player detail layout uses float-valued conditional widths to match the native Canvas API and keep MSVC warning-as-error builds clean.
+
+### Named mapping variants
+The mapping panel has a profile-name field beside Save/Load. Blank selects the original default profile; type a name (up to 32 lowercase ASCII letters, digits, hyphens or underscores; uppercase is folded). Enter or click outside to finish editing, then Save or Load explicitly. Named files share the skeleton-pair hash but have a distinct suffix and exact serialized variant identity. The old unnamed profile remains compatible. No automatic discovery, deletion or loading; type the same name to retrieve a variant.

@@ -7,8 +7,16 @@
 
 namespace nx
 {
-    inline std::string studioRetargetProfileName(const std::string& target,const std::string& source)
+    inline bool studioRetargetProfileVariant(const std::string& variant)
     {
+        if(variant.size()>32)return false;
+        for(unsigned char ch:variant)
+            if(!((ch>='a'&&ch<='z')||(ch>='0'&&ch<='9')||ch=='-'||ch=='_'))return false;
+        return true;
+    }
+    inline std::string studioRetargetProfileName(const std::string& target,const std::string& source,const std::string& variant={})
+    {
+        if(!studioRetargetProfileVariant(variant))return {};
         u64 hash=14695981039346656037ull;
         const auto feed=[&](const std::string& bytes)
         {
@@ -17,17 +25,21 @@ namespace nx
         };
         feed(target);feed(source);
         char name[64];snprintf(name,sizeof(name),"retarget-%016llx.bpretarget.json",static_cast<unsigned long long>(hash));
-        return name;
+        std::string result=name;
+        if(!variant.empty())result.insert(result.find(".bpretarget.json"),"-"+variant);
+        return result;
     }
     inline bool studioWriteRetargetProfile(const ModelData& target,const ModelData& source,
-        const StudioRetargetDraft& draft,std::string& bytes,std::string& error)
+        const StudioRetargetDraft& draft,std::string& bytes,std::string& error,const std::string& variant={})
     {
+        if(!studioRetargetProfileVariant(variant)){error="Invalid profile variant name.";return false;}
         auto candidate=draft;
         if(!candidate.refresh(target,source)||candidate.overrides!=draft.overrides||!draft.ready||
            candidate.targetRig!=draft.targetRig||candidate.sourceRig!=draft.sourceRig||candidate.mapping.invalidPairs)
         {error="Invalid or changed retarget mapping.";return false;}
         JsonValue root;root.put("version")->setNumber(1);
         root.put("destination")->setText(candidate.targetRig);root.put("source")->setText(candidate.sourceRig);
+        if(!variant.empty())root.put("variant")->setText(variant);
         auto* pairs=root.put("overrides");pairs->setArray();
         for(size_t i=0;i<candidate.overrides.size();++i)
         {
@@ -40,13 +52,18 @@ namespace nx
         bytes=root.write(true);error.clear();return true;
     }
     inline bool studioReadRetargetProfile(const ModelData& target,const ModelData& source,
-        const std::string& bytes,StudioRetargetDraft& draft,std::string& error)
+        const std::string& bytes,StudioRetargetDraft& draft,std::string& error,const std::string& variant={})
     {
+        if(!studioRetargetProfileVariant(variant)){error="Invalid profile variant name.";return false;}
         JsonTree tree;
         if(bytes.empty()||bytes.size()>64u*1024u||!tree.parse(bytes.data(),bytes.size()))
         {error="Invalid retarget profile file.";return false;}
         const auto root=tree.root(),pairs=root["overrides"];
         StudioRetargetDraft candidate;
+        const auto storedVariant=root["variant"];
+        if((storedVariant.exists()&&(!storedVariant.isString()||variant!=storedVariant.text()))||
+           (!storedVariant.exists()&&!variant.empty()))
+        {error="Profile variant does not match.";return false;}
         if(!root.isObject()||!root["version"].isNumber()||root["version"].exact()!=1||
            !root["destination"].isString()||!root["source"].isString()||!pairs.isArray()||pairs.count()>kModelBones||
            !candidate.refresh(target,source)||candidate.targetRig!=root["destination"].text()||
@@ -69,11 +86,12 @@ namespace nx
         draft=std::move(candidate);error.clear();return true;
     }
     inline bool studioRetargetProfileFile(Platform& p,const std::string& root,const ModelData& target,
-        const ModelData& source,StudioRetargetDraft& draft,bool save,std::string& error)
+        const ModelData& source,StudioRetargetDraft& draft,bool save,std::string& error,const std::string& variant={})
     {
+        if(!studioRetargetProfileVariant(variant)){error="Invalid profile variant name.";return false;}
         if(!blueprintAssetRoot(root)||!p.fileTime(("own/"+root).c_str())||!draft.ready)
         {error="No editable project or valid mapping.";return false;}
-        const auto dir=root+"/_global",path="own/"+dir+"/"+studioRetargetProfileName(draft.targetRig,draft.sourceRig);
+        const auto dir=root+"/_global",path="own/"+dir+"/"+studioRetargetProfileName(draft.targetRig,draft.sourceRig,variant);
         const bool exists=p.fileTime(path.c_str())!=0;
         if(exists)
         {
@@ -81,12 +99,12 @@ namespace nx
             if(!p.readFile(path.c_str(),file,MemTag::General)||!file.size||file.size>64u*1024u)
             {error="Could not read existing profile; left unchanged.";return false;}
             auto candidate=draft;
-            if(!studioReadRetargetProfile(target,source,std::string(reinterpret_cast<const char*>(file.data),file.size),candidate,error))return false;
+            if(!studioReadRetargetProfile(target,source,std::string(reinterpret_cast<const char*>(file.data),file.size),candidate,error,variant))return false;
             if(!save){draft=std::move(candidate);return true;}
         }
         else if(!save){error="No saved profile for this skeleton pair.";return false;}
         std::string bytes;
-        if(!studioWriteRetargetProfile(target,source,draft,bytes,error))return false;
+        if(!studioWriteRetargetProfile(target,source,draft,bytes,error,variant))return false;
         if((!p.fileTime(("own/"+dir).c_str())&&!p.createOwnFolder(dir.c_str()))||
            !p.writeFile(path.c_str(),bytes.data(),bytes.size()))
         {error="Profile write failed.";return false;}
