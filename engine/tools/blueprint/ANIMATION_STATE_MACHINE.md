@@ -159,3 +159,7 @@ Scrub to the desired start/end and click Mark in / Mark out. The timeline displa
 
 ### Export a selected retarget range
 Export range explicitly creates a new project-shared GLB containing the selected interval as a new RT_ clip, rebased to time zero. Native sampling supplies fractional endpoints; existing interior baked keys are retained and shifted. The original model, existing clips, preview range and full baked clip remain unchanged. The same native reload and file readback checks apply; export is bounded to the existing 8 MiB key and 64 MiB file budgets. Full-clip export and assignment buttons are unchanged; range export does not automatically assign the model or clip. Select the new clip from the derived model manually.
+
+
+### Name exported retarget clips
+The Export name field in Preview accepts up to 16 ASCII letters, digits, hyphens or underscores. Blank uses the donor clip name as before; custom names retain the RT_ prefix and the existing collision suffix policy. Enter or click outside to finish, Escape restores the previous name, and leaving the preview clears it. Both full and range export use the selected name, and startup assignment uses the actual unique clip name. Original models and automatic numbered output filenames remain unchanged.

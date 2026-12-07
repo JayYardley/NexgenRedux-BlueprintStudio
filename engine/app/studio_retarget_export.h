@@ -119,9 +119,17 @@ namespace nx
             if(!out.animations.push(result)){error="Range animation allocation failed.";return false;}
             error.clear();return true;
         }
-        inline bool appendClip(const u8* data,size_t size,const ModelData& target,const ModelData& baked,
-            std::vector<u8>& out,std::string& name,std::string& error)
+        inline bool validExportName(const std::string& name)
         {
+            if(name.size()>16)return false;
+            for(char ch:name)
+                if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='_'||ch=='-'))return false;
+            return true;
+        }
+        inline bool appendClip(const u8* data,size_t size,const ModelData& target,const ModelData& baked,
+            std::vector<u8>& out,std::string& name,std::string& error,const std::string& requestedName={})
+        {
+            if(!validExportName(requestedName)){error="Clip name must use up to 16 letters, digits, underscores or hyphens.";return false;}
             JsonValue root;std::vector<u8> bin;
             if(!split(data,size,root,bin,error))return false;
             auto* nodes=root.find("nodes");auto* accessors=root.find("accessors");auto* views=root.find("bufferViews");
@@ -160,7 +168,8 @@ namespace nx
             if(!clip.count||clip.first>baked.channels.count()||clip.count>baked.channels.count()-clip.first||
                !std::isfinite(clip.length)||clip.length<0)
             {error="Invalid baked clip.";return false;}
-            std::string base="RT_"+std::string(clip.name);base.resize(std::min<size_t>(base.size(),19));
+            std::string base="RT_"+(requestedName.empty()?std::string(clip.name):requestedName);
+            base.resize(std::min<size_t>(base.size(),19));
             std::string chosen=base;
             const auto taken=[&](const std::string& wanted)
             {
@@ -307,10 +316,11 @@ namespace nx
             out.swap(glb);return true;
         }
         inline bool save(Platform& p,const std::string& root,const std::string& path,const ModelData& target,
-            const StudioRetargetPreview& preview,std::string& result,std::string& error,std::string* modelReference=nullptr,std::string* clipName=nullptr,bool rangeOnly=false)
+            const StudioRetargetPreview& preview,std::string& result,std::string& error,std::string* modelReference=nullptr,std::string* clipName=nullptr,bool rangeOnly=false,const std::string& requestedName={})
         {
             if(modelReference)modelReference->clear();
             if(clipName)clipName->clear();
+            if(!validExportName(requestedName)){error="Invalid export clip name.";return false;}
             const auto prefix="own/"+root+"/";
             const auto* baked=preview.bakedModel(target);
             char clean[192];
@@ -324,7 +334,7 @@ namespace nx
                 baked=&cropped;
             }
             std::vector<u8> input,bytes;std::string name;
-            if(!prepare(p,path,input,error)||!appendClip(input.data(),input.size(),target,*baked,bytes,name,error)||
+            if(!prepare(p,path,input,error)||!appendClip(input.data(),input.size(),target,*baked,bytes,name,error,requestedName)||
                !verify(target,*baked,bytes,name,error))return false;
             const auto dir=root+"/_global";
             if(!p.fileTime(("own/"+dir).c_str())&&!p.createOwnFolder(dir.c_str()))

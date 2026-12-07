@@ -395,6 +395,21 @@ NX_TEST(nativeRetargetExportRoundTrip)
             }
             destroy(cropped);
             NX_EXPECT(full->animations[0].length==1.f&&preview.rangeStart()==0.23f&&preview.rangeEnd()==0.71f);
+            NX_EXPECT(studioRetargetExport::validExportName("")&&studioRetargetExport::validExportName("Walk-fast_2"));
+            NX_EXPECT(!studioRetargetExport::validExportName("bad/name")&&!studioRetargetExport::validExportName("12345678901234567"));
+            NX_EXPECT(!studioRetargetExport::save(r.platform,doc.assetRoot,path,*original,preview,result,error,&reference,&clip,true,"bad/name")&&reference.empty()&&clip.empty());
+            NX_EXPECT(studioRetargetExport::save(r.platform,doc.assetRoot,path,*original,preview,result,error,&reference,&clip,true,"Walk-fast_2"));
+            NX_EXPECT(reference=="shared:model/retarget-4.glb"&&clip=="RT_Walk-fast_2");
+            const auto namedFile=r.platform.files["own/"+doc.assetRoot+"/_global/model/retarget-4.glb"];
+            auto* named=loadModel(reinterpret_cast<const u8*>(namedFile.data()),namedFile.size(),"named.glb");
+            NX_EXPECT(named&&named->findAnimation("RT_Walk-fast_2")==1);
+            if(named)
+            {
+                std::vector<u8> renamed;
+                std::string unique;
+                NX_EXPECT(studioRetargetExport::appendClip(reinterpret_cast<const u8*>(namedFile.data()),namedFile.size(),*named,*full,renamed,unique,error,"Walk-fast_2")&&unique=="RT_Walk-fast_2_1");
+                destroy(named);
+            }
         }
         NX_EXPECT(r.platform.files[output]==saved&&r.platform.files[path]==json);
         r.platform.files.erase(folder+"mesh.bin");

@@ -339,7 +339,8 @@ namespace nx
         bool m_retargetClipTyping=false;
         void releaseRetargetSourceMesh();
         void clearRetargetPlayback();
-        std::string m_retargetStatus,m_retargetProfileVariant;
+        std::string m_retargetStatus,m_retargetProfileVariant,m_retargetExportName,m_retargetExportNameBefore;
+        bool m_retargetExportTyping=false;
         bool m_retargetProfileTyping=false,m_retargetProfileBrowser=false;
         size_t m_retargetProfileFirst=0;
         std::vector<std::string> m_retargetProfileNames;

@@ -1254,3 +1254,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Explicit retarget range export (development)
 
 - Exact 57b0ab6 Quick 47926899423 and Windows 47926899188 passed. Add separate Export range action, native fractional endpoint sampling and shifted interior key copy in a private model, bounded allocation and existing GLB reload/readback verification. Existing model/clip data, full preview and full-clip exports stay unchanged. No automatic assignment, runtime format or catalogue change. Extend actual glTF companion fixture to export a fractional interval, reload and compare five poses against original time offsets, verify original clip length/files and reject reversed interval. Exact CI and interactive acceptance pending; no numbered release.
+
+
+### Named retarget clip exports (development)
+
+- Exact b3f9385 Quick 47928196058 passed; Windows 47928196071 running at preparation. Add editable export name field with bounded ASCII validation, automatic RT_ prefix and unique suffix, optional blank default, input capture and Escape rollback. Use actual output name in full/range export and startup assignment; preserve numbered model filenames and original media. Regression covers named range GLB reload, invalid name rejection and collision suffix. No catalogue or runtime format changes, no numbered release. Exact CI and interactive acceptance pending.

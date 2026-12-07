@@ -6817,6 +6817,7 @@ namespace nx
         releaseRetargetSourceMesh();
         m_retargetPreview.clear();m_retargetPreview.resetRate();m_retargetPreviewMode=m_retargetBuild=m_retargetScrub=false;m_retargetMeshMode=m_retargetMeshDrawn=false;m_retargetClip=0;
         m_retargetClipBrowser=m_retargetClipsOnly=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();
+        m_retargetExportName.clear();m_retargetExportNameBefore.clear();
     }
     void BlueprintWorkspace::resetRetargetDraft()
     {
@@ -6913,6 +6914,23 @@ namespace nx
         const float nav=(z-a-12)/5.f;
         if(m_retargetProfileBrowser&&click&&!inside)
         {m_retargetProfileBrowser=false;m_retargetProfileNames.clear();return true;}
+        if(m_retargetExportTyping)
+        {
+            for(u32 i=0;i<s.input->typedCount();++i)
+            {
+                const auto ch=s.input->typed(i);
+                if(ch==13){m_retargetExportTyping=false;break;}
+                if(ch==8&&!m_retargetExportName.empty())m_retargetExportName.pop_back();
+                else if(ch>=32&&ch<127&&m_retargetExportName.size()<16)
+                {
+                    const char value=static_cast<char>(ch);
+                    if(studioRetargetExport::validExportName(std::string(1,value)))m_retargetExportName+=value;
+                }
+            }
+            if(click)m_retargetExportTyping=false;
+            if(!m_retargetExportTyping)s.input->setTyping(false);
+            return true;
+        }
         if(m_retargetProfileTyping)
         {
             for(u32 i=0;i<s.input->typedCount();++i)
@@ -6967,6 +6985,12 @@ namespace nx
             else
             {
                 m_retargetClip=std::min(m_retargetClip,clips-1);
+                if(click&&!m_retargetClipBrowser&&in(x,y,(a+z)*0.5f,top+47,z-6,top+65))
+                {
+                    m_retargetExportNameBefore=m_retargetExportName;m_retargetExportTyping=true;
+                    m_retargetPreview.playing=false;m_retargetScrub=false;s.input->setTyping(true);
+                    s.assets->release(asset);return true;
+                }
                 if(click&&in(x,y,a+6,top+66,z-6,top+89)&&!m_retargetClipBrowser)
                 {
                     m_retargetClipBrowser=true;m_retargetPreview.playing=false;m_retargetScrub=false;
@@ -7032,7 +7056,7 @@ namespace nx
                     {
                         if(!m_retargetPreview.setRangeMark(action==1))
                             m_status="Range requires an end after its start (at least 1 ms).";
-                        else {m_retargetScrub=false;m_status="Preview range updated. Export remains the full clip.";}
+                        else {m_retargetScrub=false;m_status="Preview range updated. Use Export range to crop a copy.";}
                     }
                     if(action==2){m_retargetPreview.resetRange();m_retargetScrub=false;m_status="Full clip playback range.";}
                 }
@@ -7046,7 +7070,7 @@ namespace nx
                     const int action=!rangeExport&&exportWidth>0?static_cast<int>((x-a-6)/exportWidth):0;
                     const bool assign=action>=1,activate=action>=2;
                     std::string result,error,reference,clip;
-                    if(look&&look->model&&studioRetargetExport::save(*s.platform,m_document.assetRoot,look->model->path,*model,m_retargetPreview,result,error,&reference,&clip,rangeExport))
+                    if(look&&look->model&&studioRetargetExport::save(*s.platform,m_document.assetRoot,look->model->path,*model,m_retargetPreview,result,error,&reference,&clip,rangeExport,m_retargetExportName))
                     {
                         m_status=(rangeExport?"Exported range ":"Exported ")+result;
                         if(assign)
@@ -7221,7 +7245,18 @@ namespace nx
             c.text(*m_font,navigation[i],x+(nav-3)*0.5f,top+25,text,Align::Center);
         }
         const std::string path=m_poseModels.empty()?"No source model":m_poseModels[m_poseModelIndex];
-        c.text(*m_font,("Source: "+path.substr(path.find_last_of('/')+1)).c_str(),a+6,top+49,text);
+        if(m_retargetPreviewMode&&m_retargetDraft.ready&&!m_retargetClipBrowser)
+        {
+            c.clip(a+6,top+47,std::max(1.f,width*0.5f-10),18);
+            c.text(*m_font,("Source: "+path.substr(path.find_last_of('/')+1)).c_str(),a+6,top+49,text);
+            c.noClip();
+            const float x=(a+z)*0.5f;
+            studioButton(c,x,top+47,std::max(1.f,z-6-x),18,studioField,m_retargetExportTyping?accent:studioBorder);
+            c.clip(x+4,top+47,std::max(1.f,z-10-x),18);
+            c.text(*m_font,m_retargetExportName.empty()?"Export name: auto":("RT_"+m_retargetExportName).c_str(),x+4,top+48,m_retargetExportName.empty()?muted:text);
+            c.noClip();c.clip(a+6,top,width-12,274);
+        }
+        else c.text(*m_font,("Source: "+path.substr(path.find_last_of('/')+1)).c_str(),a+6,top+49,text);
         if(!m_retargetDraft.ready)
         {c.text(*m_font,m_retargetStatus.c_str(),a+6,top+73,muted);c.noClip();return;}
         if(m_retargetPreviewMode)
@@ -8160,10 +8195,10 @@ namespace nx
             updateActorAnimation(s,x,y,left,click,kWidth-m_actorRightPanel);
             return;
         }
-        if(m_actorAnimationOpen&&m_actorRetarget&&m_retargetProfileTyping)
+        if(m_actorAnimationOpen&&m_actorRetarget&&(m_retargetProfileTyping||m_retargetExportTyping))
         {
             updateActorAnimation(s,x,y,left,false,kWidth-m_actorRightPanel);
-            if(click){m_retargetProfileTyping=false;input.setTyping(false);}
+            if(click){m_retargetProfileTyping=m_retargetExportTyping=false;input.setTyping(false);}
             return;
         }
         if(m_actorAnimationOpen&&m_retargetClipBrowser)
@@ -14122,6 +14157,8 @@ namespace nx
         rememberVisualTab();refreshWidgetPreview(s);refreshPlacementPreview(s);refreshContentPreviews(s);
         if(m_retargetProfileTyping&&(!m_actorEditor||!m_actorAnimationOpen||!m_actorRetarget||m_retargetPreviewMode))
         {m_retargetProfileTyping=false;input.setTyping(false);}
+        if(m_retargetExportTyping&&(!m_actorEditor||!m_actorAnimationOpen||!m_actorRetarget||!m_retargetPreviewMode))
+        {m_retargetExportTyping=false;input.setTyping(false);}
         if(!m_mediaAnimationPath.empty()&&(!m_assetBrowser||m_assetLibrary||m_audioEditor))
         {m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_retargetClipBrowser=false;m_retargetClipPage.clear();}
         if(m_retargetClipTyping&&(!m_retargetClipBrowser||(m_mediaAnimationPath.empty()&&m_focus!=32&&(!m_actorEditor||!m_actorAnimationOpen))))
@@ -14142,7 +14179,7 @@ namespace nx
             if(m_widgetSplitter||m_splitter||m_sceneSplitter){m_widgetSplitter=m_splitter=m_sceneSplitter=0;saveLayout(s);return;}
             if(m_contentPanelDrag||m_contentResize){m_contentPanelDrag=m_contentResize=false;m_status="Content panel move ended.";return;}
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
-            if(m_actorEditor){if(m_retargetProfileBrowser){m_retargetProfileBrowser=false;m_retargetProfileNames.clear();return;}if(m_retargetProfileTyping){m_retargetProfileTyping=false;input.setTyping(false);return;}if(m_retargetClipBrowser){m_retargetClipBrowser=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();if(m_retargetClipTyping){m_retargetClipTyping=false;input.setTyping(false);}return;}if(m_actorPoseMenu){m_actorPoseMenu=false;return;}if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_actorAnimationOpen&&!m_visualInput&&m_actorDragAxis<0){m_actorAnimationOpen=false;releasePlacementPreview();return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
+            if(m_actorEditor){if(m_retargetExportTyping){m_retargetExportName=m_retargetExportNameBefore;m_retargetExportTyping=false;input.setTyping(false);return;}if(m_retargetProfileBrowser){m_retargetProfileBrowser=false;m_retargetProfileNames.clear();return;}if(m_retargetProfileTyping){m_retargetProfileTyping=false;input.setTyping(false);return;}if(m_retargetClipBrowser){m_retargetClipBrowser=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();if(m_retargetClipTyping){m_retargetClipTyping=false;input.setTyping(false);}return;}if(m_actorPoseMenu){m_actorPoseMenu=false;return;}if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_actorAnimationOpen&&!m_visualInput&&m_actorDragAxis<0){m_actorAnimationOpen=false;releasePlacementPreview();return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
             if(!m_sceneTerrainStroke.empty()){releasePlacementPreview();m_status="Terrain stroke cancelled.";return;}
             if(m_assetBrowser){if(m_widgetDesigner&&!m_widgetChoiceProperty.empty()){m_widgetChoiceProperty.clear();return;}if(m_widgetDesigner&&m_targetResolutionMenu){m_targetResolutionMenu=false;return;}if(m_sceneCollisionMenu){m_sceneCollisionMenu=false;return;}if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
