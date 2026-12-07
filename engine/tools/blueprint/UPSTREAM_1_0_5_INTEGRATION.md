@@ -82,7 +82,7 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 
 ## Pending overlaps (33)
 
-- [ ] .github/workflows/engine.yml
+- [x] .github/workflows/engine.yml — retain Studio workflow unchanged: upstream changes only optional Android APK signing, and Studio has no Android packaging job; revisit if Android packaging is enabled
 - [x] README.md — retain canonical Studio README, archive exact upstream source
 - [x] docs/ScriptReference.md — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/CMakeLists.txt — complete upstream patch applied with unique exact contexts; compile/semantic review pending
@@ -95,7 +95,7 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [x] engine/gpu/d3d11/d3d11_device.cpp — reviewed backend source reconciliation; exact build and GPU tests pending
 - [x] engine/gpu/d3d11/shaders/mesh.hlsl — upstream layout and Studio projection source combined; backend binding and GPU verification pending
 - [x] engine/gpu/d3d11/shaders/mesh_source.h — upstream layout and Studio projection source combined; backend binding and GPU verification pending
-- [ ] engine/gpu/d3d12/d3d12_device.cpp
+- [x] engine/gpu/d3d12/d3d12_device.cpp — reviewed source reconciliation; exact Windows and GPU validation pending
 - [x] engine/gpu/d3d8/d3d8_device.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/gpu/gl/gl_device.cpp — reviewed backend source reconciliation; exact build and GPU tests pending
 - [x] engine/gpu/gl/mesh_shaders.h — upstream layout and Studio projection source combined; backend binding and GPU verification pending
@@ -164,3 +164,9 @@ Remaining backend work: bind t14 in D3D11/12 without disturbing height/cluster s
 ## Backend reconciliation batch 7
 
 Reconstructed both source sides from the common ancestor before merging four backends. D3D11 binds Studio second probe on PS t14, upstream clusters on t13 and tessellation height on DS t12 (cleared after draw). UV2 uses the common mirroredAt helper with upstream local-reflection precedence and keeps its non-tessellated baked geometry path. OpenGL keeps its ordinary/instanced dual-probe variants and restores unit 15 and the active mesh program after tessellation uses that unit for height. Tessellated GL draws use the primary projection rather than the optional dual-probe variant; full simultaneous dual-probe tessellation is not claimed. Metal and Vulkan retain the separate second probe effect-extra binding, upstream cluster/height bindings and upstream dynamic uniform allocation; reserve the full ProbeViewUniforms tail and extend Vulkan view descriptor range. Existing 2 KiB small-block budget remains. Cluster flags are assigned before packing the extended view. All four source changes retain existing HDR capture and upstream renderer changes. No compile or GPU acceptance claims. Direct3D 12 still needs distinct root descriptor ranges, HDR readback reconciliation and UV2 handling. Space runtime and workflow disposition remain. 103/106 source paths reconciled; staging remains NOT BUILD READY.
+
+## Backend and workflow reconciliation batch 8
+
+D3D12 reconciled against the actual ancestor, preserving the upstream domain-only t12 height map, pixel-only t13 cluster table, and DXR t10/t11 root SRVs. Studio t14 is the eleventh descriptor in the picture table; the existing 220,000 descriptor ring remains. Keep full-float RGBA32 probe readback separate from RGBA8 and HDR half-float screenshot conversion, validate formats, preserve target-format MSAA and new HDR10 screen handling. Baked UV2 uses mirroredAt for both shader variants and excludes tessellation, retaining authored atlas geometry. Exact GPU and compile validation pending.
+
+Upstream advanced one commit to 94f73986cd9d7322c7d190369d3600471458d670 (82 commits since 0ff0fec; same 106 paths). Integrated its dxgi1_6 SDK header audit fix without loosening the existing Studio audit. The other upstream change normalizes whitespace in the optional Android signing secret; both Android-only workflow deltas are intentionally not applied because Studio engine.yml has no Android job. Preserve existing release gates and workflow timing policy; if Android packaging is introduced, use the latest upstream signing implementation. Final merge parent must be the updated target (94f73986), not the earlier d1e0f9b. All five renderer sources reconciled, not GPU-certified. 105/106 paths dispositioned; only engine/scene/space.cpp remains. It must reconcile native blend-space/shape sampling with Studio pose ownership and isolate both bake/capture paths from temporal history, camera state, postprocessing and editor overlays. Staging remains NOT BUILD READY; no numbered release.
