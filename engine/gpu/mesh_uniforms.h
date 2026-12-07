@@ -23,7 +23,15 @@ namespace nx::gpu
         Mat4 pointShadow[6];
         float rayInfo[4];   // traced by rays; with reflections; rays to each light; as far as rays go
         float rayMore[4];   // how wide the sun is (its radius at a distance of 1); a light's radius; how far occlusion reaches
-        float probeCenter[4], probeHalf[4]; // trailing fields preserve the precompiled shader prefix
+        float haze[4];      // how thick, a metre, at its height and below (0: none); that height; how fast it thins above;
+                            // how much goes on ahead
+        float hazeColor[4]; // its colour; steps
+        float hazeMore[4];  // how far it is marched over the sky; 1 when skin is marked in alpha to scatter
+        float lightSide[kLights][4];  // a panel's: half its width along its side, and half its height; 0, not a panel
+        float clusters[4];  // 1 when each pixel is lit by the lights of its part of the view; its near; its scale; how many
+        float lightTile[kLights][4];  // the first tile of its shadows, -1 none; 1 a spotlight's, 6 all round
+        Mat4 tileShadow[kShadowTiles];
+        float probeCenter[4], probeHalf[4]; // appended after the complete upstream shader prefix
     };
 
     // Keep the original prefix exactly as the precompiled shaders expect.
@@ -44,6 +52,15 @@ namespace nx::gpu
         float material[4];  // metal, rough, normal strength, physical
         float emissive[4];  // its own light; occlusion strength
         float maps[4];      // a normal map, metal and roughness, emissive, occlusion: 1 for each it has
+        float tessellation[4];  // most pieces an edge, metres at which it is most, and at which none; depth
+        float tessMore[4];      // how much it is rounded; 1 with a height map
+        float materialMore[4];  // an eye's iris: its middle in its picture, how wide, how deep; skin's: 1 if its metal and
+                                // roughness map's red says where it is hair, then how deep its three areas of wrinkles
+        float probeLight[6][4]; // light probes: the light from all round, +x, -x, +y, -y, +z, -z; [0][3] 1 if there are
+        float probeBox[2][4];   // light probes in the volume, for each pixel: their low corner, and 1 / their spacing; how
+                                // many each way, and the brightest; [1][3] 0 for none
+        float reflectBox[3][4]; // a reflection box it is in: its low corner, and its picture's mips; its high corner, and 1
+                                // if there is one; where the picture was seen from
     };
 
     struct FieldUniforms
@@ -110,6 +127,10 @@ namespace nx::gpu
             put(u.lightPlace[i], v.lights[i].place, v.lights[i].range > 0 ? 1 / v.lights[i].range : 1);
             put(u.lightColor[i], v.lights[i].color, v.lights[i].inner);
             put(u.lightAim[i], v.lights[i].aim, v.lights[i].outer);
+            if (v.lights[i].width > 0 && v.lights[i].height > 0)
+            {
+                put(u.lightSide[i], v.lights[i].side * (v.lights[i].width * 0.5f), v.lights[i].height * 0.5f);
+            }
         }
         u.shadowNear = half * v.shadowsNear;
         u.spotShadow = half * v.spotShadows;
@@ -131,6 +152,29 @@ namespace nx::gpu
         u.rayMore[2] = v.rayOcclusion;
         put(u.probeCenter,v.probeCenter,0);
         put(u.probeHalf,v.probeHalf,v.skyPicture&&v.probeHalf.x>0&&v.probeHalf.y>0&&v.probeHalf.z>0?1.f:0.f);
+        if (v.haze > 0)
+        {
+            u.haze[0] = v.haze;
+            u.haze[1] = v.hazeHeight;
+            u.haze[2] = v.hazeThinning;
+            u.haze[3] = v.hazeAhead < 0 ? 0 : v.hazeAhead > 0.95f ? 0.95f : v.hazeAhead;
+            put(u.hazeColor, v.hazeColor, static_cast<float>(v.hazeSteps < 4 ? 4 : v.hazeSteps > 64 ? 64 : v.hazeSteps));
+            u.hazeMore[0] = v.hazeReach;
+        }
+        u.hazeMore[1] = v.skinMarked ? 1.0f : 0.0f;
+        u.clusters[0] = v.clusters ? 1.0f : 0.0f;
+        u.clusters[1] = v.clusterNear;
+        u.clusters[2] = v.clusterScale;
+        u.clusters[3] = static_cast<float>(v.lightCount);
+        for (u32 i = 0; i < kLights; i++)
+        {
+            u.lightTile[i][0] = i < v.lightCount ? static_cast<float>(v.lights[i].tile) : -1.0f;
+            u.lightTile[i][1] = i < v.lightCount && v.lights[i].outer < -1.5f ? 6.0f : 1.0f;
+        }
+        for (u32 t = 0; t < kShadowTiles; t++)
+        {
+            u.tileShadow[t] = half * v.tileShadows[t];
+        }
     }
 
     // What effects are told of a view (see EffectUniforms): the projection's scales across and up, and what turns depth
@@ -191,12 +235,44 @@ namespace nx::gpu
         u.material[0] = d.metal;
         u.material[1] = d.rough;
         u.material[2] = d.normalStrength;
-        u.material[3] = d.physical ? 1.0f : 0.0f;
+        u.material[3] = !d.physical ? 0.0f : d.skin ? 2.0f : d.eye ? 3.0f : d.hair ? 4.0f : 1.0f;
         put(u.emissive, d.emissive, d.occlusionStrength);
         u.maps[0] = d.normalMap ? 1.0f : 0.0f;
         u.maps[1] = d.materialMap ? 1.0f : 0.0f;
         u.maps[2] = d.emissiveMap ? 1.0f : 0.0f;
         u.maps[3] = d.occlusionMap ? 1.0f : 0.0f;
+        u.tessellation[0] = d.tessellate;
+        u.tessellation[1] = d.tessNear;
+        u.tessellation[2] = d.tessFar > d.tessNear ? d.tessFar : d.tessNear + 0.001f;
+        u.tessellation[3] = d.tessDepth;
+        u.tessMore[0] = d.tessRound;
+        u.tessMore[1] = d.heightMap ? 1.0f : 0.0f;
+        if (d.eye)
+        {
+            u.materialMore[0] = d.iris[0];
+            u.materialMore[1] = d.iris[1];
+            u.materialMore[2] = d.iris[2];
+            u.materialMore[3] = d.iris[2] * 0.35f;
+        }
+        else
+        {
+            u.materialMore[0] = d.hairInRed ? 1.0f : 0.0f;
+            u.materialMore[1] = d.wrinkles[0];
+            u.materialMore[2] = d.wrinkles[1];
+            u.materialMore[3] = d.wrinkles[2];
+        }
+        for (u32 i = 0; i < 6; i++)
+        {
+            put(u.probeLight[i], d.probeLight[i], i == 0 && d.probed ? 1.0f : 0.0f);
+        }
+        const bool volume = d.probed && d.probeMost > 0;
+        put(u.probeBox[0], volume ? d.probeLow : Vec3(), volume ? d.probeStep : 0.0f);
+        put(u.probeBox[1], volume ? Vec3(static_cast<float>(d.probeAcross[0]), static_cast<float>(d.probeAcross[1]), static_cast<float>(d.probeAcross[2])) : Vec3(),
+            volume ? d.probeMost : 0.0f);
+        const bool box = static_cast<bool>(d.reflection);
+        put(u.reflectBox[0], box ? d.reflectLow : Vec3(), box ? d.reflectMips : 0.0f);
+        put(u.reflectBox[1], box ? d.reflectHigh : Vec3(), box ? 1.0f : 0.0f);
+        put(u.reflectBox[2], box ? d.reflectFrom : Vec3(), 0.0f);
     }
 
     inline void fillField(FieldUniforms& u, const Field& f)
