@@ -6809,6 +6809,7 @@ namespace nx
     void BlueprintWorkspace::clearRetargetPlayback()
     {
         m_retargetPreview.clear();m_retargetPreviewMode=m_retargetBuild=m_retargetScrub=false;m_retargetMeshMode=m_retargetMeshDrawn=false;m_retargetClip=0;
+        m_retargetClipBrowser=m_retargetClipsOnly=false;m_retargetClipPage.clear();
     }
     void BlueprintWorkspace::resetRetargetDraft()
     {
@@ -6840,6 +6841,7 @@ namespace nx
                 else {m_retargetPreviewMode=true;m_retargetBuild=true;}
             }
         }
+        if(m_retargetClipBrowser)m_retargetClipPage.count=m_retargetClipPage.total=0;
         if(!model||!model->bones.count()){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Select a skeletal model component.";return inside;}
         if(m_poseModels.empty()||!s.assets){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Import a source model in Media.";return inside;}
         auto* asset=s.assets->model(m_poseModels[m_poseModelIndex].c_str());
@@ -6856,6 +6858,43 @@ namespace nx
             else
             {
                 m_retargetClip=std::min(m_retargetClip,clips-1);
+                if(click&&in(x,y,a+6,top+66,z-6,top+89)&&!m_retargetClipBrowser)
+                {
+                    m_retargetClipBrowser=true;m_retargetPreview.playing=false;m_retargetScrub=false;
+                    m_retargetClipsOnly=false;m_retargetClipPage.refresh(donor,m_retargetClip,false);
+                    s.assets->release(asset);return true;
+                }
+                if(m_retargetClipBrowser)
+                {
+                    auto& page=m_retargetClipPage;
+                    page.refresh(donor,page.first,m_retargetClipsOnly);
+                    u32 first=page.first;
+                    if(in(x,y,a+6,top+91,z-6,top+211))
+                    {
+                        if(s.input->wheel()>0&&first)--first;
+                        if(s.input->wheel()<0&&first+6<page.total)++first;
+                        if(click)
+                        {
+                            const auto row=static_cast<u32>((y-top-91)/20);
+                            if(row<page.count)
+                            {
+                                m_retargetClip=page.rows[row].index;m_retargetBuild=true;
+                                m_retargetPreview.clear();m_retargetClipBrowser=false;page.clear();
+                                s.assets->release(asset);return true;
+                            }
+                        }
+                    }
+                    if(click&&cell>0&&in(x,y,a+6,top+220,z-6,top+244))
+                    {
+                        const int action=static_cast<int>((x-a-6)/cell);
+                        if(action==0){m_retargetClipsOnly=!m_retargetClipsOnly;first=0;}
+                        if(action==1)first=first>6?first-6:0;
+                        if(action==2&&first+6<page.total)first+=6;
+                        if(action==3){m_retargetClipBrowser=false;page.clear();s.assets->release(asset);return true;}
+                    }
+                    page.refresh(donor,first,m_retargetClipsOnly);
+                    s.assets->release(asset);return inside;
+                }
                 if(click&&cell>0&&in(x,y,a+6,top+91,z-6,top+115))
                 {
                     const int action=static_cast<int>((x-a-6)/cell);
@@ -6998,7 +7037,27 @@ namespace nx
         if(m_retargetPreviewMode)
         {
             const auto& p=m_retargetPreview;
-            c.text(*m_font,(p.ready()?std::string("Clip: ")+p.clipName:"Retargeted clip preview").c_str(),a+6,top+69,accent);
+            if(m_retargetClipBrowser)
+            {
+                const auto& page=m_retargetClipPage;
+                c.text(*m_font,("SOURCE CLIPS / "+std::to_string(page.total)+" matches").c_str(),a+6,top+69,accent);
+                for(u32 i=0;i<page.count;++i)
+                {
+                    const auto& row=page.rows[i];const float y=top+91+20.f*i;
+                    c.rect(a+6,y,width-12,19,row.index==m_retargetClip?studioSelected:studioField);
+                    c.clip(a+10,y,std::max(1.f,width-190),19);
+                    c.text(*m_font,row.name.empty()?"(Unnamed)":row.name.c_str(),a+10,y+1,text);c.noClip();
+                    const std::string details=sceneNumber(row.duration)+" s | "+std::to_string(row.channels)+" channels";
+                    c.text(*m_font,details.c_str(),z-10,y+1,muted,Align::Right);
+                }
+                if(!page.count)c.text(*m_font,"No matching source clips.",a+10,top+98,muted);
+                const char* actions[]={m_retargetClipsOnly?"RT_ only":"All clips","Prev page","Next page","Close"};
+                buttons(top+220,actions);
+                c.text(*m_font,("Scroll or select a clip | "+std::to_string(page.total?page.first+1:0)+"-"+std::to_string(page.first+page.count)+" / "+std::to_string(page.total)).c_str(),a+6,top+250,muted);
+                c.noClip();return;
+            }
+            studioButton(c,a+6,top+66,width-12,23,studioRaised,studioBorder);
+            c.text(*m_font,(p.ready()?std::string("Clip: ")+p.clipName+"  |  Browse clips":"Browse source clips").c_str(),a+10,top+69,accent);
             const char* transport[]={"Prev clip","Next clip",p.playing?"Pause":"Play",p.loop?"Loop on":"Loop off"};
             buttons(top+91,transport);
             const float trackLeft=a+10,trackRight=z-10;

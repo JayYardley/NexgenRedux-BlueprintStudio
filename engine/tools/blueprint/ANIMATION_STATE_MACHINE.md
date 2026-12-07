@@ -110,3 +110,6 @@ Companion resolution preserves the existing project/screen directory spelling, i
 
 ### Optional startup clip assignment
 Assign + startup clip also exports a verified GLB, then changes the selected component's model and startup animation together in one undoable edit, using the actual unique RT_ name returned by export. Export GLB and Export & assign retain their existing behavior. Inherited components receive local overrides; Animation Blueprint/state machine binding and other properties survive. A bound animation graph can still control the evaluated pose, so this action does not force the clip to play over a graph. Undo restores both model and startup clip without removing the exported media. Failed assignment leaves the verified GLB available.
+
+### Browse source animation clips
+Click the clip heading in Retarget > Preview to open the source clip browser. Six rows show native clip names, durations and channel counts; scroll or use Prev/Next page and click a row to rebuild that exact clip. All clips / RT_ only filters by the export name prefix (not provenance); the original clip order is retained. Close returns without changing selection, and playback pauses during browsing. Rows are copied from the currently loaded donor and discarded on source/preview reset. This is a source-clip selector, not a standalone asset manager or text search.

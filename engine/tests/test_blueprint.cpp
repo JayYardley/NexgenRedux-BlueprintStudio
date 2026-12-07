@@ -190,6 +190,19 @@ NX_TEST(nativeRetargetPrivatePreview)
     preview.playing=true;preview.loop=true;
     NX_EXPECT(preview.advance(from,0.25f)&&fabsf(preview.time-0.25f)<0.001f);
     NX_EXPECT(!to.animations.count()&&!to.channels.count()&&from.animations.count()==1&&from.channels.count()==1);
+    StudioRetargetClipPage page;
+    page.refresh(from,0,true);NX_EXPECT(!page.count&&!page.total&&!page.first);
+    ModelData browse; browse.animations.push(clip);
+    for(u32 i=0;i<8;++i)
+    {
+        ModelAnimation extra{};snprintf(extra.name,sizeof(extra.name),i%2?"RT_Clip%u":"Clip%u",i);
+        extra.length=2.f+i;extra.count=0;browse.animations.push(extra);
+    }
+    page.refresh(browse,999,false);
+    NX_EXPECT(page.total==9&&page.count==6&&page.first==3&&page.rows[0].index==3&&page.rows[5].index==8);
+    page.refresh(browse,0,true);
+    NX_EXPECT(page.total==4&&page.count==4&&page.rows[0].index==2&&page.rows[0].name=="RT_Clip1"&&page.rows[0].duration==3.f&&page.rows[0].channels==0);
+    page.clear();NX_EXPECT(!page.total&&!page.count&&!page.first);
     from.animations[0].length=121;
     NX_EXPECT(!preview.build(to,from,draft,0,error)&&!preview.ready()&&!preview.destination.count);
     NX_EXPECT(!to.animations.count()&&!to.channels.count());

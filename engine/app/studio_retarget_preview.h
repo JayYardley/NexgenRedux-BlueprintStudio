@@ -15,6 +15,30 @@ namespace nx
         float width=1,height=1;
     };
 
+    // A bounded, copied page of native clip metadata; no asset reference survives a frame.
+    struct StudioRetargetClipPage
+    {
+        struct Row {u32 index=0;std::string name;float duration=0;u32 channels=0;};
+        Row rows[6]{};
+        u32 count=0,total=0,first=0;
+        void refresh(const ModelData& model,u32 requested,bool retargetedOnly)
+        {
+            count=total=0;
+            const auto included=[&](const ModelAnimation& clip){return !retargetedOnly||strncmp(clip.name,"RT_",3)==0;};
+            for(u32 i=0;i<model.animations.count();++i)if(included(model.animations[i]))++total;
+            first=std::min(requested,total>6?total-6:0u);
+            u32 filtered=0;
+            for(u32 i=0;i<model.animations.count()&&count<6;++i)
+            {
+                const auto& clip=model.animations[i];
+                if(!included(clip))continue;
+                if(filtered++<first)continue;
+                rows[count++]={i,clip.name,clip.length,clip.count};
+            }
+        }
+        void clear(){*this={};}
+    };
+
     // Own only the private baked skeleton and channels, never GPU/mesh resources.
     class StudioRetargetPreview : NonCopyable
     {
