@@ -21,6 +21,7 @@
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
 #include "scene/pose_graph_runtime.h"
+#include "scene/two_bone_ik.h"
 #include "scene/pose_state_runtime.h"
 #include "app/studio_pose_preview.h"
 #include "tools/blueprint/native_import.h"
@@ -69,6 +70,56 @@ NX_TEST(nativeStudioAnimationClipScrub)
     NX_EXPECT(!studioSeekAnimation(&look,NAN)&&look.time==0);
     look.animation=-1;NX_EXPECT(!studioSeekAnimation(&look,1)&&!studioAnimationClip(&look));
     NX_EXPECT(model.animations[0].length==2&&std::string(model.animations[0].name)=="Walk");
+}
+
+NX_TEST(nativeTwoBoneIK)
+{
+    ModelData model;
+    ModelBone upper{},lower{},tip{},other{};
+    upper.parent=-1;upper.size={1,1,1};upper.turn={};upper.place={1,0,0};
+    lower=upper;lower.parent=0;lower.place={1,0,0};
+    tip=lower;tip.parent=1;
+    other=upper;other.parent=0;other.place={0,0,1};
+    snprintf(upper.name,sizeof(upper.name),"Upper");
+    snprintf(lower.name,sizeof(lower.name),"Lower");
+    snprintf(tip.name,sizeof(tip.name),"Tip");
+    snprintf(other.name,sizeof(other.name),"Other");
+    model.bones.push(upper);model.bones.push(lower);model.bones.push(tip);model.bones.push(other);
+    TwoBoneIKChain chain;
+    NX_EXPECT(bindTwoBoneIK(model,"Tip",chain)&&chain.upper==0&&chain.lower==1&&chain.tip==2);
+    NX_EXPECT(!bindTwoBoneIK(model,"Lower",chain)&&chain.tip==2);
+    BonePose pose[kModelBones];Mat4 joints[kModelBones];
+    const auto near=[](const Vec3& a,const Vec3& b){return (a-b).length()<0.002f;};
+    model.sample(-1,0,pose);
+    NX_EXPECT(solveTwoBoneIK(model,chain,pose,{2,1,0},{1,0,2},1));
+    model.place(pose,joints);
+    NX_EXPECT(near(joints[2].transformPoint({}),{2,1,0}));
+    NX_EXPECT(joints[1].transformPoint({}).z>0.5f);
+    NX_EXPECT(near(pose[1].place,{1,0,0})&&near(pose[2].place,{1,0,0})&&near(pose[3].place,{0,0,1}));
+    model.sample(-1,0,pose);
+    NX_EXPECT(solveTwoBoneIK(model,chain,pose,{10,0,0},{1,1,0},1));
+    model.place(pose,joints);NX_EXPECT(near(joints[2].transformPoint({}),{3,0,0}));
+    model.sample(-1,0,pose);
+    NX_EXPECT(solveTwoBoneIK(model,chain,pose,{-3,0,0},{1,0,0},1));
+    model.place(pose,joints);NX_EXPECT(near(joints[2].transformPoint({}),{-1,0,0}));
+    model.sample(-1,0,pose);
+    NX_EXPECT(solveTwoBoneIK(model,chain,pose,{1,0,0},{1,1,0},1));
+    model.place(pose,joints);NX_EXPECT(near(joints[2].transformPoint({}),{1,0,0}));
+    model.sample(-1,0,pose);
+    NX_EXPECT(solveTwoBoneIK(model,chain,pose,{2,1,0},{1,0,2},0));
+    model.place(pose,joints);NX_EXPECT(near(joints[2].transformPoint({}),{3,0,0}));
+    NX_EXPECT(solveTwoBoneIK(model,chain,pose,{2,1,0},{1,0,2},0.5f));
+    model.place(pose,joints);
+    const Vec3 half=joints[2].transformPoint({});
+    NX_EXPECT(!near(half,{3,0,0})&&!near(half,{2,1,0}));
+    model.sample(-1,0,pose);pose[0].size={1,2,1};
+    NX_EXPECT(!solveTwoBoneIK(model,chain,pose,{2,1,0},{1,0,2},1)&&pose[0].turn.w==1&&pose[1].turn.w==1);
+    NX_EXPECT(!solveTwoBoneIK(model,chain,pose,{NAN,0,0},{1,0,2},1));
+    model.sample(-1,0,pose);pose[0].size={2,2,2};
+    NX_EXPECT(solveTwoBoneIK(model,chain,pose,{3,2,0},{1,0,2},1));
+    model.place(pose,joints);NX_EXPECT(near(joints[2].transformPoint({}),{3,2,0}));
+    model.bones.push(tip);
+    NX_EXPECT(!bindTwoBoneIK(model,"Tip",chain));
 }
 
 NX_TEST(nativeStudioSkeletonProjectionAndPose)
