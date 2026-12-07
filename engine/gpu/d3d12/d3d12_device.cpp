@@ -18,6 +18,7 @@
 #include "gpu/effect_source.h"
 #include "gpu/mesh_uniforms.h"
 #include "gpu/probe_shaders.h"
+#include "gpu/windows_display.h"
 #include "base/log.h"
 #include "base/grow_array.h"
 #include "scene/reflection_probe.h"
@@ -27,7 +28,7 @@
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
 #include <d3dcompiler.h>
-#include <dxgi1_4.h>
+#include <dxgi1_6.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,13 +53,14 @@ namespace nx::gpu
 
         constexpr u32 kFrames = 2;
         constexpr u32 kSrvs = 11, kSamplers = 7, kCbs = 5;
-        constexpr u32 kSecondProbeSlot=10; // descriptor-table offset, shader t12
+        constexpr u32 kSecondProbeSlot=10; // descriptor-table offset, shader t14
+        constexpr u32 kHeights = kCbs + 2, kClusters = kCbs + 3, kRays = kCbs + 4;   // root parameters after the tables of pictures and samplers
         constexpr u32 kNone = 0xFFFFFFFFu;
         constexpr size_t kUploadBytes = 32u * 1024 * 1024;   // a frame's constants, copies and new particles
         constexpr u32 kRingDescriptors = 220000;             // pictures bound in a frame, eleven a draw
         constexpr u32 kSwarms = 16;
         constexpr u32 kFreshMost = 65536;
-        constexpr u32 kShadowLayers = 5;   // the sun far, the sun near, a spotlight, a light all round in two
+        constexpr u32 kShadowLayers = 6;   // the sun far, the sun near, a spotlight, a light all round in two, more lights' tiles
         constexpr D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         constexpr D3D12_RESOURCE_STATES kDepthRead = kRead | D3D12_RESOURCE_STATE_DEPTH_READ;
 
@@ -208,7 +210,9 @@ namespace nx::gpu
         {
             const void* vs;
             const void* ps;
-            u32 vsSize, psSize;
+            const void* hs;   // hull and domain, where it is cut into more as it is drawn; else none
+            const void* ds;
+            u32 vsSize, psSize, hsSize, dsSize;
             u8 layout, blend, depth, raster, topology, targets, samples, pad;
             DXGI_FORMAT formats[2];
             DXGI_FORMAT depthFormat;
@@ -425,19 +429,19 @@ namespace nx::gpu
 
             // --- Textures ---
 
-            Texture createVolume(const u8* pixels, u32 size) override
+            Texture createVolume(const u8* pixels, u32 width, u32 height, u32 depth) override
             {
-                if (pixels == nullptr || size == 0 || size > 256 || (size & (size - 1)) != 0)
+                if (pixels == nullptr || width == 0 || height == 0 || depth == 0 || width > 2048 || height > 2048 || depth > 2048)
                 {
                     return {};
                 }
                 TextureSlot t;
                 t.volume = true;
-                t.fullWidth = t.fullHeight = size;
-                t.info.width = t.info.height = size;
-                t.info.bytes = static_cast<size_t>(size) * size * size * 4;
-                D3D12_RESOURCE_DESC desc = textureDesc(D3D12_RESOURCE_DIMENSION_TEXTURE3D, DXGI_FORMAT_R8G8B8A8_UNORM, size, size, 1);
-                desc.DepthOrArraySize = static_cast<UINT16>(size);
+                t.fullWidth = t.info.width = width;
+                t.fullHeight = t.info.height = height;
+                t.info.bytes = static_cast<size_t>(width) * height * depth * 4;
+                D3D12_RESOURCE_DESC desc = textureDesc(D3D12_RESOURCE_DIMENSION_TEXTURE3D, DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1);
+                desc.DepthOrArraySize = static_cast<UINT16>(depth);
                 const u8* levels[1] = { pixels };
                 if (!makeImage(t.image, desc, D3D12_RESOURCE_STATE_COPY_DEST) || !fill(t.image, levels, 1) || !makeSrv(t))
                 {
@@ -568,6 +572,12 @@ namespace nx::gpu
                         {
                             unbind(i);
                         }
+                    }
+                    if (m_clusters.image == &t->image)
+                    {
+                        m_clusters.handle = m_srvHeap.cpu(m_nothing[0]);
+                        m_clusters.image = nullptr;
+                        m_clustersDirty = true;
                     }
                     throwAway(t->image.resource);
                     throwAway(t->depth.resource);
@@ -722,6 +732,24 @@ namespace nx::gpu
                 return true;
             }
 
+            bool keepPicture(Texture handle) override
+            {
+                TextureSlot* t = m_textures.get(handle);
+                if (!readable() || t == nullptr || t->rtv == kNone || t->info.width != m_width || t->info.height != m_height)
+                {
+                    return false;
+                }
+                copyScreen();
+                Out into = {};
+                into.count = 1;
+                into.rt[0] = &t->image;
+                into.rtv[0] = m_rtvHeap.cpu(t->rtv);
+                into.formats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+                into.samples = 1;
+                pass(shaders12::copyPs, sizeof(shaders12::copyPs), m_copy, into, {}, false);
+                return true;
+            }
+
             void endTarget() override
             {
                 if (!m_screen.active)
@@ -741,9 +769,18 @@ namespace nx::gpu
             bool readTarget(Texture handle, u8* pixels, size_t bytes) override
             {
                 TextureSlot* t = m_textures.get(handle);
-                if (t == nullptr || t->format!=DXGI_FORMAT_R8G8B8A8_UNORM || t->rtv == kNone || pixels == nullptr || handle == m_picture || bytes < static_cast<size_t>(t->info.width) * t->info.height * 4)
+                if (t == nullptr || (t->format != DXGI_FORMAT_R8G8B8A8_UNORM && t->format != DXGI_FORMAT_R16G16B16A16_FLOAT) || t->rtv == kNone || pixels == nullptr || handle == m_picture || bytes < static_cast<size_t>(t->info.width) * t->info.height * 4)
                 {
                     return false;
+                }
+                // A picture given it between frames, not yet copied in, is what it holds.
+                for (const Waiting& w : m_waiting)
+                {
+                    if (w.texture == handle && w.rgba.size() == static_cast<size_t>(t->info.width) * t->info.height * 4)
+                    {
+                        memcpy(pixels, w.rgba.data(), w.rgba.size());
+                        return true;
+                    }
                 }
                 return readBack(t->image, t->info.width, t->info.height, pixels);
             }
@@ -811,7 +848,7 @@ namespace nx::gpu
                     }
                     w.texture = {};
                 }
-                setTarget(&m_color, m_rtvHeap.cpu(m_colorRtv), DXGI_FORMAT_R8G8B8A8_UNORM, 1, &m_depth, m_dsvHeap.cpu(m_depthDsv));
+                setTarget(&m_color, m_rtvHeap.cpu(m_colorRtv), screenFormat(), 1, &m_depth, m_dsvHeap.cpu(m_depthDsv));
                 prepareTargets();
                 const float color[4] = { clear.r, clear.g, clear.b, clear.a };
                 m_cmd->ClearRenderTargetView(m_out.rtv[0], color, 0, nullptr);
@@ -913,10 +950,27 @@ namespace nx::gpu
                 Image back;
                 back.resource = m_backBuffers[m_swapchain->GetCurrentBackBufferIndex()];
                 back.state = D3D12_RESOURCE_STATE_PRESENT;
-                transition(m_color, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                transition(back, D3D12_RESOURCE_STATE_COPY_DEST);
-                barriers();
-                m_cmd->CopyResource(back.resource, m_color.resource);
+                if (m_hdr10 && copyTargets())
+                {
+                    // As the HDR display wants it.
+                    copyScreen();
+                    Out shown;
+                    shown.count = 1;
+                    shown.rt[0] = &back;
+                    shown.rtv[0] = m_rtvHeap.cpu(m_backRtv[m_swapchain->GetCurrentBackBufferIndex()]);
+                    shown.formats[0] = DXGI_FORMAT_R10G10B10A2_UNORM;
+                    shown.samples = 1;
+                    const float values[kEffectValues] = { m_paperWhite, m_most, 0 };
+                    setValues(values, 0, {});
+                    pass(shaders12::presentPs, sizeof(shaders12::presentPs), m_copy, shown, {}, false);
+                }
+                else
+                {
+                    transition(m_color, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                    transition(back, D3D12_RESOURCE_STATE_COPY_DEST);
+                    barriers();
+                    m_cmd->CopyResource(back.resource, m_color.resource);
+                }
                 transition(back, D3D12_RESOURCE_STATE_PRESENT);
                 barriers();
                 // Commands that could not be closed are not run: run, they would take the device down.
@@ -1086,7 +1140,7 @@ float3 bakedPhysical(float3 albedo,float3 normal,float3 place,float2 uv,float4 b
     float3 zero=float3(0.0,0.0,0.0);
     float3 direct=litBy(zero,f0,1.0,a2,k,normal,toEye,nv,sunDirection.xyz,sunColor.rgb*shadow);
     direct+=pointLit(zero,f0,1.0,a2,k,normal,toEye,nv,place);
-    float3 mirrored=skyAt(probeWay(place,reflect(-toEye,normal)),rough);
+    float3 mirrored=mirroredAt(place,reflect(-toEye,normal),rough);
     float3 own=emissive.rgb;
     if(maps.z>0.5)own*=readEmissive(uv).rgb;
     return diffuse+direct+mirrored*shown(f0,rough,nv)*occluded+own;
@@ -1109,7 +1163,6 @@ float4 effectMain(LightmapOut input) : SV_Target
     return float4(lit,base.a);
 }
 )";
-                if(dual&&!probeShaders::patchLightmap(pixel))return false;
                 char error[1024]={};
                 m_lightmapVs=compile(vertex,"vs_5_0",error,sizeof(error));
                 if(m_lightmapVs)m_lightmapPs=compile(pixel,"ps_5_0",error,sizeof(error));
@@ -1207,6 +1260,14 @@ float4 effectMain(LightmapOut input) : SV_Target
                     m_sampler[6] = m_wrap;
                     m_samplerDirty = true;
                 }
+                m_viewSky = sky ? view.skyPicture : Texture();
+                m_skyAside = false;
+                // Each part of the view's lights, on 13, where there are many.
+                TextureSlot* clusters = view.clusters ? m_textures.get(view.clusters) : nullptr;
+                u.clusters[0] = clusters ? 1.0f : 0.0f;
+                m_clusters.handle = m_srvHeap.cpu(clusters ? clusters->srv : m_nothing[0]);
+                m_clusters.image = clusters ? &clusters->image : nullptr;
+                m_clustersDirty = true;
                 TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
                 m_dualProbeActive=sky&&second&&m_dualProbeCode;
                 if(m_dualProbeActive)bind(kSecondProbeSlot,*second);
@@ -1301,6 +1362,16 @@ float4 effectMain(LightmapOut input) : SV_Target
                         bind(2, *volume);
                         m_sampler[2] = m_wrap;
                     }
+                    // A reflection box's picture in the sky's place, and the sky's again after it.
+                    if (draw.reflection || m_skyAside)
+                    {
+                        if (TextureSlot* sky = m_textures.get(draw.reflection ? draw.reflection : m_viewSky))
+                        {
+                            bind(9, *sky);
+                            m_sampler[6] = m_wrap;
+                        }
+                        m_skyAside = static_cast<bool>(draw.reflection);
+                    }
                     // Its material's maps, lit physically: normals on 3, metal and roughness on 4, its own light on
                     // 7 and occlusion on 8; white where it hasn't one, though the shader doesn't look.
                     if (draw.physical)
@@ -1315,6 +1386,18 @@ float4 effectMain(LightmapOut input) : SV_Target
                     }
                 }
                 m_topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+                // Cut into more as it is drawn: each triangle a patch of three, through the hull and domain.
+                const bool tessellated = draw.tessellate > 0 && !baked && !m_shadowing && !effect && !copies && !m_frames[m_frame].traced;
+                if (tessellated)
+                {
+                    m_state.vs = shaders12::meshTessVs;
+                    m_state.vsSize = sizeof(shaders12::meshTessVs);
+                    m_state.hs = shaders12::meshHs;
+                    m_state.hsSize = sizeof(shaders12::meshHs);
+                    m_state.ds = shaders12::meshDs;
+                    m_state.dsSize = sizeof(shaders12::meshDs);
+                    m_topology = D3D_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST;
+                }
                 D3D12_GPU_VIRTUAL_ADDRESS copiesAt = 0;
                 if (copies)
                 {
@@ -1348,7 +1431,27 @@ float4 effectMain(LightmapOut input) : SV_Target
                 m_cmd->IASetVertexBuffers(0, copies||baked ? 2 : 1, views);
                 D3D12_INDEX_BUFFER_VIEW indices = { m->indices->GetGPUVirtualAddress(), m->indexCount * static_cast<UINT>(sizeof(u16)), DXGI_FORMAT_R16_UINT };
                 m_cmd->IASetIndexBuffer(&indices);
+                if (tessellated)
+                {
+                    // Its height map, in a table of one only the domain shader sees.
+                    const TextureSlot* heights = draw.heightMap ? m_textures.get(draw.heightMap) : nullptr;
+                    heights = heights ? heights : m_textures.get(m_white);
+                    if (m_ringUsed + 1 > kRingDescriptors)
+                    {
+                        m_current.rejected++;
+                        return;
+                    }
+                    const u32 at = m_frame * kRingDescriptors + m_ringUsed++;
+                    m_device->CopyDescriptorsSimple(1, m_ring.cpu(at), m_srvHeap.cpu(heights->srv), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+                    m_cmd->SetGraphicsRootDescriptorTable(kHeights, m_ring.gpu(at));
+                }
                 m_cmd->DrawIndexedInstanced(count, copies ? m_copyCount : 1, draw.first, 0, 0);
+                if (tessellated)
+                {
+                    m_state.hs = m_state.ds = nullptr;
+                    m_state.hsSize = m_state.dsSize = 0;
+                    m_topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+                }
                 m_current.draws++;
                 m_current.triangles += count / 3 * (copies ? m_copyCount : 1);
             }
@@ -1372,6 +1475,8 @@ float4 effectMain(LightmapOut input) : SV_Target
             }
 
             bool copiesAtOnce() const override { return true; }
+            bool hazes() const override { return true; }
+            bool reflectionBoxes() const override { return true; }
             u32 lightsPerMesh() const override { return 8; }
 
             bool drawSky() override
@@ -1406,7 +1511,10 @@ float4 effectMain(LightmapOut input) : SV_Target
 
             u32 shadowLayers() const override { return 3; }
             bool pointShadows() const override { return true; }
+            u32 viewLights() const override { return kLights; }
+            u32 shadowTiles() const override { return kShadowTiles; }
             bool rayTracing() const override { return m_rays; }
+            bool tessellates() const override { return true; }   // every feature level 11 GPU cuts triangles
 
             // The scene as rays see it this frame, as Vulkan's: each thing's triangles in a structure of their own (made
             // once, or again each frame for a mesh that moves), and this frame's of them all, where each is.
@@ -1545,15 +1653,18 @@ float4 effectMain(LightmapOut input) : SV_Target
             bool beginShadows(const Mat4& sunViewProjection, u32 layer) override
             {
                 NX_ASSERT(m_inFrame && !m_shadowing);
-                if (layer >= 9)
+                if (layer >= 9 + kShadowTiles)
                 {
                     return false;
                 }
-                // Layers 3 to 8 are the faces of a light all round, each a quarter of the fourth and fifth.
-                const u32 face = layer >= 3 ? layer - 3 : 0;
-                m_shadowTile = layer >= 3 ? static_cast<int>(face % 4) : -1;
-                const bool clear = layer < 3 || face % 4 == 0;
-                layer = layer >= 3 ? 3 + face / 4 : layer;
+                // Layers 3 to 8 are the faces of a light all round, each a quarter of the fourth and fifth; from 9, more
+                // lights' tiles, each a sixteenth of the sixth.
+                const u32 face = layer >= 3 && layer < 9 ? layer - 3 : 0;
+                const u32 tile = layer >= 9 ? layer - 9 : 0;
+                m_shadowTile = layer >= 9 ? static_cast<int>(tile) : layer >= 3 ? static_cast<int>(face % 4) : -1;
+                m_shadowSplit = layer >= 9 ? 4 : 2;
+                const bool clear = layer < 3 || (layer < 9 && face % 4 == 0) || (layer >= 9 && tile == 0);
+                layer = layer >= 9 ? 5 : layer >= 3 ? 3 + face / 4 : layer;
                 m_shadowing = true;
                 m_mode = Mode::None;
                 ViewUniforms u;
@@ -1717,7 +1828,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 // Brought back for the screen, within the area: what is outside it was copied in, and is as it was.
                 m_out = m_hdrWas;
                 m_outDirty = true;
-                const float values[kEffectValues] = { hdr.exposure > 0 ? hdr.exposure : 1 };
+                const float values[kEffectValues] = { hdr.exposure > 0 ? hdr.exposure : 1, m_hdr10 ? m_most : 1, hdr.plain ? 1.0f : 0.0f };
                 setValues(values, 0, all);
                 pass(shaders12::tonemapPs, sizeof(shaders12::tonemapPs), m_hdr, screenOut(), all, false, area);
             }
@@ -1797,6 +1908,14 @@ float4 effectMain(LightmapOut input) : SV_Target
                     pass(shader, size, m_copy, screenOut(), area, false);
                     unseeDepth();
                 };
+                // Light under skin, across and then up: the second gives skin its alpha back.
+                if (look.scatter > 0)
+                {
+                    const float across[kEffectValues] = { look.scatter, look.scatterWidth, 1, 0, 0 };
+                    const float up[kEffectValues] = { look.scatter, look.scatterWidth, 0, 1, 1 };
+                    run(shaders12::scatterPs, sizeof(shaders12::scatterPs), across, nullptr);
+                    run(shaders12::scatterPs, sizeof(shaders12::scatterPs), up, nullptr);
+                }
                 if (look.occlusion > 0)
                 {
                     const float values[kEffectValues] = { look.occlusion, look.occlusionRadius };
@@ -1809,7 +1928,8 @@ float4 effectMain(LightmapOut input) : SV_Target
                 }
                 if (look.reflections > 0)
                 {
-                    const float values[kEffectValues] = { look.reflections };
+                    float values[kEffectValues];
+                    look.reflectValues(values);
                     run(shaders12::reflectPs, sizeof(shaders12::reflectPs), values, nullptr);
                 }
                 if (look.focus > 0 && look.focusBlur > 0)
@@ -1847,7 +1967,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                     return false;
                 }
                 Smooth& m = m_smooths[inPicture ? 1 : 0];
-                const DXGI_FORMAT format = picture?picture->format:m_hdrOn?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM;
+                const DXGI_FORMAT format = picture ? picture->format : (m_hdrOn || m_hdr10) ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
                 if (m.color.resource && (m.width != m_width || m.height != m_height || m.samples != samples || m.format != format))
                 {
                     freeSmooth(m, true);
@@ -2114,6 +2234,35 @@ float4 effectMain(LightmapOut input) : SV_Target
 
             void setWait(bool wait) override { m_wait = wait; }
 
+            bool hdrDisplay(float& peak, float& white) override
+            {
+                peak = white = 0;
+#if defined(NX_UWP)
+                return false;
+#else
+                const WindowsDisplay d = windowsDisplay(m_window);
+                peak = d.peak;
+                white = d.white;
+                return d.hdr;
+#endif
+            }
+
+            bool setHdrOutput(bool on, float white, float peak) override
+            {
+                UINT support = 0;
+                if (on && (FAILED(m_swapchain->CheckColorSpaceSupport(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, &support)) || !(support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)))
+                {
+                    return false;
+                }
+                m_hdr10Wanted = on;
+                m_paperWhite = white > 0 ? white : 200;
+                m_peak = peak > m_paperWhite ? peak : m_paperWhite;
+                m_most = hdrMost(m_paperWhite, m_peak);
+                return true;
+            }
+
+            bool hdrOutput() const override { return m_hdr10Wanted; }
+
             Stats stats() const override
             {
                 Stats s = m_last;
@@ -2276,7 +2425,7 @@ float4 effectMain(LightmapOut input) : SV_Target
 
             bool createRoot()
             {
-                D3D12_ROOT_PARAMETER params[kCbs + 5] = {};
+                D3D12_ROOT_PARAMETER params[kCbs + 7] = {};
                 for (u32 i = 0; i < kCbs; i++)
                 {
                     params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
@@ -2285,7 +2434,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 }
                 const D3D12_DESCRIPTOR_RANGE pictures[] = {
                     { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kSecondProbeSlot, 0, 0, 0 },
-                    { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 12, 0, kSecondProbeSlot }
+                    { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 14, 0, kSecondProbeSlot }
                 };
                 const D3D12_DESCRIPTOR_RANGE samplers = { D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, kSamplers, 0, 0, 0 };
                 params[kCbs].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -2294,20 +2443,39 @@ float4 effectMain(LightmapOut input) : SV_Target
                 params[kCbs + 1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
                 params[kCbs + 1].DescriptorTable = { 1, &samplers };
                 params[kCbs + 1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+                // The height map a domain shader pushes triangles out by (t12), with a sampler that repeats (s7): only the
+                // domain shader sees them, so they overlap nothing the others bind.
+                const D3D12_DESCRIPTOR_RANGE heights = { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 12, 0, 0 };
+                params[kHeights].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+                params[kHeights].DescriptorTable = { 1, &heights };
+                params[kHeights].ShaderVisibility = D3D12_SHADER_VISIBILITY_DOMAIN;
+                // Each part of the view's lights (t13), where there are many: a table of one of its own, bound with the view.
+                const D3D12_DESCRIPTOR_RANGE clusters = { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 13, 0, 0 };
+                params[kClusters].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+                params[kClusters].DescriptorTable = { 1, &clusters };
+                params[kClusters].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+                D3D12_STATIC_SAMPLER_DESC heightSampler = {};
+                heightSampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+                heightSampler.AddressU = heightSampler.AddressV = heightSampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+                heightSampler.MaxLOD = D3D12_FLOAT32_MAX;
+                heightSampler.ShaderRegister = 7;
+                heightSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_DOMAIN;
                 // Rays': unread by the other shaders, and only there when rays are (they are bound only for rays' shaders).
                 for (u32 i = 0; i < 2; i++)
                 {
-                    params[kCbs + 2 + i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
-                    params[kCbs + 2 + i].Descriptor.ShaderRegister = 10 + i;
-                    params[kCbs + 2 + i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+                    params[kRays + i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+                    params[kRays + i].Descriptor.ShaderRegister = 10 + i;
+                    params[kRays + i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
                 }
                 const D3D12_DESCRIPTOR_RANGE buffers = { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kRayBuffers, 0, 1, 0 };
-                params[kCbs + 4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-                params[kCbs + 4].DescriptorTable = { 1, &buffers };
-                params[kCbs + 4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+                params[kRays + 2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+                params[kRays + 2].DescriptorTable = { 1, &buffers };
+                params[kRays + 2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
                 D3D12_ROOT_SIGNATURE_DESC desc = {};
-                desc.NumParameters = m_rays ? kCbs + 5 : kCbs + 2;
+                desc.NumParameters = m_rays ? kRays + 3 : kRays;
                 desc.pParameters = params;
+                desc.NumStaticSamplers = 1;
+                desc.pStaticSamplers = &heightSampler;
                 desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
                 ID3DBlob* blob = nullptr;
                 ID3DBlob* why = nullptr;
@@ -2445,7 +2613,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 {
                     return false;
                 }
-                if (width == m_width && height == m_height && m_color.resource)
+                if (width == m_width && height == m_height && m_color.resource && m_hdr10 == m_hdr10Wanted)
                 {
                     return true;
                 }
@@ -2456,7 +2624,8 @@ float4 effectMain(LightmapOut input) : SV_Target
                 {
                     release(b);
                 }
-                if (!ok(m_swapchain->ResizeBuffers(kFrames, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, 0), "resize"))
+                m_hdr10 = m_hdr10Wanted;
+                if (!ok(m_swapchain->ResizeBuffers(kFrames, width, height, m_hdr10 ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM, 0), "resize") || !screenColours())
                 {
                     return false;
                 }
@@ -2466,10 +2635,16 @@ float4 effectMain(LightmapOut input) : SV_Target
                     {
                         return false;
                     }
+                    // Drawn into as the HDR display wants it.
+                    m_backRtv[i] = m_backRtv[i] == kNone ? m_rtvHeap.take() : m_backRtv[i];
+                    if (m_hdr10 && m_backRtv[i] != kNone)
+                    {
+                        m_device->CreateRenderTargetView(m_backBuffers[i], nullptr, m_rtvHeap.cpu(m_backRtv[i]));
+                    }
                 }
                 m_width = width;
                 m_height = height;
-                D3D12_RESOURCE_DESC desc = textureDesc(D3D12_RESOURCE_DIMENSION_TEXTURE2D, DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1);
+                D3D12_RESOURCE_DESC desc = textureDesc(D3D12_RESOURCE_DIMENSION_TEXTURE2D, screenFormat(), width, height, 1);
                 desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
                 // Read by effects too.
                 D3D12_RESOURCE_DESC depth = desc;
@@ -2783,6 +2958,10 @@ float4 effectMain(LightmapOut input) : SV_Target
             bool readBack(Image& image, u32 width, u32 height, u8* pixels,u32 pixelSize=4)
             {
                 const D3D12_RESOURCE_DESC desc = image.resource->GetDesc();
+                // Keep byte screenshots and full-float probe captures distinct.
+                if ((pixelSize == 16 && desc.Format != DXGI_FORMAT_R32G32B32A32_FLOAT) ||
+                    (pixelSize == 4 && desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM && desc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT) ||
+                    (pixelSize != 4 && pixelSize != 16)) return false;
                 D3D12_PLACED_SUBRESOURCE_FOOTPRINT place = {};
                 UINT64 total = 0;
                 m_device->GetCopyableFootprints(&desc, 0, 1, 0, &place, nullptr, nullptr, &total);
@@ -2821,7 +3000,15 @@ float4 effectMain(LightmapOut input) : SV_Target
                 {
                     for (u32 y = 0; y < height; y++)
                     {
-                        memcpy(pixels + static_cast<size_t>(y) * width * pixelSize, mapped + place.Offset + static_cast<size_t>(y) * place.Footprint.RowPitch, static_cast<size_t>(width) * pixelSize);
+                        const u8* row = mapped + place.Offset + static_cast<size_t>(y) * place.Footprint.RowPitch;
+                        if (desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT)
+                        {
+                            halvesToRgba8(reinterpret_cast<const u16*>(row), pixels + static_cast<size_t>(y) * width * 4, width * 4);
+                        }
+                        else
+                        {
+                            memcpy(pixels + static_cast<size_t>(y) * width * pixelSize, row, static_cast<size_t>(width) * pixelSize);
+                        }
                     }
                     read->Unmap(0, nullptr);
                 }
@@ -3133,11 +3320,10 @@ float4 effectMain(LightmapOut input) : SV_Target
                 m_queue->ExecuteCommandLists(1, lists);
                 waitIdle();
                 Frame& f = m_frames[m_frame];
-                f.allocator->Reset();
-                m_list->Reset(f.allocator, nullptr);
+                const bool again = SUCCEEDED(f.allocator->Reset()) && SUCCEEDED(m_list->Reset(f.allocator, nullptr));
                 m_cmd = m_list;
                 startList();
-                return fine;
+                return fine && again;
             }
 
             // Fresh commands know nothing: the heaps, the root signature, and everything bound, again.
@@ -3147,7 +3333,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 m_cmd->SetDescriptorHeaps(2, heaps);
                 m_cmd->SetGraphicsRootSignature(m_root);
                 m_boundPipeline = nullptr;
-                m_srvDirty = m_samplerDirty = m_cbDirty = m_outDirty = m_viewportDirty = true;
+                m_srvDirty = m_samplerDirty = m_cbDirty = m_outDirty = m_viewportDirty = m_clustersDirty = true;
                 m_boundTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
                 m_boundStencilRef = kNone;
                 m_rayRootDirty = true;
@@ -3216,7 +3402,8 @@ float4 effectMain(LightmapOut input) : SV_Target
                     memcpy(room, data, bytes);
                     return at;
                 }
-                return m_flatCb;
+                // No room left in the frame's ring: 0, and what would be drawn with it is not, as on Vulkan and Metal.
+                return 0;
             }
 
             // --- What is bound, as Direct3D 11 has it ---
@@ -3293,6 +3480,8 @@ float4 effectMain(LightmapOut input) : SV_Target
                 m_state.vsSize = static_cast<u32>(vsSize);
                 m_state.ps = ps;
                 m_state.psSize = static_cast<u32>(psSize);
+                m_state.hs = m_state.ds = nullptr;
+                m_state.hsSize = m_state.dsSize = 0;
             }
 
             void setTarget(Image* color, D3D12_CPU_DESCRIPTOR_HANDLE rtv, DXGI_FORMAT format, u32 samples, Image* depth, D3D12_CPU_DESCRIPTOR_HANDLE dsv)
@@ -3355,9 +3544,14 @@ float4 effectMain(LightmapOut input) : SV_Target
                     // Every table of samplers is taken, and this set has none: what is drawn so far is run and waited for,
                     // so no table is read any more, and they are made again from the start. Before anything is bound for
                     // this draw, as fresh commands know nothing.
-                    flush();
+                    const bool fine = flush();
                     m_tables.clear();
                     m_tablesUsed = 0;
+                    if (!fine)
+                    {
+                        NX_ERROR("d3d12: running what was drawn, to make room for samplers, failed");
+                        return false;
+                    }
                 }
                 for (Bound& b : m_srv)
                 {
@@ -3366,6 +3560,10 @@ float4 effectMain(LightmapOut input) : SV_Target
                         transition(*b.image, b.depth ? kDepthRead : kRead);
                     }
                 }
+                if (m_clusters.image)
+                {
+                    transition(*m_clusters.image, kRead);
+                }
                 prepareTargets();
                 // The pipeline object.
                 m_state.targets = static_cast<u8>(m_out.count);
@@ -3373,7 +3571,8 @@ float4 effectMain(LightmapOut input) : SV_Target
                 m_state.formats[1] = m_out.formats[1];
                 m_state.depthFormat = m_out.ds ? m_out.depthFormat : DXGI_FORMAT_UNKNOWN;
                 m_state.samples = static_cast<u8>(m_out.samples);
-                m_state.topology = static_cast<u8>(m_topology == D3D_PRIMITIVE_TOPOLOGY_LINELIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : m_topology == D3D_PRIMITIVE_TOPOLOGY_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+                m_state.topology = static_cast<u8>(m_topology == D3D_PRIMITIVE_TOPOLOGY_LINELIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : m_topology == D3D_PRIMITIVE_TOPOLOGY_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT :
+                                                   m_topology == D3D_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
                 ID3D12PipelineState* pipeline = pipelineFor(m_state);
                 if (pipeline == nullptr)
                 {
@@ -3405,6 +3604,13 @@ float4 effectMain(LightmapOut input) : SV_Target
                     const D3D12_GPU_VIRTUAL_ADDRESS blocks[kCbs] = { m_mode == Mode::Flat ? m_flatCb : m_viewCb, m_objectCb, m_fieldCb, m_effectCb, m_swarmCb };
                     for (u32 i = 0; i < kCbs; i++)
                     {
+                        if (blocks[i] == 0)
+                        {
+                            return false;   // its values didn't fit in the frame's ring
+                        }
+                    }
+                    for (u32 i = 0; i < kCbs; i++)
+                    {
                         m_cmd->SetGraphicsRootConstantBufferView(i, blocks[i]);
                     }
                     m_cbDirty = false;
@@ -3425,6 +3631,17 @@ float4 effectMain(LightmapOut input) : SV_Target
                     m_cmd->SetGraphicsRootDescriptorTable(kCbs, m_ring.gpu(at));
                     m_srvDirty = false;
                 }
+                if (m_clustersDirty)
+                {
+                    if (m_ringUsed + 1 > kRingDescriptors)
+                    {
+                        return false;
+                    }
+                    const u32 at = m_frame * kRingDescriptors + m_ringUsed++;
+                    m_device->CopyDescriptorsSimple(1, m_ring.cpu(at), m_clusters.handle.ptr ? m_clusters.handle : m_srvHeap.cpu(m_nothing[0]), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+                    m_cmd->SetGraphicsRootDescriptorTable(kClusters, m_ring.gpu(at));
+                    m_clustersDirty = false;
+                }
                 if (m_samplerDirty)
                 {
                     const u32 at = samplerTable();
@@ -3438,9 +3655,9 @@ float4 effectMain(LightmapOut input) : SV_Target
                 const Frame& f = m_frames[m_frame];
                 if (m_rayRootDirty && f.traced && (m_state.ps == shaders12::meshRaysPs || m_state.ps == shaders12::fieldRaysPs))
                 {
-                    m_cmd->SetGraphicsRootShaderResourceView(kCbs + 2, f.scene->GetGPUVirtualAddress());
-                    m_cmd->SetGraphicsRootShaderResourceView(kCbs + 3, f.records);
-                    m_cmd->SetGraphicsRootDescriptorTable(kCbs + 4, m_ring.gpu(f.buffers));
+                    m_cmd->SetGraphicsRootShaderResourceView(kRays, f.scene->GetGPUVirtualAddress());
+                    m_cmd->SetGraphicsRootShaderResourceView(kRays + 1, f.records);
+                    m_cmd->SetGraphicsRootDescriptorTable(kRays + 2, m_ring.gpu(f.buffers));
                     m_rayRootDirty = false;
                 }
                 return true;
@@ -3575,6 +3792,8 @@ float4 effectMain(LightmapOut input) : SV_Target
                 d.pRootSignature = m_root;
                 d.VS = { s.vs, s.vsSize };
                 d.PS = { s.ps, s.ps ? s.psSize : 0 };
+                d.HS = { s.hs, s.hs ? s.hsSize : 0 };
+                d.DS = { s.ds, s.ds ? s.dsSize : 0 };
                 // Blending: Direct3D 11's for each Blend, or no colour at all (marking a mask).
                 for (u32 i = 0; i < 2; i++)
                 {
@@ -3683,9 +3902,10 @@ float4 effectMain(LightmapOut input) : SV_Target
                 m_cbDirty = true;
                 if (mode == Mode::Shadow)
                 {
-                    const float size = static_cast<float>(m_shadowTile < 0 ? kShadowSize : kShadowSize / 2);
-                    const float x = m_shadowTile < 0 ? 0.0f : static_cast<float>((m_shadowTile % 2) * (kShadowSize / 2));
-                    const float y = m_shadowTile < 0 ? 0.0f : static_cast<float>((m_shadowTile / 2) * (kShadowSize / 2));
+                    const int split = m_shadowTile < 0 ? 1 : m_shadowSplit;
+                    const float size = static_cast<float>(kShadowSize / split);
+                    const float x = static_cast<float>((m_shadowTile < 0 ? 0 : m_shadowTile % split) * (kShadowSize / split));
+                    const float y = static_cast<float>((m_shadowTile < 0 ? 0 : m_shadowTile / split) * (kShadowSize / split));
                     setViewport(x, y, size, size);
                     setFullScissor(kShadowSize, kShadowSize);
                 }
@@ -3780,6 +4000,44 @@ float4 effectMain(LightmapOut input) : SV_Target
                 o.formats[0] = t.format;
                 o.samples = 1;
                 return o;
+            }
+
+            // The screen's: float on an HDR screen.
+            DXGI_FORMAT screenFormat() const { return m_hdr10 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM; }
+
+            // The swap chain's colours: HDR10's, with how bright the game is, or sRGB's.
+            bool screenColours()
+            {
+                IDXGISwapChain4* four = nullptr;
+                if (FAILED(m_swapchain->QueryInterface(IID_PPV_ARGS(&four))))
+                {
+                    return !m_hdr10;
+                }
+                const bool fine = ok(four->SetColorSpace1(m_hdr10 ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709), "screen colours");
+                if (fine && m_hdr10)
+                {
+                    // BT.2020's primaries and D65's white, in 50000ths; light in nits, the least in 10000ths.
+                    DXGI_HDR_METADATA_HDR10 meta = {};
+                    meta.RedPrimary[0] = 35400;
+                    meta.RedPrimary[1] = 14600;
+                    meta.GreenPrimary[0] = 8500;
+                    meta.GreenPrimary[1] = 39850;
+                    meta.BluePrimary[0] = 6550;
+                    meta.BluePrimary[1] = 2300;
+                    meta.WhitePoint[0] = 15635;
+                    meta.WhitePoint[1] = 16450;
+                    meta.MaxMasteringLuminance = static_cast<UINT>(m_peak);
+                    meta.MinMasteringLuminance = 10;
+                    meta.MaxContentLightLevel = static_cast<UINT16>(m_peak);
+                    meta.MaxFrameAverageLightLevel = static_cast<UINT16>(m_paperWhite);
+                    four->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, sizeof(meta), &meta);
+                }
+                else if (fine)
+                {
+                    four->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0, nullptr);
+                }
+                release(four);
+                return fine;
             }
 
             // The screen's colour, or while light brighter than white is on, the float picture: without depth, for passes.
@@ -3919,7 +4177,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                     return m_copy.image.resource != nullptr;
                 }
                 m_copyTried = true;
-                bool fine = makeTarget(m_copy, DXGI_FORMAT_R8G8B8A8_UNORM, m_width, m_height);
+                bool fine = makeTarget(m_copy, screenFormat(), m_width, m_height);
                 u32 width = m_width, height = m_height;
                 for (Target& b : m_blurs)
                 {
@@ -4018,11 +4276,14 @@ float4 effectMain(LightmapOut input) : SV_Target
             HandlePool<MeshSlot, MeshTag> m_meshes;
             HandlePool<EffectSlot, EffectTag> m_effects;
             Texture m_white;
+            Texture m_viewSky;        // the view's sky picture, on 9 unless a reflection box's is
+            bool m_skyAside = false;
 
             // Space.
             Image m_shadowMap;
             u32 m_shadowDsv[kShadowLayers] = {};
             u32 m_shadowSrv = kNone;
+            int m_shadowSplit = 2;                    // tiles across a layer: 2 for a light all round's, 4 for more lights'
             int m_shadowTile = -1;
             bool m_shadowing = false;
             Out m_shadowWas;
@@ -4067,10 +4328,15 @@ float4 effectMain(LightmapOut input) : SV_Target
             Stats m_current, m_last;
             size_t m_bufferBytes = 0, m_textureBytes = 0;
             bool m_wait = true;
+            bool m_hdr10 = false, m_hdr10Wanted = false;   // the screen sent as HDR10: as it is, and from the next frame
+            float m_paperWhite = 200, m_peak = 1000, m_most = 1;
+            u32 m_backRtv[kFrames] = { kNone, kNone };
 
             // Rays.
             bool m_rays = false;
             bool m_rayRootDirty = true;
+            Bound m_clusters;                         // each part of the view's lights, on 13
+            bool m_clustersDirty = true;
             ID3D12Device5* m_device5 = nullptr;
             ID3D12GraphicsCommandList4* m_list4 = nullptr;
             std::vector<Blas> m_blas;
