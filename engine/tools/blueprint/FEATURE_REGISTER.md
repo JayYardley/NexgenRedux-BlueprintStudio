@@ -1176,3 +1176,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget export format compatibility (development)
 
 - Exact 897d1c4 Quick 47832357172 and Windows 47832357160 passed. Extend project-owned GLB export to glTF/FBX through native import; bounded companion resolution within model directory and output, verify existing channel values, timing, texture dimensions, mesh indices and skin weights in addition to baked pose. Add external-buffer glTF triangle/clip fixture through real load, save, reload, repeated unique export and missing dependency rejection. FBX fixture, interactive UI and automatic assignment remain outstanding. No release or catalogue changes; exact CI pending.
+
+### Retarget export and direct actor assignment (development)
+
+- Exact d10b023 Quick 47839152326 passed; Windows 47839152315 running at review. Separate Export GLB / Export & assign actions; verified export returns structured shared model reference, normal undoable actor model setter preserves existing startup animation, graph binding and component properties, supports inherited component override and releases/rebuilds preview after successful assignment. Keep exported media on undo or assignment failure. Extend round-trip regression for model reference, inherited actor isolation, startup clip/transform preservation and undo. No automatic startup-clip change, graph edits, catalogue or numbered release. Exact CI and interactive acceptance pending.
