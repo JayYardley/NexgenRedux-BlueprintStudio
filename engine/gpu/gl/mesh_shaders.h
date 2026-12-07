@@ -20,9 +20,9 @@ layout(std140) uniform View
     vec4 cameraForward;
     vec4 skyTop;
     vec4 skyHorizon;
-    vec4 lightPlace[16];
-    vec4 lightColor[16];
-    vec4 lightAim[16];
+    vec4 lightPlace[128];   // gpu::kLights; with fewer, only the first are filled
+    vec4 lightColor[128];
+    vec4 lightAim[128];
     vec4 skyInfo;
     mat4 shadowNear;
     mat4 spotShadow;
@@ -30,6 +30,14 @@ layout(std140) uniform View
     mat4 pointShadow[6];
     vec4 rayInfo;   // traced by rays; with reflections; rays to each light; as far as rays go (NX_RAYS)
     vec4 rayMore;   // how wide the sun is (its radius at a distance of 1); a light's radius; how far occlusion reaches, 0 none
+    vec4 haze;      // how thick, a metre, at its height and below (0: none); that height; how fast it thins above; how much goes on ahead
+    vec4 hazeColor; // its colour; steps
+    vec4 hazeMore;  // how far it is marched over the sky; 1 when skin is marked in alpha to scatter
+    vec4 lightSide[128];  // a panel's: half its width along its side, and half its height; 0, not a panel
+    vec4 clusters;        // 1 if each part of the view has its own lights in clusterMap; the nearest depth of its slices,
+                          // and slices for each step of depth's log; how many lights there are
+    vec4 lightTile[128];  // the first tile of a light's shadows in the sixth layer, -1 none; 6 if all round
+    mat4 tileShadow[16];  // world to each tile, a quarter of the layer across and down
     vec4 probeCenter, probeHalf;
 };
 layout(std140) uniform Object
@@ -44,6 +52,15 @@ layout(std140) uniform Object
     vec4 material;
     vec4 emissive;
     vec4 maps;
+    vec4 tessellation;   // most pieces an edge, metres at which it is most, and at which none; depth
+    vec4 tessMore;       // how much it is rounded; 1 with a height map
+    vec4 materialMore;   // an eye's iris: its middle in its picture, how wide, how deep; skin's: 1 if its metal
+                         // and roughness map's red says where it is hair, then how deep its three wrinkle areas
+    vec4 probeLight[6];  // light probes: the light from all round, +x, -x, +y, -y, +z, -z; [0].w 1 if there are
+    vec4 probeBox[2];    // light probes in the volume, for each pixel: their low corner, and 1 / their spacing; how many
+                         // each way, and the brightest; [1].w 0 for none
+    vec4 reflectBox[3];  // a reflection box it is in, its picture in skyPicture's place: its low corner, and that
+                         // picture's mips; its high corner, and 1 if there is one; where the picture was seen from
 };
 )";
 
@@ -71,6 +88,139 @@ void main()
     vertexPlace = place.xyz;
     vertexNormal = mat3(world) * normal;
     vertexColor = color * tint;
+    vertexUv = uv;
+}
+)";
+
+    // Tessellation, after kMeshVertex, where the GPU has it (OpenGL 4, Vulkan): each triangle cut into more, the nearer
+    // the more, rounded between its corners' directions and pushed out along them by a height map. As meshHs and meshDs
+    // in mesh.hlsl: change them together. Their version line is made 4.00 for OpenGL.
+    inline const char kMeshTessFactor[] = R"(
+// How many pieces an edge is cut into: the most near, one far away, by its middle's distance from the eye.
+float tessFactor(vec3 a, vec3 b)
+{
+    float far = distance((a + b) * 0.5, eye.xyz);
+    float t = clamp((tessellation.z - far) / max(tessellation.z - tessellation.y, 0.001), 0.0, 1.0);
+    return clamp(tessellation.x * t, 1.0, 64.0);
+}
+)";
+
+    // After kMeshTessFactor.
+    inline const char kMeshTessControl[] = R"(
+layout(vertices = 3) out;
+in vec4 vertexColor[];
+in vec3 vertexNormal[];
+in vec3 vertexPlace[];
+in vec2 vertexUv[];
+out vec4 tessColor[];
+out vec3 tessNormal[];
+out vec3 tessPlace[];
+out vec2 tessUv[];
+void main()
+{
+    tessColor[gl_InvocationID] = vertexColor[gl_InvocationID];
+    tessNormal[gl_InvocationID] = vertexNormal[gl_InvocationID];
+    tessPlace[gl_InvocationID] = vertexPlace[gl_InvocationID];
+    tessUv[gl_InvocationID] = vertexUv[gl_InvocationID];
+    if (gl_InvocationID == 0)
+    {
+        gl_TessLevelOuter[0] = tessFactor(vertexPlace[1], vertexPlace[2]);
+        gl_TessLevelOuter[1] = tessFactor(vertexPlace[2], vertexPlace[0]);
+        gl_TessLevelOuter[2] = tessFactor(vertexPlace[0], vertexPlace[1]);
+        gl_TessLevelInner[0] = (gl_TessLevelOuter[0] + gl_TessLevelOuter[1] + gl_TessLevelOuter[2]) / 3.0;
+    }
+}
+)";
+
+    // What the evaluation shader is given: each corner as the control shader passed it on, and the cut it chose.
+    inline const char kMeshTessEvaluationIn[] = R"(
+in vec4 tessColor[];
+in vec3 tessNormal[];
+in vec3 tessPlace[];
+in vec2 tessUv[];
+vec4 cornerColor(int i) { return tessColor[i]; }
+vec3 cornerNormal(int i) { return tessNormal[i]; }
+vec3 cornerPlace(int i) { return tessPlace[i]; }
+vec2 cornerUv(int i) { return tessUv[i]; }
+float tessLevel(int i) { return gl_TessLevelOuter[i]; }
+)";
+
+    // Metal's instead, after kMeshTessFactor: it has no stage between fetching vertices and cutting them, so the corners
+    // are the mesh's own vertices, put in the world here, and the cut is worked out again (as the CPU did it).
+    inline const char kMeshTessEvaluationMetalIn[] = R"(
+layout(location = 0) in vec3 inPosition[];
+layout(location = 1) in vec3 inNormal[];
+layout(location = 2) in vec4 inColor[];
+layout(location = 3) in vec2 inUv[];
+vec4 cornerColor(int i) { return inColor[i] * tint; }
+vec3 cornerNormal(int i) { return mat3(world) * inNormal[i]; }
+vec3 cornerPlace(int i) { return (world * vec4(inPosition[i], 1.0)).xyz; }
+vec2 cornerUv(int i) { return inUv[i]; }
+float tessLevel(int i)
+{
+    return i == 0 ? tessFactor(cornerPlace(1), cornerPlace(2)) : i == 1 ? tessFactor(cornerPlace(2), cornerPlace(0)) : tessFactor(cornerPlace(0), cornerPlace(1));
+}
+)";
+
+    // After kMeshTessEvaluationIn (or Metal's).
+    inline const char kMeshTessEvaluation[] = R"(
+layout(triangles, fractional_odd_spacing, ccw) in;   // cw for Vulkan, whose y is the other way up (vulkanShader)
+out vec4 vertexColor;
+out vec3 vertexNormal;
+out vec3 vertexPlace;
+out vec2 vertexUv;
+uniform sampler2D heightMap;
+// The map as finely as the triangles are cut: a smaller copy where its pixels are finer than they are.
+float heightLevel = 0.0;
+float heightAt(vec2 uv)
+{
+    return textureLod(heightMap, uv, heightLevel).r;
+}
+void main()
+{
+    vec3 b = gl_TessCoord;
+    vec3 place = cornerPlace(0) * b.x + cornerPlace(1) * b.y + cornerPlace(2) * b.z;
+    vec3 normal = normalize(cornerNormal(0) * b.x + cornerNormal(1) * b.y + cornerNormal(2) * b.z);
+    vec2 uv = cornerUv(0) * b.x + cornerUv(1) * b.y + cornerUv(2) * b.z;
+    // Phong's: the place on each corner's flat, mixed as the place was, so the triangle bulges as its directions say.
+    if (tessMore.x > 0.0)
+    {
+        vec3 n0 = normalize(cornerNormal(0)), n1 = normalize(cornerNormal(1)), n2 = normalize(cornerNormal(2));
+        vec3 q0 = place - dot(place - cornerPlace(0), n0) * n0;
+        vec3 q1 = place - dot(place - cornerPlace(1), n1) * n1;
+        vec3 q2 = place - dot(place - cornerPlace(2), n2) * n2;
+        place = mix(place, q0 * b.x + q1 * b.y + q2 * b.z, tessMore.x * 0.75);
+    }
+    if (tessMore.y > 0.5)
+    {
+        // Out along its direction by the map, and turned as the map slopes, from the way place changes with uv.
+        vec3 e1 = cornerPlace(1) - cornerPlace(0), e2 = cornerPlace(2) - cornerPlace(0);
+        vec2 t1 = cornerUv(1) - cornerUv(0), t2 = cornerUv(2) - cornerUv(0);
+        vec2 mapSize = vec2(textureSize(heightMap, 0));
+        float pieces = max(max(tessLevel(0), tessLevel(1)), max(tessLevel(2), 1.0));
+        float across = max(length(t1 * mapSize), length(t2 * mapSize)) / pieces;
+        heightLevel = max(0.0, log2(max(across, 1.0)) + 0.5);
+        float h = heightAt(uv);
+        place += normal * (h * tessellation.w);
+        float det = t1.x * t2.y - t2.x * t1.y;
+        if (abs(det) > 1e-12)
+        {
+            vec3 du = (e1 * t2.y - e2 * t1.y) / det;
+            vec3 dv = (e2 * t1.x - e1 * t2.x) / det;
+            vec2 step = exp2(heightLevel) / mapSize;
+            float hu = (heightAt(uv + vec2(step.x, 0.0)) - heightAt(uv - vec2(step.x, 0.0))) / (2.0 * step.x);
+            float hv = (heightAt(uv + vec2(0.0, step.y)) - heightAt(uv - vec2(0.0, step.y))) / (2.0 * step.y);
+            vec3 along = du + normal * (hu * tessellation.w);
+            vec3 up = dv + normal * (hv * tessellation.w);
+            vec3 n = cross(along, up);
+            normal = dot(n, normal) < 0.0 ? -normalize(n) : normalize(n);
+        }
+    }
+    gl_Position = viewProjection * vec4(place, 1.0);
+    gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;
+    vertexPlace = place;
+    vertexNormal = normal;
+    vertexColor = cornerColor(0) * b.x + cornerColor(1) * b.y + cornerColor(2) * b.z;
     vertexUv = uv;
 }
 )";
@@ -113,6 +263,7 @@ void main()
 uniform sampler2D image;
 uniform sampler2DArrayShadow shadowMap;   // the sun far, the sun near, a spotlight, and a light all round in two
 uniform sampler3D volumeImage;
+uniform sampler2D clusterMap;   // each part of the view's lights: eight pixels across, four lights each, 255 none
 uniform sampler2D normalMap;
 uniform sampler2D materialMap;
 uniform sampler2D emissiveMap;
@@ -324,10 +475,66 @@ vec2 lightShadows(vec3 place)
     return vec2(spotShadowAt(place), pointShadowAt(place));
 }
 
-// The light at a mesh's place in its list, -1 for none.
+)"
+    R"(// The part of the view a pixel is in, its lights' row in clusterMap: -1 when a mesh's own list of lights is used.
+ivec2 clusterCell = ivec2(-1, -1);
+
+// Finds it for a place: 16 across, 9 down and 24 deep, slices deeper further away.
+void lightsHere(vec3 place)
+{
+    clusterCell = ivec2(-1, -1);
+    if (clusters.x < 0.5)
+    {
+        return;
+    }
+    vec3 d = place - eye.xyz;
+    float depth = dot(d, cameraForward.xyz);
+    vec2 seen = vec2(dot(d, cameraRight.xyz) / dot(cameraRight.xyz, cameraRight.xyz), dot(d, cameraUp.xyz) / dot(cameraUp.xyz, cameraUp.xyz)) / max(depth, 0.01);
+    int x = clamp(int(floor((seen.x * 0.5 + 0.5) * 16.0)), 0, 15);
+    int y = 8 - clamp(int(floor((seen.y * 0.5 + 0.5) * 9.0)), 0, 8);
+    int z = depth <= clusters.y ? 0 : clamp(int(log(depth / clusters.y) * clusters.z), 0, 23);
+    clusterCell = ivec2(x * 8, z * 9 + y);
+}
+
+// How many lights a pixel may have: 32 in a part of the view, or a mesh's 8.
+int lightSlots()
+{
+    return clusterCell.x >= 0 ? 32 : 8;
+}
+
+// The light at a place in a pixel's list, -1 for none. The map's rows are as they were given, the first at the start.
 int lightAt(int i)
 {
+    if (clusterCell.x >= 0)
+    {
+        vec4 four = texelFetch(clusterMap, ivec2(clusterCell.x + i / 4, clusterCell.y), 0);
+        int part = i - (i / 4) * 4;
+        int index = int((part == 0 ? four.x : part == 1 ? four.y : part == 2 ? four.z : four.w) * 255.0 + 0.5);
+        return index >= 255 ? -1 : index;
+    }
     return i < 4 ? lights[i] : moreLights[i - 4];
+}
+
+// The shadow of a light with tiles of its own: a spotlight's one, or the one of six faces round a light that sees the
+// place. Sixteen tiles of 512 in the sixth layer.
+float tileShadowAt(int index, vec3 place)
+{
+    int t = int(lightTile[index].x);
+    if (lightTile[index].y > 1.5)
+    {
+        vec3 d = place - lightPlace[index].xyz;
+        vec3 a = abs(d);
+        t += a.x >= a.y && a.x >= a.z ? (d.x > 0.0 ? 0 : 1) : a.y >= a.z ? (d.y > 0.0 ? 2 : 3) : (d.z > 0.0 ? 4 : 5);
+    }
+    t = clamp(t, 0, 15);
+    vec4 seen = tileShadow[t] * vec4(place, 1.0);
+    vec3 at = seen.xyz / max(seen.w, 0.0001);
+    if (seen.w <= 0.0 || at.z < 0.0 || at.z > 1.0 || (lightTile[index].y < 1.5 && (any(lessThan(at.xy, vec2(0.0))) || any(greaterThan(at.xy, vec2(1.0))))))
+    {
+        return 1.0;
+    }
+    at.xy = clamp(at.xy, 2.0 / 512.0, 1.0 - 2.0 / 512.0) * 0.25 + vec2(float(t - (t / 4) * 4), float(t / 4)) * 0.25;
+    return shadowIn(at, 5.0, 0.00012);
 }
 
 // How much of a light reaches a place, and the way to it: less the further it is, and, from a spotlight, nothing
@@ -352,13 +559,49 @@ float reachOf(int index, vec3 place, vec2 shadows, out vec3 way)
     }
 #endif
     reach *= index == int(shadowMore.y) ? shadows.x : index == int(shadowMore.z) ? shadows.y : 1.0;
+    if (lightTile[index].x >= 0.0 && reach > 0.001)
+    {
+        reach *= tileShadowAt(index, place);
+    }
     return reach;
+}
+
+// The light from all round a way: the light probes' near it, or else the sky's above and the ground's below.
+vec3 ambientOf(vec3 n)
+{
+    if (probeLight[0].w > 0.5)
+    {
+        vec3 q = n * n;
+        return q.x * (n.x >= 0.0 ? probeLight[0].rgb : probeLight[1].rgb) + q.y * (n.y >= 0.0 ? probeLight[2].rgb : probeLight[3].rgb) +
+               q.z * (n.z >= 0.0 ? probeLight[4].rgb : probeLight[5].rgb);
+    }
+    return mix(ambientGround.rgb, ambientSky.rgb, n.y * 0.5 + 0.5);
+}
+
+// One of the six ways' light, at a place among the probes in steps: the volume has six slabs, one a way, each light's
+// square root over the brightest. Kept to the middles of a slab's edge pixels, so that none blends with the next.
+vec3 probeSlab(vec3 g, float slab)
+{
+    vec3 c = textureLod(volumeImage, vec3(g.xy / probeBox[1].xy, (g.z + slab * probeBox[1].z) / (6.0 * probeBox[1].z)), 0.0).rgb;
+    return c * c;
+}
+
+// The light from all round a way at a place: from the probes round that very place, where they are in the volume.
+vec3 ambientAt(vec3 place, vec3 n)
+{
+    if (probeBox[1].w > 0.0)
+    {
+        vec3 g = clamp((place - probeBox[0].xyz) * probeBox[0].w, vec3(0.0), probeBox[1].xyz - 1.0) + 0.5;
+        vec3 q = n * n;
+        return (q.x * probeSlab(g, n.x >= 0.0 ? 0.0 : 1.0) + q.y * probeSlab(g, n.y >= 0.0 ? 2.0 : 3.0) + q.z * probeSlab(g, n.z >= 0.0 ? 4.0 : 5.0)) * probeBox[1].w;
+    }
+    return ambientOf(n);
 }
 
 vec3 shade(vec3 albedo, vec3 normal, vec3 place, float shine, float shadow)
 {
     vec3 toEye = normalize(eye.xyz - place);
-    vec3 light = mix(ambientGround.rgb, ambientSky.rgb, normal.y * 0.5 + 0.5) * rayOpen(place, normal);
+    vec3 light = ambientAt(place, normal) * rayOpen(place, normal);
     float facing = clamp(dot(normal, sunDirection.xyz), 0.0, 1.0);
     light += sunColor.rgb * (facing * shadow);
     vec3 color = albedo * light;
@@ -377,6 +620,137 @@ vec3 sky(vec3 direction)
     float sun = clamp(dot(direction, sunDirection.xyz), 0.0, 1.0);
     color += sunColor.rgb * (pow(sun, 900.0) * 2.0 + pow(sun, 24.0) * 0.18);
     return color;
+}
+
+// --- Haze: air with light in it (see mesh.hlsl) ---
+
+float hazeAhead(float cosine)
+{
+    float g = haze.w;
+    float d = max(1.0 + g * g - 2.0 * g * cosine, 0.0001);
+    return (1.0 - g * g) / (d * sqrt(d));
+}
+
+float hazeThickness(vec3 p)
+{
+    return haze.x * exp(-max(p.y - haze.y, 0.0) * haze.z);
+}
+
+float hazeSun(vec3 p)
+{
+    if (sunDirection.w <= 0.0)
+    {
+        return 1.0;
+    }
+#ifdef NX_RAYS
+    if (rayInfo.x > 0.5)
+    {
+        return mix(1.0 - sunDirection.w, 1.0, rayClear(p, p + sunDirection.xyz * rayInfo.w));
+    }
+#endif
+    float layer = 0.0;
+    vec3 at = (shadowMatrix * vec4(p, 1.0)).xyz;
+    if (shadowMore.x > 0.5)
+    {
+        vec3 near = (shadowNear * vec4(p, 1.0)).xyz;
+        vec2 inside = abs(near.xy * 2.0 - 1.0);
+        if (max(inside.x, inside.y) < 0.95 && near.z > 0.0 && near.z < 1.0)
+        {
+            at = near;
+            layer = 1.0;
+        }
+    }
+    if (any(lessThan(at, vec3(0.0))) || any(greaterThan(at, vec3(1.0))))
+    {
+        return 1.0;
+    }
+    return mix(1.0 - sunDirection.w, 1.0, texture(shadowMap, vec4(at.xy, layer, at.z - 0.001)));
+}
+
+float hazeLightShadow(int index, vec3 p)
+{
+#ifdef NX_RAYS
+    if (rayInfo.x > 0.5)
+    {
+        return rayClear(p, lightPlace[index].xyz - normalize(lightPlace[index].xyz - p) * 0.05);
+    }
+#endif
+    return index == int(shadowMore.y) ? spotShadowAt(p) : index == int(shadowMore.z) ? pointShadowAt(p) :
+           lightTile[index].x >= 0.0 ? tileShadowAt(index, p) : 1.0;
+}
+
+vec3 hazeOver(vec3 color, vec3 place, vec2 pixel)
+{
+    if (haze.x <= 0.0)
+    {
+        return color;
+    }
+    vec3 ray = place - eye.xyz;
+    float far = length(ray);
+    vec3 way = ray / max(far, 0.0001);
+    int steps = int(hazeColor.w);
+    float stride = far / float(steps);
+    float start = fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
+    vec3 around = (ambientSky.rgb + ambientGround.rgb) * 0.5;
+    float sunAhead = hazeAhead(dot(way, sunDirection.xyz));
+    vec3 sent = vec3(0.0);
+    float through = 1.0;
+    for (int i = 0; i < steps; i++)
+    {
+        vec3 p = eye.xyz + way * ((float(i) + start) * stride);
+        float thick = hazeThickness(p) * stride;
+        vec3 light = around + sunColor.rgb * (sunAhead * hazeSun(p));
+        sent += light * (thick * through);
+        through *= exp(-thick);
+    }
+    int lightCount = min(int(clusters.w), 128);
+    for (int k = 0; k < lightCount; k++)
+    {
+        vec4 at = lightPlace[k];
+        vec3 c = lightColor[k].rgb;
+        if (dot(c, c) <= 0.0)
+        {
+            continue;
+        }
+        float range = 1.0 / at.w;
+        float along = dot(at.xyz - eye.xyz, way);
+        vec3 nearest = eye.xyz + way * along - at.xyz;
+        float across = range * range - dot(nearest, nearest);
+        if (across <= 0.0)
+        {
+            continue;
+        }
+        float inside = sqrt(across);
+        float from = max(along - inside, 0.0), to = min(along + inside, far);
+        if (to <= from)
+        {
+            continue;
+        }
+        int lightSteps = max(int(hazeColor.w * 0.5), 4);
+        float bit = (to - from) / float(lightSteps);
+        vec3 got = vec3(0.0);
+        for (int j = 0; j < lightSteps; j++)
+        {
+            float t = from + (float(j) + start) * bit;
+            vec3 p = eye.xyz + way * t;
+            vec3 toLight = at.xyz - p;
+            float d = length(toLight);
+            vec3 w = toLight / max(d, 0.0001);
+            float reach = clamp(1.0 - d * at.w, 0.0, 1.0);
+            reach *= reach;
+            vec4 aim = lightAim[k];
+            if (aim.w > -1.5)
+            {
+                reach *= smoothstep(aim.w, lightColor[k].w, dot(-w, aim.xyz));
+            }
+            if (reach > 0.0001)
+            {
+                got += vec3(reach * hazeAhead(dot(way, w)) * hazeThickness(p) * exp(-haze.x * t) * hazeLightShadow(k, p));
+            }
+        }
+        sent += c * (got * bit);
+    }
+    return color * through + sent * hazeColor.rgb;
 }
 
 vec3 rayOf(vec2 at)
@@ -414,13 +788,60 @@ vec3 mapped(vec3 normal, vec3 place, vec2 uv)
     return normalize(across * (m.x * scale) - along * (m.y * scale) + normal * m.z);
 }
 
+// Which ways its picture runs over a surface, across it and down it, each of length 1.
+void pictureWays(vec3 normal, vec3 place, vec2 uv, out vec3 across, out vec3 along)
+{
+    vec3 dx = dFdx(place);
+    vec3 dy = dFdy(place);
+    vec2 tx = dFdx(uv);
+    vec2 ty = dFdy(uv);
+    vec3 px = cross(dy, normal);
+    vec3 py = cross(normal, dx);
+    float side = dot(dx, px) < 0.0 ? -1.0 : 1.0;
+    across = (px * tx.x + py * ty.x) * side;
+    along = (px * tx.y + py * ty.y) * side;
+    across *= inversesqrt(max(dot(across, across), 1e-20));
+    along *= inversesqrt(max(dot(along, along), 1e-20));
+}
+
+// An eye's iris lies deeper than its clear front: where in its picture is seen through the front, from where the eye is.
+vec2 irisSeen(vec3 normal, vec3 place, vec2 uv)
+{
+    vec3 across, along;
+    pictureWays(normal, place, uv, across, along);
+    vec3 toEye = normalize(eye.xyz - place);
+    float inside = 1.0 - smoothstep(0.85, 1.15, length(uv - materialMore.xy) / materialMore.z);
+    vec2 way = vec2(dot(toEye, across), dot(toEye, along));
+    return uv - way / max(dot(normal, toEye), 0.3) * (materialMore.w * inside);
+}
+
+// An eye's clear front, rounder than the eye, so it bulges over the iris: the way it faces here.
+vec3 corneaWay = vec3(0.0, 0.0, 1.0);
+
+// How much light an eye's lids let reach it: less away from the iris, least from above.
+float lidShade(vec2 uv)
+{
+    vec2 d = (uv - materialMore.xy) / materialMore.z;
+    d.y *= d.y < 0.0 ? 1.5 : 1.0;
+    return mix(1.0, 0.45, smoothstep(1.3, 3.2, length(d)));
+}
+
+// Hair: the way its strands run here, and how much light they catch from a way, the most where it falls across them
+// (Kajiya and Kay's).
+vec3 hairWay = vec3(0.0, 1.0, 0.0);
+float hairHere = 0.0;   // skin: how much of it is hair here
+float strandShine(vec3 t, vec3 h, float sharp)
+{
+    float th = dot(t, h);
+    return pow(sqrt(clamp(1.0 - th * th, 0.0, 1.0)), sharp) * smoothstep(-1.0, 0.0, th);
+}
+
 // Where a way is in a sky picture: round it across, top to bottom down it.
 vec2 skyPlace(vec3 way)
 {
     return vec2(fract(atan(-way.z, -way.x) / (2.0 * kPi)), acos(clamp(way.y, -1.0, 1.0)) / kPi);
 }
 
-// Project the reflected ray to the exit face of the authored local box.
 vec3 probeWay(vec3 place, vec3 way)
 {
     if (probeHalf.w < 0.5) return way;
@@ -441,7 +862,7 @@ vec3 probeWay(vec3 place, vec3 way)
 // What is seen of the sky a way: its picture, blurred the rougher; its colours; or else the light around.
 vec3 skyAt(vec3 way, float rough)
 {
-    vec3 around = mix(ambientGround.rgb, ambientSky.rgb, way.y * 0.5 + 0.5);
+    vec3 around = ambientOf(way);
     vec3 seen = around;
     if (skyInfo.x > 0.5)
     {
@@ -471,6 +892,20 @@ vec3 skyAt(vec3 way, float rough)
     return seen;
 }
 
+// What shines in a reflection box shows its picture: the way it looks, from where it is, to the box's walls, and that
+// place seen from where the picture was taken, so that the room is where it is rather than far off. Elsewhere, the sky.
+vec3 mirroredAt(vec3 place, vec3 way, float rough)
+{
+    if (reflectBox[1].w > 0.5)
+    {
+        vec3 w = mix(vec3(1e-5), way, step(vec3(1e-5), abs(way)));
+        vec3 far = max((reflectBox[1].xyz - place) / w, (reflectBox[0].xyz - place) / w);
+        float t = max(min(min(far.x, far.y), far.z), 0.0);
+        return textureLod(skyPicture, skyPlace(normalize(place + way * t - reflectBox[2].xyz)), rough * reflectBox[0].w).rgb;
+    }
+    return skyAt(probeWay(place, way), rough);
+}
+
 // One light, from a way: what it gives, spread and caught as a surface so rough and so metal does.
 vec3 litBy(vec3 albedo, vec3 f0, float metal, float a2, float k, vec3 normal, vec3 toEye, float nv, vec3 way, vec3 light)
 {
@@ -483,7 +918,30 @@ vec3 litBy(vec3 albedo, vec3 f0, float metal, float a2, float k, vec3 normal, ve
     float seen = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
     vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
     vec3 specular = fresnel * (spread * seen / max(4.0 * nv * nl, 0.0001));
-    return ((1.0 - fresnel) * (1.0 - metal) * albedo + specular * kPi) * light * nl;
+    // Skin: light goes in and comes out further round, red furthest, so its edge between lit and not is soft and warm.
+    vec3 diffuse = vec3(nl);
+    vec3 shine = specular * kPi * nl;
+    if (abs(material.w - 2.0) < 0.5)
+    {
+        vec3 wrap = vec3(0.5, 0.22, 0.12);
+        diffuse = clamp((dot(normal, way) + wrap) / (1.0 + wrap), 0.0, 1.0) / (1.0 + wrap * 0.5);
+    }
+    else if (abs(material.w - 3.0) < 0.5)
+    {
+        // An eye's wet front: a small sharp highlight over what is under it.
+        float wh = clamp(dot(corneaWay, h), 0.0, 1.0);
+        float wd = wh * wh * (0.0039 - 1.0) + 1.0;   // as rough as 0.25
+        shine += (0.04 + 0.96 * pow(1.0 - vh, 5.0)) * (0.0039 / (kPi * wd * wd)) * 0.25 * kPi * clamp(dot(corneaWay, way), 0.0, 1.0);
+    }
+    float hair = abs(material.w - 4.0) < 0.5 ? 1.0 : hairHere;
+    if (hair > 0.0)
+    {
+        // Hair: light comes round it, and its strands shine across, white, and further down them in their own colour.
+        float wrapped = clamp((dot(normal, way) + 0.5) / 1.5, 0.0, 1.0);
+        diffuse = mix(diffuse, vec3(wrapped) * 0.85, hair);
+        shine = mix(shine, (strandShine(normalize(hairWay + normal * 0.1), h, 90.0) * 0.2 + albedo * strandShine(normalize(hairWay - normal * 0.15), h, 20.0) * 0.5) * wrapped, hair);
+    }
+    return ((1.0 - fresnel) * (1.0 - metal) * albedo * diffuse + shine) * light;
 }
 
 // How much of the sky a surface shows, all ways at once: Karis's fit.
@@ -495,26 +953,100 @@ vec3 shown(vec3 f0, float rough, float nv)
     return f0 * ab.x + ab.y;
 }
 
+)"  // split: MSVC takes no longer literal
+    R"(// A panel of light (Entity::panelLight): a rectangle shining from its face, the way its aim says, half its width along
+// side.xyz and half its height in side.w. What it lights sees it whole: how much of a surface's sky it fills, by the
+// panel's outline (its form factor), and a highlight from the point on it nearest where the surface mirrors, as wide
+// as it is (Karis's representative point), rather than from a point.
+float panelEdge(vec3 a, vec3 b)
+{
+    float c = clamp(dot(a, b), -0.9999, 0.9999);
+    return acos(c) / max(sqrt(1.0 - c * c), 0.0001);
+}
+
+vec3 panelLit(vec4 lightAt, vec3 color, vec3 aim, vec4 side, vec3 albedo, vec3 f0, float metal, float a2, float k,
+                vec3 normal, vec3 toEye, float nv, vec3 place)
+{
+    vec3 middle = lightAt.xyz;
+    vec3 across = side.xyz;
+    vec3 up = normalize(cross(aim, across)) * side.w;
+    vec3 toMiddle = middle - place;
+    float window = clamp(1.0 - length(toMiddle) * lightAt.w, 0.0, 1.0);
+    window *= window;
+    if (dot(toMiddle, aim) >= 0.0 || window <= 0.0)
+    {
+        return vec3(0.0, 0.0, 0.0);
+    }
+    float area = max(4.0 * length(across) * side.w, 0.0001);
+    // How much of what the surface sees the panel fills, cosine weighted: Lambert's sum over its edges.
+    // Its corners go round the way it aims, so the sum points away from it, seen from in front: hence the minus.
+    vec3 first = normalize(toMiddle - across - up);
+    vec3 c1 = normalize(toMiddle + across - up);
+    float sum = dot(cross(first, c1), normal) * panelEdge(first, c1);
+    vec3 c2 = normalize(toMiddle + across + up);
+    sum += dot(cross(c1, c2), normal) * panelEdge(c1, c2);
+    c1 = normalize(toMiddle - across + up);
+    sum += dot(cross(c2, c1), normal) * panelEdge(c2, c1);
+    sum += dot(cross(c1, first), normal) * panelEdge(c1, first);
+    float filled = max(-sum, 0.0) / (2.0 * kPi);
+    vec3 diffuse = albedo * (1.0 - metal) * (filled * kPi / area);
+    // The highlight: where the mirrored way meets the panel, kept on it.
+    vec3 mirrored = reflect(-toEye, normal);
+    float meets = dot(mirrored, aim);
+    vec3 hit = meets < -0.0001 ? place + mirrored * (dot(toMiddle, aim) / meets) : place + mirrored * length(toMiddle);
+    vec3 off = hit - middle;
+    vec3 nearest = middle + across * clamp(dot(off, across) / dot(across, across), -1.0, 1.0) + up * clamp(dot(off, up) / dot(up, up), -1.0, 1.0);
+    vec3 toNearest = nearest - place;
+    float far = max(length(toNearest), 0.0001);
+    vec3 way = toNearest / far;
+    float nl = clamp(dot(normal, way), 0.0, 1.0);
+    float alpha = sqrt(a2);
+    float wide = clamp(alpha + sqrt(area / kPi) / (2.0 * far), 0.0, 1.0);
+    float wide2 = wide * wide;
+    vec3 h = normalize(way + toEye);
+    float nh = clamp(dot(normal, h), 0.0, 1.0);
+    float vh = clamp(dot(toEye, h), 0.0, 1.0);
+    float d = nh * nh * (wide2 - 1.0) + 1.0;
+    float spread = wide2 / (kPi * d * d) * (alpha * alpha) / wide2;
+    float seen = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
+    vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+    vec3 shine = fresnel * (spread * seen / max(4.0 * nv * nl, 0.0001)) * kPi * nl;
+    float faces = clamp(dot(-way, aim), 0.0, 1.0);
+    shine *= faces / max(far * far, area / kPi);
+    return ((1.0 - fresnel) * diffuse + shine) * color * window;
+}
+
+
 #ifdef NX_RAYS
-// What a ray sees: what it hits, lit by the sun (by a ray of its own) and the lights; or else the sky.
-vec3 rayColor(vec3 from, vec3 way, float rough)
+// Halfway between two ways, or nothing where they are opposite.
+vec3 halfWay(vec3 a)
+{
+    return a * (1.0 / sqrt(max(dot(a, a), 1e-8)));
+}
+
+// What a ray hits: the thing, where, which way it faces (towards the ray) and its colour; false for nothing.
+bool rayHitAt(vec3 from, vec3 way, out RayThing thing, out vec3 place, out vec3 normal, out vec3 albedo)
 {
     rayQueryEXT q;
     rayQueryInitializeEXT(q, rayScene, gl_RayFlagsOpaqueEXT, 0xFF, from, 0.0, way, rayInfo.w);
     while (rayQueryProceedEXT(q))
     {
     }
+    thing = rayThings[0];
+    place = from;
+    normal = -way;
+    albedo = vec3(0.0);
     if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT)
     {
-        return skyAt(way, rough);
+        return false;
     }
-    RayThing thing = rayThings[rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)];
+    thing = rayThings[rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)];
     RayWords indices = RayWords(thing.where.zw);
     RayWords vertices = RayWords(thing.where.xy);
     uint first = floatBitsToUint(thing.material.z) + uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)) * 3u;
     vec2 b = rayQueryGetIntersectionBarycentricsEXT(q, true);
     vec3 weights = vec3(1.0 - b.x - b.y, b.x, b.y);
-    vec3 normal = vec3(0.0);
+    vec3 n = vec3(0.0);
     vec4 tint = vec4(0.0);
     // Its three corners: each a vertex of nine words, read through its indices, two to a word.
     for (int k = 0; k < 3; k++)
@@ -522,34 +1054,90 @@ vec3 rayColor(vec3 from, vec3 way, float rough)
         uint i = first + uint(k);
         uint pair = indices.words[i >> 1];
         uint v = ((i & 1u) == 0u ? pair & 0xFFFFu : pair >> 16) * 9u;
-        normal += vec3(uintBitsToFloat(vertices.words[v + 3u]), uintBitsToFloat(vertices.words[v + 4u]), uintBitsToFloat(vertices.words[v + 5u])) * weights[k];
+        n += vec3(uintBitsToFloat(vertices.words[v + 3u]), uintBitsToFloat(vertices.words[v + 4u]), uintBitsToFloat(vertices.words[v + 5u])) * weights[k];
         tint += unpackUnorm4x8(vertices.words[v + 6u]) * weights[k];
     }
-    normal = normalize(mat3(rayQueryGetIntersectionObjectToWorldEXT(q, true)) * normal);
+    normal = normalize(mat3(rayQueryGetIntersectionObjectToWorldEXT(q, true)) * n);
     normal = dot(normal, way) > 0.0 ? -normal : normal;
-    vec3 place = from + way * rayQueryGetIntersectionTEXT(q, true);
-    vec3 albedo = thing.color.rgb * tint.rgb;
+    place = from + way * rayQueryGetIntersectionTEXT(q, true);
+    albedo = thing.color.rgb * tint.rgb;
+    return true;
+}
+
+// The light reaching a place facing a way: the sun's (by a ray of its own), the lights', and from all round; and the
+// highlights they make there, seen from a way, as sharp as power says.
+vec3 rayLight(vec3 place, vec3 normal, vec3 toEye, float power, out vec3 shine)
+{
     vec3 light = mix(ambientGround.rgb, ambientSky.rgb, normal.y * 0.5 + 0.5);
+    shine = vec3(0.0);
     float facing = max(dot(normal, sunDirection.xyz), 0.0);
     if (facing > 0.0)
     {
-        light += sunColor.rgb * facing * mix(1.0 - max(sunDirection.w, 0.0), 1.0, rayClear(place + normal * 0.03, place + sunDirection.xyz * rayInfo.w));
+        vec3 sun = sunColor.rgb * facing * mix(1.0 - max(sunDirection.w, 0.0), 1.0, rayClear(place + normal * 0.03, place + sunDirection.xyz * rayInfo.w));
+        light += sun;
+        shine += sun * pow(clamp(dot(normal, halfWay(sunDirection.xyz + toEye)), 0.0, 1.0), power);
     }
-    for (int i = 0; i < 16; i++)
+    for (int l = 0; l < 16; l++)
     {
-        vec3 to = lightPlace[i].xyz - place;
+        vec3 to = lightPlace[l].xyz - place;
         float far = length(to);
-        float reach = clamp(1.0 - far * lightPlace[i].w, 0.0, 1.0);
+        float reach = clamp(1.0 - far * lightPlace[l].w, 0.0, 1.0);
         reach *= reach;
         vec3 w = to / max(far, 0.0001);
-        vec4 aim = lightAim[i];
+        vec4 aim = lightAim[l];
         if (aim.w > -1.5)
         {
-            reach *= smoothstep(aim.w, lightColor[i].w, dot(-w, aim.xyz));
+            reach *= smoothstep(aim.w, lightColor[l].w, dot(-w, aim.xyz));
         }
-        light += lightColor[i].rgb * (reach * max(dot(normal, w), 0.0));
+        vec3 lit = lightColor[l].rgb * (reach * max(dot(normal, w), 0.0));
+        light += lit;
+        shine += lit * pow(clamp(dot(normal, halfWay(w + toEye)), 0.0, 1.0), power);
     }
-    return albedo * light + thing.emissive.rgb;
+    return light;
+}
+
+// What a ray sees, its colour only: what it hits, lit; or else the sky. What a mirror seen in a mirror shows.
+vec3 rayColorOnce(vec3 from, vec3 way, float rough)
+{
+    RayThing thing;
+    vec3 place, normal, albedo;
+    if (!rayHitAt(from, way, thing, place, normal, albedo))
+    {
+        return skyAt(way, rough);
+    }
+    vec3 shine;
+    return albedo * rayLight(place, normal, -way, 1.0, shine) + thing.emissive.rgb;
+}
+
+// What a ray sees: what it hits, lit, with its shine as well as its colour: metal mirrors in its own colour, all else a
+// little, more at a slant; the lights' highlights in it, and what it mirrors, by one more ray where it is smooth (else
+// the sky); or else the sky.
+vec3 rayColor(vec3 from, vec3 way, float rough)
+{
+    RayThing thing;
+    vec3 place, normal, albedo;
+    if (!rayHitAt(from, way, thing, place, normal, albedo))
+    {
+        return skyAt(way, rough);
+    }
+    float metal = clamp(thing.material.x, 0.0, 1.0);
+    float shiny = max(thing.material.y, 0.12);
+    float power = clamp(2.0 / (shiny * shiny * shiny * shiny) - 2.0, 1.0, 512.0);   // not 0: the GPU takes 0 to the 0th as nothing
+    vec3 f0 = mix(vec3(0.04), albedo, metal);
+    vec3 toEye = -way;
+    float nv = clamp(dot(normal, toEye), 0.0, 1.0);
+    vec3 shine;
+    vec3 light = rayLight(place, normal, toEye, power, shine);
+    vec3 fresnel = f0 + (max(vec3(1.0 - shiny), f0) - f0) * pow(1.0 - nv, 5.0);
+    vec3 again = reflect(way, normal);
+    vec3 mirrored = skyAt(again, shiny);
+    if (shiny < 0.5 && max(fresnel.r, max(fresnel.g, fresnel.b)) > 0.1)
+    {
+        mirrored = mix(rayColorOnce(place + normal * 0.03, again, shiny), mirrored, smoothstep(0.25, 0.5, shiny));
+    }
+    // Highlights kept below what a picture of light brighter than white can hold, summed over many pixels.
+    vec3 glints = min(shine * f0 * ((power + 8.0) / 8.0), vec3(16.0));
+    return albedo * light * (1.0 - metal) + glints + mirrored * fresnel + thing.emissive.rgb;
 }
 #endif
 
@@ -559,6 +1147,36 @@ vec3 physical(vec3 albedo, vec3 normal, vec3 place, vec2 uv)
     {
         normal = mapped(normal, place, uv);
     }
+    float lid = 1.0;
+    if (abs(material.w - 3.0) < 0.5)
+    {
+        lid = lidShade(uv);
+        albedo *= lid;
+        vec3 across, along;
+        pictureWays(normal, place, uv, across, along);
+        vec2 d = (uv - materialMore.xy) / materialMore.z;
+        corneaWay = normalize(normal + (across * d.x + along * d.y) * (0.55 * (1.0 - smoothstep(0.9, 1.3, length(d)))));
+    }
+    // Over all of it, not only where it is hair: how the picture runs is found from neighbouring pixels.
+    if (abs(material.w - 4.0) < 0.5 || (abs(material.w - 2.0) < 0.5 && materialMore.x > 0.5))
+    {
+        vec3 across;
+        pictureWays(normal, place, uv, across, hairWay);
+    }
+    // Skin's wrinkles: its occlusion map's green, blue and alpha, each as deep as its area's morphs say, are grooves
+    // its normal bends into (as Mikkelsen bumps from a height) and that are darker inside.
+    float wrinkle = 0.0;
+    if (abs(material.w - 2.0) < 0.5 && maps.w > 0.5 && materialMore.y + materialMore.z + materialMore.w > 0.001)
+    {
+        wrinkle = dot(texture(occlusionMap, uv).gba, materialMore.yzw);
+        vec3 dx = dFdx(place);
+        vec3 dy = dFdy(place);
+        vec3 r1 = cross(dy, normal);
+        vec3 r2 = cross(normal, dx);
+        float det = dot(dx, r1);
+        vec3 grad = sign(det) * (dFdx(wrinkle) * r1 + dFdy(wrinkle) * r2);
+        normal = normalize(abs(det) * normal + grad * 0.0012);
+    }
     float metal = material.x;
     float rough = material.y;
     if (maps.y > 0.5)
@@ -566,6 +1184,7 @@ vec3 physical(vec3 albedo, vec3 normal, vec3 place, vec2 uv)
         vec4 m = texture(materialMap, uv);
         metal *= m.b;
         rough *= m.g;
+        hairHere = abs(material.w - 2.0) < 0.5 && materialMore.x > 0.5 ? m.r : 0.0;
     }
     rough = clamp(rough, 0.045, 1.0);
     float a = rough * rough;
@@ -578,10 +1197,20 @@ vec3 physical(vec3 albedo, vec3 normal, vec3 place, vec2 uv)
     shadow = surface.z > 1.5 ? 0.0 : shadow;
     vec3 color = litBy(albedo, f0, metal, a2, k, normal, toEye, nv, sunDirection.xyz, sunColor.rgb * shadow);
     vec2 shadows = lightShadows(place);
-    for (int i = 0; i < 8; i++)
+    lightsHere(place);
+    int slots = lightSlots();
+    for (int i = 0; i < slots; i++)
     {
         int index = lightAt(i);
-        if (index >= 0)
+        if (index < 0 && clusterCell.x >= 0)
+        {
+            break;   // the rest of a part's are empty
+        }
+        if (index >= 0 && lightSide[index].w > 0.0)
+        {
+            color += panelLit(lightPlace[index], lightColor[index].rgb, lightAim[index].xyz, lightSide[index], albedo, f0, metal, a2, k, normal, toEye, nv, place);
+        }
+        else if (index >= 0)
         {
             vec3 way;
             float reach = reachOf(index, place, shadows, way);
@@ -593,9 +1222,10 @@ vec3 physical(vec3 albedo, vec3 normal, vec3 place, vec2 uv)
     {
         occluded = mix(1.0, texture(occlusionMap, uv).r, emissive.w);
     }
+    occluded *= 1.0 - 0.35 * wrinkle;
     occluded *= rayOpen(place, normal);
-    vec3 around = mix(ambientGround.rgb, ambientSky.rgb, normal.y * 0.5 + 0.5);
-    vec3 mirrored = skyAt(probeWay(place, reflect(-toEye, normal)), rough);
+    vec3 around = ambientAt(place, normal);
+    vec3 mirrored = mirroredAt(place, reflect(-toEye, normal), rough);
 #ifdef NX_RAYS
     // What is really there, where it is smooth enough to show it: the rougher, the more only the sky.
     if (rayInfo.y > 0.5 && rough < 0.7)
@@ -604,6 +1234,11 @@ vec3 physical(vec3 albedo, vec3 normal, vec3 place, vec2 uv)
     }
 #endif
     color += (albedo * (1.0 - metal) * around + mirrored * shown(f0, rough, nv)) * occluded;
+    if (abs(material.w - 3.0) < 0.5)
+    {
+        // And the sky in its wet front.
+        color += skyAt(reflect(-toEye, corneaWay), 0.1) * ((0.04 + 0.96 * pow(1.0 - clamp(dot(corneaWay, toEye), 0.0, 1.0), 5.0)) * occluded * lid);
+    }
     vec3 own = emissive.rgb;
     if (maps.z > 0.5)
     {
@@ -626,9 +1261,15 @@ vec4 finish(vec4 base, float glow)
         shadow = surface.z > 1.5 ? 0.0 : shadow;
         color = shade(base.rgb, normal, vertexPlace, surface.y, shadow);
         vec2 shadows = lightShadows(vertexPlace);
-        for (int i = 0; i < 8; i++)
+        lightsHere(vertexPlace);
+        int slots = lightSlots();
+        for (int i = 0; i < slots; i++)
         {
             int index = lightAt(i);
+            if (index < 0 && clusterCell.x >= 0)
+            {
+                break;   // the rest of a part's are empty
+            }
             if (index >= 0)
             {
                 vec3 way;
@@ -642,15 +1283,27 @@ vec4 finish(vec4 base, float glow)
     {
         float fog = clamp((distance(eye.xyz, vertexPlace) - fogRange.x) * fogRange.y, 0.0, 1.0);
         color = mix(color, fogColor.rgb, fog);
+        color = hazeOver(color, vertexPlace, gl_FragCoord.xy);
     }
-    return vec4(color, base.a);
+    // Skin, marked for the light under it to be spread after (Space::skinScatter): alpha one half, but not its hair.
+    float alpha = base.a;
+    if (hazeMore.y > 0.5 && surface.z > 0.5 && abs(material.w - 2.0) < 0.5 && hairHere < 0.5)
+    {
+        alpha = 0.5;
+    }
+    return vec4(color, alpha);
 }
 )";
 
     inline const char kMeshFragment[] = R"(
 void main()
 {
-    vec4 base = volume.w > 0.0 ? texture(volumeImage, vertexPlace * volume.w + volume.xyz) * vertexColor : texture(image, vertexUv) * vertexColor;
+    vec2 uv = vertexUv;
+    if (surface.z > 0.5 && abs(material.w - 3.0) < 0.5)
+    {
+        uv = irisSeen(normalize(vertexNormal), vertexPlace, uv);
+    }
+    vec4 base = volume.w > 0.0 ? texture(volumeImage, vertexPlace * volume.w + volume.xyz) * vertexColor : texture(image, uv) * vertexColor;
     if (base.a < wind.z)
     {
         discard;
@@ -793,11 +1446,41 @@ layout(std140) uniform EffectValues
 };
 void main()
 {
-    vec3 color = texture(image, at * 0.5 + 0.5).rgb * values[0].x;
+    vec4 source = texture(image, at * 0.5 + 0.5);
+    vec3 color = source.rgb * values[0].x;
     const float knee = 0.6;
+    float most = max(values[0].y, 1.0);
     vec3 over = max(color - knee, 0.0);
-    color = min(color, vec3(knee)) + (1.0 - knee) * (1.0 - exp(-over / (1.0 - knee)));
-    result = vec4(color, 1.0);
+    color = values[0].z > 0.5 ? min(color, vec3(1.0)) : min(color, vec3(knee)) + (most - knee) * (1.0 - exp(-over / (most - knee)));
+    // Skin marked to scatter stays marked.
+    result = vec4(color, abs(source.a - 0.5) < 0.04 ? 0.5 : 1.0);
+}
+)";
+
+    // The screen as an HDR display wants it, as presentPs in post.hlsl.
+    inline const char kPresentFragment[] = R"(
+uniform sampler2D image;
+layout(location = 0) out vec4 result;
+in vec2 at;
+layout(std140) uniform EffectValues
+{
+    vec4 values[8];
+    vec4 effectArea;
+    vec4 effectInfo;
+};
+void main()
+{
+    vec3 color = clamp(texture(image, at * 0.5 + 0.5).rgb, 0.0, values[0].y);
+    vec3 light = mix(pow((color + 0.055) / 1.055, vec3(2.4)), color / 12.92, lessThanEqual(color, vec3(0.04045)));
+    if (values[0].z > 0.5)
+    {
+        result = vec4(light, 1.0);
+        return;
+    }
+    vec3 wide = vec3(dot(vec3(0.6274040, 0.3292820, 0.0433136), light), dot(vec3(0.0690970, 0.9195400, 0.0113612), light),
+                     dot(vec3(0.0163916, 0.0880132, 0.8955950), light));
+    vec3 y = pow(clamp(wide * (values[0].x / 10000.0), 0.0, 1.0), vec3(0.1593017578125));
+    result = vec4(pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), vec3(78.84375)), 1.0);
 }
 )";
 
@@ -952,7 +1635,8 @@ void main()
 in vec2 at;
 void main()
 {
-    result = vec4(sky(rayOf(at)), 1.0);
+    vec3 way = rayOf(at);
+    result = vec4(hazeOver(sky(way), eye.xyz + way * hazeMore.x, gl_FragCoord.xy), 1.0);
 }
 )";
 
@@ -1211,7 +1895,7 @@ void main()
         color = mix(color, seen, fieldInfo2.y * (0.25 + 0.75 * edge));
     }
     float fog = clamp((t - fogRange.x) * fogRange.y, 0.0, 1.0);
-    result = vec4(mix(color, fogColor.rgb, fog), 1.0);
+    result = vec4(hazeOver(mix(color, fogColor.rgb, fog), place, gl_FragCoord.xy), 1.0);
     vec4 clip = viewProjection * vec4(place, 1.0);
     gl_FragDepth = clamp(clip.z / clip.w, 0.0, 1.0);
 }
