@@ -3,8 +3,7 @@
 #include "base/memory.h"
 #include <cmath>
 #include <cstring>
-#include <cstdint>
-#include <memory>
+#include <stdint.h>
 
 namespace nx
 {
@@ -17,13 +16,25 @@ namespace nx
     };
 
     // Own only the private baked skeleton and channels, never GPU/mesh resources.
-    class StudioRetargetPreview
+    class StudioRetargetPreview : NonCopyable
     {
-        struct DeleteModel {void operator()(ModelData* p) const {destroy(p);}};
-        std::unique_ptr<ModelData,DeleteModel> m_baked;
-        std::uintptr_t m_target=0,m_source=0;
+        // Native allocation and destruction, including on every failed bake.
+        // This owner has no dependency on unsupported library headers.
+        struct OwnedModel : NonCopyable
+        {
+            ModelData* ptr=nullptr;
+            explicit OwnedModel(ModelData* value=nullptr):ptr(value){}
+            ~OwnedModel(){destroy(ptr);}
+            explicit operator bool() const{return ptr!=nullptr;}
+            ModelData* operator->() const{return ptr;}
+            ModelData& operator*() const{return *ptr;}
+            void reset(){destroy(ptr);ptr=nullptr;}
+            ModelData* release(){auto* value=ptr;ptr=nullptr;return value;}
+        };
+        OwnedModel m_baked;
+        uintptr_t m_target=0,m_source=0;
         u32 m_clip=0;
-        static std::uintptr_t identity(const ModelData& m){return reinterpret_cast<std::uintptr_t>(&m);}
+        static uintptr_t identity(const ModelData& m){return reinterpret_cast<uintptr_t>(&m);}
         static bool finite(const Vec3& v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
         static bool skeleton(const ModelData& model,int clip,float seconds,StudioRetargetSkeleton& out)
         {
@@ -57,7 +68,7 @@ namespace nx
         std::string clipName;
         float duration=0,time=0;
         bool playing=false,loop=true;
-        bool ready() const {return m_baked!=nullptr;}
+        bool ready() const {return static_cast<bool>(m_baked);}
         void clear()
         {
             m_baked.reset();m_target=m_source=0;m_clip=0;donor={};destination={};
@@ -107,7 +118,7 @@ namespace nx
             }
             if(!finite(target.low)||!finite(target.high)||!finite(source.low)||!finite(source.high))
             {error="Invalid model bounds.";return false;}
-            std::unique_ptr<ModelData,DeleteModel> baked(create<ModelData>(MemTag::General));
+            OwnedModel baked(create<ModelData>(MemTag::General));
             if(!baked){error="Preview allocation failed.";return false;}
             baked->low=target.low;baked->high=target.high;
             for(u32 i=0;i<target.bones.count();++i)
@@ -118,7 +129,7 @@ namespace nx
             if(!skeleton(source,static_cast<int>(clip),0,left)||!skeleton(*baked,0,0,right))
             {error="Invalid evaluated skeleton.";return false;}
             donor=left;destination=right;duration=a.length;clipName=a.name;
-            m_target=identity(target);m_source=identity(source);m_clip=clip;m_baked=std::move(baked);
+            m_target=identity(target);m_source=identity(source);m_clip=clip;m_baked.ptr=baked.release();
             error.clear();return true;
         }
         bool seek(const ModelData& source,float seconds)
