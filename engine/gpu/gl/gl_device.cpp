@@ -46,7 +46,8 @@ namespace nx::gpu
             GL_TEXTURE_COMPARE_MODE = 0x884C, GL_TEXTURE_COMPARE_FUNC = 0x884D, GL_COMPARE_REF_TO_TEXTURE = 0x884E, GL_ELEMENT_ARRAY_BUFFER = 0x8893,
             GL_UNIFORM_BUFFER = 0x8A11, GL_DYNAMIC_DRAW = 0x88E8,
             GL_STENCIL_TEST = 0x0B90, GL_EQUAL = 0x0202, GL_NOTEQUAL = 0x0205, GL_KEEP = 0x1E00, GL_REPLACE = 0x1E01,
-            GL_BC1 = 0x83F0, GL_BC3 = 0x83F3  // EXT_texture_compression_s3tc, which every desktop driver has
+            GL_BC1 = 0x83F0, GL_BC3 = 0x83F3,  // EXT_texture_compression_s3tc, which every desktop driver has
+            GL_PATCHES = 0x000E, GL_PATCH_VERTICES = 0x8E72, GL_TESS_CONTROL_SHADER = 0x8E88, GL_TESS_EVALUATION_SHADER = 0x8E87   // OpenGL 4
         };
         enum : GLbitfield
         {
@@ -153,6 +154,7 @@ namespace nx::gpu
 #define NX_GL_DECLARE(result, name, arguments) result (*name) arguments = nullptr;
             NX_GL_FUNCTIONS(NX_GL_DECLARE)
 #undef NX_GL_DECLARE
+            void (*PatchParameteri)(GLenum, GLint) = nullptr;   // OpenGL 4's tessellation, where it is: none is no fault
 
             bool load(void* (*get)(const char*))
             {
@@ -166,6 +168,7 @@ namespace nx::gpu
                 }
                 NX_GL_FUNCTIONS(NX_GL_LOAD)
 #undef NX_GL_LOAD
+                PatchParameteri = reinterpret_cast<void (*)(GLenum, GLint)>(get("glPatchParameteri"));
 #ifdef __EMSCRIPTEN__
                 realShaderSource() = ShaderSource;
                 ShaderSource = esShaderSource;
@@ -363,6 +366,7 @@ void main()
                 {
                     gl.DeleteProgram(program);
                 }
+                gl.DeleteProgram(m_tessProgram);
                 gl.DeleteBuffers(4, m_blocks);
                 if(m_dualMesh)gl.DeleteProgram(m_dualMesh);
                 if(m_dualCopies)gl.DeleteProgram(m_dualCopies);
@@ -468,22 +472,22 @@ void main()
                 }
             }
 
-            Texture createVolume(const u8* pixels, u32 size) override
+            Texture createVolume(const u8* pixels, u32 width, u32 height, u32 depth) override
             {
-                if (pixels == nullptr || size == 0 || size > 256 || (size & (size - 1)) != 0)
+                if (pixels == nullptr || width == 0 || height == 0 || depth == 0 || width > 2048 || height > 2048 || depth > 2048)
                 {
                     return {};
                 }
                 TextureSlot t = {};
-                t.info.width = t.info.height = size;
-                t.info.bytes = size * size * size * 4;
+                t.info.width = width;
+                t.info.height = height;
+                t.info.bytes = static_cast<size_t>(width) * height * depth * 4;
                 gl.GenTextures(1, &t.texture);
                 gl.ActiveTexture(GL_TEXTURE2);
                 gl.BindTexture(GL_TEXTURE_3D, t.texture);
                 gl.TexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAX_LEVEL, 0);
                 gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
-                const GLsizei n = static_cast<GLsizei>(size);
-                gl.TexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, n, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                gl.TexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), static_cast<GLsizei>(depth), 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
                 gl.ActiveTexture(GL_TEXTURE0);
                 const Texture handle = ok("volume") ? m_textures.add(t) : Texture();
                 if (!handle)
@@ -742,6 +746,23 @@ void main()
                 gl.ReadPixels(0,0,static_cast<GLsizei>(t->info.width),static_cast<GLsizei>(t->info.height),GL_RGBA,GL_FLOAT_,pixels);
                 gl.BindFramebuffer(GL_FRAMEBUFFER,m_target);
                 return ok("HDR probe read back");
+            }
+
+            bool keepPicture(Texture handle) override
+            {
+                const TextureSlot* t = m_textures.get(handle);
+                if (!readable() || t == nullptr || t->finalTarget == 0 || t->info.width != m_width || t->info.height != m_height)
+                {
+                    return false;
+                }
+                // Turned the right way up, as a picture is kept.
+                const GLint w = static_cast<GLint>(m_width), h = static_cast<GLint>(m_height);
+                gl.Disable(GL_SCISSOR_TEST);
+                gl.BindFramebuffer(GL_READ_FRAMEBUFFER, m_target);
+                gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, t->finalTarget);
+                gl.BlitFramebuffer(0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                gl.BindFramebuffer(GL_FRAMEBUFFER, m_target);
+                return ok("picture kept");
             }
 
             void endTarget() override
@@ -1052,8 +1073,17 @@ void main()
                     gl.BindSampler(14, m_samplers[2]);
                     gl.ActiveTexture(GL_TEXTURE0);
                 }
+                m_viewSky = sky ? view.skyPicture : Texture();
+                m_skyAside = false;
+                // Each part of the view's lights, on 7, where there are many: read pixel by pixel.
+                const TextureSlot* clusters = view.clusters ? m_textures.get(view.clusters) : nullptr;
+                gl.ActiveTexture(GL_TEXTURE0 + 7);
+                gl.BindTexture(GL_TEXTURE_2D, clusters ? clusters->texture : 0);
+                gl.ActiveTexture(GL_TEXTURE0);
+                u.clusters[0] = clusters ? 1.0f : 0.0f;
                 const TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
                 m_dualActive=sky&&second&&m_dualMesh&&m_dualCopies;
+                m_secondProbePicture=m_dualActive?view.secondProbePicture:Texture{};
                 gl.ActiveTexture(GL_TEXTURE0+15);
                 gl.BindTexture(GL_TEXTURE_2D,m_dualActive?second->texture:0);
                 gl.BindSampler(15,m_samplers[2]);
@@ -1133,6 +1163,18 @@ void main()
                         gl.BindSampler(2, m_volumeSampler);
                         gl.ActiveTexture(GL_TEXTURE0);
                     }
+                    // A reflection box's picture in the sky's place, and the sky's again after it.
+                    if (draw.reflection || m_skyAside)
+                    {
+                        if (const TextureSlot* sky = m_textures.get(draw.reflection ? draw.reflection : m_viewSky))
+                        {
+                            gl.ActiveTexture(GL_TEXTURE0 + 14);
+                            gl.BindTexture(GL_TEXTURE_2D, sky->texture);
+                            gl.BindSampler(14, m_samplers[2]);
+                            gl.ActiveTexture(GL_TEXTURE0);
+                        }
+                        m_skyAside = static_cast<bool>(draw.reflection);
+                    }
                 }
                 if (m_boundArray != m->array)
                 {
@@ -1165,7 +1207,30 @@ void main()
                     m_current.triangles += count / 3 * m_copyCount;
                     return;
                 }
-                gl.DrawElements(GL_TRIANGLES, static_cast<GLsizei>(count), GL_UNSIGNED_SHORT, reinterpret_cast<const void*>(static_cast<size_t>(draw.first) * sizeof(u16)));
+                if (draw.tessellate > 0 && m_tessProgram && !m_shadowing && !effect)
+                {
+                    // Cut into more as it is drawn: each triangle a patch of three, with its height map on unit 15.
+                    const TextureSlot* heights = draw.heightMap ? m_textures.get(draw.heightMap) : nullptr;
+                    heights = heights ? heights : m_textures.get(m_white);
+                    gl.ActiveTexture(GL_TEXTURE0 + 15);
+                    gl.BindTexture(GL_TEXTURE_2D, heights ? heights->texture : 0);
+                    gl.BindSampler(15, m_samplers[2]);
+                    gl.ActiveTexture(GL_TEXTURE0);
+                    gl.UseProgram(m_tessProgram);
+                    gl.PatchParameteri(GL_PATCH_VERTICES, 3);
+                    gl.DrawElements(GL_PATCHES, static_cast<GLsizei>(count), GL_UNSIGNED_SHORT, reinterpret_cast<const void*>(static_cast<size_t>(draw.first) * sizeof(u16)));
+                    // Unit 15 is shared only by these mutually exclusive shader variants.
+                    gl.ActiveTexture(GL_TEXTURE0 + 15);
+                    const auto* second=m_secondProbePicture?m_textures.get(m_secondProbePicture):nullptr;
+                    gl.BindTexture(GL_TEXTURE_2D,second?second->texture:0);
+                    gl.BindSampler(15,m_samplers[2]);
+                    gl.ActiveTexture(GL_TEXTURE0);
+                    gl.UseProgram(meshProgram());
+                }
+                else
+                {
+                    gl.DrawElements(GL_TRIANGLES, static_cast<GLsizei>(count), GL_UNSIGNED_SHORT, reinterpret_cast<const void*>(static_cast<size_t>(draw.first) * sizeof(u16)));
+                }
                 if (draw.lines && !m_shadowing)
                 {
                     gl.PolygonMode(GL_FRONT_AND_BACK, GL_FILL);
@@ -1198,6 +1263,9 @@ void main()
             }
 
             bool copiesAtOnce() const override { return m_programs[kMeshCopies] != 0; }
+            bool hazes() const override { return true; }
+            bool reflectionBoxes() const override { return true; }
+            bool tessellates() const override { return m_tessProgram != 0; }
             u32 lightsPerMesh() const override { return 8; }
 
             bool drawSky() override
@@ -1217,19 +1285,24 @@ void main()
 
             u32 shadowLayers() const override { return 3; }
             bool pointShadows() const override { return true; }
+            u32 viewLights() const override { return kLights; }
+            u32 shadowTiles() const override { return kShadowTiles; }
 
             bool beginShadows(const Mat4& sunViewProjection, u32 layer) override
             {
                 NX_ASSERT(m_inFrame && !m_shadowing);
-                if (layer >= 9)
+                if (layer >= 9 + kShadowTiles)
                 {
                     return false;
                 }
-                // Layers 3 to 8 are the faces of a light all round, each a quarter of the fourth and fifth.
-                const u32 face = layer >= 3 ? layer - 3 : 0;
-                m_shadowTile = layer >= 3 ? static_cast<int>(face % 4) : -1;
-                const bool clear = layer < 3 || face % 4 == 0;
-                layer = layer >= 3 ? 3 + face / 4 : layer;
+                // Layers 3 to 8 are the faces of a light all round, each a quarter of the fourth and fifth; from 9, more
+                // lights' tiles, each a sixteenth of the sixth.
+                const u32 face = layer >= 3 && layer < 9 ? layer - 3 : 0;
+                const u32 tile = layer >= 9 ? layer - 9 : 0;
+                m_shadowTile = layer >= 9 ? static_cast<int>(tile) : layer >= 3 ? static_cast<int>(face % 4) : -1;
+                m_shadowSplit = layer >= 9 ? 4 : 2;
+                const bool clear = layer < 3 || (layer < 9 && face % 4 == 0) || (layer >= 9 && tile == 0);
+                layer = layer >= 9 ? 5 : layer >= 3 ? 3 + face / 4 : layer;
                 m_shadowing = true;
                 m_mode = Mode::None;
                 ViewUniforms u;
@@ -1433,6 +1506,14 @@ void main()
                     seeDepth(extra);
                     pass(m_spacePrograms[which], m_copy, m_target, area, m_width, m_height, false);
                 };
+                // Light under skin, across and then up: the second gives skin its alpha back.
+                if (look.scatter > 0)
+                {
+                    const float across[kEffectValues] = { look.scatter, look.scatterWidth, 1, 0, 0 };
+                    const float up[kEffectValues] = { look.scatter, look.scatterWidth, 0, 1, 1 };
+                    run(6, across, 0);
+                    run(6, up, 0);
+                }
                 if (look.occlusion > 0)
                 {
                     const float values[kEffectValues] = { look.occlusion, look.occlusionRadius };
@@ -1444,7 +1525,8 @@ void main()
                 }
                 if (look.reflections > 0)
                 {
-                    const float values[kEffectValues] = { look.reflections };
+                    float values[kEffectValues];
+                    look.reflectValues(values);
                     run(2, values, 0);
                 }
                 if (look.focus > 0 && look.focusBlur > 0)
@@ -1479,8 +1561,8 @@ void main()
                     return m_workFine;
                 }
                 m_workTried = true;
-                static const char* const kEntries[] = { "occlusionPs", "occludePs", "reflectPs", "focusPs", "meterPs", "exposePs" };
-                for (u32 i = 0; i < 6 && m_spacePrograms[5] == 0; i++)
+                static const char* const kEntries[] = { "occlusionPs", "occludePs", "reflectPs", "focusPs", "meterPs", "exposePs", "scatterPs" };
+                for (u32 i = 0; i < 7 && m_spacePrograms[6] == 0; i++)
                 {
                     if (m_spacePrograms[i])
                     {
@@ -2144,7 +2226,8 @@ void main()
                     }
                     else
                     {
-                        gl.Viewport((m_shadowTile % 2) * (kShadowSize / 2), (m_shadowTile / 2) * (kShadowSize / 2), kShadowSize / 2, kShadowSize / 2);
+                        const int split = m_shadowSplit, size = static_cast<int>(kShadowSize) / split;
+                        gl.Viewport((m_shadowTile % split) * size, (m_shadowTile / split) * size, size, size);
                     }
                     gl.UseProgram(m_programs[kShadow]);
                     gl.Enable(GL_DEPTH_TEST);
@@ -2244,6 +2327,12 @@ void main()
                     {
                         gl.Uniform1i(at, 10 + k);
                     }
+                }
+                // Each part of the view's lights, where there are many: unit 7.
+                const GLint clusterMap = gl.GetUniformLocation(program, "clusterMap");
+                if (clusterMap >= 0)
+                {
+                    gl.Uniform1i(clusterMap, 7);
                 }
                 // Effects' own pictures: how far away each pixel is, and one more.
                 const GLint depth = gl.GetUniformLocation(program, "depthImage") >= 0 ? gl.GetUniformLocation(program, "depthImage") : gl.GetUniformLocation(program, "effectDepth");
@@ -2399,20 +2488,35 @@ void main()
                 m_current.draws++;
             }
 
-            GLuint link(const char* vertex, const char* shading, const char* fragment)
+            // A program of a vertex and a fragment shader, each after kMeshCommon; with tessellation's two stages between them
+            // when it is given them, all made GLSL 4.00.
+            GLuint link(const char* vertex, const char* shading, const char* fragment, const char* control = nullptr, const char* evaluation = nullptr)
             {
                 const GLuint program = gl.CreateProgram();
-                const char* vertexParts[2] = { shaders::kMeshCommon, vertex };
-                const char* fragmentParts[3] = { shaders::kMeshCommon, shading, fragment };
-                const GLuint parts[2] = { compile(GL_VERTEX_SHADER, vertexParts, 2), compile(GL_FRAGMENT_SHADER, fragmentParts, 3) };
-                for (const GLuint part : parts)
+                std::string common = shaders::kMeshCommon;
+                if (control)
                 {
-                    gl.AttachShader(program, part);
+                    common.replace(common.find("330"), 3, "400");
+                }
+                const char* vertexParts[2] = { common.c_str(), vertex };
+                const char* fragmentParts[3] = { common.c_str(), shading, fragment };
+                const char* controlParts[2] = { common.c_str(), control };
+                const char* evaluationParts[2] = { common.c_str(), evaluation };
+                GLuint parts[4] = { compile(GL_VERTEX_SHADER, vertexParts, 2), compile(GL_FRAGMENT_SHADER, fragmentParts, 3) };
+                const u32 partCount = control ? 4 : 2;
+                if (control)
+                {
+                    parts[2] = compile(GL_TESS_CONTROL_SHADER, controlParts, 2);
+                    parts[3] = compile(GL_TESS_EVALUATION_SHADER, evaluationParts, 2);
+                }
+                for (u32 k = 0; k < partCount; k++)
+                {
+                    gl.AttachShader(program, parts[k]);
                 }
                 gl.LinkProgram(program);
-                for (const GLuint part : parts)
+                for (u32 k = 0; k < partCount; k++)
                 {
-                    gl.DeleteShader(part);
+                    gl.DeleteShader(parts[k]);
                 }
                 GLint linked = 0;
                 gl.GetProgramiv(program, GL_LINK_STATUS, &linked);
@@ -2447,6 +2551,12 @@ void main()
                         gl.Uniform1i(at, 10 + k);
                     }
                 }
+                // Each part of the view's lights, where there are many: unit 7.
+                const GLint clusterMap = gl.GetUniformLocation(program, "clusterMap");
+                if (clusterMap >= 0)
+                {
+                    gl.Uniform1i(clusterMap, 7);
+                }
                 // Effects' own pictures: how far away each pixel is, and one more.
                 const GLint depth = gl.GetUniformLocation(program, "depthImage") >= 0 ? gl.GetUniformLocation(program, "depthImage") : gl.GetUniformLocation(program, "effectDepth");
                 const GLint extra = gl.GetUniformLocation(program, "extraImage");
@@ -2469,6 +2579,11 @@ void main()
                 if (volume >= 0)
                 {
                     gl.Uniform1i(volume, 2);
+                }
+                const GLint heights = gl.GetUniformLocation(program, "heightMap");
+                if (heights >= 0)
+                {
+                    gl.Uniform1i(heights, 15);   // tessellation's height map
                 }
                 return program;
             }
@@ -2501,6 +2616,16 @@ void main()
                 const std::string shading = std::string(kShade) + kMeshFinish;
                 m_programs[kMeshCopies] = link(copies.c_str(), shading.c_str(), kMeshFragment);
                 m_programs[kShadowCopies] = link(copiesShadow.c_str(), "", kShadowFragment);
+#ifndef __EMSCRIPTEN__
+                // Cut into more as it is drawn, where the driver is OpenGL 4 (not WebGL): none is no fault.
+                const char* version = reinterpret_cast<const char*>(gl.GetString(GL_VERSION));
+                if (gl.PatchParameteri && version && version[0] >= '4' && version[0] <= '9' && version[1] == '.')
+                {
+                    const std::string control = std::string(kMeshTessFactor) + kMeshTessControl;
+                    const std::string evaluation = std::string(kMeshTessEvaluationIn) + kMeshTessEvaluation;
+                    m_tessProgram = link(kMeshVertex, shading.c_str(), kMeshFragment, control.c_str(), evaluation.c_str());
+                }
+#endif
                 gl.GenBuffers(1, &m_copyBuffer);
                 for (const GLuint program : m_programs)
                 {
@@ -2736,7 +2861,7 @@ void main()
             Vec3 m_swarmRight, m_swarmUp;
             Smooth m_smooths[2] = {};   // the screen's, and a picture's
             Smooth* m_smoothing = nullptr;
-            GLuint m_spacePrograms[6] = {};
+            GLuint m_spacePrograms[7] = {};
             GLuint m_depthCopy = 0, m_depthCopyTarget = 0;
             Blur m_work = {}, m_meter = {};
             bool m_workFine = false, m_workTried = false, m_metered = false, m_viewDrawn = false;
@@ -2749,13 +2874,16 @@ void main()
             GLuint m_programs[kPrograms] = {};
             GLuint m_dualMesh=0,m_dualCopies=0;
             bool m_dualTried=false,m_dualActive=false;
+            Texture m_secondProbePicture;
+            GLuint m_tessProgram = 0;   // the mesh's, cut into more as it is drawn (OpenGL 4)
             // Many copies of a mesh at once: a buffer of their worlds and tints, and those being drawn.
             GLuint m_copyBuffer = 0;
             const MeshCopy* m_copies = nullptr;
             u32 m_copyCount = 0;
             GLuint m_blocks[4] = {};
             GLuint m_empty = 0;
-            static constexpr u32 kShadowLayers = 5;   // the sun far, the sun near, a spotlight, a light all round in two
+            static constexpr u32 kShadowLayers = 6;   // the sun far, the sun near, a spotlight, a light all round in two, more lights' tiles
+            int m_shadowSplit = 2;                    // tiles across a layer: 2 for a light all round's, 4 for more lights'
             int m_shadowTile = -1;                    // the quarter of a layer a face of the cube is drawn in, or -1
 #ifdef __EMSCRIPTEN__
             static constexpr bool kDepthClamp = false;   // WebGL 2 has none: asking for it is an error every shadow pass
@@ -2773,6 +2901,8 @@ void main()
             Texture m_white;
             Pipeline m_bound;
             Texture m_boundTexture;
+            Texture m_viewSky;        // the view's sky picture, on 14 unless a reflection box's is
+            bool m_skyAside = false;
             Stats m_current;
             Stats m_last;
             size_t m_bufferBytes = 0;
