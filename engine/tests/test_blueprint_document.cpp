@@ -3183,6 +3183,9 @@ NX_TEST(nativeStudioAuthorMorphCurve)
     NX_EXPECT(!restored.appendActorMorphCurve(actor,0,"Blink",blink,graph,error));
     NX_EXPECT(restored.actorMorphCurve(actor,0,"Smile",changed,phase,owner,error)&&changed.y==curve.y&&phase==0.2f);
     NX_EXPECT(restored.actorMorphCurve(actor,0,"Blink",changed,phase,owner,error)&&changed.y==blink.y&&phase==0.2f);
+    std::vector<NamedMorphCurve> tracks;
+    NX_EXPECT(restored.actorMorphCurves(actor,0,tracks,phase,error)&&tracks.size()==2&&phase==0.2f);
+    if(tracks.size()==2)NX_EXPECT(tracks[0].name=="Smile"&&tracks[0].curve.y==curve.y&&tracks[1].name=="Blink"&&tracks[1].curve.y==blink.y);
     NX_EXPECT(compileBlueprint(restored,source,error)&&source.find("bp_var_morphKeys2")!=std::string::npos);
     std::string multi;NX_EXPECT(restored.serialize(multi,error));BlueprintDocument again;
     NX_EXPECT(again.load(multi.data(),multi.size(),error)&&again.actorMorphCurve(actor,0,"Blink",changed,phase,owner,error));

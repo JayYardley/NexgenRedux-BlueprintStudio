@@ -8,6 +8,7 @@
 #include "tools/blueprint/pose_graph_asset.h"
 #include "tools/blueprint/pose_state_machine.h"
 #include "app/studio_pose_preview.h"
+#include "app/studio_animation_preview.h"
 #include "audio/audio.h"
 #include "canvas/canvas.h"
 #include "platform/platform.h"
@@ -323,6 +324,8 @@ namespace nx
         bool m_actorMorphPanel=false,m_actorMorphDrag=false;
         unsigned m_actorMorphIndex=0;
         MorphCurveDraft m_actorMorphCurve;
+        StudioMorphPreview m_actorMorphPreview;
+        bool m_actorMorphSolo=false;
         bool m_actorMorphEditing=false,m_actorMorphCurvePlaying=false,m_actorMorphCurveDrag=false,m_actorMorphKeyDrag=false;
         size_t m_actorMorphKey=1,m_actorMorphRevision=0;
         bool m_actorMorphReopen=false,m_actorMorphAppend=false;

@@ -296,6 +296,7 @@ namespace nx
         std::string parentBehaviour(const std::string& owner)const;
         bool ensureActorComponentBehaviour(const std::string& id,size_t component,std::string& owner,std::string& error);
         bool createLaunchpadActor(std::string& id,std::string& error);
+        bool actorMorphCurves(const std::string& id,size_t component,std::vector<NamedMorphCurve>& tracks,float& phase,std::string& error) const;
         bool actorMorphCurve(const std::string& id,size_t component,const std::string& target,MorphCurveDraft& draft,float& phase,std::string& owner,std::string& error,std::string* keyField=nullptr) const;
         bool appendActorMorphCurve(const std::string& id,size_t component,const std::string& target,const MorphCurveDraft& draft,size_t& graph,std::string& error);
         bool editActorMorphCurve(const std::string& id,size_t component,const std::string& target,const MorphCurveDraft& draft,float phase,size_t& graph,std::string& error);

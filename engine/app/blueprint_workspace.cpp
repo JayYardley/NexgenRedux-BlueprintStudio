@@ -2668,7 +2668,7 @@ namespace nx
         releaseStudioPlacementWorld(m_placementWorld,m_placementTerrainHost);
         m_sceneScriptTerrain=false;m_sceneTerrainEditable=false;m_sceneCallbackTerrain=false;m_sceneTerrainPreviewError.clear();
         m_placementReady=false;m_placementRevision=static_cast<size_t>(-1);m_placementScreen.clear();m_actorPreviewId.clear();m_actorPreviewRoot=0;
-        m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorAnimationClock=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
+        m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorMorphPreview.clear();m_actorAnimationClock=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
     }
     void BlueprintWorkspace::runConstructionPreview(Services& s,const std::string& owner,const std::string& id,const std::string& actorJson,const std::string& folder)
     {
@@ -6808,7 +6808,7 @@ namespace nx
         if(click&&in(x,y,474,39,610,69))
         {
             m_actorAnimationOpen=!m_actorAnimationOpen;
-            m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
+            m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorMorphPreview.clear();m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
             if(!m_actorAnimationOpen)releasePlacementPreview();
             return true;
         }
@@ -6822,11 +6822,11 @@ namespace nx
         auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
         const auto* model=studioAnimationModel(look);
         if(!model)
-        {m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;return inside;}
+        {m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorMorphPreview.clear();m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;return inside;}
         auto& space=m_placementWorld->space();
         if(id!=m_actorAnimationEntity)
         {
-            m_actorAnimationEntity=id;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
+            m_actorAnimationEntity=id;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorMorphPreview.clear();m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
             if(!look->poseGraph&&!look->pendingPoseGraph&&!look->poseState&&!look->pendingPoseState&&!studioAnimationClip(look)&&model->animations.count())studioSelectAnimation(space,id,0);
         }
         const bool stateMachine=look->poseState!=nullptr;
@@ -6836,9 +6836,10 @@ namespace nx
             m_actorBlendPlanar?studioAdvancePlanarBlend(space,id,delta,m_actorAnimationLoop):m_actorBlendPreview?studioAdvanceBlend(look,delta,m_actorAnimationLoop):studioAdvanceAnimation(look,delta,m_actorAnimationLoop)))m_actorAnimationPlaying=false;
         if(m_actorAnimationBone>=0&&static_cast<u32>(m_actorAnimationBone)>=model->bones.count())m_actorAnimationBone=-1;
         const auto morphs=space.morphCount(id);
-        if(!morphs){m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;}
+        if(!morphs){m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorMorphPreview.clear();}
         if(morphs&&click&&in(x,y,panelRight-108,top+1,panelRight-6,top+21))
         {
+            if(m_actorMorphEditing)m_actorMorphPreview.restore(space,id);
             m_actorMorphPanel=!m_actorMorphPanel;m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;
             m_actorAnimationScrub=m_actorBlendDrag=m_actorBlendPointDrag=false;
             return true;
@@ -6849,7 +6850,7 @@ namespace nx
             const float a=panelLeft+10,z=panelRight-10;
             if(m_actorMorphEditing)
             {
-                const auto apply=[&](){return studioHoldMorph(space,id,m_actorMorphIndex,m_actorMorphCurve.sample(m_actorMorphPhase));};
+                const auto apply=[&](){return m_actorMorphPreview.apply(space,id,m_actorMorphCurve,m_actorMorphPhase,m_actorMorphSolo);};
                 if(m_actorMorphCurvePlaying)
                 {m_actorMorphPhase=std::fmod(m_actorMorphPhase+delta,1.f);if(!apply())m_actorMorphCurvePlaying=false;}
                 if(z>a&&(m_actorMorphCurveDrag||m_actorMorphKeyDrag||(click&&in(x,y,a,top+75,z,top+179))))
@@ -6876,10 +6877,10 @@ namespace nx
                 }
                 if(click&&in(x,y,panelLeft+6,top+27,panelRight-6,top+51))
                 {
-                    const float cell=(panelRight-panelLeft-12)/5.f;
+                    const float cell=(panelRight-panelLeft-12)/6.f;
                     if(cell<=0)return true;
                     const int action=static_cast<int>((x-panelLeft-6)/cell);
-                    if(action==0){m_actorMorphEditing=m_actorMorphCurvePlaying=false;}
+                    if(action==0){m_actorMorphPreview.restore(space,id);m_actorMorphEditing=m_actorMorphCurvePlaying=false;}
                     else if(action==1){if(m_actorMorphCurve.add(m_actorMorphKey))apply();}
                     else if(action==2){if(m_actorMorphCurve.remove(m_actorMorphKey)){m_actorMorphKey=std::min(m_actorMorphKey,m_actorMorphCurve.x.size()-1);apply();}}
                     else if(action==3)m_actorMorphCurvePlaying=!m_actorMorphCurvePlaying;
@@ -6899,6 +6900,7 @@ namespace nx
                             m_status="Morph curve saved. Drive morphPhase from gameplay or a timeline.";
                         }
                     }
+                    else if(action==5){m_actorMorphSolo=!m_actorMorphSolo;apply();}
                     return true;
                 }
                 return inside;
@@ -6942,9 +6944,14 @@ namespace nx
                     if(m_actorMorphReopen)
                     {
                         m_actorMorphKey=std::min(size_t(1),m_actorMorphCurve.x.size()-1);
-                        studioHoldMorph(space,id,m_actorMorphIndex,m_actorMorphCurve.sample(m_actorMorphPhase));
                         m_status="Editing saved Behaviour defaults (all instances).";
                     }
+                    std::vector<NamedMorphCurve> tracks;float savedPhase=0;
+                    m_document.actorMorphCurves(m_visualSelection,m_visualComponent,tracks,savedPhase,why);
+                    m_actorMorphSolo=false;
+                    if(!m_actorMorphPreview.begin(space,id,tracks,space.morphName(id,m_actorMorphIndex))||
+                       !m_actorMorphPreview.apply(space,id,m_actorMorphCurve,m_actorMorphPhase,false))
+                    {m_actorMorphPreview.restore(space,id);m_actorMorphEditing=false;m_status="Could not preview morph tracks.";}
                     m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;
                 }
                 return true;
@@ -7268,9 +7275,9 @@ namespace nx
             c.text(*m_font,"Animation",end-57,top+2,text,Align::Center);
             if(m_actorMorphEditing)
             {
-                const char* actions[]={"Back","+ Key","Remove key",m_actorMorphCurvePlaying?"Pause":"Play curve",m_actorMorphReopen?"Save defaults":m_actorMorphAppend?"Add track":"Build graph"};
-                const float cell=(width-12)/5.f;
-                for(unsigned i=0;i<5;++i)
+                const char* actions[]={"Back","+ Key","Remove key",m_actorMorphCurvePlaying?"Pause":"Play curve",m_actorMorphReopen?"Save defaults":m_actorMorphAppend?"Add track":"Build graph",m_actorMorphSolo?"Solo":"All tracks"};
+                const float cell=(width-12)/6.f;
+                for(unsigned i=0;i<6;++i)
                 {
                     const float xx=left+6+cell*static_cast<float>(i);
                     studioButton(c,xx,top+27,cell-3,24,studioRaised,studioBorder);
@@ -7287,7 +7294,7 @@ namespace nx
                     c.circle(xx,yy,i==m_actorMorphKey?6.f:4.f,i==m_actorMorphKey?text:accent);
                 }
                 c.rect(a+(z-a)*m_actorMorphPhase,upper,1,lower-upper,text);
-                c.text(*m_font,("Phase "+sceneNumber(m_actorMorphPhase)+" | Weight "+sceneNumber(m_actorMorphCurve.sample(m_actorMorphPhase))+" | 1 s preview loop").c_str(),a,top+190,muted);
+                c.text(*m_font,("Phase "+sceneNumber(m_actorMorphPhase)+" | Weight "+sceneNumber(m_actorMorphCurve.sample(m_actorMorphPhase))+" | "+std::to_string(m_actorMorphSolo?size_t(1):m_actorMorphPreview.tracks.size())+" tracks | 1 s preview loop").c_str(),a,top+190,muted);
                 c.noClip();return;
             }
             const char* actions[]={"Previous","Next",m_actorAnimationPlaying?"Pause":"Play","Release","Release all","Edit curve"};

@@ -3,6 +3,7 @@
 #include "assets/model.h"
 #include "scene/space.h"
 #include "scene/pose_graph_runtime.h"
+#include "tools/blueprint/morph_curve.h"
 #include <algorithm>
 #include <cmath>
 
@@ -370,6 +371,56 @@ namespace nx
         const int index=model->findMorph(name);
         return index>=0&&std::isfinite(look->moves->shapes[index]);
     }
+
+    // Keep original per-instance holds so leaving preview never discards
+    // pre-existing manual overrides.
+    struct StudioMorphPreview
+    {
+        struct Track { NamedMorphCurve item; bool held=false; float original=0; };
+        std::vector<Track> tracks;
+        const ModelData* model=nullptr;
+        bool begin(Space& space,u32 entity,const std::vector<NamedMorphCurve>& curves,const std::string& selected)
+        {
+            tracks.clear();model=studioAnimationModel(space.getAppearance(entity));
+            if(!model||selected.empty()||curves.size()>16)return false;
+            auto capture=[&](const NamedMorphCurve& item)
+            {
+                if(model->findMorph(item.name.c_str())<0||!item.curve.valid())return;
+                Track t;t.item=item;t.held=studioMorphHeld(space.getAppearance(entity),item.name.c_str());
+                if(t.held)t.original=space.morphWeight(entity,item.name.c_str());
+                tracks.push_back(std::move(t));
+            };
+            for(const auto& item:curves)if(item.name!=selected)capture(item);
+            NamedMorphCurve current;current.name=selected;capture(current);
+            if(tracks.empty()||tracks.back().item.name!=selected){clear();return false;}
+            return true;
+        }
+        bool restoreTrack(Space& space,u32 entity,const Track& t) const
+        {
+            if(t.held)return space.holdMorph(entity,t.item.name.c_str(),t.original);
+            space.releaseMorph(entity,t.item.name.c_str());return true;
+        }
+        bool apply(Space& space,u32 entity,const MorphCurveDraft& selected,float phase,bool solo) const
+        {
+            if(!model||studioAnimationModel(space.getAppearance(entity))!=model||tracks.empty()||!selected.valid()||!std::isfinite(phase))return false;
+            bool ok=true;
+            for(size_t i=0;i<tracks.size();++i)
+            {
+                const auto& t=tracks[i];const bool current=i+1==tracks.size();
+                if(solo&&!current){ok=restoreTrack(space,entity,t)&&ok;continue;}
+                const float weight=(current?selected:t.item.curve).sample(phase);
+                ok=space.holdMorph(entity,t.item.name.c_str(),weight)&&ok;
+            }
+            return ok;
+        }
+        void restore(Space& space,u32 entity)
+        {
+            if(model&&studioAnimationModel(space.getAppearance(entity))==model)
+                for(const auto& t:tracks)restoreTrack(space,entity,t);
+            clear();
+        }
+        void clear(){tracks.clear();model=nullptr;}
+    };
 
     // Project each real joint once; skip points behind the camera or outside the viewport.
     struct StudioBonePoint {Vec2 screen;bool visible=false;};

@@ -2591,6 +2591,25 @@ namespace nx
         draft=std::move(next);phase=p;owner=scope;if(keyField)*keyField=selectedField;error.clear();return true;
     }
 
+    bool BlueprintDocument::actorMorphCurves(const std::string& id,size_t component,std::vector<NamedMorphCurve>& tracks,float& phase,std::string& error) const
+    {
+        MorphCurveDraft first;float p=0;std::string owner;
+        if(!actorMorphCurve(id,component,"",first,p,owner,error))return false;
+        std::vector<NamedMorphCurve> next;
+        for(const auto& g:graphs)if(g.owner==owner&&g.name=="update")
+            for(const auto& node:g.nodes)if(node.kind=="animation:morph-curve")
+            {
+                const auto name=std::find_if(node.values.begin(),node.values.end(),[](const InputValue& v){return v.pin=="name";});
+                if(name==node.values.end()||next.size()>=16){error="Invalid morph track.";return false;}
+                NamedMorphCurve item;item.name=name->value;
+                float q=0;std::string scope;
+                if(!actorMorphCurve(id,component,item.name,item.curve,q,scope,error))return false;
+                next.push_back(std::move(item));
+            }
+        if(next.empty()){error="No saved morph tracks.";return false;}
+        tracks=std::move(next);phase=p;error.clear();return true;
+    }
+
     bool BlueprintDocument::editActorMorphCurve(const std::string& id,size_t component,const std::string& target,const MorphCurveDraft& draft,float phase,size_t& graph,std::string& error)
     {
         MorphCurveDraft previous;float previousPhase=0;std::string owner,keyField;

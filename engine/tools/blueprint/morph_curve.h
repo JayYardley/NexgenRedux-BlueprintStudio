@@ -64,4 +64,9 @@ namespace nx
             return value+"]";
         }
     };
+    struct NamedMorphCurve
+    {
+        std::string name;
+        MorphCurveDraft curve;
+    };
 }

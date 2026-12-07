@@ -446,6 +446,16 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(!studioMorphHeld(look,"Smile")&&fabsf(space.morphWeight(entity,"Smile")-0.2f)<0.001f&&studioMorphHeld(look,"Blink"));
     space.releaseMorph(entity,nullptr);
     NX_EXPECT(!studioMorphHeld(look,"Blink")&&fabsf(space.morphWeight(entity,"Blink")-0.1f)<0.001f);
+    NamedMorphCurve smileTrack;smileTrack.name="Smile";smileTrack.curve.y[1]=0.8f;
+    MorphCurveDraft blinkCurve;blinkCurve.y[1]=0.6f;
+    StudioMorphPreview facial;
+    NX_EXPECT(studioHoldMorph(space,entity,0,0.3f));
+    NX_EXPECT(facial.begin(space,entity,{smileTrack},"Blink")&&facial.apply(space,entity,blinkCurve,0.5f,false));
+    NX_EXPECT(fabsf(space.morphWeight(entity,"Smile")-0.8f)<0.001f&&fabsf(space.morphWeight(entity,"Blink")-0.6f)<0.001f);
+    NX_EXPECT(facial.apply(space,entity,blinkCurve,0.25f,true)&&fabsf(space.morphWeight(entity,"Smile")-0.3f)<0.001f);
+    facial.restore(space,entity);
+    NX_EXPECT(studioMorphHeld(look,"Smile")&&!studioMorphHeld(look,"Blink")&&fabsf(space.morphWeight(entity,"Smile")-0.3f)<0.001f);
+    space.releaseMorph(entity,nullptr);
     asset.ready=false;look->model=original;look->animation=-1;
     StudioBonePoint points[3];points[0].screen={10,10};points[0].visible=true;
     points[1].screen={15,10};points[1].visible=true;points[2].screen={14,10};
