@@ -225,7 +225,10 @@ namespace nx
                 if(relative.empty()||relative.front()=='/'||relative.find("..")!=std::string::npos||
                    relative.find(':')!=std::string::npos||relative.find('\\')!=std::string::npos)return false;
                 auto path=c.folder+relative;
-                for(size_t i=4;i<path.size();++i)if(path[i]!='/')path[i]=plainLetter(path[i]);
+                // The existing project/screen folder is authoritative. Only
+                // imported companion names undergo the portable-name conversion.
+                for(size_t i=c.folder.size();i<path.size();++i)
+                    if(path[i]!='/')path[i]=plainLetter(path[i]);
                 char clean[192];FileData companion;
                 if(!Assets::cleanPath(path.c_str(),clean,sizeof(clean),false)||
                    std::string(clean).rfind(c.folder,0)!=0||

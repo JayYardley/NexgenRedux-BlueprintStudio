@@ -1180,3 +1180,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget export and direct actor assignment (development)
 
 - Exact d10b023 Quick 47839152326 passed; Windows 47839152315 running at review. Separate Export GLB / Export & assign actions; verified export returns structured shared model reference, normal undoable actor model setter preserves existing startup animation, graph binding and component properties, supports inherited component override and releases/rebuilds preview after successful assignment. Keep exported media on undo or assignment failure. Extend round-trip regression for model reference, inherited actor isolation, startup clip/transform preservation and undo. No automatic startup-clip change, graph edits, catalogue or numbered release. Exact CI and interactive acceptance pending.
+
+### Retarget export companion path repair (development)
+
+- Exact 47dc085 Quick 47839830790 passed; Windows 47839830668 compiled successfully but nativeRetargetExportRoundTrip failed at prepare (test_blueprint.cpp:214), one of 5194 runtime checks. The companion resolver normalized the already-resolved mixed-case project folder (Screen -> screen) before checking its exact directory prefix; this rejected valid local companion files even on Windows. Preserve the authoritative folder spelling and normalize only the relative companion name. Keep traversal checks, exact confinement and byte budget; log fixture preparation/save diagnostics. No new features, release or audit relaxation. Exact CI pending.

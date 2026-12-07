@@ -105,3 +105,5 @@ The export pipeline now accepts project-owned glTF and FBX in addition to GLB, u
 
 ### Export and assign
 The preview has separate Export GLB and Export & assign actions. The latter first writes and verifies a new derived GLB, then replaces only the selected actor component's model reference through the normal document setter. The existing startup clip, Animation Blueprint/state machine binding and other component properties are retained; inherited actors get a local model override rather than modifying their parent. The preview is rebuilt after assignment. Ctrl+Z restores the prior model reference, not the exported media file. Select the reported RT_ clip manually; it is not automatically made the startup animation or wired into a graph. If assignment fails, the verified exported file remains available in shared media.
+
+Companion resolution preserves the existing project/screen directory spelling, including the default Screen folder; portable-name normalization is applied only to the companion-relative suffix. The exact directory boundary and export budget remain enforced.

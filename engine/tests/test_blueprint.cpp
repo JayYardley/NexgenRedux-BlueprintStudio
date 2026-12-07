@@ -211,8 +211,10 @@ NX_TEST(nativeRetargetExportRoundTrip)
     r.platform.files[path]=json;
     r.platform.files[folder+"mesh.bin"]=std::string(reinterpret_cast<const char*>(payload.data()),payload.size());
     std::vector<u8> glb;
-    NX_EXPECT(studioRetargetExport::prepare(r.platform,path,glb,error));
-    if(glb.empty())return;
+    const bool prepared=studioRetargetExport::prepare(r.platform,path,glb,error);
+    if(!prepared)NX_ERROR("Retarget export fixture preparation: %s",error.c_str());
+    NX_EXPECT(prepared);
+    if(!prepared||glb.empty())return;
     auto* original=loadModel(glb.data(),glb.size(),"fixture.glb");
     auto* donor=loadModel(glb.data(),glb.size(),"fixture-source.glb");
     NX_EXPECT(original&&donor);
@@ -221,7 +223,9 @@ NX_TEST(nativeRetargetExportRoundTrip)
         StudioRetargetDraft draft;StudioRetargetPreview preview;
         NX_EXPECT(draft.refresh(*original,*donor)&&preview.build(*original,*donor,draft,0,error));
         std::string result,reference;
-        NX_EXPECT(studioRetargetExport::save(r.platform,doc.assetRoot,path,*original,preview,result,error,&reference));
+        const bool savedOK=studioRetargetExport::save(r.platform,doc.assetRoot,path,*original,preview,result,error,&reference);
+        if(!savedOK)NX_ERROR("Retarget export fixture save: %s",error.c_str());
+        NX_EXPECT(savedOK);
         NX_EXPECT(result=="shared:model/retarget-1.glb | Clip: RT_Walk"&&reference=="shared:model/retarget-1.glb");
         std::string actor,child,source;
         NX_EXPECT(doc.createVisualAsset("actor",actor,error)&&
