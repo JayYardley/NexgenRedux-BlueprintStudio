@@ -7234,14 +7234,28 @@ namespace nx
             m_actorBlendPlanar?studioAdvancePlanarBlend(space,id,delta,m_actorAnimationLoop):m_actorBlendPreview?studioAdvanceBlend(look,delta,m_actorAnimationLoop):studioAdvanceAnimation(look,delta,m_actorAnimationLoop)))m_actorAnimationPlaying=false;
         if(m_actorAnimationBone>=0&&static_cast<u32>(m_actorAnimationBone)>=model->bones.count())m_actorAnimationBone=-1;
         const auto morphs=space.morphCount(id);
-        const bool canBrowse=!stateMachine&&!poseGraph&&!look->pendingPoseGraph&&!look->pendingPoseState&&!m_actorMorphPanel&&!m_actorBlendPreview&&model->animations.count();
+        const bool canBrowse=!stateMachine&&!poseGraph&&!look->pendingPoseGraph&&!look->pendingPoseState&&!m_actorMorphPanel&&model->animations.count();
+        StudioBlendDraft browseLine;
+        StudioPlanarBlendDraft browsePlane;
+        const bool browsePlanar=m_actorBlendPreview&&m_actorBlendPlanar&&browsePlane.read(look);
+        const bool browseLinear=m_actorBlendPreview&&!m_actorBlendPlanar&&browseLine.read(look);
+        const u32 browseSample=browsePlanar?std::min(m_actorBlendSelected,browsePlane.count-1):browseLinear?std::min(m_actorBlendSelected,browseLine.count-1):0u;
+        const u32 browseIndex=browsePlanar?browsePlane.clips[browseSample]:browseLinear?browseLine.clips[browseSample]:look->animation>=0?static_cast<u32>(look->animation):0u;
         if(m_retargetClipBrowser)
         {
             if(!canBrowse){m_retargetClipBrowser=false;m_retargetClipPage.clear();return true;}
             const int picked=updateAnimationClipBrowser(s,*model,x,y,click,panelLeft,panelRight,kBottom-278);
             if(picked>=0)
             {
-                if(studioSelectAnimation(space,id,static_cast<u32>(picked)))m_status="Selected preview clip; Set default saves it.";
+                const auto index=static_cast<u32>(picked);
+                if(browsePlanar||browseLinear)
+                {
+                    const bool applied=browsePlanar?
+                        browsePlane.replaceClip(model,browseSample,index)&&browsePlane.apply(space,id,look->time,m_actorBlendWeight,m_actorBlendY):
+                        browseLine.replaceClip(model,browseSample,index)&&browseLine.apply(space,id,look->time,m_actorBlendWeight);
+                    m_status=applied?"Blend sample clip replaced in preview.":"Choose a distinct, valid blend clip (first 256 clips).";
+                }
+                else if(!m_actorBlendPreview&&studioSelectAnimation(space,id,index))m_status="Selected preview clip; Set default saves it.";
                 else m_status="Could not select this animation clip.";
             }
             return true;
@@ -7251,7 +7265,7 @@ namespace nx
         {
             m_actorAnimationPlaying=m_actorAnimationScrub=false;
             m_retargetClipBrowser=true;m_retargetClipsOnly=false;m_retargetClipQuery.clear();
-            m_retargetClipPage.refresh(*model,look->animation>=0?static_cast<u32>(look->animation):0u,false);
+            m_retargetClipPage.refresh(*model,browseIndex,false);
             m_retargetClipTyping=true;s.input->setTyping(true);return true;
         }
         const float retargetX=panelRight-(morphs?216.f:108.f);
@@ -7752,10 +7766,14 @@ namespace nx
             const float a=kLeft+8,z=right-8,top=kBottom-278;
             if(z-a<90)return;
             c.rect(a,top,z-a,274,studioPanel);c.rectLine(a,top,z-a,274,1,studioBorder);
-            c.text(*m_font,"ANIMATION STUDIO / Browse model clips",a+6,top+3,accent);
+            c.text(*m_font,m_actorBlendPreview?"BLEND SPACE / Replace selected sample":"ANIMATION STUDIO / Browse model clips",a+6,top+3,accent);
             const auto id=actorPreviewEntity();
             const auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
-            drawAnimationClipBrowser(c,a,z,top,look&&look->animation>=0?static_cast<u32>(look->animation):static_cast<u32>(-1));
+            u32 selected=look&&look->animation>=0?static_cast<u32>(look->animation):static_cast<u32>(-1);
+            StudioBlendDraft line;StudioPlanarBlendDraft plane;
+            if(m_actorBlendPreview&&m_actorBlendPlanar&&plane.read(look))selected=plane.clips[std::min(m_actorBlendSelected,plane.count-1)];
+            else if(m_actorBlendPreview&&line.read(look))selected=line.clips[std::min(m_actorBlendSelected,line.count-1)];
+            drawAnimationClipBrowser(c,a,z,top,selected);
             return;
         }
         const float height=m_actorMorphPanel?(m_actorMorphEditing?268.f:114.f):m_actorBlendPlanar?286.f:m_actorBlendPreview?184.f:114.f;
@@ -7850,8 +7868,8 @@ namespace nx
         const std::string heading=stateMachine?"STATE MACHINE / Skinned preview":poseGraph?"ANIMATION BLUEPRINT / Skinned preview":hasPlane?std::string("2D BLEND SPACE / ")+std::to_string(plane.count)+" samples":hasDraft?std::string("BLEND SPACE / ")+std::to_string(draft.count)+" samples":clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
         c.noClip();
         c.clip(left+6,top,std::max(1.f,width-(model&&model->bones.count()?(morphs?228.f:120.f):morphs?120.f:12.f)),21);
-        const bool canBrowse=model&&model->animations.count()&&!stateMachine&&!poseGraph&&!look->pendingPoseGraph&&!look->pendingPoseState&&!m_actorBlendPreview;
-        const std::string browseHeading=canBrowse?heading+" | Browse clips":heading;
+        const bool canBrowse=model&&model->animations.count()&&!stateMachine&&!poseGraph&&!look->pendingPoseGraph&&!look->pendingPoseState;
+        const std::string browseHeading=canBrowse?heading+(blending?" | Browse sample clips":" | Browse clips"):heading;
         c.text(*m_font,browseHeading.c_str(),left+6,top+3,accent);c.noClip();
         c.clip(left+6,top,width-12,height);
         if(morphs)

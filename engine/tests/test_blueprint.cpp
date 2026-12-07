@@ -895,6 +895,15 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(!loadedPlane.add(&model,planarSelected)&&planarSelected==1);
     NX_EXPECT(!loadedPlane.remove(&model,1)&&!loadedPlane.cycle(&model,1)&&loadedPlane.count==3);
     ModelAnimation fourth=rest;snprintf(fourth.name,sizeof(fourth.name),"Fourth");fourth.length=3;model.animations.push(fourth);
+    {
+        auto lineCopy=draft;auto planeCopy=loadedPlane;
+        const auto lineOriginal=lineCopy.clips[1],planeOriginal=planeCopy.clips[1];
+        const float linePoint=lineCopy.points[1],planeX=planeCopy.x[1],planeY=planeCopy.y[1];
+        NX_EXPECT(!lineCopy.replaceClip(&model,1,lineCopy.clips[0])&&lineCopy.clips[1]==lineOriginal);
+        NX_EXPECT(!planeCopy.replaceClip(&model,1,256)&&planeCopy.clips[1]==planeOriginal);
+        NX_EXPECT(lineCopy.replaceClip(&model,1,3)&&lineCopy.clips[1]==3&&lineCopy.points[1]==linePoint);
+        NX_EXPECT(planeCopy.replaceClip(&model,1,3)&&planeCopy.clips[1]==3&&planeCopy.x[1]==planeX&&planeCopy.y[1]==planeY);
+    }
     NX_EXPECT(loadedPlane.add(&model,planarSelected)&&planarSelected==3&&loadedPlane.count==4&&loadedPlane.clips[3]==3);
     NX_EXPECT(loadedPlane.apply(space,entity,0.5f,loadedPlane.x[3],loadedPlane.y[3]));
     NX_EXPECT(fabsf(studioPlanarBlendDuration(space,entity)-3)<0.001f);

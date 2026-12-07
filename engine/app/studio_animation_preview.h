@@ -150,6 +150,13 @@ namespace nx
             for(u32 i=0;i<count;++i)if(i!=except&&!studioBlendAvailable(model,clips[i],candidate))return false;
             return true;
         }
+        bool replaceClip(const ModelData* model,u32 index,u32 clip)
+        {
+            if(!valid(model)||index>=count)return false;
+            auto candidate=*this;candidate.clips[index]=clip;
+            if(!candidate.valid(model))return false;
+            *this=candidate;return true;
+        }
         bool cycle(const ModelData* model,u32 index)
         {
             if(!valid(model)||index>=count)return false;
@@ -268,6 +275,13 @@ namespace nx
             for(u32 i=0;i<count;++i)
                 if(i!=except&&!studioBlendAvailable(model,clips[i],clip))return false;
             return true;
+        }
+        bool replaceClip(const ModelData* model,u32 index,u32 clip)
+        {
+            if(!valid(model)||index>=count)return false;
+            auto candidate=*this;candidate.clips[index]=clip;
+            if(!candidate.valid(model))return false;
+            *this=candidate;return true;
         }
         bool cycle(const ModelData* model,u32 index)
         {

@@ -119,3 +119,6 @@ The clip browser accepts up to 96 printable ASCII characters and matches names c
 
 ### Browse an actor's own clips
 In ordinary single-clip Actor Animation Studio, click the animation heading to open the same searchable clip selector used in retargeting, now listing the selected component's model. Selecting a row changes only the private preview; Set default remains the explicit authored startup animation action. The browser is not offered when a graph, state machine, blend or morph editing mode controls the preview. Escape or Close returns without selecting; source and actor clip browsing share the same native index and filter logic.
+
+### Browse blend sample clips
+Click the heading in a line or 2D blend preview to browse replacement clips for its selected sample. Existing sample coordinates and preview cursor/phase are preserved. The native blend restrictions still apply (distinct valid named clips with positive duration, first 256 native indices); an invalid selection leaves the draft unchanged. The browser does not write to the actor or authored animation graph. Use the existing Build graph controls to persist the blend.
