@@ -374,15 +374,39 @@ namespace nx
 
     // Keep original per-instance holds so leaving preview never discards
     // pre-existing manual overrides.
+    // Local-only transport: does not change the authored Behaviour defaults.
+    struct StudioMorphTransport
+    {
+        float duration=1.f;
+        bool loop=true;
+        void cycleDuration()
+        {
+            duration=duration>=8.f?0.25f:duration*2.f;
+        }
+        bool advance(float& phase,float delta) const
+        {
+            if(!std::isfinite(phase)||phase<0.f||phase>1.f||!std::isfinite(delta)||delta<0.f||
+               !std::isfinite(duration)||duration<=0.f)return false;
+            const double next=static_cast<double>(phase)+static_cast<double>(delta)/duration;
+            if(loop){phase=static_cast<float>(std::fmod(next,1.0));return true;}
+            phase=static_cast<float>(std::min(next,1.0));return next<1.0;
+        }
+    };
+
     struct StudioMorphPreview
     {
         struct Track { NamedMorphCurve item; bool held=false; float original=0; };
         std::vector<Track> tracks;
         const ModelData* model=nullptr;
+        u32 ownerEntity=0;
         bool begin(Space& space,u32 entity,const std::vector<NamedMorphCurve>& curves,const std::string& selected)
         {
-            tracks.clear();model=studioAnimationModel(space.getAppearance(entity));
-            if(!model||selected.empty()||curves.size()>16)return false;
+            clear();
+            if(selected.empty()||curves.size()>16||
+               (curves.size()==16&&std::none_of(curves.begin(),curves.end(),[&](const NamedMorphCurve& item){return item.name==selected;})))return false;
+            model=studioAnimationModel(space.getAppearance(entity));
+            if(!model)return false;
+            ownerEntity=entity;
             auto capture=[&](const NamedMorphCurve& item)
             {
                 if(model->findMorph(item.name.c_str())<0||!item.curve.valid())return;
@@ -402,7 +426,7 @@ namespace nx
         }
         bool apply(Space& space,u32 entity,const MorphCurveDraft& selected,float phase,bool solo) const
         {
-            if(!model||studioAnimationModel(space.getAppearance(entity))!=model||tracks.empty()||!selected.valid()||!std::isfinite(phase))return false;
+            if(entity!=ownerEntity||!model||studioAnimationModel(space.getAppearance(entity))!=model||tracks.empty()||!selected.valid()||!std::isfinite(phase))return false;
             bool ok=true;
             for(size_t i=0;i<tracks.size();++i)
             {
@@ -415,11 +439,12 @@ namespace nx
         }
         void restore(Space& space,u32 entity)
         {
+            if(entity!=ownerEntity)return;
             if(model&&studioAnimationModel(space.getAppearance(entity))==model)
                 for(const auto& t:tracks)restoreTrack(space,entity,t);
             clear();
         }
-        void clear(){tracks.clear();model=nullptr;}
+        void clear(){tracks.clear();model=nullptr;ownerEntity=0;}
     };
 
     // Project each real joint once; skip points behind the camera or outside the viewport.
