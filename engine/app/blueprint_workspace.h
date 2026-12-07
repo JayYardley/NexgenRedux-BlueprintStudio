@@ -322,6 +322,10 @@ namespace nx
         bool m_actorAnimationSkeleton=false;
         bool m_actorMorphPanel=false,m_actorMorphDrag=false;
         unsigned m_actorMorphIndex=0;
+        MorphCurveDraft m_actorMorphCurve;
+        bool m_actorMorphEditing=false,m_actorMorphCurvePlaying=false,m_actorMorphCurveDrag=false,m_actorMorphKeyDrag=false;
+        size_t m_actorMorphKey=1;
+        float m_actorMorphPhase=0.5f;
         int m_actorAnimationBone=-1;
         bool m_actorBlendPreview=false,m_actorBlendDrag=false,m_actorBlendPlanar=false;
         unsigned m_actorBlendSelected=0;

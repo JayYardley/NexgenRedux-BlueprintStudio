@@ -731,7 +731,8 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2172);
+    NX_EXPECT(blueprintCatalogue().size()==2173);
+    NX_EXPECT(blueprintSpec("animation:morph-curve"));
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
     NX_EXPECT(save&&save->inputs.size()==3&&save->outputs.size()==1);
@@ -3138,6 +3139,16 @@ NX_TEST(nativeStudioBlendSpaceArrayContract)
     NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument restored;NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
 }
 
+NX_TEST(nativeMorphCurveDraftEditing)
+{
+    MorphCurveDraft curve;size_t key=1;
+    NX_EXPECT(curve.valid()&&curve.sample(0.25f)==0.25f);
+    NX_EXPECT(curve.add(key)&&curve.x.size()==4&&curve.sample(0.25f)==0.25f);
+    NX_EXPECT(curve.move(key,0.2f,0.9f)&&curve.sample(0.2f)==0.9f);
+    NX_EXPECT(!curve.remove(0)&&curve.remove(key)&&curve.valid());
+    NX_EXPECT(curve.move(0,0.4f,0.2f)&&curve.x[0]==0&&curve.y[0]==0.2f);
+    auto invalid=curve;invalid.x[1]=0;NX_EXPECT(!invalid.valid()&&invalid.json().empty());
+}
 NX_TEST(nativeStudioAuthorMorphCurve)
 {
     BlueprintDocument doc;doc.create();std::string actor,error,before,after,source;size_t graph=0;
@@ -3146,7 +3157,10 @@ NX_TEST(nativeStudioAuthorMorphCurve)
     NX_EXPECT(!doc.authorActorMorphCurve(actor,0,"",0.8f,graph,error));
     NX_EXPECT(!doc.authorActorMorphCurve(actor,0,"Smile",1.1f,graph,error));
     NX_EXPECT(doc.serialize(after,error)&&before==after);
-    if(!doc.authorActorMorphCurve(actor,0,"Smile",0.8f,graph,error)){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    MorphCurveDraft curve;curve.x={0,0.2f,0.8f,1};curve.y={0,0.8f,0.3f,0};
+    auto bad=curve;bad.x[1]=0;
+    NX_EXPECT(!doc.authorActorMorphCurve(actor,0,"Smile",0.8f,graph,error,&bad)&&doc.serialize(after,error)&&before==after);
+    if(!doc.authorActorMorphCurve(actor,0,"Smile",0.8f,graph,error,&curve,0.2f)){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
     NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("bp_animation_morph_curve(")!=std::string::npos);
     NX_EXPECT(source.find("bp_var_morphKeys")!=std::string::npos&&source.find("bp_var_morphPhase")!=std::string::npos);
     NX_EXPECT(doc.serialize(after,error));BlueprintDocument restored;

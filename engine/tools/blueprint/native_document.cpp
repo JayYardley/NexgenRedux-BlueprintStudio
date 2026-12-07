@@ -2510,7 +2510,7 @@ namespace nx
         recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;
     }
 
-    bool BlueprintDocument::authorActorMorphCurve(const std::string& id,size_t component,const std::string& target,float peak,size_t& graph,std::string& error)
+    bool BlueprintDocument::authorActorMorphCurve(const std::string& id,size_t component,const std::string& target,float peak,size_t& graph,std::string& error,const MorphCurveDraft* edited,float phase)
     {
         const auto* asset=visualAsset(id);
         if(!asset||asset->kind!="actor"||!asset->dependencies.empty()||target.empty()||target.size()>64||
@@ -2531,9 +2531,12 @@ namespace nx
         for(size_t i=0;i<staged.graphs.size();++i)if(staged.graphs[i].owner==owner&&staged.graphs[i].name=="update"){gi=i;break;}
         if(gi==staged.graphs.size()||staged.graphs[gi].nodes.size()!=1||!staged.parentBehaviour(owner).empty())
         {error="Automatic authoring requires an empty independent Update graph.";return false;}
-        const std::string keys="field morphKeys:array<Vec2>=[\"0,0\",\"0.5,"+std::to_string(peak)+"\",\"1,0\"]";
+        MorphCurveDraft draft;draft.y[1]=peak;if(edited)draft=*edited;
+        const auto json=draft.json();
+        if(json.empty()||!std::isfinite(phase)||phase<0||phase>1){error="Invalid morph curve keys or phase.";return false;}
+        const std::string keys="field morphKeys:array<Vec2>="+json;
         if(!staged.editVariableDeclaration(owner,keys,error)||
-           !staged.editVariableDeclaration(owner,"field morphPhase:float=0.5",error)||
+           !staged.editVariableDeclaration(owner,"field morphPhase:float="+std::to_string(phase),error)||
            !staged.editVariableDeclaration(owner,"field morphEnabled:bool=true",error)||
            !staged.setActorFieldExposed(owner,"morphPhase",true,error)||
            !staged.setActorFieldExposed(owner,"morphEnabled",true,error))return false;
