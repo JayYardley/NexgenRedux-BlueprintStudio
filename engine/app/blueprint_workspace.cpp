@@ -6859,7 +6859,7 @@ namespace nx
             }
             if(click&&in(x,y,panelLeft+6,top+27,panelRight-6,top+51))
             {
-                const float cell=(panelRight-panelLeft-12)/5.f;
+                const float cell=(panelRight-panelLeft-12)/6.f;
                 if(cell<=0)return true;
                 const int action=static_cast<int>((x-panelLeft-6)/cell);
                 if(action==0)m_actorMorphIndex=(m_actorMorphIndex+morphs-1)%morphs;
@@ -6867,6 +6867,19 @@ namespace nx
                 else if(action==2)m_actorAnimationPlaying=!m_actorAnimationPlaying;
                 else if(action==3)space.releaseMorph(id,space.morphName(id,m_actorMorphIndex));
                 else if(action==4)space.releaseMorph(id,nullptr);
+                else if(action==5)
+                {
+                    const auto* name=space.morphName(id,m_actorMorphIndex);
+                    const float weight=space.morphWeight(id,name);
+                    size_t graph=0;
+                    if(!std::isfinite(weight)){m_status="Invalid preview morph weight.";return true;}
+                    if(m_document.authorActorMorphCurve(m_visualSelection,m_visualComponent,name,std::clamp(weight,0.f,1.f),graph,m_status))
+                    {
+                        saveActorTab();m_actorEditor=false;m_assetBrowser=false;m_actorAnimationOpen=false;
+                        releasePlacementPreview();selectGraph(graph);
+                        m_status="Morph curve authored. Drive morphPhase from gameplay or a timeline.";
+                    }
+                }
                 return true;
             }
             return inside;
@@ -7186,9 +7199,9 @@ namespace nx
             c.text(*m_font,"MORPH TARGETS / Preview",left+6,top+3,accent);
             studioButton(c,end-108,top+1,102,20,studioRaised,studioBorder);
             c.text(*m_font,"Animation",end-57,top+2,text,Align::Center);
-            const char* actions[]={"Previous","Next",m_actorAnimationPlaying?"Pause":"Play","Release","Release all"};
-            const float cell=(width-12)/5.f;
-            for(unsigned i=0;i<5;++i)
+            const char* actions[]={"Previous","Next",m_actorAnimationPlaying?"Pause":"Play","Release","Release all","Build curve"};
+            const float cell=(width-12)/6.f;
+            for(unsigned i=0;i<6;++i)
             {
                 const float xx=left+6+cell*static_cast<float>(i);
                 studioButton(c,xx,top+27,cell-3,24,studioRaised,studioBorder);

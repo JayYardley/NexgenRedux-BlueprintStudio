@@ -1065,6 +1065,40 @@ void bp_test_blend_validation()
     NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("blend_validation","missing"),"safe")==0);
 }
 
+NX_TEST(nativeStudioMorphCurveRuntime)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const bool ok=doc.editVariableDeclaration("Screen","field keys:array<Vec2>=[\"0,0\",\"0.5,0.8\",\"1,0\"]",error)&&
+        doc.addVariableNode(0,"keys",false,false,0,0,error)&&doc.addNode(0,"null:entity",0,0,error)&&
+        doc.addNode(0,"animation:morph-curve",0,0,error)&&doc.connect(0,0,"then",3,"in",error)&&
+        doc.connect(0,2,"value",3,"actor",error)&&doc.connectCompatible(0,1,"value",3,"keys",error)&&
+        doc.setInputValue(0,3,"name","Smile",error)&&compileBlueprint(doc,source,error);
+    if(!ok){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    const auto entry=source.find("void onEnter(");
+    const auto body=entry==std::string::npos?entry:source.find('{',entry);
+    if(body==std::string::npos){NX_EXPECT(false);return;}
+    source.insert(body+1,"\n        bp_test_morph_curve();\n");
+    source+=R"AS(
+void bp_test_morph_curve()
+{
+    array<Vec2> keys = {Vec2(0,0),Vec2(0.5,0.8),Vec2(1,0)};
+    bool ok = abs(bp_morph_curve_sample(keys,0.25f)-0.4f)<0.001f &&
+        abs(bp_morph_curve_sample(keys,0.75f)-0.4f)<0.001f &&
+        bp_morph_curve_sample(keys,-1.0f)==0 && bp_morph_curve_sample(keys,2.0f)==0 &&
+        !bp_animation_morph_curve(null,"Smile",keys,0.5f,true);
+    keys[1]=Vec2(1,0.8);
+    ok = ok && bp_morph_curve_sample(keys,0.1f)<0 && bp_morph_curve_sample(null,0.5f)<0;
+    if(ok) Save::set("morph_curve","safe");
+}
+)AS";
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.files["showcase/morphcurve/screen.json"]="{\"title\":\"Morph curve\"}";
+    r.platform.files["showcase/morphcurve/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","morphcurve")){NX_EXPECT(false);return;}
+    r.step(3);
+    NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("morph_curve","missing"),"safe")==0);
+}
+
 NX_TEST(nativeStudioThreeClipBlendGuardsMissingEntity)
 {
     BlueprintDocument doc;doc.create();std::string error,source;

@@ -107,6 +107,7 @@ namespace nx
             {"animation:blend-three","Play three-clip animation blend","Animation / Model","in:exec|actor:Entity@|clipA:string|middle:string|clipB:string|weight:float|change:float","then:exec|result:bool","bp_animation_blend_three","","","","bool","","in:actor|in:clipA|in:middle|in:clipB|in:weight|in:change","weight:float(0.5)|change:float(0.25)"},
             {"animation:blend-valid","Validate 1D blend points","Animation / Model","names:array<string>@|points:array<float>@","result:bool","bp_animation_blend_valid","","","pure","bool","","in:names|in:points",""},
             {"animation:blend-space","Play 1D animation blend space","Animation / Model","in:exec|actor:Entity@|names:array<string>@|points:array<float>@|weight:float|change:float","then:exec|result:bool","bp_animation_blend_space","","","","bool","","in:actor|in:names|in:points|in:weight|in:change","weight:float(0.5)|change:float(0.25)"},
+            {"animation:morph-curve","Apply morph weight curve","Animation / Model","in:exec|actor:Entity@|name:string|keys:array<Vec2>@|phase:float|enabled:bool","then:exec|result:bool","bp_animation_morph_curve","","","","bool","","in:actor|in:name|in:keys|in:phase|in:enabled","phase:float(0)|enabled:true"},
             {"animation:state-two","Apply two-state animation transition","Animation / Model","in:exec|actor:Entity@|clipA:string|clipB:string|stateB:bool|applied:int|loop:bool|change:float","then:exec|result:int","bp_animation_state_two","","","","int","","in:actor|in:clipA|in:clipB|in:stateB|in:applied|in:loop|in:change","stateB:false|applied:int(-1)|loop:true|change:float(0.25)"},
             {"animation:state-named","Apply named animation state","Animation / Model","in:exec|actor:Entity@|desired:string|applied:string|loop:bool|change:float","then:exec|result:string","bp_animation_state_named","","","","string","","in:actor|in:desired|in:applied|in:loop|in:change","applied:\"\"|loop:true|change:float(0.25)"},
             {"effect:rotation","Set shader rotation (degrees)","Space / Rendering","in:exec|effect:Effect@|index:uint|angles:Vec3","then:exec","bp_effect_rotation","","","","void","","in:effect|in:index|in:angles","index:uint(0)|angles:Vec3()"},
@@ -2505,6 +2506,48 @@ namespace nx
         if(!ok||!staged.addComment(gi,{0,branch,started,actor,blend,weightNode,remember,adjust},
             "Animation blend | Retry initialization until the model is ready. Drive blendWeight (0 to 1) from gameplay; each actor owns its own state.",error))return false;
         }
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;
+    }
+
+    bool BlueprintDocument::authorActorMorphCurve(const std::string& id,size_t component,const std::string& target,float peak,size_t& graph,std::string& error)
+    {
+        const auto* asset=visualAsset(id);
+        if(!asset||asset->kind!="actor"||!asset->dependencies.empty()||target.empty()||target.size()>64||
+           std::any_of(target.begin(),target.end(),[](unsigned char ch){return ch<32||ch==127;})||!std::isfinite(peak)||peak<0||peak>1)
+        {error="Select an independent actor and a valid normalized morph weight.";return false;}
+        std::string resolved;JsonTree tree;
+        if(!visualActorSource(id,resolved,error)||!tree.parse(resolved.data(),resolved.size()))return false;
+        const auto items=tree.root()["entities"];
+        if(component>=items.count()||!items[static_cast<u32>(component)]["model"].isString())
+        {error="Select a model component.";return false;}
+        if(items[static_cast<u32>(component)]["behaviour"].exists())
+        {error="Component already has a Behaviour. Add Apply morph weight curve to its graph manually.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        std::string owner;
+        if(!staged.ensureActorComponentBehaviour(id,component,owner,error))return false;
+        size_t gi=staged.graphs.size();
+        for(size_t i=0;i<staged.graphs.size();++i)if(staged.graphs[i].owner==owner&&staged.graphs[i].name=="update"){gi=i;break;}
+        if(gi==staged.graphs.size()||staged.graphs[gi].nodes.size()!=1||!staged.parentBehaviour(owner).empty())
+        {error="Automatic authoring requires an empty independent Update graph.";return false;}
+        const std::string keys="field morphKeys:array<Vec2>=[\"0,0\",\"0.5,"+std::to_string(peak)+"\",\"1,0\"]";
+        if(!staged.editVariableDeclaration(owner,keys,error)||
+           !staged.editVariableDeclaration(owner,"field morphPhase:float=0.5",error)||
+           !staged.editVariableDeclaration(owner,"field morphEnabled:bool=true",error)||
+           !staged.setActorFieldExposed(owner,"morphPhase",true,error)||
+           !staged.setActorFieldExposed(owner,"morphEnabled",true,error))return false;
+        bool ok=true;
+        const auto add=[&](const char* kind,float x,float y){const auto n=staged.graphs[gi].nodes.size();if(ok)ok=staged.addNode(gi,kind,x,y,error);return n;};
+        const auto field=[&](const char* key,float x,float y){const auto n=staged.graphs[gi].nodes.size();if(ok)ok=staged.addVariableNode(gi,key,false,false,x,y,error);return n;};
+        const auto wire=[&](size_t from,const char* out,size_t to,const char* in){if(ok)ok=staged.connect(gi,from,out,to,in,error);};
+        const auto actor=add("event:entity",20,220),curve=add("animation:morph-curve",400,60);
+        const auto keyNode=field("morphKeys",20,340),phase=field("morphPhase",20,460),enabled=field("morphEnabled",20,580);
+        wire(0,"then",curve,"in");wire(actor,"value",curve,"actor");
+        if(ok)ok=staged.setInputValue(gi,curve,"name",target,error)&&staged.connectCompatible(gi,keyNode,"value",curve,"keys",error);
+        wire(phase,"value",curve,"phase");wire(enabled,"value",curve,"enabled");
+        if(!ok||!staged.addComment(gi,{0,actor,curve,keyNode,phase,enabled},
+            "Morph curve | Drive morphPhase (0 to 1) from gameplay or a timeline. Edit morphKeys as X=phase, Y=weight. Disable to release the target back to native animation.",error))return false;
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;
     }

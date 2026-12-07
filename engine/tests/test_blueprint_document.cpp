@@ -3138,6 +3138,23 @@ NX_TEST(nativeStudioBlendSpaceArrayContract)
     NX_EXPECT(doc.serialize(bytes,error));BlueprintDocument restored;NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
 }
 
+NX_TEST(nativeStudioAuthorMorphCurve)
+{
+    BlueprintDocument doc;doc.create();std::string actor,error,before,after,source;size_t graph=0;
+    NX_EXPECT(doc.createVisualAsset("actor",actor,error)&&doc.setVisualActorProperty(actor,0,"model","asset:robot.glb",error));
+    NX_EXPECT(doc.serialize(before,error));
+    NX_EXPECT(!doc.authorActorMorphCurve(actor,0,"",0.8f,graph,error));
+    NX_EXPECT(!doc.authorActorMorphCurve(actor,0,"Smile",1.1f,graph,error));
+    NX_EXPECT(doc.serialize(after,error)&&before==after);
+    if(!doc.authorActorMorphCurve(actor,0,"Smile",0.8f,graph,error)){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("bp_animation_morph_curve(")!=std::string::npos);
+    NX_EXPECT(source.find("bp_var_morphKeys")!=std::string::npos&&source.find("bp_var_morphPhase")!=std::string::npos);
+    NX_EXPECT(doc.serialize(after,error));BlueprintDocument restored;
+    NX_EXPECT(restored.load(after.data(),after.size(),error)&&compileBlueprint(restored,source,error));
+    NX_EXPECT(!doc.authorActorMorphCurve(actor,0,"Blink",0.5f,graph,error));
+    NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
+}
+
 NX_TEST(nativeStudioAuthorPlanarBlendSpace)
 {
     BlueprintDocument doc;doc.create();std::string actor,error,before,after,source;size_t graph=0;

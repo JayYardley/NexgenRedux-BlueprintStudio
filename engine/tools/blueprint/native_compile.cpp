@@ -1587,7 +1587,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         // These helpers use stock Redux script APIs, so the exported game needs no editor
         // runtime. Only modules with synthesis nodes receive them. Limit work per call;
         // callers advance their phase/range on successive updates.
-        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesThreeAnimationBlend=false,usesBlendSpace=false,usesAnimationState=false,usesNamedAnimationState=false;
+        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesThreeAnimationBlend=false,usesBlendSpace=false,usesAnimationState=false,usesNamedAnimationState=false,usesMorphCurve=false;
         bool usesQuatRotation=false,usesQuatAddCopy=false,usesQuatSetCopy=false;
         for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
         {
@@ -1597,6 +1597,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
             usesBlendSpace|=node.kind=="animation:blend-space"||node.kind=="animation:blend-valid";
             usesAnimationState|=node.kind=="animation:state-two";
             usesNamedAnimationState|=node.kind=="animation:state-named";
+            usesMorphCurve|=node.kind=="animation:morph-curve";
             usesRegionSamples|=node.kind.starts_with("terrain:");
             usesAddCopy|=node.kind=="space:add-copy";
             usesSetCopy|=node.kind=="space:set-copy";
@@ -1667,6 +1668,34 @@ string bp_animation_state_named(Entity@ actor, string desired, string applied, b
     return desired;
 }
 )BP_NAMED_STATE";
+        if(usesMorphCurve)result+=R"BP_MORPH(
+float bp_morph_curve_sample(array<Vec2>@ keys, float phase)
+{
+    if (keys is null || phase != phase || phase < -3.402823e38f || phase > 3.402823e38f) return -1.0f;
+    uint count = keys.length();
+    if (count < 2 || count > 64 || keys[0].x != 0.0f || keys[count-1].x != 1.0f) return -1.0f;
+    for (uint i=0; i<count; ++i)
+    {
+        Vec2 k = keys[i];
+        if (k.x != k.x || k.y != k.y || k.x < 0.0f || k.x > 1.0f || k.y < 0.0f || k.y > 1.0f) return -1.0f;
+        if (i > 0 && k.x <= keys[i-1].x) return -1.0f;
+    }
+    phase=clamp(phase,0.0f,1.0f);
+    for (uint i=1; i<count; ++i)
+    {
+        Vec2 a=keys[i-1], b=keys[i];
+        if (phase <= b.x) return a.y+(b.y-a.y)*((phase-a.x)/(b.x-a.x));
+    }
+    return keys[count-1].y;
+}
+bool bp_animation_morph_curve(Entity@ actor, string name, array<Vec2>@ keys, float phase, bool enabled)
+{
+    if (actor is null || !actor.alive || name == "") return false;
+    if (!enabled) { actor.unmorph(name); return true; }
+    float weight=bp_morph_curve_sample(keys,phase);
+    return weight >= 0.0f && actor.morph(name,weight);
+}
+)BP_MORPH";
         if(usesRegionSamples)result+=R"BP_REGION(
 void bp_terrain_write_height(array<float>@ target, uint index, float value)
 {
