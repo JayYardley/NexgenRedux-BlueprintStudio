@@ -1101,9 +1101,10 @@ float4 effect(float2 uv, float4 color)
            ikFinite(normal)&&normal.y>=minUp&&normal.y>0)
         {
             const Vec3 goal=hit+Vec3{0,offset,0};
-            if(setPoseIKTarget(*graph,nodeId,goal,pole,true)){a->bentReady=false;return true;}
+            if(setPoseIKTarget(*graph,nodeId,goal,pole,true))
+            {step->ikGroundNormal=normal.normalized();step->ikGroundNormalValid=true;a->bentReady=false;return true;}
         }
-        step->ikSuspended=true;step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;step->ikGroundSampled=false;a->bentReady=false;return false;
+        step->ikSuspended=true;step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;step->ikGroundSampled=false;step->ikGroundNormalValid=false;a->bentReady=false;return false;
     }
     bool Space::actorPoseIKAutoGround(u32 id,const std::string& nodeId,bool contact,float above,float below,float offset,float minUp,u32 groups,bool lock,float maxDrift,float seconds,float blendSeconds)
     {
@@ -1181,6 +1182,22 @@ float4 effect(float2 uv, float4 color)
         }
         else if(a->poseGraph&&a->poseGraph->graph.model==a->model->model)
             changed=updatePosePelvis(a->poseGraph->graph,bone,maxDrop,seconds,response);
+        if(changed)a->bentReady=false;
+        return changed;
+    }
+    bool Space::actorPoseIKAlignment(u32 id,const std::string& nodeId,const Vec3& soleAxis,float influence,float maxAngle)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->model||!a->model->model)return false;
+        bool changed=false;
+        if(a->poseState&&a->poseState->machine.model==a->model->model)
+        {
+            auto& instance=*a->poseState;const auto active=instance.playback.state;
+            if(active<instance.machine.stateCount&&active<kPoseStates)
+                changed=setPoseIKAlignment(instance.machine.poses[active],nodeId,soleAxis,influence,maxAngle);
+        }
+        else if(a->poseGraph&&a->poseGraph->graph.model==a->model->model)
+            changed=setPoseIKAlignment(a->poseGraph->graph,nodeId,soleAxis,influence,maxAngle);
         if(changed)a->bentReady=false;
         return changed;
     }

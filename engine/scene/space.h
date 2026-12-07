@@ -466,6 +466,7 @@ namespace nx
         bool actorPoseParameter(u32 id,u32 parameter,float value);
         bool actorPoseParameterNamed(u32 id,const std::string& name,float value);
         bool actorPosePelvis(u32 id,const std::string& bone,float maxDrop,float seconds,float response);
+        bool actorPoseIKAlignment(u32 id,const std::string& nodeId,const Vec3& soleAxis,float influence,float maxAngle);
         bool actorRequestPoseState(u32 id,const char* state);
         bool actorRestartPoseClip(u32 id,const std::string& nodeId);
         bool actorPoseIKTarget(u32 id,const std::string& nodeId,const Vec3& target,const Vec3& pole,bool world=false);

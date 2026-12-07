@@ -24,7 +24,9 @@ namespace nx
         bool ikGroundMode=false,ikGroundLocked=false;
         float ikGroundBlend=1;
         float ikGroundDrop=0;
-        bool ikGroundSampled=false;
+        bool ikGroundSampled=false,ikGroundNormalValid=false;
+        Vec3 ikGroundNormal{0,1,0},ikSoleAxis{0,1,0};
+        float ikAlignWeight=0,ikAlignMax=45;
         float ikMinBend=0,ikMaxBend=180;
     };
     struct BoundPoseGraph
@@ -201,7 +203,18 @@ namespace nx
         if(!step||!poseIKPointValid(target)||!poseIKPointValid(pole))return false;
         step->ikTarget=target;step->ikPole=pole;step->ikWorld=world;step->ikSuspended=false;
         step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;
-        step->ikGroundSampled=false;step->ikGroundDrop=0;return true;
+        step->ikGroundSampled=false;step->ikGroundNormalValid=false;step->ikGroundDrop=0;return true;
+    }
+
+    inline bool setPoseIKAlignment(BoundPoseGraph& graph,const std::string& nodeId,const Vec3& soleAxis,float influence,float maxAngle)
+    {
+        auto* step=findPoseIKStep(graph,nodeId);
+        const float length=soleAxis.length();
+        if(!step||!poseIKPointValid(soleAxis)||!std::isfinite(length)||length<1.e-5f||
+           !std::isfinite(influence)||influence<0||influence>1||
+           !std::isfinite(maxAngle)||maxAngle<0||maxAngle>180)return false;
+        step->ikSoleAxis=soleAxis/length;step->ikAlignWeight=influence;step->ikAlignMax=maxAngle;
+        return true;
     }
 
     // Only serial terminal IK chains can share one upstream pelvis offset.
@@ -311,6 +324,31 @@ namespace nx
         const Vec3 result{offset.dot(yz)/determinant,offset.dot(zx)/determinant,offset.dot(xy)/determinant};
         if(!ikFinite(result))return false;
         local=result;return true;
+    }
+
+    // Rotate only the tip after positional IK. A proper uniform basis is
+    // required: sheared, reflected or nonuniformly scaled rigs safely skip tilt.
+    inline bool alignPoseIKTip(const Mat4& worldParent,BonePose& tip,const Vec3& soleAxis,const Vec3& normal,float influence,float maxAngle)
+    {
+        if(!ikFinite(tip.turn)||!ikUniformScale(tip.size)||!ikFinite(soleAxis)||!ikFinite(normal)||
+           !std::isfinite(influence)||influence<0||influence>1||!std::isfinite(maxAngle)||maxAngle<0||maxAngle>180)return false;
+        if(influence==0||maxAngle==0)return true;
+        const Vec3 bx=worldParent.transformDirection({1,0,0}),by=worldParent.transformDirection({0,1,0}),bz=worldParent.transformDirection({0,0,1});
+        const Vec3 sizes{bx.length(),by.length(),bz.length()};
+        if(!ikUniformScale(sizes))return false;
+        const Vec3 x=bx/sizes.x,y=by/sizes.y,z=bz/sizes.z;
+        if(std::abs(x.dot(y))>1.e-4f||std::abs(x.dot(z))>1.e-4f||std::abs(y.dot(z))>1.e-4f||x.cross(y).dot(z)<0.999f)return false;
+        const Vec3 wanted=Vec3{normal.dot(x),normal.dot(y),normal.dot(z)}.normalized();
+        const Quat initial=tip.turn.normalized();
+        const Vec3 current=initial.rotate(soleAxis).normalized();
+        if(!ikFinite(wanted)||!ikFinite(current)||wanted.length()<0.5f||current.length()<0.5f)return false;
+        const float angle=std::acos(std::clamp(current.dot(wanted),-1.f,1.f));
+        if(angle<1.e-5f)return true;
+        const float fraction=std::min(1.f,maxAngle*0.017453292519943295f/angle)*influence;
+        const Quat correction=ikShortestArc(current,wanted,ikPerpendicular(current));
+        const Quat result=(Quat::slerp(Quat{},correction,fraction)*initial).normalized();
+        if(!ikFinite(result))return false;
+        tip.turn=result;return true;
     }
 
     // Expose the terminal local pose to the native actor's existing pose path.
@@ -423,6 +461,12 @@ namespace nx
                     }
                     // Unsupported transforms or degenerate limbs retain the incoming pose.
                     const bool solved=valid&&solveTwoBoneIK(model,step.ikChain,dest,target,pole,weight,step.ikMinBend,step.ikMaxBend);
+                    if(solved&&actorWorld&&weight>0&&step.ikGroundNormalValid&&step.ikAlignWeight>0)
+                    {
+                        const auto& upper=dest[step.ikChain.upper];const auto& lower=dest[step.ikChain.lower];
+                        const Mat4 tipParent=(*actorWorld)*parent*compose(upper.place,upper.turn,upper.size)*compose(lower.place,lower.turn,lower.size);
+                        alignPoseIKTip(tipParent,dest[step.ikChain.tip],step.ikSoleAxis,step.ikGroundNormal,weight*step.ikAlignWeight,step.ikAlignMax);
+                    }
                     if(inspect)inspection->solved=solved;
                     break;
                 }
