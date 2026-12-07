@@ -1213,3 +1213,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Media animation inventory (development)
 
 - Add read-only embedded animation inspection when selecting GLB/glTF/FBX in either Screen or Shared Media. Reuse native clip browser, original indices, search and RT_ filter; selection reports exact scoped model reference and clip name without changing the file, actor or graph. Native asset request/release remains balanced, including errors and close; Escape returns to Media. Prepared atop b87a829 (Clip Player integration); prior f571e3d Quick passed and Windows runtime regression pending during preparation. Exact CI and interactive acceptance pending. Standalone clip files, rename/delete, cross-model indexing and playback remain separate; no catalogue or numbered release.
+
+### Clip browser Windows compilation repair (development)
+
+- Exact d57534d Quick 47848713865 passed; Windows 47848713441 failed compiling blueprint_workspace.cpp:11213 in both Studio and regression executables (C4244 promoted to C2220). Conditional integer widths for the Clip Player field and its clipping region were passed to float Canvas arguments. Use float literals in both branches. Runtime regression, startup and artifact steps were skipped by the failed build; reference import reporting failed downstream. No warning suppression, feature removal or release. Exact new CI pending.

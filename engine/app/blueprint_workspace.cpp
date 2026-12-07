@@ -11210,7 +11210,7 @@ namespace nx
             {
                 const auto& field=n.kind==PoseGraphKind::Clip?n.clip:n.maskRoot;
                 const bool clipField=n.kind==PoseGraphKind::Clip;
-                c.rect(940,250,clipField?140:210,32,studioField);c.clip(945,250,clipField?130:200,32);
+                c.rect(940,250,clipField?140.f:210.f,32,studioField);c.clip(945,250,clipField?130.f:200.f,32);
                 drawEntryText(c,field.c_str(),950,256,text,m_poseTyping);c.noClip();
                 if(clipField)
                 {
