@@ -89,6 +89,26 @@ NX_TEST(nativeLayeredPoseAssetAndBudget)
     asset.nodes[static_cast<unsigned>(overlay)].timing=PoseClipTiming::Synchronized;
     layerNode.weight=2;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
 }
+NX_TEST(nativeTwoBoneIKPoseAsset)
+{
+    auto asset=defaultPoseAsset();int selected=-1;std::string error,source,bytes;
+    NX_EXPECT(addPoseDraftNode(asset,PoseGraphKind::TwoBoneIK,160,240,selected));
+    auto& node=asset.nodes[static_cast<unsigned>(selected)];
+    node.maskRoot="Hand";node.ik.target[0]=2.5f;node.ik.pole[2]=-3;
+    NX_EXPECT(connectPoseDraft(asset,0,static_cast<unsigned>(selected),false)&&connectPoseDraft(asset,static_cast<unsigned>(selected),1,false));
+    NX_EXPECT(!connectPoseDraft(asset,0,static_cast<unsigned>(selected),true));
+    PoseGraphDraft draft;PoseGraphPlan plan;
+    NX_EXPECT(lowerPoseAsset(asset,draft,error)&&compilePoseGraph(draft,plan,error)&&plan.slots==1);
+    PoseGraphAsset restored;
+    NX_EXPECT(writePoseAsset(asset,source,error)&&readPoseAsset(source,restored,error));
+    NX_EXPECT(restored.nodes[static_cast<unsigned>(selected)].ik.target[0]==2.5f&&restored.nodes[static_cast<unsigned>(selected)].ik.pole[2]==-3);
+    BlueprintDocument doc;doc.create();std::string id;
+    NX_EXPECT(doc.createVisualAsset("animation",id,error)&&doc.setAnimationPoseAsset(id,asset,error)&&doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.animationPoseAsset(id,restored,error));
+    auto machine=defaultPoseStateMachine();machine.states[0].pose=asset;PoseStateMachine loaded;
+    NX_EXPECT(writePoseStateMachine(machine,source,error)&&readPoseStateMachine(source,loaded,error));
+    node.ik.target[0]=NAN;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+}
 NX_TEST(nativeAdditivePoseAssetAndBudget)
 {
     auto asset=defaultPoseAsset();int clip=-1,add=-1;std::string error,source,bytes;PoseGraphDraft draft;PoseGraphPlan plan;

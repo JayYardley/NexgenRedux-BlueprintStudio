@@ -7,9 +7,20 @@ namespace nx
 {
     // Authoring metadata deliberately has no scene, asset, script or GPU dependency.
     // Index-based links are a draft format; persisted stable IDs belong to the asset layer.
-    enum class PoseGraphKind { Rest, Clip, Blend, LocalToComponent, Output, LayeredBlend, AdditiveBlend };
+    enum class PoseGraphKind { Rest, Clip, Blend, LocalToComponent, Output, LayeredBlend, AdditiveBlend, TwoBoneIK };
     inline bool poseGraphTwoInputs(PoseGraphKind kind)
     {return kind==PoseGraphKind::Blend||kind==PoseGraphKind::LayeredBlend||kind==PoseGraphKind::AdditiveBlend;}
+    struct PoseIKSettings
+    {
+        float target[3]{1.f,0.f,0.f};
+        float pole[3]{0.f,1.f,0.f};
+        bool valid() const
+        {
+            for(unsigned i=0;i<3;++i)if(!std::isfinite(target[i])||!std::isfinite(pole[i])||
+                std::fabs(target[i])>10000.f||std::fabs(pole[i])>10000.f)return false;
+            return true;
+        }
+    };
     enum class PoseClipTiming { Synchronized, Loop, Once };
     inline const char* poseClipTimingName(PoseClipTiming timing)
     {
@@ -36,6 +47,7 @@ namespace nx
         PoseClipTiming timing=PoseClipTiming::Synchronized;
         float clipRate=1;
         std::string nodeId{};
+        PoseIKSettings ik{};
     };
     struct PoseGraphDraft
     {
@@ -53,6 +65,7 @@ namespace nx
         PoseClipTiming timing=PoseClipTiming::Synchronized;
         float clipRate=1;
         std::string nodeId{};
+        PoseIKSettings ik{};
     };
     struct PoseGraphPlan
     {
@@ -84,7 +97,7 @@ namespace nx
                 ++uses[static_cast<unsigned>(source)];return true;
             };
             if(n.weightParameter<-1||n.weightParameter>=static_cast<int>(kPoseParameters)||
-               (n.weightParameter>=0&&!poseGraphTwoInputs(n.kind)))
+               (n.weightParameter>=0&&!poseGraphTwoInputs(n.kind)&&n.kind!=PoseGraphKind::TwoBoneIK))
             {error="Invalid blend weight parameter slot.";return false;}
             if((n.timing!=PoseClipTiming::Synchronized&&n.timing!=PoseClipTiming::Loop&&n.timing!=PoseClipTiming::Once)||
                (n.timing!=PoseClipTiming::Synchronized&&n.kind!=PoseGraphKind::Clip))
@@ -113,6 +126,12 @@ namespace nx
                     if(!link(n.a,PoseGraphSpace::Local)||!link(n.b,PoseGraphSpace::Local)||
                        !std::isfinite(n.weight)||n.weight<0||n.weight>1)
                     {error="Blend requires two local poses and a finite weight from 0 to 1.";return false;}
+                    break;
+                case PoseGraphKind::TwoBoneIK:
+                    if(!link(n.a,PoseGraphSpace::Local)||n.b!=-1||n.maskRoot.empty()||n.maskRoot.size()>64||
+                       !std::isfinite(n.weight)||n.weight<0||n.weight>1||!n.ik.valid())
+                    {error="Two-bone IK requires one local pose, a tip name, finite target/pole and weight from 0 to 1.";return false;}
+                    for(unsigned char ch:n.maskRoot)if(ch<32||ch==127){error="Invalid IK tip name.";return false;}
                     break;
                 case PoseGraphKind::LocalToComponent:
                     if(!link(n.a,PoseGraphSpace::Local)||n.b!=-1){error="Conversion requires one local pose.";return false;}
@@ -147,14 +166,14 @@ namespace nx
         {
             const auto index=static_cast<unsigned>(order[i]);
             const auto& n=graph.nodes[index];
-            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;step.maskRoot=n.maskRoot;step.weightParameter=n.weightParameter;step.timing=n.timing;step.clipRate=n.clipRate;step.nodeId=n.nodeId;
+            PoseGraphStep step;step.kind=n.kind;step.clip=n.clip;step.weight=n.weight;step.maskRoot=n.maskRoot;step.weightParameter=n.weightParameter;step.timing=n.timing;step.clipRate=n.clipRate;step.nodeId=n.nodeId;step.ik=n.ik;
             if(n.a>=0)step.a=slots[static_cast<unsigned>(n.a)];
             if(n.b>=0)step.b=slots[static_cast<unsigned>(n.b)];
             // The first input can be overwritten only when all remaining reads are
             // this step (including a blend with the same source on both pins).
             if(poseGraphSpace(n.kind)==PoseGraphSpace::Local)
             {
-                if(poseGraphTwoInputs(n.kind)&&uses[static_cast<unsigned>(n.a)]==(n.a==n.b?2u:1u))
+                if((poseGraphTwoInputs(n.kind)||n.kind==PoseGraphKind::TwoBoneIK)&&uses[static_cast<unsigned>(n.a)]==(n.a==n.b?2u:1u))
                     step.dest=step.a;
                 else
                     for(unsigned j=0;j<kPoseGraphSlots;++j)if(!live[j]){step.dest=static_cast<int>(j);break;}

@@ -10455,7 +10455,7 @@ namespace nx
             {
                 const auto ch=input.typed(i);
                 if(ch==13){m_poseTyping=false;input.setTyping(false);break;}
-                auto& field=node.kind==PoseGraphKind::LayeredBlend?node.maskRoot:node.clip;
+                auto& field=node.kind==PoseGraphKind::Clip?node.clip:node.maskRoot;
                 if(ch==8&&!field.empty())field.pop_back();
                 else if(ch>=32&&ch<127)appendCharacter(field,ch,64);
             }
@@ -10480,10 +10480,10 @@ namespace nx
         m_poseTyping=false;input.setTyping(false);
         if(in(x,y,120,115,800,150))
         {
-            const unsigned action=static_cast<unsigned>((x-120)/97.f);
-            if(action<6)
+            const unsigned action=static_cast<unsigned>((x-120)/85.f);
+            if(action<7)
             {
-                const PoseGraphKind kinds[]={PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LayeredBlend,PoseGraphKind::AdditiveBlend,PoseGraphKind::LocalToComponent};
+                const PoseGraphKind kinds[]={PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LayeredBlend,PoseGraphKind::AdditiveBlend,PoseGraphKind::TwoBoneIK,PoseGraphKind::LocalToComponent};
                 const float yy=40.f+static_cast<float>(m_poseDraft.count%5)*72.f;
                 if(!addPoseDraftNode(m_poseDraft,kinds[action],40,yy,m_poseSelected))m_status="Pose graph node budget reached.";
                 else m_status="Connect the new node before applying.";
@@ -10495,7 +10495,7 @@ namespace nx
         if(m_poseSelected>=0&&m_poseSelected<static_cast<int>(m_poseDraft.count))
         {
             auto& n=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
-            if((n.kind==PoseGraphKind::Clip||n.kind==PoseGraphKind::LayeredBlend)&&in(x,y,940,250,1150,282)){m_poseTyping=true;input.setTyping(true);return;}
+            if((n.kind==PoseGraphKind::Clip||n.kind==PoseGraphKind::LayeredBlend||n.kind==PoseGraphKind::TwoBoneIK)&&in(x,y,940,250,1150,282)){m_poseTyping=true;input.setTyping(true);return;}
             if(n.kind==PoseGraphKind::Clip&&in(x,y,940,300,1150,324))
             {
                 n.timing=static_cast<PoseClipTiming>((static_cast<int>(n.timing)+1)%3);
@@ -10508,6 +10508,19 @@ namespace nx
                 const float oldRate=n.clipRate;n.clipRate=rates[0];
                 for(float rate:rates)if(rate>oldRate){n.clipRate=rate;break;}
                 return;
+            }
+            if(n.kind==PoseGraphKind::TwoBoneIK)
+            {
+                if(in(x,y,940,285,1150,327))
+                {
+                    const unsigned axis=std::min(2u,static_cast<unsigned>((x-940)/70.f));
+                    auto& value=y<306?n.ik.target[axis]:n.ik.pole[axis];
+                    const float delta=input.raw().keys[static_cast<size_t>(Key::Shift)]?1.f:0.1f;
+                    value=std::clamp(value+((x-940-axis*70.f)<35.f?-delta:delta),-10000.f,10000.f);
+                    return;
+                }
+                if(in(x,y,940,328,1150,347))
+                {n.weight=std::clamp((x-950.f)/190.f,0.f,1.f);return;}
             }
             if(poseGraphTwoInputs(n.kind)&&in(x,y,940,300,1150,324))
             {m_poseWeightDrag=true;n.weight=std::clamp((x-950.f)/190.f,0.f,1.f);return;}
@@ -10549,8 +10562,8 @@ namespace nx
         c.text(*m_font,m_statePose>=0?"STATE / INTERNAL POSE GRAPH":"ANIMATION BLUEPRINT / POSE GRAPH",120,80,accent);
         const auto button=[&](float x,float y,float w,const char* label)
         {studioButton(c,x,y,w,33,studioRaised,studioBorder);c.text(*m_font,label,x+w*0.5f,y+7,text,Align::Center);};
-        const char* actions[]={"Rest pose","Clip player","Blend","Layered","Additive","Convert","Delete"};
-        for(unsigned i=0;i<7;++i)button(120+97.f*static_cast<float>(i),115,92,actions[i]);
+        const char* actions[]={"Rest pose","Clip player","Blend","Layered","Additive","2-bone IK","Convert","Delete"};
+        for(unsigned i=0;i<8;++i)button(120+85.f*static_cast<float>(i),115,80,actions[i]);
         std::string modelLabel="Select preview model";
         if(!m_poseModels.empty())
         {
@@ -10582,7 +10595,7 @@ namespace nx
             studioButton(c,x,y,142,72,studioRaised,static_cast<int>(i)==m_poseSelected?accent:studioBorder);
             c.rect(x,y,142,4,ink);
             c.clip(x+10,y+5,122,64);c.text(*m_font,poseKindName(n.kind),x+71,y+9,text,Align::Center);
-            const std::string detail=n.kind==PoseGraphKind::Clip?n.clip:n.kind==PoseGraphKind::LayeredBlend?n.maskRoot:poseGraphTwoInputs(n.kind)?"Weight "+sceneNumber(n.weight):n.kind==PoseGraphKind::Output?"Final pose":"";
+            const std::string detail=n.kind==PoseGraphKind::Clip?n.clip:(n.kind==PoseGraphKind::LayeredBlend||n.kind==PoseGraphKind::TwoBoneIK)?n.maskRoot:poseGraphTwoInputs(n.kind)?"Weight "+sceneNumber(n.weight):n.kind==PoseGraphKind::Output?"Final pose":"";
             c.text(*m_font,detail.c_str(),x+71,y+35,muted,Align::Center);c.noClip();
             if(n.kind!=PoseGraphKind::Rest&&n.kind!=PoseGraphKind::Clip)c.circle(x,y+36,5,n.kind==PoseGraphKind::Output?component:local);
             if(poseGraphTwoInputs(n.kind))c.circle(x,y+56,5,local);
@@ -10595,12 +10608,12 @@ namespace nx
             const auto& n=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
             c.text(*m_font,poseKindName(n.kind),940,200,text);
             c.text(*m_font,n.id.c_str(),940,220,muted);
-            if(n.kind==PoseGraphKind::Clip||n.kind==PoseGraphKind::LayeredBlend)
+            if(n.kind==PoseGraphKind::Clip||n.kind==PoseGraphKind::LayeredBlend||n.kind==PoseGraphKind::TwoBoneIK)
             {
                 const auto& field=n.kind==PoseGraphKind::Clip?n.clip:n.maskRoot;
                 c.rect(940,250,210,32,studioField);c.clip(945,250,200,32);
                 drawEntryText(c,field.c_str(),950,256,text,m_poseTyping);c.noClip();
-                c.text(*m_font,n.kind==PoseGraphKind::Clip?"Exact model clip name":"Bone + descendants",940,234,muted);
+                c.text(*m_font,n.kind==PoseGraphKind::Clip?"Exact model clip name":n.kind==PoseGraphKind::TwoBoneIK?"Exact tip bone | parent space":"Bone + descendants",940,234,muted);
             }
             if(n.kind==PoseGraphKind::Clip)
             {
@@ -10611,6 +10624,20 @@ namespace nx
                     studioButton(c,940,325,210,22,studioRaised,studioBorder);
                     c.text(*m_font,("Rate: "+sceneNumber(n.clipRate)+"x").c_str(),1045,327,text,Align::Center);
                 }
+            }
+            if(n.kind==PoseGraphKind::TwoBoneIK)
+            {
+                const char* axes[]={"X","Y","Z"};
+                for(unsigned row=0;row<2;++row)for(unsigned axis=0;axis<3;++axis)
+                {
+                    const float xx=940+70.f*static_cast<float>(axis),yy=285+21.f*static_cast<float>(row);
+                    const float value=row?n.ik.pole[axis]:n.ik.target[axis];
+                    studioButton(c,xx,yy,68,20,studioRaised,studioBorder);
+                    const std::string label=std::string(row?"P":"T")+axes[axis]+" "+sceneNumber(value);
+                    c.clip(xx+1,yy,66,20);c.text(*m_font,label.c_str(),xx+34,yy+2,text,Align::Center);c.noClip();
+                }
+                c.rect(950,337,190,4,studioField);c.circle(950+190*n.weight,339,5,local);
+                c.text(*m_font,"Weight",945,326,muted);
             }
             if(poseGraphTwoInputs(n.kind))
             {

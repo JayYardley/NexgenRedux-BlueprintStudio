@@ -1,5 +1,6 @@
 #pragma once
 #include "assets/model.h"
+#include "scene/two_bone_ik.h"
 #include "tools/blueprint/pose_graph.h"
 #include <algorithm>
 
@@ -17,6 +18,8 @@ namespace nx
         PoseClipTiming timing=PoseClipTiming::Synchronized;
         float clipRate=1;
         std::string nodeId{};
+        TwoBoneIKChain ikChain{};
+        Vec3 ikTarget{},ikPole{};
     };
     struct BoundPoseGraph
     {
@@ -89,12 +92,20 @@ namespace nx
                     for(int at=static_cast<int>(j);at>=0;at=model.bones[static_cast<u32>(at)].parent)
                         if(at==root){bound.mask[j]=true;break;}
             }
+            if(step.kind==PoseGraphKind::TwoBoneIK)
+            {
+                if(!bindTwoBoneIK(model,step.maskRoot,bound.ikChain)){error="Missing or invalid IK tip chain: "+step.maskRoot;return false;}
+                bound.ikTarget={step.ik.target[0],step.ik.target[1],step.ik.target[2]};
+                bound.ikPole={step.ik.pole[0],step.ik.pole[1],step.ik.pole[2]};
+            }
             if(step.kind==PoseGraphKind::Rest||step.kind==PoseGraphKind::Clip)
                 durations[step.dest]=bound.length;
             else if(step.kind==PoseGraphKind::Blend)
                 durations[step.dest]=durations[step.a]+(durations[step.b]-durations[step.a])*step.weight;
             else if(step.kind==PoseGraphKind::LayeredBlend||step.kind==PoseGraphKind::AdditiveBlend)
                 durations[step.dest]=durations[step.a]>0?durations[step.a]:durations[step.b];
+            else if(step.kind==PoseGraphKind::TwoBoneIK)
+                durations[step.dest]=durations[step.a];
             else if(step.kind==PoseGraphKind::LocalToComponent)
                 candidate.duration=durations[step.a];
         }
@@ -229,6 +240,20 @@ namespace nx
                     if(step.kind==PoseGraphKind::AdditiveBlend)
                         applyRestAdditivePose(model,dest,scratch.locals[step.b],weight);
                     else if(step.a!=step.b&&weight>0)model.mix(dest,scratch.locals[step.b],weight,step.kind==PoseGraphKind::LayeredBlend?step.mask:nullptr);
+                    break;
+                }
+                case PoseGraphKind::TwoBoneIK:
+                {
+                    auto* dest=scratch.locals[step.dest];const auto* source=scratch.locals[step.a];
+                    if(dest!=source)for(u32 j=0;j<model.bones.count();++j)dest[j]=source[j];
+                    float weight=step.weight;
+                    if(parameters&&step.weightParameter>=0)
+                    {
+                        if(step.weightParameter>=static_cast<int>(kPoseParameters)||!std::isfinite(parameters[step.weightParameter]))return nullptr;
+                        weight=std::clamp(parameters[step.weightParameter],0.f,1.f);
+                    }
+                    // Unsupported animated scale/degenerate limb: retain the incoming pose.
+                    solveTwoBoneIK(model,step.ikChain,dest,step.ikTarget,step.ikPole,weight);
                     break;
                 }
                 case PoseGraphKind::LocalToComponent:

@@ -118,6 +118,22 @@ NX_TEST(nativeTwoBoneIK)
     model.sample(-1,0,pose);pose[0].size={2,2,2};
     NX_EXPECT(solveTwoBoneIK(model,chain,pose,{3,2,0},{1,0,2},1));
     model.place(pose,joints);NX_EXPECT(near(joints[2].transformPoint({}),{3,2,0}));
+    PoseGraphDraft graph;graph.count=4;
+    graph.nodes[0]={PoseGraphKind::Rest};
+    graph.nodes[1]={PoseGraphKind::TwoBoneIK,0,-1,"",1.f,"Tip"};
+    graph.nodes[1].ik.target[0]=2;graph.nodes[1].ik.target[1]=1;
+    graph.nodes[1].ik.pole[0]=1;graph.nodes[1].ik.pole[1]=0;graph.nodes[1].ik.pole[2]=2;
+    graph.nodes[2]={PoseGraphKind::LocalToComponent,1};graph.nodes[3]={PoseGraphKind::Output,2};
+    BoundPoseGraph bound;PoseGraphScratch scratch;std::string error;
+    NX_EXPECT(bindPoseGraph(graph,model,bound,error)&&evaluatePoseGraph(bound,0,scratch,joints));
+    NX_EXPECT(near(joints[2].transformPoint({}),{2,1,0}));
+    graph.nodes[1].weightParameter=0;
+    NX_EXPECT(bindPoseGraph(graph,model,bound,error));
+    const float parameters[kPoseParameters]={0,0,0,0};
+    const auto* locals=evaluatePoseGraphLocals(bound,0,scratch,parameters);
+    NX_EXPECT(locals!=nullptr);
+    if(locals){model.place(locals,joints);NX_EXPECT(near(joints[2].transformPoint({}),{3,0,0}));}
+    graph.nodes[1].maskRoot="Missing";NX_EXPECT(!bindPoseGraph(graph,model,bound,error));
     model.bones.push(tip);
     NX_EXPECT(!bindTwoBoneIK(model,"Tip",chain));
 }

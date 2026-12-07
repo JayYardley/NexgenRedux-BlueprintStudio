@@ -15,6 +15,7 @@ namespace nx
         int weightParameter=-1;
         PoseClipTiming timing=PoseClipTiming::Synchronized;
         float clipRate=1;
+        PoseIKSettings ik{};
     };
     struct PoseGraphAsset
     {
@@ -30,6 +31,7 @@ namespace nx
             case PoseGraphKind::Blend:return "blend";
             case PoseGraphKind::LayeredBlend:return "layered-blend";
             case PoseGraphKind::AdditiveBlend:return "additive-blend";
+            case PoseGraphKind::TwoBoneIK:return "two-bone-ik";
             case PoseGraphKind::LocalToComponent:return "local-to-component";
             case PoseGraphKind::Output:return "output";
         }
@@ -59,7 +61,7 @@ namespace nx
             };
             const int a=resolve(n.a),b=resolve(n.b);
             if(a==-2||b==-2){error="Missing pose link target.";return false;}
-            draft.nodes[i]={n.kind,a,b,n.clip,n.weight,n.maskRoot,n.weightParameter,n.timing,n.clipRate,n.id};
+            draft.nodes[i]={n.kind,a,b,n.clip,n.weight,n.maskRoot,n.weightParameter,n.timing,n.clipRate,n.id,n.ik};
         }
         PoseGraphPlan plan;if(!compilePoseGraph(draft,plan,error))return false;
         out=std::move(draft);return true;
@@ -77,12 +79,24 @@ namespace nx
                !n["clip"].isString()||!n["weight"].isNumber()||!n["x"].isNumber()||!n["y"].isNumber())
             {error="Invalid pose node fields.";return false;}
             bool found=false;
-            for(const auto kind:{PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LocalToComponent,PoseGraphKind::Output,PoseGraphKind::LayeredBlend,PoseGraphKind::AdditiveBlend})
+            for(const auto kind:{PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LocalToComponent,PoseGraphKind::Output,PoseGraphKind::LayeredBlend,PoseGraphKind::AdditiveBlend,PoseGraphKind::TwoBoneIK})
                 if(std::string(n["kind"].text())==poseKindName(kind)){dst.kind=kind;found=true;break;}
             if(!found){error="Unknown pose node kind.";return false;}
             dst.id=n["id"].text();dst.a=n["a"].text();dst.b=n["b"].text();dst.clip=n["clip"].text();
             if(n["maskRoot"].exists()&&!n["maskRoot"].isString()){error="Invalid mask root.";return false;}
             if(n["maskRoot"].exists())dst.maskRoot=n["maskRoot"].text();
+            const auto target=n["ikTarget"],pole=n["ikPole"];
+            if(dst.kind==PoseGraphKind::TwoBoneIK)
+            {
+                if(!target.isArray()||target.count()!=3||!pole.isArray()||pole.count()!=3)
+                {error="IK requires target and pole triples.";return false;}
+                for(unsigned axis=0;axis<3;++axis)
+                {
+                    if(!target[axis].isNumber()||!pole[axis].isNumber()){error="Invalid IK coordinate.";return false;}
+                    dst.ik.target[axis]=target[axis].number();dst.ik.pole[axis]=pole[axis].number();
+                }
+            }
+            else if(target.exists()||pole.exists()){error="IK coordinates require an IK node.";return false;}
             const auto parameter=n["weightParameter"];
             if(parameter.exists())
             {
@@ -125,7 +139,12 @@ namespace nx
             if(!std::isfinite(n.weight)||n.weight<0||n.weight>1){error="Invalid pose node weight.";return false;}
             source+="{\"id\":";jsonQuote(source,n.id);source+=",\"kind\":";jsonQuote(source,poseKindName(n.kind));
             source+=",\"a\":";jsonQuote(source,n.a);source+=",\"b\":";jsonQuote(source,n.b);source+=",\"clip\":";jsonQuote(source,n.clip);
-            if(n.kind==PoseGraphKind::LayeredBlend){source+=",\"maskRoot\":";jsonQuote(source,n.maskRoot);}
+            if(n.kind==PoseGraphKind::LayeredBlend||n.kind==PoseGraphKind::TwoBoneIK){source+=",\"maskRoot\":";jsonQuote(source,n.maskRoot);}
+            if(n.kind==PoseGraphKind::TwoBoneIK)
+            {
+                const auto triple=[](const float (&values)[3]){return "["+std::to_string(values[0])+","+std::to_string(values[1])+","+std::to_string(values[2])+"]";};
+                source+=",\"ikTarget\":"+triple(n.ik.target)+",\"ikPole\":"+triple(n.ik.pole);
+            }
             if(n.weightParameter>=0)source+=",\"weightParameter\":"+std::to_string(n.weightParameter);
             if(n.timing!=PoseClipTiming::Synchronized)source+=",\"timing\":"+std::to_string(static_cast<int>(n.timing));
             if(n.clipRate!=1)source+=",\"clipRate\":"+std::to_string(n.clipRate);
@@ -145,6 +164,7 @@ namespace nx
         PoseAssetNode n;unsigned serial=1;
         do{n.id="pose-"+std::to_string(serial++);}while(poseAssetIndex(asset,n.id)>=0);
         n.kind=kind;n.x=x;n.y=y;if(kind==PoseGraphKind::Clip)n.clip="Idle";
+        if(kind==PoseGraphKind::TwoBoneIK)n.weight=1.f;
         selected=static_cast<int>(asset.count);asset.nodes[asset.count++]=std::move(n);return true;
     }
     inline bool removePoseDraftNode(PoseGraphAsset& asset,unsigned index)
