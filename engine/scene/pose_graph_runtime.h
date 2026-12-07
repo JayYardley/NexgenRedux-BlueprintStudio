@@ -93,7 +93,7 @@ namespace nx
                 durations[step.dest]=bound.length;
             else if(step.kind==PoseGraphKind::Blend)
                 durations[step.dest]=durations[step.a]+(durations[step.b]-durations[step.a])*step.weight;
-            else if(step.kind==PoseGraphKind::LayeredBlend)
+            else if(step.kind==PoseGraphKind::LayeredBlend||step.kind==PoseGraphKind::AdditiveBlend)
                 durations[step.dest]=durations[step.a]>0?durations[step.a]:durations[step.b];
             else if(step.kind==PoseGraphKind::LocalToComponent)
                 candidate.duration=durations[step.a];
@@ -165,6 +165,24 @@ namespace nx
         PoseGraphPlayback playback;
     };
 
+    // Apply a full local pose as a delta from the model rest pose. Work bone by
+    // bone so the destination may also be either input, with no extra scratch.
+    inline void applyRestAdditivePose(const ModelData& model,BonePose* base,const BonePose* overlay,float weight)
+    {
+        if(weight<=0)return;
+        for(u32 i=0;i<model.bones.count();++i)
+        {
+            const auto sample=overlay[i];const auto& rest=model.bones[i];
+            auto& dst=base[i];
+            dst.place=dst.place+(sample.place-rest.place)*weight;
+            const Quat delta=(rest.turn.normalized().conjugate()*sample.turn.normalized()).normalized();
+            dst.turn=(dst.turn*Quat::slerp(Quat{},delta,weight)).normalized();
+            // Additive scale uses local component differences, not ratios:
+            // zero rest scale is well defined and no divide is required.
+            dst.size=dst.size+(sample.size-rest.size)*weight;
+        }
+    }
+
     // Expose the terminal local pose to the native actor's existing pose path.
     // Returned storage is borrowed from scratch until the next evaluation.
     inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,const float* parameters=nullptr,double elapsed=-1,const double* clipOrigins=nullptr)
@@ -196,6 +214,7 @@ namespace nx
                 }
                 case PoseGraphKind::Blend:
                 case PoseGraphKind::LayeredBlend:
+                case PoseGraphKind::AdditiveBlend:
                 {
                     auto* dest=scratch.locals[step.dest];const auto* a=scratch.locals[step.a];
                     if(dest!=a)for(u32 j=0;j<model.bones.count();++j)dest[j]=a[j];
@@ -207,7 +226,9 @@ namespace nx
                         if(!std::isfinite(value))return nullptr;
                         weight=std::clamp(value,0.f,1.f);
                     }
-                    if(step.a!=step.b&&weight>0)model.mix(dest,scratch.locals[step.b],weight,step.kind==PoseGraphKind::LayeredBlend?step.mask:nullptr);
+                    if(step.kind==PoseGraphKind::AdditiveBlend)
+                        applyRestAdditivePose(model,dest,scratch.locals[step.b],weight);
+                    else if(step.a!=step.b&&weight>0)model.mix(dest,scratch.locals[step.b],weight,step.kind==PoseGraphKind::LayeredBlend?step.mask:nullptr);
                     break;
                 }
                 case PoseGraphKind::LocalToComponent:

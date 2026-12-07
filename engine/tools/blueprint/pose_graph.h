@@ -7,9 +7,9 @@ namespace nx
 {
     // Authoring metadata deliberately has no scene, asset, script or GPU dependency.
     // Index-based links are a draft format; persisted stable IDs belong to the asset layer.
-    enum class PoseGraphKind { Rest, Clip, Blend, LocalToComponent, Output, LayeredBlend };
+    enum class PoseGraphKind { Rest, Clip, Blend, LocalToComponent, Output, LayeredBlend, AdditiveBlend };
     inline bool poseGraphTwoInputs(PoseGraphKind kind)
-    {return kind==PoseGraphKind::Blend||kind==PoseGraphKind::LayeredBlend;}
+    {return kind==PoseGraphKind::Blend||kind==PoseGraphKind::LayeredBlend||kind==PoseGraphKind::AdditiveBlend;}
     enum class PoseClipTiming { Synchronized, Loop, Once };
     inline const char* poseClipTimingName(PoseClipTiming timing)
     {
@@ -108,6 +108,7 @@ namespace nx
                     if(n.maskRoot.empty()||n.maskRoot.size()>64){error="Layered blend requires a bone name.";return false;}
                     for(unsigned char c:n.maskRoot)if(c<32||c==127){error="Invalid mask bone name.";return false;}
                     [[fallthrough]];
+                case PoseGraphKind::AdditiveBlend:
                 case PoseGraphKind::Blend:
                     if(!link(n.a,PoseGraphSpace::Local)||!link(n.b,PoseGraphSpace::Local)||
                        !std::isfinite(n.weight)||n.weight<0||n.weight>1)

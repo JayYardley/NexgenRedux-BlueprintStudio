@@ -152,6 +152,35 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
         layered.nodes[2].maskRoot="Spine";layered.nodes[2].weight=0;
         NX_EXPECT(bindPoseGraph(layered,model,layerBound,poseError)&&evaluatePoseGraph(layerBound,0.5f,scratch,component)&&fabsf(component[1].transformPoint({0,0,0}).y-4)<0.001f);
     }
+    // Additive deltas preserve the base with a rest overlay, and can amplify a
+    // shared clip without allocating an extra local pose.
+    {
+        auto add=pose;add.nodes[2].kind=PoseGraphKind::AdditiveBlend;
+        BoundPoseGraph additive;
+        NX_EXPECT(bindPoseGraph(add,model,additive,poseError)&&additive.duration==2);
+        const auto* local=evaluatePoseGraphLocals(additive,0.5f,scratch);
+        NX_EXPECT(local&&fabsf(local[1].place.y-4)<0.001f);
+        add.nodes[2].a=1;add.nodes[2].b=0;add.nodes[2].weight=0.5f;
+        NX_EXPECT(bindPoseGraph(add,model,additive,poseError));
+        local=evaluatePoseGraphLocals(additive,0.5f,scratch);
+        NX_EXPECT(local&&fabsf(local[1].place.y-3)<0.001f);
+        add.nodes[2].weightParameter=0;
+        NX_EXPECT(bindPoseGraph(add,model,additive,poseError));
+        float weights[kPoseParameters]={1};
+        local=evaluatePoseGraphLocals(additive,0.5f,scratch,weights);
+        NX_EXPECT(local&&fabsf(local[1].place.y-4)<0.001f);
+        weights[0]=0;local=evaluatePoseGraphLocals(additive,0.5f,scratch,weights);
+        NX_EXPECT(local&&fabsf(local[1].place.y-2)<0.001f);
+        auto shared=pose;shared.count=4;shared.nodes[1]={PoseGraphKind::AdditiveBlend,0,0,"",0.5f};
+        shared.nodes[2]={PoseGraphKind::LocalToComponent,1};shared.nodes[3]={PoseGraphKind::Output,2};
+        NX_EXPECT(bindPoseGraph(shared,model,additive,poseError));
+        local=evaluatePoseGraphLocals(additive,0.5f,scratch);
+        NX_EXPECT(local&&fabsf(local[1].place.y-5)<0.001f);
+        BonePose base[kModelBones],overlay[kModelBones];model.sample(-1,0,base);model.sample(-1,0,overlay);
+        overlay[1].turn=Quat::axisAngle({0,0,1},1.f);overlay[1].size={3,1,1};
+        applyRestAdditivePose(model,base,overlay,0.5f);
+        NX_EXPECT(fabsf(base[1].size.x-2)<0.001f&&fabsf(base[1].turn.rotate({1,0,0}).y-std::sin(0.5f))<0.001f);
+    }
     // Full typed poses inside states; independent clocks and crossfade using
     // the native local-pose mixer and the same four-slot scratch.
     {
