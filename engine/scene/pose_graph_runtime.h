@@ -20,6 +20,7 @@ namespace nx
         std::string nodeId{};
         TwoBoneIKChain ikChain{};
         Vec3 ikTarget{},ikPole{};
+        bool ikWorld=false;
     };
     struct BoundPoseGraph
     {
@@ -172,7 +173,7 @@ namespace nx
     }
     // Bound graphs belong to one actor. Update the existing step in place:
     // no new allocation, no shared model mutation and no clock reset.
-    inline bool setPoseIKTarget(BoundPoseGraph& graph,const std::string& nodeId,const Vec3& target,const Vec3& pole)
+    inline bool setPoseIKTarget(BoundPoseGraph& graph,const std::string& nodeId,const Vec3& target,const Vec3& pole,bool world=false)
     {
         if(!graph.model||graph.count>kPoseGraphNodes||nodeId.empty()||nodeId.size()>48||
            !ikFinite(target)||!ikFinite(pole)||
@@ -183,7 +184,7 @@ namespace nx
             auto& step=graph.steps[i];
             if(step.kind==PoseGraphKind::TwoBoneIK&&step.nodeId==nodeId)
             {
-                step.ikTarget=target;step.ikPole=pole;return true;
+                step.ikTarget=target;step.ikPole=pole;step.ikWorld=world;return true;
             }
         }
         return false;
@@ -222,9 +223,25 @@ namespace nx
         bool found=false,solved=false;
     };
 
+    // Invert an affine parent basis directly. Reject singular or nonfinite
+    // transforms rather than using Mat4::inverse's identity fallback.
+    inline bool poseIKWorldToParent(const Mat4& matrix,const Vec3& world,Vec3& local)
+    {
+        const Vec3 x=matrix.transformDirection({1,0,0}),y=matrix.transformDirection({0,1,0}),z=matrix.transformDirection({0,0,1});
+        const Vec3 offset=world-matrix.transformPoint({});
+        const Vec3 yz=y.cross(z),zx=z.cross(x),xy=x.cross(y);
+        const float determinant=x.dot(yz);
+        const float scale=x.length()*y.length()*z.length();
+        if(!ikFinite(offset)||!std::isfinite(determinant)||!std::isfinite(scale)||scale<=0||
+           std::abs(determinant)<=1.e-6f*scale)return false;
+        const Vec3 result{offset.dot(yz)/determinant,offset.dot(zx)/determinant,offset.dot(xy)/determinant};
+        if(!ikFinite(result))return false;
+        local=result;return true;
+    }
+
     // Expose the terminal local pose to the native actor's existing pose path.
     // Returned storage is borrowed from scratch until the next evaluation.
-    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,const float* parameters=nullptr,double elapsed=-1,const double* clipOrigins=nullptr,PoseIKInspection* inspection=nullptr)
+    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,const float* parameters=nullptr,double elapsed=-1,const double* clipOrigins=nullptr,PoseIKInspection* inspection=nullptr,const Mat4* actorWorld=nullptr)
     {
         if(inspection){inspection->found=false;inspection->solved=false;}
         if(!graph.model||!graph.count||graph.count>kPoseGraphNodes||!std::isfinite(phase))return nullptr;
@@ -282,18 +299,29 @@ namespace nx
                         weight=std::clamp(parameters[step.weightParameter],0.f,1.f);
                     }
                     const bool inspect=inspection&&!inspection->nodeId.empty()&&inspection->nodeId==step.nodeId;
-                    if(inspect)
+                    Mat4 parent;
+                    if(inspect||step.ikWorld)
                     {
-                        Mat4 parent;
                         for(int at=model.bones[static_cast<u32>(step.ikChain.upper)].parent;at>=0;at=model.bones[static_cast<u32>(at)].parent)
                         {
                             const auto& local=source[static_cast<u32>(at)];
                             parent=compose(local.place,local.turn,local.size)*parent;
                         }
-                        inspection->parent=parent;inspection->found=true;
+                        if(inspect){inspection->parent=parent;inspection->found=true;}
                     }
-                    // Unsupported animated scale/degenerate limb: retain the incoming pose.
-                    const bool solved=solveTwoBoneIK(model,step.ikChain,dest,step.ikTarget,step.ikPole,weight);
+                    Vec3 target=step.ikTarget,pole=step.ikPole;
+                    bool valid=true;
+                    if(step.ikWorld&&weight>0)
+                    {
+                        if(!actorWorld)valid=false;
+                        else
+                        {
+                            const Mat4 worldParent=(*actorWorld)*parent;
+                            valid=poseIKWorldToParent(worldParent,step.ikTarget,target)&&poseIKWorldToParent(worldParent,step.ikPole,pole);
+                        }
+                    }
+                    // Unsupported transforms or degenerate limbs retain the incoming pose.
+                    const bool solved=valid&&solveTwoBoneIK(model,step.ikChain,dest,target,pole,weight);
                     if(inspect)inspection->solved=solved;
                     break;
                 }

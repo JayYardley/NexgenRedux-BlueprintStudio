@@ -269,7 +269,9 @@ NX_TEST(nativeStateMachineGameplayNodes)
     NX_EXPECT(doc.setInputValue(0,5,"nodeId","pose-1",error));
     NX_EXPECT(doc.addNode(0,"pose-state:ik-target",1100,100,error)&&doc.connect(0,5,"then",6,"in",error)&&doc.connect(0,1,"result",6,"target",error));
     NX_EXPECT(doc.setInputValue(0,6,"nodeId","ik",error)&&doc.setInputValue(0,6,"goal","1,2,3",error)&&doc.setInputValue(0,6,"pole","0,1,0",error));
-    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("poseIKTarget(")!=std::string::npos&&source.find("poseParameter(")!=std::string::npos&&source.find("requestPoseState(")!=std::string::npos&&source.find("poseParameterNamed(")!=std::string::npos&&source.find("restartPoseClip(")!=std::string::npos);
+    NX_EXPECT(doc.addNode(0,"pose-state:ik-world-target",1300,100,error)&&doc.connect(0,6,"then",7,"in",error)&&doc.connect(0,1,"result",7,"target",error));
+    NX_EXPECT(doc.setInputValue(0,7,"nodeId","ik",error));
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("poseIKWorldTarget(")!=std::string::npos&&source.find("poseIKTarget(")!=std::string::npos&&source.find("poseParameter(")!=std::string::npos&&source.find("requestPoseState(")!=std::string::npos&&source.find("poseParameterNamed(")!=std::string::npos&&source.find("restartPoseClip(")!=std::string::npos);
     NX_EXPECT(doc.serialize(bytes,error));
     BlueprintDocument restored;NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
     for(const auto* id:{"pose-state:active","pose-state:phase","pose-state:transitioning"})
@@ -759,7 +761,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2175);
+    NX_EXPECT(blueprintCatalogue().size()==2176);
     NX_EXPECT(blueprintSpec("animation:morph-phase"));
     NX_EXPECT(blueprintSpec("animation:morph-curve"));
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));

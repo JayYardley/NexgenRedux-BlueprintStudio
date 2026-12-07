@@ -64,11 +64,11 @@ namespace nx
     }
     // Change the incoming/active state only. Its own bound settings survive
     // state exit/re-entry, while an outgoing crossfade retains its previous target.
-    inline bool setPoseStateIKTarget(PoseStateInstance& instance,const std::string& nodeId,const Vec3& target,const Vec3& pole)
+    inline bool setPoseStateIKTarget(PoseStateInstance& instance,const std::string& nodeId,const Vec3& target,const Vec3& pole,bool world=false)
     {
         const auto active=instance.playback.state;
         if(active>=instance.machine.stateCount||active>=kPoseStates)return false;
-        return setPoseIKTarget(instance.machine.poses[active],nodeId,target,pole);
+        return setPoseIKTarget(instance.machine.poses[active],nodeId,target,pole,world);
     }
     inline bool requestPoseState(const BoundPoseStateMachine& machine,PoseStatePlayback& state,unsigned target)
     {
@@ -118,7 +118,7 @@ namespace nx
         }
         state=next;return true;
     }
-    inline bool evaluatePoseStateLocals(const BoundPoseStateMachine& machine,const PoseStatePlayback& state,PoseGraphScratch& scratch,BonePose* output)
+    inline bool evaluatePoseStateLocals(const BoundPoseStateMachine& machine,const PoseStatePlayback& state,PoseGraphScratch& scratch,BonePose* output,const Mat4* actorWorld=nullptr)
     {
         if(!machine.model||!output||state.state>=machine.stateCount||state.state>=kPoseStates||
            state.outgoing<-1||(state.outgoing>=0&&static_cast<unsigned>(state.outgoing)>=machine.stateCount))return false;
@@ -130,11 +130,11 @@ namespace nx
         {
             if(!std::isfinite(state.blendSeconds)||state.blendSeconds<=0||!std::isfinite(state.blendElapsed)||
                state.blendElapsed<0||state.blendElapsed>state.blendSeconds)return false;
-            const auto* before=evaluatePoseGraphLocals(machine.poses[static_cast<unsigned>(state.outgoing)],state.previous.phase,scratch,state.parameters,state.previous.elapsed,state.previous.clipOrigins);
+            const auto* before=evaluatePoseGraphLocals(machine.poses[static_cast<unsigned>(state.outgoing)],state.previous.phase,scratch,state.parameters,state.previous.elapsed,state.previous.clipOrigins,nullptr,actorWorld);
             if(!before)return false;
             for(u32 i=0;i<count;++i)output[i]=before[i];
         }
-        const auto* now=evaluatePoseGraphLocals(machine.poses[state.state],state.current.phase,scratch,state.parameters,state.current.elapsed,state.current.clipOrigins);
+        const auto* now=evaluatePoseGraphLocals(machine.poses[state.state],state.current.phase,scratch,state.parameters,state.current.elapsed,state.current.clipOrigins,nullptr,actorWorld);
         if(!now)return false;
         if(state.outgoing>=0)machine.model->mix(output,now,state.blendElapsed/state.blendSeconds);
         else for(u32 i=0;i<count;++i)output[i]=now[i];

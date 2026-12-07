@@ -542,6 +542,8 @@ namespace nx
         {return e->world&&e->world->space().actorRestartPoseClip(e->id,nodeId);}
         bool entityPoseIKTarget(const std::string& nodeId,const Vec3& target,const Vec3& pole,EntityRef* e)
         {return e->world&&e->world->space().actorPoseIKTarget(e->id,nodeId,target,pole);}
+        bool entityPoseIKWorldTarget(const std::string& nodeId,const Vec3& target,const Vec3& pole,EntityRef* e)
+        {return e->world&&e->world->space().actorPoseIKTarget(e->id,nodeId,target,pole,true);}
         bool entityRequestPoseState(const std::string& state,EntityRef* e)
         {return e->world&&e->world->space().actorRequestPoseState(e->id,state.c_str());}
         std::string entityPoseState(const EntityRef* e)
@@ -1526,6 +1528,7 @@ namespace nx
         b.method("bool poseParameterNamed(const string &in name, float value)", NX_OBJ_LAST(entityPoseParameterNamed), "Studio: set a named scalar parameter; accepts pending state machine inputs.");
         b.method("bool restartPoseClip(const string &in nodeId)", NX_OBJ_LAST(entityRestartPoseClip), "Studio: restart an independent clip by its pose node ID in the active graph/state.");
         b.method("bool poseIKTarget(const string &in nodeId, const Vec3 &in target, const Vec3 &in pole)", NX_OBJ_LAST(entityPoseIKTarget), "Studio: set an active two-bone IK node's target and pole in upper-parent space.");
+        b.method("bool poseIKWorldTarget(const string &in nodeId, const Vec3 &in target, const Vec3 &in pole)", NX_OBJ_LAST(entityPoseIKWorldTarget), "Studio: hold an active two-bone IK target and pole in world space during pose evaluation.");
         b.method("bool requestPoseState(const string &in state)", NX_OBJ_LAST(entityRequestPoseState), "Studio: request a named state; transitions still require a matching rule.");
         b.method("string get_poseState() const property", NX_OBJ_LAST(entityPoseState), "Studio: active state identifier, or empty if not bound.");
         b.method("float get_posePhase() const property", NX_OBJ_LAST(entityPosePhase), "Studio: normalized phase of active state.");

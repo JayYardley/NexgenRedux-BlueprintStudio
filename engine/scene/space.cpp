@@ -1066,15 +1066,15 @@ float4 effect(float2 uv, float4 color)
         if(restarted)a->bentReady=false;
         return restarted;
     }
-    bool Space::actorPoseIKTarget(u32 id,const std::string& nodeId,const Vec3& target,const Vec3& pole)
+    bool Space::actorPoseIKTarget(u32 id,const std::string& nodeId,const Vec3& target,const Vec3& pole,bool world)
     {
         auto* a=getAppearance(id);
         if(!a||!a->model||!a->model->model)return false;
         bool changed=false;
         if(a->poseState&&a->poseState->machine.model==a->model->model)
-            changed=setPoseStateIKTarget(*a->poseState,nodeId,target,pole);
+            changed=setPoseStateIKTarget(*a->poseState,nodeId,target,pole,world);
         else if(a->poseGraph&&a->poseGraph->graph.model==a->model->model)
-            changed=setPoseIKTarget(a->poseGraph->graph,nodeId,target,pole);
+            changed=setPoseIKTarget(a->poseGraph->graph,nodeId,target,pole,world);
         if(changed)a->bentReady=false;
         return changed;
     }
@@ -1862,15 +1862,21 @@ float4 effect(float2 uv, float4 color)
         const ModelData& model = *a.model->model;
         const bool state=a.poseState&&a.poseState->machine.model==&model;
         const bool graph=a.poseGraph&&a.poseGraph->graph.model==&model;
+        const Mat4* actorWorld=nullptr;
+        if(state||graph)
+        {
+            const auto& entity=m_world.m_entities[a.owner];
+            if(entity.parts3[0]!=kNone)actorWorld=&m_spatials[entity.parts3[0]].world;
+        }
         if(state)
         {
             PoseGraphScratch scratch;
-            if(!evaluatePoseStateLocals(a.poseState->machine,a.poseState->playback,scratch,bones))model.sample(-1,0,bones);
+            if(!evaluatePoseStateLocals(a.poseState->machine,a.poseState->playback,scratch,bones,actorWorld))model.sample(-1,0,bones);
         }
         else if(graph)
         {
             PoseGraphScratch scratch;
-            const auto* local=evaluatePoseGraphLocals(a.poseGraph->graph,a.poseGraph->playback.phase,scratch,nullptr,a.poseGraph->playback.elapsed,a.poseGraph->playback.clipOrigins);
+            const auto* local=evaluatePoseGraphLocals(a.poseGraph->graph,a.poseGraph->playback.phase,scratch,nullptr,a.poseGraph->playback.elapsed,a.poseGraph->playback.clipOrigins,nullptr,actorWorld);
             if(local)memcpy(bones,local,sizeof(BonePose)*model.bones.count());
             else model.sample(-1,0,bones);
         }

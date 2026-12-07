@@ -149,6 +149,25 @@ NX_TEST(nativeTwoBoneIK)
     NX_EXPECT(!setPoseIKTarget(bound,"ik",{2,1,0},{0,10001,0}));
     NX_EXPECT(evaluatePoseGraph(bound,0,scratch,joints)&&near(joints[2].transformPoint({}),{1,1,0}));
     NX_EXPECT(evaluatePoseGraph(independent,0,scratch,joints)&&near(joints[2].transformPoint({}),{2,1,0}));
+    const Mat4 actor=compose({10,4,-2},Quat::fromAngles({0,90,0}),{2,2,2});
+    const Vec3 goal=actor.transformPoint({2,1,0}),worldPole=actor.transformPoint({1,0,2});
+    NX_EXPECT(setPoseIKTarget(bound,"ik",goal,worldPole,true));
+    auto checkWorld=[&](const Mat4& world)
+    {
+        const auto* local=evaluatePoseGraphLocals(bound,0,scratch,nullptr,-1,nullptr,nullptr,&world);
+        if(!local)return false;
+        model.place(local,joints);
+        return near(world.transformPoint(joints[2].transformPoint({})),goal);
+    };
+    NX_EXPECT(checkWorld(actor));
+    const Mat4 moved=compose({10,4.25f,-2},Quat::fromAngles({0,90,0}),{2,2,2});
+    NX_EXPECT(checkWorld(moved));
+    const Mat4 singular=Mat4::scale({0,1,1});
+    const auto* bypass=evaluatePoseGraphLocals(bound,0,scratch,nullptr,-1,nullptr,nullptr,&singular);
+    NX_EXPECT(bypass!=nullptr);
+    if(bypass){model.place(bypass,joints);NX_EXPECT(near(joints[2].transformPoint({}),{3,0,0}));}
+    NX_EXPECT(setPoseIKTarget(bound,"ik",{1,1,0},{1,0,2}));
+    NX_EXPECT(evaluatePoseGraph(bound,0,scratch,joints)&&near(joints[2].transformPoint({}),{1,1,0}));
     PoseStateInstance state;
     state.machine.model=&model;state.machine.stateCount=2;
     state.machine.poses[0]=independent;state.machine.poses[1]=independent;
@@ -520,7 +539,7 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(space.actorPoseStateName(entity)=="state-1"&&space.actorPoseStatePhase(entity)==0.25f);
     NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
     space.clearPoseGraph(entity);
-    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool ik=e.poseIKTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
+    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool ik=e.poseIKTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool worldIK=e.poseIKWorldTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
     asset.model=nullptr;
     NX_EXPECT(space.queuePoseStateMachine(entity,actorMachine,poseError)&&space.actorRequestPoseState(entity,"state-2"));
     NX_EXPECT(space.actorRequestPoseState(entity,"state-1")&&space.actorRequestPoseState(entity,"state-2"));
