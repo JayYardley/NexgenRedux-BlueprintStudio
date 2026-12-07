@@ -92,17 +92,17 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [x] engine/bindings/bind_space.cpp — 41 upstream and 6 Studio disjoint line edit ranges; native registration/compile pending
 - [x] engine/bindings/bind_ui.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/cmake/CheckSelfContained.cmake — reviewed conflict resolution; compile/semantic review pending
-- [ ] engine/gpu/d3d11/d3d11_device.cpp
+- [x] engine/gpu/d3d11/d3d11_device.cpp — reviewed backend source reconciliation; exact build and GPU tests pending
 - [x] engine/gpu/d3d11/shaders/mesh.hlsl — upstream layout and Studio projection source combined; backend binding and GPU verification pending
 - [x] engine/gpu/d3d11/shaders/mesh_source.h — upstream layout and Studio projection source combined; backend binding and GPU verification pending
 - [ ] engine/gpu/d3d12/d3d12_device.cpp
 - [x] engine/gpu/d3d8/d3d8_device.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
-- [ ] engine/gpu/gl/gl_device.cpp
+- [x] engine/gpu/gl/gl_device.cpp — reviewed backend source reconciliation; exact build and GPU tests pending
 - [x] engine/gpu/gl/mesh_shaders.h — upstream layout and Studio projection source combined; backend binding and GPU verification pending
 - [x] engine/gpu/gpu.h — combine tessellation fields and Studio lightmap member; semantic/compile review pending
 - [x] engine/gpu/mesh_uniforms.h — upstream layout and Studio projection source combined; backend binding and GPU verification pending
-- [ ] engine/gpu/metal/metal_device.mm
-- [ ] engine/gpu/vulkan/vulkan_device.cpp
+- [x] engine/gpu/metal/metal_device.mm — reviewed backend source reconciliation; exact build and GPU tests pending
+- [x] engine/gpu/vulkan/vulkan_device.cpp — reviewed backend source reconciliation; exact build and GPU tests pending
 - [x] engine/platform/posix/platform_posix.cpp — nonoverlapping three-way line edits; compile/semantic review pending
 - [x] engine/platform/windows/platform_windows.cpp — reviewed conflict resolution; compile/semantic review pending
 - [x] engine/scene/land.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
@@ -160,3 +160,7 @@ Reconstructed both sides from the actual common ancestor before merging. Space b
 Four overlapping paths reconciled against the exact upstream target. Preserve complete upstream View/Object constant layouts (including 128 desktop lights, haze, clustered lights and shadow tiles) before appending Studio primary probe constants and the existing 48-byte dual-probe extension. Restore Studio box-exit projection in the fallback of upstream mirroredAt; upstream per-object reflection boxes take precedence, while the fallback keeps Studio surface-local dual-probe blending. Both HLSL source forms and GLSL updated; runtime shader specialization moves second probe to t14 (upstream height t12 and cluster t13), changes insertion anchor and routes UV2 specialization through mirroredAt. Updated native source-transformation assertions for layout, precedence, slot and extension; raw literal lengths checked below 16,000 characters. Generated upstream bytecode retained. Source checks do not establish GPU compile success.
 
 Remaining backend work: bind t14 in D3D11/12 without disturbing height/cluster slots and D3D12 root SRVs; ensure draw-local upstream reflection overrides restore the primary sky; preserve UV2 and HDR float readback; adapt Vulkan/Metal dynamic uniform sizing and Vulkan descriptor range to ProbeViewUniforms (the old 2 KiB assertions cannot hold the enlarged upstream view); check GL texture units and tessellated variant fallback. Scene runtime remains unresolved, especially animation ownership and both bake/capture paths, temporal history and editor isolation. No workflow change or numbered release. 99/106 upstream paths reconciled (source level); staging remains NOT BUILD READY.
+
+## Backend reconciliation batch 7
+
+Reconstructed both source sides from the common ancestor before merging four backends. D3D11 binds Studio second probe on PS t14, upstream clusters on t13 and tessellation height on DS t12 (cleared after draw). UV2 uses the common mirroredAt helper with upstream local-reflection precedence and keeps its non-tessellated baked geometry path. OpenGL keeps its ordinary/instanced dual-probe variants and restores unit 15 and the active mesh program after tessellation uses that unit for height. Tessellated GL draws use the primary projection rather than the optional dual-probe variant; full simultaneous dual-probe tessellation is not claimed. Metal and Vulkan retain the separate second probe effect-extra binding, upstream cluster/height bindings and upstream dynamic uniform allocation; reserve the full ProbeViewUniforms tail and extend Vulkan view descriptor range. Existing 2 KiB small-block budget remains. Cluster flags are assigned before packing the extended view. All four source changes retain existing HDR capture and upstream renderer changes. No compile or GPU acceptance claims. Direct3D 12 still needs distinct root descriptor ranges, HDR readback reconciliation and UV2 handling. Space runtime and workflow disposition remain. 103/106 source paths reconciled; staging remains NOT BUILD READY.
