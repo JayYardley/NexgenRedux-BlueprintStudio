@@ -1172,3 +1172,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retargeted GLB model/clip export (development)
 
 - Exact 946153c Quick 47831744517 passed; Windows 47831744478 running at review. Add Export model + clip (GLB) in Preview, append private baked native keys to a new self-contained project GLB retaining existing model structure and clip list, unique RT_ name, bounded GLB parser/writer, native reload and pose checks, shared-media non-overwriting file/readback. Original model and actor assignment unchanged. Structural regression checks binary chunk and accessor/channel creation and malformed input; real model UI export remains to be verified. Limit to project-owned GLB, embedded buffer/images, TRS animation targets and 64 MiB; no FBX/glTF conversion, clip-only format or auto-assignment. No catalogue change or release. Exact CI pending.
+
+### Retarget export format compatibility (development)
+
+- Exact 897d1c4 Quick 47832357172 and Windows 47832357160 passed. Extend project-owned GLB export to glTF/FBX through native import; bounded companion resolution within model directory and output, verify existing channel values, timing, texture dimensions, mesh indices and skin weights in addition to baked pose. Add external-buffer glTF triangle/clip fixture through real load, save, reload, repeated unique export and missing dependency rejection. FBX fixture, interactive UI and automatic assignment remain outstanding. No release or catalogue changes; exact CI pending.

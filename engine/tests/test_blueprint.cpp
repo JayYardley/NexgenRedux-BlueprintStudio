@@ -195,6 +195,52 @@ NX_TEST(nativeRetargetPrivatePreview)
     NX_EXPECT(!to.animations.count()&&!to.channels.count());
 }
 
+NX_TEST(nativeRetargetExportRoundTrip)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.workspaceFiles=true;
+    BlueprintDocument doc;doc.create();std::string error;
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error));
+    NX_EXPECT(blueprintEnsureAssetFolder(r.platform,doc.assetRoot,"Screen",error));
+    const auto folder="own/"+doc.assetRoot+"/Screen/asset/";
+    const auto path=folder+"rig.gltf";
+    const std::string json="{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":68,\"uri\":\"mesh.bin\"}],\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36,\"target\":34962},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":8},{\"buffer\":0,\"byteOffset\":44,\"byteLength\":24}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,2,0]},{\"bufferView\":1,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\",\"min\":[0],\"max\":[1]},{\"bufferView\":2,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],\"nodes\":[{\"name\":\"Hips\",\"children\":[1],\"mesh\":0},{\"name\":\"Head\",\"translation\":[0,1,0],\"children\":[2]},{\"name\":\"Tip\",\"translation\":[0,1,0]}],\"animations\":[{\"name\":\"Walk\",\"samplers\":[{\"input\":1,\"output\":2,\"interpolation\":\"LINEAR\"}],\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"translation\"}}]}],\"scenes\":[{\"nodes\":[0]}],\"scene\":0}";
+    const float values[]={0,0,0,1,0,0,0,2,0,0,1,0,0,0,1,0,0};
+    std::vector<u8> payload;
+    for(float v:values){u32 bits;memcpy(&bits,&v,4);studioRetargetExport::append32(payload,bits);}
+    r.platform.files[path]=json;
+    r.platform.files[folder+"mesh.bin"]=std::string(reinterpret_cast<const char*>(payload.data()),payload.size());
+    std::vector<u8> glb;
+    NX_EXPECT(studioRetargetExport::prepare(r.platform,path,glb,error));
+    if(glb.empty())return;
+    auto* original=loadModel(glb.data(),glb.size(),"fixture.glb");
+    auto* donor=loadModel(glb.data(),glb.size(),"fixture-source.glb");
+    NX_EXPECT(original&&donor);
+    if(original&&donor)
+    {
+        StudioRetargetDraft draft;StudioRetargetPreview preview;
+        NX_EXPECT(draft.refresh(*original,*donor)&&preview.build(*original,*donor,draft,0,error));
+        std::string result;
+        NX_EXPECT(studioRetargetExport::save(r.platform,doc.assetRoot,path,*original,preview,result,error));
+        NX_EXPECT(result=="shared:model/retarget-1.glb | Clip: RT_Walk");
+        const auto output="own/"+doc.assetRoot+"/_global/model/retarget-1.glb";
+        const auto saved=r.platform.files[output];
+        auto* exported=loadModel(reinterpret_cast<const u8*>(saved.data()),saved.size(),"export.glb");
+        NX_EXPECT(exported&&exported->findAnimation("Walk")==0&&exported->findAnimation("RT_Walk")==1);
+        if(exported)
+        {
+            BonePose locals[kModelBones];exported->sample(1,0.5f,locals);
+            NX_EXPECT(fabsf(locals[0].place.x-0.5f)<0.002f&&exported->mesh.indices.count()==original->mesh.indices.count());
+            destroy(exported);
+        }
+        NX_EXPECT(studioRetargetExport::save(r.platform,doc.assetRoot,path,*original,preview,result,error)&&result=="shared:model/retarget-2.glb | Clip: RT_Walk");
+        NX_EXPECT(r.platform.files[output]==saved&&r.platform.files[path]==json&&original->animations.count()==1);
+        r.platform.files.erase(folder+"mesh.bin");
+        NX_EXPECT(!studioRetargetExport::prepare(r.platform,path,glb,error));
+    }
+    destroy(original);destroy(donor);
+}
+
 NX_TEST(nativeTwoBoneIK)
 {
     ModelData model;

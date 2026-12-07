@@ -1,5 +1,6 @@
 #pragma once
 #include "app/studio_retarget_preview.h"
+#include "assets/assets.h"
 #include "base/json_value.h"
 #include "platform/platform.h"
 #include "tools/blueprint/native_document.h"
@@ -157,13 +158,34 @@ namespace nx
             const int index=model->findAnimation(name.c_str());
             bool ok=index>=0&&model->bones.count()==original.bones.count()&&model->animations.count()==original.animations.count()+1&&
                 model->parts.count()==original.parts.count()&&model->weights.count()==original.weights.count()&&
-                model->morphs.count()==original.morphs.count();
+                model->morphs.count()==original.morphs.count()&&model->morphDeltas.count()==original.morphDeltas.count()&&
+                model->mesh.vertices.count()==original.mesh.vertices.count()&&model->mesh.indices.count()==original.mesh.indices.count()&&
+                model->textures.count()==original.textures.count();
+            for(u32 i=0;i<original.textures.count()&&ok;++i)
+                ok=model->textures[i].width==original.textures[i].width&&model->textures[i].height==original.textures[i].height;
+            for(u32 i=0;i<original.mesh.indices.count()&&ok;++i)ok=model->mesh.indices[i]==original.mesh.indices[i];
+            for(u32 i=0;i<original.weights.count()&&ok;++i)
+                for(u32 j=0;j<4&&ok;++j)ok=model->weights[i].bones[j]==original.weights[i].bones[j]&&model->weights[i].weights[j]==original.weights[i].weights[j];
             if(ok)
             {
                 const auto& a=model->animations[static_cast<u32>(index)];const auto& b=baked.animations[0];
                 ok=std::abs(a.length-b.length)<0.001f&&a.count==b.count&&a.root==b.root;
                 for(u32 i=0;i<original.animations.count()&&ok;++i)
-                    ok=!strcmp(model->animations[i].name,original.animations[i].name);
+                {
+                    const auto& x=model->animations[i];const auto& y=original.animations[i];
+                    ok=!strcmp(x.name,y.name)&&x.count==y.count&&x.root==y.root&&std::abs(x.length-y.length)<0.001f;
+                    for(u32 j=0;j<y.count&&ok;++j)
+                    {
+                        const auto& c=model->channels[x.first+j];const auto& d=original.channels[y.first+j];
+                        ok=c.bone==d.bone&&c.path==d.path&&c.stepped==d.stepped&&c.count==d.count&&c.width==d.width;
+                        for(u32 k=0;k<d.count&&ok;++k)
+                        {
+                            ok=std::abs(c.times[k]-d.times[k])<0.00001f;
+                            for(u32 w=0;w<d.width&&ok;++w)
+                                ok=std::abs(c.values[k*d.width+w]-d.values[k*d.width+w])<0.00001f;
+                        }
+                    }
+                }
                 for(u32 i=0;i<original.bones.count()&&ok;++i)
                     ok=model->bones[i].parent==original.bones[i].parent&&!strcmp(model->bones[i].name,original.bones[i].name);
                 for(float phase:{0.f,0.5f,1.f})
@@ -181,18 +203,53 @@ namespace nx
             if(!ok){error="Reloaded clip or destination rig differs from the preview.";return false;}
             error.clear();return true;
         }
+        // Use the same native importer as the runtime. Companion files must
+        // resolve inside this model's directory and share the export budget.
+        inline bool prepare(Platform& p,const std::string& path,std::vector<u8>& out,std::string& error)
+        {
+            FileData file;
+            if(!p.readFile(path.c_str(),file,MemTag::General)||!file.size||file.size>limit)
+            {error="Could not read destination model or exceeds 64 MiB.";return false;}
+            const auto kind=modelKind(path.c_str(),file.data,file.size);
+            if(kind==ModelKind::Glb){out.assign(file.data,file.data+file.size);return true;}
+            if(kind!=ModelKind::Gltf&&kind!=ModelKind::Fbx)
+            {error="Export supports GLB, glTF and FBX skeletal models.";return false;}
+            const auto slash=path.find_last_of('/');
+            if(slash==std::string::npos){error="Invalid destination path.";return false;}
+            struct Context {Platform& platform;std::string folder;size_t remaining;bool overflow=false;};
+            Context context{p,path.substr(0,slash+1),limit-file.size};
+            const auto read=[](const char* name,std::vector<u8>& bytes,void* user)
+            {
+                auto& c=*static_cast<Context*>(user);
+                const std::string relative=name;
+                if(relative.empty()||relative.front()=='/'||relative.find("..")!=std::string::npos||
+                   relative.find(':')!=std::string::npos||relative.find('\\')!=std::string::npos)return false;
+                auto path=c.folder+relative;
+                for(size_t i=4;i<path.size();++i)if(path[i]!='/')path[i]=plainLetter(path[i]);
+                char clean[192];FileData companion;
+                if(!Assets::cleanPath(path.c_str(),clean,sizeof(clean),false)||
+                   std::string(clean).rfind(c.folder,0)!=0||
+                   !c.platform.readFile(clean,companion,MemTag::General))return false;
+                if(companion.size>c.remaining){c.overflow=true;return false;}
+                c.remaining-=companion.size;bytes.assign(companion.data,companion.data+companion.size);return true;
+            };
+            std::vector<u8> glb;
+            if(!importModel(path.c_str(),file.data,file.size,read,&context,glb,error))return false;
+            if(context.overflow||glb.size()>limit){error="Converted model exceeds the 64 MiB budget.";return false;}
+            out.swap(glb);return true;
+        }
         inline bool save(Platform& p,const std::string& root,const std::string& path,const ModelData& target,
             const StudioRetargetPreview& preview,std::string& result,std::string& error)
         {
             const auto prefix="own/"+root+"/";
             const auto* baked=preview.bakedModel(target);
-            if(!blueprintAssetRoot(root)||path.rfind(prefix,0)!=0||!path.ends_with(".glb")||!baked)
-            {error="Select a ready preview on a project-owned .glb model.";return false;}
-            FileData file;
-            if(!p.readFile(path.c_str(),file,MemTag::General)||file.size>limit)
-            {error="Could not read destination GLB.";return false;}
-            std::vector<u8> bytes;std::string name;
-            if(!appendClip(file.data,file.size,target,*baked,bytes,name,error)||!verify(target,*baked,bytes,name,error))return false;
+            char clean[192];
+            if(!blueprintAssetRoot(root)||path.rfind(prefix,0)!=0||!baked||
+               !Assets::cleanPath(path.c_str(),clean,sizeof(clean),false)||path!=clean)
+            {error="Select a ready preview on a project-owned skeletal model.";return false;}
+            std::vector<u8> input,bytes;std::string name;
+            if(!prepare(p,path,input,error)||!appendClip(input.data(),input.size(),target,*baked,bytes,name,error)||
+               !verify(target,*baked,bytes,name,error))return false;
             const auto dir=root+"/_global";
             if(!p.fileTime(("own/"+dir).c_str())&&!p.createOwnFolder(dir.c_str()))
             {error="Could not create shared media folder.";return false;}
