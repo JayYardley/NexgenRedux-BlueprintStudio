@@ -187,6 +187,12 @@ NX_TEST(nativeRetargetPrivatePreview)
     NX_EXPECT(!preview.sourceLocals(from,sourceLocals)&&!preview.matches(to,from,0));
     NX_EXPECT(!preview.seek(from,0.25f)&&!preview.advance(from,0.25f)&&preview.time==0.5f);
     from.bones[2].parent=1;
+    snprintf(from.bones[2].name,sizeof(from.bones[2].name),"Changed");
+    NX_EXPECT(!preview.matches(to,from,0)&&!preview.sourceLocals(from,sourceLocals));
+    memset(from.bones[2].name,65,sizeof(from.bones[2].name));
+    NX_EXPECT(!preview.matches(to,from,0)&&!preview.seek(from,0.25f));
+    snprintf(from.bones[2].name,sizeof(from.bones[2].name),"Tip");
+    NX_EXPECT(preview.matches(to,from,0));
     from.animations[0].length=2;
     NX_EXPECT(!preview.matches(to,from,0)&&!preview.seek(from,0.25f));
     from.animations[0].length=1;

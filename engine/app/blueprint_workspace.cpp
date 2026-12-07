@@ -6898,6 +6898,11 @@ namespace nx
     {
         const float a=kLeft+8,z=right-8,top=kBottom-278;
         const bool inside=in(x,y,a,top,z,kBottom-4);
+        // Invalidated playback must also release the donor's retained asset and world.
+        const auto invalidatePreview=[&]()
+        {
+            releaseRetargetSourceMesh();m_retargetPreview.clear();m_retargetScrub=false;
+        };
         const float cell=(z-a-12)/4.f;
         if(m_retargetClipBrowser&&click&&!inside)
         {
@@ -6946,19 +6951,19 @@ namespace nx
             }
         }
         if(m_retargetClipBrowser)m_retargetClipPage.count=m_retargetClipPage.total=0;
-        if(!model||!model->bones.count()){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Select a skeletal model component.";return inside;}
-        if(m_poseModels.empty()||!s.assets){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Import a source model in Media.";return inside;}
+        if(!model||!model->bones.count()){invalidatePreview();m_retargetDraft.clear();m_retargetStatus="Select a skeletal model component.";return inside;}
+        if(m_poseModels.empty()||!s.assets){invalidatePreview();m_retargetDraft.clear();m_retargetStatus="Import a source model in Media.";return inside;}
         auto* asset=s.assets->model(m_poseModels[m_poseModelIndex].c_str());
-        if(!asset){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Could not request source model.";return inside;}
-        if(asset->failed){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Source model failed to load.";}
-        else if(!asset->ready||!asset->model){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Loading source model...";}
-        else if(asset->model==model){m_retargetPreview.clear();m_retargetScrub=false;m_retargetDraft.clear();m_retargetStatus="Choose a different source model.";}
-        else if(!m_retargetDraft.refresh(*model,*asset->model)){m_retargetPreview.clear();m_retargetScrub=false;m_retargetStatus="Invalid or missing source/destination skeleton.";}
+        if(!asset){invalidatePreview();m_retargetDraft.clear();m_retargetStatus="Could not request source model.";return inside;}
+        if(asset->failed){invalidatePreview();m_retargetDraft.clear();m_retargetStatus="Source model failed to load.";}
+        else if(!asset->ready||!asset->model){invalidatePreview();m_retargetDraft.clear();m_retargetStatus="Loading source model...";}
+        else if(asset->model==model){invalidatePreview();m_retargetDraft.clear();m_retargetStatus="Choose a different source model.";}
+        else if(!m_retargetDraft.refresh(*model,*asset->model)){invalidatePreview();m_retargetStatus="Invalid or missing source/destination skeleton.";}
         else if(m_retargetPreviewMode)
         {
             const auto& donor=*asset->model;
             const auto clips=donor.animations.count();
-            if(!clips){m_retargetPreview.clear();m_retargetStatus="Source has no animation clips.";}
+            if(!clips){invalidatePreview();m_retargetStatus="Source has no animation clips.";}
             else
             {
                 m_retargetClip=std::min(m_retargetClip,clips-1);
@@ -6974,7 +6979,7 @@ namespace nx
                     const int picked=updateAnimationClipBrowser(s,donor,x,y,click,a,z,top);
                     if(picked>=0)
                     {
-                        m_retargetClip=static_cast<u32>(picked);m_retargetBuild=true;m_retargetPreview.clear();
+                        m_retargetClip=static_cast<u32>(picked);m_retargetBuild=true;invalidatePreview();
                     }
                     s.assets->release(asset);return inside;
                 }
@@ -7005,7 +7010,7 @@ namespace nx
                 }
                 if(m_retargetPreview.ready()&&!m_retargetPreview.matches(*model,donor,m_retargetClip))
                 {
-                    m_retargetPreview.clear();m_retargetScrub=false;m_retargetStatus="Model changed. Rebuild preview.";
+                    invalidatePreview();m_retargetStatus="Model changed. Rebuild preview.";
                 }
                 if(click&&in(x,y,a+6,top+248,z-6,top+270))
                 {
@@ -7040,14 +7045,15 @@ namespace nx
                 {
                     m_retargetScrub=left;m_retargetPreview.playing=false;
                     if(left&&!m_retargetPreview.seek(donor,m_retargetPreview.duration*std::clamp((x-trackLeft)/(trackRight-trackLeft),0.f,1.f)))
-                    {m_retargetPreview.clear();m_retargetStatus="Preview sampling failed.";}
+                    {invalidatePreview();m_retargetStatus="Preview sampling failed.";}
                 }
                 else if(m_retargetPreview.ready()&&!m_retargetPreview.advance(donor,dt))
-                {m_retargetPreview.clear();m_retargetStatus="Preview sampling failed.";}
+                {invalidatePreview();m_retargetStatus="Preview sampling failed.";}
             }
-            BonePose sourceLocals[kModelBones];
-            const bool canSkin=m_retargetMeshMode&&model->weights.count()&&donor.weights.count()&&
-                s.host&&s.solids&&m_retargetPreview.sourceLocals(donor,sourceLocals);
+            // Sampling the donor is needed only at draw time, not for allocating its world.
+            const bool canSkin=m_retargetMeshMode&&right-kLeft>=240.f&&kBottom-278>kTop+84&&
+                model->weights.count()&&donor.weights.count()&&
+                s.host&&s.solids&&m_retargetPreview.matches(*model,donor,m_retargetClip);
             if(!canSkin)releaseRetargetSourceMesh();
             else
             {
@@ -7061,7 +7067,8 @@ namespace nx
                         auto& space=m_retargetSourceWorld->space();space.init(s.solids);
                         m_retargetSourceEntity=m_retargetSourceWorld->spawn({});
                         if(m_retargetSourceEntity)space.setModel(m_retargetSourceEntity,asset);
-                        if(!m_retargetSourceEntity||!space.getAppearance(m_retargetSourceEntity))releaseRetargetSourceMesh();
+                        const auto* appearance=m_retargetSourceEntity?space.getAppearance(m_retargetSourceEntity):nullptr;
+                        if(!appearance||appearance->model!=asset)releaseRetargetSourceMesh();
                     }
                 }
             }

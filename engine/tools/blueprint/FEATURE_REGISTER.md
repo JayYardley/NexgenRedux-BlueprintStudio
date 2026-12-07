@@ -1234,3 +1234,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget preview identity and browser safety (development)
 
 - Exact 4d94a58 Quick 47923558232 passed; Windows 47923558207 running at preparation. Share source/destination compatibility checks across preview matching, local pose sampling and transport, including original donor channel range; reject changed hierarchy, clip metadata and malformed clip names, including while paused. Shared clip browser excludes non-terminated native clip names. Extend native regression for changed source/destination rig, duration/range, paused transport and malformed browser metadata. No new runtime catalogue, numbered release or physical hardware acceptance. Exact CI and interactive acceptance pending; individual key edits with unchanged metadata remain outside this check.
+
+
+### Retarget preview lifetime and frame cost (development)
+
+- Exact dc933c1 Quick 47924275157 passed; Windows 47924275259 running at preparation; prior side-by-side 4d94a58 passed both jobs. Centralize invalidation in actor retarget update so missing/failed model, changed rig, failed sampling and clip selection release the private donor world immediately. Allocate only for a valid, sufficiently large dual viewport and verify actual model assignment. Replace repeated source-rig string construction with copied exact names and parent comparisons; remove redundant donor pose sampling in allocation decision. Regression adds renamed and malformed bone-name rejection. Native desktop interaction and measured performance pending; no release, catalogue or hardware claim.

@@ -143,3 +143,7 @@ In Retarget Preview, enable Skinned mesh to view the original donor and baked de
 
 ### Preview identity validation
 Before sampling or exporting a retarget preview, validate the current ordered donor and destination skeleton identities and selected donor clip name, duration and channel range. Changes invalidate the existing comparison even while paused; rebuild explicitly. The shared clip browser skips malformed non-terminated clip names rather than reading past their fixed storage. This does not detect edits to individual key values that retain all metadata.
+
+
+### Donor preview lifetime and frame cost
+Invalidating the retarget bake also releases the private donor world, including missing model/source and clip-selection early exits. A donor world is allocated only when both mesh panes fit the available viewport and the preview is valid; failed model assignment releases it. Compatibility checks compare the copied names and parent indices directly instead of rebuilding a string signature on every sample. The donor pose is sampled for rendering only, not merely to decide whether to allocate the comparison world. No measured frame-rate or visual acceptance claim.

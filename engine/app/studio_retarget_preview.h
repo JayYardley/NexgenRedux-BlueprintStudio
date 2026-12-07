@@ -70,14 +70,18 @@ namespace nx
         OwnedModel m_baked;
         uintptr_t m_target=0,m_source=0;
         u32 m_clip=0,m_sourceFirst=0,m_sourceCount=0;
-        std::string m_sourceRig;
+        std::vector<std::string> m_sourceNames;
         bool validSource(const ModelData& source) const
         {
             if(!ready()||m_source!=identity(source)||!source.bones.count()||
                source.bones.count()>kModelBones||m_clip>=source.animations.count())return false;
+            if(source.bones.count()!=m_sourceNames.size()||source.bones.count()!=donor.count)return false;
             for(u32 i=0;i<source.bones.count();++i)
-                if(!memchr(source.bones[i].name,0,sizeof(source.bones[i].name)))return false;
-            if(studioRetargetRigKey(source)!=m_sourceRig)return false;
+            {
+                const auto& bone=source.bones[i];
+                if(bone.parent!=donor.parents[i]||!memchr(bone.name,0,sizeof(bone.name))||
+                   m_sourceNames[i]!=bone.name)return false;
+            }
             const auto& clip=source.animations[m_clip];
             return memchr(clip.name,0,sizeof(clip.name))&&clipName==clip.name&&clip.length==duration&&
                 clip.first==m_sourceFirst&&clip.count==m_sourceCount&&
@@ -131,7 +135,7 @@ namespace nx
         void clear()
         {
             m_baked.reset();m_target=m_source=0;m_clip=m_sourceFirst=m_sourceCount=0;donor={};destination={};
-            clipName.clear();m_sourceRig.clear();duration=time=0;playing=false;
+            clipName.clear();m_sourceNames.clear();duration=time=0;playing=false;
         }
         bool matches(const ModelData& target,const ModelData& source,u32 clip) const
         {return m_clip==clip&&validTarget(target)&&validSource(source);}
@@ -189,7 +193,7 @@ namespace nx
             {error="Invalid evaluated skeleton.";return false;}
             donor=left;destination=right;duration=a.length;clipName=a.name;
             m_target=identity(target);m_source=identity(source);m_clip=clip;m_sourceFirst=a.first;m_sourceCount=a.count;
-            m_sourceRig=studioRetargetRigKey(source);m_baked.ptr=baked.release();
+            m_sourceNames=draft.source;m_baked.ptr=baked.release();
             error.clear();return true;
         }
         const ModelData* bakedModel(const ModelData& target) const
