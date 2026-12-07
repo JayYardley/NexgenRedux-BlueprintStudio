@@ -10,11 +10,11 @@ namespace nx::gpu::probeShaders
         std::string source=meshSource;
         const std::string fields="float4 probeCenter, probeHalf;";
         const auto declaration=source.find(fields);
-        const auto helper=source.find("// One light, from a way:");
-        const std::string oldCall="skyAt(probeWay(place, reflect(-toEye, normal)), rough)";
+        const auto helper=source.find("// What shines in a reflection box");
+        const std::string oldCall="skyAt(probeWay(place, way), rough)";
         if(declaration==std::string::npos||helper==std::string::npos||source.find(oldCall)==std::string::npos)return {};
         source.insert(helper,R"(
-Texture2D secondProbeImage : register(t12);
+Texture2D secondProbeImage : register(t14);
 float3 secondProbeWay(float3 place,float3 way)
 {
     if(secondProbeHalf.w<0.5)return way;
@@ -49,7 +49,7 @@ float3 projectedEnvironment(float3 place,float3 way,float rough)
 }
 )");
         source.insert(declaration+fields.size(),"\n    float4 secondProbeCenter, secondProbeHalf, secondProbeInfo;");
-        source.replace(source.find(oldCall),oldCall.size(),"projectedEnvironment(place, reflect(-toEye, normal), rough)");
+        source.replace(source.find(oldCall),oldCall.size(),"projectedEnvironment(place, way, rough)");
         return source;
     }
 
@@ -60,8 +60,8 @@ float3 projectedEnvironment(float3 place,float3 way,float rough)
         const std::string fields="vec4 probeCenter, probeHalf;";
         const auto declaration=common.find(fields);
         shading=std::string(shadeSource)+finishSource;
-        const std::string oldCall="skyAt(probeWay(place, reflect(-toEye, normal)), rough)";
-        const auto helper=shading.find("// One light, from a way:");
+        const std::string oldCall="skyAt(probeWay(place, way), rough)";
+        const auto helper=shading.find("// What shines in a reflection box");
         if(declaration==std::string::npos||helper==std::string::npos||shading.find(oldCall)==std::string::npos)return false;
         common.insert(declaration+fields.size(),"\n    vec4 secondProbeCenter, secondProbeHalf, secondProbeInfo;");
         shading.insert(helper,R"(
@@ -99,7 +99,7 @@ vec3 projectedEnvironment(vec3 place,vec3 way,float rough)
     return mix(first,second,weight);
 }
 )");
-        shading.replace(shading.find(oldCall),oldCall.size(),"projectedEnvironment(place, reflect(-toEye, normal), rough)");
+        shading.replace(shading.find(oldCall),oldCall.size(),"projectedEnvironment(place, way, rough)");
         // Vulkan and Metal map this name to their existing effect binding.
         if(effectSlot)
         {
@@ -119,7 +119,7 @@ vec3 projectedEnvironment(vec3 place,vec3 way,float rough)
         const std::string oldCall="skyAt(probeWay(place,reflect(-toEye,normal)),rough)";
         const auto at=pixel.find(oldCall);
         if(at==std::string::npos)return false;
-        pixel.replace(at,oldCall.size(),"projectedEnvironment(place,reflect(-toEye,normal),rough)");
+        pixel.replace(at,oldCall.size(),"mirroredAt(place,reflect(-toEye,normal),rough)");
         return true;
     }
 }
