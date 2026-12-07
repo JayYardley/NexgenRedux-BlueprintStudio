@@ -1205,3 +1205,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Direct blend sample clip selection (development)
 
 - Extend shared actor model clip browser to line and planar blend previews. Clicking the blend heading browses clips for the currently selected sample; use transactional draft replacement with existing native distinct-name, duration and 256-index validation. Preserve sample coordinates and cursor/phase; do not author graph changes until existing Build graph action. Native regression covers duplicate and out-of-range rejection and successful coordinate-preserving replacement. Prepared atop shared browser 5621f57, both changes awaiting exact CI; no release or catalogue changes. Upstream main comparison at b32ea32 found zero upstream-only commits.
+
+### Animation Blueprint and state pose clip selection (development)
+
+- Reuse shared searchable native clip browser in Clip Player node details, including state-machine internal pose graphs. Browse beside the existing exact-name text input, use loaded preview model, pause transport, capture editor input and apply only to selected draft node. Reject missing/ambiguous clip names; retain manual entry for unloaded models. Apply remains explicit, no automatic actor or saved asset changes. Prior f571e3d Quick 47847737554 passed; Windows 47847737466 pending during preparation. Exact CI and interactive acceptance pending; no catalogue or numbered release change.

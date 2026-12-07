@@ -122,3 +122,6 @@ In ordinary single-clip Actor Animation Studio, click the animation heading to o
 
 ### Browse blend sample clips
 Click the heading in a line or 2D blend preview to browse replacement clips for its selected sample. Existing sample coordinates and preview cursor/phase are preserved. The native blend restrictions still apply (distinct valid named clips with positive duration, first 256 native indices); an invalid selection leaves the draft unchanged. The browser does not write to the actor or authored animation graph. Use the existing Build graph controls to persist the blend.
+
+### Browse Clip Player nodes
+In an Animation Blueprint or a state's internal pose graph, select a Clip Player node and click Browse beside its exact clip name. The shared searchable picker lists animations from the selected preview model; selecting a named clip updates only the node draft. The text field remains available when the model is missing or when entering a clip name manually. Escape closes the picker before discarding the graph. Apply saves the Animation Blueprint or updates the state draft; Apply the state machine separately to persist its changes.

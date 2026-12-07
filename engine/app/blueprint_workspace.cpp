@@ -10906,6 +10906,35 @@ namespace nx
     {
         auto& input=*s.input;
         refreshPosePreview(s);
+        if(m_retargetClipBrowser)
+        {
+            const bool valid=m_poseSelected>=0&&static_cast<unsigned>(m_poseSelected)<m_poseDraft.count&&
+                m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)].kind==PoseGraphKind::Clip;
+            auto* asset=valid&&s.assets&&m_poseModelIndex<m_poseModels.size()?s.assets->model(m_poseModels[m_poseModelIndex].c_str()):nullptr;
+            if(asset&&asset->ready&&!asset->failed&&asset->model)
+            {
+                const int picked=updateAnimationClipBrowser(s,*asset->model,x,y,click,250,910,kBottom-278);
+                if(picked>=0)
+                {
+                    const auto& clip=asset->model->animations[static_cast<u32>(picked)];
+                    const std::string name=clip.name;
+                    if(!name.empty()&&name.size()<=64&&asset->model->findAnimation(name.c_str())==picked)
+                    {
+                        m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)].clip=name;
+                        m_status="Clip player draft updated. Apply to save.";
+                    }
+                    else m_status="Choose a named, unambiguous animation clip.";
+                }
+            }
+            else
+            {
+                m_retargetClipBrowser=false;m_retargetClipPage.clear();
+                m_status="Preview model unavailable; select a model or enter the clip name manually.";
+            }
+            if(asset)s.assets->release(asset);
+            if(!m_retargetClipBrowser){m_retargetClipTyping=false;m_retargetClipQuery.clear();input.setTyping(false);}
+            return;
+        }
         const auto close=[&](){m_poseIKDrag.clear();releasePosePreview();input.setTyping(false);m_poseTyping=false;m_poseDrag=m_poseWire=-1;m_poseWeightDrag=m_posePlaying=m_poseScrubbing=false;m_posePreview={};if(m_statePose>=0){m_statePose=-1;m_focus=33;}else{m_focus=0;m_assetBrowser=m_assetLibrary=true;}};
         if(click&&in(x,y,1080,349,1152,371)){m_poseIKDrag.clear();m_poseMeshMode=!m_poseMeshMode;return;}
         const bool editableIK=(!m_poseMeshMode||!m_poseWorld)&&m_posePreview.ik.found&&m_poseSelected>=0&&
@@ -11032,6 +11061,20 @@ namespace nx
         if(m_poseSelected>=0&&m_poseSelected<static_cast<int>(m_poseDraft.count))
         {
             auto& n=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
+            if(n.kind==PoseGraphKind::Clip&&in(x,y,1084,250,1150,282))
+            {
+                auto* asset=s.assets&&m_poseModelIndex<m_poseModels.size()?s.assets->model(m_poseModels[m_poseModelIndex].c_str()):nullptr;
+                if(asset&&asset->ready&&!asset->failed&&asset->model&&asset->model->animations.count())
+                {
+                    const int selected=asset->model->findAnimation(n.clip.c_str());
+                    m_retargetClipBrowser=true;m_retargetClipsOnly=false;m_retargetClipQuery.clear();
+                    m_retargetClipPage.refresh(*asset->model,selected>=0?static_cast<u32>(selected):0u,false);
+                    m_posePlaying=m_poseScrubbing=m_poseTyping=false;m_retargetClipTyping=true;input.setTyping(true);
+                }
+                else m_status="Select a loaded preview model with animation clips, or type a clip name.";
+                if(asset)s.assets->release(asset);
+                return;
+            }
             if((n.kind==PoseGraphKind::Clip||n.kind==PoseGraphKind::LayeredBlend||n.kind==PoseGraphKind::TwoBoneIK)&&in(x,y,940,250,1150,282)){m_poseTyping=true;input.setTyping(true);return;}
             if(n.kind==PoseGraphKind::Clip&&in(x,y,940,300,1150,324))
             {
@@ -11165,8 +11208,14 @@ namespace nx
             if(n.kind==PoseGraphKind::Clip||n.kind==PoseGraphKind::LayeredBlend||n.kind==PoseGraphKind::TwoBoneIK)
             {
                 const auto& field=n.kind==PoseGraphKind::Clip?n.clip:n.maskRoot;
-                c.rect(940,250,210,32,studioField);c.clip(945,250,200,32);
+                const bool clipField=n.kind==PoseGraphKind::Clip;
+                c.rect(940,250,clipField?140:210,32,studioField);c.clip(945,250,clipField?130:200,32);
                 drawEntryText(c,field.c_str(),950,256,text,m_poseTyping);c.noClip();
+                if(clipField)
+                {
+                    studioButton(c,1084,250,66,32,studioRaised,studioBorder);
+                    c.text(*m_font,"Browse",1117,257,text,Align::Center);
+                }
                 c.text(*m_font,n.kind==PoseGraphKind::Clip?"Exact model clip name":n.kind==PoseGraphKind::TwoBoneIK?"Exact tip bone | parent space":"Bone + descendants",940,234,muted);
             }
             if(n.kind==PoseGraphKind::Clip)
@@ -11223,6 +11272,13 @@ namespace nx
         const bool valid=lowerPoseAsset(m_poseDraft,draft,why);
         c.clip(120,610,775,34);c.text(*m_font,(valid?std::string("Valid pose graph | ")+std::to_string(m_poseDraft.count)+" nodes":why).c_str(),120,616,valid?local:Color{0.95f,0.56f,0.35f,1});c.noClip();
         button(910,610,120,"Apply");button(1040,610,120,"Cancel");
+        if(m_retargetClipBrowser)
+        {
+            const float top=kBottom-278;
+            c.rect(250,top,660,274,studioPanel);c.rectLine(250,top,660,274,1,accent);
+            c.text(*m_font,"CLIP PLAYER / Select from preview model",256,top+3,accent);
+            drawAnimationClipBrowser(c,250,910,top,static_cast<u32>(-1));
+        }
     }
     bool BlueprintWorkspace::beginStateAsset(const std::string& id,Input& input)
     {
@@ -13844,7 +13900,7 @@ namespace nx
             updateFloatingPanels(s);
         }
         rememberVisualTab();refreshWidgetPreview(s);refreshPlacementPreview(s);refreshContentPreviews(s);
-        if(m_retargetClipTyping&&(!m_actorEditor||!m_actorAnimationOpen||!m_retargetClipBrowser))
+        if(m_retargetClipTyping&&(!m_retargetClipBrowser||(m_focus!=32&&(!m_actorEditor||!m_actorAnimationOpen))))
         {m_retargetClipTyping=false;input.setTyping(false);}
         if (input.pressed(Action::Menu))
         {
@@ -13864,6 +13920,7 @@ namespace nx
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
             if(m_focus==33){if(m_stateTesting){releasePosePreview();m_stateTesting=m_stateTestPlaying=false;}else if(m_stateField){m_stateField=0;input.setTyping(false);}else closeStateEditor(input);return;}
+            if(m_focus==32&&m_retargetClipBrowser){m_retargetClipBrowser=false;m_retargetClipTyping=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();input.setTyping(false);return;}
             if(m_focus==32){m_poseIKDrag.clear();releasePosePreview();m_posePreview={};m_posePlaying=m_poseScrubbing=m_poseTyping=false;input.setTyping(false);if(m_statePose>=0){m_statePose=-1;m_focus=33;}else{m_focus=0;m_assetBrowser=m_assetLibrary=true;}m_status="Pose draft discarded.";return;}
             if(m_focus==30){releaseRemotePreview(s);m_focus=27;return;}
             if(m_focus==29){m_actorEditName.clear();m_actorEditValue.clear();input.setTyping(false);m_focus=27;return;}
