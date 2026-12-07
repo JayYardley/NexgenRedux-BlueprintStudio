@@ -291,9 +291,11 @@ with log.open("wb") as out:
         time.sleep(0.5)
         capture("08a-scene-move-gizmo")
         before_transform=json.loads(path.read_text())
+        placed_id = [n["id"] for g in before_transform["graphs"] for n in g["nodes"] if n["kind"]=="actor:spawn-asset"][-1]
         def placement_values():
-            nodes=[n for g in json.loads(path.read_text())["graphs"] for n in g["nodes"] if n["kind"]=="actor:spawn-asset"]
-            return nodes[-1]["values"]
+            nodes=[n for g in json.loads(path.read_text())["graphs"] for n in g["nodes"] if n["kind"]=="actor:spawn-asset" and n["id"]==placed_id]
+            assert len(nodes)==1, "Placed actor identity changed"
+            return nodes[0]["values"]
         original_place=placement_values()["place"]
         drag(600,316,680,360)
         key("ctrl+s")
@@ -317,11 +319,21 @@ with log.open("wb") as out:
         # changed placement is observed on disk (not merely in the preview).
         wait_for(lambda:log.read_text(errors="replace").count("scene transform committed mode 0")>transform_commit_count,
                  "commit released scene transform")
-        xdo("keydown","ctrl+s")
-        try:
-            wait_for(lambda:placement_values()["place"]!=original_place,"save transformed scene actor")
-        finally:
-            xdo("keyup","ctrl+s")
+        # Re-arm the shortcut after the synchronous preview rebuild.
+        xdo("keyup","ctrl+s")
+        deadline = time.monotonic()+45
+        while placement_values()["place"]==original_place and time.monotonic()<deadline:
+            if process.poll() is not None:
+                raise RuntimeError(f"Redux exited during scene save: {process.returncode}")
+            xdo("windowfocus","--sync",window)
+            time.sleep(0.5)
+            xdo("keydown","ctrl+s")
+            try:
+                time.sleep(0.75)
+            finally:
+                xdo("keyup","ctrl+s")
+            time.sleep(0.75)
+        assert placement_values()["place"]!=original_place, "Committed scene actor transform was not saved"
         time.sleep(0.5)
         # The actual visual rotation/scale geometry is captured for review.
         click(385,90)

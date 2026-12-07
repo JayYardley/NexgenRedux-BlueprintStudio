@@ -6314,7 +6314,13 @@ namespace nx
             return;
         }
         if(!m_sceneTerrainStroke.empty()){updateTerrainStroke(x,y,left);return;}
-        if(m_placementDragging){updateVisualPlacement(s,x,y,left,click);return;}
+        if(m_placementDragging)
+        {
+            updateVisualPlacement(s,x,y,left,click);
+            // Do not swallow Save on the placement release frame.
+            if(!m_placementDragging&&(pressed&1u))saveCurrent(s,true);
+            return;
+        }
         if(m_widgetPreviewDrag||m_widgetMarquee||m_widgetPanning){updateWidgetDesigner(s,x,y,left,click);return;}
         if(pressed&1u){saveCurrent(s,true);return;}
         if(pressed&2u){if(m_document.undo()){selectGraph(std::min(m_graph,m_document.graphs.size()-1));m_status="Library edit undone.";}return;}
@@ -8566,6 +8572,7 @@ namespace nx
         if(!m_document.serialize(bytes,m_status)||!writeVerified(s,m_filePath,bytes)){m_notice=m_status;return false;}
         m_fileBaseline=std::move(bytes);m_document.markSaved();checkpoint(s,true);
         m_status="Saved "+m_document.name;
+        NX_INFO("Blueprint Studio: saved project %s",m_filePath.c_str());
         if(!saveGraphBookmarks(s))m_status+=" | Bookmark file not saved.";
         return true;
     }
@@ -9138,6 +9145,7 @@ namespace nx
             s.platform->setEditorChrome(true);stopTrace();focusPreviewError(m_status);
             s.input->setWantsPointer(true);s.input->setTyping(false);return false;
         }
+        m_previewEvidenceTime=0;m_previewEvidenceTick=0;
         m_playing=true;m_playPaused=false;m_previewStart=owner;m_profileNext=0;m_profileRows.clear();clearWire();
         m_status="Playing "+owner+". Ctrl+P pauses; Ctrl+R restarts; Ctrl+O profiler; Escape stops.";
         appendOutput("Preview",m_status,false);
@@ -9295,6 +9303,18 @@ namespace nx
         }
         const double began=s.platform->seconds();const auto runs=s.host->runs();
         s.screens->update(dt);
+        // Opt-in native GUI evidence: measure simulated time, not wall time.
+        if(!m_sceneEditor&&std::getenv("NX_BLUEPRINT_TEST_PREVIEW_CLOCK")&&s.world&&!s.screens->failed())
+        {
+            m_previewEvidenceTime+=std::max(0.f,dt);
+            const unsigned tick=static_cast<unsigned>(m_previewEvidenceTime*4.0);
+            if(tick>m_previewEvidenceTick)
+            {
+                m_previewEvidenceTick=tick;
+                const auto eye=s.world->space().cameraPlace();
+                NX_INFO("BP_PREVIEW_CLOCK %.6f %.6f %.6f %.6f",m_previewEvidenceTime,eye.x,eye.y,eye.z);
+            }
+        }
         if(!m_sceneEditor&&m_profileOpen)samplePreviewProfile(s,(s.platform->seconds()-began)*1000.0,static_cast<unsigned>(s.host->runs()-runs));
         if(m_traceStep){m_traceStep=false;m_tracePending=true;}
         if(s.screens->failed())

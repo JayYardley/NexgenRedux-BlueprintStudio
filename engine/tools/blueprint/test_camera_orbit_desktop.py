@@ -2,6 +2,7 @@
 Screenshots are native window captures, not reconstructed images.
 """
 import json
+import math
 import os
 import pathlib
 import signal
@@ -19,6 +20,7 @@ own.mkdir(parents=True)
 # The legacy authoring sequence explicitly selects list navigation; default groups are tested in compact desktop.
 (own / 'blueprint-editor-layout.json').write_text(json.dumps({'version':1,'graphCategories':False}))
 os.environ['NX_BLUEPRINT_TEST_GEOMETRY']='1'
+os.environ['NX_BLUEPRINT_TEST_PREVIEW_CLOCK']='1'
 fixture = pathlib.Path(__file__).parent / "examples" / (sys.argv[3] if len(sys.argv) > 3 else "camera-orbit.bp.json")
 project = json.loads(fixture.read_text(encoding="utf-8"))
 author = "--author" in sys.argv
@@ -343,22 +345,35 @@ with log.open("wb") as out:
             capture("03-draw")
         if record:
             recorder_log = (root / "recording.log").open("wb")
-            recorder = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin", "-y",
+            recorder = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
                 "-f", "x11grab", "-framerate", "15", "-window_id", str(window), "-i", os.environ["DISPLAY"],
-                "-an", "-t", "12", "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast", "-crf", "23",
+                "-an", "-t", "120", "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast", "-crf", "23",
                 "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(root / "native-preview.mp4")],
-                stdout=recorder_log, stderr=subprocess.STDOUT)
+                stdin=subprocess.PIPE, stdout=recorder_log, stderr=subprocess.STDOUT)
             time.sleep(0.4)
             if recorder.poll() is not None:
                 raise RuntimeError("Native recording could not start")
         click(553, 53)
         wait_for(lambda: "preview started: Screen" in log.read_text(errors="replace"), "orbit preview", process)
-        start = time.monotonic()
-        for seconds, label in [(0.1,"04-start"),(2,"05-quarter"),(4,"06-half"),(6,"07-three-quarters"),(9,"08-return"),(10,"09-hold")]:
-            time.sleep(max(0, start + seconds - time.monotonic()))
+        def clock():
+            rows = [line.split("BP_PREVIEW_CLOCK ", 1)[1] for line in log.read_text(errors="replace").splitlines()
+                    if "BP_PREVIEW_CLOCK " in line]
+            return tuple(map(float, rows[-1].split())) if rows else None
+
+        for seconds, label in [(0.25,"04-start"),(2,"05-quarter"),(4,"06-half"),(6,"07-three-quarters"),(9,"08-return"),(10,"09-hold")]:
+            wait_for(lambda: clock() is not None and clock()[0] >= seconds,
+                     f"preview simulation {seconds}s", process, timeout=60)
+            sample = clock()
+            time.sleep(0.15)
             assert process.poll() is None
             capture(label)
+            frame_metrics[label]["simulation_seconds"] = sample[0]
+            frame_metrics[label]["camera"] = list(sample[1:])
+            (root / "frame-metrics.json").write_text(json.dumps(frame_metrics, indent=2), encoding="utf-8")
         if recorder is not None:
+            if recorder.poll() is None:
+                recorder.stdin.write(b"q")
+                recorder.stdin.flush()
             assert recorder.wait(timeout=20) == 0, "Native recording failed"
             assert (root / "native-preview.mp4").stat().st_size > 10000
             print("Retained native preview recording.", flush=True)
@@ -367,7 +382,13 @@ with log.open("wb") as out:
         assert "Preview error:" not in log.read_text(errors="replace")
         bad_frames = [label for label, info in frame_metrics.items() if label != "04-start" and info["central_orange_pixels"] < 100]
         assert not bad_frames, f"Cube not visible in central third: {bad_frames}"
-        assert frame_metrics["08-return"]["central_orange_pixels"] == frame_metrics["09-hold"]["central_orange_pixels"], "Endpoint did not remain stationary"
+        returned, held = frame_metrics["08-return"], frame_metrics["09-hold"]
+        for frame in (returned, held):
+            assert math.dist(frame["camera"], [0, 2.5, 6]) < 0.002, f"Camera did not return to endpoint: {frame}"
+        assert math.dist(returned["camera"], held["camera"]) < 0.0001, "Endpoint camera moved"
+        # Allow only tiny raster variation after proving the exact camera endpoint.
+        assert abs(returned["central_orange_pixels"] - held["central_orange_pixels"]) <= max(12, returned["central_orange_pixels"] * 0.005), "Endpoint image changed"
+        assert math.dist(frame_metrics["05-quarter"]["camera"], frame_metrics["06-half"]["camera"]) > 2, "Camera did not orbit"
         assert frame_metrics["05-quarter"]["crc32"] != frame_metrics["06-half"]["crc32"], "No rendered motion detected"
         print("Native orbit Blueprint loaded, rendered and captured at six times.")
     except Exception:

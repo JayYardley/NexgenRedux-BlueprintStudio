@@ -547,6 +547,8 @@ namespace nx
         struct TraceHit { BlueprintLocation location; int line; unsigned run; std::vector<std::string> values{},stack{}; double time=0; u32 epoch=0,entity=0; };
         bool m_liveTraceView=false,m_liveTraceKey=false;
         double m_liveTraceClock=0;
+        double m_previewEvidenceTime=0;
+        unsigned m_previewEvidenceTick=0;
         ScriptDebugger* m_traceDebugger=nullptr;
         bool m_traceEnabled=false,m_tracePaused=false,m_tracePending=false,m_traceStep=false,m_traceKey=false;
         bool m_tracePointer=false,m_traceTyping=false;
