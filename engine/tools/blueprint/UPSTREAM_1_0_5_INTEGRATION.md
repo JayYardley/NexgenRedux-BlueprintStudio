@@ -93,14 +93,14 @@ Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 - [x] engine/bindings/bind_ui.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [x] engine/cmake/CheckSelfContained.cmake — reviewed conflict resolution; compile/semantic review pending
 - [ ] engine/gpu/d3d11/d3d11_device.cpp
-- [ ] engine/gpu/d3d11/shaders/mesh.hlsl
-- [ ] engine/gpu/d3d11/shaders/mesh_source.h
+- [x] engine/gpu/d3d11/shaders/mesh.hlsl — upstream layout and Studio projection source combined; backend binding and GPU verification pending
+- [x] engine/gpu/d3d11/shaders/mesh_source.h — upstream layout and Studio projection source combined; backend binding and GPU verification pending
 - [ ] engine/gpu/d3d12/d3d12_device.cpp
 - [x] engine/gpu/d3d8/d3d8_device.cpp — complete upstream patch applied with unique exact contexts; compile/semantic review pending
 - [ ] engine/gpu/gl/gl_device.cpp
-- [ ] engine/gpu/gl/mesh_shaders.h
+- [x] engine/gpu/gl/mesh_shaders.h — upstream layout and Studio projection source combined; backend binding and GPU verification pending
 - [x] engine/gpu/gpu.h — combine tessellation fields and Studio lightmap member; semantic/compile review pending
-- [ ] engine/gpu/mesh_uniforms.h
+- [x] engine/gpu/mesh_uniforms.h — upstream layout and Studio projection source combined; backend binding and GPU verification pending
 - [ ] engine/gpu/metal/metal_device.mm
 - [ ] engine/gpu/vulkan/vulkan_device.cpp
 - [x] engine/platform/posix/platform_posix.cpp — nonoverlapping three-way line edits; compile/semantic review pending
@@ -154,3 +154,9 @@ Preserve Studio lightmap texture member alongside upstream tessellation and heig
 ## Three-way reconciliation batch 5
 
 Reconstructed both sides from the actual common ancestor before merging. Space bindings retain the Studio pose-control methods alongside upstream script bindings. Space header retains both upstream tessellation/morph declarations and Studio bake/pose declarations; the corresponding space.cpp implementation is still unresolved. Shader constant layout must put all upstream fields before Studio-only appended probe fields to preserve the new precompiled prefix; reconcile all backend/source variants together, including upstream local reflection selection versus Studio parallax correction. No shader changes in this batch. Workflow delta is optional Android signing; current Studio engine workflow has no Android job, so retain pending disposition rather than replacing release gates. 95 of 106 paths reconciled; 11 remain. Exact CI is pending, staging remains NOT BUILD READY.
+
+## Shader source reconciliation batch 6
+
+Four overlapping paths reconciled against the exact upstream target. Preserve complete upstream View/Object constant layouts (including 128 desktop lights, haze, clustered lights and shadow tiles) before appending Studio primary probe constants and the existing 48-byte dual-probe extension. Restore Studio box-exit projection in the fallback of upstream mirroredAt; upstream per-object reflection boxes take precedence, while the fallback keeps Studio surface-local dual-probe blending. Both HLSL source forms and GLSL updated; runtime shader specialization moves second probe to t14 (upstream height t12 and cluster t13), changes insertion anchor and routes UV2 specialization through mirroredAt. Updated native source-transformation assertions for layout, precedence, slot and extension; raw literal lengths checked below 16,000 characters. Generated upstream bytecode retained. Source checks do not establish GPU compile success.
+
+Remaining backend work: bind t14 in D3D11/12 without disturbing height/cluster slots and D3D12 root SRVs; ensure draw-local upstream reflection overrides restore the primary sky; preserve UV2 and HDR float readback; adapt Vulkan/Metal dynamic uniform sizing and Vulkan descriptor range to ProbeViewUniforms (the old 2 KiB assertions cannot hold the enlarged upstream view); check GL texture units and tessellated variant fallback. Scene runtime remains unresolved, especially animation ownership and both bake/capture paths, temporal history and editor isolation. No workflow change or numbered release. 99/106 upstream paths reconciled (source level); staging remains NOT BUILD READY.
