@@ -1102,9 +1102,16 @@ float4 effect(float2 uv, float4 color)
         {
             const Vec3 goal=hit+Vec3{0,offset,0};
             if(setPoseIKTarget(*graph,nodeId,goal,pole,true))
-            {step->ikGroundNormal=normal.normalized();step->ikGroundNormalValid=true;a->bentReady=false;return true;}
+            {
+                step->ikGroundNormal=normal.normalized();step->ikGroundNormalValid=true;
+                step->ikGroundEntity=hitId;
+                if(hitId)
+                    if(const auto* support=getSpatial(hitId))
+                        step->ikGroundAnchorValid=poseIKWorldToParent(support->world,hit,step->ikGroundAnchor);
+                a->bentReady=false;return true;
+            }
         }
-        step->ikSuspended=true;step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;step->ikGroundSampled=false;step->ikGroundNormalValid=false;a->bentReady=false;return false;
+        step->ikSuspended=true;step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;step->ikGroundSampled=false;step->ikGroundNormalValid=false;step->ikGroundEntity=0;step->ikGroundAnchorValid=false;a->bentReady=false;return false;
     }
     bool Space::actorPoseIKAutoGround(u32 id,const std::string& nodeId,bool contact,float above,float below,float offset,float minUp,u32 groups,bool lock,float maxDrift,float seconds,float blendSeconds)
     {
@@ -1156,16 +1163,38 @@ float4 effect(float2 uv, float4 color)
             step->ikGroundSampled=true;step->ikGroundDrop=referenceY-step->ikTarget.y;return true;
         }
         if(!poseIKPointValid(center)||!poseIKPointValid(pole))return false;
-        const bool retained=step->ikGroundMode&&step->ikGroundLocked&&!step->ikSuspended;
-        const Vec3 drift{center.x-step->ikTarget.x,0,center.z-step->ikTarget.z};
+        bool retained=step->ikGroundMode&&step->ikGroundLocked&&!step->ikSuspended;
+        const u32 supportId=step->ikGroundEntity;
+        Vec3 anchor=step->ikTarget;
+        const Vec3 localAnchor=step->ikGroundAnchor;
+        if(retained&&supportId)
+        {
+            const auto* support=getSpatial(supportId);
+            if(support&&step->ikGroundAnchorValid)
+            {
+                anchor=support->world.transformPoint(localAnchor);
+                Vec3 check;
+                retained=poseIKPointValid(anchor)&&poseIKWorldToParent(support->world,anchor,check);
+            }
+            else retained=false;
+        }
+        const Vec3 drift{center.x-anchor.x,0,center.z-anchor.z};
         const bool keep=retained&&drift.length()<=maxDrift;
         const float oldBlend=keep?step->ikGroundBlend:0.f;
-        if(keep){center.x=step->ikTarget.x;center.z=step->ikTarget.z;}
-        // Revalidate the locked surface every gameplay call. A miss drops
-        // the lock immediately; only deliberate contact release is blended.
+        const Vec3 reference=center;
+        if(keep){center.x=anchor.x;center.z=anchor.z;}
+        // Revalidate the predicted anchor every gameplay call. If the ray
+        // finds a different support, acquire under the animated reference
+        // instead of silently transferring the previous platform anchor.
         if(!actorPoseIKGround(id,nodeId,center,pole,above,below,offset,minUp,groups))return false;
+        const bool same=keep&&step->ikGroundEntity==supportId;
+        if(keep&&!same)
+            if(!actorPoseIKGround(id,nodeId,reference,pole,above,below,offset,minUp,groups))return false;
+        // Preserve the original local contact on the same support, rather
+        // than accumulating raycast precision error on every update.
+        if(same&&supportId&&step->ikGroundAnchorValid)step->ikGroundAnchor=localAnchor;
         step->ikGroundMode=true;step->ikGroundLocked=true;
-        step->ikGroundBlend=std::min(1.f,oldBlend+amount);
+        step->ikGroundBlend=std::min(1.f,(same?oldBlend:0.f)+amount);
         step->ikGroundSampled=true;step->ikGroundDrop=referenceY-step->ikTarget.y;
         return true;
     }

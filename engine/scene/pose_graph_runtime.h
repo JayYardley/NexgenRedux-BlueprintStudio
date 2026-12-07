@@ -22,6 +22,9 @@ namespace nx
         Vec3 ikTarget{},ikPole{},ikAuthoredPole{};
         bool ikWorld=false,ikSuspended=false;
         bool ikGroundMode=false,ikGroundLocked=false;
+        u32 ikGroundEntity=0;
+        Vec3 ikGroundAnchor{};
+        bool ikGroundAnchorValid=false;
         float ikGroundBlend=1;
         float ikGroundDrop=0;
         bool ikGroundSampled=false,ikGroundNormalValid=false;
@@ -203,7 +206,8 @@ namespace nx
         if(!step||!poseIKPointValid(target)||!poseIKPointValid(pole))return false;
         step->ikTarget=target;step->ikPole=pole;step->ikWorld=world;step->ikSuspended=false;
         step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;
-        step->ikGroundSampled=false;step->ikGroundNormalValid=false;step->ikGroundDrop=0;return true;
+        step->ikGroundSampled=false;step->ikGroundNormalValid=false;step->ikGroundDrop=0;
+        step->ikGroundEntity=0;step->ikGroundAnchorValid=false;return true;
     }
 
     inline bool setPoseIKAlignment(BoundPoseGraph& graph,const std::string& nodeId,const Vec3& soleAxis,float influence,float maxAngle)

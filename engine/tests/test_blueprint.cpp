@@ -298,6 +298,27 @@ NX_TEST(nativeGroundIKProbe)
         NX_EXPECT(space.actorPoseIKTarget(entity,"foot",{1,-1,0},{0,0,2}));
         NX_EXPECT(step&&!step->ikGroundMode&&!step->ikSuspended&&step->ikGroundBlend==1&&!step->ikGroundNormalValid);
         model.bones[0].place.x=0;
+        // A narrow supporting box moves and rotates under the locked foot.
+        const u32 platform=world.spawn({});
+        space.spatial(platform)->place={1.75f,0.25f,0};
+        auto* platformCollider=space.collider(platform);
+        platformCollider->shape=Shape3::Box;platformCollider->half={0.75f,0.25f,0.75f};platformCollider->wall=true;
+        space.transform(platform&0xFFFF);
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f));
+        NX_EXPECT(step&&step->ikGroundEntity==platform&&step->ikGroundAnchorValid&&fabsf(step->ikTarget.y-0.6f)<0.002f);
+        space.getSpatial(platform)->place.x+=0.25f;
+        space.transform(platform&0xFFFF);
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f));
+        NX_EXPECT(step&&step->ikGroundEntity==platform&&fabsf(step->ikTarget.x-2.25f)<0.002f);
+        space.getSpatial(platform)->turn=Quat::fromAngles({0,90,0});
+        space.transform(platform&0xFFFF);
+        const Vec3 predicted=space.getSpatial(platform)->world.transformPoint({0.25f,0.25f,0});
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f));
+        NX_EXPECT(step&&step->ikGroundEntity==platform&&fabsf(step->ikTarget.x-predicted.x)<0.002f&&fabsf(step->ikTarget.z-predicted.z)<0.002f);
+        space.getSpatial(platform)->place.x=20;
+        space.transform(platform&0xFFFF);
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.05f,0.1f));
+        NX_EXPECT(step&&step->ikGroundEntity==0&&!step->ikGroundAnchorValid&&fabsf(step->ikTarget.x-2)<0.002f&&fabsf(step->ikGroundBlend-0.5f)<0.002f);
         space.clearPoseGraph(entity);
         ModelBone pelvis=upper;snprintf(pelvis.name,sizeof(pelvis.name),"Pelvis");
         model.bones.push(pelvis);model.bones[0].parent=3;
