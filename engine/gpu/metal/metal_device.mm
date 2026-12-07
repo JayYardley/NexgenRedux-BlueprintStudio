@@ -55,11 +55,26 @@ namespace nx::gpu
         constexpr MTLPixelFormat kShadowFormat = MTLPixelFormatDepth32Float;
         constexpr MTLPixelFormat kStateFormat = MTLPixelFormatRGBA32Float;    // particles' places and speeds
         constexpr size_t kUniformBytes = 8u * 1024 * 1024;   // a frame's blocks of uniforms
-        constexpr size_t kBlockBytes = 2048;                 // room for the largest block
+        constexpr size_t kBlockBytes = 2048;                 // room for most blocks; a view's takes more
         constexpr u32 kNoBlock = 0xFFFFFFFFu;                // no room left in the frame's ring
         constexpr size_t kAlign = 256;                       // where each block may start
         constexpr size_t kCopyBytes = 4u * 1024 * 1024;      // a frame's copies, and particles' fresh
-        constexpr u32 kShadowSlices = 5;
+        constexpr size_t kFactorBytes = 1u * 1024 * 1024;    // a frame's tessellation factors: 8 bytes a triangle
+
+        // A float as a half, for tessellation factors (1 to 64, so no subnormals, infinities or rounding to worry about).
+        inline u16 toHalf(float f)
+        {
+            u32 bits;
+            memcpy(&bits, &f, 4);
+            const u32 sign = (bits >> 16) & 0x8000u;
+            const i32 exponent = static_cast<i32>((bits >> 23) & 0xFF) - 127 + 15;
+            if (exponent <= 0)
+            {
+                return static_cast<u16>(sign);
+            }
+            return static_cast<u16>(sign | (static_cast<u32>(exponent) << 10) | ((bits >> 13) & 0x3FFu));
+        }
+        constexpr u32 kShadowSlices = 6;   // the sun far, the sun near, a spotlight, a light all round in two, more lights' tiles
         constexpr u32 kSwarms = 16;
         constexpr u32 kFreshMost = 65536;
         constexpr u32 kImages = kSpaceBindings - kBlocks;   // pictures 4 to 18
@@ -167,8 +182,8 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
 
         struct Frame
         {
-            id<MTLBuffer> stream = nil, uniforms = nil, copies = nil;
-            size_t used = 0, copied = 0;
+            id<MTLBuffer> stream = nil, uniforms = nil, copies = nil, factors = nil;
+            size_t used = 0, copied = 0, factored = 0;
             // The scene as rays see it: its acceleration structure, each thing's place in it and record, and what the
             // shaders reach only through it (meshes' structures and buffers).
             id<MTLAccelerationStructure> scene = nil;
@@ -180,7 +195,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
 
         enum class Program : u8 { Mesh, MeshCopies, Shadow, ShadowCopies, Sky, Field, Count };
         constexpr u32 kPrograms = static_cast<u32>(Program::Count);
-        enum class Pass : u8 { Blur, Tonemap, Grade, Copy, Occlusion, Occlude, Reflect, Focus, Meter, Expose, Count };
+        enum class Pass : u8 { Blur, Tonemap, Grade, Copy, Occlusion, Occlude, Reflect, Focus, Meter, Expose, Scatter, Present, Count };
         constexpr u32 kPasses = static_cast<u32>(Pass::Count);
 
         // What a pipeline reads of each vertex.
@@ -201,11 +216,12 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
             u32 samples = 1;
             MTLPixelFormat depth = MTLPixelFormatInvalid;   // with stencil, where it is kDepthFormat
             bool points = false;
+            bool tess = false;        // vs is a post-tessellation vertex function, of triangles
 
             bool operator==(const PipelineKey& o) const
             {
                 return vs == o.vs && fs == o.fs && layout == o.layout && colors == o.colors && formats[0] == o.formats[0] && formats[1] == o.formats[1] &&
-                       blend == o.blend && write == o.write && samples == o.samples && depth == o.depth && points == o.points;
+                       blend == o.blend && write == o.write && samples == o.samples && depth == o.depth && points == o.points && tess == o.tess;
             }
         };
 
@@ -309,11 +325,13 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     }
                     freeShaders(m_flat);
                     freeShaders(m_depthCopyShaders);
+                    [m_tessVs release];
                     for (Frame& f : m_frames)
                     {
                         [f.stream release];
                         [f.uniforms release];
                         [f.copies release];
+                        [f.factors release];
                         [f.scene release];
                         [f.instances release];
                         [f.records release];
@@ -504,9 +522,9 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 }
             }
 
-            Texture createVolume(const u8* pixels, u32 size) override
+            Texture createVolume(const u8* pixels, u32 width, u32 height, u32 depth) override
             {
-                if (pixels == nullptr || size == 0 || size > 256 || (size & (size - 1)) != 0)
+                if (pixels == nullptr || width == 0 || height == 0 || depth == 0 || width > 2048 || height > 2048 || depth > 2048)
                 {
                     return {};
                 }
@@ -514,10 +532,10 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 {
                     TextureSlot t;
                     t.volume = true;
-                    t.fullWidth = t.fullHeight = size;
-                    t.info.width = t.info.height = size;
-                    t.info.bytes = static_cast<size_t>(size) * size * size * 4;
-                    t.texture = volume(pixels, size);
+                    t.fullWidth = t.info.width = width;
+                    t.fullHeight = t.info.height = height;
+                    t.info.bytes = static_cast<size_t>(width) * height * depth * 4;
+                    t.texture = volume(pixels, width, height, depth);
                     const Texture handle = t.texture ? m_textures.add(t) : Texture();
                     if (!handle)
                     {
@@ -984,6 +1002,14 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                         seeDepth();
                         pass(shadersOf(which), spaceImages(extra), at, nullptr, area, kReplace);
                     };
+                    // Light under skin, across and then up: the second gives skin its alpha back.
+                    if (look.scatter > 0)
+                    {
+                        const float across[kEffectValues] = { look.scatter, look.scatterWidth, 1, 0, 0 };
+                        const float up[kEffectValues] = { look.scatter, look.scatterWidth, 0, 1, 1 };
+                        run(Pass::Scatter, across, nullptr);
+                        run(Pass::Scatter, up, nullptr);
+                    }
                     if (look.occlusion > 0)
                     {
                         const float values[kEffectValues] = { look.occlusion, look.occlusionRadius };
@@ -995,7 +1021,8 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     }
                     if (look.reflections > 0)
                     {
-                        const float values[kEffectValues] = { look.reflections };
+                        float values[kEffectValues];
+                        look.reflectValues(values);
                         run(Pass::Reflect, values, nullptr);
                     }
                     if (look.focus > 0 && look.focusBlur > 0)
@@ -1057,7 +1084,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     {
                         spill(m_hdr, &m_hdr, hdr.threshold, hdr.spread, hdr.bloom, area);
                     }
-                    const float values[kEffectValues] = { hdr.exposure > 0 ? hdr.exposure : 1 };
+                    const float values[kEffectValues] = { hdr.exposure > 0 ? hdr.exposure : 1, m_hdr10 ? m_most : 1, hdr.plain ? 1.0f : 0.0f };
                     pass(m_passes[static_cast<u32>(Pass::Tonemap)], imagesOf(m_hdr), setValues(values, 0, {}), nullptr, {}, kReplace, area);
                 }
             }
@@ -1329,7 +1356,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 }
                 @autoreleasepool
                 {
-                    if (w != m_width || h != m_height || m_screen == nil)
+                    if (w != m_width || h != m_height || m_screen == nil || m_hdr10 != m_hdr10Wanted)
                     {
                         if (m_lastCommands)
                         {
@@ -1352,6 +1379,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     Frame& f = m_frames[m_frame];
                     f.used = 0;
                     f.copied = 0;
+                    f.factored = 0;
                     f.traced = false;
                     m_inFrame = true;
                     m_viewDrawn = false;
@@ -1476,10 +1504,26 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     {
                         id<MTLTexture> shown = [drawable texture];
                         const NSUInteger w = [shown width] < m_width ? [shown width] : m_width, h = [shown height] < m_height ? [shown height] : m_height;
-                        id<MTLBlitCommandEncoder> blit = [m_commands blitCommandEncoder];
-                        [blit copyFromTexture:m_screen sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(w, h, 1)
-                                    toTexture:shown destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
-                        [blit endEncoding];
+                        if (m_hdr10 && [shown pixelFormat] == kBrightFormat && passShaders(Pass::Present))
+                        {
+                            // As light, 1 for white, up to the most the display shows.
+                            Work into;
+                            into.texture = shown;
+                            into.format = kBrightFormat;
+                            into.width = static_cast<u32>([shown width]);
+                            into.height = static_cast<u32>([shown height]);
+                            Images images = defaults();
+                            images.set(4, m_screen, sampler(Filter::Nearest, Wrap::Clamp, 0, false));
+                            const float values[kEffectValues] = { m_paperWhite, m_most, 1 };
+                            pass(m_passes[static_cast<u32>(Pass::Present)], images, setValues(values, 0, {}), &into, {}, kReplace);
+                        }
+                        else
+                        {
+                            id<MTLBlitCommandEncoder> blit = [m_commands blitCommandEncoder];
+                            [blit copyFromTexture:m_screen sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(w, h, 1)
+                                        toTexture:shown destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+                            [blit endEncoding];
+                        }
                         [m_commands presentDrawable:drawable];
                     }
                     dispatch_semaphore_t inflight = m_inflight;
@@ -1593,6 +1637,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 {
                     ViewUniforms u;
                     fillView(u, view, false);   // the shadow map's rows go down, as Direct3D's do
+                    m_eye = Vec3(u.eye[0], u.eye[1], u.eye[2]);
                     m_swarmViewProjection = u.viewProjection;
                     m_swarmRight = view.right.normalized();
                     m_swarmUp = view.up.normalized();
@@ -1607,11 +1652,14 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                         u.rayInfo[0] = u.rayInfo[1] = 0;   // nothing to trace this frame
                     }
                     m_skyPicture = sky ? view.skyPicture : Texture();
+                    const TextureSlot* clusters = view.clusters ? m_textures.get(view.clusters) : nullptr;
+                    m_clusterMap = clusters && !clusters->volume ? view.clusters : Texture();
+                    u.clusters[0] = m_clusterMap ? 1.0f : 0.0f;
                     const TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
                     m_secondProbePicture=sky&&second&&m_dualProbeFine?view.secondProbePicture:Texture{};
                     const auto extended=probeViewUniforms(u,view,static_cast<bool>(m_secondProbePicture),
                         second?mipsOf(second->info.width,second->info.height):0.f);
-                    static_assert(sizeof(ProbeViewUniforms)<=kBlockBytes,"dual probe view exceeds uniform block");
+
                     m_viewOffset = uniforms(&extended, sizeof(extended));
                     // Nearer than all that was drawn before it: drawing begins again, its depth cleared.
                     endScreen();
@@ -1638,8 +1686,14 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     const EffectSlot* effect = draw.effect && !m_shadowing && !m_copies ? m_effects.get(draw.effect) : nullptr;
                     effect = effect && effect->kind == EffectKind::Surface ? effect : nullptr;
                     const Layout layout = m_copies ? Layout::MeshCopies : Layout::Mesh;
+                    const bool tess = draw.tessellate > 0 && m_tessVs && !m_shadowing && !effect && !m_copies && count >= 3;
                     PipelineKey key = m_shadowing ? shadowKey(m_space[static_cast<u32>(program)], layout)
                                                   : screenKey(effect ? effect->shaders : m_space[static_cast<u32>(program)], layout, static_cast<u32>(draw.blend));
+                    if (tess)
+                    {
+                        key.vs = m_tessVs;
+                        key.tess = true;
+                    }
                     id<MTLRenderPipelineState> chosen = pipeline(key);
                     if (chosen == nil)
                     {
@@ -1659,7 +1713,22 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                         return;
                     }
                     const Texture maps[4] = { draw.normalMap, draw.materialMap, draw.emissiveMap, draw.occlusionMap };
-                    bindImages(m_encoder, spaceImagesFor(*texture, draw.repeat, draw.physical ? maps : nullptr, draw.volume, effect));
+                    // A reflection box's picture in the sky's place.
+                    const Texture viewSky = m_skyPicture;
+                    if (draw.reflection && m_textures.get(draw.reflection))
+                    {
+                        m_skyPicture = draw.reflection;
+                    }
+                    Images images = spaceImagesFor(*texture, draw.repeat, draw.physical ? maps : nullptr, draw.volume, effect);
+                    m_skyPicture = viewSky;
+                    if (tess)
+                    {
+                        // Tessellation's height map, where particles' places are in theirs.
+                        const TextureSlot* h = draw.heightMap ? m_textures.get(draw.heightMap) : nullptr;
+                        h = h && !h->volume ? h : m_textures.get(m_white);
+                        images.set(16, h->texture, sampler(Filter::Linear, Wrap::Repeat, 0, [h->texture mipmapLevelCount] > 1));
+                    }
+                    bindImages(m_encoder, images);
                     bindBlocks(m_encoder, m_viewOffset, object, 0, values);
                     [m_encoder setVertexBuffer:m->vertices offset:0 atIndex:kMetalVertices];
                     if (!m_shadowing)
@@ -1679,8 +1748,55 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                         [m_encoder setVertexBuffer:f.copies offset:f.copied atIndex:kMetalCopies];
                         f.copied += (bytes + 15) / 16 * 16;
                     }
-                    [m_encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:count indexType:MTLIndexTypeUInt16 indexBuffer:m->indices
-                                   indexBufferOffset:static_cast<NSUInteger>(draw.first) * sizeof(u16) instanceCount:copies];
+                    if (tess)
+                    {
+                        // Metal has no stage to choose how finely each triangle is cut: the CPU does, as the control
+                        // shaders elsewhere do, from the mesh's own vertices (which it shares with the GPU).
+                        Frame& f = m_frames[m_frame];
+                        const u32 patches = count / 3;
+                        const size_t bytes = static_cast<size_t>(patches) * 8;
+                        if (f.factored + bytes > kFactorBytes)
+                        {
+                            m_current.rejected++;
+                            return;
+                        }
+                        const MeshVertex* vertices = static_cast<const MeshVertex*>([m->vertices contents]);
+                        const u16* indices = static_cast<const u16*>([m->indices contents]) + draw.first;
+                        u16* out = reinterpret_cast<u16*>(static_cast<u8*>([f.factors contents]) + f.factored);
+                        const float most = u.tessellation[0], nearest = u.tessellation[1], none = u.tessellation[2];
+                        const auto factor = [&](const Vec3& a, const Vec3& b)
+                        {
+                            const float far = ((a + b) * 0.5f - m_eye).length();
+                            float t = (none - far) / std::max(none - nearest, 0.001f);
+                            t = t < 0 ? 0 : t > 1 ? 1 : t;
+                            const float pieces = most * t;
+                            return pieces < 1 ? 1.0f : pieces > 64 ? 64.0f : pieces;
+                        };
+                        for (u32 p = 0; p < patches; p++)
+                        {
+                            Vec3 at[3];
+                            for (u32 k = 0; k < 3; k++)
+                            {
+                                const MeshVertex& v = vertices[indices[p * 3 + k]];
+                                at[k] = u.world.transformPoint(Vec3(v.x, v.y, v.z));
+                            }
+                            const float e0 = factor(at[1], at[2]), e1 = factor(at[2], at[0]), e2 = factor(at[0], at[1]);
+                            out[p * 4 + 0] = toHalf(e0);
+                            out[p * 4 + 1] = toHalf(e1);
+                            out[p * 4 + 2] = toHalf(e2);
+                            out[p * 4 + 3] = toHalf((e0 + e1 + e2) / 3.0f);
+                        }
+                        [m_encoder setTessellationFactorBuffer:f.factors offset:f.factored instanceStride:0];
+                        f.factored += (bytes + 15) / 16 * 16;
+                        [m_encoder drawIndexedPatches:3 patchStart:0 patchCount:patches patchIndexBuffer:nil patchIndexBufferOffset:0
+                              controlPointIndexBuffer:m->indices controlPointIndexBufferOffset:static_cast<NSUInteger>(draw.first) * sizeof(u16)
+                                        instanceCount:1 baseInstance:0];
+                    }
+                    else
+                    {
+                        [m_encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:count indexType:MTLIndexTypeUInt16 indexBuffer:m->indices
+                                       indexBufferOffset:static_cast<NSUInteger>(draw.first) * sizeof(u16) instanceCount:copies];
+                    }
                     m_current.draws++;
                     m_current.triangles += count / 3 * copies;
                 }
@@ -1705,6 +1821,8 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
             }
 
             bool copiesAtOnce() const override { return true; }
+            bool hazes() const override { return true; }
+            bool reflectionBoxes() const override { return true; }
             u32 lightsPerMesh() const override { return 8; }
 
             bool drawSky() override
@@ -1721,7 +1839,10 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
 
             u32 shadowLayers() const override { return 3; }
             bool pointShadows() const override { return true; }
+            u32 viewLights() const override { return kLights; }
+            u32 shadowTiles() const override { return kShadowTiles; }
             bool rayTracing() const override { return m_rays; }
+            bool tessellates() const override { return m_tessVs != nil; }
 
             // The scene as rays see it this frame: each thing's triangles in a structure of their own (made once, or
             // again each frame for a mesh that moves), and this frame's of them all, where each is.
@@ -1746,16 +1867,18 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
             bool beginShadows(const Mat4& viewProjection, u32 layer) override
             {
                 NX_ASSERT(m_inFrame && !m_shadowing);
-                if (layer >= 9 || m_shadowMap == nil)
+                if (layer >= 9 + kShadowTiles || m_shadowMap == nil)
                 {
                     return false;
                 }
                 @autoreleasepool
                 {
-                    const u32 face = layer >= 3 ? layer - 3 : 0;
-                    const int tile = layer >= 3 ? static_cast<int>(face % 4) : -1;
-                    const bool clear = layer < 3 || face % 4 == 0;
-                    const u32 slice = layer >= 3 ? 3 + face / 4 : layer;
+                    // From 9, more lights' tiles, each a sixteenth of the sixth.
+                    const u32 face = layer >= 3 && layer < 9 ? layer - 3 : 0;
+                    const int tile = layer >= 9 ? static_cast<int>(layer - 9) : layer >= 3 ? static_cast<int>(face % 4) : -1;
+                    const int split = layer >= 9 ? 4 : 2;
+                    const bool clear = layer < 3 || (layer < 9 && face % 4 == 0) || (layer >= 9 && tile == 0);
+                    const u32 slice = layer >= 9 ? 5 : layer >= 3 ? 3 + face / 4 : layer;
                     ViewUniforms u;
                     memset(static_cast<void*>(&u), 0, sizeof(u));
                     u.viewProjection = viewProjection;
@@ -1770,9 +1893,9 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     m_encoder = [[m_commands renderCommandEncoderWithDescriptor:d] retain];
                     m_bound = nil;
                     m_raysBound = false;
-                    const double size = tile < 0 ? kShadowSize : kShadowSize / 2;
-                    const double x = tile < 0 ? 0.0 : (tile % 2) * (kShadowSize / 2);
-                    const double y = tile < 0 ? 0.0 : (tile / 2) * (kShadowSize / 2);
+                    const double size = tile < 0 ? kShadowSize : kShadowSize / split;
+                    const double x = tile < 0 ? 0.0 : (tile % split) * (kShadowSize / split);
+                    const double y = tile < 0 ? 0.0 : (tile / split) * (kShadowSize / split);
                     m_shadowViewport = (MTLViewport){ x, y, size, size, 0, 1 };
                     m_shadowing = true;
                     return true;
@@ -1798,7 +1921,8 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 }
                 @autoreleasepool
                 {
-                    const size_t size = static_cast<size_t>(m_width) * m_height * 4;
+                    const size_t pixel = m_hdr10 ? 8 : 4;   // halves, on a display with more than white
+                    const size_t size = static_cast<size_t>(m_width) * m_height * pixel;
                     id<MTLBuffer> read = [m_device newBufferWithLength:size options:MTLResourceStorageModeShared];
                     if (read == nil)
                     {
@@ -1807,12 +1931,20 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     id<MTLCommandBuffer> once = [m_queue commandBuffer];
                     id<MTLBlitCommandEncoder> blit = [once blitCommandEncoder];
                     [blit copyFromTexture:m_screen sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(m_width, m_height, 1)
-                                 toBuffer:read destinationOffset:0 destinationBytesPerRow:m_width * 4 destinationBytesPerImage:size];
+                                 toBuffer:read destinationOffset:0 destinationBytesPerRow:m_width * pixel destinationBytesPerImage:size];
                     [blit endEncoding];
                     [once commit];
                     [once waitUntilCompleted];
                     const u8* from = static_cast<const u8*>([read contents]);
-                    for (size_t i = 0; i < static_cast<size_t>(m_width) * m_height; i++)
+                    if (m_hdr10)
+                    {
+                        halvesToRgba8(static_cast<const u16*>([read contents]), pixels, m_width * m_height * 4);
+                        for (size_t i = 0; i < static_cast<size_t>(m_width) * m_height; i++)
+                        {
+                            pixels[i * 4 + 3] = 255;
+                        }
+                    }
+                    for (size_t i = 0; !m_hdr10 && i < static_cast<size_t>(m_width) * m_height; i++)
                     {
                         pixels[i * 4 + 0] = from[i * 4 + 2];   // b, g, r, a to r, g, b, a
                         pixels[i * 4 + 1] = from[i * 4 + 1];
@@ -1837,6 +1969,37 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 m_layer.displaySyncEnabled = wait && !m_window->hidden ? YES : NO;
             }
 
+            // A display with more than white (EDR): how many times white it can show. Its nits aren't said: white is
+            // counted as 200, the brightest as so many times that.
+            float headroom() const
+            {
+                NSScreen* screen = [[m_view window] screen] ? [[m_view window] screen] : [NSScreen mainScreen];
+                return screen ? static_cast<float>([screen maximumPotentialExtendedDynamicRangeColorComponentValue]) : 1.0f;
+            }
+
+            bool hdrDisplay(float& peak, float& white) override
+            {
+                const float times = headroom();
+                white = 200;
+                peak = times * white;
+                return times > 1.0f;
+            }
+
+            bool setHdrOutput(bool on, float white, float peak) override
+            {
+                if (on && headroom() <= 1.0f)
+                {
+                    return false;
+                }
+                m_hdr10Wanted = on;
+                m_paperWhite = white > 0 ? white : 200;
+                m_peak = peak > m_paperWhite ? peak : m_paperWhite;
+                m_most = hdrMost(m_paperWhite, m_peak);
+                return true;
+            }
+
+            bool hdrOutput() const override { return m_hdr10Wanted; }
+
         private:
             // --- Starting ---
 
@@ -1847,7 +2010,8 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     f.stream = [m_device newBufferWithLength:kStreamVertices * sizeof(Vertex) options:MTLResourceStorageModeShared];
                     f.uniforms = [m_device newBufferWithLength:kUniformBytes options:MTLResourceStorageModeShared];
                     f.copies = [m_device newBufferWithLength:kCopyBytes options:MTLResourceStorageModeShared];
-                    if (f.stream == nil || f.uniforms == nil || f.copies == nil)
+                    f.factors = [m_device newBufferWithLength:kFactorBytes options:MTLResourceStorageModeShared];
+                    if (f.stream == nil || f.uniforms == nil || f.copies == nil || f.factors == nil)
                     {
                         return false;
                     }
@@ -1891,7 +2055,17 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 freeWorks();
                 [m_screen release];
                 [m_depth release];
-                m_screen = picture(kScreenFormat, w, h, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
+                // On a display with more than white, light as it is, as the layer is then.
+                m_hdr10 = m_hdr10Wanted;
+                m_layer.pixelFormat = m_hdr10 ? kBrightFormat : kScreenFormat;
+                m_layer.wantsExtendedDynamicRangeContent = m_hdr10 ? YES : NO;
+                CGColorSpaceRef linear = m_hdr10 ? CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB) : nullptr;
+                m_layer.colorspace = linear;
+                if (linear)
+                {
+                    CGColorSpaceRelease(linear);
+                }
+                m_screen = picture(screenFormat(), w, h, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
                 m_depth = picture(kDepthFormat, w, h, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
                 m_width = w;
                 m_height = h;
@@ -2242,6 +2416,21 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     }
                 }
                 m_dualProbeFine=createDualProbeShaders();
+                // Tessellation: the mesh's evaluation shader as a post-tessellation vertex function. None is no fault.
+                {
+                    const char* parts[4] = { kMeshCommon, kMeshTessFactor, kMeshTessEvaluationMetalIn, kMeshTessEvaluation };
+                    const std::string source = vulkanShader(parts, 4);
+                    std::vector<u32> words;
+                    std::string msl;
+                    if (compileEvaluation(source.c_str(), words, error, sizeof(error)) && toMetalEvaluation(words, msl, error, sizeof(error)))
+                    {
+                        m_tessVs = function(msl, error, sizeof(error));
+                    }
+                    if (m_tessVs == nil)
+                    {
+                        NX_WARN("metal: tessellation's shader wouldn't compile, so it is off: %.1500s", error);
+                    }
+                }
                 // The shadow map: the sun far and near, a spotlight, and a light all round's six faces in two more.
                 MTLTextureDescriptor* map = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kShadowFormat width:kShadowSize height:kShadowSize mipmapped:NO];
                 map.textureType = MTLTextureType2DArray;
@@ -2257,7 +2446,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 m_shadowSampler = [m_device newSamplerStateWithDescriptor:compare];
                 // A volume of one white pixel, for draws that have none.
                 const u8 white[4] = { 255, 255, 255, 255 };
-                m_volume = volume(white, 1);
+                m_volume = volume(white, 1, 1, 1);
                 if (m_shadowMap == nil || m_shadowSampler == nil || m_volume == nil)
                 {
                     return false;
@@ -2292,7 +2481,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     return false;
                 }
                 m_passTried[p] = true;
-                static const char* const kEntries[] = { "occlusionPs", "occludePs", "reflectPs", "focusPs", "meterPs", "exposePs" };
+                static const char* const kEntries[] = { "occlusionPs", "occludePs", "reflectPs", "focusPs", "meterPs", "exposePs", "scatterPs" };
                 const char* vertex[2] = { kMeshCommon, kScreenVertex };
                 const char* fragment[4] = { "#version 330 core\n", "", "", "" };
                 std::string main;
@@ -2302,6 +2491,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 case Pass::Tonemap: fragment[1] = kTonemapFragment; break;
                 case Pass::Grade: fragment[1] = kGradeFragment; break;
                 case Pass::Copy: fragment[1] = kCopyFragment; break;
+                case Pass::Present: fragment[1] = kPresentFragment; break;
                 default:
                     main = std::string("\nvoid main() { result = ") + kEntries[p - static_cast<u32>(Pass::Occlusion)] + "(at); }\n";
                     fragment[1] = kEffectGlslWords;
@@ -2454,6 +2644,17 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 {
                     d.inputPrimitiveTopology = MTLPrimitiveTopologyClassPoint;
                 }
+                if (key.tess)
+                {
+                    // Each triangle a patch of three of the mesh's vertices, cut as the factors the CPU wrote say.
+                    d.vertexDescriptor.layouts[kMetalVertices].stepFunction = MTLVertexStepFunctionPerPatchControlPoint;
+                    d.tessellationPartitionMode = MTLTessellationPartitionModeFractionalOdd;
+                    d.maxTessellationFactor = 64;
+                    d.tessellationFactorFormat = MTLTessellationFactorFormatHalf;
+                    d.tessellationFactorStepFunction = MTLTessellationFactorStepFunctionPerPatch;
+                    d.tessellationControlPointIndexType = MTLTessellationControlPointIndexTypeUInt16;
+                    d.tessellationOutputWindingOrder = MTLWindingCounterClockwise;
+                }
                 NSError* why = nil;
                 id<MTLRenderPipelineState> state = [m_device newRenderPipelineStateWithDescriptor:d error:&why];
                 if (state == nil)
@@ -2531,16 +2732,18 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 return [m_device newTextureWithDescriptor:d];
             }
 
-            id<MTLTexture> volume(const u8* pixels, u32 size)
+            id<MTLTexture> volume(const u8* pixels, u32 width, u32 height, u32 depth)
             {
                 MTLTextureDescriptor* d = [[MTLTextureDescriptor new] autorelease];
                 d.textureType = MTLTextureType3D;
                 d.pixelFormat = MTLPixelFormatRGBA8Unorm;
-                d.width = d.height = d.depth = size;
+                d.width = width;
+                d.height = height;
+                d.depth = depth;
                 d.usage = MTLTextureUsageShaderRead;
                 d.storageMode = MTLStorageModePrivate;
                 id<MTLTexture> t = [m_device newTextureWithDescriptor:d];
-                const size_t bytes = static_cast<size_t>(size) * size * size * 4;
+                const size_t bytes = static_cast<size_t>(width) * height * depth * 4;
                 id<MTLBuffer> staging = t ? [m_device newBufferWithBytes:pixels length:bytes options:MTLResourceStorageModeShared] : nil;
                 if (staging == nil)
                 {
@@ -2549,7 +2752,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 }
                 id<MTLCommandBuffer> once = [m_queue commandBuffer];
                 id<MTLBlitCommandEncoder> blit = [once blitCommandEncoder];
-                [blit copyFromBuffer:staging sourceOffset:0 sourceBytesPerRow:size * 4 sourceBytesPerImage:static_cast<size_t>(size) * size * 4 sourceSize:MTLSizeMake(size, size, size)
+                [blit copyFromBuffer:staging sourceOffset:0 sourceBytesPerRow:width * 4 sourceBytesPerImage:static_cast<size_t>(width) * height * 4 sourceSize:MTLSizeMake(width, height, depth)
                            toTexture:t destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
                 [blit endEncoding];
                 [once commit];
@@ -2640,7 +2843,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     return m_copyFine;
                 }
                 m_copyTried = true;
-                m_copyFine = passShaders(Pass::Blur) && passShaders(Pass::Copy) && makeWork(m_copy, kScreenFormat, m_width, m_height);
+                m_copyFine = passShaders(Pass::Blur) && passShaders(Pass::Copy) && makeWork(m_copy, screenFormat(), m_width, m_height);
                 u32 width = m_width, height = m_height;
                 for (Work& b : m_blurs)
                 {
@@ -2659,7 +2862,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 }
                 m_workTried = true;
                 m_workFine = true;
-                for (u32 p = static_cast<u32>(Pass::Occlusion); p <= static_cast<u32>(Pass::Expose) && m_workFine; p++)
+                for (u32 p = static_cast<u32>(Pass::Occlusion); p <= static_cast<u32>(Pass::Scatter) && m_workFine; p++)
                 {
                     m_workFine = passShaders(static_cast<Pass>(p));
                 }
@@ -2766,7 +2969,7 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
             void drawToScreen()
             {
                 m_color = m_hdrOn ? m_hdr.texture : m_screen;
-                m_colorFormat = m_hdrOn ? kBrightFormat : kScreenFormat;
+                m_colorFormat = m_hdrOn ? kBrightFormat : screenFormat();
                 m_drawDepth = m_depth;
             }
 
@@ -2833,7 +3036,10 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
             {
                 Frame& f = m_frames[m_frame];
                 const size_t at = (f.used + kAlign - 1) / kAlign * kAlign;
-                if (at + kBlockBytes > kUniformBytes)
+                // Most blocks fit in kBlockBytes; a view's, with all its lights, takes more. Whatever is bound where the
+                // view's block goes can be read as far as a view's, so that much is left free at the end.
+                const size_t room = size > kBlockBytes ? (size + kAlign - 1) / kAlign * kAlign : kBlockBytes;
+                if (at + room + sizeof(ProbeViewUniforms) > kUniformBytes)
                 {
                     if (f.used < kUniformBytes)
                     {
@@ -2843,9 +3049,9 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                     return kNoBlock;
                 }
                 u8* to = static_cast<u8*>([f.uniforms contents]) + at;
-                memset(to, 0, kBlockBytes);
+                memset(to, 0, room);
                 memcpy(to, data, size);
-                f.used = at + kBlockBytes;
+                f.used = at + room;
                 return static_cast<u32>(at);
             }
 
@@ -2929,6 +3135,11 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 {
                     const auto* second=m_textures.get(m_secondProbePicture);
                     if(second&&!second->volume)images.set(12,second->texture,sampler(Filter::Linear,Wrap::Repeat,0,second->mips>1));
+                }
+                // Each part of the view's lights, where particles' speeds are in theirs: read pixel by pixel.
+                if (const TextureSlot* c = m_clusterMap ? m_textures.get(m_clusterMap) : nullptr)
+                {
+                    images.set(17, c->texture, sampler(Filter::Nearest, Wrap::Clamp, 0, false));
                 }
                 return images;
             }
@@ -3052,6 +3263,23 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
                 copyInto(m_color, &m_copy);
             }
 
+            bool keepPicture(Texture handle) override
+            {
+                TextureSlot* t = m_textures.get(handle);
+                if (!readable() || t == nullptr || t->depth == nil || t->info.width != m_width || t->info.height != m_height)
+                {
+                    return false;
+                }
+                endScreen();
+                Work kept;
+                kept.texture = t->texture;
+                kept.format = kTargetFormat;
+                kept.width = t->info.width;
+                kept.height = t->info.height;
+                copyInto(m_color, &kept);
+                return true;
+            }
+
             // How far away each pixel is, copied where effects can read it.
             void seeDepth()
             {
@@ -3142,6 +3370,9 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
             // What is being drawn into: the screen's, a picture's, the float picture or many samples.
             id<MTLTexture> m_color = nil, m_drawDepth = nil;
             MTLPixelFormat m_colorFormat = kScreenFormat;
+            bool m_hdr10 = false, m_hdr10Wanted = false;   // on a display with more than white, light as it is
+            float m_paperWhite = 200, m_peak = 1000, m_most = 1;
+            MTLPixelFormat screenFormat() const { return m_hdr10 ? kBrightFormat : kScreenFormat; }
             Texture m_drawing;
             u32 m_screenWidth = 0, m_screenHeight = 0;
             u32 m_width = 0, m_height = 0;
@@ -3174,12 +3405,15 @@ fragment float depthCopy(Out in [[stage_in]], depth2d<float> depth [[texture(0)]
 
             // Space.
             Shaders m_space[kPrograms];
+            id<MTLFunction> m_tessVs = nil;   // the mesh's post-tessellation vertex function, with Mesh's fragment shader
+            Vec3 m_eye;                       // the view's, for tessellation factors
             id<MTLTexture> m_shadowMap = nil, m_volume = nil;
             id<MTLSamplerState> m_shadowSampler = nil;
             MTLViewport m_shadowViewport = {};
             u32 m_viewOffset = 0;
             Texture m_skyPicture,m_secondProbePicture;
             bool m_dualProbeFine=false;
+            Texture m_clusterMap;   // each part of the view's lights, where there are many
             Scissor m_area;
             bool m_shadowing = false;
             const MeshCopy* m_copies = nullptr;
