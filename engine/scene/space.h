@@ -964,6 +964,17 @@ namespace nx
         bool editorMeshBounds(u32 id,Vec3& low,Vec3& high);
         // Read-only editor skeleton inspection, evaluated by the same pose path as skinning.
         u32 editorBonePositions(u32 id,Vec3 (&out)[kModelBones]);
+        // Temporary editor-only pose; the caller's locals must outlive the scope.
+        // Never changes the model, animation transport or graph.
+        class EditorPoseScope : NonCopyable
+        {
+        public:
+            EditorPoseScope(Space& space,u32 id,const ModelData* model,const BonePose* locals,u32 count);
+            ~EditorPoseScope();
+            explicit operator bool() const{return m_space!=nullptr;}
+        private:
+            Space* m_space=nullptr;
+        };
         float editorBlendDuration(u32 id);
         Vec3 cameraPlace() const { return m_from; }
         // Select one unambiguous camera under this specific live actor, not by global name.
@@ -1532,6 +1543,12 @@ namespace nx
         gpu::EditorLightingLook m_editorLighting; // optional private viewport post effects
         bool m_editorGrid = false; // native depth-tested reference grid, editor previews only
         float m_editorGridHeight = 0,m_editorGridX=0,m_editorGridZ=0;
+    private:
+        const BonePose* m_editorPoseLocals=nullptr;
+        const ModelData* m_editorPoseModel=nullptr;
+        u32 m_editorPoseEntity=0;
+        void clearEditorPose();
+    public:
         u32 m_editorColliderEntity = 0; // Selected preview entity, optionally including attached components.
         bool m_editorColliderChildren = false;
         bool m_showShapes = false;      // colliders drawn as lines: grey walls, green bodies, blue walkers, orange ragdolls, yellow areas

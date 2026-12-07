@@ -132,6 +132,16 @@ namespace nx
             m_target=identity(target);m_source=identity(source);m_clip=clip;m_baked.ptr=baked.release();
             error.clear();return true;
         }
+        bool destinationLocals(const ModelData& target,BonePose (&out)[kModelBones]) const
+        {
+            if(!ready()||m_target!=identity(target)||target.bones.count()!=m_baked->bones.count()||
+               !target.bones.count()||target.bones.count()>kModelBones)return false;
+            for(u32 i=0;i<target.bones.count();++i)
+                if(target.bones[i].parent!=m_baked->bones[i].parent||
+                   !memchr(target.bones[i].name,0,sizeof(target.bones[i].name))||
+                   strcmp(target.bones[i].name,m_baked->bones[i].name))return false;
+            m_baked->sample(0,time,out);return true;
+        }
         bool seek(const ModelData& source,float seconds)
         {
             if(!ready()||m_source!=identity(source)||!std::isfinite(seconds)||m_clip>=source.animations.count())return false;

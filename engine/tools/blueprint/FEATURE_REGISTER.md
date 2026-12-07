@@ -1160,3 +1160,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget preview dependency audit repair (development)
 
 - Exact 0981c68 Quick 47827276244 failed in CheckSelfContained before compilation because app/studio_retarget_preview.h used cstdint and memory, absent from the engine header allowlist; Windows 47827276379 compiled successfully and was in runtime regression when inspected. Replace those headers with allowed stdint.h and a non-copyable native create/destroy owner, retaining automatic failure/exit cleanup and single ownership transfer. No allowlist relaxation, feature removal, catalogue or release changes. Exact new CI pending; mesh preview and persistence remain outstanding.
+
+### Skinned destination retarget preview (development)
+
+- Exact 85a684a Quick 47828066909 passed; Windows 47828066844 running at review. Add native skinned destination preview toggle alongside existing skeleton comparison. Expose baked destination locals after identity/count/hierarchy checks; apply only in scoped editor render using the selected entity/model, with bent-buffer invalidation on entry/exit. Preserve existing mesh/material/lighting and animation transport, no shared mutation, per-actor persistent allocation or new catalogue entries. Fallback to comparison if mesh absent or pose invalid. Regression verifies native pose and skinned bounds under scoped override, restoration and nested/invalid rejection. Source mesh, persistence and export remain outstanding. Exact CI and interactive acceptance pending; no numbered release.

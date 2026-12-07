@@ -148,6 +148,10 @@ NX_TEST(nativeRetargetPrivatePreview)
     NX_EXPECT(preview.seek(from,0.5f));
     NX_EXPECT(fabsf(preview.donor.joints[0].x-0.5f)<0.002f&&fabsf(preview.destination.joints[0].x-0.5f)<0.002f);
     NX_EXPECT(preview.destination.count==3&&preview.destination.parents[2]==1);
+    BonePose bakedLocals[kModelBones];
+    NX_EXPECT(preview.destinationLocals(to,bakedLocals)&&fabsf(bakedLocals[0].place.x-0.5f)<0.002f);
+    NX_EXPECT(!preview.destinationLocals(from,bakedLocals));
+    to.bones[2].parent=0;NX_EXPECT(!preview.destinationLocals(to,bakedLocals));to.bones[2].parent=1;
     NX_EXPECT(!preview.seek(from,NAN)&&preview.time==0.5f);
     preview.playing=true;preview.loop=false;
     NX_EXPECT(preview.advance(from,2)&&preview.time==1&&!preview.playing);
@@ -690,6 +694,17 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(studioSeekAnimation(look,1)&&space.editorBonePositions(entity,positions)==2);
     NX_EXPECT(fabsf(positions[0].x-4)<0.001f&&fabsf(positions[0].y-4)<0.001f&&fabsf(positions[1].y-8)<0.001f);
     NX_EXPECT(studioSeekAnimation(look,2)&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-10)<0.001f);
+    {
+        BonePose overridePose[kModelBones];model.sample(-1,0,overridePose);
+        overridePose[0].place={0,0,0};overridePose[1].place={0,3,0};
+        Space::EditorPoseScope invalid(space,entity,&model,overridePose,1);
+        NX_EXPECT(!invalid);
+        Space::EditorPoseScope scoped(space,entity,&model,overridePose,2);
+        NX_EXPECT(scoped&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-7)<0.001f);
+        Space::EditorPoseScope nested(space,entity,&model,overridePose,2);
+        NX_EXPECT(!nested&&look->time==2&&look->animation==0);
+    }
+    NX_EXPECT(!look->bentReady&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-10)<0.001f);
     NX_EXPECT(!studioSelectBlend(space,entity,0,0,0,0.5f));
     NX_EXPECT(studioSelectBlend(space,entity,0,1,0.5f,0.5f));
     NX_EXPECT(fabsf(studioBlendDuration(look)-1.5f)<0.001f);
@@ -750,6 +765,14 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     ModelWeight weight{};weight.bones[0]=1;weight.weights[0]=255;model.weights.push(weight);
     Vec3 low,high;
     NX_EXPECT(space.editorMeshBounds(entity,low,high)&&fabsf(low.y-7)<0.001f&&fabsf(high.y-7)<0.001f);
+    {
+        BonePose overridePose[kModelBones];model.sample(-1,0,overridePose);
+        overridePose[0].place={0,0,0};overridePose[1].place={0,5,0};
+        Space::EditorPoseScope scoped(space,entity,&model,overridePose,2);
+        NX_EXPECT(scoped&&space.editorMeshBounds(entity,low,high)&&fabsf(low.y-9)<0.001f);
+        NX_EXPECT(look->poseGraph&&fabsf(look->poseGraph->playback.phase-0.5f)<0.001f);
+    }
+    NX_EXPECT(space.editorMeshBounds(entity,low,high)&&fabsf(low.y-7)<0.001f);
     auto invalid=pose;invalid.nodes[0].clip="absent";
     NX_EXPECT(!space.setPoseGraph(entity,invalid,poseError));
     NX_EXPECT(!space.seekActorPoseGraph(entity,NAN)&&!space.actorPoseTransport(entity,true,true,-1));

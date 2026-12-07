@@ -328,6 +328,7 @@ namespace nx
         StudioRetargetDraft m_retargetDraft;
         StudioRetargetPreview m_retargetPreview;
         bool m_retargetPreviewMode=false,m_retargetBuild=false,m_retargetScrub=false;
+        bool m_retargetMeshMode=false,m_retargetMeshDrawn=false;
         u32 m_retargetClip=0;
         void clearRetargetPlayback();
         std::string m_retargetStatus;

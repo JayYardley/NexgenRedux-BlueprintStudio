@@ -6806,7 +6806,7 @@ namespace nx
     }
     void BlueprintWorkspace::clearRetargetPlayback()
     {
-        m_retargetPreview.clear();m_retargetPreviewMode=m_retargetBuild=m_retargetScrub=false;m_retargetClip=0;
+        m_retargetPreview.clear();m_retargetPreviewMode=m_retargetBuild=m_retargetScrub=false;m_retargetMeshMode=m_retargetMeshDrawn=false;m_retargetClip=0;
     }
     void BlueprintWorkspace::resetRetargetDraft()
     {
@@ -6869,7 +6869,11 @@ namespace nx
                     }
                     if(action==3)m_retargetPreview.loop=!m_retargetPreview.loop;
                 }
-                if(click&&in(x,y,a+6,top+184,z-6,top+208))m_retargetBuild=true;
+                if(click&&in(x,y,a+6,top+184,z-6,top+208))
+                {
+                    if(x<(a+z)*0.5f)m_retargetBuild=true;
+                    else m_retargetMeshMode=!m_retargetMeshMode;
+                }
                 if(m_retargetBuild)
                 {
                     m_retargetBuild=false;m_retargetScrub=false;
@@ -6970,12 +6974,15 @@ namespace nx
                 c.text(*m_font,(sceneNumber(p.time)+" / "+sceneNumber(p.duration)+" s | Native 30 Hz bake").c_str(),a+6,top+156,text);
             }
             else c.text(*m_font,m_retargetStatus.c_str(),a+6,top+156,muted);
-            studioButton(c,a+6,top+184,width-12,24,studioRaised,studioBorder);
-            c.text(*m_font,"Rebuild preview",a+width*0.5f,top+187,text,Align::Center);
-            c.text(*m_font,"Private skeleton preview; mesh and shared assets unchanged.",a+6,top+220,muted);
+            const float halfButton=(width-12)*0.5f;
+            studioButton(c,a+6,top+184,halfButton-3,24,studioRaised,studioBorder);
+            c.text(*m_font,"Rebuild preview",a+6+halfButton*0.5f,top+187,text,Align::Center);
+            studioButton(c,a+6+halfButton,top+184,halfButton-3,24,m_retargetMeshMode?studioSelected:studioRaised,m_retargetMeshMode?accent:studioBorder);
+            c.text(*m_font,m_retargetMeshMode?"Skeletons":"Skinned mesh",a+6+halfButton*1.5f,top+187,text,Align::Center);
+            c.text(*m_font,m_retargetMeshMode?(m_retargetMeshDrawn?"Destination mesh | Orbit / zoom | Preview only":"Mesh unavailable; showing skeleton comparison."):"Private skeleton comparison | Preview only",a+6,top+220,muted);
             c.noClip();
             const float upper=kTop+44,lower=top-4,half=width*0.5f;
-            if(lower>upper+40)
+            if(!m_retargetMeshDrawn&&lower>upper+40)
             {
                 c.rect(a,upper,width,lower-upper,studioCanvas);
                 c.rectLine(a,upper,width,lower-upper,1,studioBorder);
@@ -8209,6 +8216,7 @@ namespace nx
         }
         button(8,kBottom-90,kLeft-16,"+ Add box trigger");button(8,kBottom-60,kLeft-16,"+ Add box child");button(8,kBottom-30,kLeft-16,"+ Add camera child");
         const float top=kTop+44;
+        m_retargetMeshDrawn=false;
         if(m_placementWorld)
         {
             auto& space=m_placementWorld->space();const float d=m_placementDistance;
@@ -8216,9 +8224,19 @@ namespace nx
             const Vec3 focus(m_actorFocus[0],m_actorFocus[1],m_actorFocus[2]);
             space.setCamera(focus+Vec3(std::sin(m_placementYaw)*horizontal,d*std::sin(m_actorPitch),std::cos(m_placementYaw)*horizontal),focus,55);
             space.m_editorColliderEntity=m_actorCollision?selectedEntity:0;space.m_editorColliderChildren=false;space.m_editorGrid=true;space.m_editorGridHeight=0;
-            drawLitPreview(space,c,kLeft,top,right-kLeft,kBottom-top,true);m_placementReady=true;
-            c.clip(kLeft,top,right-kLeft,kBottom-top);
-            if(selectedEntity)
+            const auto id=actorPreviewEntity();
+            const auto* model=studioAnimationModel(id?space.getAppearance(id):nullptr);
+            BonePose locals[kModelBones];
+            const bool wantsMesh=m_actorAnimationOpen&&m_actorRetarget&&m_retargetPreviewMode&&m_retargetMeshMode&&
+                model&&model->weights.count()&&m_retargetPreview.destinationLocals(*model,locals)&&kBottom-278>top+40;
+            {
+                Space::EditorPoseScope pose(space,wantsMesh?id:0,wantsMesh?model:nullptr,wantsMesh?locals:nullptr,wantsMesh?model->bones.count():0);
+                m_retargetMeshDrawn=static_cast<bool>(pose);
+                const float bottom=m_retargetMeshDrawn?kBottom-278:kBottom;
+                drawLitPreview(space,c,kLeft,top,right-kLeft,bottom-top,true);m_placementReady=true;
+            }
+            c.clip(kLeft,top,right-kLeft,(m_retargetMeshDrawn?kBottom-278:kBottom)-top);
+            if(selectedEntity&&!m_retargetMeshDrawn)
             {
                 const auto place=space.worldPlace(selectedEntity);Vec2 origin;
                 if(space.toScreen(place,origin))

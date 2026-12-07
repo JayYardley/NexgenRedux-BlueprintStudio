@@ -723,6 +723,7 @@ float4 effect(float2 uv, float4 color)
 
     void Space::clear()
     {
+        clearEditorPose();
         m_cameraEntity=0;m_cameraUp={0,1,0};
         m_decals.clear();
         freeHulls();
@@ -2053,6 +2054,10 @@ float4 effect(float2 uv, float4 color)
     void Space::posed(const Appearance& a, BonePose* bones) const
     {
         const ModelData& model = *a.model->model;
+        if(m_editorPoseLocals&&m_editorPoseModel==&model&&m_world.idOf(a.owner)==m_editorPoseEntity)
+        {
+            memcpy(bones,m_editorPoseLocals,sizeof(BonePose)*model.bones.count());return;
+        }
         const bool state=a.poseState&&a.poseState->machine.model==&model;
         const bool graph=a.poseGraph&&a.poseGraph->graph.model==&model;
         const Mat4* actorWorld=nullptr;
@@ -2602,6 +2607,31 @@ float4 effect(float2 uv, float4 color)
         static const u32 rounds[3]={28,14,8};
         MeshData mesh;buildSolid(mesh,a->solid,rounds[std::min(2u,static_cast<u32>(a->detail))]);
         return intersect(mesh,mesh.vertices.begin(),mesh.vertices.count(),0,mesh.indices.count(),a->twoSided);
+    }
+
+    Space::EditorPoseScope::EditorPoseScope(Space& space,u32 id,const ModelData* model,const BonePose* locals,u32 count)
+    {
+        auto* a=space.getAppearance(id);
+        if(space.m_editorPoseLocals||!a||!a->model||a->model->model!=model||!model||!locals||
+           !count||count>kModelBones||model->bones.count()!=count)return;
+        for(u32 i=0;i<count;++i)
+        {
+            const auto& p=locals[i];
+            if(!ikFinite(p.place)||!ikFinite(p.size)||!std::isfinite(p.turn.x)||!std::isfinite(p.turn.y)||
+               !std::isfinite(p.turn.z)||!std::isfinite(p.turn.w))return;
+        }
+        space.m_editorPoseEntity=id;space.m_editorPoseModel=model;space.m_editorPoseLocals=locals;
+        a->bentReady=false;m_space=&space;
+    }
+
+    Space::EditorPoseScope::~EditorPoseScope()
+    {if(m_space)m_space->clearEditorPose();}
+
+    void Space::clearEditorPose()
+    {
+        if(m_editorPoseLocals)
+            if(auto* a=getAppearance(m_editorPoseEntity))a->bentReady=false;
+        m_editorPoseLocals=nullptr;m_editorPoseModel=nullptr;m_editorPoseEntity=0;
     }
 
     u32 Space::editorBonePositions(u32 id,Vec3 (&out)[kModelBones])
