@@ -337,7 +337,10 @@ namespace nx
         bool m_retargetClipTyping=false;
         void clearRetargetPlayback();
         std::string m_retargetStatus,m_retargetProfileVariant;
-        bool m_retargetProfileTyping=false;
+        bool m_retargetProfileTyping=false,m_retargetProfileBrowser=false;
+        size_t m_retargetProfileFirst=0;
+        std::vector<std::string> m_retargetProfileNames;
+        std::string m_retargetProfileTarget,m_retargetProfileSource;
         void resetRetargetDraft();
         int updateAnimationClipBrowser(Services& s,const ModelData& model,float x,float y,bool click,float a,float z,float top);
         void drawAnimationClipBrowser(Canvas& c,float a,float z,float top,u32 selected);

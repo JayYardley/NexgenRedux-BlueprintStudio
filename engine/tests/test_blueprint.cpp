@@ -115,6 +115,13 @@ NX_TEST(nativeRetargetMapping)
     std::string named;
     NX_EXPECT(studioRetargetProfileName(draft.targetRig,draft.sourceRig,"walk")!=key);
     NX_EXPECT(studioRetargetProfileName(draft.targetRig,draft.sourceRig,"../bad").empty());
+    const auto walkName=studioRetargetProfileName(draft.targetRig,draft.sourceRig,"walk");
+    const auto runName=studioRetargetProfileName(draft.targetRig,draft.sourceRig,"run");
+    const std::vector<std::string> files={walkName,key,runName,walkName,"folder/"+key,
+        studioRetargetProfileName(draft.sourceRig,draft.targetRig,"other"),"not-a-profile.json",
+        key.substr(0,key.find(".bpretarget.json"))+"-../bad.bpretarget.json"};
+    const auto variants=studioRetargetProfileVariants(draft.targetRig,draft.sourceRig,files);
+    NX_EXPECT(variants.size()==3&&variants[0].empty()&&variants[1]=="run"&&variants[2]=="walk");
     NX_EXPECT(studioWriteRetargetProfile(to,from,draft,named,error,"walk"));
     NX_EXPECT(!studioReadRetargetProfile(to,from,named,restored,error)&&restored.overrides[3]==4);
     NX_EXPECT(!studioReadRetargetProfile(to,from,profile,restored,error,"walk"));

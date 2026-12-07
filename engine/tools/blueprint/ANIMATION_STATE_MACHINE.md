@@ -133,3 +133,6 @@ The Clip Player detail layout uses float-valued conditional widths to match the 
 
 ### Named mapping variants
 The mapping panel has a profile-name field beside Save/Load. Blank selects the original default profile; type a name (up to 32 lowercase ASCII letters, digits, hyphens or underscores; uppercase is folded). Enter or click outside to finish editing, then Save or Load explicitly. Named files share the skeleton-pair hash but have a distinct suffix and exact serialized variant identity. The old unnamed profile remains compatible. No automatic discovery, deletion or loading; type the same name to retrieve a variant.
+
+### Browse saved profiles
+Use Browse beside Save/Load to list candidate profile names for the current ordered skeleton pair. Select the default or a named variant, then click Load profile to validate and apply it. The filename list is sorted, limited to 256 names, and paged; it does not certify file contents. Escape/Close leaves the mapping unchanged. No deletion or automatic load.

@@ -29,6 +29,31 @@ namespace nx
         if(!variant.empty())result.insert(result.find(".bpretarget.json"),"-"+variant);
         return result;
     }
+    // Discover candidate filenames only. File contents must still pass exact rig
+    // and variant validation before an explicit load or replacement.
+    inline std::vector<std::string> studioRetargetProfileVariants(const std::string& target,const std::string& source,
+        const std::vector<std::string>& files)
+    {
+        const std::string suffix=".bpretarget.json";
+        const auto defaultName=studioRetargetProfileName(target,source);
+        const auto prefix=defaultName.substr(0,defaultName.size()-suffix.size())+"-";
+        std::vector<std::string> names;
+        for(const auto& file:files)
+        {
+            std::string variant;
+            if(file!=defaultName)
+            {
+                if(!file.starts_with(prefix)||!file.ends_with(suffix)||file.size()<=prefix.size()+suffix.size())continue;
+                variant=file.substr(prefix.size(),file.size()-prefix.size()-suffix.size());
+                if(!studioRetargetProfileVariant(variant))continue;
+            }
+            names.push_back(variant);
+        }
+        std::sort(names.begin(),names.end());
+        names.erase(std::unique(names.begin(),names.end()),names.end());
+        if(names.size()>256)names.resize(256);
+        return names;
+    }
     inline bool studioWriteRetargetProfile(const ModelData& target,const ModelData& source,
         const StudioRetargetDraft& draft,std::string& bytes,std::string& error,const std::string& variant={})
     {
