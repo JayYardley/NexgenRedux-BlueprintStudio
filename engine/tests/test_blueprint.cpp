@@ -22,6 +22,7 @@
 #include "app/studio_animation_preview.h"
 #include "app/studio_retarget_draft.h"
 #include "app/studio_retarget_profile.h"
+#include "app/studio_retarget_export.h"
 #include "app/studio_retarget_preview.h"
 #include "scene/pose_graph_runtime.h"
 #include "scene/two_bone_ik.h"
@@ -164,6 +165,24 @@ NX_TEST(nativeRetargetPrivatePreview)
     BonePose bakedLocals[kModelBones];
     NX_EXPECT(preview.destinationLocals(to,bakedLocals)&&fabsf(bakedLocals[0].place.x-0.5f)<0.002f);
     NX_EXPECT(!preview.destinationLocals(from,bakedLocals));
+    const auto* baked=preview.bakedModel(to);
+    NX_EXPECT(baked&&baked->animations.count()==1&&!preview.bakedModel(from));
+    // Minimal embedded GLB fixture exercises real animation chunk construction.
+    JsonValue gltf;std::string errorGLB,name;
+    const char json[]="{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":4}],\"bufferViews\":[],\"accessors\":[],\"nodes\":[{\"name\":\"Hips\",\"children\":[1]},{\"name\":\"Head\",\"children\":[2]},{\"name\":\"Tip\"}],\"scenes\":[{\"nodes\":[0]}],\"scene\":0}";
+    NX_EXPECT(gltf.parse(json,sizeof(json)-1,errorGLB));
+    std::vector<u8> bin(4,0),input,output;
+    NX_EXPECT(studioRetargetExport::pack(gltf,bin,input,errorGLB));
+    if(baked)
+    {
+        NX_EXPECT(studioRetargetExport::appendClip(input.data(),input.size(),to,*baked,output,name,errorGLB)&&name=="RT_Walk");
+        JsonValue exported;std::vector<u8> payload;
+        NX_EXPECT(studioRetargetExport::split(output.data(),output.size(),exported,payload,errorGLB));
+        const auto* clips=exported.find("animations");
+        NX_EXPECT(clips&&clips->count()==1&&clips->at(0)->find("channels")->count()==baked->channels.count());
+        NX_EXPECT(payload.size()>4&&payload[0]==0&&payload[3]==0);
+        NX_EXPECT(!studioRetargetExport::appendClip(input.data(),10,to,*baked,output,name,errorGLB));
+    }
     to.bones[2].parent=0;NX_EXPECT(!preview.destinationLocals(to,bakedLocals));to.bones[2].parent=1;
     NX_EXPECT(!preview.seek(from,NAN)&&preview.time==0.5f);
     preview.playing=true;preview.loop=false;

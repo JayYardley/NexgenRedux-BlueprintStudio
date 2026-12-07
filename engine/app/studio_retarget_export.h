@@ -1,0 +1,215 @@
+#pragma once
+#include "app/studio_retarget_preview.h"
+#include "base/json_value.h"
+#include "platform/platform.h"
+#include "tools/blueprint/native_document.h"
+
+namespace nx
+{
+    namespace studioRetargetExport
+    {
+        constexpr size_t limit=64u*1024u*1024u;
+        inline u32 read32(const u8* p)
+        {return static_cast<u32>(p[0])|(static_cast<u32>(p[1])<<8)|(static_cast<u32>(p[2])<<16)|(static_cast<u32>(p[3])<<24);}
+        inline void append32(std::vector<u8>& out,u32 value)
+        {for(u32 i=0;i<4;++i)out.push_back(static_cast<u8>(value>>(i*8)));}
+        inline bool split(const u8* data,size_t size,JsonValue& root,std::vector<u8>& bin,std::string& error)
+        {
+            if(!data||size<28||size>limit||read32(data)!=0x46546c67u||read32(data+4)!=2||read32(data+8)!=size)
+            {error="Destination must be a self-contained GLB v2 under 64 MiB.";return false;}
+            const size_t jsonSize=read32(data+12);
+            if(jsonSize%4||jsonSize>size-20||read32(data+16)!=0x4e4f534au||
+               !root.parse(reinterpret_cast<const char*>(data+20),jsonSize,error)||root.type()!=JsonValue::Type::Object)
+            {error="Invalid GLB JSON.";return false;}
+            const size_t pos=20+jsonSize;
+            if(size-pos<8||read32(data+pos+4)!=0x004e4942u||read32(data+pos)!=size-pos-8||(size-pos-8)%4)
+            {error="Expected one embedded GLB binary buffer.";return false;}
+            const auto* buffers=root.find("buffers");
+            if(!buffers||buffers->type()!=JsonValue::Type::Array||buffers->count()!=1||
+               !buffers->at(0)||buffers->at(0)->find("uri"))
+            {error="External or multiple buffers are unsupported.";return false;}
+            const auto* length=buffers->at(0)->find("byteLength");
+            const size_t capacity=size-pos-8;
+            if(!length||length->type()!=JsonValue::Type::Number||length->number()<0||
+               length->number()>static_cast<double>(capacity)||std::floor(length->number())!=length->number()||
+               static_cast<double>(capacity)-length->number()>3)
+            {error="Invalid GLB buffer length.";return false;}
+            if(const auto* images=root.find("images"))
+                for(u32 i=0;i<images->count();++i)
+                    if(images->at(i)->find("uri")){error="External image URI is unsupported; use an embedded GLB.";return false;}
+            bin.assign(data+pos+8,data+size);return true;
+        }
+        inline bool pack(JsonValue& root,std::vector<u8>& bin,std::vector<u8>& out,std::string& error)
+        {
+            while(bin.size()%4)bin.push_back(0);
+            root.find("buffers")->at(0)->put("byteLength")->setNumber(static_cast<double>(bin.size()));
+            auto json=root.write(true);while(json.size()%4)json+=' ';
+            const size_t total=28+json.size()+bin.size();
+            if(total>limit){error="Export exceeds 64 MiB.";return false;}
+            std::vector<u8> result;result.reserve(total);
+            append32(result,0x46546c67u);append32(result,2);append32(result,static_cast<u32>(total));
+            append32(result,static_cast<u32>(json.size()));append32(result,0x4e4f534au);
+            result.insert(result.end(),json.begin(),json.end());
+            append32(result,static_cast<u32>(bin.size()));append32(result,0x004e4942u);
+            result.insert(result.end(),bin.begin(),bin.end());out.swap(result);return true;
+        }
+        inline bool appendClip(const u8* data,size_t size,const ModelData& target,const ModelData& baked,
+            std::vector<u8>& out,std::string& name,std::string& error)
+        {
+            JsonValue root;std::vector<u8> bin;
+            if(!split(data,size,root,bin,error))return false;
+            auto* nodes=root.find("nodes");auto* accessors=root.find("accessors");auto* views=root.find("bufferViews");
+            if(!nodes||nodes->type()!=JsonValue::Type::Array||nodes->count()!=target.bones.count()||
+               !accessors||accessors->type()!=JsonValue::Type::Array||!views||views->type()!=JsonValue::Type::Array||
+               !target.bones.count()||target.bones.count()>kModelBones||baked.bones.count()!=target.bones.count()||
+               baked.animations.count()!=1)
+            {error="GLB node layout or baked clip is incompatible.";return false;}
+            int parents[kModelBones];for(auto& p:parents)p=-1;
+            for(u32 i=0;i<nodes->count();++i)
+            {
+                const auto* node=nodes->at(i);const auto* label=node->find("name");
+                const std::string n=label?label->text():"";
+                if(n.substr(0,23)!=target.bones[i].name||strcmp(target.bones[i].name,baked.bones[i].name)||
+                   target.bones[i].parent!=baked.bones[i].parent)
+                {error="Destination rig changed.";return false;}
+                if(const auto* children=node->find("children"))
+                {
+                    if(children->type()!=JsonValue::Type::Array){error="Invalid node children.";return false;}
+                    for(u32 j=0;j<children->count();++j)
+                    {
+                        const auto* child=children->at(j);const double index=child->number();
+                        if(child->type()!=JsonValue::Type::Number||index<0||index>=nodes->count()||std::floor(index)!=index||
+                           parents[static_cast<u32>(index)]!=-1)
+                        {error="Invalid GLB hierarchy.";return false;}
+                        parents[static_cast<u32>(index)]=static_cast<int>(i);
+                    }
+                }
+            }
+            for(u32 i=0;i<nodes->count();++i)if(parents[i]!=target.bones[i].parent)
+            {error="Destination hierarchy changed.";return false;}
+            auto* animations=root.find("animations");
+            if(!animations){animations=root.put("animations");animations->setArray();}
+            if(animations->type()!=JsonValue::Type::Array){error="Invalid animations array.";return false;}
+            const auto& clip=baked.animations[0];
+            if(!clip.count||clip.first>baked.channels.count()||clip.count>baked.channels.count()-clip.first||
+               !std::isfinite(clip.length)||clip.length<0)
+            {error="Invalid baked clip.";return false;}
+            std::string base="RT_"+std::string(clip.name);base.resize(std::min<size_t>(base.size(),19));
+            std::string chosen=base;
+            const auto taken=[&](const std::string& wanted)
+            {
+                if(target.findAnimation(wanted.c_str())>=0)return true;
+                for(u32 i=0;i<animations->count();++i)
+                {const auto* n=animations->at(i)->find("name");if(n&&n->text().substr(0,23)==wanted)return true;}
+                return false;
+            };
+            for(u32 i=1;taken(chosen)&&i<1000;++i)chosen=base+"_"+std::to_string(i);
+            if(taken(chosen)){error="No available clip name.";return false;}
+            auto* animation=animations->add();animation->put("name")->setText(chosen);
+            auto* samplers=animation->put("samplers");samplers->setArray();
+            auto* channels=animation->put("channels");channels->setArray();
+            const auto accessor=[&](const float* values,u32 count,u32 width,bool times)
+            {
+                const u32 viewIndex=views->count();auto* view=views->add();
+                view->put("buffer")->setNumber(0);view->put("byteOffset")->setNumber(static_cast<double>(bin.size()));
+                const size_t bytes=static_cast<size_t>(count)*width*sizeof(float);
+                view->put("byteLength")->setNumber(static_cast<double>(bytes));
+                for(size_t i=0;i<static_cast<size_t>(count)*width;++i){u32 bits;memcpy(&bits,values+i,4);append32(bin,bits);}
+                const u32 index=accessors->count();auto* a=accessors->add();
+                a->put("bufferView")->setNumber(viewIndex);a->put("componentType")->setNumber(5126);
+                a->put("count")->setNumber(count);a->put("type")->setText(width==1?"SCALAR":width==3?"VEC3":"VEC4");
+                if(times){a->put("min")->setArray();a->find("min")->add()->setNumber(values[0]);a->put("max")->setArray();a->find("max")->add()->setNumber(values[count-1]);}
+                return index;
+            };
+            for(u32 i=0;i<clip.count;++i)
+            {
+                const auto& c=baked.channels[clip.first+i];const u32 width=c.path==ModelPath::Turn?4u:3u;
+                if(c.bone>=nodes->count()||nodes->at(c.bone)->find("matrix")||
+                   (c.path!=ModelPath::Turn&&c.path!=ModelPath::Place)||c.width!=width||
+                   !c.times||!c.values||!c.count||c.count>3601||
+                   bin.size()+static_cast<size_t>(c.count)*(width+1)*4>limit)
+                {error="Unsupported matrix node or invalid baked channel.";return false;}
+                // The native bake may repeat its last time after float rounding;
+                // glTF requires strictly increasing input times.
+                u32 count=c.count;
+                if(count>1&&c.times[count-1]==c.times[count-2])--count;
+                for(u32 j=0;j<count;++j)
+                {
+                    if(!std::isfinite(c.times[j])||c.times[j]<0||(j&&c.times[j]<=c.times[j-1]))
+                    {error="Invalid animation key time.";return false;}
+                    for(u32 k=0;k<width;++k)if(!std::isfinite(c.values[j*width+k]))
+                    {error="Non-finite animation value.";return false;}
+                }
+                auto* sampler=samplers->add();sampler->put("input")->setNumber(accessor(c.times,count,1,true));
+                sampler->put("output")->setNumber(accessor(c.values,count,width,false));
+                sampler->put("interpolation")->setText("LINEAR");
+                auto* channel=channels->add();channel->put("sampler")->setNumber(i);
+                auto* binding=channel->put("target");binding->put("node")->setNumber(c.bone);
+                binding->put("path")->setText(c.path==ModelPath::Turn?"rotation":"translation");
+            }
+            if(!pack(root,bin,out,error))return false;
+            name=chosen;error.clear();return true;
+        }
+        inline bool verify(const ModelData& original,const ModelData& baked,const std::vector<u8>& bytes,const std::string& name,std::string& error)
+        {
+            auto* model=loadModel(bytes.data(),bytes.size(),"retarget-export.glb");
+            if(!model){error="Export failed native reload.";return false;}
+            const int index=model->findAnimation(name.c_str());
+            bool ok=index>=0&&model->bones.count()==original.bones.count()&&model->animations.count()==original.animations.count()+1&&
+                model->parts.count()==original.parts.count()&&model->weights.count()==original.weights.count()&&
+                model->morphs.count()==original.morphs.count();
+            if(ok)
+            {
+                const auto& a=model->animations[static_cast<u32>(index)];const auto& b=baked.animations[0];
+                ok=std::abs(a.length-b.length)<0.001f&&a.count==b.count&&a.root==b.root;
+                for(u32 i=0;i<original.animations.count()&&ok;++i)
+                    ok=!strcmp(model->animations[i].name,original.animations[i].name);
+                for(u32 i=0;i<original.bones.count()&&ok;++i)
+                    ok=model->bones[i].parent==original.bones[i].parent&&!strcmp(model->bones[i].name,original.bones[i].name);
+                for(float phase:{0.f,0.5f,1.f})
+                {
+                    BonePose x[kModelBones],y[kModelBones];model->sample(index,a.length*phase,x);baked.sample(0,b.length*phase,y);
+                    for(u32 i=0;i<original.bones.count()&&ok;++i)
+                    {
+                        const auto& p=x[i];const auto& q=y[i];
+                        const float dot=p.turn.x*q.turn.x+p.turn.y*q.turn.y+p.turn.z*q.turn.z+p.turn.w*q.turn.w;
+                        ok=(p.place-q.place).length()<0.002f&&(p.size-q.size).length()<0.002f&&std::isfinite(dot)&&std::abs(std::abs(dot)-1.f)<0.002f;
+                    }
+                }
+            }
+            destroy(model);
+            if(!ok){error="Reloaded clip or destination rig differs from the preview.";return false;}
+            error.clear();return true;
+        }
+        inline bool save(Platform& p,const std::string& root,const std::string& path,const ModelData& target,
+            const StudioRetargetPreview& preview,std::string& result,std::string& error)
+        {
+            const auto prefix="own/"+root+"/";
+            const auto* baked=preview.bakedModel(target);
+            if(!blueprintAssetRoot(root)||path.rfind(prefix,0)!=0||!path.ends_with(".glb")||!baked)
+            {error="Select a ready preview on a project-owned .glb model.";return false;}
+            FileData file;
+            if(!p.readFile(path.c_str(),file,MemTag::General)||file.size>limit)
+            {error="Could not read destination GLB.";return false;}
+            std::vector<u8> bytes;std::string name;
+            if(!appendClip(file.data,file.size,target,*baked,bytes,name,error)||!verify(target,*baked,bytes,name,error))return false;
+            const auto dir=root+"/_global";
+            if(!p.fileTime(("own/"+dir).c_str())&&!p.createOwnFolder(dir.c_str()))
+            {error="Could not create shared media folder.";return false;}
+            const auto folder=dir+"/model";
+            if(!p.fileTime(("own/"+folder).c_str())&&!p.createOwnFolder(folder.c_str()))
+            {error="Could not create shared model folder.";return false;}
+            for(u32 i=1;i<=999;++i)
+            {
+                const auto relative="model/retarget-"+std::to_string(i)+".glb",output="own/"+dir+"/"+relative;
+                if(p.fileTime(output.c_str()))continue;
+                if(!p.writeFile(output.c_str(),bytes.data(),bytes.size())){error="Export write failed.";return false;}
+                FileData check;
+                if(!p.readFile(output.c_str(),check,MemTag::General)||check.size!=bytes.size()||memcmp(check.data,bytes.data(),bytes.size()))
+                {error="Export write verification failed.";return false;}
+                result="shared:"+relative+" | Clip: "+name;error.clear();return true;
+            }
+            error="No free export filename.";return false;
+        }
+    }
+}

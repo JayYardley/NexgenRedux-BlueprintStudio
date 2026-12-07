@@ -132,6 +132,11 @@ namespace nx
             m_target=identity(target);m_source=identity(source);m_clip=clip;m_baked.ptr=baked.release();
             error.clear();return true;
         }
+        const ModelData* bakedModel(const ModelData& target) const
+        {
+            BonePose locals[kModelBones];
+            return destinationLocals(target,locals)?m_baked.ptr:nullptr;
+        }
         bool destinationLocals(const ModelData& target,BonePose (&out)[kModelBones]) const
         {
             if(!ready()||m_target!=identity(target)||target.bones.count()!=m_baked->bones.count()||

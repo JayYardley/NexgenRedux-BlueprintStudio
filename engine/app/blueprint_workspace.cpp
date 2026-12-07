@@ -14,6 +14,7 @@
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
 #include "app/studio_retarget_profile.h"
+#include "app/studio_retarget_export.h"
 #include "scene/pose_state_runtime.h"
 #include "tools/blueprint/studio_forest_preview.h"
 #include "tools/blueprint/studio_procedural_preview.h"
@@ -6884,6 +6885,15 @@ namespace nx
                 {
                     m_retargetPreview.clear();m_retargetScrub=false;m_retargetStatus="Model changed. Rebuild preview.";
                 }
+                if(click&&in(x,y,a+6,top+248,z-6,top+270))
+                {
+                    const auto id=actorPreviewEntity();
+                    const auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
+                    std::string result,error;
+                    if(look&&look->model&&studioRetargetExport::save(*s.platform,m_document.assetRoot,look->model->path,*model,m_retargetPreview,result,error))
+                    {m_status="Exported "+result;}
+                    else m_status=error.empty()?"Destination model unavailable.":error;
+                }
                 const float trackLeft=a+10,trackRight=z-10;
                 if(m_retargetPreview.ready()&&trackRight>trackLeft&&
                    (m_retargetScrub||(click&&in(x,y,trackLeft,top+125,trackRight,top+151))))
@@ -6989,6 +6999,8 @@ namespace nx
             studioButton(c,a+6+halfButton,top+184,halfButton-3,24,m_retargetMeshMode?studioSelected:studioRaised,m_retargetMeshMode?accent:studioBorder);
             c.text(*m_font,m_retargetMeshMode?"Skeletons":"Skinned mesh",a+6+halfButton*1.5f,top+187,text,Align::Center);
             c.text(*m_font,m_retargetMeshMode?(m_retargetMeshDrawn?"Destination mesh | Orbit / zoom | Preview only":"Mesh unavailable; showing skeleton comparison."):"Private skeleton comparison | Preview only",a+6,top+220,muted);
+            studioButton(c,a+6,top+248,width-12,22,p.ready()?studioRaised:studioField,studioBorder);
+            c.text(*m_font,"Export model + clip (GLB)",a+width*0.5f,top+250,p.ready()?text:muted,Align::Center);
             c.noClip();
             const float upper=kTop+44,lower=top-4,half=width*0.5f;
             if(!m_retargetMeshDrawn&&lower>upper+40)
