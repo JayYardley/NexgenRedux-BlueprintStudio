@@ -101,6 +101,7 @@ namespace nx
         }
         static uintptr_t identity(const ModelData& m){return reinterpret_cast<uintptr_t>(&m);}
         static bool finite(const Vec3& v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
+    public:
         static bool skeleton(const ModelData& model,int clip,float seconds,StudioRetargetSkeleton& out)
         {
             BonePose pose[kModelBones];Mat4 matrices[kModelBones];
@@ -272,6 +273,83 @@ namespace nx
                 static_cast<float>(std::min(next,end));
             if(!loop&&next>=end)playing=false;
             return seek(source,t);
+        }
+    };
+
+    // Media transport owns only copied pose coordinates, never a model or GPU reference.
+    struct StudioMediaClipPreview
+    {
+        StudioRetargetSkeleton frame{};
+        float time=0,duration=0;
+        bool playing=false,loop=true;
+        uintptr_t modelIdentity=0;
+        u32 clip=0,first=0,channels=0;
+        std::string name;
+        void clear(){*this={};}
+        bool matches(const ModelData& model,u32 selected) const
+        {
+            if(!modelIdentity||modelIdentity!=reinterpret_cast<uintptr_t>(&model)||selected!=clip||
+               clip>=model.animations.count()||model.bones.count()!=frame.count)return false;
+            const auto& a=model.animations[clip];
+            return memchr(a.name,0,sizeof(a.name))&&name==a.name&&a.length==duration&&
+                a.first==first&&a.count==channels&&first<=model.channels.count()&&channels<=model.channels.count()-first;
+        }
+        bool bind(const ModelData& model,u32 selected)
+        {
+            clear();
+            if(selected>=model.animations.count()||!model.bones.count()||model.bones.count()>kModelBones)return false;
+            const auto& a=model.animations[selected];
+            if(!memchr(a.name,0,sizeof(a.name))||!std::isfinite(a.length)||a.length<0||
+               a.first>model.channels.count()||a.count>model.channels.count()-a.first)return false;
+            // Validate hierarchy before the native model-space evaluator.
+            for(u32 i=0;i<model.bones.count();++i)
+            {
+                int parent=model.bones[i].parent;
+                u32 depth=0;
+                while(parent>=0)
+                {
+                    if(static_cast<u32>(parent)>=model.bones.count()||++depth>=model.bones.count())return false;
+                    parent=model.bones[static_cast<u32>(parent)].parent;
+                }
+                if(parent!= -1)return false;
+            }
+            for(u32 i=0;i<a.count;++i)
+            {
+                const auto& ch=model.channels[a.first+i];
+                if(ch.path==ModelPath::Shapes)continue; // skeleton view only
+                if(ch.bone>=model.bones.count()||!ch.count||!ch.times||!ch.values||
+                   (ch.path!=ModelPath::Place&&ch.path!=ModelPath::Turn&&ch.path!=ModelPath::Size)||
+                   ch.width!=(ch.path==ModelPath::Turn?4u:3u))return false;
+                for(u32 j=0;j<ch.count;++j)
+                    if(!std::isfinite(ch.times[j])||(j&&ch.times[j]<ch.times[j-1]))return false;
+            }
+            if(!StudioRetargetPreview::skeleton(model,static_cast<int>(selected),0,frame))return false;
+            modelIdentity=reinterpret_cast<uintptr_t>(&model);clip=selected;first=a.first;channels=a.count;
+            name=a.name;duration=a.length;return true;
+        }
+        bool seek(const ModelData& model,float seconds)
+        {
+            if(!matches(model,clip)||!std::isfinite(seconds))return false;
+            const float next=std::clamp(seconds,0.f,duration);
+            if(!StudioRetargetPreview::skeleton(model,static_cast<int>(clip),next,frame)){clear();return false;}
+            time=next;return true;
+        }
+        bool toggle(const ModelData& model)
+        {
+            if(!matches(model,clip))return false;
+            if(playing){playing=false;return true;}
+            if(duration<=0)return true;
+            if(time>=duration&&!seek(model,0))return false;
+            playing=true;return true;
+        }
+        bool advance(const ModelData& model,float dt)
+        {
+            if(!matches(model,clip)||!std::isfinite(dt)||dt<0)return false;
+            if(!playing||duration<=0)return true;
+            const double next=static_cast<double>(time)+dt;
+            if(!loop&&next>=duration)playing=false;
+            return seek(model,loop?static_cast<float>(std::fmod(next,duration)):
+                static_cast<float>(std::min(next,static_cast<double>(duration))));
         }
     };
 }

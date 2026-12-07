@@ -338,6 +338,9 @@ namespace nx
         std::string m_mediaAnimationPath,m_mediaAnimationReference,m_mediaSelectedClipName,m_mediaNewClipName;
         bool m_mediaClipNaming=false;
         int m_mediaSelectedClip=-1;
+        StudioMediaClipPreview m_mediaClipPreview;
+        double m_mediaClipClock=0;
+        bool m_mediaClipScrub=false;
         bool m_retargetClipTyping=false;
         void releaseRetargetSourceMesh();
         void clearRetargetPlayback();

@@ -1274,3 +1274,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Media animation rename/remove copies (development)
 
 - Exact 6f24a35 Quick 47930813228 and Windows 47930813252 passed. Extend Media clip detail with native rename and removal in separate model copies; original assets and references unchanged. Validate 23-character names and collisions; preserve and verify every retained clip in original order, including native channels, bone hierarchy and mesh indices. Remove last animation by omitting the empty animation array. Regression covers invalid and colliding names, rename reload, removal reload and unchanged input. Existing isolation remains default. No in-place deletion, reference rewriting, binary pruning, catalogue or numbered release. Exact CI and interactive acceptance pending.
+
+
+### Media clip skeleton transport (development)
+
+- Exact 6657101 Quick 47931917546 passed; Windows 47931917632 running at preparation. Add private skeleton playback to Media clip details with native sampler, Play/Pause, Loop and scrub, copied coordinates and bounded hierarchy/channel validation. No retained model pointer dereference or new GPU/world resources. Keep isolate/rename/remove copy actions and name field available, reset preview on selection changes and close. Regression covers sampling, wrap, endpoint, restart, invalid model/time, cycle and reset. Skinned and morph preview remain outstanding; no numbered release, runtime format or catalogue change. Exact CI and interactive acceptance pending.

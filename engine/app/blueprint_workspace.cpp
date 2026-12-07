@@ -2326,7 +2326,7 @@ namespace nx
         if(!blueprintEnsureAssetFolder(*s.platform,m_document.assetRoot,screen,m_status)||
             !blueprintListAssets(*s.platform,m_document.assetRoot,screen,m_assetFiles,m_status))return;
         stopTone(s);m_audioEditor=false;m_sharedMedia=false;
-        m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;
+        m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaClipPreview.clear();m_mediaClipClock=0;m_mediaClipScrub=false;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;
         m_visualWorkspace=false;m_assetBrowser=true;m_assetLibrary=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();m_assetFirst=0;m_visualInput=0;clearWire();cancelDrag();
         m_status="Drop a native asset or scene JSON into this window.";
     }
@@ -14160,7 +14160,7 @@ namespace nx
         if(m_retargetExportTyping&&(!m_actorEditor||!m_actorAnimationOpen||!m_actorRetarget||!m_retargetPreviewMode))
         {m_retargetExportTyping=false;input.setTyping(false);}
         if(!m_mediaAnimationPath.empty()&&(!m_assetBrowser||m_assetLibrary||m_audioEditor))
-        {if(m_mediaClipNaming)input.setTyping(false);m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;m_retargetClipBrowser=false;m_retargetClipPage.clear();}
+        {if(m_mediaClipNaming)input.setTyping(false);m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaClipPreview.clear();m_mediaClipClock=0;m_mediaClipScrub=false;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;m_retargetClipBrowser=false;m_retargetClipPage.clear();}
         if(m_retargetClipTyping&&(!m_retargetClipBrowser||(m_mediaAnimationPath.empty()&&m_focus!=32&&(!m_actorEditor||!m_actorAnimationOpen))))
         {m_retargetClipTyping=false;input.setTyping(false);}
         if (input.pressed(Action::Menu))
@@ -14168,7 +14168,7 @@ namespace nx
             if(!m_mediaAnimationPath.empty())
             {
                 if(m_mediaClipNaming){m_mediaClipNaming=false;input.setTyping(false);return;}
-                m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;m_retargetClipBrowser=m_retargetClipTyping=false;
+                m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaClipPreview.clear();m_mediaClipClock=0;m_mediaClipScrub=false;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;m_retargetClipBrowser=m_retargetClipTyping=false;
                 m_retargetClipPage.clear();m_retargetClipQuery.clear();input.setTyping(false);return;
             }
             if(m_outputOpen){closeOutput(input);m_left=input.raw().mouseButtons[0];return;}
@@ -14640,13 +14640,16 @@ namespace nx
                 if(asset&&asset->ready&&!asset->failed&&asset->model)
                 {
                     const float top=kBottom-278;
+                    const double now=s.platform->seconds();
+                    const float clipDt=m_mediaClipClock>0?static_cast<float>(std::clamp(now-m_mediaClipClock,0.0,0.1)):0.f;
+                    m_mediaClipClock=now;
                     if(m_mediaSelectedClip>=0)
                     {
                         const auto index=static_cast<u32>(m_mediaSelectedClip);
                         const bool valid=index<asset->model->animations.count()&&
                             memchr(asset->model->animations[index].name,0,sizeof(asset->model->animations[index].name))&&
                             m_mediaSelectedClipName==asset->model->animations[index].name;
-                        if(!valid){m_status="Selected clip changed. Browse again.";m_mediaSelectedClip=-1;m_mediaClipNaming=false;m_mediaNewClipName.clear();m_retargetClipTyping=true;input.setTyping(true);}
+                        if(!valid){m_status="Selected clip changed. Browse again.";m_mediaSelectedClip=-1;m_mediaClipPreview.clear();m_mediaClipClock=0;m_mediaClipScrub=false;m_mediaClipNaming=false;m_mediaNewClipName.clear();m_retargetClipTyping=true;input.setTyping(true);}
                         else if(m_mediaClipNaming)
                         {
                             for(u32 i=0;i<input.typedCount();++i)
@@ -14660,8 +14663,18 @@ namespace nx
                             if(click)m_mediaClipNaming=false;
                             if(!m_mediaClipNaming)input.setTyping(false);
                         }
-                        else if(click&&in(x,y,286,top+140,994,top+166))
-                        {m_mediaClipNaming=true;input.setTyping(true);}
+                        else if(click&&in(x,y,286,top+140,620,top+166))
+                        {m_mediaClipNaming=true;m_mediaClipPreview.playing=false;m_mediaClipScrub=false;input.setTyping(true);}
+                        else if(click&&in(x,y,286,top+92,370,top+114))
+                        {if(!m_mediaClipPreview.toggle(*asset->model))m_status="Skeleton preview unavailable.";}
+                        else if(click&&in(x,y,374,top+92,460,top+114))
+                        {m_mediaClipPreview.loop=!m_mediaClipPreview.loop;}
+                        else if(m_mediaClipScrub||(click&&in(x,y,470,top+92,620,top+114)))
+                        {
+                            m_mediaClipScrub=left;m_mediaClipPreview.playing=false;
+                            if(left&&m_mediaClipPreview.modelIdentity)
+                                m_mediaClipPreview.seek(*asset->model,m_mediaClipPreview.duration*std::clamp((x-470.f)/150.f,0.f,1.f));
+                        }
                         else if(click&&in(x,y,286,top+188,994,top+212))
                         {
                             const auto edit=x<520?studioRetargetExport::ClipCopyEdit::Isolate:
@@ -14676,9 +14689,15 @@ namespace nx
                             else m_status=error;
                         }
                         else if(click&&in(x,y,286,top+220,630,top+244))
-                        {m_mediaSelectedClip=-1;m_mediaNewClipName.clear();m_retargetClipTyping=true;input.setTyping(true);}
+                        {m_mediaSelectedClip=-1;m_mediaClipPreview.clear();m_mediaClipClock=0;m_mediaClipScrub=false;m_mediaNewClipName.clear();m_retargetClipTyping=true;input.setTyping(true);}
                         else if(click&&(in(x,y,634,top+220,994,top+244)||!in(x,y,280,top,1000,kBottom-4)))
                             m_retargetClipBrowser=false;
+                        if(m_mediaSelectedClip>=0&&m_retargetClipBrowser&&valid&&m_mediaClipPreview.modelIdentity)
+                        {
+                            if(!m_mediaClipPreview.matches(*asset->model,index)||
+                               !m_mediaClipPreview.advance(*asset->model,clipDt))
+                            {m_mediaClipPreview.clear();m_mediaClipScrub=false;m_status="Skeleton preview changed or unavailable.";}
+                        }
                     }
                     else
                     {
@@ -14687,6 +14706,8 @@ namespace nx
                         {
                             const auto& clip=asset->model->animations[static_cast<u32>(picked)];
                             m_mediaSelectedClip=picked;m_mediaSelectedClipName=clip.name;m_mediaNewClipName.clear();m_mediaClipNaming=false;
+                            m_mediaClipScrub=false;m_mediaClipClock=now;
+                            m_mediaClipPreview.bind(*asset->model,static_cast<u32>(picked));
                             m_status=m_mediaAnimationReference+" | Clip: "+clip.name;
                             m_retargetClipBrowser=true;m_retargetClipTyping=false;input.setTyping(false);
                         }
@@ -14694,12 +14715,14 @@ namespace nx
                 }
                 else if(!asset||asset->failed)
                 {m_status="Could not load model for animation inspection.";m_retargetClipBrowser=false;}
+                else if(m_mediaClipPreview.modelIdentity)
+                {m_mediaClipPreview.clear();m_mediaClipScrub=false;}
                 else if(click&&(!in(x,y,280,kBottom-278,1000,kBottom-4)||in(x,y,820,kBottom-58,1000,kBottom-34)))
                     m_retargetClipBrowser=false;
                 if(asset)s.assets->release(asset);
                 if(!m_retargetClipBrowser)
                 {
-                    m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;m_retargetClipTyping=false;
+                    m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaClipPreview.clear();m_mediaClipClock=0;m_mediaClipScrub=false;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;m_retargetClipTyping=false;
                     m_retargetClipPage.clear();m_retargetClipQuery.clear();input.setTyping(false);
                 }
                 m_left=left;return;
@@ -14737,7 +14760,7 @@ namespace nx
                     modelFile=extension==".glb"||extension==".gltf"||extension==".fbx";
                     if(modelFile)
                     {
-                        m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;
+                        m_mediaSelectedClip=-1;m_mediaClipPreview.clear();m_mediaClipClock=0;m_mediaClipScrub=false;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;
                         m_mediaAnimationReference=std::string(m_sharedMedia?"shared:":"asset:")+file;
                         m_mediaAnimationPath="own/"+m_document.assetRoot+"/"+(m_sharedMedia?"_global/":assetScreen()+"/asset/")+file;
                         m_retargetClipBrowser=m_retargetClipTyping=true;m_retargetClipsOnly=false;
@@ -16289,10 +16312,35 @@ namespace nx
                     {
                         c.clip(286,top+66,708,25);
                         c.text(*m_font,("Selected: "+m_mediaSelectedClipName).c_str(),286,top+70,text);c.noClip();
-                        c.text(*m_font,"Edit a separate model copy. Original media and actors are unchanged.",286,top+100,muted);
-                        c.text(*m_font,"New clip name (rename only):",286,top+120,text);
-                        studioButton(c,286,top+140,708,24,studioField,m_mediaClipNaming?accent:studioBorder);
-                        c.text(*m_font,m_mediaNewClipName.empty()?"Enter new name (1-23 characters)":m_mediaNewClipName.c_str(),292,top+143,m_mediaNewClipName.empty()?muted:text);
+                        const auto& p=m_mediaClipPreview;
+                        studioButton(c,286,top+92,84,22,p.modelIdentity?studioRaised:studioField,studioBorder);
+                        studioButton(c,374,top+92,86,22,p.loop?studioSelected:studioRaised,studioBorder);
+                        c.text(*m_font,p.playing?"Pause":"Play",328,top+94,p.modelIdentity?text:muted,Align::Center);
+                        c.text(*m_font,p.loop?"Loop on":"Loop off",417,top+94,text,Align::Center);
+                        c.rect(470,top+100,150,6,studioField);
+                        if(p.duration>0)c.rect(470,top+100,150*p.time/p.duration,6,accent);
+                        c.text(*m_font,(sceneNumber(p.time)+" / "+sceneNumber(p.duration)+" s").c_str(),620,top+116,muted,Align::Right);
+                        c.text(*m_font,"New clip name:",286,top+120,text);
+                        studioButton(c,286,top+140,334,24,studioField,m_mediaClipNaming?accent:studioBorder);
+                        c.clip(292,top+140,322,24);
+                        c.text(*m_font,m_mediaNewClipName.empty()?"Enter new name (1-23 characters)":m_mediaNewClipName.c_str(),292,top+143,m_mediaNewClipName.empty()?muted:text);c.noClip();
+                        c.rect(634,top+91,360,85,studioCanvas);c.rectLine(634,top+91,360,85,1,studioBorder);
+                        c.clip(636,top+93,356,81);
+                        const auto& frame=p.frame;
+                        if(frame.count)
+                        {
+                            const float scale=std::min(334.f/frame.width,65.f/frame.height);
+                            const auto screen=[&](u32 i){return Vec2{814,top+133}+(frame.joints[i]-frame.center)*scale;};
+                            for(u32 i=0;i<frame.count;++i)
+                            {
+                                const auto point=screen(i);const int parent=frame.parents[i];
+                                if(parent>=0&&static_cast<u32>(parent)<frame.count)
+                                {const auto other=screen(static_cast<u32>(parent));c.line(point.x,point.y,other.x,other.y,1.5f,accent);}
+                                c.circle(point.x,point.y,2,text);
+                            }
+                        }
+                        else c.text(*m_font,"Skeleton preview unavailable",814,top+124,muted,Align::Center);
+                        c.noClip();
                         studioButton(c,286,top+188,230,22,studioRaised,studioBorder);
                         studioButton(c,524,top+188,230,22,studioRetargetExport::validMediaClipName(m_mediaNewClipName)?studioRaised:studioField,studioBorder);
                         studioButton(c,762,top+188,232,22,studioRaised,studioBorder);

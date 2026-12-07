@@ -175,3 +175,7 @@ Select a clip in the model's Media animation browser to open its detail view. Is
 
 ### Rename or remove a clip in a derived model
 Media clip details now offer Rename in copy and Remove from copy alongside Isolate. Rename accepts 1-23 ASCII letters, digits, hyphens or underscores and rejects names already used by a different native clip. Removal can leave a model with no animations. Both save a separate numbered shared GLB and verify every retained native animation key in order. The original model, actors and graph bindings are not edited; unused binary data remains and unknown glTF extensions are still refused. Click the new name field, type, then Enter or click outside to finish editing; Escape exits name entry. Select the desired copy action explicitly.
+
+
+### Media clip skeleton playback
+Select an embedded clip in Media to inspect its animated skeleton directly. Play/Pause, Loop and the scrub bar operate on a private native model-space skeleton sample; no actor, mesh world or GPU resource is allocated for this preview. The playhead starts at zero, clamps to clip duration and wraps only with Loop enabled. Switching clips or leaving Media clears copied coordinates. Invalid hierarchy, clip identity or sampling disables the preview without disabling the copy-edit actions. The first Media preview is skeletal only, not skinned geometry or morph playback.
