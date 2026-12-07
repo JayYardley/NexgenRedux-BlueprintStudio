@@ -167,3 +167,7 @@ The Export name field in Preview accepts up to 16 ASCII letters, digits, hyphens
 
 ### Export verification at key precision
 Full and range exports must reload with the new clip at the appended index and match every native channel binding, interpolation mode, time and value against the expected bake. The one intentionally removed duplicate terminal time is allowed. Original clips retain the same all-key validation; destination rest transforms and inverse bind matrices are also checked. Three native sampled poses remain a separate end-to-end check. A mismatch rejects the export before writing a new asset.
+
+
+### Isolate existing clips from Media
+Select a clip in the model's Media animation browser to open its detail view. Isolate clip as copy saves a numbered shared:model/clip-N.glb with only that animation. It preserves the model's JSON structure apart from the animation array and buffer padding length, retains binary data including unused keys, and verifies native reload and every selected channel key. Supports project-owned GLB/glTF/FBX via the existing importer, subject to the self-contained GLB and 64 MiB limits; extensions are refused rather than remapping unknown animation indices. Original media, other clips in the original, and actor settings are unchanged. Browse clips returns to selection; Close/Escape returns to Media.

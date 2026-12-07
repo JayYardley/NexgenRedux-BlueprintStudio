@@ -427,6 +427,18 @@ NX_TEST(nativeRetargetExportRoundTrip)
             NX_EXPECT(named&&named->findAnimation("RT_Walk-fast_2")==1);
             if(named)
             {
+                const auto namedPath="own/"+doc.assetRoot+"/_global/model/retarget-4.glb";
+                NX_EXPECT(!studioRetargetExport::saveIsolated(r.platform,doc.assetRoot,namedPath,*named,99,result,error));
+                NX_EXPECT(studioRetargetExport::saveIsolated(r.platform,doc.assetRoot,namedPath,*named,1,result,error));
+                NX_EXPECT(result=="shared:model/clip-1.glb | Clip: RT_Walk-fast_2");
+                const auto isolated=r.platform.files["own/"+doc.assetRoot+"/_global/model/clip-1.glb"];
+                auto* single=loadModel(reinterpret_cast<const u8*>(isolated.data()),isolated.size(),"single.glb");
+                NX_EXPECT(single&&single->animations.count()==1&&single->findAnimation("RT_Walk-fast_2")==0);
+                if(single&&single->animations.count()==1)
+                    NX_EXPECT(studioRetargetExport::verifyChannels(*single,single->animations[0],*named,named->animations[1],false));
+                destroy(single);
+                NX_EXPECT(r.platform.files[namedPath]==namedFile&&named->animations.count()==2);
+                NX_EXPECT(studioRetargetExport::saveIsolated(r.platform,doc.assetRoot,namedPath,*named,0,result,error)&&result=="shared:model/clip-2.glb | Clip: Walk");
                 std::vector<u8> renamed;
                 std::string unique;
                 NX_EXPECT(studioRetargetExport::appendClip(reinterpret_cast<const u8*>(namedFile.data()),namedFile.size(),*named,*full,renamed,unique,error,"Walk-fast_2")&&unique=="RT_Walk-fast_2_1");

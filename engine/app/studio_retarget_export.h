@@ -343,6 +343,76 @@ namespace nx
             if(context.overflow||glb.size()>limit){error="Converted model exceeds the 64 MiB budget.";return false;}
             out.swap(glb);return true;
         }
+        // Isolate one existing clip without rewriting its channels, accessors or
+        // binary data. Refuse extensions whose references to animation indices
+        // we cannot safely remap. Unused buffer data deliberately stays intact.
+        inline bool isolateClip(const u8* data,size_t size,const ModelData& original,u32 selected,
+            std::vector<u8>& out,std::string& error)
+        {
+            if(selected>=original.animations.count())
+            {error="Select an existing animation.";return false;}
+            JsonValue root;std::vector<u8> bin;
+            if(!split(data,size,root,bin,error))return false;
+            if(root.find("extensionsUsed")||root.find("extensionsRequired")||root.find("extensions"))
+            {error="Clip isolation does not remap glTF extensions.";return false;}
+            auto* animations=root.find("animations");
+            if(!animations||animations->type()!=JsonValue::Type::Array||animations->count()!=original.animations.count())
+            {error="Model animation inventory changed.";return false;}
+            const auto& expected=original.animations[selected];
+            if(!memchr(expected.name,0,sizeof(expected.name))||!expected.name[0]||!expected.count)
+            {error="Select a named animation with channels.";return false;}
+            const auto* label=animations->at(selected)->find("name");
+            if(!label||label->text().substr(0,23)!=expected.name)
+            {error="Model clip identity changed.";return false;}
+            for(u32 i=animations->count();i>0;--i)
+                if(i-1!=selected)animations->removeAt(i-1);
+            std::vector<u8> candidate;
+            if(!pack(root,bin,candidate,error))return false;
+            auto* model=loadModel(candidate.data(),candidate.size(),"isolated-animation.glb");
+            if(!model){error="Isolated model failed native reload.";return false;}
+            bool ok=model->animations.count()==1&&model->findAnimation(expected.name)==0&&
+                model->bones.count()==original.bones.count()&&model->parts.count()==original.parts.count()&&
+                model->mesh.vertices.count()==original.mesh.vertices.count()&&model->mesh.indices.count()==original.mesh.indices.count()&&
+                model->weights.count()==original.weights.count()&&model->textures.count()==original.textures.count()&&
+                model->morphs.count()==original.morphs.count()&&model->morphDeltas.count()==original.morphDeltas.count();
+            if(ok)
+            {
+                const auto& clip=model->animations[0];
+                ok=clip.root==expected.root&&std::abs(clip.length-expected.length)<0.00001f&&
+                    verifyChannels(*model,clip,original,expected,false);
+            }
+            destroy(model);
+            if(!ok){error="Isolated clip or model differs from the source.";return false;}
+            out.swap(candidate);error.clear();return true;
+        }
+        inline bool saveIsolated(Platform& p,const std::string& root,const std::string& path,const ModelData& model,
+            u32 selected,std::string& result,std::string& error)
+        {
+            char clean[192];
+            if(!blueprintAssetRoot(root)||path.rfind("own/"+root+"/",0)!=0||
+               !Assets::cleanPath(path.c_str(),clean,sizeof(clean),false)||path!=clean)
+            {error="Select project-owned model media.";return false;}
+            std::vector<u8> input,bytes;
+            if(!prepare(p,path,input,error)||!isolateClip(input.data(),input.size(),model,selected,bytes,error))return false;
+            const auto dir=root+"/_global",folder=dir+"/model";
+            if((!p.fileTime(("own/"+dir).c_str())&&!p.createOwnFolder(dir.c_str()))||
+               (!p.fileTime(("own/"+folder).c_str())&&!p.createOwnFolder(folder.c_str())))
+            {error="Could not create shared model folder.";return false;}
+            for(u32 i=1;i<=999;++i)
+            {
+                const auto relative="model/clip-"+std::to_string(i)+".glb",output="own/"+dir+"/"+relative;
+                if(p.fileTime(output.c_str()))continue;
+                if(!p.writeFile(output.c_str(),bytes.data(),bytes.size()))
+                {error="Clip copy write failed.";return false;}
+                FileData check;
+                if(!p.readFile(output.c_str(),check,MemTag::General)||check.size!=bytes.size()||
+                   memcmp(check.data,bytes.data(),bytes.size()))
+                {error="Clip copy readback failed.";return false;}
+                result="shared:"+relative+" | Clip: "+model.animations[selected].name;
+                error.clear();return true;
+            }
+            error="No free clip copy filename.";return false;
+        }
         inline bool save(Platform& p,const std::string& root,const std::string& path,const ModelData& target,
             const StudioRetargetPreview& preview,std::string& result,std::string& error,std::string* modelReference=nullptr,std::string* clipName=nullptr,bool rangeOnly=false,const std::string& requestedName={})
         {

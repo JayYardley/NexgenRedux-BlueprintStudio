@@ -1264,3 +1264,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget export key-level acceptance (development)
 
 - Exact 6ee10c1 Quick 47928588881 passed; Windows 47928588880 running at preparation; superseded b3f9385 Windows cancelled. Native reload verification now checks every newly appended key and channel binding, strict appended clip index, existing clips, rest transforms and inverse bind matrices, allowing only the already documented duplicate final-time omission. Retain three evaluated pose comparisons as a separate check. Add regression mutating an interior expected translation key and rest transform and rejecting both mismatches; restore fixture after each. No runtime format, catalogue, release or performance claim. Exact CI pending.
+
+
+### Media clip isolation (development)
+
+- Exact 18ee703 Quick 47929162722 and Windows 47929162654 passed. Extend Media clip selection with a detail view and explicit Isolate clip as copy; create a numbered shared GLB containing only the chosen native animation, retaining geometry, rig, accessors and binary payload. Reject unknown extension index dependencies, invalid selections and mismatched native reload keys; verify file readback, never overwrite originals. Regression isolates selected named clip and original Walk separately, reloads and verifies selected keys and unchanged input. No automatic actor assignment, unused buffer pruning, in-place rename/delete, catalogue or numbered release. Exact CI and interactive acceptance pending.
