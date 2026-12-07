@@ -1259,3 +1259,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Named retarget clip exports (development)
 
 - Exact b3f9385 Quick 47928196058 passed; Windows 47928196071 running at preparation. Add editable export name field with bounded ASCII validation, automatic RT_ prefix and unique suffix, optional blank default, input capture and Escape rollback. Use actual output name in full/range export and startup assignment; preserve numbered model filenames and original media. Regression covers named range GLB reload, invalid name rejection and collision suffix. No catalogue or runtime format changes, no numbered release. Exact CI and interactive acceptance pending.
+
+
+### Retarget export key-level acceptance (development)
+
+- Exact 6ee10c1 Quick 47928588881 passed; Windows 47928588880 running at preparation; superseded b3f9385 Windows cancelled. Native reload verification now checks every newly appended key and channel binding, strict appended clip index, existing clips, rest transforms and inverse bind matrices, allowing only the already documented duplicate final-time omission. Retain three evaluated pose comparisons as a separate check. Add regression mutating an interior expected translation key and rest transform and rejecting both mismatches; restore fixture after each. No runtime format, catalogue, release or performance claim. Exact CI pending.

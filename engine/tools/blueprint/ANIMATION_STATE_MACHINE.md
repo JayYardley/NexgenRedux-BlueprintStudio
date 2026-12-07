@@ -163,3 +163,7 @@ Export range explicitly creates a new project-shared GLB containing the selected
 
 ### Name exported retarget clips
 The Export name field in Preview accepts up to 16 ASCII letters, digits, hyphens or underscores. Blank uses the donor clip name as before; custom names retain the RT_ prefix and the existing collision suffix policy. Enter or click outside to finish, Escape restores the previous name, and leaving the preview clears it. Both full and range export use the selected name, and startup assignment uses the actual unique clip name. Original models and automatic numbered output filenames remain unchanged.
+
+
+### Export verification at key precision
+Full and range exports must reload with the new clip at the appended index and match every native channel binding, interpolation mode, time and value against the expected bake. The one intentionally removed duplicate terminal time is allowed. Original clips retain the same all-key validation; destination rest transforms and inverse bind matrices are also checked. Three native sampled poses remain a separate end-to-end check. A mismatch rejects the export before writing a new asset.

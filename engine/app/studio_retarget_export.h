@@ -225,12 +225,43 @@ namespace nx
             if(!pack(root,bin,out,error))return false;
             name=chosen;error.clear();return true;
         }
+        // The importer reads FLOAT accessors directly; verify every stored key,
+        // not just a few evaluated poses. Only the duplicate terminal sample
+        // deliberately omitted by appendClip may differ in count.
+        inline bool verifyChannels(const ModelData& actual,const ModelAnimation& a,
+            const ModelData& expected,const ModelAnimation& b,bool baked)
+        {
+            if(a.count!=b.count||a.first>actual.channels.count()||a.count>actual.channels.count()-a.first||
+               b.first>expected.channels.count()||b.count>expected.channels.count()-b.first)return false;
+            for(u32 j=0;j<b.count;++j)
+            {
+                const auto& c=actual.channels[a.first+j];const auto& d=expected.channels[b.first+j];
+                if(c.bone!=d.bone||c.path!=d.path||c.stepped!=d.stepped||c.width!=d.width||
+                   !c.width||!d.count||!c.times||!d.times||!c.values||!d.values)return false;
+                u32 count=d.count;
+                if(baked&&count>1&&d.times[count-1]==d.times[count-2])--count;
+                if(c.count!=count)return false;
+                for(u32 k=0;k<count;++k)
+                {
+                    if(!(std::abs(c.times[k]-d.times[k])<0.00001f))return false;
+                    for(u32 w=0;w<d.width;++w)
+                    {
+                        const size_t offset=static_cast<size_t>(k)*d.width+w;
+                        if(!(std::abs(c.values[offset]-d.values[offset])<0.00001f))return false;
+                    }
+                }
+            }
+            return true;
+        }
         inline bool verify(const ModelData& original,const ModelData& baked,const std::vector<u8>& bytes,const std::string& name,std::string& error)
         {
+            if(baked.animations.count()!=1||baked.bones.count()!=original.bones.count()||
+               !original.bones.count()||original.bones.count()>kModelBones)
+            {error="Invalid expected export model.";return false;}
             auto* model=loadModel(bytes.data(),bytes.size(),"retarget-export.glb");
             if(!model){error="Export failed native reload.";return false;}
             const int index=model->findAnimation(name.c_str());
-            bool ok=index>=0&&model->bones.count()==original.bones.count()&&model->animations.count()==original.animations.count()+1&&
+            bool ok=index>=0&&static_cast<u32>(index)==original.animations.count()&&model->bones.count()==original.bones.count()&&model->animations.count()==original.animations.count()+1&&
                 model->parts.count()==original.parts.count()&&model->weights.count()==original.weights.count()&&
                 model->morphs.count()==original.morphs.count()&&model->morphDeltas.count()==original.morphDeltas.count()&&
                 model->mesh.vertices.count()==original.mesh.vertices.count()&&model->mesh.indices.count()==original.mesh.indices.count()&&
@@ -243,27 +274,24 @@ namespace nx
             if(ok)
             {
                 const auto& a=model->animations[static_cast<u32>(index)];const auto& b=baked.animations[0];
-                ok=std::abs(a.length-b.length)<0.001f&&a.count==b.count&&a.root==b.root;
+                ok=std::abs(a.length-b.length)<0.001f&&a.root==b.root&&verifyChannels(*model,a,baked,b,true);
                 for(u32 i=0;i<original.animations.count()&&ok;++i)
                 {
                     const auto& x=model->animations[i];const auto& y=original.animations[i];
-                    ok=!strcmp(x.name,y.name)&&x.count==y.count&&x.root==y.root&&std::abs(x.length-y.length)<0.001f;
-                    for(u32 j=0;j<y.count&&ok;++j)
-                    {
-                        const auto& c=model->channels[x.first+j];const auto& d=original.channels[y.first+j];
-                        ok=c.bone==d.bone&&c.path==d.path&&c.stepped==d.stepped&&c.count==d.count&&c.width==d.width;
-                        for(u32 k=0;k<d.count&&ok;++k)
-                        {
-                            ok=std::abs(c.times[k]-d.times[k])<0.00001f;
-                            for(u32 w=0;w<d.width&&ok;++w)
-                                ok=std::abs(c.values[k*d.width+w]-d.values[k*d.width+w])<0.00001f;
-                        }
-                    }
+                    ok=!strcmp(x.name,y.name)&&x.root==y.root&&std::abs(x.length-y.length)<0.001f&&
+                        verifyChannels(*model,x,original,y,false);
                 }
                 for(u32 i=0;i<original.bones.count()&&ok;++i)
-                    ok=model->bones[i].parent==original.bones[i].parent&&!strcmp(model->bones[i].name,original.bones[i].name);
+                {
+                    const auto& x=model->bones[i];const auto& y=original.bones[i];
+                    const float dot=x.turn.x*y.turn.x+x.turn.y*y.turn.y+x.turn.z*y.turn.z+x.turn.w*y.turn.w;
+                    ok=x.parent==y.parent&&!strcmp(x.name,y.name)&&(x.place-y.place).length()<0.0001f&&
+                        (x.size-y.size).length()<0.0001f&&std::abs(std::abs(dot)-1.f)<0.0001f;
+                    for(u32 k=0;k<16&&ok;++k)ok=std::abs(x.inverseBind.m[k]-y.inverseBind.m[k])<0.0001f;
+                }
                 for(float phase:{0.f,0.5f,1.f})
                 {
+                    if(!ok)break;
                     BonePose x[kModelBones],y[kModelBones];model->sample(index,a.length*phase,x);baked.sample(0,b.length*phase,y);
                     for(u32 i=0;i<original.bones.count()&&ok;++i)
                     {

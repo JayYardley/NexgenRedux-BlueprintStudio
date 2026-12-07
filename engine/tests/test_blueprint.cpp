@@ -361,6 +361,28 @@ NX_TEST(nativeRetargetExportRoundTrip)
         const auto saved=r.platform.files[output];
         auto* exported=loadModel(reinterpret_cast<const u8*>(saved.data()),saved.size(),"export.glb");
         NX_EXPECT(exported&&exported->findAnimation("Walk")==0&&exported->findAnimation("RT_Walk")==1);
+        const auto* expectedBake=preview.bakedModel(*original);
+        if(expectedBake)
+        {
+            const std::vector<u8> savedBytes(saved.begin(),saved.end());
+            NX_EXPECT(studioRetargetExport::verify(*original,*expectedBake,savedBytes,"RT_Walk",error));
+            // Alter one expected interior key, away from the old three pose checks.
+            for(u32 i=0;i<expectedBake->channels.count();++i)
+            {
+                const auto& ch=expectedBake->channels[i];
+                if(ch.path!=ModelPath::Place||ch.count<9)continue;
+                const float old=ch.values[7u*ch.width];ch.values[7u*ch.width]=old+0.125f;
+                NX_EXPECT(!studioRetargetExport::verify(*original,*expectedBake,savedBytes,"RT_Walk",error));
+                ch.values[7u*ch.width]=old;
+                NX_EXPECT(studioRetargetExport::verify(*original,*expectedBake,savedBytes,"RT_Walk",error));
+                break;
+            }
+            const auto& oldBone=original->bones[2].place;
+            const Vec3 rest=oldBone;
+            original->bones[2].place.x+=0.25f;
+            NX_EXPECT(!studioRetargetExport::verify(*original,*expectedBake,savedBytes,"RT_Walk",error));
+            original->bones[2].place=rest;
+        }
         if(exported)
         {
             BonePose locals[kModelBones];exported->sample(1,0.5f,locals);
