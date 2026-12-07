@@ -369,6 +369,34 @@ NX_TEST(nativeRetargetExportRoundTrip)
         }
         NX_EXPECT(studioRetargetExport::save(r.platform,doc.assetRoot,path,*original,preview,result,error)&&result=="shared:model/retarget-2.glb | Clip: RT_Walk");
         NX_EXPECT(r.platform.files[output]==saved&&r.platform.files[path]==json&&original->animations.count()==1);
+        NX_EXPECT(preview.seek(*donor,0.23f)&&preview.setRangeMark(false));
+        NX_EXPECT(preview.seek(*donor,0.71f)&&preview.setRangeMark(true));
+        const auto* full=preview.bakedModel(*original);
+        NX_EXPECT(full&&full->animations[0].length==1.f);
+        if(full)
+        {
+            ModelData invalid;
+            NX_EXPECT(!studioRetargetExport::trimClip(*full,0.7f,0.2f,invalid,error)&&!invalid.animations.count());
+            NX_EXPECT(studioRetargetExport::save(r.platform,doc.assetRoot,path,*original,preview,result,error,&reference,&clip,true));
+            NX_EXPECT(reference=="shared:model/retarget-3.glb"&&clip=="RT_Walk");
+            const auto croppedFile=r.platform.files["own/"+doc.assetRoot+"/_global/model/retarget-3.glb"];
+            auto* cropped=loadModel(reinterpret_cast<const u8*>(croppedFile.data()),croppedFile.size(),"range.glb");
+            NX_EXPECT(cropped&&cropped->findAnimation("RT_Walk")==1);
+            if(cropped&&cropped->animations.count()==2)
+            {
+                NX_EXPECT(fabsf(cropped->animations[1].length-0.48f)<0.00001f&&cropped->animations[0].length==1.f);
+                for(float phase:{0.f,0.25f,0.5f,0.75f,1.f})
+                {
+                    BonePose x[kModelBones],y[kModelBones];
+                    cropped->sample(1,0.48f*phase,x);full->sample(0,0.23f+0.48f*phase,y);
+                    for(u32 i=0;i<original->bones.count();++i)
+                        NX_EXPECT((x[i].place-y[i].place).length()<0.002f&&fabsf(fabsf(x[i].turn.x*y[i].turn.x+x[i].turn.y*y[i].turn.y+x[i].turn.z*y[i].turn.z+x[i].turn.w*y[i].turn.w)-1.f)<0.002f);
+                }
+            }
+            destroy(cropped);
+            NX_EXPECT(full->animations[0].length==1.f&&preview.rangeStart()==0.23f&&preview.rangeEnd()==0.71f);
+        }
+        NX_EXPECT(r.platform.files[output]==saved&&r.platform.files[path]==json);
         r.platform.files.erase(folder+"mesh.bin");
         NX_EXPECT(!studioRetargetExport::prepare(r.platform,path,glb,error));
     }

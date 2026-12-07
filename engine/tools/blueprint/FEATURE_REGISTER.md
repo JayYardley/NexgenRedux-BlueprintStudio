@@ -1249,3 +1249,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget preview playback ranges (development)
 
 - Exact da35842 Quick 47926635895 passed; Windows 47926635984 running at preparation. Add private Mark in/Mark out/Full range, numeric interval and timeline markers. Play restarts at in point when outside the interval, wraps within it or stops precisely at out point, with rate multiplier intact; manual seek/step retain full-clip inspection. Reject reversed or sub-millisecond ranges transactionally; rebuild resets range. Tests cover wrap, clamping, invalid marks, restart, full reset and unchanged baked duration. No runtime catalogue, saved format, release or export trimming. Exact CI and interactive acceptance pending.
+
+
+### Explicit retarget range export (development)
+
+- Exact 57b0ab6 Quick 47926899423 and Windows 47926899188 passed. Add separate Export range action, native fractional endpoint sampling and shifted interior key copy in a private model, bounded allocation and existing GLB reload/readback verification. Existing model/clip data, full preview and full-clip exports stay unchanged. No automatic assignment, runtime format or catalogue change. Extend actual glTF companion fixture to export a fractional interval, reload and compare five poses against original time offsets, verify original clip length/files and reject reversed interval. Exact CI and interactive acceptance pending; no numbered release.

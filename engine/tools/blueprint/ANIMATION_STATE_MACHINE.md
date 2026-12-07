@@ -155,3 +155,7 @@ Retarget Preview includes - Frame / + Frame for the preceding or following nativ
 
 ### Preview playback ranges
 Scrub to the desired start/end and click Mark in / Mark out. The timeline displays both markers and the numeric range; Full range restores the complete clip. Invalid reversed or sub-millisecond selections leave the range unchanged. Marking pauses playback, Play begins at the in point when outside the range or at its end, and Loop wraps inside the range (otherwise playback stops at the out point). Scrubbing and frame stepping still inspect the entire original clip. Rebuilding or changing clips restores the full range. These controls do not trim, retime or otherwise change exported GLB clips or gameplay.
+
+
+### Export a selected retarget range
+Export range explicitly creates a new project-shared GLB containing the selected interval as a new RT_ clip, rebased to time zero. Native sampling supplies fractional endpoints; existing interior baked keys are retained and shifted. The original model, existing clips, preview range and full baked clip remain unchanged. The same native reload and file readback checks apply; export is bounded to the existing 8 MiB key and 64 MiB file budgets. Full-clip export and assignment buttons are unchanged; range export does not automatically assign the model or clip. Select the new clip from the derived model manually.

@@ -54,6 +54,71 @@ namespace nx
             append32(result,static_cast<u32>(bin.size()));append32(result,0x004e4942u);
             result.insert(result.end(),bin.begin(),bin.end());out.swap(result);return true;
         }
+        // Build a private cropped copy. Keep all original interior key times and
+        // sample exact fractional endpoints with the native skeletal sampler.
+        inline bool trimClip(const ModelData& baked,float start,float end,ModelData& out,std::string& error)
+        {
+            if(&out==&baked||out.bones.count()||out.channels.count()||out.animations.count()||
+               baked.animations.count()!=1||!baked.bones.count()||baked.bones.count()>kModelBones||
+               !std::isfinite(start)||!std::isfinite(end)||start<0||end-start<0.001f)
+            {error="Invalid export range.";return false;}
+            const auto& clip=baked.animations[0];
+            if(!std::isfinite(clip.length)||end>clip.length||!clip.count||
+               clip.first>baked.channels.count()||clip.count>baked.channels.count()-clip.first||
+               clip.count>kModelBones+1u)
+            {error="Invalid baked clip or export range.";return false;}
+            for(u32 i=0;i<clip.count;++i)
+            {
+                const auto& c=baked.channels[clip.first+i];
+                if(c.bone>=baked.bones.count()||(c.path!=ModelPath::Turn&&c.path!=ModelPath::Place)||
+                   c.stepped||c.width!=(c.path==ModelPath::Turn?4u:3u)||!c.times||!c.values||!c.count||c.count>3601)
+                {error="Unsupported baked range channel.";return false;}
+                for(u32 j=0;j<c.count;++j)
+                {
+                    if(!std::isfinite(c.times[j])||c.times[j]<0||(j&&c.times[j]<c.times[j-1]))
+                    {error="Invalid baked range key time.";return false;}
+                    for(u32 k=0;k<c.width;++k)if(!std::isfinite(c.values[j*c.width+k]))
+                    {error="Invalid baked range key value.";return false;}
+                }
+            }
+            BonePose first[kModelBones],last[kModelBones];baked.sample(0,start,first);baked.sample(0,end,last);
+            out.low=baked.low;out.high=baked.high;
+            for(u32 i=0;i<baked.bones.count();++i)if(!out.bones.push(baked.bones[i]))
+            {error="Range skeleton allocation failed.";return false;}
+            size_t budget=8u*1024u*1024u;
+            for(u32 i=0;i<clip.count;++i)
+            {
+                const auto& c=baked.channels[clip.first+i];
+                std::vector<float> times{0.f},values;
+                const auto pushPose=[&](const BonePose& p)
+                {
+                    if(c.path==ModelPath::Turn)values.insert(values.end(),{p.turn.x,p.turn.y,p.turn.z,p.turn.w});
+                    else values.insert(values.end(),{p.place.x,p.place.y,p.place.z});
+                };
+                pushPose(first[c.bone]);
+                for(u32 j=0;j<c.count;++j)
+                {
+                    const float shifted=c.times[j]-start;
+                    if(c.times[j]<=start||c.times[j]>=end||shifted<=times.back()||shifted>=end-start)continue;
+                    times.push_back(shifted);values.insert(values.end(),c.values+j*c.width,c.values+(j+1)*c.width);
+                }
+                times.push_back(end-start);pushPose(last[c.bone]);
+                const size_t timeBytes=times.size()*sizeof(float),valueBytes=values.size()*sizeof(float);
+                if(times.size()>3601||timeBytes+valueBytes>budget)
+                {error="Range exceeds the native key budget.";return false;}
+                for(float v:values)if(!std::isfinite(v)){error="Invalid range endpoint.";return false;}
+                budget-=timeBytes+valueBytes;
+                ModelChannel next=c;next.count=static_cast<u32>(times.size());
+                next.times=static_cast<float*>(memAlloc(timeBytes,MemTag::General));
+                next.values=static_cast<float*>(memAlloc(valueBytes,MemTag::General));
+                if(!next.times||!next.values){memFree(next.times);memFree(next.values);error="Range key allocation failed.";return false;}
+                memcpy(next.times,times.data(),timeBytes);memcpy(next.values,values.data(),valueBytes);
+                if(!out.channels.push(next)){memFree(next.times);memFree(next.values);error="Range channel allocation failed.";return false;}
+            }
+            ModelAnimation result=clip;result.first=0;result.length=end-start;
+            if(!out.animations.push(result)){error="Range animation allocation failed.";return false;}
+            error.clear();return true;
+        }
         inline bool appendClip(const u8* data,size_t size,const ModelData& target,const ModelData& baked,
             std::vector<u8>& out,std::string& name,std::string& error)
         {
@@ -242,7 +307,7 @@ namespace nx
             out.swap(glb);return true;
         }
         inline bool save(Platform& p,const std::string& root,const std::string& path,const ModelData& target,
-            const StudioRetargetPreview& preview,std::string& result,std::string& error,std::string* modelReference=nullptr,std::string* clipName=nullptr)
+            const StudioRetargetPreview& preview,std::string& result,std::string& error,std::string* modelReference=nullptr,std::string* clipName=nullptr,bool rangeOnly=false)
         {
             if(modelReference)modelReference->clear();
             if(clipName)clipName->clear();
@@ -252,6 +317,12 @@ namespace nx
             if(!blueprintAssetRoot(root)||path.rfind(prefix,0)!=0||!baked||
                !Assets::cleanPath(path.c_str(),clean,sizeof(clean),false)||path!=clean)
             {error="Select a ready preview on a project-owned skeletal model.";return false;}
+            ModelData cropped;
+            if(rangeOnly)
+            {
+                if(!trimClip(*baked,preview.rangeStart(),preview.rangeEnd(),cropped,error))return false;
+                baked=&cropped;
+            }
             std::vector<u8> input,bytes;std::string name;
             if(!prepare(p,path,input,error)||!appendClip(input.data(),input.size(),target,*baked,bytes,name,error)||
                !verify(target,*baked,bytes,name,error))return false;

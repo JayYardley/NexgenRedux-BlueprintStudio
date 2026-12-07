@@ -7036,17 +7036,19 @@ namespace nx
                     }
                     if(action==2){m_retargetPreview.resetRange();m_retargetScrub=false;m_status="Full clip playback range.";}
                 }
-                if(click&&in(x,y,a+6,top+248,z-6,top+270))
+                const bool rangeExport=click&&cell>0&&m_retargetPreview.ready()&&
+                    in(x,y,a+6+cell*3.f,top+216,z-6,top+240);
+                if(rangeExport||(click&&in(x,y,a+6,top+248,z-6,top+270)))
                 {
                     const auto id=actorPreviewEntity();
                     const auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
                     const float exportWidth=(z-a-12)/3.f;
-                    const int action=exportWidth>0?static_cast<int>((x-a-6)/exportWidth):0;
+                    const int action=!rangeExport&&exportWidth>0?static_cast<int>((x-a-6)/exportWidth):0;
                     const bool assign=action>=1,activate=action>=2;
                     std::string result,error,reference,clip;
-                    if(look&&look->model&&studioRetargetExport::save(*s.platform,m_document.assetRoot,look->model->path,*model,m_retargetPreview,result,error,&reference,&clip))
+                    if(look&&look->model&&studioRetargetExport::save(*s.platform,m_document.assetRoot,look->model->path,*model,m_retargetPreview,result,error,&reference,&clip,rangeExport))
                     {
-                        m_status="Exported "+result;
+                        m_status=(rangeExport?"Exported range ":"Exported ")+result;
                         if(assign)
                         {
                             // Optional startup clip and model change share one undo record.
@@ -7250,7 +7252,7 @@ namespace nx
                 }
                 c.circle(trackLeft+length*phase,top+138,5,text);
                 c.clip(a+6,top+154,std::max(1.f,width-90),24);
-                c.text(*m_font,(sceneNumber(p.time)+" / "+sceneNumber(p.duration)+" s | 30 Hz bake").c_str(),a+6,top+156,text);
+                c.text(*m_font,(sceneNumber(p.time)+" / "+sceneNumber(p.duration)+" s | Range "+sceneNumber(p.rangeStart())+"-"+sceneNumber(p.rangeEnd())).c_str(),a+6,top+156,text);
                 c.noClip();c.clip(a+6,top,width-12,274);
                 studioButton(c,z-78,top+154,72,22,studioRaised,studioBorder);
                 c.text(*m_font,p.rateLabel(),z-42,top+156,text,Align::Center);
@@ -7271,12 +7273,9 @@ namespace nx
                 studioButton(c,xx,top+216,cell-3,22,p.ready()?studioRaised:studioField,studioBorder);
                 c.text(*m_font,rangeControls[i],xx+(cell-3)*0.5f,top+218,p.ready()?text:muted,Align::Center);
             }
-            if(p.ready())
-            {
-                c.clip(a+6+cell*3.f,top+216,std::max(1.f,cell-3),22);
-                c.text(*m_font,(sceneNumber(p.rangeStart())+"-"+sceneNumber(p.rangeEnd())+" s").c_str(),a+6+cell*3.5f,top+218,muted,Align::Center);
-                c.noClip();c.clip(a+6,top,width-12,274);
-            }
+            const bool canExportRange=p.ready()&&p.rangeEnd()-p.rangeStart()>=0.001f;
+            studioButton(c,a+6+cell*3.f,top+216,cell-3,22,canExportRange?studioRaised:studioField,studioBorder);
+            c.text(*m_font,"Export range",a+6+cell*3.5f-1.5f,top+218,canExportRange?text:muted,Align::Center);
             const float exportWidth=(width-12)/3.f;
             const char* exports[]={"Export GLB","Export & assign","Assign + startup clip"};
             for(int i=0;i<3;++i)
