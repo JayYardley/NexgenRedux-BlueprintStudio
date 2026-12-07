@@ -2668,7 +2668,7 @@ namespace nx
         releaseStudioPlacementWorld(m_placementWorld,m_placementTerrainHost);
         m_sceneScriptTerrain=false;m_sceneTerrainEditable=false;m_sceneCallbackTerrain=false;m_sceneTerrainPreviewError.clear();
         m_placementReady=false;m_placementRevision=static_cast<size_t>(-1);m_placementScreen.clear();m_actorPreviewId.clear();m_actorPreviewRoot=0;
-        m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationClock=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
+        m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=false;m_actorMorphIndex=0;m_actorAnimationClock=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
     }
     void BlueprintWorkspace::runConstructionPreview(Services& s,const std::string& owner,const std::string& id,const std::string& actorJson,const std::string& folder)
     {
@@ -6808,12 +6808,12 @@ namespace nx
         if(click&&in(x,y,474,39,610,69))
         {
             m_actorAnimationOpen=!m_actorAnimationOpen;
-            m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
+            m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=false;m_actorMorphIndex=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
             if(!m_actorAnimationOpen)releasePlacementPreview();
             return true;
         }
         if(!m_actorAnimationOpen)return false;
-        const float panelLeft=kLeft+8,panelRight=right-8,top=kBottom-(m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
+        const float panelLeft=kLeft+8,panelRight=right-8,top=kBottom-(m_actorMorphPanel?118.f:m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
         const bool inside=in(x,y,panelLeft,top,panelRight,kBottom-4);
         const double now=s.platform->seconds();
         const float delta=static_cast<float>(std::clamp(now-m_actorAnimationClock,0.0,0.1));
@@ -6822,11 +6822,11 @@ namespace nx
         auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
         const auto* model=studioAnimationModel(look);
         if(!model)
-        {m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;return inside;}
+        {m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=false;m_actorMorphIndex=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;return inside;}
         auto& space=m_placementWorld->space();
         if(id!=m_actorAnimationEntity)
         {
-            m_actorAnimationEntity=id;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
+            m_actorAnimationEntity=id;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=false;m_actorMorphIndex=0;m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
             if(!look->poseGraph&&!look->pendingPoseGraph&&!look->poseState&&!look->pendingPoseState&&!studioAnimationClip(look)&&model->animations.count())studioSelectAnimation(space,id,0);
         }
         const bool stateMachine=look->poseState!=nullptr;
@@ -6835,6 +6835,42 @@ namespace nx
         if(m_actorAnimationPlaying&&!(stateMachine?space.advanceActorPoseState(id,delta):poseGraph?studioAdvancePoseGraph(look,delta,m_actorAnimationLoop):
             m_actorBlendPlanar?studioAdvancePlanarBlend(space,id,delta,m_actorAnimationLoop):m_actorBlendPreview?studioAdvanceBlend(look,delta,m_actorAnimationLoop):studioAdvanceAnimation(look,delta,m_actorAnimationLoop)))m_actorAnimationPlaying=false;
         if(m_actorAnimationBone>=0&&static_cast<u32>(m_actorAnimationBone)>=model->bones.count())m_actorAnimationBone=-1;
+        const auto morphs=space.morphCount(id);
+        if(!morphs){m_actorMorphPanel=m_actorMorphDrag=false;m_actorMorphIndex=0;}
+        if(morphs&&click&&in(x,y,panelRight-108,top+1,panelRight-6,top+21))
+        {
+            m_actorMorphPanel=!m_actorMorphPanel;m_actorMorphDrag=false;
+            m_actorAnimationScrub=m_actorBlendDrag=m_actorBlendPointDrag=false;
+            return true;
+        }
+        if(m_actorMorphPanel&&morphs)
+        {
+            m_actorMorphIndex=std::min(m_actorMorphIndex,morphs-1);
+            const float a=panelLeft+10,z=panelRight-10;
+            if(m_actorMorphDrag||(click&&in(x,y,a,top+76,z,top+104)))
+            {
+                if(left&&z>a)
+                {
+                    m_actorMorphDrag=true;
+                    if(!studioHoldMorph(space,id,m_actorMorphIndex,(x-a)/(z-a)))m_status="Morph preview could not hold this target.";
+                }
+                else m_actorMorphDrag=false;
+                return true;
+            }
+            if(click&&in(x,y,panelLeft+6,top+27,panelRight-6,top+51))
+            {
+                const float cell=(panelRight-panelLeft-12)/5.f;
+                if(cell<=0)return true;
+                const int action=static_cast<int>((x-panelLeft-6)/cell);
+                if(action==0)m_actorMorphIndex=(m_actorMorphIndex+morphs-1)%morphs;
+                else if(action==1)m_actorMorphIndex=(m_actorMorphIndex+1)%morphs;
+                else if(action==2)m_actorAnimationPlaying=!m_actorAnimationPlaying;
+                else if(action==3)space.releaseMorph(id,space.morphName(id,m_actorMorphIndex));
+                else if(action==4)space.releaseMorph(id,nullptr);
+                return true;
+            }
+            return inside;
+        }
         const auto* clip=studioAnimationClip(look);
         StudioBlendDraft draft;
         const bool hasDraft=m_actorBlendPreview&&draft.read(look);
@@ -7102,7 +7138,7 @@ namespace nx
         const auto id=actorPreviewEntity();auto& space=m_placementWorld->space();
         const auto* model=studioAnimationModel(id?space.getAppearance(id):nullptr);
         if(!model)return;
-        const float top=kTop+44,bottom=kBottom-(m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
+        const float top=kTop+44,bottom=kBottom-(m_actorMorphPanel?118.f:m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
         StudioBonePoint points[kModelBones];
         const auto count=studioProjectSkeleton(space,id,points,kLeft,top,right,bottom);
         if(!count||bottom<=top)return;
@@ -7130,7 +7166,7 @@ namespace nx
     void BlueprintWorkspace::drawActorAnimation(Canvas& c,float right)
     {
         if(!m_actorAnimationOpen)return;
-        const float height=m_actorBlendPlanar?286.f:m_actorBlendPreview?184.f:114.f;
+        const float height=m_actorMorphPanel?114.f:m_actorBlendPlanar?286.f:m_actorBlendPreview?184.f:114.f;
         const float left=kLeft+8,end=right-8,top=kBottom-height-4,width=end-left;
         if(width<40)return;
         c.rect(left,top,width,height,studioPanel);c.rectLine(left,top,width,height,1,studioBorder);
@@ -7139,6 +7175,32 @@ namespace nx
         const auto* model=studioAnimationModel(look);
         const auto* clip=studioAnimationClip(look);
         c.clip(left+6,top,width-12,height);
+        const auto morphs=id&&m_placementWorld?m_placementWorld->space().morphCount(id):0u;
+        if(m_actorMorphPanel&&morphs)
+        {
+            auto& space=m_placementWorld->space();
+            const auto index=std::min(m_actorMorphIndex,morphs-1);
+            const auto* name=space.morphName(id,index);
+            const float weight=space.morphWeight(id,name);
+            const bool held=studioMorphHeld(look,name);
+            c.text(*m_font,"MORPH TARGETS / Preview",left+6,top+3,accent);
+            studioButton(c,end-108,top+1,102,20,studioRaised,studioBorder);
+            c.text(*m_font,"Animation",end-57,top+2,text,Align::Center);
+            const char* actions[]={"Previous","Next",m_actorAnimationPlaying?"Pause":"Play","Release","Release all"};
+            const float cell=(width-12)/5.f;
+            for(unsigned i=0;i<5;++i)
+            {
+                const float xx=left+6+cell*static_cast<float>(i);
+                studioButton(c,xx,top+27,cell-3,24,studioRaised,studioBorder);
+                c.text(*m_font,actions[i],xx+(cell-3)*0.5f,top+30,text,Align::Center);
+            }
+            const std::string label=std::string(name)+" ("+std::to_string(index+1)+"/"+std::to_string(morphs)+") | "+sceneNumber(weight)+(held?" | Held":" | Animated / rest");
+            c.text(*m_font,label.c_str(),left+10,top+56,text);
+            const float a=left+10,z=end-10,part=std::isfinite(weight)?std::clamp(weight,0.f,1.f):0.f;
+            c.rect(a,top+88,z-a,8,studioField);c.rect(a,top+88,(z-a)*part,8,accent);
+            c.circle(a+(z-a)*part,top+92,5,text);
+            c.noClip();return;
+        }
         const bool stateMachine=look&&look->poseState;
         const bool poseGraph=look&&look->poseGraph;
         const float blendDuration=m_actorBlendPlanar&&id&&m_placementWorld?studioPlanarBlendDuration(m_placementWorld->space(),id):studioBlendDuration(look);
@@ -7147,7 +7209,15 @@ namespace nx
         const bool hasDraft=blending&&draft.read(look);
         StudioPlanarBlendDraft plane;const bool hasPlane=blending&&m_actorBlendPlanar&&plane.read(look);
         const std::string heading=stateMachine?"STATE MACHINE / Skinned preview":poseGraph?"ANIMATION BLUEPRINT / Skinned preview":hasPlane?std::string("2D BLEND SPACE / ")+std::to_string(plane.count)+" samples":hasDraft?std::string("BLEND SPACE / ")+std::to_string(draft.count)+" samples":clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
-        c.text(*m_font,heading.c_str(),left+6,top+3,accent);
+        c.noClip();
+        c.clip(left+6,top,std::max(1.f,width-(morphs?120.f:12.f)),21);
+        c.text(*m_font,heading.c_str(),left+6,top+3,accent);c.noClip();
+        c.clip(left+6,top,width-12,height);
+        if(morphs)
+        {
+            studioButton(c,end-108,top+1,102,20,studioRaised,studioBorder);
+            c.text(*m_font,"Morphs",end-57,top+2,text,Align::Center);
+        }
         const unsigned controls=8u;
         const float cell=(width-12)/static_cast<float>(controls);
         const char* stateLabels[]={"","",m_actorAnimationPlaying?"Pause":"Play","","Reset",m_actorAnimationSkeleton?"Bones on":"Bones off","",""};

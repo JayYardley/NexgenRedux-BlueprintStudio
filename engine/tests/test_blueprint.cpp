@@ -431,7 +431,22 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(space.advanceActorPoseState(entity,0.25f)&&space.actorPoseStateName(entity)=="state-2");
     NX_EXPECT(space.setPoseStateMachine(entity,actorMachine,poseError)&&space.setPoseGraph(entity,pose,poseError)&&!look->poseState&&look->poseGraph);
     space.clearPoseGraph(entity);
-    look->model=original;look->animation=-1;
+    // Native morph overrides are per appearance and group equal names across materials.
+    asset.ready=true;look->animation=-1;look->change=0;
+    ModelMorph smile{};snprintf(smile.name,sizeof(smile.name),"Smile");smile.rest=0.2f;model.morphs.push(smile);
+    smile.node=1;model.morphs.push(smile);
+    ModelMorph blink{};snprintf(blink.name,sizeof(blink.name),"Blink");blink.rest=0.1f;model.morphs.push(blink);
+    NX_EXPECT(space.morphCount(entity)==2&&std::string(space.morphName(entity,0))=="Smile");
+    NX_EXPECT(fabsf(space.morphWeight(entity,"Smile")-0.2f)<0.001f&&!studioMorphHeld(look,"Smile"));
+    NX_EXPECT(!studioHoldMorph(space,entity,2,0.5f)&&!studioHoldMorph(space,entity,0,NAN));
+    NX_EXPECT(studioHoldMorph(space,entity,0,0.75f)&&studioMorphHeld(look,"Smile"));
+    NX_EXPECT(fabsf(space.morphWeight(entity,"Smile")-0.75f)<0.001f&&look->moves->shapes[1]==0.75f);
+    NX_EXPECT(studioHoldMorph(space,entity,1,2)&&fabsf(space.morphWeight(entity,"Blink")-1)<0.001f);
+    space.releaseMorph(entity,"Smile");
+    NX_EXPECT(!studioMorphHeld(look,"Smile")&&fabsf(space.morphWeight(entity,"Smile")-0.2f)<0.001f&&studioMorphHeld(look,"Blink"));
+    space.releaseMorph(entity,nullptr);
+    NX_EXPECT(!studioMorphHeld(look,"Blink")&&fabsf(space.morphWeight(entity,"Blink")-0.1f)<0.001f);
+    asset.ready=false;look->model=original;look->animation=-1;
     StudioBonePoint points[3];points[0].screen={10,10};points[0].visible=true;
     points[1].screen={15,10};points[1].visible=true;points[2].screen={14,10};
     NX_EXPECT(studioPickBone(points,3,14,10)==1&&studioPickBone(points,3,100,100)==-1);

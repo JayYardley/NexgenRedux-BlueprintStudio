@@ -353,6 +353,24 @@ namespace nx
         return studioSeekPlanarBlend(look,phase,look->moves->blends.by,look->moves->blends.byY)&&(loop||phase<1);
     }
 
+    // Morph inspection is instance-local and uses the native name grouping
+    // (one logical target can span multiple materials).
+    inline bool studioHoldMorph(Space& space,u32 entity,u32 index,float weight)
+    {
+        if(!std::isfinite(weight)||index>=space.morphCount(entity))return false;
+        const auto* name=space.morphName(entity,index);
+        return name&&name[0]&&space.holdMorph(entity,name,std::clamp(weight,0.f,1.f));
+    }
+
+    inline bool studioMorphHeld(const Appearance* look,const char* name)
+    {
+        const auto* model=studioAnimationModel(look);
+        if(!model||!name||!look->moves||!look->moves->shapes||
+           look->moves->shapeCount!=model->morphs.count())return false;
+        const int index=model->findMorph(name);
+        return index>=0&&std::isfinite(look->moves->shapes[index]);
+    }
+
     // Project each real joint once; skip points behind the camera or outside the viewport.
     struct StudioBonePoint {Vec2 screen;bool visible=false;};
     inline u32 studioProjectSkeleton(Space& space,u32 entity,StudioBonePoint (&points)[kModelBones],

@@ -1038,3 +1038,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Rest-relative additive animation (development)
 
 - Exact bd975e0 Quick 47804635790 passed; Windows 47804635944 still running at review. Additive Blend is a saved two-input local pose node for reusable animation assets and nested state poses. A is the base; B contributes translation/scale differences and a weighted local quaternion delta relative to the model rest pose. Fixed or state scalar weight, existing base-cycle timing, four-slot last-use recycling and no additional scratch. Tests cover rest identity, full/partial/zero weight, state parameter, aliased input, rotation/scale and document/state round-trip. No mesh-space additive, custom reference pose, morph additive, IK, retarget UI or hardware acceptance claimed. Exact CI pending; no numbered release.
+
+### Native morph target preview (development)
+
+- Exact 6939129 Quick 47805617057 passed; Windows 47805617119 was running at review. Add a Morphs panel to actor Animation Studio for ready models with native morphs. Navigate unique target names, inspect evaluated weight and held/animated state, drag a normalized 0–1 override, release one/all targets, continue animation playback and return to blend/clip tools. Preview uses private actor appearance and native name grouping across materials; no model mutation, persistent morph curves or graph morph evaluation. Tests cover grouping, default/held values, invalid inputs, clamping and release. Exact CI pending; no numbered release.

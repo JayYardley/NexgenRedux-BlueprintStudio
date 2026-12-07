@@ -320,6 +320,8 @@ namespace nx
         bool m_actorAnimationOpen=false,m_actorAnimationPlaying=false,m_actorAnimationLoop=true,m_actorAnimationScrub=false;
         unsigned m_actorAnimationEntity=0;
         bool m_actorAnimationSkeleton=false;
+        bool m_actorMorphPanel=false,m_actorMorphDrag=false;
+        unsigned m_actorMorphIndex=0;
         int m_actorAnimationBone=-1;
         bool m_actorBlendPreview=false,m_actorBlendDrag=false,m_actorBlendPlanar=false;
         unsigned m_actorBlendSelected=0;
