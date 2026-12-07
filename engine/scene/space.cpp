@@ -15,6 +15,8 @@ namespace nx
 {
     // An animation that is several mixed by a number: its time then is how far through a step it is.
     constexpr int kBlended = -2;
+    constexpr int kWasBlended = -3;   // a blend being changed from, kept in Moves::was
+    bool isBlend(int animation) { return animation == kBlended || animation == kWasBlended; }
 
     namespace
     {
@@ -27,7 +29,7 @@ namespace nx
             const float x = m.m[0] * m.m[0] + m.m[1] * m.m[1] + m.m[2] * m.m[2];
             const float y = m.m[4] * m.m[4] + m.m[5] * m.m[5] + m.m[6] * m.m[6];
             const float z = m.m[8] * m.m[8] + m.m[9] * m.m[9] + m.m[10] * m.m[10];
-            return sqrtf(fmaxf(x, fmaxf(y, z)));
+            return squareRoot(fmaxf(x, fmaxf(y, z)));
         }
     }
 
@@ -81,7 +83,7 @@ namespace nx
         for (u32 i = 0; i < 32 * 32; i++)
         {
             const float dx = (static_cast<float>(i % 32) - 15.5f) / 15.0f, dy = (static_cast<float>(i / 32) - 15.5f) / 15.0f;
-            const float left = 1 - sqrtf(dx * dx + dy * dy);
+            const float left = 1 - squareRoot(dx * dx + dy * dy);
             soft[i * 4] = soft[i * 4 + 1] = soft[i * 4 + 2] = 255;
             soft[i * 4 + 3] = left > 0 ? static_cast<u8>(left * left * (3 - 2 * left) * 255) : 0;
         }
@@ -208,6 +210,189 @@ float4 effect(float2 uv, float4 color)
 )";
     }
 
+    // Smoothing over time, as TAA does: each frame is nudged by a different part of a pixel, and each pixel takes in what
+    // was at the same place in the world last frame, found from how far away it is and where the camera was then, kept
+    // within the colours around it now so that what moved leaves no ghost. Or, the second time, each pixel blurred along
+    // the way it moved across the screen since last frame. values[0..3]: what turns a point as the camera sees it (right,
+    // up, away) into where the last frame's camera saw it; values[4]: what to do (0 smooth, 1 blur), how much of last
+    // frame is kept, the blur, and whether there is a last frame; values[5].xy: this frame's nudge, z how many things moved
+    // by themselves; values[6].x: the metres their nearness is of.
+    const char kTemporal[] = R"(
+float2 seenBefore(float2 uv)
+{
+    float away = depthAt(uv);
+    float2 ndc = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) - values[5].xy;
+    float3 p = float3(ndc.x / effectScene.x, ndc.y / effectScene.y, 1.0) * away;
+    float4 was = values[0] * p.x + values[1] * p.y + values[2] * p.z + values[3];
+    float w = max(was.w, 0.001);
+    float2 then = float2(0.5 + 0.5 * was.x / w, 0.5 - 0.5 * was.y / w);
+    return was.w > 0.001 ? then : float2(-1.0, -1.0);
+}
+
+// What moved by itself, values[5].z of them in extra2, four pixels each along it: where its middle is as the camera
+// sees it (right, up and away), how far round it reaches across and up (all of values[6].x metres), and how far it moved
+// across the screen. A pixel whose place is in one, an upright ball stretched so, moved as it did; any other as the
+// camera moved.
+float moverWord(float2 t)
+{
+    return (floor(t.x * 255.0 + 0.5) * 256.0 + floor(t.y * 255.0 + 0.5)) / 65535.0;
+}
+
+float2 movedFrom(float2 uv)
+{
+    float2 before = seenBefore(uv);
+    if (values[5].z < 0.5)
+    {
+        return before;
+    }
+    float away = depthAt(uv);
+    float2 ndc = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    float3 p = float3(ndc.x / effectScene.x, ndc.y / effectScene.y, 1.0) * away;
+    bool found = false;
+    for (int i = 0; i < 16; i++)
+    {
+        float fi = float(i);
+        if (!found && fi < values[5].z)
+        {
+            float4 a = extra2(float2((fi * 4.0 + 0.5) / 64.0, 0.5));
+            float4 b = extra2(float2((fi * 4.0 + 1.5) / 64.0, 0.5));
+            float4 c = extra2(float2((fi * 4.0 + 2.5) / 64.0, 0.5));
+            float4 d = extra2(float2((fi * 4.0 + 3.5) / 64.0, 0.5));
+            float3 middle = float3(moverWord(a.xy) * 2.0 - 1.0, moverWord(a.zw) * 2.0 - 1.0, moverWord(b.xy)) * values[6].x;
+            float across = max(moverWord(b.zw) * values[6].x, 0.001);
+            float high = max(moverWord(d.xy) * values[6].x, 0.001);
+            float3 off = p - middle;
+            float up = dot(off, upward);
+            float3 level = off - upward * up;
+            if (dot(level, level) / (across * across) + up * up / (high * high) < 1.0)
+            {
+                found = true;
+                before = uv - (float2(moverWord(c.xy), moverWord(c.zw)) - 0.5) * 0.5;
+            }
+        }
+    }
+    return before;
+}
+
+float4 effect(float2 uv, float4 color)
+{
+    float2 px = 1.0 / size;
+    float3 result = color.rgb;
+    if (values[4].x < 0.5)
+    {
+        float3 lo = color.rgb;
+        float3 hi = color.rgb;
+        float3 sum = float3(0.0, 0.0, 0.0);
+        float3 squares = float3(0.0, 0.0, 0.0);
+        float nearest = depthAt(uv);
+        float2 from = uv;
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int x = -1; x <= 1; x++)
+            {
+                float2 at = uv + float2(float(x), float(y)) * px;
+                float3 c = picture(at).rgb;
+                lo = min(lo, c);
+                hi = max(hi, c);
+                sum += c;
+                squares += c * c;
+                if (x != 0 && y != 0)
+                {
+                    float d = depthAt(at);
+                    if (d < nearest)
+                    {
+                        nearest = d;
+                        from = at;
+                    }
+                }
+            }
+        }
+        // Moved as the nearest thing about it moved, so that edges keep with what is in front.
+        float2 before = movedFrom(from);
+        float2 then = uv + before - from;
+        if (values[4].w > 0.5 && before.x > -0.5 && then.x >= 0.0 && then.y >= 0.0 && then.x <= 1.0 && then.y <= 1.0)
+        {
+            // Within the colours about it now, and nearer their middle than their ends: what moved by itself, which
+            // this can't follow, leaves less of a ghost.
+            float3 middle = sum / 9.0;
+            float3 spread = sqrt(max(squares / 9.0 - middle * middle, float3(0.0, 0.0, 0.0)));
+            float3 old = clamp(extra1(effectArea.xy + then * effectArea.zw).rgb, max(lo, middle - spread), min(hi, middle + spread));
+            result = lerp(color.rgb, old, values[4].y);
+        }
+    }
+    else
+    {
+        float2 before = movedFrom(uv);
+        if (values[4].w > 0.5 && before.x > -0.5)
+        {
+            float2 motion = (uv - before) * values[4].z;
+            float pixels = length(motion * size);
+            // Not where the camera jumped.
+            if (pixels > 0.5 && pixels < 300.0)
+            {
+                motion *= min(1.0, 32.0 / pixels);
+                float3 sum = float3(0.0, 0.0, 0.0);
+                for (int i = 0; i < 12; i++)
+                {
+                    sum += picture(uv - motion * (float(i) / 11.0 - 0.5)).rgb;
+                }
+                result = sum / 12.0;
+            }
+        }
+    }
+    return float4(result, color.a);
+}
+)";
+
+    gpu::Effect SolidMeshes::temporal()
+    {
+        if (!m_temporalTried && m_device)
+        {
+            m_temporalTried = true;
+            char error[256] = "";
+            m_temporal = m_device->createEffect(gpu::EffectKind::Picture, kTemporal, error, sizeof(error));
+            if (!m_temporal && error[0])
+            {
+                NX_WARN("smoothing over time: %s", error);
+            }
+        }
+        return m_temporal;
+    }
+
+    gpu::Texture SolidMeshes::history(u32 width, u32 height, bool& fresh)
+    {
+        fresh = false;
+        if (m_device && (width != m_historyWidth || height != m_historyHeight || !m_history))
+        {
+            m_device->destroyTexture(m_history);
+            m_history = m_device->createTarget(width, height);
+            m_historyWidth = width;
+            m_historyHeight = height;
+            fresh = true;
+        }
+        return m_history;
+    }
+
+    gpu::Texture SolidMeshes::movers(const u8* rgba)
+    {
+        if (!m_moversTried && m_device)
+        {
+            m_moversTried = true;
+            gpu::TextureData data;
+            data.width = data.fullWidth = kMovers * 4;
+            data.height = data.fullHeight = 1;
+            data.pixels = rgba;
+            data.dynamic = true;
+            m_movers = m_device->createTexture(data);
+            return m_movers;
+        }
+        if (m_movers && !m_device->updateTexture(m_movers, rgba))
+        {
+            return {};
+        }
+        return m_movers;
+    }
+
     gpu::Effect SolidMeshes::fxaa()
     {
         if (!m_fxaaTried && m_device)
@@ -233,6 +418,22 @@ float4 effect(float2 uv, float4 color)
         m_device->destroyEffect(m_fxaa);
         m_fxaa = {};
         m_fxaaTried = false;
+        m_device->destroyEffect(m_temporal);
+        m_temporal = {};
+        m_temporalTried = false;
+        if (m_history)
+        {
+            m_device->destroyTexture(m_history);
+        }
+        m_history = {};
+        if (m_movers)
+        {
+            m_device->destroyTexture(m_movers);
+        }
+        m_movers = {};
+        m_moversTried = false;
+        m_historyWidth = m_historyHeight = 0;
+        m_keepFailed = false;
         for (auto& solid : m_meshes)
         {
             for (gpu::Mesh& mesh : solid)
@@ -386,6 +587,7 @@ float4 effect(float2 uv, float4 color)
         fresh.range = 5;
         fresh.outer = fresh.inner = -2;
         fresh.shadows = false;
+        fresh.width = fresh.height = 0;
         spatial(id);
         return getOrAdd(m_lights, 2, id, fresh);
     }
@@ -434,6 +636,11 @@ float4 effect(float2 uv, float4 color)
         {
             m_assets.release(a.model);
         }
+        if (a.heights)
+        {
+            m_assets.release(a.heights);
+            a.heights = nullptr;
+        }
         if (a.texture)
         {
             m_assets.release(a.texture);
@@ -463,6 +670,10 @@ float4 effect(float2 uv, float4 color)
         {
             dropRagdoll(a);
             memFree(a.moves->ragdoll);
+        }
+        if (a.moves)
+        {
+            memFree(a.moves->shapes);
         }
         memFree(a.moves);
         a.moves = nullptr;
@@ -525,10 +736,24 @@ float4 effect(float2 uv, float4 color)
             m_solids->device()->destroyMesh(m_debugMesh);
             m_debugMesh = {};
         }
+        if (m_clusterMap && m_solids)
+        {
+            m_solids->device()->destroyTexture(m_clusterMap);
+            m_clusterMap = {};
+        }
         m_debug.clear();
         freeCards();
         clearMists();
+        while (m_cloths.count())
+        {
+            removeCloth(m_cloths.count() - 1);
+        }
+        while (m_softs.count())
+        {
+            removeSoft(m_softs.count() - 1);
+        }
         clearVoxels();
+        clearPlanet();
         clearNav();
         for (const Waiting& w : m_waiting)
         {
@@ -555,6 +780,17 @@ float4 effect(float2 uv, float4 color)
         letGoOfSource();
         m_landOn = false;
         m_fields.clear(device);
+        m_haze = 0;
+        m_motionBlur = 0;
+        m_manyLights = false;
+        m_moreShadows = 0;
+        m_objectMotion = false;
+        m_wasAt.clear();
+        m_cameraUp = { 0, 1, 0 };
+        m_seenValid = m_keptValid = false;
+        forgetLight();
+        forgetReflections();
+        m_probesOn = m_probesEachPixel = m_reflectionsOn = true;
     }
 
     void Space::setModel(u32 id, Asset* model)
@@ -588,7 +824,7 @@ float4 effect(float2 uv, float4 color)
             }
             if (a->moves)
             {
-                a->moves->blendCount = 0;
+                a->moves->blends.count = a->moves->was.count = 0;
                 a->moves->layer = a->moves->lookBone = -1;
                 for (int& bone : a->moves->reachBone)
                 {
@@ -611,6 +847,27 @@ float4 effect(float2 uv, float4 color)
                 m_assets.release(a->texture);
             }
             a->texture = texture;
+        }
+    }
+
+    void Space::setTessellation(u32 id, float most, Asset* heights, float depth, float round, float near, float far)
+    {
+        if (Appearance* a = appearance(id))
+        {
+            if (heights)
+            {
+                m_assets.addRef(heights);
+            }
+            if (a->heights)
+            {
+                m_assets.release(a->heights);
+            }
+            a->heights = heights;
+            a->tessellate = most < 0 ? 0 : most > 64 ? 64 : most;
+            a->tessDepth = depth;
+            a->tessRound = round < 0 ? 0 : round > 1 ? 1 : round;
+            a->tessNear = near < 0 ? 0 : near;
+            a->tessFar = far > a->tessNear ? far : a->tessNear + 1;
         }
     }
 
@@ -976,6 +1233,120 @@ float4 effect(float2 uv, float4 color)
         return index < boneCount(id) ? getAppearance(id)->model->model->bones[index].name : "";
     }
 
+    u32 Space::morphCount(u32 id)
+    {
+        const Appearance* a = getAppearance(id);
+        if (a == nullptr || a->model == nullptr || !a->model->ready || a->model->model == nullptr)
+        {
+            return 0;
+        }
+        const ModelData& model = *a->model->model;
+        u32 count = 0;
+        for (u32 i = 0; i < model.morphs.count(); i++)
+        {
+            count += model.findMorph(model.morphs[i].name) == static_cast<int>(i) ? 1 : 0;
+        }
+        return count;
+    }
+
+    const char* Space::morphName(u32 id, u32 index)
+    {
+        if (index >= morphCount(id))
+        {
+            return "";
+        }
+        const ModelData& model = *getAppearance(id)->model->model;
+        for (u32 i = 0; i < model.morphs.count(); i++)
+        {
+            if (model.findMorph(model.morphs[i].name) == static_cast<int>(i) && index-- == 0)
+            {
+                return model.morphs[i].name;
+            }
+        }
+        return "";
+    }
+
+    bool Space::holdMorph(u32 id, const char* name, float weight)
+    {
+        Appearance* a = getAppearance(id);
+        if (a == nullptr || a->model == nullptr || !a->model->ready || a->model->model == nullptr || a->model->model->findMorph(name) < 0 || weight != weight)
+        {
+            return false;
+        }
+        const ModelData& model = *a->model->model;
+        Moves* m = moves(id);
+        if (m == nullptr)
+        {
+            return false;
+        }
+        if (m->shapes == nullptr || m->shapeCount != model.morphs.count())
+        {
+            memFree(m->shapes);
+            m->shapeCount = 0;
+            m->shapes = static_cast<float*>(memAlloc(model.morphs.count() * sizeof(float), MemTag::General));
+            if (m->shapes == nullptr)
+            {
+                return false;
+            }
+            m->shapeCount = model.morphs.count();
+            for (u32 i = 0; i < m->shapeCount; i++)
+            {
+                m->shapes[i] = NAN;
+            }
+        }
+        for (u32 i = 0; i < model.morphs.count(); i++)
+        {
+            if (strcmp(model.morphs[i].name, name) == 0 && !(m->shapes[i] == weight))
+            {
+                m->shapes[i] = weight;
+                a->bentReady = false;
+            }
+        }
+        return true;
+    }
+
+    void Space::releaseMorph(u32 id, const char* name)
+    {
+        Appearance* a = getAppearance(id);
+        if (a == nullptr || a->moves == nullptr || a->moves->shapes == nullptr || a->model == nullptr || a->model->model == nullptr)
+        {
+            return;
+        }
+        const ModelData& model = *a->model->model;
+        for (u32 i = 0; i < a->moves->shapeCount && i < model.morphs.count(); i++)
+        {
+            if (name == nullptr || strcmp(model.morphs[i].name, name) == 0)
+            {
+                a->moves->shapes[i] = NAN;
+            }
+        }
+        a->bentReady = false;
+    }
+
+    float Space::morphWeight(u32 id, const char* name)
+    {
+        Appearance* a = getAppearance(id);
+        if (a == nullptr || a->model == nullptr || !a->model->ready || a->model->model == nullptr)
+        {
+            return 0;
+        }
+        const ModelData& model = *a->model->model;
+        const int found = model.findMorph(name);
+        if (found < 0)
+        {
+            return 0;
+        }
+        float* shapes = static_cast<float*>(memAlloc(model.morphs.count() * sizeof(float), MemTag::Frame));
+        if (shapes == nullptr)
+        {
+            return 0;
+        }
+        shapesOf(*a, shapes);
+        const float weight = shapes[found];
+        memFree(shapes);
+        return weight;
+    }
+
     Vec3 Space::worldPlace(u32 id) const
     {
         const World::Entity* e = m_world.find(id);
@@ -1039,6 +1410,11 @@ float4 effect(float2 uv, float4 color)
         refreshActorCamera(true);
         m_look.exposureAdapt = 1 - expf(-dt * m_exposureSpeed);
         m_time += dt;
+        // Light probes being found again: so many more owed, each once every so many seconds; not piling up.
+        if (m_relightSeconds > 0 && m_probes.has())
+        {
+            m_relightOwed = std::min(m_relightOwed + static_cast<float>(m_probes.count()) * dt / m_relightSeconds, static_cast<float>(m_relightMost) * 2);
+        }
         if (m_debugOld)
         {
             m_debug.clear();
@@ -1050,6 +1426,14 @@ float4 effect(float2 uv, float4 color)
         follow(dt);
         walk(dt);
         physics(dt);
+        if (m_cloths.count())
+        {
+            moveCloths(dt);
+        }
+        if (m_softs.count())
+        {
+            moveSofts(dt);
+        }
         emitParticles(dt);
         moveParticles(dt);
     }
@@ -1175,7 +1559,7 @@ float4 effect(float2 uv, float4 color)
     void Space::advance(const Appearance& a, int animation, float& time, float dt, bool loop) const
     {
         const float length = trackLength(a, animation);
-        if (animation == kBlended)
+        if (isBlend(animation))
         {
             // Its time is how far through a step it is, 0 to 1.
             time += length > 0 ? dt * a.speed / length : 0;
@@ -1196,45 +1580,102 @@ float4 effect(float2 uv, float4 color)
 
     namespace
     {
-        // Where `blendBy` falls among the points of a blend: which two, and how far from the first.
-        void between(const Moves& m, u32& low, u32& high, float& part)
+        const Moves::Blends* blendsOf(const Appearance& a, int animation)
         {
-            low = high = 0;
-            part = 0;
-            if (m.blendCount < 2 || m.blendBy <= m.blendAt[0])
+            if (a.moves == nullptr || !isBlend(animation))
             {
-                return;
+                return nullptr;
             }
-            low = high = m.blendCount - 1;
-            for (u32 i = 0; i + 1 < m.blendCount; i++)
+            const Moves::Blends& b = animation == kBlended ? a.moves->blends : a.moves->was;
+            return b.count ? &b : nullptr;
+        }
+
+        // How much of each animation of a blend there is, where it is: the two either side of it along a line; or on a
+        // plane, each by how far it is toward it from every other (gradient bands), so that at a point it is all that
+        // one. Those that count, and their parts, which come to 1.
+        u32 weightsOf(const Moves::Blends& b, u8 (&which)[Moves::kBlends], float (&parts)[Moves::kBlends])
+        {
+            if (!b.plane)
             {
-                if (m.blendBy < m.blendAt[i + 1])
+                u32 low = 0, high = 0;
+                float part = 0;
+                if (b.count >= 2 && b.by > b.at[0])
                 {
-                    low = i;
-                    high = i + 1;
-                    const float span = m.blendAt[high] - m.blendAt[low];
-                    part = span > 0 ? (m.blendBy - m.blendAt[low]) / span : 0;
-                    return;
+                    low = high = b.count - 1;
+                    for (u32 i = 0; i + 1 < b.count; i++)
+                    {
+                        if (b.by < b.at[i + 1])
+                        {
+                            low = i;
+                            high = i + 1;
+                            const float span = b.at[high] - b.at[low];
+                            part = span > 0 ? (b.by - b.at[low]) / span : 0;
+                            break;
+                        }
+                    }
+                }
+                which[0] = b.blend[low];
+                parts[0] = 1 - part;
+                if (high == low || part <= 0)
+                {
+                    parts[0] = 1;
+                    return 1;
+                }
+                which[1] = b.blend[high];
+                parts[1] = part;
+                return 2;
+            }
+            float sum = 0;
+            float w[Moves::kBlends];
+            for (u32 i = 0; i < b.count; i++)
+            {
+                w[i] = 1;
+                const float px = b.by - b.at[i], py = b.byY - b.atY[i];
+                for (u32 j = 0; j < b.count && w[i] > 0; j++)
+                {
+                    const float ex = b.at[j] - b.at[i], ey = b.atY[j] - b.atY[i];
+                    const float length2 = ex * ex + ey * ey;
+                    if (j == i || length2 < 1e-12f)
+                    {
+                        continue;
+                    }
+                    const float t = 1 - (px * ex + py * ey) / length2;
+                    w[i] = fminf(w[i], t < 0 ? 0 : t > 1 ? 1 : t);
+                }
+                sum += w[i];
+            }
+            u32 count = 0;
+            for (u32 i = 0; i < b.count; i++)
+            {
+                if (sum > 0 ? w[i] > 0 : i == 0)
+                {
+                    which[count] = b.blend[i];
+                    parts[count++] = sum > 0 ? w[i] / sum : 1;
                 }
             }
+            return count;
         }
     }
 
     float Space::trackLength(const Appearance& a, int animation) const
     {
         const ModelData& model = *a.model->model;
-        if (animation == kBlended)
+        if (isBlend(animation))
         {
-            if (a.moves == nullptr || a.moves->blendCount == 0)
+            const Moves::Blends* b = blendsOf(a, animation);
+            if (b == nullptr)
             {
                 return 0;
             }
-            u32 low, high;
-            float part;
-            between(*a.moves, low, high, part);
-            const float x = model.animations[static_cast<u32>(a.moves->blend[low])].length;
-            const float y = model.animations[static_cast<u32>(a.moves->blend[high])].length;
-            return x + (y - x) * part;
+            u8 which[Moves::kBlends];
+            float parts[Moves::kBlends];
+            const u32 count = weightsOf(*b, which, parts);
+            float length = 0;
+            for (u32 i = 0; i < count; i++)
+            {
+                length += model.animations[which[i]].length * parts[i];
+            }
+            return length;
         }
         return animation >= 0 && static_cast<u32>(animation) < model.animations.count() ? model.animations[static_cast<u32>(animation)].length : 0;
     }
@@ -1242,36 +1683,39 @@ float4 effect(float2 uv, float4 color)
     void Space::sampleTrack(const Appearance& a, int animation, float time, BonePose* out) const
     {
         const ModelData& model = *a.model->model;
-        if (animation != kBlended)
+        if (!isBlend(animation))
         {
             model.sample(animation, time, out);
             return;
         }
-        if (a.moves == nullptr || a.moves->blendCount == 0)
+        const Moves::Blends* b = blendsOf(a, animation);
+        if (b == nullptr)
         {
             model.sample(-1, 0, out);
             return;
         }
-        // Both at the same point of their steps.
-        u32 low, high;
-        float part;
-        between(*a.moves, low, high, part);
-        const int x = a.moves->blend[low], y = a.moves->blend[high];
-        model.sample(x, time * model.animations[static_cast<u32>(x)].length, out);
-        if (high != low && part > 0)
+        // All at the same point of their steps, each mixed in by its part of what there is so far.
+        u8 which[Moves::kBlends];
+        float parts[Moves::kBlends];
+        const u32 count = weightsOf(*b, which, parts);
+        model.sample(which[0], time * model.animations[which[0]].length, out);
+        float sofar = parts[0];
+        for (u32 i = 1; i < count; i++)
         {
             BonePose other[kModelBones];
-            model.sample(y, time * model.animations[static_cast<u32>(y)].length, other);
-            model.mix(out, other, part);
+            model.sample(which[i], time * model.animations[which[i]].length, other);
+            sofar += parts[i];
+            model.mix(out, other, sofar > 0 ? parts[i] / sofar : 0);
         }
     }
 
     int Space::rootOf(const Appearance& a, int animation) const
     {
         const ModelData& model = *a.model->model;
-        if (animation == kBlended)
+        if (isBlend(animation))
         {
-            animation = a.moves && a.moves->blendCount ? a.moves->blend[0] : -1;
+            const Moves::Blends* b = blendsOf(a, animation);
+            animation = b ? b->blend[0] : -1;
         }
         return animation >= 0 && static_cast<u32>(animation) < model.animations.count() ? model.animations[static_cast<u32>(animation)].root : -1;
     }
@@ -1290,7 +1734,7 @@ float4 effect(float2 uv, float4 color)
         if (wrapped)
         {
             // Round the end of the loop: to the end, then on from the start.
-            const float end = animation == kBlended ? 1 : trackLength(a, animation);
+            const float end = isBlend(animation) ? 1 : trackLength(a, animation);
             by = by + at(end) - at(0);
         }
         // Into the model's space, along the ground only.
@@ -1303,6 +1747,85 @@ float4 effect(float2 uv, float4 color)
             by = rest[parent].transformDirection(by);
         }
         return { by.x, 0, by.z };
+    }
+
+    void Space::sampleTrackShapes(const Appearance& a, int animation, float time, float* out, bool* touched) const
+    {
+        const ModelData& model = *a.model->model;
+        if (!isBlend(animation))
+        {
+            model.sampleShapes(animation, time, out, touched);
+            return;
+        }
+        const Moves::Blends* b = blendsOf(a, animation);
+        if (b == nullptr)
+        {
+            model.sampleShapes(-1, 0, out, touched);
+            return;
+        }
+        u8 which[Moves::kBlends];
+        float parts[Moves::kBlends];
+        const u32 count = weightsOf(*b, which, parts);
+        model.sampleShapes(which[0], time * model.animations[which[0]].length, out, touched);
+        const u32 shapes = model.morphs.count();
+        float* other = count > 1 && shapes ? static_cast<float*>(memAlloc(shapes * sizeof(float), MemTag::Frame)) : nullptr;
+        float sofar = parts[0];
+        for (u32 i = 1; i < count && other; i++)
+        {
+            model.sampleShapes(which[i], time * model.animations[which[i]].length, other);
+            sofar += parts[i];
+            const float part = sofar > 0 ? parts[i] / sofar : 0;
+            for (u32 k = 0; k < shapes; k++)
+            {
+                out[k] += (other[k] - out[k]) * part;
+            }
+        }
+        memFree(other);
+    }
+
+    void Space::shapesOf(const Appearance& a, float* out) const
+    {
+        const ModelData& model = *a.model->model;
+        const u32 count = model.morphs.count();
+        sampleTrackShapes(a, a.animation, a.time, out, nullptr);
+        const Moves* m = a.moves;
+        const bool changing = a.change > 0 && a.changeFor > 0;
+        const bool layered = m && m->layer >= 0 && m->layerWeight > 0;
+        if (changing || layered)
+        {
+            float* other = static_cast<float*>(memAlloc(count * sizeof(float) + count * sizeof(bool), MemTag::Frame));
+            if (other)
+            {
+                bool* touched = reinterpret_cast<bool*>(other + count);
+                if (changing)
+                {
+                    // From what it was playing into what it plays.
+                    sampleTrackShapes(a, a.before, a.beforeTime, other, nullptr);
+                    const float part = 1 - a.change / a.changeFor;
+                    for (u32 i = 0; i < count; i++)
+                    {
+                        out[i] = other[i] + (out[i] - other[i]) * part;
+                    }
+                }
+                if (layered)
+                {
+                    // A layer sets only the morphs its animation moves: a face over a walk.
+                    model.sampleShapes(m->layer, m->layerTime, other, touched);
+                    for (u32 i = 0; i < count; i++)
+                    {
+                        out[i] += touched[i] ? (other[i] - out[i]) * m->layerWeight : 0;
+                    }
+                }
+                memFree(other);
+            }
+        }
+        if (m && m->shapes && m->shapeCount == count)
+        {
+            for (u32 i = 0; i < count; i++)
+            {
+                out[i] = m->shapes[i] == m->shapes[i] ? m->shapes[i] : out[i];
+            }
+        }
     }
 
     void Space::poseOf(const Appearance& a, Mat4* out) const
@@ -1468,7 +1991,7 @@ float4 effect(float2 uv, float4 color)
         return a->moves;
     }
 
-    bool Space::blend(u32 id, const char* const* names, const float* at, u32 count, float change)
+    bool Space::blend(u32 id, const char* const* names, const float* at, u32 count, float change, const float* atY)
     {
         Appearance* a = getAppearance(id);
         if (a == nullptr || a->model == nullptr || a->model->model == nullptr || count == 0 || count > Moves::kBlends)
@@ -1491,22 +2014,39 @@ float4 effect(float2 uv, float4 color)
             return false;
         }
         if(a->poseGraph||a->pendingPoseGraph||a->poseState||a->pendingPoseState)clearPoseGraph(id);
-        // Kept in order of where they are.
+        Moves::Blends next = {};
+        next.plane = atY != nullptr;
+        next.count = count;
+        next.by = m->blends.by;
+        next.byY = m->blends.byY;
+        // Along a line, kept in order of where they are.
         for (u32 i = 0; i < count; i++)
         {
-            m->blend[i] = found[i];
-            m->blendAt[i] = at[i];
-            for (u32 j = i; j > 0 && m->blendAt[j] < m->blendAt[j - 1]; j--)
+            next.blend[i] = found[i];
+            next.at[i] = at[i];
+            next.atY[i] = atY ? atY[i] : 0;
+            for (u32 j = i; !next.plane && j > 0 && next.at[j] < next.at[j - 1]; j--)
             {
-                const u8 x = m->blend[j];
-                m->blend[j] = m->blend[j - 1];
-                m->blend[j - 1] = x;
-                const float y = m->blendAt[j];
-                m->blendAt[j] = m->blendAt[j - 1];
-                m->blendAt[j - 1] = y;
+                const u8 x = next.blend[j];
+                next.blend[j] = next.blend[j - 1];
+                next.blend[j - 1] = x;
+                const float y = next.at[j];
+                next.at[j] = next.at[j - 1];
+                next.at[j - 1] = y;
             }
         }
-        m->blendCount = count;
+        // Playing a blend of other animations, or leaving one: that one is kept to change from, not this.
+        bool same = m->blends.count == count && m->blends.plane == next.plane;
+        for (u32 i = 0; same && i < count; i++)
+        {
+            same = m->blends.blend[i] == next.blend[i];
+        }
+        if (a->before == kBlended || (a->animation == kBlended && !same))
+        {
+            m->was = m->blends;
+            a->before = a->before == kBlended ? kWasBlended : a->before;
+        }
+        m->blends = next;
         if (a->animation != kBlended)
         {
             a->before = a->animation;
@@ -1515,6 +2055,13 @@ float4 effect(float2 uv, float4 color)
             a->animation = kBlended;
             a->time = 0;
             a->loop = true;
+        }
+        else if (!same)
+        {
+            // From the blend that was to this one, their steps where they were.
+            a->before = kWasBlended;
+            a->beforeTime = a->time;
+            a->change = a->changeFor = change;
         }
         return true;
     }
@@ -1882,6 +2429,147 @@ float4 effect(float2 uv, float4 color)
         return found;
     }
 
+    // Where a point is on the screen, 0 to 1 down from the top, and how far ahead of the camera; false if behind it.
+    namespace
+    {
+        bool onScreen(const Mat4& seen, const Vec3& p, float& u, float& v, float& w)
+        {
+            const float* m = seen.m;
+            const float x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12];
+            const float y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13];
+            w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+            if (w < 0.01f)
+            {
+                return false;
+            }
+            u = 0.5f + 0.5f * x / w;
+            v = 0.5f - 0.5f * y / w;
+            return true;
+        }
+    }
+
+    // What moved by itself since last frame and is on the screen, the kMovers that show it most, written into the
+    // movers picture: their middles as the camera sees them and how far round they reach, of range metres, and how far
+    // they moved across the screen. How many; none where the picture can't be written.
+    u32 Space::moversFor(const Mat4& seen, const gpu::View& view, gpu::Texture& texture, float& range)
+    {
+        struct One
+        {
+            Vec3 middle;      // right, up and away from the camera
+            float across, high, du, dv, weight;
+        };
+        One found[kMovers];
+        u32 count = 0;
+        const u32 n = m_appearances.count();
+        if (!m_wasAt.reserve(n))
+        {
+            return 0;
+        }
+        while (m_wasAt.count() < n)
+        {
+            m_wasAt.push({ kNone, {} });
+        }
+        const float height = view.projection.m[5] * 0.5f;   // of a metre a metre away, as high as the screen is
+        const Vec3 right = view.right.normalized(), up = view.up.normalized(), ahead = view.forward.normalized();
+        for (u32 i = 0; i < n; i++)
+        {
+            const Appearance& a = m_appearances[i];
+            WasAt& was = m_wasAt[i];
+            const World::Entity& e = m_world.m_entities[a.owner];
+            if (!e.live || e.parts3[0] == kNone)
+            {
+                was.owner = kNone;
+                continue;
+            }
+            // An upright ball round it: from its box as it is placed, where it has one, or round all of it.
+            const Mat4& world = m_spatials[e.parts3[0]].world;
+            Vec3 middle;
+            float radius, across, high;
+            boundsOf(a, world, middle, radius);
+            across = high = radius;
+            if (a.copies == nullptr || a.copies->each.count() == 0)
+            {
+                Vec3 low(-0.5f, -0.5f, -0.5f), top(0.5f, 0.5f, 0.5f);
+                const bool boxed = (a.model && a.model->model) || (!a.model && !a.custom);
+                if (a.model && a.model->model)
+                {
+                    low = a.model->model->low;
+                    top = a.model->model->high;
+                }
+                if (boxed)
+                {
+                    const Vec3 half = (top - low) * 0.5f;
+                    middle = world.transformPoint((low + top) * 0.5f);
+                    float reach[3];
+                    for (u32 k = 0; k < 3; k++)
+                    {
+                        reach[k] = fabsf(world.m[k]) * half.x + fabsf(world.m[4 + k]) * half.y + fabsf(world.m[8 + k]) * half.z;
+                    }
+                    across = fmaxf(reach[0], reach[2]) * 1.15f;
+                    high = reach[1] * 1.15f;
+                    radius = fmaxf(across, high);
+                }
+            }
+            const bool same = was.owner == a.owner;
+            const Vec3 then = was.middle;
+            was = { a.owner, middle };
+            const Vec3 moved = middle - then;
+            float u, v, w, u0, v0, w0;
+            if (!same || moved.dot(moved) < 1e-8f || radius <= 0 || !onScreen(seen, middle, u, v, w) || !onScreen(m_seenBefore, then, u0, v0, w0))
+            {
+                continue;
+            }
+            const float reach = radius * height / w;
+            const float du = u - u0, dv = v - v0;
+            if (u + reach < 0 || u - reach > 1 || v + reach < 0 || v - reach > 1 || du * du + dv * dv < 1e-8f)
+            {
+                continue;
+            }
+            const Vec3 from = middle - view.eye;
+            const One one = { { from.dot(right), from.dot(up), from.dot(ahead) }, across, high, du, dv, reach * sqrtf(du * du + dv * dv) };
+            if (count < kMovers)
+            {
+                found[count++] = one;
+                continue;
+            }
+            u32 least = 0;
+            for (u32 k = 1; k < kMovers; k++)
+            {
+                least = found[k].weight < found[least].weight ? k : least;
+            }
+            if (one.weight > found[least].weight)
+            {
+                found[least] = one;
+            }
+        }
+        range = 1;
+        for (u32 k = 0; k < count; k++)
+        {
+            const Vec3& m = found[k].middle;
+            range = fmaxf(range, fmaxf(fmaxf(fabsf(m.x), fabsf(m.y)), fmaxf(m.z, fmaxf(found[k].across, found[k].high))));
+        }
+        u8 rgba[kMovers * 4 * 4] = {};
+        const auto word = [](float x) { return static_cast<u32>(fminf(fmaxf(x, 0.0f), 1.0f) * 65535 + 0.5f); };
+        const auto put = [&](u32 texel, float first, float second)
+        {
+            const u32 a = word(first), b = word(second);
+            rgba[texel * 4] = static_cast<u8>(a >> 8);
+            rgba[texel * 4 + 1] = static_cast<u8>(a & 255);
+            rgba[texel * 4 + 2] = static_cast<u8>(b >> 8);
+            rgba[texel * 4 + 3] = static_cast<u8>(b & 255);
+        };
+        for (u32 k = 0; k < count; k++)
+        {
+            const One& o = found[k];
+            put(k * 4, o.middle.x / range * 0.5f + 0.5f, o.middle.y / range * 0.5f + 0.5f);
+            put(k * 4 + 1, o.middle.z / range, o.across / range);
+            put(k * 4 + 2, o.du * 2 + 0.5f, o.dv * 2 + 0.5f);
+            put(k * 4 + 3, o.high / range, 0);
+        }
+        texture = m_solids->movers(rgba);
+        return texture ? count : 0;
+    }
+
     void Space::boundsOf(const Appearance& a, const Mat4& world, Vec3& middle, float& radius) const
     {
         Copies* c = a.copies;
@@ -1924,7 +2612,7 @@ float4 effect(float2 uv, float4 color)
         void hold(Copies::Ball& ball, const Copies::Ball& other)
         {
             const Vec3 d = other.middle - ball.middle;
-            const float reach = sqrtf(d.dot(d)) + other.radius;
+            const float reach = squareRoot(d.dot(d)) + other.radius;
             if (reach > ball.radius)
             {
                 ball.radius = reach;
@@ -1973,7 +2661,7 @@ float4 effect(float2 uv, float4 color)
             highZ = fmaxf(highZ, ball.middle.z);
         }
         // Up to 32 cells each way, about 64 copies to a cell where there are few.
-        const u32 across = count < 64 ? 1 : std::min(32u, static_cast<u32>(sqrtf(static_cast<float>(count) / 64.0f)) + 1);
+        const u32 across = count < 64 ? 1 : std::min(32u, static_cast<u32>(squareRoot(static_cast<float>(count) / 64.0f)) + 1);
         const float wide = fmaxf(highX - lowX, 1e-3f) / static_cast<float>(across), deep = fmaxf(highZ - lowZ, 1e-3f) / static_cast<float>(across);
         if (!cells.reserve(across * across) || !cellOf.reserve(count) || !order.reserve(count))
         {
@@ -2082,7 +2770,7 @@ float4 effect(float2 uv, float4 color)
                     return true;
                 }
                 const Vec3 d = middle - m_from;
-                const float size = radius / (m_editorOrthoHalfHeight > 0 ? m_editorOrthoHalfHeight : m_ortho > 0 ? m_seeingTall : fmaxf(sqrtf(d.dot(d)) - radius, 0.1f) * m_seeingTall);
+                const float size = radius / (m_editorOrthoHalfHeight > 0 ? m_editorOrthoHalfHeight : m_ortho > 0 ? m_seeingTall : fmaxf(squareRoot(d.dot(d)) - radius, 0.1f) * m_seeingTall);
                 if (size <= 0.004f)
                 {
                     return false;   // too small to see, as an entity would be
@@ -2187,7 +2875,13 @@ float4 effect(float2 uv, float4 color)
         }
         Mat4 bones[kModelBones];
         poseOf(a, bones);
-        model.bend(bones, moved);
+        float* shapes = model.morphs.count() ? static_cast<float*>(memAlloc(model.morphs.count() * sizeof(float), MemTag::Frame)) : nullptr;
+        if (shapes)
+        {
+            shapesOf(a, shapes);
+        }
+        model.bend(bones, moved, shapes);
+        memFree(shapes);
         if (a.bent)
         {
             device.updateMesh(a.bent, moved, count);
@@ -2201,8 +2895,144 @@ float4 effect(float2 uv, float4 color)
         return static_cast<bool>(a.bent);
     }
 
+    // Which of the view's lights reach each part of it: for each light, the parts its ball of light could touch, from
+    // the corners of a box round it as the camera sees them, and the slices deep it spans. The strongest first, so that
+    // where a part has more than it can hold, those that go are the faintest.
+    void Space::buildClusters(gpu::View& view)
+    {
+        gpu::Device& device = *m_solids->device();
+        const u32 width = gpu::kClusterX * (gpu::kClusterLights / 4), height = gpu::kClusterY * gpu::kClusterZ;
+        if (!m_clusterMap)
+        {
+            if (!m_clusterBytes.reserve(width * height * 4))
+            {
+                return;
+            }
+            m_clusterBytes.resize(width * height * 4);
+            gpu::TextureData data;
+            data.width = data.fullWidth = width;
+            data.height = data.fullHeight = height;
+            data.dynamic = true;
+            memset(m_clusterBytes.begin(), 255, m_clusterBytes.count());
+            data.pixels = m_clusterBytes.begin();
+            m_clusterMap = device.createTexture(data);
+            if (!m_clusterMap)
+            {
+                return;
+            }
+        }
+        u8* bytes = m_clusterBytes.begin();
+        memset(bytes, 255, m_clusterBytes.count());
+        u8 counts[gpu::kClusterX * gpu::kClusterY * gpu::kClusterZ] = {};
+        // Slices as deep as the furthest light reaches, no further: thinner where there are lights to sort.
+        const float near = 0.5f;
+        float far = near * 4;
+        for (u32 i = 0; i < view.lightCount; i++)
+        {
+            far = fmaxf(far, (view.lights[i].place - view.eye).dot(view.forward) + view.lights[i].range);
+        }
+        far = fminf(far, m_far > near * 4 ? m_far : near * 4);
+        const float scale = static_cast<float>(gpu::kClusterZ) / logf(far / near);
+        // Across and up as the shaders find them, from the camera's ways.
+        const float rr = view.right.dot(view.right), uu = view.up.dot(view.up);
+        u8 order[gpu::kLights];
+        float strength[gpu::kLights];
+        for (u32 i = 0; i < view.lightCount; i++)
+        {
+            order[i] = static_cast<u8>(i);
+            const gpu::Color& c = view.lights[i].color;
+            strength[i] = (c.r + c.g + c.b) * view.lights[i].range;
+        }
+        std::sort(order, order + view.lightCount, [&](u8 a, u8 b) { return strength[a] > strength[b]; });
+        for (u32 k = 0; k < view.lightCount; k++)
+        {
+            const u32 i = order[k];
+            const gpu::PointLight& l = view.lights[i];
+            const float r = l.range;
+            const Vec3 to = l.place - view.eye;
+            const float depth = to.dot(view.forward);
+            if (depth + r < 0 || rr <= 0 || uu <= 0)
+            {
+                continue;   // behind the camera
+            }
+            // Across and up from the middle of the view, in metres; then, slice by slice, the part of the ball in it,
+            // seen from that slice's nearest and furthest.
+            const float wide = sqrtf(rr), high = sqrtf(uu);
+            const float lx = to.dot(view.right) / wide, ly = to.dot(view.up) / high;
+            const auto across = [](float v, u32 count) { const int at = static_cast<int>(floorf((v * 0.5f + 0.5f) * static_cast<float>(count))); return at < 0 ? 0 : at >= static_cast<int>(count) ? static_cast<int>(count) - 1 : at; };
+            const auto slice = [&](float d) { const int at = d <= near ? 0 : static_cast<int>(logf(d / near) * scale); return at < 0 ? 0u : at >= static_cast<int>(gpu::kClusterZ) ? gpu::kClusterZ - 1 : static_cast<u32>(at); };
+            const u32 cz0 = slice(depth - r), cz1 = slice(depth + r);
+            for (u32 z = cz0; z <= cz1; z++)
+            {
+                const float a = z == 0 ? 0.0f : near * expf(static_cast<float>(z) / scale);
+                const float b = z + 1 >= gpu::kClusterZ ? 1e9f : near * expf(static_cast<float>(z + 1) / scale);
+                const float from = fmaxf(fmaxf(a, depth - r), 0.01f), till = fminf(b, depth + r);
+                if (till < from)
+                {
+                    continue;
+                }
+                // The widest the ball is within the slice, and from how near and far it is seen.
+                const float off = depth < from ? from - depth : depth > till ? depth - till : 0.0f;
+                const float round = sqrtf(fmaxf(r * r - off * off, 0.0f));
+                float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+                for (const float d : { from, till })
+                {
+                    x0 = fminf(x0, (lx - round) / (d * wide));
+                    x1 = fmaxf(x1, (lx + round) / (d * wide));
+                    y0 = fminf(y0, (ly - round) / (d * high));
+                    y1 = fmaxf(y1, (ly + round) / (d * high));
+                }
+                if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1)
+                {
+                    continue;
+                }
+                const int cx0 = across(x0, gpu::kClusterX), cx1 = across(x1, gpu::kClusterX);
+                // Rows from the top: y goes up.
+                const int cy0 = static_cast<int>(gpu::kClusterY) - 1 - across(y1, gpu::kClusterY), cy1 = static_cast<int>(gpu::kClusterY) - 1 - across(y0, gpu::kClusterY);
+                for (int y = cy0; y <= cy1; y++)
+                {
+                    for (int x = cx0; x <= cx1; x++)
+                    {
+                        const u32 cluster = (z * gpu::kClusterY + static_cast<u32>(y)) * gpu::kClusterX + static_cast<u32>(x);
+                        if (counts[cluster] >= gpu::kClusterLights)
+                        {
+                            continue;
+                        }
+                        const u32 slot = counts[cluster]++;
+                        // Its pixels across, four lights to a pixel.
+                        bytes[((z * gpu::kClusterY + static_cast<u32>(y)) * width + static_cast<u32>(x) * (gpu::kClusterLights / 4) + slot / 4) * 4 + slot % 4] = static_cast<u8>(i);
+                    }
+                }
+            }
+        }
+        if (device.updateTexture(m_clusterMap, bytes))
+        {
+            view.clusters = m_clusterMap;
+            view.clusterNear = near;
+            view.clusterScale = scale;
+        }
+    }
+
     void Space::pickLights(const gpu::View& view, const Vec3& middle, float radius, gpu::MeshDraw& draw) const
     {
+        // The light all round it, from the probes near its middle: not while they are first being found.
+        if (m_probesOn && m_probes.has() && !(m_baking && m_bakePass == 1))
+        {
+            draw.probed = m_probes.at(middle, draw.probeLight);
+            // And each pixel by those round it, in the volume, where it hasn't one of its own.
+            if (draw.probed && m_probeVolume && m_probesEachPixel && !draw.volume)
+            {
+                draw.volume = m_probeVolume;
+                draw.probeLow = m_probes.low();
+                draw.probeStep = 1.0f / m_probes.spacing();
+                draw.probeMost = m_probeMost;
+                for (u32 i = 0; i < 3; i++)
+                {
+                    draw.probeAcross[i] = m_probes.across(i);
+                }
+            }
+        }
+        pickReflection(middle, draw);
         // The strongest few that reach it: as many as the GPU lights a mesh with.
         const u32 most = m_solids && m_solids->device() ? std::min(m_solids->device()->lightsPerMesh(), gpu::kMeshLights) : 4;
         float strengths[gpu::kMeshLights] = {};
@@ -2210,7 +3040,7 @@ float4 effect(float2 uv, float4 color)
         {
             const gpu::PointLight& l = view.lights[i];
             const Vec3 d = l.place - middle;
-            const float far = sqrtf(d.dot(d)) - radius;
+            const float far = squareRoot(d.dot(d)) - radius;
             if (far >= l.range)
             {
                 continue;
@@ -2325,6 +3155,15 @@ float4 effect(float2 uv, float4 color)
         draw.cull = a.twoSided ? gpu::Cull::None : gpu::Cull::Back;
         draw.repeat = a.repeat;
         draw.lines = m_lines && !shadow;
+        if (a.tessellate > 0)
+        {
+            draw.tessellate = a.tessellate;
+            draw.tessNear = a.tessNear;
+            draw.tessFar = a.tessFar;
+            draw.tessRound = a.tessRound;
+            draw.tessDepth = a.tessDepth;
+            draw.heightMap = a.heights && a.heights->ready && !a.heights->failed ? a.heights->texture : gpu::Texture();
+        }
         if (a.effect && a.effect->works())
         {
             a.effect->bind(device);
@@ -2373,6 +3212,7 @@ float4 effect(float2 uv, float4 color)
             {
                 return;
             }
+            float* shapes = nullptr;   // its morphs' weights, for a part whose wrinkles follow them
             for (const ModelPart& part : model->parts)
             {
                 if ((part.see || through) != see)
@@ -2380,6 +3220,24 @@ float4 effect(float2 uv, float4 color)
                     continue;
                 }
                 gpu::MeshDraw d = draw;
+                if (part.skin && (part.wrinkles[0][0] >= 0 || part.wrinkles[1][0] >= 0 || part.wrinkles[2][0] >= 0) && !shadow)
+                {
+                    if (shapes == nullptr && model->morphs.count())
+                    {
+                        shapes = static_cast<float*>(memAlloc(model->morphs.count() * sizeof(float), MemTag::Frame));
+                        if (shapes)
+                        {
+                            shapesOf(a, shapes);
+                        }
+                    }
+                    for (u32 area = 0; area < 3 && shapes; area++)
+                    {
+                        for (u32 k = 0; k < 6 && part.wrinkles[area][k] >= 0; k++)
+                        {
+                            d.wrinkles[area] = fmaxf(d.wrinkles[area], fminf(fmaxf(shapes[part.wrinkles[area][k]], 0.0f), 1.0f));
+                        }
+                    }
+                }
                 d.first = part.first[detail];
                 d.count = part.count[detail];
                 d.color = { a.color.r * part.color.r, a.color.g * part.color.g, a.color.b * part.color.b, a.color.a * part.color.a };
@@ -2398,6 +3256,11 @@ float4 effect(float2 uv, float4 color)
                 }
                 // Its own material, lit physically; its maps repeated, as glTF's are unless it says.
                 d.physical = true;
+                d.skin = part.skin;
+                d.eye = part.eye;
+                d.hair = part.hair;
+                memcpy(d.iris, part.iris, sizeof(d.iris));
+                d.hairInRed = part.hairInRed;
                 d.repeat = true;
                 d.metal = part.metal;
                 d.rough = part.rough;
@@ -2417,6 +3280,7 @@ float4 effect(float2 uv, float4 color)
                 }
                 drawEach(a, d, shadow, &part, detail);
             }
+            memFree(shapes);
             return;
         }
         if (through != see)
@@ -2535,14 +3399,14 @@ float4 effect(float2 uv, float4 color)
     {
         if(m_probeTarget){m_assets.release(m_probeTarget);m_probeTarget=nullptr;}
         m_probeFaces.free();m_probeHdrFaces.free();m_probeHdr=false;m_probeSchedule.reset();
-        if(m_probeSlot<2){auto& probe=m_probes[m_probeSlot];probe.attempted=true;probe.lastAttempt=m_time;}
+        if(m_probeSlot<2){auto& probe=m_studioReflectionProbes[m_probeSlot];probe.attempted=true;probe.lastAttempt=m_time;}
         m_probeSlot=kNone;
     }
 
     void Space::clearReflectionSlot(u32 slot)
     {
         if(m_probeSlot==slot)finishReflectionCapture();
-        auto& probe=m_probes[slot];
+        auto& probe=m_studioReflectionProbes[slot];
         if(m_solids&&m_solids->device())
         {
             if(probe.picture)m_solids->device()->destroyTexture(probe.picture);
@@ -2581,19 +3445,19 @@ float4 effect(float2 uv, float4 color)
         }
         if(!selected[0].owner)
         {
-            if(m_probes[0].owner||m_probes[1].owner)resetReflectionProbe();
+            if(m_studioReflectionProbes[0].owner||m_studioReflectionProbes[1].owner)resetReflectionProbe();
             return;
         }
         for(u32 slot=0;slot<2;++slot)
-            if(m_probes[slot].owner&&m_probes[slot].owner!=selected[0].owner&&m_probes[slot].owner!=selected[1].owner)
+            if(m_studioReflectionProbes[slot].owner&&m_studioReflectionProbes[slot].owner!=selected[0].owner&&m_studioReflectionProbes[slot].owner!=selected[1].owner)
                 clearReflectionSlot(slot);
         // Keep slot identity stable when the camera changes nearest order.
         for(const auto& candidate:selected)
         {
             if(!candidate.owner)continue;
             u32 slot=0;
-            if(m_probes[1].owner==candidate.owner||(m_probes[0].owner&&m_probes[0].owner!=candidate.owner))slot=1;
-            auto& probe=m_probes[slot];
+            if(m_studioReflectionProbes[1].owner==candidate.owner||(m_studioReflectionProbes[0].owner&&m_studioReflectionProbes[0].owner!=candidate.owner))slot=1;
+            auto& probe=m_studioReflectionProbes[slot];
             const Vec3 moved=candidate.position-probe.position;
             if(probe.owner!=candidate.owner||moved.dot(moved)>.0625f)
             {
@@ -2610,7 +3474,7 @@ float4 effect(float2 uv, float4 color)
                 float best=0;
                 for(u32 slot=0;slot<2;++slot)
                 {
-                    const auto& probe=m_probes[slot];
+                    const auto& probe=m_studioReflectionProbes[slot];
                     if(probe.owner&&(!probe.picture||pass!=0)&&probe.weight>best&&refreshDue(probe.attempted,probe.refresh,m_time,probe.lastAttempt))
                     {m_probeSlot=slot;best=probe.weight;}
                 }
@@ -2629,7 +3493,7 @@ float4 effect(float2 uv, float4 color)
                 m_probeFaces.resize(6*faceBytes);
             }
         }
-        auto& probe=m_probes[m_probeSlot];
+        auto& probe=m_studioReflectionProbes[m_probeSlot];
         // Do not render a new face until the previous one has been read.
         // Keeping the target across views lets the GPU finish earlier work.
         if(m_probeSchedule.phase==CapturePhase::Read)
@@ -2702,9 +3566,9 @@ float4 effect(float2 uv, float4 color)
 
     void Space::applyReflectionProbes(gpu::View& view,gpu::Device& device)
     {
-        if(m_probeCapturing||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
+        if(m_baking||m_probeCapturing||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
         using namespace reflectionProbe;
-        const auto& first=m_probes[0];const auto& second=m_probes[1];
+        const auto& first=m_studioReflectionProbes[0];const auto& second=m_studioReflectionProbes[1];
         if(!first.picture&&!second.picture)return;
         const u32 step=blendStep(first.picture?first.weight:0,second.picture?second.weight:0);
         const bool hdr=first.hdrPixels.count()&&second.hdrPixels.count();
@@ -2779,15 +3643,42 @@ float4 effect(float2 uv, float4 color)
     }
     void Space::draw(Canvas& canvas, float x, float y, float w, float h)
     {
-        for(auto& a:m_appearances){if(a.pendingPoseGraph)resolvePendingPoseGraph(a);if(a.pendingPoseState)resolvePendingPoseState(a);}
-        refreshActorCamera(false);
+        const bool capture = m_baking || m_probeCapturing;
+        if (!capture)
+        {
+            for(auto& a:m_appearances){if(a.pendingPoseGraph)resolvePendingPoseGraph(a);if(a.pendingPoseState)resolvePendingPoseState(a);}
+            refreshActorCamera(false);
+        }
         if (m_solids == nullptr || !m_solids->make())
         {
             return;
         }
         canvas.finish();
         gpu::Device& device = *m_solids->device();
-        if(!m_probeCapturing){prepareBakedModel(device);updateReflectionProbe(canvas,device);}
+        if (!m_baking && !m_probeCapturing && !canvas.inTarget())
+        {
+            // Light probes being found: a few more of them first, as part of this frame.
+            if (m_bakePass && !m_baking && !canvas.inTarget())
+            {
+                bakeStep(canvas);
+            }
+            else if (m_relightSeconds > 0 && !m_baking && !canvas.inTarget())
+            {
+                relightStep(canvas);
+            }
+            if (m_probeVolumeStale)
+            {
+                makeProbeVolume(device);
+            }
+            // Reflection boxes' pictures: one more taken, once the light is found; and those new made into textures.
+            if (m_reflectionCount && !m_bakePass && !m_baking && !canvas.inTarget() && device.reflectionBoxes())
+            {
+                reflectStep(canvas);
+            }
+            makeReflections(device);
+            prepareBakedModel(device);
+            updateReflectionProbe(canvas,device);
+        }
         if (w <= 0 || h <= 0)
         {
             x = y = 0;
@@ -2832,12 +3723,15 @@ float4 effect(float2 uv, float4 color)
         }
         else
         {
-            view.projection = Mat4::perspective(angle, aspect, 0.1f, m_far);
+            // Farther round a planet, to its horizon, and with the nearest cut off higher up, for depth enough.
+            float nearest = 0.1f, farthest = m_far;
+            m_planet.range(m_from, nearest, farthest);
+            view.projection = Mat4::perspective(angle, aspect, nearest, farthest);
         }
-        m_lastOrtho = m_ortho > 0;
+        m_lastOrtho = m_editorOrthoHalfHeight > 0 || m_ortho > 0;
         view.eye = m_from;
         // In orthographic, everything as big as it is a metre away at the angle that sees so much.
-        const float tall = m_ortho > 0 ? m_ortho * 0.5f : tanf(angle * 0.5f);
+        const float tall = m_editorOrthoHalfHeight > 0 ? m_editorOrthoHalfHeight : m_ortho > 0 ? m_ortho * 0.5f : tanf(angle * 0.5f);
         view.right = Vec3(view.view.m[0], view.view.m[4], view.view.m[8]) * (tall * aspect);
         view.up = Vec3(view.view.m[1], view.view.m[5], view.view.m[9]) * tall;
         view.forward = Vec3(-view.view.m[2], -view.view.m[6], -view.view.m[10]);
@@ -2848,6 +3742,27 @@ float4 effect(float2 uv, float4 color)
         view.fogColor = m_fog;
         view.fogStart = m_fogStart;
         view.fogEnd = m_fogEnd;
+        if (m_haze > 0 && m_solids && m_solids->device()->hazes())
+        {
+            view.haze = m_haze;
+            view.hazeHeight = m_hazeHeight;
+            view.hazeThinning = m_hazeThinning;
+            view.hazeAhead = m_hazeAhead;
+            view.hazeColor = m_hazeColor;
+            view.hazeSteps = m_hazeSteps;
+            view.hazeReach = m_hazeReach;
+        }
+        else if (m_haze > 0 && m_fogEnd >= 1e6f)
+        {
+            // Fog of its colour as the light lights it, nearly all hidden where it has hidden nearly all.
+            const gpu::Color& c = m_hazeColor;
+            const float r = (m_ambientSky.r + m_ambientGround.r) * 0.5f + m_sunColor.r * 0.5f;
+            const float g = (m_ambientSky.g + m_ambientGround.g) * 0.5f + m_sunColor.g * 0.5f;
+            const float b = (m_ambientSky.b + m_ambientGround.b) * 0.5f + m_sunColor.b * 0.5f;
+            view.fogColor = { fminf(c.r * r, 1.0f), fminf(c.g * g, 1.0f), fminf(c.b * b, 1.0f), 1 };
+            view.fogStart = 0;
+            view.fogEnd = 3 / m_haze;
+        }
         view.skyTop = m_skyTop;
         view.skyHorizon = m_skyHorizon;
         view.skyDrawn = m_hasSky;
@@ -2868,7 +3783,8 @@ float4 effect(float2 uv, float4 color)
             }
         }
         std::sort(m_items.begin(), m_items.end(), [](const Item& a, const Item& b) { return a.key < b.key; });
-        for (u32 i = 0; i < m_items.count() && view.lightCount < gpu::kLights; i++)
+        const u32 mostLights = m_manyLights && m_solids && m_solids->device()->viewLights() >= gpu::kLights ? gpu::kLights : gpu::kFewLights;
+        for (u32 i = 0; i < m_items.count() && view.lightCount < mostLights; i++)
         {
             const Light3& l = m_lights[m_items[i].index];
             const Mat4& at = m_spatials[m_world.m_entities[l.owner].parts3[0]].world;
@@ -2882,8 +3798,17 @@ float4 effect(float2 uv, float4 color)
             const Vec3 ahead(at.m[8], at.m[9], at.m[10]);
             const float length = ahead.length();
             out.aim = length > 0 ? ahead * (1 / length) : Vec3(0, 0, 1);
+            const Vec3 side(at.m[0], at.m[1], at.m[2]);
+            const float sideLength = side.length();
+            out.side = sideLength > 0 ? side * (1 / sideLength) : Vec3(1, 0, 0);
+            out.width = l.width;
+            out.height = l.height;
         }
 
+        if (mostLights > gpu::kFewLights)
+        {
+            buildClusters(view);
+        }
         const Mat4 both = view.projection * view.view;
         Frustum frustum;
         for (u32 i = 0; i < 6; i++)
@@ -2896,7 +3821,7 @@ float4 effect(float2 uv, float4 color)
                 frustum.planes[i][c] = (i == 4 ? 0.0f : both.m[c * 4 + 3]) + sign * both.m[c * 4 + row];
             }
             float* p = frustum.planes[i];
-            const float length = sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+            const float length = squareRoot(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
             for (u32 c = 0; c < 4 && length > 0; c++)
             {
                 p[c] /= length;
@@ -2927,7 +3852,7 @@ float4 effect(float2 uv, float4 color)
             {
                 // A picture: about as big as it is said to be.
                 const Vec3 up = { placed.m[4], placed.m[5], placed.m[6] }, across = { placed.m[0], placed.m[1], placed.m[2] };
-                const float high = sqrtf(up.dot(up)), wide = sqrtf(across.dot(across));
+                const float high = squareRoot(up.dot(up)), wide = squareRoot(across.dot(across));
                 if (frustum.sees(Vec3(placed.m[12], placed.m[13], placed.m[14]) + up * 0.5f, high + wide) && card(a, placed, view))
                 {
                     m_stats.drawn++;
@@ -2938,7 +3863,7 @@ float4 effect(float2 uv, float4 color)
             float radius;
             boundsOf(a, placed, middle, radius);
             const Vec3 d = middle - m_from;
-            const float far = m_ortho > 0 ? 1.0f : sqrtf(d.dot(d));
+            const float far = m_ortho > 0 ? 1.0f : squareRoot(d.dot(d));
             const float size = radius / (m_editorOrthoHalfHeight>0 ? m_editorOrthoHalfHeight : m_ortho > 0 ? tall : fmaxf(far - radius, 0.1f) * tall);  // of half the picture
             const bool seen = frustum.sees(middle, radius) && size > 0.004f;
             // With some give, so that it doesn't change its mind every frame.
@@ -2974,9 +3899,9 @@ float4 effect(float2 uv, float4 color)
 
         // Rays, where they are asked for and the GPU can: the scene given it, and then no shadow maps, as every light's
         // shadows are traced.
-        const bool rays = !m_probeCapturing && m_rays && device.rayTracing() && traceRays(device);
+        const bool rays = !capture && m_rays && device.rayTracing() && traceRays(device);
         m_traced = rays;
-        const auto look = m_probeCapturing?gpu::SpaceLook{}:m_editorLighting.effective(m_look, device.seesDepth(),
+        auto look = capture?gpu::SpaceLook{}:m_editorLighting.effective(m_look, device.seesDepth(),
             rays && m_rayReflections, rays && m_rayOcclusion > 0);
         view.rays = rays;
         view.rayReflections = m_rayReflections;
@@ -3043,10 +3968,19 @@ float4 effect(float2 uv, float4 color)
             flat.m[10] = -1 / (reach * 6);
             return flat * look;
         };
-        if (m_shadowStrength > 0 && !rays)
+        if (m_shadowStrength > 0 && !rays && m_baking && m_bakeShadowsKept)
         {
+            // A light probe's next view: the sun's shadows drawn for its first, round the probe, are the same.
+            view.shadows = m_lastView.shadows;
+            view.shadowsNear = m_lastView.shadowsNear;
+            view.shadowStrength = m_lastView.shadowStrength;
+            view.cascaded = m_lastView.cascaded;
+        }
+        else if (m_shadowStrength > 0 && !rays)
+        {
+            // Ahead of the camera; round a light probe, for all six of its views.
             const float reach = m_shadowDistance;
-            const Vec3 focus = m_from + view.forward * (reach * 0.8f);
+            const Vec3 focus = m_baking ? m_from : m_from + view.forward * (reach * 0.8f);
             view.shadows = sunOver(focus, reach);
             if (device.beginShadows(view.shadows, 0))
             {
@@ -3054,7 +3988,7 @@ float4 effect(float2 uv, float4 color)
                 cast(focus, reach, true);
                 // And nearer, a quarter as far each way, four times as sharp.
                 const float near = reach * 0.25f;
-                const Vec3 close = m_from + view.forward * (near * 0.8f);
+                const Vec3 close = m_baking ? m_from : m_from + view.forward * (near * 0.8f);
                 view.shadowsNear = sunOver(close, near);
                 if (device.shadowLayers() > 1 && device.beginShadows(view.shadowsNear, 1))
                 {
@@ -3105,15 +4039,97 @@ float4 effect(float2 uv, float4 color)
             view.pointShadowLight = drawn ? static_cast<int>(i) : -1;
             break;
         }
+        // More of them, nearest first, each in tiles of their own: a spotlight's one, a light all round's six.
+        u32 tiles = 0, more = 0;
+        const u32 room = device.shadowTiles() < gpu::kShadowTiles ? device.shadowTiles() : gpu::kShadowTiles;
+        for (u32 i = 0; i < view.lightCount && more < m_moreShadows && !rays; i++)
+        {
+            gpu::PointLight& l = view.lights[i];
+            if (!l.shadows || static_cast<int>(i) == view.spotShadowLight || static_cast<int>(i) == view.pointShadowLight)
+            {
+                continue;
+            }
+            const bool round = l.outer < -1.5f;
+            if (tiles + (round ? 6 : 1) > room)
+            {
+                continue;
+            }
+            bool drawn = true;
+            if (round)
+            {
+                static const Vec3 ways[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+                static const Vec3 ups[6] = { { 0, 1, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0, 0, 1 }, { 0, 1, 0 }, { 0, 1, 0 } };
+                for (u32 f = 0; f < 6 && drawn; f++)
+                {
+                    view.tileShadows[tiles + f] = Mat4::perspective(1.64f, 1, 0.05f, l.range) * Mat4::lookAt(l.place, l.place + ways[f], ups[f]);
+                    drawn = device.beginShadows(view.tileShadows[tiles + f], 9 + tiles + f);
+                    if (drawn)
+                    {
+                        cast(l.place, l.range, false);
+                    }
+                }
+            }
+            else
+            {
+                const Vec3 up = fabsf(l.aim.y) > 0.95f ? Vec3(1, 0, 0) : Vec3(0, 1, 0);
+                const float cone = 2 * acosf(l.outer) + 0.1f;
+                view.tileShadows[tiles] = Mat4::perspective(cone < 3 ? cone : 3.0f, 1, 0.05f, l.range) * Mat4::lookAt(l.place, l.place + l.aim, up);
+                drawn = device.beginShadows(view.tileShadows[tiles], 9 + tiles);
+                if (drawn)
+                {
+                    cast(l.place, l.range, false);
+                }
+            }
+            if (!drawn)
+            {
+                break;
+            }
+            l.tile = static_cast<int>(tiles);
+            tiles += round ? 6 : 1;
+            more++;
+        }
 
-        if(!m_probeCapturing)stepSwarms(device);
+        if (!m_baking && !m_probeCapturing)
+        {
+            stepSwarms(device);
+        }
         m_lastView = view;
-        // Light brighter than white, if it is asked for and the GPU can.
-        const bool bright = !m_probeCapturing && m_hdr && device.beginHdr();
+        const Antialias antialias = capture ? Antialias::Off : m_solids->antialias();
+        // Over time, or blurred by motion: for a view of the whole screen, in perspective, where the GPU sees depth.
+        const bool whole = !capture && !canvas.inTarget() && view.area.x == 0 && view.area.y == 0 && static_cast<float>(view.area.width) == canvas.pixelWidth() &&
+                           static_cast<float>(view.area.height) == canvas.pixelHeight();
+        const bool timely = !capture && whole && m_editorOrthoHalfHeight <= 0 && m_ortho <= 0 && device.seesDepth() && m_solids->temporal();
+        const bool overTime = timely && antialias == Antialias::Taa && !m_solids->keepFailed();
+        const bool blurs = timely && m_motionBlur > 0;
+        const Mat4 seen = view.projection * view.view;
+        float nudge[2] = {};
+        if (overTime)
+        {
+            // Halton's 2 and 3, eight of them over and over: a different part of a pixel each frame.
+            const u32 n = (m_nudge++ % 8) + 1;
+            float bases[2] = { 2, 3 };
+            for (u32 axis = 0; axis < 2; axis++)
+            {
+                float f = 1, r = 0;
+                for (u32 i = n; i > 0; i /= static_cast<u32>(bases[axis]))
+                {
+                    f /= bases[axis];
+                    r += f * static_cast<float>(i % static_cast<u32>(bases[axis]));
+                }
+                nudge[axis] = (r - 0.5f) * 2 / static_cast<float>(axis == 0 ? view.area.width : view.area.height);
+            }
+            view.projection.m[8] -= nudge[0];
+            view.projection.m[9] -= nudge[1];
+        }
+        // Skin marked in alpha for the light under it to be spread, on the screen where the GPU sees depth.
+        view.skinMarked = !capture && look.scatter > 0 && !canvas.inTarget() && device.seesDepth();
+        // Light brighter than white, if it is asked for and the GPU can. Without, on an HDR screen, it is cut off at
+        // white as on any other, and not shown as bright as it was reckoned.
+        const bool plain = !capture && !m_hdr && !canvas.inTarget() && device.hdrOutput();
+        const bool bright = !capture && (m_hdr || plain) && device.beginHdr();
         // Many samples to a pixel, if they are chosen and nothing of this view's look reads its depth.
-        const Antialias antialias = m_probeCapturing?Antialias::Off:m_solids->antialias();
-        const bool readsDepth = look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0;
-        const bool smooth = antialias == Antialias::Msaa && !readsDepth && device.beginSmooth(4);
+        const bool readsDepth = view.skinMarked || look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0 || m_planet.airy(device);
+        const bool smooth = antialias == Antialias::Msaa && !readsDepth && !m_baking && device.beginSmooth(4);
         device.beginView(view);
         if (m_editorOrthoHalfHeight<=0 && (m_hasSky || (m_editorSky && (!m_skyPicture || !m_skyPicture->ready || m_skyPicture->failed))) && !device.drawSky())
         {
@@ -3184,6 +4200,7 @@ float4 effect(float2 uv, float4 color)
             }
         }
         drawLand(view, frustum, false);
+        m_planet.draw(device, view, frustum);
         drawVoxels(view, frustum, false);
         drawGrass(view, frustum);
         for (const Item& item : m_items)
@@ -3272,7 +4289,7 @@ float4 effect(float2 uv, float4 color)
                 drawAppearance(a, a.detail, view, false, true);
             }
         }
-        if(!m_probeCapturing){drawParticles(view);drawSwarms(device);}
+        if(!capture){drawParticles(view);drawSwarms(device);}
         if (bright)
         {
             // Back for the screen; then what is finished from its depth is finished from what the screen shows.
@@ -3280,15 +4297,54 @@ float4 effect(float2 uv, float4 color)
             {
                 device.endSmooth(view.area);
             }
-            device.endHdr(m_hdrLook, view.area);
+            gpu::Hdr cut;
+            cut.bloom = 0;
+            cut.plain = true;
+            device.endHdr(plain ? cut : m_hdrLook, view.area);
         }
-        if (look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0)
+        if (!m_baking && !m_probeCapturing && (view.skinMarked || look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0))
         {
+            // Puddles stay where they are in the world as the camera moves, and the sky is the view's.
+            const Vec3 right = view.right.normalized(), up = view.up.normalized(), ahead = view.forward.normalized();
+            const float axes[4][3] = { { view.eye.x, view.eye.y, view.eye.z }, { right.x, right.y, right.z }, { up.x, up.y, up.z }, { ahead.x, ahead.y, ahead.z } };
+            memcpy(look.eye, axes[0], sizeof(look.eye));
+            memcpy(look.right, axes[1], sizeof(look.right));
+            memcpy(look.up, axes[2], sizeof(look.up));
+            memcpy(look.ahead, axes[3], sizeof(look.ahead));
+            look.skyTop = view.skyTop;
+            look.skyHorizon = view.skyHorizon;
+            look.time = m_time;
             device.spaceLook(look, view.area);
         }
-        if (!m_probeCapturing && (m_showShapes || m_editorColliderEntity || m_showNavigation || m_debug.vertices.count()))
+        if (!m_baking && !m_probeCapturing) m_planet.drawAir(device, view, m_time, view.area);
+        if (!m_baking && !m_probeCapturing && (m_showShapes || m_editorColliderEntity || m_showNavigation || m_debug.vertices.count()))
         {
             drawOverlays();
+        }
+        // What turns a point as the camera sees it now into where the last frame's camera saw it.
+        float values[gpu::kEffectValues] = {};
+        const gpu::Effect effect = m_solids->temporal();
+        gpu::Texture movers;
+        if ((overTime || blurs) && m_objectMotion && m_seenValid)
+        {
+            values[22] = static_cast<float>(moversFor(seen, view, movers, values[24]));
+        }
+        else if (!capture && !canvas.inTarget())
+        {
+            m_wasAt.clear();
+        }
+        if (overTime || blurs)
+        {
+            Mat4 then = m_seenBefore * view.view.inverse();
+            for (u32 i = 8; i < 12; i++)
+            {
+                then.m[i] = -then.m[i];
+            }
+            memcpy(values, then.m, sizeof(then.m));
+            values[17] = 0.88f;
+            values[18] = m_motionBlur;
+            values[20] = nudge[0];
+            values[21] = nudge[1];
         }
         if (smooth)
         {
@@ -3297,10 +4353,36 @@ float4 effect(float2 uv, float4 color)
                 device.endSmooth(view.area);
             }
         }
+        else if (overTime)
+        {
+            bool fresh = false;
+            const gpu::Texture history = m_solids->history(static_cast<u32>(view.area.width), static_cast<u32>(view.area.height), fresh);
+            values[19] = m_seenValid && m_keptValid && !fresh ? 1.0f : 0.0f;
+            device.setEffectTextures(effect, history, movers);
+            device.applyEffect(effect, values, 0, view.area);
+            m_keptValid = device.keepPicture(history);
+            if (!m_keptValid)
+            {
+                m_solids->setKeepFailed();
+            }
+        }
         else if (antialias != Antialias::Off && m_solids->fxaa())
         {
-            const float values[gpu::kEffectValues] = {};
-            device.applyEffect(m_solids->fxaa(), values, 0, view.area);
+            const float none[gpu::kEffectValues] = {};
+            device.applyEffect(m_solids->fxaa(), none, 0, view.area);
+        }
+        if (blurs && !smooth)
+        {
+            values[16] = 1;
+            values[19] = m_seenValid ? 1.0f : 0.0f;
+            device.setEffectTextures(effect, {}, movers);
+            device.applyEffect(effect, values, 0, view.area);
+        }
+        if (whole)
+        {
+            m_seenBefore = seen;
+            m_seenValid = timely;
+            m_keptValid = m_keptValid && overTime;
         }
     }
 
@@ -3597,7 +4679,7 @@ float4 effect(float2 uv, float4 color)
         upward = out.cross(a);
         across = a;
         const float half = size * 0.5f, deep = fmaxf(half, 0.25f);
-        const float reach = sqrtf(half * half * 2 + deep * deep);
+        const float reach = squareRoot(half * half * 2 + deep * deep);
         const auto into = [&](const Vec3& p) { const Vec3 d = p - place; return Vec3(d.dot(across), d.dot(upward), d.dot(out)); };
 
         CustomMesh* mesh = create<CustomMesh>(MemTag::General);
