@@ -1193,3 +1193,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget source clip browser (development)
 
 - Exact fad9873 Quick 47843160301 and Windows 47843160256 passed. Add in-panel source clip browser with six bounded copied metadata rows, direct native-index selection, wheel/page navigation, clip duration and channel count, active row highlight and optional RT_ prefix filter. No extra model references retained; reset on source/preview change, clear rows on load failure, pause playback while browsing and rebuild selected clip through existing verified path. Regression covers paging, native indices, metadata and empty filter. No text search, clip rename/delete or standalone asset library yet; no catalogue changes or numbered release. Exact CI and interactive acceptance pending.
+
+### Retarget clip name search (development)
+
+- Add bounded case-insensitive ASCII substring search over native clip names, combined with RT_ filter, clearing/reclamping pagination on query changes. Search captures actor input while the clip browser is open; Escape or outside click closes it and releases typing, and preview reset invalidates the query. Regression covers mixed case, combined filters, no matches, native indices and pagination. Prior d6ab2af Quick 47845594915 passed; Windows 47845594779 was pending during preparation. No runtime catalogue or numbered release changes; exact CI and interactive acceptance pending.

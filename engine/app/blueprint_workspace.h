@@ -332,6 +332,8 @@ namespace nx
         u32 m_retargetClip=0;
         bool m_retargetClipBrowser=false,m_retargetClipsOnly=false;
         StudioRetargetClipPage m_retargetClipPage;
+        std::string m_retargetClipQuery;
+        bool m_retargetClipTyping=false;
         void clearRetargetPlayback();
         std::string m_retargetStatus;
         void resetRetargetDraft();

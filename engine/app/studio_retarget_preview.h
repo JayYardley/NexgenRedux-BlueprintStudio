@@ -21,10 +21,22 @@ namespace nx
         struct Row {u32 index=0;std::string name;float duration=0;u32 channels=0;};
         Row rows[6]{};
         u32 count=0,total=0,first=0;
-        void refresh(const ModelData& model,u32 requested,bool retargetedOnly)
+        static bool contains(const char* name,const std::string& query)
+        {
+            if(query.empty())return true;
+            const auto lower=[](unsigned char c){return c>='A'&&c<='Z'?c+('a'-'A'):c;};
+            for(const char* start=name;*start;++start)
+            {
+                size_t n=0;
+                while(n<query.size()&&start[n]&&lower(static_cast<unsigned char>(start[n]))==lower(static_cast<unsigned char>(query[n])))++n;
+                if(n==query.size())return true;
+            }
+            return false;
+        }
+        void refresh(const ModelData& model,u32 requested,bool retargetedOnly,const std::string& query={})
         {
             count=total=0;
-            const auto included=[&](const ModelAnimation& clip){return !retargetedOnly||strncmp(clip.name,"RT_",3)==0;};
+            const auto included=[&](const ModelAnimation& clip){return (!retargetedOnly||strncmp(clip.name,"RT_",3)==0)&&contains(clip.name,query);};
             for(u32 i=0;i<model.animations.count();++i)if(included(model.animations[i]))++total;
             first=std::min(requested,total>6?total-6:0u);
             u32 filtered=0;

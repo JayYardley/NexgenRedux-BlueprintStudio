@@ -202,6 +202,14 @@ NX_TEST(nativeRetargetPrivatePreview)
     NX_EXPECT(page.total==9&&page.count==6&&page.first==3&&page.rows[0].index==3&&page.rows[5].index==8);
     page.refresh(browse,0,true);
     NX_EXPECT(page.total==4&&page.count==4&&page.rows[0].index==2&&page.rows[0].name=="RT_Clip1"&&page.rows[0].duration==3.f&&page.rows[0].channels==0);
+    page.refresh(browse,999,false,"cLiP1");
+    NX_EXPECT(page.total==1&&page.count==1&&!page.first&&page.rows[0].index==2);
+    page.refresh(browse,0,true,"CLIP2");
+    NX_EXPECT(!page.total&&!page.count);
+    page.refresh(browse,0,true,"clip");
+    NX_EXPECT(page.total==4&&page.rows[3].index==8);
+    page.refresh(browse,0,false,"walk");
+    NX_EXPECT(page.total==1&&page.rows[0].index==0);
     page.clear();NX_EXPECT(!page.total&&!page.count&&!page.first);
     from.animations[0].length=121;
     NX_EXPECT(!preview.build(to,from,draft,0,error)&&!preview.ready()&&!preview.destination.count);

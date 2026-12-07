@@ -113,3 +113,6 @@ Assign + startup clip also exports a verified GLB, then changes the selected com
 
 ### Browse source animation clips
 Click the clip heading in Retarget > Preview to open the source clip browser. Six rows show native clip names, durations and channel counts; scroll or use Prev/Next page and click a row to rebuild that exact clip. All clips / RT_ only filters by the export name prefix (not provenance); the original clip order is retained. Close returns without changing selection, and playback pauses during browsing. Rows are copied from the currently loaded donor and discarded on source/preview reset. This is a source-clip selector, not a standalone asset manager or text search.
+
+### Search source clips
+The clip browser accepts up to 96 printable ASCII characters and matches names case-insensitively, in combination with RT_ only. Backspace removes characters, Clear resets the query and pagination, and Escape or an outside click returns to preview without selecting a clip. Search is local to the current browser and does not rename or modify assets.
