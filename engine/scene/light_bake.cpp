@@ -34,7 +34,8 @@ namespace nx
     {
         // As it is, to be put back.
         const Vec3 from = m_from, to = m_to, cameraUp = m_cameraUp;
-        const float angle = m_angle, ortho = m_ortho, roll = m_roll;
+        const float angle = m_angle, ortho = m_ortho, roll = m_roll, editorOrtho = m_editorOrthoHalfHeight;
+        const u32 camera = m_cameraEntity;
         const bool hdr = m_hdr, rays = m_rays;
         const gpu::Color ambientSky = m_ambientSky, ambientGround = m_ambientGround;
         Asset picture;
@@ -49,7 +50,8 @@ namespace nx
         {
             m_baking = true;
             m_hdr = m_rays = false;
-            m_ortho = m_roll = 0;
+            m_cameraEntity = 0;
+            m_ortho = m_roll = m_editorOrthoHalfHeight = 0;
             m_angle = 90;
             if (dark)
             {
@@ -76,6 +78,8 @@ namespace nx
         m_angle = angle;
         m_ortho = ortho;
         m_roll = roll;
+        m_editorOrthoHalfHeight = editorOrtho;
+        m_cameraEntity = camera;
         m_hdr = hdr;
         m_rays = rays;
         m_ambientSky = ambientSky;
