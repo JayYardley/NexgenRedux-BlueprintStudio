@@ -139,3 +139,7 @@ Use Browse beside Save/Load to list candidate profile names for the current orde
 
 ### Side-by-side skinned comparison
 In Retarget Preview, enable Skinned mesh to view the original donor and baked destination at the same playhead. Both use private editor-only pose scopes; orbit and zoom use a common orientation and source distance scaled by model radius. If the source mesh cannot be created or the viewport is narrow, keep destination-only preview; if the destination cannot be skinned, show the skeleton comparison. Rendering uses two viewports and has not been interactively qualified. No runtime asset changes.
+
+
+### Preview identity validation
+Before sampling or exporting a retarget preview, validate the current ordered donor and destination skeleton identities and selected donor clip name, duration and channel range. Changes invalidate the existing comparison even while paused; rebuild explicitly. The shared clip browser skips malformed non-terminated clip names rather than reading past their fixed storage. This does not detect edits to individual key values that retain all metadata.

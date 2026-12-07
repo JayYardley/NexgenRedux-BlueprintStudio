@@ -183,7 +183,17 @@ NX_TEST(nativeRetargetPrivatePreview)
     BonePose sourceLocals[kModelBones];
     NX_EXPECT(preview.sourceLocals(from,sourceLocals)&&fabsf(sourceLocals[0].place.x-0.5f)<0.002f);
     NX_EXPECT(!preview.sourceLocals(to,sourceLocals));
-    from.bones[2].parent=0;NX_EXPECT(!preview.sourceLocals(from,sourceLocals));from.bones[2].parent=1;
+    from.bones[2].parent=0;
+    NX_EXPECT(!preview.sourceLocals(from,sourceLocals)&&!preview.matches(to,from,0));
+    NX_EXPECT(!preview.seek(from,0.25f)&&!preview.advance(from,0.25f)&&preview.time==0.5f);
+    from.bones[2].parent=1;
+    from.animations[0].length=2;
+    NX_EXPECT(!preview.matches(to,from,0)&&!preview.seek(from,0.25f));
+    from.animations[0].length=1;
+    from.animations[0].count=0;
+    NX_EXPECT(!preview.matches(to,from,0)&&!preview.sourceLocals(from,sourceLocals));
+    from.animations[0].count=1;
+    NX_EXPECT(preview.matches(to,from,0));
     NX_EXPECT(preview.sourceLocals(from,sourceLocals));
     const auto* baked=preview.bakedModel(to);
     NX_EXPECT(baked&&baked->animations.count()==1&&!preview.bakedModel(from));
@@ -203,7 +213,7 @@ NX_TEST(nativeRetargetPrivatePreview)
         NX_EXPECT(payload.size()>4&&payload[0]==0&&payload[3]==0);
         NX_EXPECT(!studioRetargetExport::appendClip(input.data(),10,to,*baked,output,name,errorGLB));
     }
-    to.bones[2].parent=0;NX_EXPECT(!preview.destinationLocals(to,bakedLocals));to.bones[2].parent=1;
+    to.bones[2].parent=0;NX_EXPECT(!preview.destinationLocals(to,bakedLocals)&&!preview.matches(to,from,0));to.bones[2].parent=1;
     NX_EXPECT(!preview.seek(from,NAN)&&preview.time==0.5f);
     preview.playing=true;preview.loop=false;
     NX_EXPECT(preview.advance(from,2)&&preview.time==1&&!preview.playing);
@@ -218,6 +228,7 @@ NX_TEST(nativeRetargetPrivatePreview)
         ModelAnimation extra{};snprintf(extra.name,sizeof(extra.name),i%2?"RT_Clip%u":"Clip%u",i);
         extra.length=2.f+i;extra.count=0;browse.animations.push(extra);
     }
+    ModelAnimation malformed{};memset(malformed.name,65,sizeof(malformed.name));browse.animations.push(malformed);
     page.refresh(browse,999,false);
     NX_EXPECT(page.total==9&&page.count==6&&page.first==3&&page.rows[0].index==3&&page.rows[5].index==8);
     page.refresh(browse,0,true);

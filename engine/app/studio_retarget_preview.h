@@ -36,7 +36,7 @@ namespace nx
         void refresh(const ModelData& model,u32 requested,bool retargetedOnly,const std::string& query={})
         {
             count=total=0;
-            const auto included=[&](const ModelAnimation& clip){return (!retargetedOnly||strncmp(clip.name,"RT_",3)==0)&&contains(clip.name,query);};
+            const auto included=[&](const ModelAnimation& clip){return memchr(clip.name,0,sizeof(clip.name))&&(!retargetedOnly||strncmp(clip.name,"RT_",3)==0)&&contains(clip.name,query);};
             for(u32 i=0;i<model.animations.count();++i)if(included(model.animations[i]))++total;
             first=std::min(requested,total>6?total-6:0u);
             u32 filtered=0;
@@ -69,8 +69,30 @@ namespace nx
         };
         OwnedModel m_baked;
         uintptr_t m_target=0,m_source=0;
-        u32 m_clip=0;
+        u32 m_clip=0,m_sourceFirst=0,m_sourceCount=0;
         std::string m_sourceRig;
+        bool validSource(const ModelData& source) const
+        {
+            if(!ready()||m_source!=identity(source)||!source.bones.count()||
+               source.bones.count()>kModelBones||m_clip>=source.animations.count())return false;
+            for(u32 i=0;i<source.bones.count();++i)
+                if(!memchr(source.bones[i].name,0,sizeof(source.bones[i].name)))return false;
+            if(studioRetargetRigKey(source)!=m_sourceRig)return false;
+            const auto& clip=source.animations[m_clip];
+            return memchr(clip.name,0,sizeof(clip.name))&&clipName==clip.name&&clip.length==duration&&
+                clip.first==m_sourceFirst&&clip.count==m_sourceCount&&
+                clip.first<=source.channels.count()&&clip.count<=source.channels.count()-clip.first;
+        }
+        bool validTarget(const ModelData& target) const
+        {
+            if(!ready()||m_target!=identity(target)||target.bones.count()!=m_baked->bones.count()||
+               !target.bones.count()||target.bones.count()>kModelBones)return false;
+            for(u32 i=0;i<target.bones.count();++i)
+                if(target.bones[i].parent!=m_baked->bones[i].parent||
+                   !memchr(target.bones[i].name,0,sizeof(target.bones[i].name))||
+                   strcmp(target.bones[i].name,m_baked->bones[i].name))return false;
+            return true;
+        }
         static uintptr_t identity(const ModelData& m){return reinterpret_cast<uintptr_t>(&m);}
         static bool finite(const Vec3& v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
         static bool skeleton(const ModelData& model,int clip,float seconds,StudioRetargetSkeleton& out)
@@ -108,11 +130,11 @@ namespace nx
         bool ready() const {return static_cast<bool>(m_baked);}
         void clear()
         {
-            m_baked.reset();m_target=m_source=0;m_clip=0;donor={};destination={};
+            m_baked.reset();m_target=m_source=0;m_clip=m_sourceFirst=m_sourceCount=0;donor={};destination={};
             clipName.clear();m_sourceRig.clear();duration=time=0;playing=false;
         }
         bool matches(const ModelData& target,const ModelData& source,u32 clip) const
-        {return ready()&&m_target==identity(target)&&m_source==identity(source)&&m_clip==clip;}
+        {return m_clip==clip&&validTarget(target)&&validSource(source);}
         bool build(const ModelData& target,const ModelData& source,const StudioRetargetDraft& draft,u32 clip,std::string& error)
         {
             clear();
@@ -166,7 +188,8 @@ namespace nx
             if(!skeleton(source,static_cast<int>(clip),0,left)||!skeleton(*baked,0,0,right))
             {error="Invalid evaluated skeleton.";return false;}
             donor=left;destination=right;duration=a.length;clipName=a.name;
-            m_target=identity(target);m_source=identity(source);m_clip=clip;m_sourceRig=studioRetargetRigKey(source);m_baked.ptr=baked.release();
+            m_target=identity(target);m_source=identity(source);m_clip=clip;m_sourceFirst=a.first;m_sourceCount=a.count;
+            m_sourceRig=studioRetargetRigKey(source);m_baked.ptr=baked.release();
             error.clear();return true;
         }
         const ModelData* bakedModel(const ModelData& target) const
@@ -176,26 +199,17 @@ namespace nx
         }
         bool sourceLocals(const ModelData& source,BonePose (&out)[kModelBones]) const
         {
-            if(!ready()||m_source!=identity(source)||!source.bones.count()||source.bones.count()>kModelBones||
-                m_clip>=source.animations.count()||studioRetargetRigKey(source)!=m_sourceRig)return false;
-            const auto& clip=source.animations[m_clip];
-            if(!memchr(clip.name,0,sizeof(clip.name))||clipName!=clip.name||clip.length!=duration||
-                clip.first>source.channels.count()||clip.count>source.channels.count()-clip.first)return false;
+            if(!validSource(source))return false;
             source.sample(static_cast<int>(m_clip),time,out);return true;
         }
         bool destinationLocals(const ModelData& target,BonePose (&out)[kModelBones]) const
         {
-            if(!ready()||m_target!=identity(target)||target.bones.count()!=m_baked->bones.count()||
-               !target.bones.count()||target.bones.count()>kModelBones)return false;
-            for(u32 i=0;i<target.bones.count();++i)
-                if(target.bones[i].parent!=m_baked->bones[i].parent||
-                   !memchr(target.bones[i].name,0,sizeof(target.bones[i].name))||
-                   strcmp(target.bones[i].name,m_baked->bones[i].name))return false;
+            if(!validTarget(target))return false;
             m_baked->sample(0,time,out);return true;
         }
         bool seek(const ModelData& source,float seconds)
         {
-            if(!ready()||m_source!=identity(source)||!std::isfinite(seconds)||m_clip>=source.animations.count())return false;
+            if(!validSource(source)||!std::isfinite(seconds))return false;
             const float t=std::clamp(seconds,0.f,duration);
             StudioRetargetSkeleton a,b;
             if(!skeleton(source,static_cast<int>(m_clip),t,a)||!skeleton(*m_baked,0,t,b)){clear();return false;}
@@ -203,7 +217,7 @@ namespace nx
         }
         bool advance(const ModelData& source,float seconds)
         {
-            if(!ready()||!std::isfinite(seconds)||seconds<0)return false;
+            if(!validSource(source)||!std::isfinite(seconds)||seconds<0)return false;
             if(!playing||duration<=0)return true;
             const double next=static_cast<double>(time)+seconds;
             const float t=loop?static_cast<float>(std::fmod(next,duration)):static_cast<float>(std::min(next,static_cast<double>(duration)));

@@ -1229,3 +1229,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Side-by-side retarget mesh preview (development)
 
 - Add source mesh in a private native preview world, scoped donor bone locals sampled at the same validated clip time as the destination bake. Render beside the existing destination viewport when both weighted meshes and sufficient width are available; share orbit/zoom and normalize camera distance by model radius. Preserve destination-only and skeleton fallbacks; release source world on reset, mesh disable or invalid preview. Source local regression covers sampling, model identity and hierarchy mismatch. Prepared atop d21497e profile discovery; prior c641a76 Quick passed, Windows pending. Exact CI, graphical correctness and hardware performance acceptance pending; no release or runtime catalogue changes.
+
+
+### Retarget preview identity and browser safety (development)
+
+- Exact 4d94a58 Quick 47923558232 passed; Windows 47923558207 running at preparation. Share source/destination compatibility checks across preview matching, local pose sampling and transport, including original donor channel range; reject changed hierarchy, clip metadata and malformed clip names, including while paused. Shared clip browser excludes non-terminated native clip names. Extend native regression for changed source/destination rig, duration/range, paused transport and malformed browser metadata. No new runtime catalogue, numbered release or physical hardware acceptance. Exact CI and interactive acceptance pending; individual key edits with unchanged metadata remain outside this check.
