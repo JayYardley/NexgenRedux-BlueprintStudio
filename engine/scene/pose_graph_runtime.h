@@ -19,7 +19,7 @@ namespace nx
         float clipRate=1;
         std::string nodeId{};
         TwoBoneIKChain ikChain{};
-        Vec3 ikTarget{},ikPole{};
+        Vec3 ikTarget{},ikPole{},ikAuthoredPole{};
         bool ikWorld=false,ikSuspended=false;
         float ikMinBend=0,ikMaxBend=180;
     };
@@ -99,6 +99,7 @@ namespace nx
                 if(!bindTwoBoneIK(model,step.maskRoot,bound.ikChain)){error="Missing or invalid IK tip chain: "+step.maskRoot;return false;}
                 bound.ikTarget={step.ik.target[0],step.ik.target[1],step.ik.target[2]};
                 bound.ikPole={step.ik.pole[0],step.ik.pole[1],step.ik.pole[2]};
+                bound.ikAuthoredPole=bound.ikPole;
                 bound.ikMinBend=step.ik.minBend;bound.ikMaxBend=step.ik.maxBend;
             }
             if(step.kind==PoseGraphKind::Rest||step.kind==PoseGraphKind::Clip)
@@ -226,6 +227,10 @@ namespace nx
         std::string nodeId;
         Mat4 parent{};
         bool found=false,solved=false;
+        // A gameplay probe can stop at the exact incoming pose, avoiding
+        // feedback from its previous IK correction and subsequent nodes.
+        const BoundPoseStep* sampleStep=nullptr;
+        Vec3 inputTip{};
     };
 
     // Invert an affine parent basis directly. Reject singular or nonfinite
@@ -304,7 +309,8 @@ namespace nx
                         weight=std::clamp(parameters[step.weightParameter],0.f,1.f);
                     }
                     if(step.ikSuspended)weight=0;
-                    const bool inspect=inspection&&!inspection->nodeId.empty()&&inspection->nodeId==step.nodeId;
+                    const bool sample=inspection&&inspection->sampleStep==&step;
+                    const bool inspect=sample||(inspection&&!inspection->nodeId.empty()&&inspection->nodeId==step.nodeId);
                     Mat4 parent;
                     if(inspect||step.ikWorld)
                     {
@@ -314,6 +320,17 @@ namespace nx
                             parent=compose(local.place,local.turn,local.size)*parent;
                         }
                         if(inspect){inspection->parent=parent;inspection->found=true;}
+                    }
+                    if(sample)
+                    {
+                        Mat4 tip=parent;
+                        for(const int bone:{step.ikChain.upper,step.ikChain.lower,step.ikChain.tip})
+                        {
+                            const auto& local=source[static_cast<u32>(bone)];
+                            tip=tip*compose(local.place,local.turn,local.size);
+                        }
+                        inspection->inputTip=tip.transformPoint({});
+                        return source;
                     }
                     Vec3 target=step.ikTarget,pole=step.ikPole;
                     bool valid=true;

@@ -1105,6 +1105,36 @@ float4 effect(float2 uv, float4 color)
         }
         step->ikSuspended=true;a->bentReady=false;return false;
     }
+    bool Space::actorPoseIKAutoGround(u32 id,const std::string& nodeId,bool contact,float above,float below,float offset,float minUp,u32 groups)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->model||!a->model->model)return false;
+        BoundPoseGraph* graph=nullptr;const PoseGraphPlayback* clock=nullptr;
+        const float* parameters=nullptr;
+        if(a->poseState&&a->poseState->machine.model==a->model->model)
+        {
+            const auto& instance=*a->poseState;
+            const auto active=instance.playback.state;
+            if(active<instance.machine.stateCount&&active<kPoseStates)
+            {
+                graph=&a->poseState->machine.poses[active];
+                clock=&instance.playback.current;parameters=instance.playback.parameters;
+            }
+        }
+        else if(a->poseGraph&&a->poseGraph->graph.model==a->model->model)
+        {graph=&a->poseGraph->graph;clock=&a->poseGraph->playback;}
+        auto* step=graph?findPoseIKStep(*graph,nodeId):nullptr;
+        if(!step||!clock)return false;
+        if(!contact){step->ikSuspended=true;a->bentReady=false;return false;}
+        const auto& entity=m_world.m_entities[a->owner];
+        if(entity.parts3[0]==kNone)return false;
+        const auto& actorWorld=m_spatials[entity.parts3[0]].world;
+        PoseGraphScratch scratch;PoseIKInspection sample;sample.sampleStep=step;
+        if(!evaluatePoseGraphLocals(*graph,clock->phase,scratch,parameters,clock->elapsed,clock->clipOrigins,&sample,&actorWorld)||!sample.found)return false;
+        const Vec3 center=actorWorld.transformPoint(sample.inputTip);
+        const Vec3 pole=(actorWorld*sample.parent).transformPoint(step->ikAuthoredPole);
+        return actorPoseIKGround(id,nodeId,center,pole,above,below,offset,minUp,groups);
+    }
     bool Space::actorRequestPoseState(u32 id,const char* state)
     {
         auto* a=getAppearance(id);
