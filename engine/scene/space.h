@@ -1330,7 +1330,6 @@ namespace nx
         Audio* m_audio = nullptr;
 
         Vec3 m_from = { 0, 2, 6 }, m_to;
-        Vec3 m_cameraUp={0,1,0};
         u32 m_cameraEntity=0;
         void refreshActorCamera(bool focus);
         float m_angle = 60, m_far = 400;
@@ -1417,7 +1416,7 @@ namespace nx
             float weight=0,ambient=0,refresh=0,lastAttempt=0,radius=0;
             bool attempted=false;
         };
-        ProbeCache m_probes[2];
+        ProbeCache m_studioReflectionProbes[2];
         Asset* m_probeTarget = nullptr;
         gpu::Texture m_probeBlend;
         GrowArray<u8,MemTag::General> m_probeFaces;
