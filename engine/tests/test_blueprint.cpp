@@ -3042,15 +3042,22 @@ NX_TEST(nativeDualProbeShaderSource)
 {
     using namespace gpu;
     const auto hlsl=probeShaders::dualProbeHlsl(shaders::kMeshSource);
-    NX_EXPECT(!hlsl.empty()&&hlsl.find("register(t12)")!=std::string::npos);
-    NX_EXPECT(hlsl.find("projectedEnvironment(place, reflect(-toEye, normal), rough)")!=std::string::npos);
+    NX_EXPECT(!hlsl.empty()&&hlsl.find("register(t14)")!=std::string::npos);
+    NX_EXPECT(hlsl.find("projectedEnvironment(place, way, rough)")!=std::string::npos);
+    NX_EXPECT(hlsl.find("clusterMap : register(t13)")!=std::string::npos);
+    NX_EXPECT(hlsl.find("float4x4 tileShadow[16]") < hlsl.find("float4 probeCenter, probeHalf;"));
+    NX_EXPECT(hlsl.find("float3 projectedEnvironment(") < hlsl.find("float3 mirroredAt("));
+    NX_EXPECT(hlsl.find("if (reflectBox[1].w > 0.5)") < hlsl.find("seen = projectedEnvironment(place, way, rough)"));
     NX_EXPECT(probeShaders::dualProbeHlsl("unrecognised source").empty());
     std::string pixel="skyAt(probeWay(place,reflect(-toEye,normal)),rough)";
-    NX_EXPECT(probeShaders::patchLightmap(pixel)&&pixel=="projectedEnvironment(place,reflect(-toEye,normal),rough)");
+    NX_EXPECT(probeShaders::patchLightmap(pixel)&&pixel=="mirroredAt(place,reflect(-toEye,normal),rough)");
     NX_EXPECT(!probeShaders::patchLightmap(pixel));
     std::string common,shading;
     NX_EXPECT(probeShaders::dualProbeGlsl(shaders::kMeshCommon,shaders::kShade,shaders::kMeshFinish,common,shading,false));
     NX_EXPECT(common.find("vec4 secondProbeCenter")!=std::string::npos&&shading.find("textureLod(secondProbeImage,")!=std::string::npos);
+    NX_EXPECT(common.find("mat4 tileShadow[16]") < common.find("vec4 probeCenter, probeHalf;"));
+    NX_EXPECT(shading.find("vec3 projectedEnvironment(") < shading.find("vec3 mirroredAt("));
+    NX_EXPECT(shading.find("if (reflectBox[1].w > 0.5)") < shading.find("return projectedEnvironment(place, way, rough)"));
     NX_EXPECT(probeShaders::dualProbeGlsl(shaders::kMeshCommon,shaders::kShade,shaders::kMeshFinish,common,shading,true));
     NX_EXPECT(shading.find("uniform sampler2D effectExtra1;")!=std::string::npos&&shading.find("secondProbeImage")==std::string::npos);
     NX_EXPECT(!probeShaders::dualProbeGlsl("",shaders::kShade,shaders::kMeshFinish,common,shading,true));
