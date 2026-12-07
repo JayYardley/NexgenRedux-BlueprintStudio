@@ -742,6 +742,7 @@ namespace nx
         float m_poseDragX=0,m_poseDragY=0;
         bool m_poseTyping=false,m_poseWeightDrag=false;
         StudioPosePreview m_posePreview;
+        StudioPoseIKDrag m_poseIKDrag;
         World* m_poseWorld=nullptr;
         u32 m_poseEntity=0;
         std::string m_poseBoundSource,m_poseWorldPath;

@@ -57,7 +57,7 @@ namespace nx
         {
             const auto& step=plan.steps[i];auto& bound=candidate.steps[i];
             bound.kind=step.kind;bound.a=step.a;bound.b=step.b;bound.dest=step.dest;bound.weight=step.weight;bound.weightParameter=step.weightParameter;bound.timing=step.timing;bound.clipRate=step.clipRate;
-            if(step.kind==PoseGraphKind::Clip&&step.timing!=PoseClipTiming::Synchronized)bound.nodeId=step.nodeId;
+            if((step.kind==PoseGraphKind::Clip&&step.timing!=PoseClipTiming::Synchronized)||step.kind==PoseGraphKind::TwoBoneIK)bound.nodeId=step.nodeId;
             if(step.kind==PoseGraphKind::Clip)
             {
                 bound.clip=model.findAnimation(step.clip.c_str());
@@ -194,10 +194,20 @@ namespace nx
         }
     }
 
+    // Optional editor inspection of the actual incoming parent transform at
+    // one IK step. Runtime callers pass nothing and pay no hierarchy walk.
+    struct PoseIKInspection
+    {
+        std::string nodeId;
+        Mat4 parent{};
+        bool found=false,solved=false;
+    };
+
     // Expose the terminal local pose to the native actor's existing pose path.
     // Returned storage is borrowed from scratch until the next evaluation.
-    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,const float* parameters=nullptr,double elapsed=-1,const double* clipOrigins=nullptr)
+    inline const BonePose* evaluatePoseGraphLocals(const BoundPoseGraph& graph,float phase,PoseGraphScratch& scratch,const float* parameters=nullptr,double elapsed=-1,const double* clipOrigins=nullptr,PoseIKInspection* inspection=nullptr)
     {
+        if(inspection){inspection->found=false;inspection->solved=false;}
         if(!graph.model||!graph.count||graph.count>kPoseGraphNodes||!std::isfinite(phase))return nullptr;
         const auto& model=*graph.model;
         phase=std::clamp(phase,0.f,1.f);
@@ -252,8 +262,20 @@ namespace nx
                         if(step.weightParameter>=static_cast<int>(kPoseParameters)||!std::isfinite(parameters[step.weightParameter]))return nullptr;
                         weight=std::clamp(parameters[step.weightParameter],0.f,1.f);
                     }
+                    const bool inspect=inspection&&!inspection->nodeId.empty()&&inspection->nodeId==step.nodeId;
+                    if(inspect)
+                    {
+                        Mat4 parent;
+                        for(int at=model.bones[static_cast<u32>(step.ikChain.upper)].parent;at>=0;at=model.bones[static_cast<u32>(at)].parent)
+                        {
+                            const auto& local=source[static_cast<u32>(at)];
+                            parent=compose(local.place,local.turn,local.size)*parent;
+                        }
+                        inspection->parent=parent;inspection->found=true;
+                    }
                     // Unsupported animated scale/degenerate limb: retain the incoming pose.
-                    solveTwoBoneIK(model,step.ikChain,dest,step.ikTarget,step.ikPole,weight);
+                    const bool solved=solveTwoBoneIK(model,step.ikChain,dest,step.ikTarget,step.ikPole,weight);
+                    if(inspect)inspection->solved=solved;
                     break;
                 }
                 case PoseGraphKind::LocalToComponent:

@@ -10257,7 +10257,7 @@ namespace nx
         releasePosePreview();m_statePose=-1;
         if(!m_document.animationPoseAsset(id,m_poseDraft,m_status))return false;
         m_poseAsset=id;m_poseSource=m_document.visualAsset(id)->source;
-        m_poseSelected=m_poseWire=m_poseDrag=-1;m_poseTyping=m_poseWeightDrag=false;
+        m_poseSelected=m_poseWire=m_poseDrag=-1;m_poseTyping=m_poseWeightDrag=false;m_poseIKDrag.clear();
         m_poseModels.clear();m_poseModelIndex=0;m_poseModelsListed=m_posePlaying=m_poseScrubbing=false;
         m_posePreview={};m_posePreviewError.clear();m_posePhase=0;m_poseClock=0;m_poseElapsed=0;
         m_poseMeshMode=true;m_poseYaw=0.55f;m_posePitch=0.15f;m_poseZoom=1.f;
@@ -10307,9 +10307,12 @@ namespace nx
         auto* asset=s.assets->model(m_poseModels[m_poseModelIndex].c_str());
         if(!asset){m_posePreview={};m_posePreviewError="Could not request model.";return;}
         StudioPosePreview next;
+        const bool inspect=m_poseSelected>=0&&static_cast<unsigned>(m_poseSelected)<m_poseDraft.count&&
+            m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)].kind==PoseGraphKind::TwoBoneIK;
+        const std::string inspectNode=inspect?m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)].id:"";
         if(asset->failed)m_posePreviewError="Model failed to load.";
         else if(!asset->ready||!asset->model)m_posePreviewError="Loading model...";
-        else if(studioEvaluatePosePreview(m_poseDraft,*asset->model,m_posePhase,next,m_posePreviewError,m_poseElapsed))
+        else if(studioEvaluatePosePreview(m_poseDraft,*asset->model,m_posePhase,next,m_posePreviewError,m_poseElapsed,inspectNode))
         {
             if(s.host&&s.solids&&asset->model->weights.count())
             {
@@ -10374,14 +10377,14 @@ namespace nx
         }
         else if(preview.count)
         {
-            float minX=preview.joints[0].x,maxX=minX,minY=preview.joints[0].y,maxY=minY;
-            for(u32 i=1;i<preview.count;++i)
+            const PoseIKSettings* ik=nullptr;
+            if(preview.ik.found&&m_poseSelected>=0&&static_cast<unsigned>(m_poseSelected)<m_poseDraft.count)
             {
-                minX=std::min(minX,preview.joints[i].x);maxX=std::max(maxX,preview.joints[i].x);
-                minY=std::min(minY,preview.joints[i].y);maxY=std::max(maxY,preview.joints[i].y);
+                const auto& node=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
+                if(node.kind==PoseGraphKind::TwoBoneIK&&node.id==preview.ik.nodeId)ik=&node.ik;
             }
-            const float scale=std::min(188.f/std::max(0.001f,maxX-minX),128.f/std::max(0.001f,maxY-minY));
-            const auto at=[&](u32 i){return Vec2{1046+(preview.joints[i].x-(minX+maxX)*0.5f)*scale,445+(preview.joints[i].y-(minY+maxY)*0.5f)*scale};};
+            const auto view=m_poseIKDrag.handle>=0?m_poseIKDrag.view:studioPoseView(preview,ik);
+            const auto at=[&](u32 i){return view.screen(preview.joints[i]);};
             c.clip(938,375,216,146);
             for(u32 i=0;i<preview.count;++i)
             {
@@ -10390,6 +10393,16 @@ namespace nx
                 {const auto b=at(static_cast<u32>(parent));c.line(a.x,a.y,b.x,b.y,1.5f,accent);}
             }
             for(u32 i=0;i<preview.count;++i){const auto a=at(i);c.circle(a.x,a.y,2.5f,text);}
+            if(ik)
+            {
+                const auto marker=[&](const float* values){return view.screen(studioPoseProject(preview.ik.parent.transformPoint({values[0],values[1],values[2]})));};
+                const auto target=marker(ik->target),pole=marker(ik->pole);
+                const Color targetInk{0.3f,0.95f,0.62f,1},poleInk{1.f,0.67f,0.28f,1};
+                c.circle(target.x,target.y,6,targetInk);c.circle(pole.x,pole.y,5,poleInk);
+                c.text(*m_font,"T",target.x+8,target.y-8,targetInk);
+                c.text(*m_font,"P",pole.x+8,pole.y-8,poleInk);
+                if(!preview.ik.solved)c.text(*m_font,"IK bypassed",942,502,poleInk);
+            }
             c.noClip();
         }
         else
@@ -10400,14 +10413,51 @@ namespace nx
         c.text(*m_font,m_posePlaying?"Pause":"Play",972,536,text,Align::Center);
         c.rect(1010,541,140,6,studioField);c.circle(1010+140*m_posePhase,544,5,accent);
         c.text(*m_font,(sceneNumber(m_posePhase*100.f)+"% | "+std::to_string(preview.count)+" bones").c_str(),940,565,muted);
-        c.clip(940,584,214,20);c.text(*m_font,m_poseMeshMode&&m_poseWorld?"Right drag: orbit | Wheel: zoom":m_posePreviewError.empty()?"Preview only":m_posePreviewError.c_str(),940,584,muted);c.noClip();
+        c.clip(940,584,214,20);c.text(*m_font,m_poseMeshMode&&m_poseWorld?"Right drag: orbit | Wheel: zoom":preview.ik.found?"Drag T / P | XYZ in details":m_posePreviewError.empty()?"Preview only":m_posePreviewError.c_str(),940,584,muted);c.noClip();
     }
     void BlueprintWorkspace::updatePoseEditor(Services& s,float x,float y,bool left,bool click)
     {
         auto& input=*s.input;
         refreshPosePreview(s);
-        const auto close=[&](){releasePosePreview();input.setTyping(false);m_poseTyping=false;m_poseDrag=m_poseWire=-1;m_poseWeightDrag=m_posePlaying=m_poseScrubbing=false;m_posePreview={};if(m_statePose>=0){m_statePose=-1;m_focus=33;}else{m_focus=0;m_assetBrowser=m_assetLibrary=true;}};
-        if(click&&in(x,y,1080,349,1152,371)){m_poseMeshMode=!m_poseMeshMode;return;}
+        const auto close=[&](){m_poseIKDrag.clear();releasePosePreview();input.setTyping(false);m_poseTyping=false;m_poseDrag=m_poseWire=-1;m_poseWeightDrag=m_posePlaying=m_poseScrubbing=false;m_posePreview={};if(m_statePose>=0){m_statePose=-1;m_focus=33;}else{m_focus=0;m_assetBrowser=m_assetLibrary=true;}};
+        if(click&&in(x,y,1080,349,1152,371)){m_poseIKDrag.clear();m_poseMeshMode=!m_poseMeshMode;return;}
+        const bool editableIK=(!m_poseMeshMode||!m_poseWorld)&&m_posePreview.ik.found&&m_poseSelected>=0&&
+            static_cast<unsigned>(m_poseSelected)<m_poseDraft.count&&m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)].kind==PoseGraphKind::TwoBoneIK&&
+            m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)].id==m_posePreview.ik.nodeId;
+        if(m_poseIKDrag.handle>=0)
+        {
+            if(!left||!editableIK){m_poseIKDrag.clear();return;}
+            auto& node=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
+            Vec3 result;
+            if(studioPoseIKDrag(m_poseIKDrag.parent,m_poseIKDrag.view.scale,Vec2{x,y}-m_poseIKDrag.start,m_poseIKDrag.original,result))
+            {
+                auto* values=m_poseIKDrag.handle==0?node.ik.target:node.ik.pole;
+                values[0]=result.x;values[1]=result.y;values[2]=result.z;
+            }
+            return;
+        }
+        if(editableIK&&click&&in(x,y,938,375,1154,521))
+        {
+            auto& node=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)];
+            const auto view=studioPoseView(m_posePreview,&node.ik);
+            float nearest=100.f;int handle=-1;
+            for(int i=0;i<2;++i)
+            {
+                const auto* values=i==0?node.ik.target:node.ik.pole;
+                const auto marker=view.screen(studioPoseProject(m_posePreview.ik.parent.transformPoint({values[0],values[1],values[2]})));
+                const Vec2 delta=marker-Vec2{x,y};const float distance=delta.dot(delta);
+                if(distance<nearest){nearest=distance;handle=i;}
+            }
+            if(handle>=0)
+            {
+                const auto* values=handle==0?node.ik.target:node.ik.pole;
+                m_poseIKDrag.handle=handle;m_poseIKDrag.start={x,y};
+                m_poseIKDrag.original={values[0],values[1],values[2]};
+                m_poseIKDrag.parent=m_posePreview.ik.parent;m_poseIKDrag.view=view;m_posePlaying=false;
+                m_status=handle==0?"Drag IK target in view plane.":"Drag IK pole in view plane.";
+                return;
+            }
+        }
         const bool orbit=input.raw().mouseButtons[1]||input.raw().mouseButtons[2];
         if(m_poseMeshMode&&m_poseWorld&&(m_poseOrbit||in(x,y,938,375,1154,521)))
         {
@@ -10680,7 +10730,7 @@ namespace nx
         if(m_stateSelected<0||static_cast<unsigned>(m_stateSelected)>=m_stateDraft.stateCount)return;
         releasePosePreview();m_statePose=m_stateSelected;
         m_poseDraft=m_stateDraft.states[static_cast<unsigned>(m_statePose)].pose;
-        m_poseSelected=m_poseWire=m_poseDrag=-1;m_poseTyping=m_poseWeightDrag=false;
+        m_poseSelected=m_poseWire=m_poseDrag=-1;m_poseTyping=m_poseWeightDrag=false;m_poseIKDrag.clear();
         m_poseModels.clear();m_poseModelIndex=0;m_poseModelsListed=m_posePlaying=m_poseScrubbing=false;
         m_posePreview={};m_posePreviewError.clear();m_posePhase=0;m_poseClock=0;m_poseElapsed=0;
         m_poseMeshMode=true;m_poseYaw=0.55f;m_posePitch=0.15f;m_poseZoom=1.f;
@@ -13299,7 +13349,7 @@ namespace nx
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
             if(m_focus==33){if(m_stateTesting){releasePosePreview();m_stateTesting=m_stateTestPlaying=false;}else if(m_stateField){m_stateField=0;input.setTyping(false);}else closeStateEditor(input);return;}
-            if(m_focus==32){releasePosePreview();m_posePreview={};m_posePlaying=m_poseScrubbing=m_poseTyping=false;input.setTyping(false);if(m_statePose>=0){m_statePose=-1;m_focus=33;}else{m_focus=0;m_assetBrowser=m_assetLibrary=true;}m_status="Pose draft discarded.";return;}
+            if(m_focus==32){m_poseIKDrag.clear();releasePosePreview();m_posePreview={};m_posePlaying=m_poseScrubbing=m_poseTyping=false;input.setTyping(false);if(m_statePose>=0){m_statePose=-1;m_focus=33;}else{m_focus=0;m_assetBrowser=m_assetLibrary=true;}m_status="Pose draft discarded.";return;}
             if(m_focus==30){releaseRemotePreview(s);m_focus=27;return;}
             if(m_focus==29){m_actorEditName.clear();m_actorEditValue.clear();input.setTyping(false);m_focus=27;return;}
             if(m_focus==28){m_deployField=-1;input.setTyping(false);m_focus=27;return;}
