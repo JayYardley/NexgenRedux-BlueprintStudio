@@ -21,6 +21,7 @@
 #include "gpu/spirv/shader_compiler.h"
 #include "gpu/mesh_uniforms.h"
 #include "gpu/probe_shaders.h"
+#include "gpu/windows_display.h"
 #include "base/handle.h"
 #include "base/log.h"
 #include "base/memory.h"
@@ -114,6 +115,7 @@ namespace nx::gpu
             VkImageView view = VK_NULL_HANDLE;
             VkFormat format = VK_FORMAT_UNDEFINED;
             u32 width = 0, height = 0;
+            bool drawnOnly = false;   // a swapchain's picture: kept ready to draw into, never read
         };
 
         struct EffectSlot
@@ -304,7 +306,15 @@ namespace nx::gpu
                     {
                         vkDestroyPipeline(m_device, p, nullptr);
                     }
+                    for (VkPipeline p : m_tessPipelines)
+                    {
+                        vkDestroyPipeline(m_device, p, nullptr);
+                    }
                     for (VkShaderModule m : m_spaceModules)
+                    {
+                        vkDestroyShaderModule(m_device, m, nullptr);
+                    }
+                    for (VkShaderModule m : m_tessModules)
                     {
                         vkDestroyShaderModule(m_device, m, nullptr);
                     }
@@ -488,22 +498,22 @@ namespace nx::gpu
             }
 
             // A volume of colour, size on each side: RGBA, a slice at a time, its rows top first.
-            Texture createVolume(const u8* pixels, u32 size) override
+            Texture createVolume(const u8* pixels, u32 width, u32 height, u32 depth) override
             {
-                if (pixels == nullptr || size == 0 || size > 256 || (size & (size - 1)) != 0)
+                if (pixels == nullptr || width == 0 || height == 0 || depth == 0 || width > 2048 || height > 2048 || depth > 2048)
                 {
                     return {};
                 }
                 TextureSlot t;
                 t.format = VK_FORMAT_R8G8B8A8_UNORM;
                 t.volume = true;
-                t.fullWidth = t.fullHeight = size;
-                t.info.width = t.info.height = size;
-                t.info.bytes = static_cast<size_t>(size) * size * size * 4;
+                t.fullWidth = t.info.width = width;
+                t.fullHeight = t.info.height = height;
+                t.info.bytes = static_cast<size_t>(width) * height * depth * 4;
                 VkImageCreateInfo info = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
                 info.imageType = VK_IMAGE_TYPE_3D;
                 info.format = t.format;
-                info.extent = { size, size, size };
+                info.extent = { width, height, depth };
                 info.mipLevels = 1;
                 info.arrayLayers = 1;
                 info.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -529,7 +539,7 @@ namespace nx::gpu
                     barrier(t.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
                     VkBufferImageCopy copy = {};
                     copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-                    copy.imageExtent = { size, size, size };
+                    copy.imageExtent = { width, height, depth };
                     vkCmdCopyBufferToImage(once, staging.buffer, t.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
                     barrier(t.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                     m_commands = drawing;
@@ -807,6 +817,22 @@ namespace nx::gpu
                 return true;
             }
 
+            bool keepPicture(Texture handle) override
+            {
+                TextureSlot* t = m_textures.get(handle);
+                if (!readable() || t == nullptr || t->depthImage == VK_NULL_HANDLE || t->info.width != m_width || t->info.height != m_height)
+                {
+                    return false;
+                }
+                endScreen();
+                barrier(m_colorImage, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                barrier(t->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                blit(m_colorImage, t->image, m_width, m_height);
+                barrier(t->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                barrier(m_colorImage, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                return true;
+            }
+
             void endTarget() override
             {
                 if (!m_drawing)
@@ -1061,6 +1087,14 @@ namespace nx::gpu
                     seeDepth();
                     pass(modules(which), spaceImages(extra), at, nullptr, area, kReplace);
                 };
+                // Light under skin, across and then up: the second gives skin its alpha back.
+                if (look.scatter > 0)
+                {
+                    const float across[kEffectValues] = { look.scatter, look.scatterWidth, 1, 0, 0 };
+                    const float up[kEffectValues] = { look.scatter, look.scatterWidth, 0, 1, 1 };
+                    run(Pass::Scatter, across, nullptr);
+                    run(Pass::Scatter, up, nullptr);
+                }
                 if (look.occlusion > 0)
                 {
                     const float values[kEffectValues] = { look.occlusion, look.occlusionRadius };
@@ -1072,7 +1106,8 @@ namespace nx::gpu
                 }
                 if (look.reflections > 0)
                 {
-                    const float values[kEffectValues] = { look.reflections };
+                    float values[kEffectValues];
+                    look.reflectValues(values);
                     run(Pass::Reflect, values, nullptr);
                 }
                 if (look.focus > 0 && look.focusBlur > 0)
@@ -1134,7 +1169,7 @@ namespace nx::gpu
                 {
                     spill(m_hdr, &m_hdr, hdr.threshold, hdr.spread, hdr.bloom, area);
                 }
-                const float values[kEffectValues] = { hdr.exposure > 0 ? hdr.exposure : 1 };
+                const float values[kEffectValues] = { hdr.exposure > 0 ? hdr.exposure : 1, m_hdr10 ? m_most : 1, hdr.plain ? 1.0f : 0.0f };
                 pass(m_passModules[static_cast<u32>(Pass::Tonemap)], imagesOf(m_hdr), setValues(values, 0, {}), nullptr, {}, kReplace, area);
             }
 
@@ -1673,14 +1708,30 @@ namespace nx::gpu
                 endScreen();
                 // Copied to the picture that is shown, which converts it to that one's order of colours too.
                 barrier(m_screenImage, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-                barrier(m_swapImages[m_image], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-                VkImageBlit whole = {};
-                whole.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-                whole.srcOffsets[1] = { static_cast<i32>(m_width), static_cast<i32>(m_height), 1 };
-                whole.dstSubresource = whole.srcSubresource;
-                whole.dstOffsets[1] = whole.srcOffsets[1];
-                vkCmdBlitImage(m_commands, m_screenImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_swapImages[m_image], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole, VK_FILTER_NEAREST);
-                barrier(m_swapImages[m_image], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+                if (m_hdr10 && m_image < m_swapViews.size() && copyTargets() && passModules(Pass::Present))
+                {
+                    // Or drawn into it as the HDR display wants it, from a copy.
+                    barrier(m_copy.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                    blit(m_screenImage, m_copy.image, m_width, m_height);
+                    barrier(m_copy.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                    Work shown;
+                    shown.image = m_swapImages[m_image];
+                    shown.view = m_swapViews[m_image];
+                    shown.format = m_swapFormat;
+                    shown.width = m_width;
+                    shown.height = m_height;
+                    shown.drawnOnly = true;
+                    barrier(shown.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                    const float values[kEffectValues] = { m_paperWhite, m_most, 0 };
+                    pass(m_passModules[static_cast<u32>(Pass::Present)], imagesOf(m_copy), setValues(values, 0, {}), &shown, {}, kReplace);
+                    barrier(shown.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+                }
+                else
+                {
+                    barrier(m_swapImages[m_image], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                    blit(m_screenImage, m_swapImages[m_image], m_width, m_height);
+                    barrier(m_swapImages[m_image], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+                }
                 vkEndCommandBuffer(m_commands);
                 // Dynamic pictures' new pixels first, then the frame.
                 VkCommandBuffer commands[2] = { f.uploads, m_commands };
@@ -1826,11 +1877,14 @@ namespace nx::gpu
                 u.skyInfo[0] = sky ? 1.0f : 0.0f;
                 u.skyInfo[1] = sky ? mipsOf(sky->info.width, sky->info.height) : 0.0f;
                 m_skyPicture = sky ? view.skyPicture : Texture();
+                const TextureSlot* clusters = view.clusters ? m_textures.get(view.clusters) : nullptr;
+                m_clusterMap = clusters && !clusters->volume ? view.clusters : Texture();
+                u.clusters[0] = m_clusterMap ? 1.0f : 0.0f;
                 const TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
                 m_secondProbePicture=sky&&second&&m_dualProbeFine?view.secondProbePicture:Texture{};
                 const auto extended=probeViewUniforms(u,view,static_cast<bool>(m_secondProbePicture),
                     second?mipsOf(second->info.width,second->info.height):0.f);
-                static_assert(sizeof(ProbeViewUniforms)<=kBlockBytes,"dual probe view exceeds uniform block");
+
                 m_viewOffset = uniforms(&extended, sizeof(extended));
                 // Nearer than all that was drawn before it.
                 VkClearAttachment all = {};
@@ -1858,7 +1912,8 @@ namespace nx::gpu
                 const bool lines = draw.lines && !m_shadowing && m_lines;
                 const EffectSlot* effect = draw.effect && !m_shadowing && !m_copies ? m_effects.get(draw.effect) : nullptr;
                 effect = effect && effect->kind == EffectKind::Surface ? effect : nullptr;
-                VkPipeline chosen = effect ? surfacePipeline(*effect, draw.blend, lines) : space(program, m_shadowing ? Blend::None : draw.blend, lines, !m_shadowing && bright());
+                const bool tess = draw.tessellate > 0 && m_tess && !m_shadowing && !m_copies && !effect;
+                VkPipeline chosen = effect ? surfacePipeline(*effect, draw.blend, lines) : space(program, m_shadowing ? Blend::None : draw.blend, lines, !m_shadowing && bright(), tess);
                 if (chosen == VK_NULL_HANDLE)
                 {
                     m_current.rejected++;
@@ -1867,13 +1922,24 @@ namespace nx::gpu
                 resume();
                 enterSpace();
                 bindSpace(chosen);
+                if (tess)
+                {
+                    vkCmdSetPrimitiveTopology(m_commands, VK_PRIMITIVE_TOPOLOGY_PATCH_LIST);   // each triangle a patch of three
+                }
                 vkCmdSetCullMode(m_commands, !m_shadowing && draw.cull == Cull::Back && !draw.lines ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE);
                 vkCmdSetDepthWriteEnable(m_commands, m_shadowing || draw.depthWrite);
                 ObjectUniforms u;
                 fillObject(u, draw);
                 const u32 object = uniforms(&u, sizeof(u));
                 const Texture maps[4] = { draw.normalMap, draw.materialMap, draw.emissiveMap, draw.occlusionMap };
-                VkDescriptorSet set = spaceSet(*texture, draw.repeat, draw.physical ? maps : nullptr, draw.volume, effect);
+                // A reflection box's picture in the sky's place.
+                const Texture viewSky = m_skyPicture;
+                if (draw.reflection && m_textures.get(draw.reflection))
+                {
+                    m_skyPicture = draw.reflection;
+                }
+                VkDescriptorSet set = spaceSet(*texture, draw.repeat, draw.physical ? maps : nullptr, draw.volume, effect, tess ? (draw.heightMap ? draw.heightMap : m_white) : Texture{});
+                m_skyPicture = viewSky;
                 if (set == VK_NULL_HANDLE)
                 {
                     m_current.rejected++;
@@ -1928,6 +1994,8 @@ namespace nx::gpu
             }
 
             bool copiesAtOnce() const override { return true; }
+            bool hazes() const override { return true; }
+            bool reflectionBoxes() const override { return true; }
             u32 lightsPerMesh() const override { return 8; }
 
             bool drawSky() override
@@ -1944,7 +2012,10 @@ namespace nx::gpu
 
             u32 shadowLayers() const override { return 3; }
             bool pointShadows() const override { return true; }
+            u32 viewLights() const override { return kLights; }
+            u32 shadowTiles() const override { return kShadowTiles; }
             bool rayTracing() const override { return m_rays; }
+            bool tessellates() const override { return m_tess; }
 
             // The scene as rays see it this frame: each thing's triangles in a structure of their own (made once, or
             // again each frame for a mesh that moves), and this frame's of them all, where each is.
@@ -2057,14 +2128,16 @@ namespace nx::gpu
             bool beginShadows(const Mat4& viewProjection, u32 layer) override
             {
                 NX_ASSERT(m_inFrame && !m_shadowing);
-                if (layer >= 9 || m_shadowImage == VK_NULL_HANDLE)
+                if (layer >= 9 + kShadowTiles || m_shadowImage == VK_NULL_HANDLE)
                 {
                     return false;
                 }
-                const u32 face = layer >= 3 ? layer - 3 : 0;
-                const int tile = layer >= 3 ? static_cast<int>(face % 4) : -1;
-                const bool clear = layer < 3 || face % 4 == 0;
-                const u32 slice = layer >= 3 ? 3 + face / 4 : layer;
+                // From 9, more lights' tiles, each a sixteenth of the sixth.
+                const u32 face = layer >= 3 && layer < 9 ? layer - 3 : 0;
+                const int tile = layer >= 9 ? static_cast<int>(layer - 9) : layer >= 3 ? static_cast<int>(face % 4) : -1;
+                const int split = layer >= 9 ? 4 : 2;
+                const bool clear = layer < 3 || (layer < 9 && face % 4 == 0) || (layer >= 9 && tile == 0);
+                const u32 slice = layer >= 9 ? 5 : layer >= 3 ? 3 + face / 4 : layer;
                 ViewUniforms u;
                 memset(static_cast<void*>(&u), 0, sizeof(u));
                 u.viewProjection = viewProjection;
@@ -2083,9 +2156,9 @@ namespace nx::gpu
                 rendering.pDepthAttachment = &depth;
                 beginRendering(rendering, nullptr, VK_FORMAT_D32_SFLOAT, 1);
                 m_rendering = true;
-                const float size = static_cast<float>(tile < 0 ? kShadowSize : kShadowSize / 2);
-                const float x = tile < 0 ? 0.0f : static_cast<float>((tile % 2) * (kShadowSize / 2));
-                const float y = tile < 0 ? 0.0f : static_cast<float>((tile / 2) * (kShadowSize / 2));
+                const float size = static_cast<float>(tile < 0 ? kShadowSize : kShadowSize / split);
+                const float x = tile < 0 ? 0.0f : static_cast<float>((tile % split) * (kShadowSize / split));
+                const float y = tile < 0 ? 0.0f : static_cast<float>((tile / split) * (kShadowSize / split));
                 const VkViewport viewport = { x, y + size, size, -size, 0, 1 };
                 vkCmdSetViewport(m_commands, 0, 1, &viewport);
                 const VkRect2D all = { { 0, 0 }, { kShadowSize, kShadowSize } };
@@ -2115,7 +2188,8 @@ namespace nx::gpu
                 }
                 vkDeviceWaitIdle(m_device);
                 Block read;
-                if (!makeBlock(read, static_cast<VkDeviceSize>(m_width) * m_height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT))
+                const size_t size = m_hdr10 ? 8 : 4;   // halves, on an HDR screen
+                if (!makeBlock(read, static_cast<VkDeviceSize>(m_width) * m_height * size, VK_BUFFER_USAGE_TRANSFER_DST_BIT))
                 {
                     return false;
                 }
@@ -2134,7 +2208,14 @@ namespace nx::gpu
                     freeBlock(read);
                     return false;
                 }
-                memcpy(pixels, read.mapped, static_cast<size_t>(m_width) * m_height * 4);
+                if (m_hdr10)
+                {
+                    halvesToRgba8(static_cast<const u16*>(read.mapped), pixels, m_width * m_height * 4);
+                }
+                else
+                {
+                    memcpy(pixels, read.mapped, static_cast<size_t>(m_width) * m_height * 4);
+                }
                 for (size_t i = 0; i < static_cast<size_t>(m_width) * m_height; i++)
                 {
                     pixels[i * 4 + 3] = 255;
@@ -2159,6 +2240,61 @@ namespace nx::gpu
                     m_stale = true;
                 }
             }
+
+            static bool isHdr10(const VkSurfaceFormatKHR& f)
+            {
+                return f.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT && (f.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || f.format == VK_FORMAT_A2R10G10B10_UNORM_PACK32);
+            }
+
+            // Whether the surface can be sent as HDR10: Vulkan lists it where the display is in HDR.
+            bool surfaceHasHdr10()
+            {
+                if (!m_colorSpaces || m_surface == VK_NULL_HANDLE)
+                {
+                    return false;
+                }
+                u32 count = 0;
+                vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, m_surface, &count, nullptr);
+                std::vector<VkSurfaceFormatKHR> formats(count);
+                vkGetPhysicalDeviceSurfaceFormatsKHR(m_gpu, m_surface, &count, formats.data());
+                for (const VkSurfaceFormatKHR& f : formats)
+                {
+                    if (isHdr10(f))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            bool hdrDisplay(float& peak, float& white) override
+            {
+                peak = white = 0;
+#if defined(_WIN32)
+                const WindowsDisplay d = windowsDisplay(m_window);
+                peak = d.peak;
+                white = d.white;
+                return d.hdr && surfaceHasHdr10();
+#else
+                return surfaceHasHdr10();
+#endif
+            }
+
+            bool setHdrOutput(bool on, float white, float peak) override
+            {
+                if (on && !surfaceHasHdr10())
+                {
+                    return false;
+                }
+                m_stale = m_stale || on != m_hdr10Wanted;
+                m_hdr10Wanted = on;
+                m_paperWhite = white > 0 ? white : 200;
+                m_peak = peak > m_paperWhite ? peak : m_paperWhite;
+                m_most = hdrMost(m_paperWhite, m_peak);
+                return true;
+            }
+
+            bool hdrOutput() const override { return m_hdr10Wanted; }
 
         private:
             // --- Starting ---
@@ -2185,6 +2321,12 @@ namespace nx::gpu
                 {
                     extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
                 }
+                // Colours other than sRGB's for the screen: HDR10.
+                m_colorSpaces = hasInstanceExtension(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+                if (m_colorSpaces)
+                {
+                    extensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+                }
                 VkInstanceCreateInfo info = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
                 info.pApplicationInfo = &app;
                 info.enabledExtensionCount = static_cast<u32>(extensions.size());
@@ -2207,6 +2349,22 @@ namespace nx::gpu
                     NX_INFO("vulkan: checked by Khronos' validation");
                 }
                 return true;
+            }
+
+            static bool hasInstanceExtension(const char* name)
+            {
+                u32 count = 0;
+                vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
+                std::vector<VkExtensionProperties> all(count);
+                vkEnumerateInstanceExtensionProperties(nullptr, &count, all.data());
+                for (const VkExtensionProperties& e : all)
+                {
+                    if (strcmp(e.extensionName, name) == 0)
+                    {
+                        return true;
+                    }
+                }
+                return false;
             }
 
             static bool hasLayer(const char* name)
@@ -2358,6 +2516,7 @@ namespace nx::gpu
                 wanted.features.textureCompressionBC = features.features.textureCompressionBC;
                 wanted.features.fillModeNonSolid = features.features.fillModeNonSolid;   // meshes drawn as lines
                 wanted.features.depthClamp = features.features.depthClamp;               // shadows from what is behind the light
+                wanted.features.tessellationShader = features.features.tessellationShader;   // Entity.tessellate
                 // Rays: acceleration structures and ray queries, and buffers read by their address, where it has them all.
                 VkPhysicalDeviceVulkan12Features want12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
                 VkPhysicalDeviceAccelerationStructureFeaturesKHR wantStructures = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR };
@@ -2403,6 +2562,7 @@ namespace nx::gpu
                 }
                 m_lines = features.features.fillModeNonSolid == VK_TRUE;
                 m_clamp = features.features.depthClamp == VK_TRUE;
+                m_tess = features.features.tessellationShader == VK_TRUE;
                 m_anisotropy = features.features.samplerAnisotropy == VK_TRUE;
                 const float priority = 1;
                 VkDeviceQueueCreateInfo queue = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
@@ -2549,6 +2709,19 @@ namespace nx::gpu
                         break;
                     }
                 }
+                // HDR10, where it is wanted and the surface has it.
+                m_hdr10 = false;
+                for (const VkSurfaceFormatKHR& f : formats)
+                {
+                    if (m_hdr10Wanted && isHdr10(f))
+                    {
+                        format = f;
+                        m_hdr10 = true;
+                        break;
+                    }
+                }
+                m_screenFormat = m_hdr10 ? kBrightFormat : kScreenFormat;
+                m_colorFormat = m_screenFormat;
                 // Waiting for the display, unless asked not to: then as soon as it's ready, where it can be.
                 VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
                 if (!m_wait)
@@ -2607,13 +2780,18 @@ namespace nx::gpu
                 }
                 m_depthView = view(m_depthImage, m_depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 1);
                 VkImageCreateInfo screen = depth;
-                screen.format = kScreenFormat;
+                screen.format = m_screenFormat;
                 screen.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
                 if (vkCreateImage(m_device, &screen, nullptr, &m_screenImage) != VK_SUCCESS || !bindImage(m_screenImage, m_screenMemory))
                 {
                     return false;
                 }
-                m_screenView = view(m_screenImage, kScreenFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+                m_screenView = view(m_screenImage, m_screenFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+                // Drawn into as the HDR display wants it.
+                for (u32 i = 0; m_hdr10 && i < count; i++)
+                {
+                    m_swapViews.push_back(view(m_swapImages[i], m_swapFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1));
+                }
                 return true;
             }
 
@@ -2625,6 +2803,11 @@ namespace nx::gpu
                     vkDestroySemaphore(m_device, s, nullptr);
                 }
                 m_drawn.clear();
+                for (VkImageView v : m_swapViews)
+                {
+                    vkDestroyImageView(m_device, v, nullptr);
+                }
+                m_swapViews.clear();
                 m_swapImages.clear();
                 vkDestroyImageView(m_device, m_screenView, nullptr);
                 vkDestroyImage(m_device, m_screenImage, nullptr);
@@ -3524,7 +3707,7 @@ namespace nx::gpu
             {
                 m_colorImage = m_hdrOn ? m_hdr.image : m_screenImage;
                 m_colorView = m_hdrOn ? m_hdr.view : m_screenView;
-                m_colorFormat = m_hdrOn ? kBrightFormat : kScreenFormat;
+                m_colorFormat = m_hdrOn ? kBrightFormat : m_screenFormat;
                 m_drawDepthView = m_depthView;
             }
 
@@ -3600,7 +3783,10 @@ namespace nx::gpu
                 Frame& f = m_frames[m_frame];
                 const VkDeviceSize align = m_properties.limits.minUniformBufferOffsetAlignment ? m_properties.limits.minUniformBufferOffsetAlignment : 256;
                 const VkDeviceSize at = (f.used + align - 1) / align * align;
-                if (at + kBlockBytes > f.uniforms.size)
+                // Most blocks fit in kBlockBytes; a view's, with all its lights, takes more. Whatever is bound where the
+                // view's block goes can be read as far as a view's, so that much is left free at the end.
+                const VkDeviceSize room = size > kBlockBytes ? (size + align - 1) / align * align : kBlockBytes;
+                if (at + room + sizeof(ProbeViewUniforms) > f.uniforms.size)
                 {
                     if (f.used < f.uniforms.size)
                     {
@@ -3609,9 +3795,9 @@ namespace nx::gpu
                     }
                     return kNoBlock;
                 }
-                memset(static_cast<u8*>(f.uniforms.mapped) + at, 0, kBlockBytes);
+                memset(static_cast<u8*>(f.uniforms.mapped) + at, 0, static_cast<size_t>(room));
                 memcpy(static_cast<u8*>(f.uniforms.mapped) + at, data, size);
-                f.used = at + kBlockBytes;
+                f.used = at + room;
                 return static_cast<u32>(at);
             }
 
@@ -3647,7 +3833,7 @@ namespace nx::gpu
                 VkDescriptorBufferInfo blocks[kBlocks];
                 for (u32 b = 0; b < kBlocks; b++)
                 {
-                    blocks[b] = { m_frames[m_frame].uniforms.buffer, 0, kBlockBytes };
+                    blocks[b] = { m_frames[m_frame].uniforms.buffer, 0, b == 0 ? sizeof(ProbeViewUniforms) : kBlockBytes };
                 }
                 VkWriteDescriptorSet writes[2] = { { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET }, { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET } };
                 writes[0].dstSet = set;
@@ -3703,7 +3889,7 @@ namespace nx::gpu
 
             // The set a draw in space reads: the blocks, its picture, the shadow map, a volume, its material's maps,
             // the sky's picture and an effect's own. White, or nothing, for those it hasn't.
-            VkDescriptorSet spaceSet(const TextureSlot& texture, bool repeat, const Texture* maps, Texture volume = {}, const EffectSlot* effect = nullptr)
+            VkDescriptorSet spaceSet(const TextureSlot& texture, bool repeat, const Texture* maps, Texture volume = {}, const EffectSlot* effect = nullptr, Texture heights = {})
             {
                 const TextureSlot* sky = m_skyPicture ? m_textures.get(m_skyPicture) : nullptr;
                 const VkSampler usual = sampler(Filter::Linear, repeat ? Wrap::Repeat : Wrap::Clamp, texture.anisotropy, texture.mips > 1);
@@ -3736,6 +3922,19 @@ namespace nx::gpu
                 {
                     const auto* second=m_textures.get(m_secondProbePicture);
                     if(second)images[12]={sampler(Filter::Linear,Wrap::Repeat,0,second->mips>1),second->view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                }
+                // Each part of the view's lights, where particles' speeds are in theirs: read pixel by pixel.
+                if (const TextureSlot* c = m_clusterMap ? m_textures.get(m_clusterMap) : nullptr)
+                {
+                    images[17] = { sampler(Filter::Nearest, Wrap::Clamp, 0, false), c->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+                }
+                // Tessellation's height map, where particles' places are in theirs.
+                if (const TextureSlot* h = heights ? m_textures.get(heights) : nullptr)
+                {
+                    if (!h->volume)
+                    {
+                        images[16] = { sampler(Filter::Linear, Wrap::Repeat, 0, h->mips > 1), h->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+                    }
                 }
                 return setOf(images);
             }
@@ -3861,6 +4060,29 @@ namespace nx::gpu
                     m_spaceModules[p * 2 + 1] = module(f);
                 }
                 m_dualProbeFine=createDualProbeModules();
+                // The mesh's, cut into more as it is drawn, where the GPU can: none is no fault.
+                if (m_tess)
+                {
+                    const char* vertex[2] = { kMeshCommon, kMeshVertex };
+                    const char* control[3] = { kMeshCommon, kMeshTessFactor, kMeshTessControl };
+                    const char* evaluation[3] = { kMeshCommon, kMeshTessEvaluationIn, kMeshTessEvaluation };
+                    const char* fragment[4] = { kMeshCommon, kShade, kMeshFinish, kMeshFragment };
+                    const std::string parts[4] = { vulkanShader(vertex, 2), vulkanShader(control, 3), vulkanShader(evaluation, 3), vulkanShader(fragment, 4, m_rays) };
+                    const char* stageSources[4] = { parts[0].c_str(), parts[1].c_str(), parts[2].c_str(), parts[3].c_str() };
+                    std::vector<u32> words[4];
+                    if (compileTessellated(stageSources, words, error, sizeof(error), m_old))
+                    {
+                        for (u32 k = 0; k < 4; k++)
+                        {
+                            m_tessModules[k] = module(words[k]);
+                        }
+                    }
+                    else
+                    {
+                        NX_WARN("vulkan: tessellation's shaders wouldn't compile, so it is off: %.1500s", error);
+                        m_tess = false;
+                    }
+                }
                 // One set for them all: the blocks, each at an offset given as it is bound; then the pictures.
                 VkDescriptorSetLayoutBinding bindings[kSpaceBindings + 2] = {};
                 for (u32 b = 0; b < kSpaceBindings + 2; b++)
@@ -3868,7 +4090,8 @@ namespace nx::gpu
                     bindings[b].binding = b;
                     bindings[b].descriptorType = b < kBlocks ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                     bindings[b].descriptorCount = 1;
-                    bindings[b].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+                    bindings[b].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
+                                             (m_tess ? VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT : 0);
                 }
                 // Rays: the scene, and what each thing in it is, for space's fragment shaders.
                 bindings[kSpaceBindings].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
@@ -3964,18 +4187,20 @@ namespace nx::gpu
 
             // A pipeline in space: a program, how it blends, and whether as lines. Into the screen, or (shadows) only
             // the shadow map's depth.
-            VkPipeline space(Program program, Blend blend, bool lines, bool bright)
+            VkPipeline space(Program program, Blend blend, bool lines, bool bright, bool tess = false)
             {
                 const bool shadowing = program == Program::Shadow || program == Program::ShadowCopies;
                 const u32 sampleCount = shadowing ? 1 : m_samples;
-                const u32 key = (((static_cast<u32>(program) * static_cast<u32>(Blend::Count) + static_cast<u32>(blend)) * 2 + (lines ? 1 : 0)) * 2 + (bright ? 1 : 0)) * 8 + samplesKey(sampleCount);
+                tess = tess && program == Program::Mesh && m_tess;
+                const u32 key = (((static_cast<u32>(tess ? Program::Mesh : program) * static_cast<u32>(Blend::Count) + static_cast<u32>(blend)) * 2 + (lines ? 1 : 0)) * 2 + (bright ? 1 : 0)) * 8 + samplesKey(sampleCount);
                 if (key >= kSpacePipelines)
                 {
                     return VK_NULL_HANDLE;
                 }
-                if (m_spacePipelines[key])
+                VkPipeline* cached = tess ? &m_tessPipelines[key] : &m_spacePipelines[key];
+                if (*cached)
                 {
-                    return m_spacePipelines[key];
+                    return *cached;
                 }
                 const u32 p = static_cast<u32>(program);
                 const bool shadow = program == Program::Shadow || program == Program::ShadowCopies;
@@ -3988,6 +4213,18 @@ namespace nx::gpu
                 stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
                 stages[1].module = m_spaceModules[p * 2 + 1];
                 stages[1].pName = "main";
+                // Cut into more as it is drawn: its own vertex and fragment shaders, with control and evaluation between.
+                VkPipelineShaderStageCreateInfo tessStages[4] = {};
+                const VkShaderStageFlagBits tessKinds[4] = { VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, VK_SHADER_STAGE_FRAGMENT_BIT };
+                for (u32 k = 0; k < 4; k++)
+                {
+                    tessStages[k].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+                    tessStages[k].stage = tessKinds[k];
+                    tessStages[k].module = m_tessModules[k];
+                    tessStages[k].pName = "main";
+                }
+                VkPipelineTessellationStateCreateInfo patches = { VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO };
+                patches.patchControlPoints = 3;
                 const VkVertexInputBindingDescription vertexBindings[2] = { { 0, sizeof(MeshVertex), VK_VERTEX_INPUT_RATE_VERTEX }, { 1, sizeof(MeshCopy), VK_VERTEX_INPUT_RATE_INSTANCE } };
                 VkVertexInputAttributeDescription attributes[9] = {
                     { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 },
@@ -4023,7 +4260,7 @@ namespace nx::gpu
                 input.vertexAttributeDescriptionCount = attributeCount;
                 input.pVertexAttributeDescriptions = attributes;
                 VkPipelineInputAssemblyStateCreateInfo assembly = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
-                assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+                assembly.topology = tess ? VK_PRIMITIVE_TOPOLOGY_PATCH_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
                 VkPipelineViewportStateCreateInfo viewport = { VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
                 viewport.viewportCount = 1;
                 viewport.scissorCount = 1;
@@ -4064,8 +4301,9 @@ namespace nx::gpu
                 rendering.stencilAttachmentFormat = shadow ? VK_FORMAT_UNDEFINED : m_depthFormat;
                 VkGraphicsPipelineCreateInfo info = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
                 info.pNext = &rendering;
-                info.stageCount = 2;
-                info.pStages = stages;
+                info.stageCount = tess ? 4 : 2;
+                info.pStages = tess ? tessStages : stages;
+                info.pTessellationState = tess ? &patches : nullptr;
                 info.pVertexInputState = &input;
                 info.pInputAssemblyState = &assembly;
                 info.pViewportState = &viewport;
@@ -4076,12 +4314,12 @@ namespace nx::gpu
                 info.pDynamicState = &dynamics;
                 info.layout = m_spaceLayout;
                 forRenderPass(info);
-                if (vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &info, nullptr, &m_spacePipelines[key]) != VK_SUCCESS)
+                if (vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &info, nullptr, cached) != VK_SUCCESS)
                 {
                     NX_ERROR("vulkan: a pipeline in space wouldn't be made");
-                    m_spacePipelines[key] = VK_NULL_HANDLE;
+                    *cached = VK_NULL_HANDLE;
                 }
-                return m_spacePipelines[key];
+                return *cached;
             }
 
             // --- Rays ---
@@ -4534,7 +4772,7 @@ namespace nx::gpu
             }
 
             // OpenGL's passes over the screen, compiled when first wanted.
-            enum class Pass : u8 { Blur, Tonemap, Grade, Copy, Occlusion, Occlude, Reflect, Focus, Meter, Expose, Count };
+            enum class Pass : u8 { Blur, Tonemap, Grade, Copy, Occlusion, Occlude, Reflect, Focus, Meter, Expose, Scatter, Present, Count };
             static constexpr u32 kPasses = static_cast<u32>(Pass::Count);
 
             bool passModules(Pass which)
@@ -4550,7 +4788,7 @@ namespace nx::gpu
                     return false;
                 }
                 m_passTried[p] = true;
-                static const char* const kEntries[] = { "occlusionPs", "occludePs", "reflectPs", "focusPs", "meterPs", "exposePs" };
+                static const char* const kEntries[] = { "occlusionPs", "occludePs", "reflectPs", "focusPs", "meterPs", "exposePs", "scatterPs" };
                 const char* vertex[2] = { kMeshCommon, kScreenVertex };
                 const char* fragment[4] = { "#version 330 core\n", "", "", "" };
                 std::string main;
@@ -4560,6 +4798,7 @@ namespace nx::gpu
                 case Pass::Tonemap: fragment[1] = kTonemapFragment; break;
                 case Pass::Grade: fragment[1] = kGradeFragment; break;
                 case Pass::Copy: fragment[1] = kCopyFragment; break;
+                case Pass::Present: fragment[1] = kPresentFragment; break;
                 default:
                     main = std::string("\nvoid main() { result = ") + kEntries[p - static_cast<u32>(Pass::Occlusion)] + "(at); }\n";
                     fragment[1] = kEffectGlslWords;
@@ -4597,7 +4836,7 @@ namespace nx::gpu
                     return;
                 }
                 endScreen();
-                if (to)
+                if (to && !to->drawnOnly)
                 {
                     barrier(to->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
                 }
@@ -4630,7 +4869,7 @@ namespace nx::gpu
                 vkCmdBindDescriptorSets(m_commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_spaceLayout, 0, 1, &set, kBlocks, offsets);
                 vkCmdDraw(m_commands, 3, 1, 0, 0);
                 endRendering();
-                if (to)
+                if (to && !to->drawnOnly)
                 {
                     barrier(to->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 }
@@ -4886,7 +5125,7 @@ namespace nx::gpu
                     return m_copyFine;
                 }
                 m_copyTried = true;
-                m_copyFine = passModules(Pass::Blur) && makeWork(m_copy, kScreenFormat, m_width, m_height);
+                m_copyFine = passModules(Pass::Blur) && makeWork(m_copy, m_screenFormat, m_width, m_height);
                 u32 width = m_width, height = m_height;
                 for (Work& b : m_blurs)
                 {
@@ -4907,7 +5146,7 @@ namespace nx::gpu
                 }
                 m_workTried = true;
                 m_workFine = true;
-                for (u32 p = static_cast<u32>(Pass::Occlusion); p <= static_cast<u32>(Pass::Expose) && m_workFine; p++)
+                for (u32 p = static_cast<u32>(Pass::Occlusion); p <= static_cast<u32>(Pass::Scatter) && m_workFine; p++)
                 {
                     m_workFine = passModules(static_cast<Pass>(p));
                 }
@@ -5011,6 +5250,11 @@ namespace nx::gpu
 
             VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
             VkFormat m_swapFormat = VK_FORMAT_B8G8R8A8_UNORM;
+            std::vector<VkImageView> m_swapViews;   // on an HDR screen, drawn into
+            bool m_colorSpaces = false;             // VK_EXT_swapchain_colorspace
+            bool m_hdr10 = false, m_hdr10Wanted = false;   // the screen sent as HDR10: as it is, and from the next swapchain
+            float m_paperWhite = 200, m_peak = 1000, m_most = 1;
+            VkFormat m_screenFormat = kScreenFormat;
             std::vector<VkImage> m_swapImages;
             std::vector<VkSemaphore> m_drawn;   // a picture drawn, to be shown: one each
             // What is drawn into, the screen's size: copied to the swapchain's at the end of each frame, read back by
@@ -5065,15 +5309,17 @@ namespace nx::gpu
 
             // Space.
             static constexpr VkDeviceSize kUniformBytes = 8u * 1024 * 1024;   // a frame's blocks of uniforms
-            static constexpr VkDeviceSize kBlockBytes = 2048;                  // room for the largest block
+            static constexpr VkDeviceSize kBlockBytes = 2048;                  // room for most blocks; a view's takes more
             static constexpr u32 kNoBlock = 0xFFFFFFFFu;                       // no room left in the frame's ring
             static constexpr VkDeviceSize kCopyBytes = 4u * 1024 * 1024;       // a frame's copies
-            static constexpr u32 kShadowSlices = 5;
+            static constexpr u32 kShadowSlices = 6;   // the sun far, the sun near, a spotlight, a light all round in two, more lights' tiles
             static constexpr u32 kSpacePipelines = static_cast<u32>(Program::Count) * static_cast<u32>(Blend::Count) * 4 * 8;
             VkShaderModule m_spaceModules[kPrograms * 2] = {};
             VkDescriptorSetLayout m_spaceSetLayout = VK_NULL_HANDLE;
             VkPipelineLayout m_spaceLayout = VK_NULL_HANDLE;
             VkPipeline m_spacePipelines[kSpacePipelines] = {};
+            VkPipeline m_tessPipelines[kSpacePipelines] = {};   // the mesh's, cut into more as it is drawn (only Mesh's are made)
+            VkShaderModule m_tessModules[4] = {};               // vertex, control, evaluation, fragment
             VkImage m_shadowImage = VK_NULL_HANDLE;
             VkDeviceMemory m_shadowMemory = VK_NULL_HANDLE;
             VkImageView m_shadowView = VK_NULL_HANDLE;
@@ -5085,6 +5331,7 @@ namespace nx::gpu
             u32 m_viewOffset = 0;
             Texture m_skyPicture,m_secondProbePicture;
             bool m_dualProbeFine=false;
+            Texture m_clusterMap;   // each part of the view's lights, where there are many
             Scissor m_area;
             bool m_space = false;       // the viewport is space's, not the whole screen's
             bool m_shadowing = false;
@@ -5092,6 +5339,7 @@ namespace nx::gpu
             const MeshCopy* m_copies = nullptr;
             u32 m_copyCount = 0;
             bool m_lines = false, m_clamp = false;
+            bool m_tess = false;   // cuts triangles into more as it draws them (tessellationShader), with its shaders made
             Stats m_current, m_last;
             size_t m_bufferBytes = 0, m_textureBytes = 0;
 
