@@ -333,6 +333,7 @@ namespace nx
         bool m_retargetClipBrowser=false,m_retargetClipsOnly=false;
         StudioRetargetClipPage m_retargetClipPage;
         std::string m_retargetClipQuery;
+        std::string m_mediaAnimationPath,m_mediaAnimationReference;
         bool m_retargetClipTyping=false;
         void clearRetargetPlayback();
         std::string m_retargetStatus;

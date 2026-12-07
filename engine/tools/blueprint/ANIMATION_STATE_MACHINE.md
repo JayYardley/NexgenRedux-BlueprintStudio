@@ -125,3 +125,6 @@ Click the heading in a line or 2D blend preview to browse replacement clips for 
 
 ### Browse Clip Player nodes
 In an Animation Blueprint or a state's internal pose graph, select a Clip Player node and click Browse beside its exact clip name. The shared searchable picker lists animations from the selected preview model; selecting a named clip updates only the node draft. The text field remains available when the model is missing or when entering a clip name manually. Escape closes the picker before discarding the graph. Apply saves the Animation Blueprint or updates the state draft; Apply the state machine separately to persist its changes.
+
+### Inspect animations from Media
+Click a GLB, glTF or FBX model in Screen or Shared Media to inspect its embedded animation clips. Search, filter and select a row to report the exact asset:/shared: model reference and clip name in the Media status. This is a read-only inventory: it does not change the model, actor, graph or startup clip. Escape or Close returns to Media. Models without clips show an empty list; standalone animation editing is not yet available.

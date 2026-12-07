@@ -1209,3 +1209,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Animation Blueprint and state pose clip selection (development)
 
 - Reuse shared searchable native clip browser in Clip Player node details, including state-machine internal pose graphs. Browse beside the existing exact-name text input, use loaded preview model, pause transport, capture editor input and apply only to selected draft node. Reject missing/ambiguous clip names; retain manual entry for unloaded models. Apply remains explicit, no automatic actor or saved asset changes. Prior f571e3d Quick 47847737554 passed; Windows 47847737466 pending during preparation. Exact CI and interactive acceptance pending; no catalogue or numbered release change.
+
+### Media animation inventory (development)
+
+- Add read-only embedded animation inspection when selecting GLB/glTF/FBX in either Screen or Shared Media. Reuse native clip browser, original indices, search and RT_ filter; selection reports exact scoped model reference and clip name without changing the file, actor or graph. Native asset request/release remains balanced, including errors and close; Escape returns to Media. Prepared atop b87a829 (Clip Player integration); prior f571e3d Quick passed and Windows runtime regression pending during preparation. Exact CI and interactive acceptance pending. Standalone clip files, rename/delete, cross-model indexing and playback remain separate; no catalogue or numbered release.

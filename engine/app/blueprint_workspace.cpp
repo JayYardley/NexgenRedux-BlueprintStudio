@@ -2326,6 +2326,7 @@ namespace nx
         if(!blueprintEnsureAssetFolder(*s.platform,m_document.assetRoot,screen,m_status)||
             !blueprintListAssets(*s.platform,m_document.assetRoot,screen,m_assetFiles,m_status))return;
         stopTone(s);m_audioEditor=false;m_sharedMedia=false;
+        m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();
         m_visualWorkspace=false;m_assetBrowser=true;m_assetLibrary=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();m_assetFirst=0;m_visualInput=0;clearWire();cancelDrag();
         m_status="Drop a native asset or scene JSON into this window.";
     }
@@ -13900,10 +13901,17 @@ namespace nx
             updateFloatingPanels(s);
         }
         rememberVisualTab();refreshWidgetPreview(s);refreshPlacementPreview(s);refreshContentPreviews(s);
-        if(m_retargetClipTyping&&(!m_retargetClipBrowser||(m_focus!=32&&(!m_actorEditor||!m_actorAnimationOpen))))
+        if(!m_mediaAnimationPath.empty()&&(!m_assetBrowser||m_assetLibrary||m_audioEditor))
+        {m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_retargetClipBrowser=false;m_retargetClipPage.clear();}
+        if(m_retargetClipTyping&&(!m_retargetClipBrowser||(m_mediaAnimationPath.empty()&&m_focus!=32&&(!m_actorEditor||!m_actorAnimationOpen))))
         {m_retargetClipTyping=false;input.setTyping(false);}
         if (input.pressed(Action::Menu))
         {
+            if(!m_mediaAnimationPath.empty())
+            {
+                m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_retargetClipBrowser=m_retargetClipTyping=false;
+                m_retargetClipPage.clear();m_retargetClipQuery.clear();input.setTyping(false);return;
+            }
             if(m_outputOpen){closeOutput(input);m_left=input.raw().mouseButtons[0];return;}
             if(m_studioMenu>=0){m_studioMenu=-1;return;}
             if(m_classSearch||!m_classEditKey.empty()){cancelClassEdit(input);m_left=input.raw().mouseButtons[0];return;}
@@ -14367,6 +14375,30 @@ namespace nx
         {
             if(m_audioEditor){updateTone(s,x,y,click);m_left=left;return;}
             if(m_assetLibrary){updateVisualLibrary(s,x,y,left,click,pressed);m_left=left;return;}
+            if(!m_mediaAnimationPath.empty())
+            {
+                auto* asset=s.assets?s.assets->model(m_mediaAnimationPath.c_str()):nullptr;
+                if(asset&&asset->ready&&!asset->failed&&asset->model)
+                {
+                    const int picked=updateAnimationClipBrowser(s,*asset->model,x,y,click,280,1000,kBottom-278);
+                    if(picked>=0)
+                    {
+                        const auto& clip=asset->model->animations[static_cast<u32>(picked)];
+                        m_status=m_mediaAnimationReference+" | Clip: "+clip.name;
+                    }
+                }
+                else if(!asset||asset->failed)
+                {m_status="Could not load model for animation inspection.";m_retargetClipBrowser=false;}
+                else if(click&&(!in(x,y,280,kBottom-278,1000,kBottom-4)||in(x,y,820,kBottom-58,1000,kBottom-34)))
+                    m_retargetClipBrowser=false;
+                if(asset)s.assets->release(asset);
+                if(!m_retargetClipBrowser)
+                {
+                    m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_retargetClipTyping=false;
+                    m_retargetClipPage.clear();m_retargetClipQuery.clear();input.setTyping(false);
+                }
+                m_left=left;return;
+            }
             if(click&&in(x,y,280,116,380,150)){if(m_sharedMedia){m_status="Switch to Screen media for the audio editor.";m_left=left;return;}m_clipSource.clear();m_audioClip=BlueprintAudioClip{};m_clipEdit=BlueprintClipEdit{};m_audioEditor=true;m_toneEffects=false;refreshTone();m_status="Create a sound effect, then save a native WAV asset.";m_left=left;return;}
             if(click&&in(x,y,384,116,524,150)){m_assetLibrary=true;m_visualInput=0;m_visualText.clear();m_visualFirst=0;m_status="Project-wide reusable actors and widget pages.";m_left=left;return;}
             if(input.wheel()<0&&m_assetFirst+10<m_assetFiles.size())++m_assetFirst;
@@ -14390,6 +14422,24 @@ namespace nx
             if(click&&in(x,y,280,190,1000,550))
             {
                 const auto row=m_assetFirst+static_cast<size_t>((y-190)/36);
+                bool modelFile=false;
+                if(row<m_assetFiles.size())
+                {
+                    const auto& file=m_assetFiles[row];
+                    const auto dot=file.find_last_of('.');
+                    auto extension=dot==std::string::npos?std::string{}:file.substr(dot);
+                    for(auto& ch:extension)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                    modelFile=extension==".glb"||extension==".gltf"||extension==".fbx";
+                    if(modelFile)
+                    {
+                        m_mediaAnimationReference=std::string(m_sharedMedia?"shared:":"asset:")+file;
+                        m_mediaAnimationPath="own/"+m_document.assetRoot+"/"+(m_sharedMedia?"_global/":assetScreen()+"/asset/")+file;
+                        m_retargetClipBrowser=m_retargetClipTyping=true;m_retargetClipsOnly=false;
+                        m_retargetClipPage.clear();m_retargetClipQuery.clear();input.setTyping(true);
+                        m_status="Inspecting model animations (read-only).";
+                    }
+                }
+                if(modelFile){m_left=left;return;}
                 if(m_sharedMedia&&row<m_assetFiles.size())m_status="Reference: shared:"+m_assetFiles[row];
                 else if(row<m_assetFiles.size()&&m_assetFiles[row].ends_with(".bptone.json"))
                 {
@@ -15920,8 +15970,16 @@ namespace nx
                     c.clip(286,y,708,33);c.text(*m_font,(std::string(m_sharedMedia?"shared:":"asset:")+m_assetFiles[m_assetFirst+i]).c_str(),290,y+8,text);c.noClip();
                 }
                 if(m_assetFiles.empty())c.text(*m_font,"Drop a file here to import it.",640,330,muted,Align::Center);
-                c.text(*m_font,m_sharedMedia?"Drop files to share across screens; click to show shared: reference.":"Click a sound or preset to edit; drop files to import.",640,565,muted,Align::Center);
+                c.text(*m_font,m_sharedMedia?"Click a model to inspect animations; drop files to share.":"Click a model to inspect clips, or a sound to edit.",640,565,muted,Align::Center);
                 c.clip(280,591,720,26);c.text(*m_font,m_status.c_str(),280,595,text);c.noClip();
+                if(!m_mediaAnimationPath.empty())
+                {
+                    const float top=kBottom-278;
+                    c.rect(280,top,720,274,studioPanel);c.rectLine(280,top,720,274,1,accent);
+                    c.text(*m_font,"MEDIA / Model animation clips",286,top+3,accent);
+                    c.clip(286,top+24,708,25);c.text(*m_font,m_mediaAnimationReference.c_str(),286,top+27,muted);c.noClip();
+                    drawAnimationClipBrowser(c,280,1000,top,static_cast<u32>(-1));
+                }
             }
             else if(m_browsing)
             {
