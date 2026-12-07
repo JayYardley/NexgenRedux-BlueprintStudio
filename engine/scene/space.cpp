@@ -1103,7 +1103,7 @@ float4 effect(float2 uv, float4 color)
             const Vec3 goal=hit+Vec3{0,offset,0};
             if(setPoseIKTarget(*graph,nodeId,goal,pole,true)){a->bentReady=false;return true;}
         }
-        step->ikSuspended=true;step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;a->bentReady=false;return false;
+        step->ikSuspended=true;step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;step->ikGroundSampled=false;a->bentReady=false;return false;
     }
     bool Space::actorPoseIKAutoGround(u32 id,const std::string& nodeId,bool contact,float above,float below,float offset,float minUp,u32 groups,bool lock,float maxDrift,float seconds,float blendSeconds)
     {
@@ -1148,7 +1148,12 @@ float4 effect(float2 uv, float4 color)
         if(!evaluatePoseGraphLocals(*graph,clock->phase,scratch,parameters,clock->elapsed,clock->clipOrigins,&sample,&actorWorld)||!sample.found)return false;
         Vec3 center=actorWorld.transformPoint(sample.inputTip);
         const Vec3 pole=(actorWorld*sample.parent).transformPoint(step->ikAuthoredPole);
-        if(!lock)return actorPoseIKGround(id,nodeId,center,pole,above,below,offset,minUp,groups);
+        const float referenceY=center.y;
+        if(!lock)
+        {
+            if(!actorPoseIKGround(id,nodeId,center,pole,above,below,offset,minUp,groups))return false;
+            step->ikGroundSampled=true;step->ikGroundDrop=referenceY-step->ikTarget.y;return true;
+        }
         if(!poseIKPointValid(center)||!poseIKPointValid(pole))return false;
         const bool retained=step->ikGroundMode&&step->ikGroundLocked&&!step->ikSuspended;
         const Vec3 drift{center.x-step->ikTarget.x,0,center.z-step->ikTarget.z};
@@ -1160,7 +1165,24 @@ float4 effect(float2 uv, float4 color)
         if(!actorPoseIKGround(id,nodeId,center,pole,above,below,offset,minUp,groups))return false;
         step->ikGroundMode=true;step->ikGroundLocked=true;
         step->ikGroundBlend=std::min(1.f,oldBlend+amount);
+        step->ikGroundSampled=true;step->ikGroundDrop=referenceY-step->ikTarget.y;
         return true;
+    }
+    bool Space::actorPosePelvis(u32 id,const std::string& bone,float maxDrop,float seconds,float response)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->model||!a->model->model)return false;
+        bool changed=false;
+        if(a->poseState&&a->poseState->machine.model==a->model->model)
+        {
+            auto& instance=*a->poseState;const auto active=instance.playback.state;
+            if(active<instance.machine.stateCount&&active<kPoseStates)
+                changed=updatePosePelvis(instance.machine.poses[active],bone,maxDrop,seconds,response,instance.playback.parameters);
+        }
+        else if(a->poseGraph&&a->poseGraph->graph.model==a->model->model)
+            changed=updatePosePelvis(a->poseGraph->graph,bone,maxDrop,seconds,response);
+        if(changed)a->bentReady=false;
+        return changed;
     }
     bool Space::actorRequestPoseState(u32 id,const char* state)
     {

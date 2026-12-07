@@ -23,6 +23,8 @@ namespace nx
         bool ikWorld=false,ikSuspended=false;
         bool ikGroundMode=false,ikGroundLocked=false;
         float ikGroundBlend=1;
+        float ikGroundDrop=0;
+        bool ikGroundSampled=false;
         float ikMinBend=0,ikMaxBend=180;
     };
     struct BoundPoseGraph
@@ -31,6 +33,8 @@ namespace nx
         BoundPoseStep steps[kPoseGraphNodes]{};
         unsigned count=0;
         float duration=0; // synchronized cycle length, computed once at binding
+        int pelvisBone=-1,pelvisStep=-1;
+        float pelvisDrop=0;
     };
     struct PoseGraphScratch
     {
@@ -196,7 +200,64 @@ namespace nx
         auto* step=findPoseIKStep(graph,nodeId);
         if(!step||!poseIKPointValid(target)||!poseIKPointValid(pole))return false;
         step->ikTarget=target;step->ikPole=pole;step->ikWorld=world;step->ikSuspended=false;
-        step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;return true;
+        step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;
+        step->ikGroundSampled=false;step->ikGroundDrop=0;return true;
+    }
+
+    // Only serial terminal IK chains can share one upstream pelvis offset.
+    // Reject branching or a pelvis outside any limb ancestry instead of
+    // applying a translation multiple times or after the leg solve.
+    inline bool updatePosePelvis(BoundPoseGraph& graph,const std::string& name,float maxDrop,float seconds,float response,const float* parameters=nullptr)
+    {
+        if(!graph.model||!graph.count||graph.count>kPoseGraphNodes||name.empty()||name.size()>64||
+           !std::isfinite(maxDrop)||maxDrop<0||maxDrop>10||!std::isfinite(seconds)||seconds<0||
+           !std::isfinite(response)||response<0||response>10)return false;
+        const auto& model=*graph.model;int pelvis=-1,first=-1,last=-1;
+        for(u32 i=0;i<model.bones.count();++i)
+        {
+            const auto& boneName=model.bones[i].name;
+            if(name!=std::string(boneName,std::find(boneName,boneName+sizeof(boneName),'\0')))continue;
+            if(pelvis>=0)return false;
+            pelvis=static_cast<int>(i);
+        }
+        if(pelvis<0)return false;
+        float wanted=0;
+        for(unsigned i=0;i<graph.count;++i)
+        {
+            const auto& step=graph.steps[i];
+            if(step.kind==PoseGraphKind::TwoBoneIK)
+            {
+                if(first<0)first=static_cast<int>(i);
+                else if(last+1!=static_cast<int>(i)||step.a!=graph.steps[last].dest)return false;
+                last=static_cast<int>(i);
+                bool ancestor=false;
+                for(int at=model.bones[static_cast<u32>(step.ikChain.upper)].parent;at>=0;at=model.bones[static_cast<u32>(at)].parent)
+                    if(at==pelvis){ancestor=true;break;}
+                if(!ancestor)return false;
+                float influence=step.weight;
+                if(parameters&&step.weightParameter>=0)
+                {
+                    if(step.weightParameter>=static_cast<int>(kPoseParameters)||!std::isfinite(parameters[step.weightParameter]))return false;
+                    influence=std::clamp(parameters[step.weightParameter],0.f,1.f);
+                }
+                if(step.ikGroundSampled&&!step.ikSuspended)
+                    wanted=std::max(wanted,std::clamp(step.ikGroundDrop,0.f,maxDrop)*influence*(step.ikGroundMode?step.ikGroundBlend:1.f));
+            }
+            else if(first>=0)
+            {
+                if(step.kind==PoseGraphKind::LocalToComponent)
+                {
+                    if(last+1!=static_cast<int>(i)||step.a!=graph.steps[last].dest||i+2!=graph.count||graph.steps[i+1].kind!=PoseGraphKind::Output)return false;
+                    break;
+                }
+                return false;
+            }
+        }
+        if(first<0||last<0||static_cast<unsigned>(last+3)!=graph.count)return false;
+        const float old=graph.pelvisBone==pelvis?std::min(graph.pelvisDrop,maxDrop):0.f;
+        const float alpha=response>0?1.f-std::exp(-seconds/response):1.f;
+        graph.pelvisBone=pelvis;graph.pelvisStep=first;graph.pelvisDrop=old+(wanted-old)*alpha;
+        return true;
     }
 
     struct PoseGraphInstance
@@ -305,6 +366,19 @@ namespace nx
                 {
                     auto* dest=scratch.locals[step.dest];const auto* source=scratch.locals[step.a];
                     if(dest!=source)for(u32 j=0;j<model.bones.count();++j)dest[j]=source[j];
+                    if(actorWorld&&graph.pelvisStep==static_cast<int>(i)&&graph.pelvisBone>=0&&graph.pelvisDrop>0&&!(inspection&&inspection->sampleStep))
+                    {
+                        Mat4 pelvisParent;
+                        for(int at=model.bones[static_cast<u32>(graph.pelvisBone)].parent;at>=0;at=model.bones[static_cast<u32>(at)].parent)
+                        {
+                            const auto& local=dest[static_cast<u32>(at)];
+                            pelvisParent=compose(local.place,local.turn,local.size)*pelvisParent;
+                        }
+                        const Mat4 worldParent=(*actorWorld)*pelvisParent;
+                        Vec3 delta;
+                        if(poseIKWorldToParent(worldParent,worldParent.transformPoint({})+Vec3{0,-graph.pelvisDrop,0},delta))
+                            dest[graph.pelvisBone].place=dest[graph.pelvisBone].place+delta;
+                    }
                     float weight=step.weight;
                     if(parameters&&step.weightParameter>=0)
                     {
@@ -320,7 +394,7 @@ namespace nx
                     {
                         for(int at=model.bones[static_cast<u32>(step.ikChain.upper)].parent;at>=0;at=model.bones[static_cast<u32>(at)].parent)
                         {
-                            const auto& local=source[static_cast<u32>(at)];
+                            const auto& local=dest[static_cast<u32>(at)];
                             parent=compose(local.place,local.turn,local.size)*parent;
                         }
                         if(inspect){inspection->parent=parent;inspection->found=true;}
