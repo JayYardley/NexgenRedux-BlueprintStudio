@@ -1239,3 +1239,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget preview lifetime and frame cost (development)
 
 - Exact dc933c1 Quick 47924275157 passed; Windows 47924275259 running at preparation; prior side-by-side 4d94a58 passed both jobs. Centralize invalidation in actor retarget update so missing/failed model, changed rig, failed sampling and clip selection release the private donor world immediately. Allocate only for a valid, sufficiently large dual viewport and verify actual model assignment. Replace repeated source-rig string construction with copied exact names and parent comparisons; remove redundant donor pose sampling in allocation decision. Regression adds renamed and malformed bone-name rejection. Native desktop interaction and measured performance pending; no release, catalogue or hardware claim.
+
+
+### Retarget frame stepping and playback rates (development)
+
+- Exact 88f9603 Quick 47924707488 and Windows 47924707687 passed; superseded dc933c1 Windows was cancelled. Add 30 Hz grid-aligned back/forward frame controls, clamped endpoints without wrap, pause on step, and private 0.25x/0.5x/1x/2x playback rate cycling. Both mesh/skeleton panes share one playhead; bake/export and startup animation timing unchanged. Add regression for grid and fractional seeks, endpoints, pause, rate multiplication and reset. Preserve mapping/profile/export actions; no runtime catalogue or numbered release. Exact CI and manual interaction pending.

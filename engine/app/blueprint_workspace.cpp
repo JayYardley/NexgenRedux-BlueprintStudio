@@ -6815,7 +6815,7 @@ namespace nx
     void BlueprintWorkspace::clearRetargetPlayback()
     {
         releaseRetargetSourceMesh();
-        m_retargetPreview.clear();m_retargetPreviewMode=m_retargetBuild=m_retargetScrub=false;m_retargetMeshMode=m_retargetMeshDrawn=false;m_retargetClip=0;
+        m_retargetPreview.clear();m_retargetPreview.resetRate();m_retargetPreviewMode=m_retargetBuild=m_retargetScrub=false;m_retargetMeshMode=m_retargetMeshDrawn=false;m_retargetClip=0;
         m_retargetClipBrowser=m_retargetClipsOnly=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();
     }
     void BlueprintWorkspace::resetRetargetDraft()
@@ -6998,10 +6998,23 @@ namespace nx
                     }
                     if(action==3)m_retargetPreview.loop=!m_retargetPreview.loop;
                 }
-                if(click&&in(x,y,a+6,top+184,z-6,top+208))
+                if(click&&m_retargetPreview.ready()&&in(x,y,z-78,top+154,z-6,top+178))
+                    m_retargetPreview.cycleRate();
+                if(click&&cell>0&&in(x,y,a+6,top+184,z-6,top+208))
                 {
-                    if(x<(a+z)*0.5f)m_retargetBuild=true;
-                    else m_retargetMeshMode=!m_retargetMeshMode;
+                    const int action=static_cast<int>((x-a-6)/cell);
+                    if(action==0||action==1)
+                    {
+                        if(m_retargetPreview.ready())
+                        {
+                            m_retargetScrub=false;
+                            if(!m_retargetPreview.matches(*model,donor,m_retargetClip)||
+                               !m_retargetPreview.stepFrame(donor,action==1))
+                            {invalidatePreview();m_retargetStatus="Preview sampling failed. Rebuild preview.";}
+                        }
+                    }
+                    if(action==2)m_retargetBuild=true;
+                    if(action==3)m_retargetMeshMode=!m_retargetMeshMode;
                 }
                 if(m_retargetBuild)
                 {
@@ -7215,14 +7228,21 @@ namespace nx
                 const float phase=p.duration>0?p.time/p.duration:0.f;
                 c.rect(trackLeft,top+134,(trackRight-trackLeft)*phase,8,accent);
                 c.circle(trackLeft+(trackRight-trackLeft)*phase,top+138,5,text);
-                c.text(*m_font,(sceneNumber(p.time)+" / "+sceneNumber(p.duration)+" s | Native 30 Hz bake").c_str(),a+6,top+156,text);
+                c.clip(a+6,top+154,std::max(1.f,width-90),24);
+                c.text(*m_font,(sceneNumber(p.time)+" / "+sceneNumber(p.duration)+" s | 30 Hz bake").c_str(),a+6,top+156,text);
+                c.noClip();c.clip(a+6,top,width-12,274);
+                studioButton(c,z-78,top+154,72,22,studioRaised,studioBorder);
+                c.text(*m_font,p.rateLabel(),z-42,top+156,text,Align::Center);
             }
             else c.text(*m_font,m_retargetStatus.c_str(),a+6,top+156,muted);
-            const float halfButton=(width-12)*0.5f;
-            studioButton(c,a+6,top+184,halfButton-3,24,studioRaised,studioBorder);
-            c.text(*m_font,"Rebuild preview",a+6+halfButton*0.5f,top+187,text,Align::Center);
-            studioButton(c,a+6+halfButton,top+184,halfButton-3,24,m_retargetMeshMode?studioSelected:studioRaised,m_retargetMeshMode?accent:studioBorder);
-            c.text(*m_font,m_retargetMeshMode?"Skeletons":"Skinned mesh",a+6+halfButton*1.5f,top+187,text,Align::Center);
+            const char* frameControls[]={"- Frame","+ Frame","Rebuild",m_retargetMeshMode?"Skeletons":"Skinned mesh"};
+            for(int i=0;i<4;++i)
+            {
+                const float xx=a+6+cell*i;
+                const bool enabled=i>=2||p.ready(),selected=i==3&&m_retargetMeshMode;
+                studioButton(c,xx,top+184,cell-3,22,selected?studioSelected:enabled?studioRaised:studioField,selected?accent:studioBorder);
+                c.text(*m_font,frameControls[i],xx+(cell-3)*0.5f,top+186,enabled?text:muted,Align::Center);
+            }
             c.text(*m_font,m_retargetMeshMode?(m_retargetSourceDrawn?"Source and retargeted mesh | Shared time | Orbit / zoom":m_retargetMeshDrawn?"Destination mesh only | Source unavailable":"Mesh unavailable; showing skeleton comparison."):"Private skeleton comparison | Preview only",a+6,top+220,muted);
             const float exportWidth=(width-12)/3.f;
             const char* exports[]={"Export GLB","Export & assign","Assign + startup clip"};

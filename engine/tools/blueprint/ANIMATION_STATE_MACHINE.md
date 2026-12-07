@@ -147,3 +147,7 @@ Before sampling or exporting a retarget preview, validate the current ordered do
 
 ### Donor preview lifetime and frame cost
 Invalidating the retarget bake also releases the private donor world, including missing model/source and clip-selection early exits. A donor world is allocated only when both mesh panes fit the available viewport and the preview is valid; failed model assignment releases it. Compatibility checks compare the copied names and parent indices directly instead of rebuilding a string signature on every sample. The donor pose is sampled for rendering only, not merely to decide whether to allocate the comparison world. No measured frame-rate or visual acceptance claim.
+
+
+### Retarget transport precision
+Retarget Preview includes - Frame / + Frame for the preceding or following native 30 Hz bake sample. Stepping pauses both panes, clamps to the exact endpoints even with looping enabled, and snaps a fractional scrub position to the adjacent grid sample. The playback speed button cycles 1x, 2x, 0.25x and 0.5x without changing the playhead or exported animation duration. Speed survives clip rebuilds within the active preview and resets to 1x when leaving/resetting playback. No project/runtime format changes.

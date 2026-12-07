@@ -221,6 +221,21 @@ NX_TEST(nativeRetargetPrivatePreview)
     }
     to.bones[2].parent=0;NX_EXPECT(!preview.destinationLocals(to,bakedLocals)&&!preview.matches(to,from,0));to.bones[2].parent=1;
     NX_EXPECT(!preview.seek(from,NAN)&&preview.time==0.5f);
+    preview.playing=true;
+    NX_EXPECT(preview.stepFrame(from,true)&&!preview.playing&&fabsf(preview.time-16.f/30.f)<0.00001f);
+    NX_EXPECT(preview.stepFrame(from,false)&&fabsf(preview.time-0.5f)<0.00001f);
+    NX_EXPECT(preview.seek(from,0.51f)&&preview.stepFrame(from,false)&&fabsf(preview.time-0.5f)<0.00001f);
+    NX_EXPECT(preview.seek(from,0.99f)&&preview.stepFrame(from,true)&&preview.time==1);
+    NX_EXPECT(preview.stepFrame(from,true)&&preview.time==1);
+    NX_EXPECT(preview.seek(from,0)&&preview.stepFrame(from,false)&&preview.time==0);
+    NX_EXPECT(preview.rate()==1.f);
+    preview.cycleRate();NX_EXPECT(preview.rate()==2.f);
+    preview.playing=true;preview.loop=false;
+    NX_EXPECT(preview.advance(from,0.125f)&&fabsf(preview.time-0.25f)<0.00001f);
+    preview.cycleRate();NX_EXPECT(preview.rate()==0.25f);
+    NX_EXPECT(preview.advance(from,0.4f)&&fabsf(preview.time-0.35f)<0.00001f);
+    preview.cycleRate();NX_EXPECT(preview.rate()==0.5f);
+    preview.resetRate();NX_EXPECT(preview.rate()==1.f);
     preview.playing=true;preview.loop=false;
     NX_EXPECT(preview.advance(from,2)&&preview.time==1&&!preview.playing);
     preview.playing=true;preview.loop=true;

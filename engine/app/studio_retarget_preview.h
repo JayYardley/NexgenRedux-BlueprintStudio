@@ -71,6 +71,7 @@ namespace nx
         uintptr_t m_target=0,m_source=0;
         u32 m_clip=0,m_sourceFirst=0,m_sourceCount=0;
         std::vector<std::string> m_sourceNames;
+        u32 m_rateIndex=2;
         bool validSource(const ModelData& source) const
         {
             if(!ready()||m_source!=identity(source)||!source.bones.count()||
@@ -132,6 +133,18 @@ namespace nx
         float duration=0,time=0;
         bool playing=false,loop=true;
         bool ready() const {return static_cast<bool>(m_baked);}
+        float rate() const
+        {
+            constexpr float rates[]={0.25f,0.5f,1.f,2.f};
+            return rates[m_rateIndex];
+        }
+        const char* rateLabel() const
+        {
+            constexpr const char* labels[]={"0.25x","0.5x","1x","2x"};
+            return labels[m_rateIndex];
+        }
+        void cycleRate(){m_rateIndex=(m_rateIndex+1u)%4u;}
+        void resetRate(){m_rateIndex=2;}
         void clear()
         {
             m_baked.reset();m_target=m_source=0;m_clip=m_sourceFirst=m_sourceCount=0;donor={};destination={};
@@ -219,11 +232,21 @@ namespace nx
             if(!skeleton(source,static_cast<int>(m_clip),t,a)||!skeleton(*m_baked,0,t,b)){clear();return false;}
             donor=a;destination=b;time=t;return true;
         }
+        // Step on the native 30 Hz bake grid, clamped to the exact clip endpoints.
+        // A tiny tolerance handles float roundoff when already on a grid sample.
+        bool stepFrame(const ModelData& source,bool forward)
+        {
+            if(!validSource(source))return false;
+            const double frame=static_cast<double>(time)*30.0;
+            const double next=forward?std::floor(frame+0.0005)+1.0:std::ceil(frame-0.0005)-1.0;
+            if(!seek(source,static_cast<float>(next/30.0)))return false;
+            playing=false;return true;
+        }
         bool advance(const ModelData& source,float seconds)
         {
             if(!validSource(source)||!std::isfinite(seconds)||seconds<0)return false;
             if(!playing||duration<=0)return true;
-            const double next=static_cast<double>(time)+seconds;
+            const double next=static_cast<double>(time)+static_cast<double>(seconds)*rate();
             const float t=loop?static_cast<float>(std::fmod(next,duration)):static_cast<float>(std::min(next,static_cast<double>(duration)));
             if(!loop&&next>=duration)playing=false;
             return seek(source,t);
