@@ -105,8 +105,14 @@ NX_TEST(nativeTwoBoneIKPoseAsset)
     BlueprintDocument doc;doc.create();std::string id;
     NX_EXPECT(doc.createVisualAsset("animation",id,error)&&doc.setAnimationPoseAsset(id,asset,error)&&doc.serialize(bytes,error));
     BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.animationPoseAsset(id,restored,error));
-    auto machine=defaultPoseStateMachine();machine.states[0].pose=asset;PoseStateMachine loaded;
+    node.weightParameter=2;node.weight=0.35f;
+    auto machine=defaultPoseStateMachine();machine.states[0].pose=asset;machine.parameterNames[2]="IKInfluence";PoseStateMachine loaded;
     NX_EXPECT(writePoseStateMachine(machine,source,error)&&readPoseStateMachine(source,loaded,error));
+    const auto& loadedIK=loaded.states[0].pose.nodes[static_cast<unsigned>(selected)];
+    NX_EXPECT(loadedIK.weightParameter==2&&fabsf(loadedIK.weight-0.35f)<0.0001f&&loaded.parameterNames[2]=="IKInfluence");
+    node.weightParameter=static_cast<int>(kPoseParameters);NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+    node.weightParameter=-1;
+    NX_EXPECT(lowerPoseAsset(asset,draft,error)&&compilePoseGraph(draft,plan,error)&&plan.slots==1);
     node.ik.target[0]=NAN;NX_EXPECT(!lowerPoseAsset(asset,draft,error));
 }
 NX_TEST(nativeAdditivePoseAssetAndBudget)

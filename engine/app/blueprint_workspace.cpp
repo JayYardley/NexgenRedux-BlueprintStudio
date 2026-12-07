@@ -10569,8 +10569,17 @@ namespace nx
                     value=std::clamp(value+((x-940-axis*70.f)<35.f?-delta:delta),-10000.f,10000.f);
                     return;
                 }
-                if(in(x,y,940,328,1150,347))
-                {n.weight=std::clamp((x-950.f)/190.f,0.f,1.f);return;}
+                if(m_statePose>=0&&in(x,y,1034,328,1150,347))
+                {
+                    n.weightParameter=n.weightParameter+1>=static_cast<int>(kPoseParameters)?-1:n.weightParameter+1;
+                    m_status=n.weightParameter<0?"Fixed IK influence.":"Gameplay parameter controls IK influence in state Test mode.";
+                    return;
+                }
+                if(in(x,y,940,328,m_statePose>=0?1030.f:1150.f,347))
+                {
+                    const float trackWidth=m_statePose>=0?70.f:190.f;
+                    n.weight=std::clamp((x-950.f)/trackWidth,0.f,1.f);return;
+                }
             }
             if(poseGraphTwoInputs(n.kind)&&in(x,y,940,300,1150,324))
             {m_poseWeightDrag=true;n.weight=std::clamp((x-950.f)/190.f,0.f,1.f);return;}
@@ -10686,8 +10695,17 @@ namespace nx
                     const std::string label=std::string(row?"P":"T")+axes[axis]+" "+sceneNumber(value);
                     c.clip(xx+1,yy,66,20);c.text(*m_font,label.c_str(),xx+34,yy+2,text,Align::Center);c.noClip();
                 }
-                c.rect(950,337,190,4,studioField);c.circle(950+190*n.weight,339,5,local);
-                c.text(*m_font,"Weight",945,326,muted);
+                const float trackWidth=m_statePose>=0?70.f:190.f;
+                c.rect(950,339,trackWidth,4,studioField);c.circle(950+trackWidth*n.weight,341,5,local);
+                c.clip(940,326,m_statePose>=0?90.f:210.f,13);
+                c.text(*m_font,((n.weightParameter>=0?"Preview ":"Weight ")+sceneNumber(n.weight)).c_str(),945,325,muted);c.noClip();
+                if(m_statePose>=0)
+                {
+                    const std::string source=n.weightParameter>=0&&n.weightParameter<static_cast<int>(kPoseParameters)?
+                        m_stateDraft.parameterNames[static_cast<unsigned>(n.weightParameter)]:"Fixed";
+                    studioButton(c,1034,328,116,19,studioRaised,studioBorder);
+                    c.clip(1037,328,110,19);c.text(*m_font,("Input: "+source).c_str(),1040,328,text);c.noClip();
+                }
             }
             if(poseGraphTwoInputs(n.kind))
             {
