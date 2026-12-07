@@ -103,6 +103,22 @@ namespace nx
         gpu::Texture texture;
     };
 
+    // Read-only retarget mapping, indexed by destination bone. The native
+    // borrower consumes the same mapping; diagnostics do not change precedence.
+    enum class BorrowMatch : u8 { Unmatched, Explicit, ExactName, BodyPart };
+    struct ModelBorrowMapping
+    {
+        struct Entry
+        {
+            int source=-1;
+            BorrowMatch match=BorrowMatch::Unmatched;
+            bool ambiguous=false, reused=false;
+        };
+        Entry entries[kModelBones]{};
+        u32 count=0, matched=0, invalidPairs=0;
+        int hips=-1;
+    };
+
     // A model read from a glTF file. Never changed after loading, and shared by all who show it.
     struct ModelData : NonCopyable
     {
@@ -150,6 +166,8 @@ namespace nx
         void sampleShapes(int animation, float time, float* out, bool* touched = nullptr) const;
         // The first morph of that name, or -1.
         int findMorph(const char* name) const;
+        // Inspect the exact mapping without changing either model. False for invalid skeletons.
+        bool inspectBorrowMapping(const ModelData& from, ModelBorrowMapping& out, const char* const* pairs = nullptr, u32 pairCount = 0) const;
         // Takes another model's animations (all, or the one called `only`), fitted to its own bones: matched by name,
         // the same or as the same part of a body (hips, left forearm, ...), and turned as much from how each stands at rest.
         // Each is added as `prefix` and its name, unless there is one so called. `pairs` may say which of its bones some of

@@ -1063,14 +1063,31 @@ namespace nx
         Vec3 placeOf(const Mat4& m) { return m.transformPoint(Vec3()); }
     }
 
-    u32 ModelData::borrow(const ModelData& from, const char* only, const char* prefix, const char* const* pairs, u32 pairCount)
+    bool ModelData::inspectBorrowMapping(const ModelData& from, ModelBorrowMapping& out, const char* const* pairs, u32 pairCount) const
     {
-        if (&from == this || bones.count() == 0 || from.bones.count() == 0)
+        const auto valid = [](const ModelData& model)
         {
-            return 0;
-        }
+            const u32 count = model.bones.count();
+            if (!count || count > kModelBones) return false;
+            for (u32 i = 0; i < count; ++i)
+            {
+                const auto& name = model.bones[i].name;
+                if (!memchr(name, 0, sizeof(name))) return false;
+                int at = static_cast<int>(i);
+                for (u32 depth = 0; at >= 0; ++depth)
+                {
+                    if (static_cast<u32>(at) >= count || depth >= count) return false;
+                    at = model.bones[static_cast<u32>(at)].parent;
+                }
+                if (at != -1) return false;
+            }
+            return true;
+        };
+        if (&from == this || !valid(*this) || !valid(from) || (pairCount && !pairs)) return false;
+        ModelBorrowMapping candidate;
+        candidate.count = bones.count();
         // What part of a body each bone is. A rig with one bone down each leg calls it the leg: that is the upper leg.
-        static char ourPart[kModelBones][24], theirPart[kModelBones][24];
+        char ourPart[kModelBones][24]{}, theirPart[kModelBones][24]{};
         auto partsOf = [](const ModelData& m, char (*out)[24])
         {
             bool upper[2] = {};
@@ -1082,7 +1099,7 @@ namespace nx
             }
             for (u32 b = 0; b < m.bones.count(); b++)
             {
-                if (strcmp(out[b] + 1, ":lowerleg") == 0 && !upper[out[b][0] == 'R'])
+                if (out[b][0] && strcmp(out[b] + 1, ":lowerleg") == 0 && !upper[out[b][0] == 'R'])
                 {
                     snprintf(out[b], sizeof(out[b]), "%c:upperleg", out[b][0]);
                 }
@@ -1090,55 +1107,76 @@ namespace nx
         };
         partsOf(*this, ourPart);
         partsOf(from, theirPart);
-        auto boneNamed = [](const ModelData& m, const char* name, size_t length)
+        const auto named = [](const ModelData& model, const char* name, size_t length, bool& ambiguous)
         {
-            for (u32 b = 0; b < m.bones.count(); b++)
+            int result = -1;
+            for (u32 b = 0; b < model.bones.count(); ++b)
             {
-                if (strlen(m.bones[b].name) == length && strncmp(m.bones[b].name, name, length) == 0)
-                {
-                    return static_cast<int>(b);
-                }
+                if (strlen(model.bones[b].name) != length || strncmp(model.bones[b].name, name, length)) continue;
+                if (result >= 0) ambiguous = true;
+                else result = static_cast<int>(b);
             }
-            return -1;
+            return result;
         };
-        // Which of its bones each of ours is: as the pairs say, the same name, or the same part of a body.
-        int match[kModelBones];
-        u32 matched = 0;
-        int hips = -1;
-        for (u32 t = 0; t < bones.count(); t++)
-        {
-            match[t] = -1;
-        }
-        for (u32 i = 0; i < pairCount; i++)
+        for (u32 i = 0; i < pairCount; ++i)
         {
             const char* is = pairs[i] ? strchr(pairs[i], '=') : nullptr;
-            const int ours = is ? boneNamed(*this, pairs[i], static_cast<size_t>(is - pairs[i])) : -1;
-            const int theirs = is ? boneNamed(from, is + 1, strlen(is + 1)) : -1;
+            bool ambiguous = false;
+            const int ours = is ? named(*this, pairs[i], static_cast<size_t>(is - pairs[i]), ambiguous) : -1;
+            const int theirs = is ? named(from, is + 1, strlen(is + 1), ambiguous) : -1;
             if (ours < 0 || theirs < 0)
             {
-                NX_WARN("no such bones as %s", pairs[i] ? pairs[i] : "");
+                ++candidate.invalidPairs;
                 continue;
             }
-            match[ours] = theirs;
+            auto& entry = candidate.entries[ours];
+            entry = {theirs, BorrowMatch::Explicit, ambiguous || entry.match == BorrowMatch::Explicit, false};
         }
-        for (u32 t = 0; t < bones.count(); t++)
+        u32 uses[kModelBones]{};
+        for (u32 t = 0; t < bones.count(); ++t)
         {
-            for (u32 s = 0; s < from.bones.count() && match[t] < 0; s++)
+            auto& entry = candidate.entries[t];
+            if (entry.source < 0)
             {
-                match[t] = strcmp(bones[t].name, from.bones[s].name) == 0 ? static_cast<int>(s) : -1;
+                entry.source = named(from, bones[t].name, strlen(bones[t].name), entry.ambiguous);
+                if (entry.source >= 0) entry.match = BorrowMatch::ExactName;
             }
-            for (u32 s = 0; s < from.bones.count() && match[t] < 0 && ourPart[t][0]; s++)
+            if (entry.source < 0 && ourPart[t][0])
             {
-                match[t] = strcmp(ourPart[t], theirPart[s]) == 0 ? static_cast<int>(s) : -1;
+                for (u32 s = 0; s < from.bones.count(); ++s)
+                {
+                    if (strcmp(ourPart[t], theirPart[s])) continue;
+                    if (entry.source >= 0) entry.ambiguous = true;
+                    else { entry.source = static_cast<int>(s); entry.match = BorrowMatch::BodyPart; }
+                }
             }
-            hips = match[t] >= 0 && strcmp(ourPart[t], "-:hips") == 0 && hips < 0 ? static_cast<int>(t) : hips;
-            matched += match[t] >= 0;
+            if (entry.source < 0) continue;
+            if (candidate.hips < 0 && !strcmp(ourPart[t], "-:hips")) candidate.hips = static_cast<int>(t);
+            ++candidate.matched;
+            ++uses[entry.source];
         }
-        if (matched < 3)
+        for (u32 t = 0; t < bones.count(); ++t)
         {
-            NX_WARN("only %u bones match: no animations borrowed", matched);
+            auto& entry = candidate.entries[t];
+            entry.reused = entry.source >= 0 && uses[entry.source] > 1;
+        }
+        out = candidate;
+        return true;
+    }
+
+    u32 ModelData::borrow(const ModelData& from, const char* only, const char* prefix, const char* const* pairs, u32 pairCount)
+    {
+        ModelBorrowMapping mapping;
+        if (!inspectBorrowMapping(from, mapping, pairs, pairCount)) return 0;
+        if (mapping.invalidPairs) NX_WARN("%u invalid retarget bone pairs", mapping.invalidPairs);
+        if (mapping.matched < 3)
+        {
+            NX_WARN("only %u bones match: no animations borrowed", mapping.matched);
             return 0;
         }
+        int match[kModelBones];
+        for (u32 t = 0; t < bones.count(); ++t) match[t] = mapping.entries[t].source;
+        const int hips = mapping.hips;
         // How each stands at rest.
         BonePose ourRest[kModelBones], theirRest[kModelBones];
         Quat ourRestTurn[kModelBones], theirRestTurn[kModelBones];

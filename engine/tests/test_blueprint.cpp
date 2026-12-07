@@ -72,6 +72,45 @@ NX_TEST(nativeStudioAnimationClipScrub)
     NX_EXPECT(model.animations[0].length==2&&std::string(model.animations[0].name)=="Walk");
 }
 
+NX_TEST(nativeRetargetMapping)
+{
+    ModelData from,to;
+    const auto add=[](ModelData& model,const char* name,int parent)
+    {
+        ModelBone b{};b.parent=parent;b.size={1,1,1};b.turn={};
+        snprintf(b.name,sizeof(b.name),"%s",name);model.bones.push(b);
+    };
+    add(from,"Hips",-1);add(from,"forearm.L",0);add(from,"Head",0);
+    add(from,"LeftForeArm",0);add(from,"Custom",0);
+    add(to,"Pelvis",-1);add(to,"LeftForeArm",0);add(to,"Head",0);
+    add(to,"Unmapped",0);add(to,"lowerarm_l",0);
+    ModelBorrowMapping mapping;
+    NX_EXPECT(to.inspectBorrowMapping(from,mapping));
+    NX_EXPECT(mapping.count==5&&mapping.matched==4&&mapping.hips==0);
+    NX_EXPECT(mapping.entries[0].source==0&&mapping.entries[0].match==BorrowMatch::BodyPart);
+    NX_EXPECT(mapping.entries[1].source==3&&mapping.entries[1].match==BorrowMatch::ExactName&&!mapping.entries[1].ambiguous);
+    NX_EXPECT(mapping.entries[2].source==2&&mapping.entries[2].match==BorrowMatch::ExactName);
+    NX_EXPECT(mapping.entries[3].source==-1&&mapping.entries[3].match==BorrowMatch::Unmatched);
+    NX_EXPECT(mapping.entries[4].source==1&&mapping.entries[4].ambiguous);
+    const char* pairs[]={"LeftForeArm=forearm.L","Unmapped=Custom","Bad=Head"};
+    NX_EXPECT(to.inspectBorrowMapping(from,mapping,pairs,3));
+    NX_EXPECT(mapping.matched==5&&mapping.invalidPairs==1);
+    NX_EXPECT(mapping.entries[1].match==BorrowMatch::Explicit&&mapping.entries[1].source==1&&mapping.entries[1].reused&&mapping.entries[4].reused);
+    NX_EXPECT(mapping.entries[3].source==4&&mapping.entries[3].match==BorrowMatch::Explicit);
+    NX_EXPECT(!from.animations.count()&&!to.animations.count()&&!to.channels.count());
+    to.bones[0].parent=1;
+    NX_EXPECT(!to.inspectBorrowMapping(from,mapping)&&mapping.matched==5);
+    NX_EXPECT(to.borrow(from)==0);
+    to.bones[0].parent=-1;
+    NX_EXPECT(!to.inspectBorrowMapping(from,mapping,nullptr,1));
+    NX_EXPECT(!to.inspectBorrowMapping(to,mapping));
+    ModelAnimation clip{};snprintf(clip.name,sizeof(clip.name),"Rest");clip.root=-1;
+    from.animations.push(clip);from.high.y=to.high.y=2;
+    NX_EXPECT(to.borrow(from,"Rest","Copy-",pairs,3)==1);
+    NX_EXPECT(to.animations.count()==1&&to.findAnimation("Copy-Rest")==0&&to.channels.count()==5);
+    NX_EXPECT(from.animations.count()==1&&!from.channels.count());
+}
+
 NX_TEST(nativeTwoBoneIK)
 {
     ModelData model;
