@@ -2663,6 +2663,7 @@ namespace nx
     }
     void BlueprintWorkspace::releasePlacementPreview()
     {
+        resetRetargetDraft();
         m_sceneTerrainStroke.clear();
         m_placementRoots.clear();m_sceneNativeEntities.clear();m_sceneNativeShown=m_sceneNativeOmitted=0;m_sceneNativeError.clear();m_sceneOrbit=m_scenePan=m_sceneCameraMoving=false;
         releaseStudioPlacementWorld(m_placementWorld,m_placementTerrainHost);
@@ -6803,10 +6804,126 @@ namespace nx
         {saveActorTab();m_actorEditor=false;m_assetBrowser=false;releasePlacementPreview();selectGraph(i);m_status=construction?"Construction runs at actor spawn, before Start.":"Actor event graph. Return to viewport with the Actor viewport tab.";return;}
         m_status="Class graph not found.";
     }
+    void BlueprintWorkspace::resetRetargetDraft()
+    {
+        m_actorRetarget=false;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;m_retargetStatus.clear();
+    }
+    bool BlueprintWorkspace::updateActorRetarget(Services& s,const ModelData* model,float x,float y,bool click,float right)
+    {
+        const float a=kLeft+8,z=right-8,top=kBottom-278;
+        const bool inside=in(x,y,a,top,z,kBottom-4);
+        const float cell=(z-a-12)/4.f;
+        listPoseModels(s);
+        if(click&&in(x,y,a+6,top+23,z-6,top+45)&&cell>0)
+        {
+            const int control=static_cast<int>((x-a-6)/cell);
+            if(control==0){resetRetargetDraft();return true;}
+            if(control==1||control==2)
+            {
+                if(!m_poseModels.empty())m_poseModelIndex=(m_poseModelIndex+m_poseModels.size()+(control==1?m_poseModels.size()-1:1))%m_poseModels.size();
+                m_retargetDraft.clear();m_retargetFirst=m_retargetRow=0;
+            }
+            if(control==3)
+            {
+                m_poseModelsListed=false;listPoseModels(s);m_retargetDraft.clear();m_retargetFirst=m_retargetRow=0;
+            }
+        }
+        if(!model||!model->bones.count()){m_retargetDraft.clear();m_retargetStatus="Select a skeletal model component.";return inside;}
+        if(m_poseModels.empty()||!s.assets){m_retargetDraft.clear();m_retargetStatus="Import a source model in Media.";return inside;}
+        auto* asset=s.assets->model(m_poseModels[m_poseModelIndex].c_str());
+        if(!asset){m_retargetDraft.clear();m_retargetStatus="Could not request source model.";return inside;}
+        if(asset->failed){m_retargetDraft.clear();m_retargetStatus="Source model failed to load.";}
+        else if(!asset->ready||!asset->model){m_retargetDraft.clear();m_retargetStatus="Loading source model...";}
+        else if(asset->model==model){m_retargetDraft.clear();m_retargetStatus="Choose a different source model.";}
+        else if(!m_retargetDraft.refresh(*model,*asset->model)){m_retargetStatus="Invalid or missing source/destination skeleton.";}
+        else
+        {
+            m_retargetStatus.clear();
+            const auto count=m_retargetDraft.destination.size();
+            m_retargetRow=std::min(m_retargetRow,count-1);
+            m_retargetFirst=std::min(m_retargetFirst,count>6?count-6:0);
+            if(in(x,y,a+6,top+91,z-6,top+211))
+            {
+                if(s.input->wheel()<0&&m_retargetFirst+6<count)++m_retargetFirst;
+                if(s.input->wheel()>0&&m_retargetFirst)--m_retargetFirst;
+                if(click)
+                {
+                    const auto row=m_retargetFirst+static_cast<size_t>((y-top-91)/20);
+                    if(row<count)m_retargetRow=row;
+                }
+            }
+            if(click&&cell>0&&in(x,y,a+6,top+220,z-6,top+244))
+            {
+                const int action=static_cast<int>((x-a-6)/cell);
+                const int donor=m_retargetDraft.mapping.entries[m_retargetRow].source;
+                const int n=static_cast<int>(m_retargetDraft.source.size());
+                bool changed=false;
+                if(action==0)changed=m_retargetDraft.set(m_retargetRow,donor<0?n-1:(donor+n-1)%n);
+                if(action==1)changed=m_retargetDraft.set(m_retargetRow,(donor+1)%n);
+                if(action==2)changed=m_retargetDraft.set(m_retargetRow,-1);
+                if(action==3){for(auto& v:m_retargetDraft.overrides)v=-1;changed=true;}
+                if(changed)m_retargetDraft.refresh(*model,*asset->model);
+                else m_status="Cannot override an ambiguous or unnamed bone.";
+            }
+            m_actorAnimationBone=static_cast<int>(m_retargetRow);
+        }
+        s.assets->release(asset);
+        return inside;
+    }
+    void BlueprintWorkspace::drawActorRetarget(Canvas& c,float right)
+    {
+        const float a=kLeft+8,z=right-8,top=kBottom-278,width=z-a;
+        if(width<40)return;
+        c.rect(a,top,width,274,studioPanel);c.rectLine(a,top,width,274,1,studioBorder);
+        c.clip(a+6,top,width-12,274);
+        c.text(*m_font,"RETARGET / Skeleton mapping",a+6,top+3,accent);
+        const float cell=(width-12)/4.f;
+        const auto buttons=[&](float y,const char* const* labels)
+        {
+            for(int i=0;i<4;++i)
+            {
+                const float x=a+6+cell*i;
+                studioButton(c,x,y,cell-3,22,studioRaised,studioBorder);
+                c.text(*m_font,labels[i],x+(cell-3)*0.5f,y+2,text,Align::Center);
+            }
+        };
+        const char* navigation[]={"Back","Prev source","Next source","Refresh"};
+        buttons(top+23,navigation);
+        const std::string path=m_poseModels.empty()?"No source model":m_poseModels[m_poseModelIndex];
+        c.text(*m_font,("Source: "+path.substr(path.find_last_of('/')+1)).c_str(),a+6,top+49,text);
+        if(!m_retargetDraft.ready)
+        {c.text(*m_font,m_retargetStatus.c_str(),a+6,top+73,muted);c.noClip();return;}
+        const auto& draft=m_retargetDraft;
+        c.text(*m_font,("Mapped "+std::to_string(draft.mapping.matched)+"/"+std::to_string(draft.mapping.count)+" | Destination / Source / Match").c_str(),a+6,top+69,muted);
+        const float col=(width-12)/3.f;
+        for(size_t i=m_retargetFirst;i<draft.destination.size()&&i<m_retargetFirst+6;++i)
+        {
+            const float y=top+91+20.f*static_cast<float>(i-m_retargetFirst);
+            const auto& e=draft.mapping.entries[i];
+            c.rect(a+6,y,width-12,19,i==m_retargetRow?studioSelected:studioField);
+            const char* kind=e.match==BorrowMatch::Explicit?"Manual":e.match==BorrowMatch::ExactName?"Name":e.match==BorrowMatch::BodyPart?"Body":"Unmatched";
+            const std::string status=std::string(kind)+(e.ambiguous?" / ambiguous":"")+(e.reused?" / reused":"");
+            const auto ink=e.ambiguous||e.reused||e.source<0?Color{1.f,0.70f,0.35f,1.f}:text;
+            c.noClip();
+            for(int j=0;j<3;++j)
+            {
+                const float x=a+9+col*j;
+                c.clip(x,y,col-5,19);
+                const char* label=j==0?draft.destination[i].c_str():j==1?(e.source>=0?draft.source[static_cast<size_t>(e.source)].c_str():"-"):status.c_str();
+                c.text(*m_font,label,x,y+1,j==2?ink:text);c.noClip();
+            }
+            c.clip(a+6,top,width-12,274);
+        }
+        const char* editing[]={"Prev bone","Next bone","Auto match","Reset all"};
+        buttons(top+220,editing);
+        c.text(*m_font,"Select row; wheel scrolls. Draft only; shared model unchanged.",a+6,top+250,muted);
+        c.noClip();
+    }
     bool BlueprintWorkspace::updateActorAnimation(Services& s,float x,float y,bool left,bool click,float right)
     {
         if(click&&in(x,y,474,39,610,69))
         {
+            resetRetargetDraft();
             m_actorAnimationOpen=!m_actorAnimationOpen;
             m_actorAnimationEntity=0;m_actorAnimationPlaying=m_actorAnimationScrub=false;m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorMorphPreview.clear();m_actorAnimationBone=-1;m_actorBlendPreview=m_actorBlendDrag=m_actorBlendPointDrag=m_actorBlendPlanar=false;
             if(!m_actorAnimationOpen)releasePlacementPreview();
@@ -6821,6 +6938,11 @@ namespace nx
         const auto id=actorPreviewEntity();
         auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
         const auto* model=studioAnimationModel(look);
+        if(m_actorRetarget)
+        {
+            if(id!=m_actorAnimationEntity){m_actorAnimationEntity=id;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;}
+            return updateActorRetarget(s,model,x,y,click,right);
+        }
         if(!model)
         {
             if(m_placementWorld&&m_actorMorphEditing)m_actorMorphPreview.restore(m_placementWorld->space(),m_actorAnimationEntity);
@@ -6839,6 +6961,13 @@ namespace nx
             m_actorBlendPlanar?studioAdvancePlanarBlend(space,id,delta,m_actorAnimationLoop):m_actorBlendPreview?studioAdvanceBlend(look,delta,m_actorAnimationLoop):studioAdvanceAnimation(look,delta,m_actorAnimationLoop)))m_actorAnimationPlaying=false;
         if(m_actorAnimationBone>=0&&static_cast<u32>(m_actorAnimationBone)>=model->bones.count())m_actorAnimationBone=-1;
         const auto morphs=space.morphCount(id);
+        const float retargetX=panelRight-(morphs?216.f:108.f);
+        if(!m_actorMorphPanel&&model->bones.count()&&click&&in(x,y,retargetX,top+1,retargetX+102,top+21))
+        {
+            m_actorRetarget=true;m_actorAnimationPlaying=m_actorAnimationScrub=m_actorBlendDrag=m_actorBlendPointDrag=false;
+            m_actorAnimationSkeleton=true;m_retargetDraft.clear();m_retargetRow=m_retargetFirst=0;
+            m_poseModelsListed=false;listPoseModels(s);return true;
+        }
         if(!morphs){m_actorMorphPanel=m_actorMorphDrag=m_actorMorphEditing=m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;m_actorMorphIndex=0;m_actorMorphPreview.clear();}
         if(morphs&&click&&in(x,y,panelRight-108,top+1,panelRight-6,top+21))
         {
@@ -7296,7 +7425,7 @@ namespace nx
         const auto id=actorPreviewEntity();auto& space=m_placementWorld->space();
         const auto* model=studioAnimationModel(id?space.getAppearance(id):nullptr);
         if(!model)return;
-        const float top=kTop+44,bottom=kBottom-(m_actorMorphPanel?(m_actorMorphEditing?272.f:118.f):m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
+        const float top=kTop+44,bottom=kBottom-(m_actorRetarget?278.f:m_actorMorphPanel?(m_actorMorphEditing?272.f:118.f):m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
         StudioBonePoint points[kModelBones];
         const auto count=studioProjectSkeleton(space,id,points,kLeft,top,right,bottom);
         if(!count||bottom<=top)return;
@@ -7324,6 +7453,7 @@ namespace nx
     void BlueprintWorkspace::drawActorAnimation(Canvas& c,float right)
     {
         if(!m_actorAnimationOpen)return;
+        if(m_actorRetarget){drawActorRetarget(c,right);return;}
         const float height=m_actorMorphPanel?(m_actorMorphEditing?268.f:114.f):m_actorBlendPlanar?286.f:m_actorBlendPreview?184.f:114.f;
         const float left=kLeft+8,end=right-8,top=kBottom-height-4,width=end-left;
         if(width<40)return;
@@ -7415,13 +7545,19 @@ namespace nx
         StudioPlanarBlendDraft plane;const bool hasPlane=blending&&m_actorBlendPlanar&&plane.read(look);
         const std::string heading=stateMachine?"STATE MACHINE / Skinned preview":poseGraph?"ANIMATION BLUEPRINT / Skinned preview":hasPlane?std::string("2D BLEND SPACE / ")+std::to_string(plane.count)+" samples":hasDraft?std::string("BLEND SPACE / ")+std::to_string(draft.count)+" samples":clip?std::string("ANIMATION / ")+clip->name+"  ("+std::to_string(look->animation+1)+"/"+std::to_string(model->animations.count())+")":"ANIMATION STUDIO";
         c.noClip();
-        c.clip(left+6,top,std::max(1.f,width-(morphs?120.f:12.f)),21);
+        c.clip(left+6,top,std::max(1.f,width-(model&&model->bones.count()?(morphs?228.f:120.f):morphs?120.f:12.f)),21);
         c.text(*m_font,heading.c_str(),left+6,top+3,accent);c.noClip();
         c.clip(left+6,top,width-12,height);
         if(morphs)
         {
             studioButton(c,end-108,top+1,102,20,studioRaised,studioBorder);
             c.text(*m_font,"Morphs",end-57,top+2,text,Align::Center);
+        }
+        if(model&&model->bones.count())
+        {
+            const float xx=end-(morphs?216.f:108.f);
+            studioButton(c,xx,top+1,102,20,studioRaised,studioBorder);
+            c.text(*m_font,"Retarget",xx+51,top+2,text,Align::Center);
         }
         const unsigned controls=8u;
         const float cell=(width-12)/static_cast<float>(controls);

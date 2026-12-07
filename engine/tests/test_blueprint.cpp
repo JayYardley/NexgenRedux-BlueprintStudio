@@ -20,6 +20,7 @@
 #include "tools/blueprint/native_compile.h"
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
+#include "app/studio_retarget_draft.h"
 #include "scene/pose_graph_runtime.h"
 #include "scene/two_bone_ik.h"
 #include "scene/pose_state_runtime.h"
@@ -92,6 +93,16 @@ NX_TEST(nativeRetargetMapping)
     NX_EXPECT(mapping.entries[2].source==2&&mapping.entries[2].match==BorrowMatch::ExactName);
     NX_EXPECT(mapping.entries[3].source==-1&&mapping.entries[3].match==BorrowMatch::Unmatched);
     NX_EXPECT(mapping.entries[4].source==1&&mapping.entries[4].ambiguous);
+    StudioRetargetDraft draft;
+    NX_EXPECT(draft.refresh(to,from)&&draft.ready&&draft.mapping.matched==4);
+    NX_EXPECT(draft.set(3,4)&&draft.refresh(to,from)&&draft.mapping.matched==5);
+    NX_EXPECT(draft.mapping.entries[3].match==BorrowMatch::Explicit);
+    NX_EXPECT(!draft.set(5,0)&&!draft.set(0,99));
+    NX_EXPECT(draft.set(3,-1)&&draft.refresh(to,from)&&draft.mapping.matched==4);
+    snprintf(from.bones[4].name,sizeof(from.bones[4].name),"Head");
+    NX_EXPECT(draft.refresh(to,from)&&!draft.set(3,4)&&draft.mapping.entries[2].ambiguous);
+    snprintf(from.bones[4].name,sizeof(from.bones[4].name),"Custom");
+    NX_EXPECT(draft.refresh(to,from)&&draft.overrides[3]==-1);
     const char* pairs[]={"LeftForeArm=forearm.L","Unmapped=Custom","Bad=Head"};
     NX_EXPECT(to.inspectBorrowMapping(from,mapping,pairs,3));
     NX_EXPECT(mapping.matched==5&&mapping.invalidPairs==1);

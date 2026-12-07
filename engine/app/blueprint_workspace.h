@@ -9,6 +9,7 @@
 #include "tools/blueprint/pose_state_machine.h"
 #include "app/studio_pose_preview.h"
 #include "app/studio_animation_preview.h"
+#include "app/studio_retarget_draft.h"
 #include "audio/audio.h"
 #include "canvas/canvas.h"
 #include "platform/platform.h"
@@ -321,6 +322,13 @@ namespace nx
         bool m_actorAnimationOpen=false,m_actorAnimationPlaying=false,m_actorAnimationLoop=true,m_actorAnimationScrub=false;
         unsigned m_actorAnimationEntity=0;
         bool m_actorAnimationSkeleton=false;
+        bool m_actorRetarget=false;
+        size_t m_retargetRow=0,m_retargetFirst=0;
+        StudioRetargetDraft m_retargetDraft;
+        std::string m_retargetStatus;
+        void resetRetargetDraft();
+        bool updateActorRetarget(Services& s,const ModelData* model,float x,float y,bool click,float right);
+        void drawActorRetarget(Canvas& c,float right);
         bool m_actorMorphPanel=false,m_actorMorphDrag=false;
         unsigned m_actorMorphIndex=0;
         MorphCurveDraft m_actorMorphCurve;
