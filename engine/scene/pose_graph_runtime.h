@@ -21,6 +21,8 @@ namespace nx
         TwoBoneIKChain ikChain{};
         Vec3 ikTarget{},ikPole{},ikAuthoredPole{};
         bool ikWorld=false,ikSuspended=false;
+        bool ikGroundMode=false,ikGroundLocked=false;
+        float ikGroundBlend=1;
         float ikMinBend=0,ikMaxBend=180;
     };
     struct BoundPoseGraph
@@ -193,7 +195,8 @@ namespace nx
     {
         auto* step=findPoseIKStep(graph,nodeId);
         if(!step||!poseIKPointValid(target)||!poseIKPointValid(pole))return false;
-        step->ikTarget=target;step->ikPole=pole;step->ikWorld=world;step->ikSuspended=false;return true;
+        step->ikTarget=target;step->ikPole=pole;step->ikWorld=world;step->ikSuspended=false;
+        step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;return true;
     }
 
     struct PoseGraphInstance
@@ -309,6 +312,7 @@ namespace nx
                         weight=std::clamp(parameters[step.weightParameter],0.f,1.f);
                     }
                     if(step.ikSuspended)weight=0;
+                    else if(step.ikGroundMode)weight*=step.ikGroundBlend;
                     const bool sample=inspection&&inspection->sampleStep==&step;
                     const bool inspect=sample||(inspection&&!inspection->nodeId.empty()&&inspection->nodeId==step.nodeId);
                     Mat4 parent;

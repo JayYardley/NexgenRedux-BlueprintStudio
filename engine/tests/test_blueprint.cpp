@@ -251,6 +251,22 @@ NX_TEST(nativeGroundIKProbe)
         NX_EXPECT(step&&step->ikSuspended&&space.editorBonePositions(entity,joints)==3&&(joints[2]-Vec3{2,1,0}).length()<0.002f);
         NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535));
         NX_EXPECT(step&&!step->ikSuspended);
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,0.5f,0.05f,0.1f));
+        NX_EXPECT(step&&step->ikGroundLocked&&fabsf(step->ikGroundBlend-0.5f)<0.001f);
+        // Shift the incoming reference while retaining the same actor/graph.
+        model.bones[0].place.x=0.25f;
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,0.5f,0.05f,0.1f));
+        NX_EXPECT(step&&step->ikGroundLocked&&step->ikGroundBlend==1&&fabsf(step->ikTarget.x-2)<0.002f);
+        model.bones[0].place.x=0.75f;
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,0.5f,0.05f,0.1f));
+        NX_EXPECT(step&&fabsf(step->ikTarget.x-2.75f)<0.002f&&fabsf(step->ikGroundBlend-0.5f)<0.001f);
+        NX_EXPECT(!space.actorPoseIKAutoGround(entity,"foot",false,0.5f,2,0.1f,0.5f,65535,true,0.5f,0.025f,0.1f));
+        NX_EXPECT(step&&!step->ikGroundLocked&&!step->ikSuspended&&fabsf(step->ikGroundBlend-0.25f)<0.001f);
+        NX_EXPECT(!space.actorPoseIKAutoGround(entity,"foot",false,0.5f,2,0.1f,0.5f,65535,true,0.5f,0.025f,0.1f));
+        NX_EXPECT(step&&step->ikSuspended);
+        NX_EXPECT(space.actorPoseIKTarget(entity,"foot",{1,-1,0},{0,0,2}));
+        NX_EXPECT(step&&!step->ikGroundMode&&!step->ikSuspended&&step->ikGroundBlend==1);
+        model.bones[0].place.x=0;
     }
     else NX_EXPECT(false);
     space.clearPoseGraph(entity);look->model=original;look->animation=-1;
@@ -607,7 +623,7 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(space.actorPoseStateName(entity)=="state-1"&&space.actorPoseStatePhase(entity)==0.25f);
     NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
     space.clearPoseGraph(entity);
-    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool ik=e.poseIKTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool worldIK=e.poseIKWorldTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool ground=e.poseIKGround(\"ik\",Vec3(1,0,0),Vec3(0,1,0),0.5f,1,0.05f,0.5f,65535); bool plant=e.poseIKAutoGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
+    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool ik=e.poseIKTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool worldIK=e.poseIKWorldTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool ground=e.poseIKGround(\"ik\",Vec3(1,0,0),Vec3(0,1,0),0.5f,1,0.05f,0.5f,65535); bool plant=e.poseIKAutoGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535); bool locked=e.poseIKLockGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535,0.5f,0.016f,0.1f); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
     asset.model=nullptr;
     NX_EXPECT(space.queuePoseStateMachine(entity,actorMachine,poseError)&&space.actorRequestPoseState(entity,"state-2"));
     NX_EXPECT(space.actorRequestPoseState(entity,"state-1")&&space.actorRequestPoseState(entity,"state-2"));

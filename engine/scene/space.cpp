@@ -1103,9 +1103,9 @@ float4 effect(float2 uv, float4 color)
             const Vec3 goal=hit+Vec3{0,offset,0};
             if(setPoseIKTarget(*graph,nodeId,goal,pole,true)){a->bentReady=false;return true;}
         }
-        step->ikSuspended=true;a->bentReady=false;return false;
+        step->ikSuspended=true;step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;a->bentReady=false;return false;
     }
-    bool Space::actorPoseIKAutoGround(u32 id,const std::string& nodeId,bool contact,float above,float below,float offset,float minUp,u32 groups)
+    bool Space::actorPoseIKAutoGround(u32 id,const std::string& nodeId,bool contact,float above,float below,float offset,float minUp,u32 groups,bool lock,float maxDrift,float seconds,float blendSeconds)
     {
         auto* a=getAppearance(id);
         if(!a||!a->model||!a->model->model)return false;
@@ -1125,15 +1125,42 @@ float4 effect(float2 uv, float4 color)
         {graph=&a->poseGraph->graph;clock=&a->poseGraph->playback;}
         auto* step=graph?findPoseIKStep(*graph,nodeId):nullptr;
         if(!step||!clock)return false;
-        if(!contact){step->ikSuspended=true;a->bentReady=false;return false;}
+        if(lock&&(!std::isfinite(maxDrift)||maxDrift<=0||maxDrift>100||
+           !std::isfinite(seconds)||seconds<0||!std::isfinite(blendSeconds)||blendSeconds<0||blendSeconds>10||
+           !std::isfinite(above)||!std::isfinite(below)||!std::isfinite(offset)||!std::isfinite(minUp)||
+           above<0||above>100||below<=0||below>100||offset<0||offset>10||minUp<0||minUp>1||!groups||groups>0xFFFFu))return false;
+        const float amount=lock?(blendSeconds>0?std::min(seconds/blendSeconds,1.f):1.f):1.f;
+        if(!contact)
+        {
+            if(lock&&step->ikGroundMode&&!step->ikSuspended)
+            {
+                step->ikGroundLocked=false;step->ikGroundBlend=std::max(0.f,step->ikGroundBlend-amount);
+                step->ikSuspended=step->ikGroundBlend==0;
+            }
+            else
+            {step->ikSuspended=true;step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;}
+            a->bentReady=false;return false;
+        }
         const auto& entity=m_world.m_entities[a->owner];
         if(entity.parts3[0]==kNone)return false;
         const auto& actorWorld=m_spatials[entity.parts3[0]].world;
         PoseGraphScratch scratch;PoseIKInspection sample;sample.sampleStep=step;
         if(!evaluatePoseGraphLocals(*graph,clock->phase,scratch,parameters,clock->elapsed,clock->clipOrigins,&sample,&actorWorld)||!sample.found)return false;
-        const Vec3 center=actorWorld.transformPoint(sample.inputTip);
+        Vec3 center=actorWorld.transformPoint(sample.inputTip);
         const Vec3 pole=(actorWorld*sample.parent).transformPoint(step->ikAuthoredPole);
-        return actorPoseIKGround(id,nodeId,center,pole,above,below,offset,minUp,groups);
+        if(!lock)return actorPoseIKGround(id,nodeId,center,pole,above,below,offset,minUp,groups);
+        if(!poseIKPointValid(center)||!poseIKPointValid(pole))return false;
+        const bool retained=step->ikGroundMode&&step->ikGroundLocked&&!step->ikSuspended;
+        const Vec3 drift{center.x-step->ikTarget.x,0,center.z-step->ikTarget.z};
+        const bool keep=retained&&drift.length()<=maxDrift;
+        const float oldBlend=keep?step->ikGroundBlend:0.f;
+        if(keep){center.x=step->ikTarget.x;center.z=step->ikTarget.z;}
+        // Revalidate the locked surface every gameplay call. A miss drops
+        // the lock immediately; only deliberate contact release is blended.
+        if(!actorPoseIKGround(id,nodeId,center,pole,above,below,offset,minUp,groups))return false;
+        step->ikGroundMode=true;step->ikGroundLocked=true;
+        step->ikGroundBlend=std::min(1.f,oldBlend+amount);
+        return true;
     }
     bool Space::actorRequestPoseState(u32 id,const char* state)
     {

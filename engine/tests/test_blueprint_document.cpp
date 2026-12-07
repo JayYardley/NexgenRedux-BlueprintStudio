@@ -281,7 +281,9 @@ NX_TEST(nativeStateMachineGameplayNodes)
     NX_EXPECT(doc.setInputValue(0,8,"nodeId","ik",error));
     NX_EXPECT(doc.addNode(0,"pose-state:ik-auto-ground",1700,100,error)&&doc.connect(0,8,"then",9,"in",error)&&doc.connect(0,1,"result",9,"target",error));
     NX_EXPECT(doc.setInputValue(0,9,"nodeId","ik",error));
-    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("poseIKAutoGround(")!=std::string::npos&&source.find("poseIKGround(")!=std::string::npos&&source.find("poseIKWorldTarget(")!=std::string::npos&&source.find("poseIKTarget(")!=std::string::npos&&source.find("poseParameter(")!=std::string::npos&&source.find("requestPoseState(")!=std::string::npos&&source.find("poseParameterNamed(")!=std::string::npos&&source.find("restartPoseClip(")!=std::string::npos);
+    NX_EXPECT(doc.addNode(0,"pose-state:ik-lock-ground",1900,100,error)&&doc.connect(0,9,"then",10,"in",error)&&doc.connect(0,1,"result",10,"target",error));
+    NX_EXPECT(doc.setInputValue(0,10,"nodeId","ik",error));
+    NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("poseIKLockGround(")!=std::string::npos&&source.find("poseIKAutoGround(")!=std::string::npos&&source.find("poseIKGround(")!=std::string::npos&&source.find("poseIKWorldTarget(")!=std::string::npos&&source.find("poseIKTarget(")!=std::string::npos&&source.find("poseParameter(")!=std::string::npos&&source.find("requestPoseState(")!=std::string::npos&&source.find("poseParameterNamed(")!=std::string::npos&&source.find("restartPoseClip(")!=std::string::npos);
     NX_EXPECT(doc.serialize(bytes,error));
     BlueprintDocument restored;NX_EXPECT(restored.load(bytes.data(),bytes.size(),error)&&compileBlueprint(restored,source,error));
     for(const auto* id:{"pose-state:active","pose-state:phase","pose-state:transitioning"})
@@ -771,7 +773,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2178);
+    NX_EXPECT(blueprintCatalogue().size()==2179);
     NX_EXPECT(blueprintSpec("animation:morph-phase"));
     NX_EXPECT(blueprintSpec("animation:morph-curve"));
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
