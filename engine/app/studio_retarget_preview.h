@@ -72,6 +72,7 @@ namespace nx
         u32 m_clip=0,m_sourceFirst=0,m_sourceCount=0;
         std::vector<std::string> m_sourceNames;
         u32 m_rateIndex=2;
+        float m_rangeStart=0,m_rangeEnd=0;
         bool validSource(const ModelData& source) const
         {
             if(!ready()||m_source!=identity(source)||!source.bones.count()||
@@ -145,10 +146,28 @@ namespace nx
         }
         void cycleRate(){m_rateIndex=(m_rateIndex+1u)%4u;}
         void resetRate(){m_rateIndex=2;}
+        float rangeStart() const{return m_rangeStart;}
+        float rangeEnd() const{return m_rangeEnd;}
+        bool setRangeMark(bool end)
+        {
+            if(!ready()||!std::isfinite(time)||time<0||time>duration)return false;
+            const float start=end?m_rangeStart:time,finish=end?time:m_rangeEnd;
+            if(finish-start<0.001f)return false;
+            m_rangeStart=start;m_rangeEnd=finish;playing=false;return true;
+        }
+        void resetRange(){m_rangeStart=0;m_rangeEnd=duration;playing=false;}
+        bool togglePlayback(const ModelData& source)
+        {
+            if(!validSource(source))return false;
+            if(playing){playing=false;return true;}
+            if(m_rangeEnd<=m_rangeStart)return true;
+            if((time<m_rangeStart||time>=m_rangeEnd)&&!seek(source,m_rangeStart))return false;
+            playing=true;return true;
+        }
         void clear()
         {
             m_baked.reset();m_target=m_source=0;m_clip=m_sourceFirst=m_sourceCount=0;donor={};destination={};
-            clipName.clear();m_sourceNames.clear();duration=time=0;playing=false;
+            clipName.clear();m_sourceNames.clear();duration=time=0;resetRange();
         }
         bool matches(const ModelData& target,const ModelData& source,u32 clip) const
         {return m_clip==clip&&validTarget(target)&&validSource(source);}
@@ -204,7 +223,7 @@ namespace nx
             StudioRetargetSkeleton left,right;
             if(!skeleton(source,static_cast<int>(clip),0,left)||!skeleton(*baked,0,0,right))
             {error="Invalid evaluated skeleton.";return false;}
-            donor=left;destination=right;duration=a.length;clipName=a.name;
+            donor=left;destination=right;duration=a.length;clipName=a.name;resetRange();
             m_target=identity(target);m_source=identity(source);m_clip=clip;m_sourceFirst=a.first;m_sourceCount=a.count;
             m_sourceNames=draft.source;m_baked.ptr=baked.release();
             error.clear();return true;
@@ -245,10 +264,13 @@ namespace nx
         bool advance(const ModelData& source,float seconds)
         {
             if(!validSource(source)||!std::isfinite(seconds)||seconds<0)return false;
-            if(!playing||duration<=0)return true;
-            const double next=static_cast<double>(time)+static_cast<double>(seconds)*rate();
-            const float t=loop?static_cast<float>(std::fmod(next,duration)):static_cast<float>(std::min(next,static_cast<double>(duration)));
-            if(!loop&&next>=duration)playing=false;
+            if(!playing)return true;
+            if(m_rangeEnd<=m_rangeStart){playing=false;return true;}
+            const double start=m_rangeStart,end=m_rangeEnd;
+            const double next=std::max(start,static_cast<double>(time))+static_cast<double>(seconds)*rate();
+            const float t=loop?static_cast<float>(start+std::fmod(next-start,end-start)):
+                static_cast<float>(std::min(next,end));
+            if(!loop&&next>=end)playing=false;
             return seek(source,t);
         }
     };

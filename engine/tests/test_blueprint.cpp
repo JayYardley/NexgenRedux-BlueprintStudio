@@ -240,6 +240,18 @@ NX_TEST(nativeRetargetPrivatePreview)
     NX_EXPECT(preview.advance(from,2)&&preview.time==1&&!preview.playing);
     preview.playing=true;preview.loop=true;
     NX_EXPECT(preview.advance(from,0.25f)&&fabsf(preview.time-0.25f)<0.001f);
+    NX_EXPECT(preview.rangeStart()==0&&preview.rangeEnd()==1);
+    NX_EXPECT(preview.setRangeMark(false)&&!preview.playing&&preview.rangeStart()==0.25f);
+    NX_EXPECT(preview.seek(from,0.75f)&&preview.setRangeMark(true)&&preview.rangeEnd()==0.75f);
+    NX_EXPECT(!preview.setRangeMark(false)&&preview.rangeStart()==0.25f);
+    NX_EXPECT(preview.togglePlayback(from)&&preview.playing&&preview.time==0.25f);
+    NX_EXPECT(preview.advance(from,0.625f)&&fabsf(preview.time-0.375f)<0.00001f);
+    preview.loop=false;
+    NX_EXPECT(preview.advance(from,1)&&!preview.playing&&preview.time==0.75f);
+    NX_EXPECT(preview.seek(from,0.9f)&&preview.togglePlayback(from)&&preview.time==0.25f);
+    NX_EXPECT(preview.stepFrame(from,false)&&!preview.playing&&preview.time<preview.rangeStart());
+    preview.resetRange();NX_EXPECT(preview.rangeStart()==0&&preview.rangeEnd()==preview.duration);
+    NX_EXPECT(preview.bakedModel(to)&&preview.bakedModel(to)->animations[0].length==1);
     NX_EXPECT(!to.animations.count()&&!to.channels.count()&&from.animations.count()==1&&from.channels.count()==1);
     StudioRetargetClipPage page;
     page.refresh(from,0,true);NX_EXPECT(!page.count&&!page.total&&!page.first);

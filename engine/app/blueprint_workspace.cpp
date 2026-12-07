@@ -6993,8 +6993,8 @@ namespace nx
                     }
                     if(action==2&&m_retargetPreview.ready())
                     {
-                        if(!m_retargetPreview.playing&&m_retargetPreview.time>=m_retargetPreview.duration)m_retargetPreview.seek(donor,0);
-                        if(m_retargetPreview.duration>0)m_retargetPreview.playing=!m_retargetPreview.playing;
+                        if(!m_retargetPreview.matches(*model,donor,m_retargetClip)||!m_retargetPreview.togglePlayback(donor))
+                        {invalidatePreview();m_retargetStatus="Preview sampling failed. Rebuild preview.";}
                     }
                     if(action==3)m_retargetPreview.loop=!m_retargetPreview.loop;
                 }
@@ -7024,6 +7024,17 @@ namespace nx
                 if(m_retargetPreview.ready()&&!m_retargetPreview.matches(*model,donor,m_retargetClip))
                 {
                     invalidatePreview();m_retargetStatus="Model changed. Rebuild preview.";
+                }
+                if(click&&cell>0&&m_retargetPreview.ready()&&in(x,y,a+6,top+216,z-6,top+240))
+                {
+                    const int action=static_cast<int>((x-a-6)/cell);
+                    if(action==0||action==1)
+                    {
+                        if(!m_retargetPreview.setRangeMark(action==1))
+                            m_status="Range requires an end after its start (at least 1 ms).";
+                        else {m_retargetScrub=false;m_status="Preview range updated. Export remains the full clip.";}
+                    }
+                    if(action==2){m_retargetPreview.resetRange();m_retargetScrub=false;m_status="Full clip playback range.";}
                 }
                 if(click&&in(x,y,a+6,top+248,z-6,top+270))
                 {
@@ -7188,6 +7199,8 @@ namespace nx
         c.rect(a,top,width,274,studioPanel);c.rectLine(a,top,width,274,1,studioBorder);
         c.clip(a+6,top,width-12,274);
         c.text(*m_font,"RETARGET / Skeleton mapping",a+6,top+3,accent);
+        if(m_retargetPreviewMode&&width>=480.f)
+            c.text(*m_font,m_retargetSourceDrawn?"Dual mesh | Orbit / zoom":m_retargetMeshDrawn?"Destination mesh only":"Skeleton comparison",z-6,top+3,muted,Align::Right);
         const float cell=(width-12)/4.f;
         const auto buttons=[&](float y,const char* const* labels)
         {
@@ -7226,8 +7239,16 @@ namespace nx
             if(p.ready())
             {
                 const float phase=p.duration>0?p.time/p.duration:0.f;
-                c.rect(trackLeft,top+134,(trackRight-trackLeft)*phase,8,accent);
-                c.circle(trackLeft+(trackRight-trackLeft)*phase,top+138,5,text);
+                const float length=trackRight-trackLeft;
+                const float begin=p.duration>0?p.rangeStart()/p.duration:0.f,end=p.duration>0?p.rangeEnd()/p.duration:0.f;
+                c.rect(trackLeft,top+134,length*phase,8,accent);
+                if(length>0&&p.duration>0)
+                {
+                    c.rect(trackLeft+length*begin,top+130,length*(end-begin),2,text);
+                    c.rect(trackLeft+length*begin,top+127,2,6,text);
+                    c.rect(trackLeft+length*end-2,top+127,2,6,text);
+                }
+                c.circle(trackLeft+length*phase,top+138,5,text);
                 c.clip(a+6,top+154,std::max(1.f,width-90),24);
                 c.text(*m_font,(sceneNumber(p.time)+" / "+sceneNumber(p.duration)+" s | 30 Hz bake").c_str(),a+6,top+156,text);
                 c.noClip();c.clip(a+6,top,width-12,274);
@@ -7243,7 +7264,19 @@ namespace nx
                 studioButton(c,xx,top+184,cell-3,22,selected?studioSelected:enabled?studioRaised:studioField,selected?accent:studioBorder);
                 c.text(*m_font,frameControls[i],xx+(cell-3)*0.5f,top+186,enabled?text:muted,Align::Center);
             }
-            c.text(*m_font,m_retargetMeshMode?(m_retargetSourceDrawn?"Source and retargeted mesh | Shared time | Orbit / zoom":m_retargetMeshDrawn?"Destination mesh only | Source unavailable":"Mesh unavailable; showing skeleton comparison."):"Private skeleton comparison | Preview only",a+6,top+220,muted);
+            const char* rangeControls[]={"Mark in","Mark out","Full range"};
+            for(int i=0;i<3;++i)
+            {
+                const float xx=a+6+cell*i;
+                studioButton(c,xx,top+216,cell-3,22,p.ready()?studioRaised:studioField,studioBorder);
+                c.text(*m_font,rangeControls[i],xx+(cell-3)*0.5f,top+218,p.ready()?text:muted,Align::Center);
+            }
+            if(p.ready())
+            {
+                c.clip(a+6+cell*3.f,top+216,std::max(1.f,cell-3),22);
+                c.text(*m_font,(sceneNumber(p.rangeStart())+"-"+sceneNumber(p.rangeEnd())+" s").c_str(),a+6+cell*3.5f,top+218,muted,Align::Center);
+                c.noClip();c.clip(a+6,top,width-12,274);
+            }
             const float exportWidth=(width-12)/3.f;
             const char* exports[]={"Export GLB","Export & assign","Assign + startup clip"};
             for(int i=0;i<3;++i)

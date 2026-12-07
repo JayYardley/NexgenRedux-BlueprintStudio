@@ -1244,3 +1244,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget frame stepping and playback rates (development)
 
 - Exact 88f9603 Quick 47924707488 and Windows 47924707687 passed; superseded dc933c1 Windows was cancelled. Add 30 Hz grid-aligned back/forward frame controls, clamped endpoints without wrap, pause on step, and private 0.25x/0.5x/1x/2x playback rate cycling. Both mesh/skeleton panes share one playhead; bake/export and startup animation timing unchanged. Add regression for grid and fractional seeks, endpoints, pause, rate multiplication and reset. Preserve mapping/profile/export actions; no runtime catalogue or numbered release. Exact CI and manual interaction pending.
+
+
+### Retarget preview playback ranges (development)
+
+- Exact da35842 Quick 47926635895 passed; Windows 47926635984 running at preparation. Add private Mark in/Mark out/Full range, numeric interval and timeline markers. Play restarts at in point when outside the interval, wraps within it or stops precisely at out point, with rate multiplier intact; manual seek/step retain full-clip inspection. Reject reversed or sub-millisecond ranges transactionally; rebuild resets range. Tests cover wrap, clamping, invalid marks, restart, full reset and unchanged baked duration. No runtime catalogue, saved format, release or export trimming. Exact CI and interactive acceptance pending.

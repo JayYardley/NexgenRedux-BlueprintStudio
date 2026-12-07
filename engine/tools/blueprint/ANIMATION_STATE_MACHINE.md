@@ -151,3 +151,7 @@ Invalidating the retarget bake also releases the private donor world, including 
 
 ### Retarget transport precision
 Retarget Preview includes - Frame / + Frame for the preceding or following native 30 Hz bake sample. Stepping pauses both panes, clamps to the exact endpoints even with looping enabled, and snaps a fractional scrub position to the adjacent grid sample. The playback speed button cycles 1x, 2x, 0.25x and 0.5x without changing the playhead or exported animation duration. Speed survives clip rebuilds within the active preview and resets to 1x when leaving/resetting playback. No project/runtime format changes.
+
+
+### Preview playback ranges
+Scrub to the desired start/end and click Mark in / Mark out. The timeline displays both markers and the numeric range; Full range restores the complete clip. Invalid reversed or sub-millisecond selections leave the range unchanged. Marking pauses playback, Play begins at the in point when outside the range or at its end, and Loop wraps inside the range (otherwise playback stops at the out point). Scrubbing and frame stepping still inspect the entire original clip. Rebuilding or changing clips restores the full range. These controls do not trim, retime or otherwise change exported GLB clips or gameplay.
