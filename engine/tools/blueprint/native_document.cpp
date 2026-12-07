@@ -2599,9 +2599,9 @@ namespace nx
         for(const auto& g:graphs)if(g.owner==owner&&g.name=="update")
             for(const auto& node:g.nodes)if(node.kind=="animation:morph-curve")
             {
-                const auto name=std::find_if(node.values.begin(),node.values.end(),[](const InputValue& v){return v.pin=="name";});
-                if(name==node.values.end()||next.size()>=16){error="Invalid morph track.";return false;}
-                NamedMorphCurve item;item.name=name->value;
+                const auto targetName=std::find_if(node.values.begin(),node.values.end(),[](const InputValue& v){return v.pin=="name";});
+                if(targetName==node.values.end()||next.size()>=16){error="Invalid morph track.";return false;}
+                NamedMorphCurve item;item.name=targetName->value;
                 float q=0;std::string scope;
                 if(!actorMorphCurve(id,component,item.name,item.curve,q,scope,error))return false;
                 next.push_back(std::move(item));

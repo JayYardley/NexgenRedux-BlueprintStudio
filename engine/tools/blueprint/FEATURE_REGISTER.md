@@ -1070,3 +1070,5 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Facial preview transport and ownership (development)
 
 - Exact 71f1b2c Quick 47810704784 passed; Windows 47810704641 in progress at review. Add local preview duration cycling (0.25–8 seconds), loop/once and restart controls; once stops on the final phase, Play restarts a completed once preview. These are editor-only settings; saved runtime clock defaults are unchanged. Bind cached overrides to the owning entity, restore old preview holds on component selection changes when the old model is still available, and refuse a seventeenth track before entering preview. Regression covers time scaling, loop wrap, final hold, invalid delta and wrong-entity rejection. Track deletion, per-track runtime toggles and real-hardware validation remain outstanding. No numbered release; exact CI pending.
+
+- Windows verification of 71f1b2c (47810704641) failed MSVC C4458/C2220 in actorMorphCurves: local name shadowed the BlueprintDocument member. Rename to targetName, retain warnings as errors. Fresh exact-revision verification required.
