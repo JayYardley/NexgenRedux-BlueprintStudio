@@ -206,7 +206,8 @@ namespace nx
         bool setVisualActorShape(const std::string& id,const std::string& shape,std::string& error,size_t component=0);
         bool appendVisualActorComponent(const std::string& id,size_t parent,const std::string& shape,const std::string& place,std::string& error);
         // Inspector properties use the native entity loader's names and units.
-        bool setVisualActorProperty(const std::string& id,size_t component,const std::string& property,const std::string& value,std::string& error);
+        // A nonempty startupClip is valid only with a nonempty model assignment.
+        bool setVisualActorProperty(const std::string& id,size_t component,const std::string& property,const std::string& value,std::string& error,const std::string& startupClip={});
         bool visualActorInstance(const std::string& id,const std::string& owner,const std::vector<InputValue>& overrides,std::string& json,std::string& error)const;
         // Optional offline bake for a constant actor in a simple static scene. Does not mutate assets.
         bool bakeActorLightmap(const Graph& graph,size_t node,std::string& json,std::string& error,BlueprintBakeExport* offline=nullptr)const;

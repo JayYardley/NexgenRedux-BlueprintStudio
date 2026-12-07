@@ -242,9 +242,10 @@ namespace nx
             out.swap(glb);return true;
         }
         inline bool save(Platform& p,const std::string& root,const std::string& path,const ModelData& target,
-            const StudioRetargetPreview& preview,std::string& result,std::string& error,std::string* modelReference=nullptr)
+            const StudioRetargetPreview& preview,std::string& result,std::string& error,std::string* modelReference=nullptr,std::string* clipName=nullptr)
         {
             if(modelReference)modelReference->clear();
+            if(clipName)clipName->clear();
             const auto prefix="own/"+root+"/";
             const auto* baked=preview.bakedModel(target);
             char clean[192];
@@ -271,6 +272,7 @@ namespace nx
                 const auto reference="shared:"+relative;
                 result=reference+" | Clip: "+name;
                 if(modelReference)*modelReference=reference;
+                if(clipName)*clipName=name;
                 error.clear();return true;
             }
             error="No free export filename.";return false;

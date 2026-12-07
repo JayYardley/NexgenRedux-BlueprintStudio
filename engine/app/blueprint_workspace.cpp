@@ -6889,20 +6889,22 @@ namespace nx
                 {
                     const auto id=actorPreviewEntity();
                     const auto* look=id&&m_placementWorld?m_placementWorld->space().getAppearance(id):nullptr;
-                    const bool assign=x>=(a+z)*0.5f;
-                    std::string result,error,reference;
-                    if(look&&look->model&&studioRetargetExport::save(*s.platform,m_document.assetRoot,look->model->path,*model,m_retargetPreview,result,error,&reference))
+                    const float exportWidth=(z-a-12)/3.f;
+                    const int action=exportWidth>0?static_cast<int>((x-a-6)/exportWidth):0;
+                    const bool assign=action>=1,activate=action>=2;
+                    std::string result,error,reference,clip;
+                    if(look&&look->model&&studioRetargetExport::save(*s.platform,m_document.assetRoot,look->model->path,*model,m_retargetPreview,result,error,&reference,&clip))
                     {
                         m_status="Exported "+result;
                         if(assign)
                         {
-                            // Only change the component's model reference. Its
-                            // existing animation/graph, transform and settings survive.
-                            if(m_document.setVisualActorProperty(m_visualSelection,m_visualComponent,"model",reference,error))
+                            // Optional startup clip and model change share one undo record.
+                            // Existing Animation Blueprint bindings are never rewritten.
+                            if(m_document.setVisualActorProperty(m_visualSelection,m_visualComponent,"model",reference,error,activate?clip:std::string{}))
                             {
                                 s.assets->release(asset);
                                 releasePlacementPreview();m_poseModelsListed=false;
-                                m_status="Assigned "+result+" | Ctrl+Z restores model.";
+                                m_status=(activate?"Assigned startup clip ":"Assigned ")+result+" | Ctrl+Z restores settings.";
                                 return true;
                             }
                             m_status="Exported "+result+"; assignment failed: "+error;
@@ -7015,10 +7017,14 @@ namespace nx
             studioButton(c,a+6+halfButton,top+184,halfButton-3,24,m_retargetMeshMode?studioSelected:studioRaised,m_retargetMeshMode?accent:studioBorder);
             c.text(*m_font,m_retargetMeshMode?"Skeletons":"Skinned mesh",a+6+halfButton*1.5f,top+187,text,Align::Center);
             c.text(*m_font,m_retargetMeshMode?(m_retargetMeshDrawn?"Destination mesh | Orbit / zoom | Preview only":"Mesh unavailable; showing skeleton comparison."):"Private skeleton comparison | Preview only",a+6,top+220,muted);
-            studioButton(c,a+6,top+248,halfButton-3,22,p.ready()?studioRaised:studioField,studioBorder);
-            studioButton(c,a+6+halfButton,top+248,halfButton-3,22,p.ready()?studioRaised:studioField,studioBorder);
-            c.text(*m_font,"Export GLB",a+6+halfButton*0.5f,top+250,p.ready()?text:muted,Align::Center);
-            c.text(*m_font,"Export & assign",a+6+halfButton*1.5f,top+250,p.ready()?text:muted,Align::Center);
+            const float exportWidth=(width-12)/3.f;
+            const char* exports[]={"Export GLB","Export & assign","Assign + startup clip"};
+            for(int i=0;i<3;++i)
+            {
+                const float x=a+6+exportWidth*i;
+                studioButton(c,x,top+248,exportWidth-3,22,p.ready()?studioRaised:studioField,studioBorder);
+                c.text(*m_font,exports[i],x+(exportWidth-3)*0.5f,top+250,p.ready()?text:muted,Align::Center);
+            }
             c.noClip();
             const float upper=kTop+44,lower=top-4,half=width*0.5f;
             if(!m_retargetMeshDrawn&&lower>upper+40)

@@ -1184,3 +1184,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget export companion path repair (development)
 
 - Exact 47dc085 Quick 47839830790 passed; Windows 47839830668 compiled successfully but nativeRetargetExportRoundTrip failed at prepare (test_blueprint.cpp:214), one of 5194 runtime checks. The companion resolver normalized the already-resolved mixed-case project folder (Screen -> screen) before checking its exact directory prefix; this rejected valid local companion files even on Windows. Preserve the authoritative folder spelling and normalize only the relative companion name. Keep traversal checks, exact confinement and byte budget; log fixture preparation/save diagnostics. No new features, release or audit relaxation. Exact CI pending.
+
+
+### Retarget export with optional startup clip (development)
+
+- Exact 9178a6d Quick 47841171708 and Windows 47841171338 passed, including companion path repair and runtime regression. Add a third explicit export action assigning the verified model and actual exported clip name as the selected actor component's startup animation in one undoable document edit. Existing export-only and model-only actions remain; inherited overrides preserve the parent, graph binding and transform. Bound and validate the clip name; failed assignment leaves verified media available. Regression covers structured clip result, invalid name rejection, inherited isolation, graph retention and one-step undo. Graph playback can override startup animation; no graph rewiring, catalogue change or numbered release. Exact CI and interactive acceptance pending.

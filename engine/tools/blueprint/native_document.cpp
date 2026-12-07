@@ -4028,8 +4028,11 @@ namespace nx
         if(!text(*root.find("entities")->at(0),"bakedLightmap",pixels)){error="Cannot store baked lightmap.";return false;}
         json=root.write(true);error.clear();return true;
     }
-    bool BlueprintDocument::setVisualActorProperty(const std::string& id,size_t component,const std::string& property,const std::string& value,std::string& error)
+    bool BlueprintDocument::setVisualActorProperty(const std::string& id,size_t component,const std::string& property,const std::string& value,std::string& error,const std::string& startupClip)
     {
+        if(!startupClip.empty()&&(property!="model"||value.empty()||startupClip.size()>64||
+            std::any_of(startupClip.begin(),startupClip.end(),[](unsigned char ch){return ch<32||ch==127;})))
+        {error="Invalid startup clip or model assignment.";return false;}
         std::string source;std::vector<std::string> keys;if(!resolveVisualActor(id,source,keys,error))return false;
         auto assets=m_visualAssets;
         for(auto& a:assets)if(a.id==id)
@@ -4218,7 +4221,11 @@ namespace nx
                         at=slash+1;if(at==value.size()){error="Invalid model asset path.";return false;}
                     }
                     if(!text(*item,property.c_str(),value))return false;
-                    if(property=="model")item->remove("shape");
+                    if(property=="model")
+                    {
+                        item->remove("shape");
+                        if(!startupClip.empty()&&!text(*item,"animate",startupClip))return false;
+                    }
                 }
             }
             else {error="Unsupported actor property.";return false;}

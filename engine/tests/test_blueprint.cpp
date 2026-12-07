@@ -222,15 +222,17 @@ NX_TEST(nativeRetargetExportRoundTrip)
     {
         StudioRetargetDraft draft;StudioRetargetPreview preview;
         NX_EXPECT(draft.refresh(*original,*donor)&&preview.build(*original,*donor,draft,0,error));
-        std::string result,reference;
-        const bool savedOK=studioRetargetExport::save(r.platform,doc.assetRoot,path,*original,preview,result,error,&reference);
+        std::string result,reference,clip;
+        const bool savedOK=studioRetargetExport::save(r.platform,doc.assetRoot,path,*original,preview,result,error,&reference,&clip);
         if(!savedOK)NX_ERROR("Retarget export fixture save: %s",error.c_str());
         NX_EXPECT(savedOK);
-        NX_EXPECT(result=="shared:model/retarget-1.glb | Clip: RT_Walk"&&reference=="shared:model/retarget-1.glb");
-        std::string actor,child,source;
-        NX_EXPECT(doc.createVisualAsset("actor",actor,error)&&
+        NX_EXPECT(result=="shared:model/retarget-1.glb | Clip: RT_Walk"&&reference=="shared:model/retarget-1.glb"&&clip=="RT_Walk");
+        std::string actor,child,source,graph;
+        NX_EXPECT(doc.createVisualAsset("animation",graph,error)&&
+            doc.createVisualAsset("actor",actor,error)&&
             doc.setVisualActorProperty(actor,0,"model","asset:rig.gltf",error)&&
             doc.setVisualActorProperty(actor,0,"animate","Walk",error)&&
+            doc.setVisualActorProperty(actor,0,"animationBlueprint",graph,error)&&
             doc.setVisualActorProperty(actor,0,"place","1,2,3",error)&&
             doc.createVisualActorChild(actor,child,error));
         NX_EXPECT(doc.setVisualActorProperty(child,0,"model",reference,error)&&doc.visualActorSource(child,source,error));
@@ -248,6 +250,27 @@ NX_TEST(nativeRetargetExportRoundTrip)
         {
             JsonTree tree;NX_EXPECT(tree.parse(source.data(),source.size()));
             NX_EXPECT(std::string(tree.root()["entities"].first()["model"].text())=="asset:rig.gltf");
+        }
+        const auto revision=doc.revision();
+        NX_EXPECT(!doc.setVisualActorProperty(child,0,"model",reference,error,"bad\nclip")&&doc.revision()==revision);
+        NX_EXPECT(doc.setVisualActorProperty(child,0,"model",reference,error,clip)&&doc.visualActorSource(child,source,error));
+        {
+            JsonTree tree;NX_EXPECT(tree.parse(source.data(),source.size()));
+            const auto item=tree.root()["entities"].first();
+            NX_EXPECT(std::string(item["model"].text())==reference&&std::string(item["animate"].text())==clip&&
+                std::string(item["animationBlueprint"].text())==graph&&item["place"][static_cast<u32>(1)].number()==2);
+        }
+        NX_EXPECT(doc.visualActorSource(actor,source,error));
+        {
+            JsonTree tree;NX_EXPECT(tree.parse(source.data(),source.size()));
+            const auto item=tree.root()["entities"].first();
+            NX_EXPECT(std::string(item["model"].text())=="asset:rig.gltf"&&std::string(item["animate"].text())=="Walk");
+        }
+        NX_EXPECT(doc.undo()&&doc.visualActorSource(child,source,error));
+        {
+            JsonTree tree;NX_EXPECT(tree.parse(source.data(),source.size()));
+            const auto item=tree.root()["entities"].first();
+            NX_EXPECT(std::string(item["model"].text())=="asset:rig.gltf"&&std::string(item["animate"].text())=="Walk"&&std::string(item["animationBlueprint"].text())==graph);
         }
         const auto output="own/"+doc.assetRoot+"/_global/model/retarget-1.glb";
         const auto saved=r.platform.files[output];
