@@ -6998,6 +6998,17 @@ namespace nx
                 if(line.apply(space,id,look->time,m_actorBlendWeight))
                 {m_actorBlendPlanar=false;m_actorAnimationPlaying=false;m_actorBlendSelected=0;m_status="Returned to evenly spaced line blend.";}
             }
+            else if(control==7)
+            {
+                size_t graph=0;std::vector<std::string> names;std::vector<float> xs,ys;
+                for(u32 i=0;i<plane.count;++i){names.emplace_back(model->animations[plane.clips[i]].name);xs.push_back(plane.x[i]);ys.push_back(plane.y[i]);}
+                if(m_document.authorActorBlend(m_visualSelection,m_visualComponent,names.front(),names.back(),m_actorBlendWeight,graph,m_status,false,"",names,xs,ys,m_actorBlendY))
+                {
+                    saveActorTab();m_actorEditor=false;m_assetBrowser=false;m_actorAnimationOpen=false;
+                    releasePlacementPreview();selectGraph(graph);
+                    m_status="2D blend authored. Drive blendPosition (X,Y) from gameplay.";
+                }
+            }
             else if(control==6)
             {
                 if(studioSelectAnimation(space,id,plane.clips[0]))
@@ -7141,11 +7152,11 @@ namespace nx
         const float cell=(width-12)/static_cast<float>(controls);
         const char* stateLabels[]={"","",m_actorAnimationPlaying?"Pause":"Play","","Reset",m_actorAnimationSkeleton?"Bones on":"Bones off","",""};
         const char* labels[]={poseGraph?"":blending?"Clip A":"Previous",poseGraph?"":blending?"Clip B":"Next",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off",poseGraph?"":blending?"Build graph":"Set default",m_actorAnimationSkeleton?"Bones on":"Bones off",poseGraph?"":blending?"Single clip":"Blend",poseGraph?"":blending?"States":"Clip graph"};
-        const char* planeLabels[]={"Prev point","Next point",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off","Line",m_actorAnimationSkeleton?"Bones on":"Bones off","Single clip","Preview only"};
+        const char* planeLabels[]={"Prev point","Next point",m_actorAnimationPlaying?"Pause":"Play",m_actorAnimationLoop?"Loop on":"Loop off","Line",m_actorAnimationSkeleton?"Bones on":"Bones off","Single clip","Build graph"};
         for(unsigned i=0;i<controls;++i)
         {
             const float xx=left+6+cell*static_cast<float>(i);
-            const bool available=i==5?model&&model->bones.count():stateMachine?(i==2||i==4):poseGraph?(i==3||(i==2&&look->poseGraph->graph.duration>0)):i==6?blending|| (model&&model->animations.count()>1):blending?(!hasPlane||i!=7):clip!=nullptr;
+            const bool available=i==5?model&&model->bones.count():stateMachine?(i==2||i==4):poseGraph?(i==3||(i==2&&look->poseGraph->graph.duration>0)):i==6?blending|| (model&&model->animations.count()>1):blending?true:clip!=nullptr;
             studioButton(c,xx,top+22,cell-3,24,available?studioRaised:studioField,i==5&&m_actorAnimationSkeleton?accent:studioBorder);
             c.text(*m_font,stateMachine?stateLabels[i]:hasPlane?planeLabels[i]:labels[i],xx+(cell-3)*0.5f,top+25,available?text:muted,Align::Center);
         }
