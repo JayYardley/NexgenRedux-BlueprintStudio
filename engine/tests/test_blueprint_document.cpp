@@ -3177,6 +3177,19 @@ NX_TEST(nativeStudioAuthorMorphCurve)
     MorphCurveDraft changed;
     NX_EXPECT(restored.actorMorphCurve(actor,0,"Smile",changed,phase,owner,error)&&changed.x==reopened.x&&changed.y==reopened.y&&phase==0.3f);
     NX_EXPECT(restored.undo()&&restored.serialize(source,error)&&source==after);
+    MorphCurveDraft blink;blink.y[1]=0.9f;
+    NX_EXPECT(restored.appendActorMorphCurve(actor,0,"Blink",blink,graph,error));
+    NX_EXPECT(restored.graphs[graph].nodes.size()==14&&restored.graphs[graph].links.size()==17);
+    NX_EXPECT(!restored.appendActorMorphCurve(actor,0,"Blink",blink,graph,error));
+    NX_EXPECT(restored.actorMorphCurve(actor,0,"Smile",changed,phase,owner,error)&&changed.y==curve.y&&phase==0.2f);
+    NX_EXPECT(restored.actorMorphCurve(actor,0,"Blink",changed,phase,owner,error)&&changed.y==blink.y&&phase==0.2f);
+    NX_EXPECT(compileBlueprint(restored,source,error)&&source.find("bp_var_morphKeys2")!=std::string::npos);
+    std::string multi;NX_EXPECT(restored.serialize(multi,error));BlueprintDocument again;
+    NX_EXPECT(again.load(multi.data(),multi.size(),error)&&again.actorMorphCurve(actor,0,"Blink",changed,phase,owner,error));
+    blink.y[1]=0.6f;NX_EXPECT(again.editActorMorphCurve(actor,0,"Blink",blink,0.2f,graph,error));
+    NX_EXPECT(again.actorMorphCurve(actor,0,"Blink",changed,phase,owner,error)&&changed.y==blink.y);
+    NX_EXPECT(again.actorMorphCurve(actor,0,"Smile",changed,phase,owner,error)&&changed.y==curve.y);
+    NX_EXPECT(restored.undo()&&restored.serialize(source,error)&&source==after);
     NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
 }
 

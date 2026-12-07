@@ -6890,6 +6890,7 @@ namespace nx
                         const std::string target=space.morphName(id,m_actorMorphIndex);
                         const bool saved=m_actorMorphReopen?
                             m_document.editActorMorphCurve(m_visualSelection,m_visualComponent,target,m_actorMorphCurve,m_actorMorphPhase,graph,m_status):
+                            m_actorMorphAppend?m_document.appendActorMorphCurve(m_visualSelection,m_visualComponent,target,m_actorMorphCurve,graph,m_status):
                             m_document.authorActorMorphCurve(m_visualSelection,m_visualComponent,target,0.5f,graph,m_status,&m_actorMorphCurve,m_actorMorphPhase);
                         if(saved)
                         {
@@ -6930,6 +6931,13 @@ namespace nx
                     m_actorMorphPhase=0.5f;m_actorMorphKey=1;m_actorMorphEditing=true;
                     std::string owner,why;
                     m_actorMorphReopen=m_document.actorMorphCurve(m_visualSelection,m_visualComponent,space.morphName(id,m_actorMorphIndex),m_actorMorphCurve,m_actorMorphPhase,owner,why);
+                    m_actorMorphAppend=false;
+                    if(!m_actorMorphReopen)
+                    {
+                        MorphCurveDraft first;float phase=0;
+                        m_actorMorphAppend=m_document.actorMorphCurve(m_visualSelection,m_visualComponent,"",first,phase,owner,why);
+                        if(m_actorMorphAppend){m_actorMorphPhase=phase;m_status="Adding a track to the existing facial animation clock.";}
+                    }
                     m_actorMorphRevision=m_document.revision();
                     if(m_actorMorphReopen)
                     {
@@ -7260,7 +7268,7 @@ namespace nx
             c.text(*m_font,"Animation",end-57,top+2,text,Align::Center);
             if(m_actorMorphEditing)
             {
-                const char* actions[]={"Back","+ Key","Remove key",m_actorMorphCurvePlaying?"Pause":"Play curve",m_actorMorphReopen?"Save defaults":"Build graph"};
+                const char* actions[]={"Back","+ Key","Remove key",m_actorMorphCurvePlaying?"Pause":"Play curve",m_actorMorphReopen?"Save defaults":m_actorMorphAppend?"Add track":"Build graph"};
                 const float cell=(width-12)/5.f;
                 for(unsigned i=0;i<5;++i)
                 {

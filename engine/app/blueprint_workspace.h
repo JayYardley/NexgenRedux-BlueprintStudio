@@ -325,7 +325,7 @@ namespace nx
         MorphCurveDraft m_actorMorphCurve;
         bool m_actorMorphEditing=false,m_actorMorphCurvePlaying=false,m_actorMorphCurveDrag=false,m_actorMorphKeyDrag=false;
         size_t m_actorMorphKey=1,m_actorMorphRevision=0;
-        bool m_actorMorphReopen=false;
+        bool m_actorMorphReopen=false,m_actorMorphAppend=false;
         float m_actorMorphPhase=0.5f;
         int m_actorAnimationBone=-1;
         bool m_actorBlendPreview=false,m_actorBlendDrag=false,m_actorBlendPlanar=false;

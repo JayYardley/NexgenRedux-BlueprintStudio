@@ -2511,7 +2511,7 @@ namespace nx
         recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;
     }
 
-    bool BlueprintDocument::actorMorphCurve(const std::string& id,size_t component,const std::string& target,MorphCurveDraft& draft,float& phase,std::string& owner,std::string& error) const
+    bool BlueprintDocument::actorMorphCurve(const std::string& id,size_t component,const std::string& target,MorphCurveDraft& draft,float& phase,std::string& owner,std::string& error,std::string* keyField) const
     {
         const auto* asset=visualAsset(id);std::string source;JsonTree tree;
         if(!asset||asset->kind!="actor"||!asset->dependencies.empty()||!visualActorSource(id,source,error)||!tree.parse(source.data(),source.size()))
@@ -2528,8 +2528,11 @@ namespace nx
         for(const auto& g:graphs)if(g.owner==scope)
         {if(g.name=="update")update=&g;else if(g.name=="start")start=&g;}
         if(!update||!start){error="No matching generated morph controller.";return false;}
-        const bool clock=update->nodes.size()==12&&update->links.size()==12;
-        if(!clock&&(update->nodes.size()!=6||update->links.size()!=5))
+        const bool clock=update->nodes.size()>=12&&(update->nodes.size()-12)%2==0&&update->nodes.size()<=42&&
+            update->links.size()==12+5*((update->nodes.size()-12)/2);
+        const size_t base=clock?12:6,baseLinks=clock?12:5;
+        if(update->nodes.size()<base||(update->nodes.size()-base)%2||update->nodes.size()>base+30||
+           update->links.size()!=baseLinks+5*((update->nodes.size()-base)/2))
         {error="No matching generated morph controller.";return false;}
         const auto& ns=update->nodes;
         if(ns[0].kind!="entry"||ns[1].kind!="event:entity"||ns[2].kind!="animation:morph-curve"||
@@ -2543,13 +2546,34 @@ namespace nx
            !linked(4,"value",6,"phase")||!linked(7,"value",6,"dt")||!linked(8,"value",6,"duration")||
            !linked(9,"value",6,"playing")||!linked(10,"value",6,"loop")))
         {error="Morph playback graph has been customized.";return false;}
-        if((!clock&&!linked(0,"then",2,"in"))||!linked(1,"value",2,"actor")||!linked(3,"value",2,"keys")||!linked(4,"value",2,"phase")||!linked(5,"value",2,"enabled")||
-           !std::any_of(ns[2].values.begin(),ns[2].values.end(),[&](const InputValue& v){return v.pin=="name"&&v.value==target;}))
+        if((!clock&&!linked(0,"then",2,"in"))||!linked(1,"value",2,"actor")||!linked(3,"value",2,"keys")||!linked(4,"value",2,"phase")||!linked(5,"value",2,"enabled"))
         {error="No matching morph target controller.";return false;}
+        std::string selectedField;
+        std::vector<std::string> targets;
+        const auto track=[&](size_t node,const std::string& field)
+        {
+            if(ns[node].kind!="animation:morph-curve")return false;
+            const auto name=std::find_if(ns[node].values.begin(),ns[node].values.end(),[](const InputValue& v){return v.pin=="name";});
+            if(name==ns[node].values.end()||name->value.empty()||std::find(targets.begin(),targets.end(),name->value)!=targets.end())return false;
+            targets.push_back(name->value);
+            if(name->value==target||(target.empty()&&selectedField.empty()))selectedField=field;
+            return true;
+        };
+        if(!track(2,"morphKeys")){error="Invalid first morph track.";return false;}
+        size_t tail=2;
+        for(size_t i=base;i<ns.size();i+=2)
+        {
+            const auto key="morphKeys"+std::to_string(2+(i-base)/2);
+            if(ns[i+1].ref!=key||!linked(tail,"then",i,"in")||!linked(1,"value",i,"actor")||
+               !linked(i+1,"value",i,"keys")||!linked(4,"value",i,"phase")||!linked(5,"value",i,"enabled")||!track(i,key))
+            {error="Morph tracks have been customized.";return false;}
+            tail=i;
+        }
+        if(selectedField.empty()){error="No saved curve for this morph target.";return false;}
         const Field* keys=nullptr;const Field* position=nullptr;
         for(const auto& field:start->fields)
         {
-            if(field.name=="morphKeys"&&field.type=="array<Vec2>"&&field.initialized)keys=&field;
+            if(field.name==selectedField&&field.type=="array<Vec2>"&&field.initialized)keys=&field;
             if(field.name=="morphPhase"&&field.type=="float"&&field.initialized)position=&field;
         }
         std::vector<std::string> parts;
@@ -2564,22 +2588,57 @@ namespace nx
         }
         const float p=std::strtof(position->value.c_str(),nullptr);
         if(!next.valid()||!std::isfinite(p)||p<0||p>1){error="Invalid saved morph curve.";return false;}
-        draft=std::move(next);phase=p;owner=scope;error.clear();return true;
+        draft=std::move(next);phase=p;owner=scope;if(keyField)*keyField=selectedField;error.clear();return true;
     }
 
     bool BlueprintDocument::editActorMorphCurve(const std::string& id,size_t component,const std::string& target,const MorphCurveDraft& draft,float phase,size_t& graph,std::string& error)
     {
-        MorphCurveDraft previous;float previousPhase=0;std::string owner;
-        if(!actorMorphCurve(id,component,target,previous,previousPhase,owner,error))return false;
+        MorphCurveDraft previous;float previousPhase=0;std::string owner,keyField;
+        if(!actorMorphCurve(id,component,target,previous,previousPhase,owner,error,&keyField))return false;
         const auto json=draft.json();
         if(json.empty()||!std::isfinite(phase)||phase<0||phase>1){error="Invalid edited morph curve.";return false;}
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
         staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
-        if(!staged.editVariableDeclaration(owner,"field morphKeys:array<Vec2>="+json,error)||
+        if(!staged.editVariableDeclaration(owner,"field "+keyField+":array<Vec2>="+json,error)||
            !staged.editVariableDeclaration(owner,"field morphPhase:float="+std::to_string(phase),error))return false;
         size_t gi=0;while(gi<staged.graphs.size()&&(staged.graphs[gi].owner!=owner||staged.graphs[gi].name!="update"))++gi;
         if(gi==staged.graphs.size()){error="Missing morph Update graph.";return false;}
         recordGraphList();graphs.swap(staged.graphs);graph=gi;error.clear();return true;
+    }
+
+    bool BlueprintDocument::appendActorMorphCurve(const std::string& id,size_t component,const std::string& target,const MorphCurveDraft& draft,size_t& graph,std::string& error)
+    {
+        const auto json=draft.json();
+        if(json.empty()||target.empty()||target.size()>64||std::any_of(target.begin(),target.end(),[](unsigned char ch){return ch<32||ch==127;}))
+        {error="Invalid morph target or curve.";return false;}
+        MorphCurveDraft first;float phase=0;std::string owner;
+        if(!actorMorphCurve(id,component,"",first,phase,owner,error))return false;
+        size_t gi=0;while(gi<graphs.size()&&(graphs[gi].owner!=owner||graphs[gi].name!="update"))++gi;
+        if(gi==graphs.size()){error="Missing morph controller.";return false;}
+        const auto& g=graphs[gi];
+        for(const auto& node:g.nodes)if(node.kind=="animation:morph-curve")
+            for(const auto& v:node.values)if(v.pin=="name"&&v.value==target)
+            {error="This target already has a curve; reopen it instead.";return false;}
+        const bool clock=g.nodes.size()>=12&&g.links.size()==12+5*((g.nodes.size()-12)/2);
+        const size_t base=clock?12:6,tracks=1+(g.nodes.size()-base)/2;
+        if(tracks>=16){error="Morph controller supports up to 16 tracks.";return false;}
+        const auto fieldName="morphKeys"+std::to_string(tracks+1);
+        const size_t tail=tracks==1?2:g.nodes.size()-2;
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        if(!staged.editVariableDeclaration(owner,"field "+fieldName+":array<Vec2>="+json,error))return false;
+        const size_t node=staged.graphs[gi].nodes.size(),keyNode=node+1;
+        const float xx=1050.f+static_cast<float>(tracks)*320.f;
+        if(!staged.addNode(gi,"animation:morph-curve",xx,60,error)||
+           !staged.addVariableNode(gi,fieldName,false,false,xx,340,error)||
+           !staged.setInputValue(gi,node,"name",target,error)||
+           !staged.connect(gi,tail,"then",node,"in",error)||
+           !staged.connect(gi,1,"value",node,"actor",error)||
+           !staged.connectCompatible(gi,keyNode,"value",node,"keys",error)||
+           !staged.connect(gi,4,"value",node,"phase",error)||
+           !staged.connect(gi,5,"value",node,"enabled",error))return false;
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;
     }
 
     bool BlueprintDocument::authorActorMorphCurve(const std::string& id,size_t component,const std::string& target,float peak,size_t& graph,std::string& error,const MorphCurveDraft* edited,float phase)
