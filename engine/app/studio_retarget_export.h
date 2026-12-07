@@ -346,11 +346,26 @@ namespace nx
         // Isolate one existing clip without rewriting its channels, accessors or
         // binary data. Refuse extensions whose references to animation indices
         // we cannot safely remap. Unused buffer data deliberately stays intact.
+        enum class ClipCopyEdit { Isolate, Rename, Remove };
+        inline bool validMediaClipName(const std::string& name)
+        {
+            if(name.empty()||name.size()>23)return false;
+            for(char ch:name)
+                if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='_'||ch=='-'))return false;
+            return true;
+        }
         inline bool isolateClip(const u8* data,size_t size,const ModelData& original,u32 selected,
-            std::vector<u8>& out,std::string& error)
+            std::vector<u8>& out,std::string& error,ClipCopyEdit edit=ClipCopyEdit::Isolate,const std::string& newName={})
         {
             if(selected>=original.animations.count())
             {error="Select an existing animation.";return false;}
+            if(edit==ClipCopyEdit::Rename)
+            {
+                if(!validMediaClipName(newName)){error="Use 1-23 letters, digits, hyphens or underscores.";return false;}
+                for(u32 i=0;i<original.animations.count();++i)
+                    if(i!=selected&&(!memchr(original.animations[i].name,0,sizeof(original.animations[i].name))||newName==original.animations[i].name))
+                    {error="Clip name is already in use or invalid.";return false;}
+            }
             JsonValue root;std::vector<u8> bin;
             if(!split(data,size,root,bin,error))return false;
             if(root.find("extensionsUsed")||root.find("extensionsRequired")||root.find("extensions"))
@@ -364,36 +379,51 @@ namespace nx
             const auto* label=animations->at(selected)->find("name");
             if(!label||label->text().substr(0,23)!=expected.name)
             {error="Model clip identity changed.";return false;}
-            for(u32 i=animations->count();i>0;--i)
+            if(edit==ClipCopyEdit::Rename)animations->at(selected)->put("name")->setText(newName);
+            else if(edit==ClipCopyEdit::Remove)
+            {
+                animations->removeAt(selected);
+                if(!animations->count())root.remove("animations");
+            }
+            else for(u32 i=animations->count();i>0;--i)
                 if(i-1!=selected)animations->removeAt(i-1);
             std::vector<u8> candidate;
             if(!pack(root,bin,candidate,error))return false;
             auto* model=loadModel(candidate.data(),candidate.size(),"isolated-animation.glb");
             if(!model){error="Isolated model failed native reload.";return false;}
-            bool ok=model->animations.count()==1&&model->findAnimation(expected.name)==0&&
+            const u32 wanted=edit==ClipCopyEdit::Isolate?1u:original.animations.count()-(edit==ClipCopyEdit::Remove?1u:0u);
+            bool ok=model->animations.count()==wanted&&
                 model->bones.count()==original.bones.count()&&model->parts.count()==original.parts.count()&&
                 model->mesh.vertices.count()==original.mesh.vertices.count()&&model->mesh.indices.count()==original.mesh.indices.count()&&
                 model->weights.count()==original.weights.count()&&model->textures.count()==original.textures.count()&&
                 model->morphs.count()==original.morphs.count()&&model->morphDeltas.count()==original.morphDeltas.count();
-            if(ok)
+            u32 index=0;
+            for(u32 i=0;i<original.animations.count()&&ok;++i)
             {
-                const auto& clip=model->animations[0];
-                ok=clip.root==expected.root&&std::abs(clip.length-expected.length)<0.00001f&&
-                    verifyChannels(*model,clip,original,expected,false);
+                if((edit==ClipCopyEdit::Isolate&&i!=selected)||(edit==ClipCopyEdit::Remove&&i==selected))continue;
+                const auto& before=original.animations[i];const auto& after=model->animations[index++];
+                ok=memchr(before.name,0,sizeof(before.name))&&
+                    std::string(after.name)==(edit==ClipCopyEdit::Rename&&i==selected?newName:std::string(before.name))&&
+                    after.root==before.root&&std::abs(after.length-before.length)<0.00001f&&
+                    verifyChannels(*model,after,original,before,false);
             }
+            for(u32 i=0;i<original.bones.count()&&ok;++i)
+                ok=model->bones[i].parent==original.bones[i].parent&&!strcmp(model->bones[i].name,original.bones[i].name);
+            for(u32 i=0;i<original.mesh.indices.count()&&ok;++i)
+                ok=model->mesh.indices[i]==original.mesh.indices[i];
             destroy(model);
             if(!ok){error="Isolated clip or model differs from the source.";return false;}
             out.swap(candidate);error.clear();return true;
         }
         inline bool saveIsolated(Platform& p,const std::string& root,const std::string& path,const ModelData& model,
-            u32 selected,std::string& result,std::string& error)
+            u32 selected,std::string& result,std::string& error,ClipCopyEdit edit=ClipCopyEdit::Isolate,const std::string& newName={})
         {
             char clean[192];
             if(!blueprintAssetRoot(root)||path.rfind("own/"+root+"/",0)!=0||
                !Assets::cleanPath(path.c_str(),clean,sizeof(clean),false)||path!=clean)
             {error="Select project-owned model media.";return false;}
             std::vector<u8> input,bytes;
-            if(!prepare(p,path,input,error)||!isolateClip(input.data(),input.size(),model,selected,bytes,error))return false;
+            if(!prepare(p,path,input,error)||!isolateClip(input.data(),input.size(),model,selected,bytes,error,edit,newName))return false;
             const auto dir=root+"/_global",folder=dir+"/model";
             if((!p.fileTime(("own/"+dir).c_str())&&!p.createOwnFolder(dir.c_str()))||
                (!p.fileTime(("own/"+folder).c_str())&&!p.createOwnFolder(folder.c_str())))
@@ -408,7 +438,8 @@ namespace nx
                 if(!p.readFile(output.c_str(),check,MemTag::General)||check.size!=bytes.size()||
                    memcmp(check.data,bytes.data(),bytes.size()))
                 {error="Clip copy readback failed.";return false;}
-                result="shared:"+relative+" | Clip: "+model.animations[selected].name;
+                result="shared:"+relative+(edit==ClipCopyEdit::Remove?" | Removed: ":" | Clip: ")+
+                    (edit==ClipCopyEdit::Rename?newName:std::string(model.animations[selected].name));
                 error.clear();return true;
             }
             error="No free clip copy filename.";return false;

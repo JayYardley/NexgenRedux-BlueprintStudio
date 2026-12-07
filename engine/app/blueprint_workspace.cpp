@@ -2326,7 +2326,7 @@ namespace nx
         if(!blueprintEnsureAssetFolder(*s.platform,m_document.assetRoot,screen,m_status)||
             !blueprintListAssets(*s.platform,m_document.assetRoot,screen,m_assetFiles,m_status))return;
         stopTone(s);m_audioEditor=false;m_sharedMedia=false;
-        m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();
+        m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;
         m_visualWorkspace=false;m_assetBrowser=true;m_assetLibrary=false;m_widgetDesigner=false;releaseWidgetPreview();m_visualPlacement=false;cancelVisualPlacement();m_assetFirst=0;m_visualInput=0;clearWire();cancelDrag();
         m_status="Drop a native asset or scene JSON into this window.";
     }
@@ -14160,14 +14160,15 @@ namespace nx
         if(m_retargetExportTyping&&(!m_actorEditor||!m_actorAnimationOpen||!m_actorRetarget||!m_retargetPreviewMode))
         {m_retargetExportTyping=false;input.setTyping(false);}
         if(!m_mediaAnimationPath.empty()&&(!m_assetBrowser||m_assetLibrary||m_audioEditor))
-        {m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_retargetClipBrowser=false;m_retargetClipPage.clear();}
+        {if(m_mediaClipNaming)input.setTyping(false);m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;m_retargetClipBrowser=false;m_retargetClipPage.clear();}
         if(m_retargetClipTyping&&(!m_retargetClipBrowser||(m_mediaAnimationPath.empty()&&m_focus!=32&&(!m_actorEditor||!m_actorAnimationOpen))))
         {m_retargetClipTyping=false;input.setTyping(false);}
         if (input.pressed(Action::Menu))
         {
             if(!m_mediaAnimationPath.empty())
             {
-                m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_retargetClipBrowser=m_retargetClipTyping=false;
+                if(m_mediaClipNaming){m_mediaClipNaming=false;input.setTyping(false);return;}
+                m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;m_retargetClipBrowser=m_retargetClipTyping=false;
                 m_retargetClipPage.clear();m_retargetClipQuery.clear();input.setTyping(false);return;
             }
             if(m_outputOpen){closeOutput(input);m_left=input.raw().mouseButtons[0];return;}
@@ -14645,11 +14646,28 @@ namespace nx
                         const bool valid=index<asset->model->animations.count()&&
                             memchr(asset->model->animations[index].name,0,sizeof(asset->model->animations[index].name))&&
                             m_mediaSelectedClipName==asset->model->animations[index].name;
-                        if(!valid){m_status="Selected clip changed. Browse again.";m_mediaSelectedClip=-1;m_retargetClipTyping=true;input.setTyping(true);}
-                        else if(click&&in(x,y,286,top+220,630,top+244))
+                        if(!valid){m_status="Selected clip changed. Browse again.";m_mediaSelectedClip=-1;m_mediaClipNaming=false;m_mediaNewClipName.clear();m_retargetClipTyping=true;input.setTyping(true);}
+                        else if(m_mediaClipNaming)
                         {
+                            for(u32 i=0;i<input.typedCount();++i)
+                            {
+                                const auto ch=input.typed(i);
+                                if(ch==13){m_mediaClipNaming=false;break;}
+                                if(ch==8&&!m_mediaNewClipName.empty())m_mediaNewClipName.pop_back();
+                                else if(ch>=32&&ch<127&&m_mediaNewClipName.size()<23&&studioRetargetExport::validMediaClipName(std::string(1,static_cast<char>(ch))))
+                                    m_mediaNewClipName+=static_cast<char>(ch);
+                            }
+                            if(click)m_mediaClipNaming=false;
+                            if(!m_mediaClipNaming)input.setTyping(false);
+                        }
+                        else if(click&&in(x,y,286,top+140,994,top+166))
+                        {m_mediaClipNaming=true;input.setTyping(true);}
+                        else if(click&&in(x,y,286,top+188,994,top+212))
+                        {
+                            const auto edit=x<520?studioRetargetExport::ClipCopyEdit::Isolate:
+                                x<758?studioRetargetExport::ClipCopyEdit::Rename:studioRetargetExport::ClipCopyEdit::Remove;
                             std::string result,error;
-                            if(studioRetargetExport::saveIsolated(*s.platform,m_document.assetRoot,m_mediaAnimationPath,*asset->model,index,result,error))
+                            if(studioRetargetExport::saveIsolated(*s.platform,m_document.assetRoot,m_mediaAnimationPath,*asset->model,index,result,error,edit,m_mediaNewClipName))
                             {
                                 m_status="Created "+result;
                                 if(m_sharedMedia){std::string ignored;blueprintListSharedAssets(*s.platform,m_document.assetRoot,m_assetFiles,ignored);}
@@ -14657,9 +14675,9 @@ namespace nx
                             }
                             else m_status=error;
                         }
-                        else if(click&&in(x,y,634,top+220,810,top+244))
-                        {m_mediaSelectedClip=-1;m_retargetClipTyping=true;input.setTyping(true);}
-                        else if(click&&(in(x,y,814,top+220,994,top+244)||!in(x,y,280,top,1000,kBottom-4)))
+                        else if(click&&in(x,y,286,top+220,630,top+244))
+                        {m_mediaSelectedClip=-1;m_mediaNewClipName.clear();m_retargetClipTyping=true;input.setTyping(true);}
+                        else if(click&&(in(x,y,634,top+220,994,top+244)||!in(x,y,280,top,1000,kBottom-4)))
                             m_retargetClipBrowser=false;
                     }
                     else
@@ -14668,7 +14686,7 @@ namespace nx
                         if(picked>=0)
                         {
                             const auto& clip=asset->model->animations[static_cast<u32>(picked)];
-                            m_mediaSelectedClip=picked;m_mediaSelectedClipName=clip.name;
+                            m_mediaSelectedClip=picked;m_mediaSelectedClipName=clip.name;m_mediaNewClipName.clear();m_mediaClipNaming=false;
                             m_status=m_mediaAnimationReference+" | Clip: "+clip.name;
                             m_retargetClipBrowser=true;m_retargetClipTyping=false;input.setTyping(false);
                         }
@@ -14681,7 +14699,7 @@ namespace nx
                 if(asset)s.assets->release(asset);
                 if(!m_retargetClipBrowser)
                 {
-                    m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_retargetClipTyping=false;
+                    m_mediaAnimationPath.clear();m_mediaAnimationReference.clear();m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;m_retargetClipTyping=false;
                     m_retargetClipPage.clear();m_retargetClipQuery.clear();input.setTyping(false);
                 }
                 m_left=left;return;
@@ -14719,7 +14737,7 @@ namespace nx
                     modelFile=extension==".glb"||extension==".gltf"||extension==".fbx";
                     if(modelFile)
                     {
-                        m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();
+                        m_mediaSelectedClip=-1;m_mediaSelectedClipName.clear();m_mediaNewClipName.clear();m_mediaClipNaming=false;
                         m_mediaAnimationReference=std::string(m_sharedMedia?"shared:":"asset:")+file;
                         m_mediaAnimationPath="own/"+m_document.assetRoot+"/"+(m_sharedMedia?"_global/":assetScreen()+"/asset/")+file;
                         m_retargetClipBrowser=m_retargetClipTyping=true;m_retargetClipsOnly=false;
@@ -16271,15 +16289,20 @@ namespace nx
                     {
                         c.clip(286,top+66,708,25);
                         c.text(*m_font,("Selected: "+m_mediaSelectedClipName).c_str(),286,top+70,text);c.noClip();
-                        c.text(*m_font,"Create a separate GLB with only this animation.",286,top+100,muted);
-                        c.text(*m_font,"Mesh, rig and original file stay intact.",286,top+124,muted);
-                        c.text(*m_font,"Unused binary data is retained; no automatic assignment.",286,top+148,muted);
+                        c.text(*m_font,"Edit a separate model copy. Original media and actors are unchanged.",286,top+100,muted);
+                        c.text(*m_font,"New clip name (rename only):",286,top+120,text);
+                        studioButton(c,286,top+140,708,24,studioField,m_mediaClipNaming?accent:studioBorder);
+                        c.text(*m_font,m_mediaNewClipName.empty()?"Enter new name (1-23 characters)":m_mediaNewClipName.c_str(),292,top+143,m_mediaNewClipName.empty()?muted:text);
+                        studioButton(c,286,top+188,230,22,studioRaised,studioBorder);
+                        studioButton(c,524,top+188,230,22,studioRetargetExport::validMediaClipName(m_mediaNewClipName)?studioRaised:studioField,studioBorder);
+                        studioButton(c,762,top+188,232,22,studioRaised,studioBorder);
+                        c.text(*m_font,"Isolate clip as copy",401,top+190,text,Align::Center);
+                        c.text(*m_font,"Rename in copy",639,top+190,text,Align::Center);
+                        c.text(*m_font,"Remove from copy",878,top+190,text,Align::Center);
                         studioButton(c,286,top+220,344,22,studioRaised,studioBorder);
-                        studioButton(c,634,top+220,176,22,studioRaised,studioBorder);
-                        studioButton(c,814,top+220,180,22,studioRaised,studioBorder);
-                        c.text(*m_font,"Isolate clip as copy",458,top+222,text,Align::Center);
-                        c.text(*m_font,"Browse clips",722,top+222,text,Align::Center);
-                        c.text(*m_font,"Close",904,top+222,text,Align::Center);
+                        studioButton(c,634,top+220,360,22,studioRaised,studioBorder);
+                        c.text(*m_font,"Browse clips",458,top+222,text,Align::Center);
+                        c.text(*m_font,"Close",814,top+222,text,Align::Center);
                         c.clip(286,top+248,708,24);c.text(*m_font,m_status.c_str(),286,top+250,muted);c.noClip();
                     }
                 }

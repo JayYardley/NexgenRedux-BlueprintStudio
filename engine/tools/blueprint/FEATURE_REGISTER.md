@@ -1269,3 +1269,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Media clip isolation (development)
 
 - Exact 18ee703 Quick 47929162722 and Windows 47929162654 passed. Extend Media clip selection with a detail view and explicit Isolate clip as copy; create a numbered shared GLB containing only the chosen native animation, retaining geometry, rig, accessors and binary payload. Reject unknown extension index dependencies, invalid selections and mismatched native reload keys; verify file readback, never overwrite originals. Regression isolates selected named clip and original Walk separately, reloads and verifies selected keys and unchanged input. No automatic actor assignment, unused buffer pruning, in-place rename/delete, catalogue or numbered release. Exact CI and interactive acceptance pending.
+
+
+### Media animation rename/remove copies (development)
+
+- Exact 6f24a35 Quick 47930813228 and Windows 47930813252 passed. Extend Media clip detail with native rename and removal in separate model copies; original assets and references unchanged. Validate 23-character names and collisions; preserve and verify every retained clip in original order, including native channels, bone hierarchy and mesh indices. Remove last animation by omitting the empty animation array. Regression covers invalid and colliding names, rename reload, removal reload and unchanged input. Existing isolation remains default. No in-place deletion, reference rewriting, binary pruning, catalogue or numbered release. Exact CI and interactive acceptance pending.

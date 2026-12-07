@@ -171,3 +171,7 @@ Full and range exports must reload with the new clip at the appended index and m
 
 ### Isolate existing clips from Media
 Select a clip in the model's Media animation browser to open its detail view. Isolate clip as copy saves a numbered shared:model/clip-N.glb with only that animation. It preserves the model's JSON structure apart from the animation array and buffer padding length, retains binary data including unused keys, and verifies native reload and every selected channel key. Supports project-owned GLB/glTF/FBX via the existing importer, subject to the self-contained GLB and 64 MiB limits; extensions are refused rather than remapping unknown animation indices. Original media, other clips in the original, and actor settings are unchanged. Browse clips returns to selection; Close/Escape returns to Media.
+
+
+### Rename or remove a clip in a derived model
+Media clip details now offer Rename in copy and Remove from copy alongside Isolate. Rename accepts 1-23 ASCII letters, digits, hyphens or underscores and rejects names already used by a different native clip. Removal can leave a model with no animations. Both save a separate numbered shared GLB and verify every retained native animation key in order. The original model, actors and graph bindings are not edited; unused binary data remains and unknown glTF extensions are still refused. Click the new name field, type, then Enter or click outside to finish editing; Escape exits name entry. Select the desired copy action explicitly.

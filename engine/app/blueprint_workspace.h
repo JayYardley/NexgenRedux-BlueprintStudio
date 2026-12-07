@@ -335,7 +335,8 @@ namespace nx
         bool m_retargetClipBrowser=false,m_retargetClipsOnly=false;
         StudioRetargetClipPage m_retargetClipPage;
         std::string m_retargetClipQuery;
-        std::string m_mediaAnimationPath,m_mediaAnimationReference,m_mediaSelectedClipName;
+        std::string m_mediaAnimationPath,m_mediaAnimationReference,m_mediaSelectedClipName,m_mediaNewClipName;
+        bool m_mediaClipNaming=false;
         int m_mediaSelectedClip=-1;
         bool m_retargetClipTyping=false;
         void releaseRetargetSourceMesh();

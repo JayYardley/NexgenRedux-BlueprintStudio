@@ -439,6 +439,24 @@ NX_TEST(nativeRetargetExportRoundTrip)
                 destroy(single);
                 NX_EXPECT(r.platform.files[namedPath]==namedFile&&named->animations.count()==2);
                 NX_EXPECT(studioRetargetExport::saveIsolated(r.platform,doc.assetRoot,namedPath,*named,0,result,error)&&result=="shared:model/clip-2.glb | Clip: Walk");
+                using Edit=studioRetargetExport::ClipCopyEdit;
+                NX_EXPECT(!studioRetargetExport::saveIsolated(r.platform,doc.assetRoot,namedPath,*named,1,result,error,Edit::Rename,"Walk"));
+                NX_EXPECT(!studioRetargetExport::saveIsolated(r.platform,doc.assetRoot,namedPath,*named,1,result,error,Edit::Rename,"bad/name"));
+                NX_EXPECT(studioRetargetExport::saveIsolated(r.platform,doc.assetRoot,namedPath,*named,1,result,error,Edit::Rename,"Sprint"));
+                NX_EXPECT(result=="shared:model/clip-3.glb | Clip: Sprint");
+                const auto renamedFile=r.platform.files["own/"+doc.assetRoot+"/_global/model/clip-3.glb"];
+                auto* renamedModel=loadModel(reinterpret_cast<const u8*>(renamedFile.data()),renamedFile.size(),"rename.glb");
+                NX_EXPECT(renamedModel&&renamedModel->animations.count()==2&&renamedModel->findAnimation("Walk")==0&&renamedModel->findAnimation("Sprint")==1);
+                if(renamedModel&&renamedModel->animations.count()==2)
+                    NX_EXPECT(studioRetargetExport::verifyChannels(*renamedModel,renamedModel->animations[1],*named,named->animations[1],false));
+                destroy(renamedModel);
+                NX_EXPECT(studioRetargetExport::saveIsolated(r.platform,doc.assetRoot,namedPath,*named,0,result,error,Edit::Remove));
+                NX_EXPECT(result=="shared:model/clip-4.glb | Removed: Walk");
+                const auto removedFile=r.platform.files["own/"+doc.assetRoot+"/_global/model/clip-4.glb"];
+                auto* removedModel=loadModel(reinterpret_cast<const u8*>(removedFile.data()),removedFile.size(),"remove.glb");
+                NX_EXPECT(removedModel&&removedModel->animations.count()==1&&removedModel->findAnimation("RT_Walk-fast_2")==0);
+                destroy(removedModel);
+                NX_EXPECT(r.platform.files[namedPath]==namedFile&&named->animations.count()==2);
                 std::vector<u8> renamed;
                 std::string unique;
                 NX_EXPECT(studioRetargetExport::appendClip(reinterpret_cast<const u8*>(namedFile.data()),namedFile.size(),*named,*full,renamed,unique,error,"Walk-fast_2")&&unique=="RT_Walk-fast_2_1");
