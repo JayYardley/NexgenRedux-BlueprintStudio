@@ -328,13 +328,16 @@ namespace nx
         StudioRetargetDraft m_retargetDraft;
         StudioRetargetPreview m_retargetPreview;
         bool m_retargetPreviewMode=false,m_retargetBuild=false,m_retargetScrub=false;
-        bool m_retargetMeshMode=false,m_retargetMeshDrawn=false;
+        bool m_retargetMeshMode=false,m_retargetMeshDrawn=false,m_retargetSourceDrawn=false;
+        World* m_retargetSourceWorld=nullptr;
+        u32 m_retargetSourceEntity=0;
         u32 m_retargetClip=0;
         bool m_retargetClipBrowser=false,m_retargetClipsOnly=false;
         StudioRetargetClipPage m_retargetClipPage;
         std::string m_retargetClipQuery;
         std::string m_mediaAnimationPath,m_mediaAnimationReference;
         bool m_retargetClipTyping=false;
+        void releaseRetargetSourceMesh();
         void clearRetargetPlayback();
         std::string m_retargetStatus,m_retargetProfileVariant;
         bool m_retargetProfileTyping=false,m_retargetProfileBrowser=false;

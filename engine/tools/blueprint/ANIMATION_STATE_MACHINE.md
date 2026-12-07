@@ -136,3 +136,6 @@ The mapping panel has a profile-name field beside Save/Load. Blank selects the o
 
 ### Browse saved profiles
 Use Browse beside Save/Load to list candidate profile names for the current ordered skeleton pair. Select the default or a named variant, then click Load profile to validate and apply it. The filename list is sorted, limited to 256 names, and paged; it does not certify file contents. Escape/Close leaves the mapping unchanged. No deletion or automatic load.
+
+### Side-by-side skinned comparison
+In Retarget Preview, enable Skinned mesh to view the original donor and baked destination at the same playhead. Both use private editor-only pose scopes; orbit and zoom use a common orientation and source distance scaled by model radius. If the source mesh cannot be created or the viewport is narrow, keep destination-only preview; if the destination cannot be skinned, show the skeleton comparison. Rendering uses two viewports and has not been interactively qualified. No runtime asset changes.

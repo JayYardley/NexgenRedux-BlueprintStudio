@@ -70,6 +70,7 @@ namespace nx
         OwnedModel m_baked;
         uintptr_t m_target=0,m_source=0;
         u32 m_clip=0;
+        std::string m_sourceRig;
         static uintptr_t identity(const ModelData& m){return reinterpret_cast<uintptr_t>(&m);}
         static bool finite(const Vec3& v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
         static bool skeleton(const ModelData& model,int clip,float seconds,StudioRetargetSkeleton& out)
@@ -108,7 +109,7 @@ namespace nx
         void clear()
         {
             m_baked.reset();m_target=m_source=0;m_clip=0;donor={};destination={};
-            clipName.clear();duration=time=0;playing=false;
+            clipName.clear();m_sourceRig.clear();duration=time=0;playing=false;
         }
         bool matches(const ModelData& target,const ModelData& source,u32 clip) const
         {return ready()&&m_target==identity(target)&&m_source==identity(source)&&m_clip==clip;}
@@ -165,13 +166,22 @@ namespace nx
             if(!skeleton(source,static_cast<int>(clip),0,left)||!skeleton(*baked,0,0,right))
             {error="Invalid evaluated skeleton.";return false;}
             donor=left;destination=right;duration=a.length;clipName=a.name;
-            m_target=identity(target);m_source=identity(source);m_clip=clip;m_baked.ptr=baked.release();
+            m_target=identity(target);m_source=identity(source);m_clip=clip;m_sourceRig=studioRetargetRigKey(source);m_baked.ptr=baked.release();
             error.clear();return true;
         }
         const ModelData* bakedModel(const ModelData& target) const
         {
             BonePose locals[kModelBones];
             return destinationLocals(target,locals)?m_baked.ptr:nullptr;
+        }
+        bool sourceLocals(const ModelData& source,BonePose (&out)[kModelBones]) const
+        {
+            if(!ready()||m_source!=identity(source)||!source.bones.count()||source.bones.count()>kModelBones||
+                m_clip>=source.animations.count()||studioRetargetRigKey(source)!=m_sourceRig)return false;
+            const auto& clip=source.animations[m_clip];
+            if(!memchr(clip.name,0,sizeof(clip.name))||clipName!=clip.name||clip.length!=duration||
+                clip.first>source.channels.count()||clip.count>source.channels.count()-clip.first)return false;
+            source.sample(static_cast<int>(m_clip),time,out);return true;
         }
         bool destinationLocals(const ModelData& target,BonePose (&out)[kModelBones]) const
         {

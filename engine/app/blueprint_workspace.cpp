@@ -6807,8 +6807,14 @@ namespace nx
         {saveActorTab();m_actorEditor=false;m_assetBrowser=false;releasePlacementPreview();selectGraph(i);m_status=construction?"Construction runs at actor spawn, before Start.":"Actor event graph. Return to viewport with the Actor viewport tab.";return;}
         m_status="Class graph not found.";
     }
+    void BlueprintWorkspace::releaseRetargetSourceMesh()
+    {
+        if(m_retargetSourceWorld){destroy(m_retargetSourceWorld);m_retargetSourceWorld=nullptr;}
+        m_retargetSourceEntity=0;m_retargetSourceDrawn=false;
+    }
     void BlueprintWorkspace::clearRetargetPlayback()
     {
+        releaseRetargetSourceMesh();
         m_retargetPreview.clear();m_retargetPreviewMode=m_retargetBuild=m_retargetScrub=false;m_retargetMeshMode=m_retargetMeshDrawn=false;m_retargetClip=0;
         m_retargetClipBrowser=m_retargetClipsOnly=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();
     }
@@ -7039,6 +7045,26 @@ namespace nx
                 else if(m_retargetPreview.ready()&&!m_retargetPreview.advance(donor,dt))
                 {m_retargetPreview.clear();m_retargetStatus="Preview sampling failed.";}
             }
+            BonePose sourceLocals[kModelBones];
+            const bool canSkin=m_retargetMeshMode&&model->weights.count()&&donor.weights.count()&&
+                s.host&&s.solids&&m_retargetPreview.sourceLocals(donor,sourceLocals);
+            if(!canSkin)releaseRetargetSourceMesh();
+            else
+            {
+                const auto* current=m_retargetSourceWorld?m_retargetSourceWorld->space().getAppearance(m_retargetSourceEntity):nullptr;
+                if(m_retargetSourceWorld&&(!current||current->model!=asset))releaseRetargetSourceMesh();
+                if(!m_retargetSourceWorld)
+                {
+                    m_retargetSourceWorld=create<World>(MemTag::Scene,*s.assets,*s.host,"blueprint-retarget-source",16,0);
+                    if(m_retargetSourceWorld)
+                    {
+                        auto& space=m_retargetSourceWorld->space();space.init(s.solids);
+                        m_retargetSourceEntity=m_retargetSourceWorld->spawn({});
+                        if(m_retargetSourceEntity)space.setModel(m_retargetSourceEntity,asset);
+                        if(!m_retargetSourceEntity||!space.getAppearance(m_retargetSourceEntity))releaseRetargetSourceMesh();
+                    }
+                }
+            }
             s.assets->release(asset);return inside||m_retargetScrub;
         }
         else
@@ -7131,6 +7157,7 @@ namespace nx
             }
             m_actorAnimationBone=static_cast<int>(m_retargetRow);
         }
+        if(!m_retargetPreview.ready()||!m_retargetMeshMode)releaseRetargetSourceMesh();
         s.assets->release(asset);
         return inside;
     }
@@ -7189,7 +7216,7 @@ namespace nx
             c.text(*m_font,"Rebuild preview",a+6+halfButton*0.5f,top+187,text,Align::Center);
             studioButton(c,a+6+halfButton,top+184,halfButton-3,24,m_retargetMeshMode?studioSelected:studioRaised,m_retargetMeshMode?accent:studioBorder);
             c.text(*m_font,m_retargetMeshMode?"Skeletons":"Skinned mesh",a+6+halfButton*1.5f,top+187,text,Align::Center);
-            c.text(*m_font,m_retargetMeshMode?(m_retargetMeshDrawn?"Destination mesh | Orbit / zoom | Preview only":"Mesh unavailable; showing skeleton comparison."):"Private skeleton comparison | Preview only",a+6,top+220,muted);
+            c.text(*m_font,m_retargetMeshMode?(m_retargetSourceDrawn?"Source and retargeted mesh | Shared time | Orbit / zoom":m_retargetMeshDrawn?"Destination mesh only | Source unavailable":"Mesh unavailable; showing skeleton comparison."):"Private skeleton comparison | Preview only",a+6,top+220,muted);
             const float exportWidth=(width-12)/3.f;
             const char* exports[]={"Export GLB","Export & assign","Assign + startup clip"};
             for(int i=0;i<3;++i)
@@ -8533,7 +8560,7 @@ namespace nx
         }
         button(8,kBottom-90,kLeft-16,"+ Add box trigger");button(8,kBottom-60,kLeft-16,"+ Add box child");button(8,kBottom-30,kLeft-16,"+ Add camera child");
         const float top=kTop+44;
-        m_retargetMeshDrawn=false;
+        m_retargetMeshDrawn=m_retargetSourceDrawn=false;
         if(m_placementWorld)
         {
             auto& space=m_placementWorld->space();const float d=m_placementDistance;
@@ -8550,7 +8577,36 @@ namespace nx
                 Space::EditorPoseScope pose(space,wantsMesh?id:0,wantsMesh?model:nullptr,wantsMesh?locals:nullptr,wantsMesh?model->bones.count():0);
                 m_retargetMeshDrawn=static_cast<bool>(pose);
                 const float bottom=m_retargetMeshDrawn?kBottom-278:kBottom;
-                drawLitPreview(space,c,kLeft,top,right-kLeft,bottom-top,true);m_placementReady=true;
+                const float width=right-kLeft;
+                if(m_retargetMeshDrawn&&m_retargetSourceWorld&&width>=240.f)
+                {
+                    auto& sourceSpace=m_retargetSourceWorld->space();
+                    const auto* source=studioAnimationModel(sourceSpace.getAppearance(m_retargetSourceEntity));
+                    BonePose sourceLocals[kModelBones];
+                    if(source&&source->weights.count()&&std::isfinite(source->radius)&&std::isfinite(model->radius)&&
+                        m_retargetPreview.sourceLocals(*source,sourceLocals))
+                    {
+                        Space::EditorPoseScope sourcePose(sourceSpace,m_retargetSourceEntity,source,sourceLocals,source->bones.count());
+                        if(sourcePose)
+                        {
+                            const float half=width*0.5f;
+                            const float ratio=std::clamp(source->radius,0.05f,10000.f)/std::clamp(model->radius,0.05f,10000.f);
+                            const float distance=std::clamp(d*ratio,0.1f,40000.f);
+                            const float sh=distance*std::cos(m_actorPitch);
+                            const Vec3 center=source->middle;
+                            sourceSpace.setCamera(center+Vec3(std::sin(m_placementYaw)*sh,distance*std::sin(m_actorPitch),std::cos(m_placementYaw)*sh),center,55);
+                            sourceSpace.setFar(std::max(400.f,distance*4.f));sourceSpace.setShadows(0,0);
+                            sourceSpace.draw(c,kLeft,top,half-2,bottom-top);
+                            drawLitPreview(space,c,kLeft+half+2,top,half-2,bottom-top,true);
+                            c.rect(kLeft+half-2,top,4,bottom-top,studioBorder);
+                            c.text(*m_font,"SOURCE",kLeft+10,top+8,accent);
+                            c.text(*m_font,"RETARGETED",kLeft+half+12,top+8,accent);
+                            m_retargetSourceDrawn=true;
+                        }
+                    }
+                }
+                if(!m_retargetSourceDrawn)drawLitPreview(space,c,kLeft,top,width,bottom-top,true);
+                m_placementReady=true;
             }
             c.clip(kLeft,top,right-kLeft,(m_retargetMeshDrawn?kBottom-278:kBottom)-top);
             if(selectedEntity&&!m_retargetMeshDrawn)

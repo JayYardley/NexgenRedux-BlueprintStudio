@@ -1225,3 +1225,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Retarget profile discovery (development)
 
 - Add explicit Browse action for saved default/named profiles in shared project media. Filter by current ordered skeleton-pair filename key and valid variant slug, deduplicate/sort and cap at 256 names, display six rows with scroll/page navigation. Selecting a filename only fills the name field; Load remains explicit and validates full variant/rig contents transactionally. No automatic load, deletion or overwrite. Native regression covers unrelated/reversed rig names, nested paths, invalid suffixes and duplicates. Prior c641a76 Quick 47922730521 passed; Windows 47922730522 pending at preparation. Exact CI and interactive acceptance pending; no numbered release.
+
+### Side-by-side retarget mesh preview (development)
+
+- Add source mesh in a private native preview world, scoped donor bone locals sampled at the same validated clip time as the destination bake. Render beside the existing destination viewport when both weighted meshes and sufficient width are available; share orbit/zoom and normalize camera distance by model radius. Preserve destination-only and skeleton fallbacks; release source world on reset, mesh disable or invalid preview. Source local regression covers sampling, model identity and hierarchy mismatch. Prepared atop d21497e profile discovery; prior c641a76 Quick passed, Windows pending. Exact CI, graphical correctness and hardware performance acceptance pending; no release or runtime catalogue changes.

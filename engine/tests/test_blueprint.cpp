@@ -180,6 +180,11 @@ NX_TEST(nativeRetargetPrivatePreview)
     BonePose bakedLocals[kModelBones];
     NX_EXPECT(preview.destinationLocals(to,bakedLocals)&&fabsf(bakedLocals[0].place.x-0.5f)<0.002f);
     NX_EXPECT(!preview.destinationLocals(from,bakedLocals));
+    BonePose sourceLocals[kModelBones];
+    NX_EXPECT(preview.sourceLocals(from,sourceLocals)&&fabsf(sourceLocals[0].place.x-0.5f)<0.002f);
+    NX_EXPECT(!preview.sourceLocals(to,sourceLocals));
+    from.bones[2].parent=0;NX_EXPECT(!preview.sourceLocals(from,sourceLocals));from.bones[2].parent=1;
+    NX_EXPECT(preview.sourceLocals(from,sourceLocals));
     const auto* baked=preview.bakedModel(to);
     NX_EXPECT(baked&&baked->animations.count()==1&&!preview.bakedModel(from));
     // Minimal embedded GLB fixture exercises real animation chunk construction.
