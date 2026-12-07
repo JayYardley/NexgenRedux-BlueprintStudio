@@ -64,6 +64,8 @@ namespace nx
     }
 
     // The engine stores blend time as normalized gait phase, not seconds.
+    // This editor authors the normalized one-dimensional subset of native blends.
+    // -2 is the current native blend; -3 is only an outgoing transition track.
     inline bool studioBlendAvailable(const ModelData* model,u32 a,u32 b)
     {
         if(!model||a==b||a>255||b>255||a>=model->animations.count()||b>=model->animations.count())return false;
@@ -74,11 +76,11 @@ namespace nx
 
     inline bool studioBlendLayout(const ModelData* model,const Moves& m)
     {
-        if(m.blendCount<2||m.blendCount>Moves::kBlends||m.blendAt[0]!=0||m.blendAt[m.blendCount-1]!=1)return false;
-        for(u32 i=1;i<m.blendCount;++i)
+        if(m.blends.plane||m.blends.count<2||m.blends.count>Moves::kBlends||m.blends.at[0]!=0||m.blends.at[m.blends.count-1]!=1)return false;
+        for(u32 i=1;i<m.blends.count;++i)
         {
-            if(!std::isfinite(m.blendAt[i])||m.blendAt[i]<=m.blendAt[i-1])return false;
-            for(u32 j=0;j<i;++j)if(!studioBlendAvailable(model,m.blend[j],m.blend[i]))return false;
+            if(!std::isfinite(m.blends.at[i])||m.blends.at[i]<=m.blends.at[i-1])return false;
+            for(u32 j=0;j<i;++j)if(!studioBlendAvailable(model,m.blends.blend[j],m.blends.blend[i]))return false;
         }
         return true;
     }
@@ -86,10 +88,10 @@ namespace nx
     inline bool studioSeekBlend(Appearance* look,float phase,float weight)
     {
         const auto* model=studioAnimationModel(look);
-        if(!model||!look->moves||look->animation>=-1||!std::isfinite(phase)||!std::isfinite(weight))return false;
+        if(!model||!look->moves||look->animation!=-2||!std::isfinite(phase)||!std::isfinite(weight))return false;
         auto& m=*look->moves;
         if(!studioBlendLayout(model,m))return false;
-        look->time=std::clamp(phase,0.f,1.f);m.blendBy=std::clamp(weight,0.f,1.f);
+        look->time=std::clamp(phase,0.f,1.f);m.blends.by=std::clamp(weight,0.f,1.f);
         look->change=0;look->speed=0;look->bentReady=false;
         return true;
     }
@@ -129,9 +131,9 @@ namespace nx
         }
         bool read(const Appearance* look)
         {
-            if(!look||!look->moves||look->animation>=-1||!studioBlendLayout(studioAnimationModel(look),*look->moves))return false;
-            count=look->moves->blendCount;
-            for(u32 i=0;i<count;++i){clips[i]=look->moves->blend[i];points[i]=look->moves->blendAt[i];}
+            if(!look||!look->moves||look->animation!=-2||!studioBlendLayout(studioAnimationModel(look),*look->moves))return false;
+            count=look->moves->blends.count;
+            for(u32 i=0;i<count;++i){clips[i]=look->moves->blends.blend[i];points[i]=look->moves->blends.at[i];}
             return true;
         }
         bool apply(Space& space,u32 entity,float phase,float weight) const
@@ -189,16 +191,16 @@ namespace nx
     inline float studioBlendDuration(const Appearance* look)
     {
         const auto* model=studioAnimationModel(look);
-        if(!model||!look->moves||look->animation>=-1)return 0;
+        if(!model||!look->moves||look->animation!=-2)return 0;
         const auto& m=*look->moves;
-        if(!studioBlendLayout(model,m)||!std::isfinite(m.blendBy))return 0;
-        const float weight=std::clamp(m.blendBy,0.f,1.f);
-        for(u32 i=1;i<m.blendCount;++i)if(weight<=m.blendAt[i])
+        if(!studioBlendLayout(model,m)||!std::isfinite(m.blends.by))return 0;
+        const float weight=std::clamp(m.blends.by,0.f,1.f);
+        for(u32 i=1;i<m.blends.count;++i)if(weight<=m.blends.at[i])
         {
-            const float a=model->animations[m.blend[i-1]].length,b=model->animations[m.blend[i]].length;
-            return a+(b-a)*(weight-m.blendAt[i-1])/(m.blendAt[i]-m.blendAt[i-1]);
+            const float a=model->animations[m.blends.blend[i-1]].length,b=model->animations[m.blends.blend[i]].length;
+            return a+(b-a)*(weight-m.blends.at[i-1])/(m.blends.at[i]-m.blends.at[i-1]);
         }
-        return model->animations[m.blend[m.blendCount-1]].length;
+        return model->animations[m.blends.blend[m.blends.count-1]].length;
     }
 
     inline bool studioAdvanceBlend(Appearance* look,float delta,bool loop)
@@ -207,7 +209,7 @@ namespace nx
         if(duration<=0||!std::isfinite(delta)||delta<0||!std::isfinite(look->time))return false;
         float phase=look->time+std::min(delta,0.1f)/duration;
         if(loop&&phase>=1)phase=std::fmod(phase,1.f);
-        return studioSeekBlend(look,phase,look->moves->blendBy)&&(loop||phase<1);
+        return studioSeekBlend(look,phase,look->moves->blends.by)&&(loop||phase<1);
     }
 
     // Project each real joint once; skip points behind the camera or outside the viewport.

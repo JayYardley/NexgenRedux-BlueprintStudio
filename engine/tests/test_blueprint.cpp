@@ -265,6 +265,13 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(fabsf(studioBlendDuration(look)-1.5f)<0.001f&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-7)<0.001f);
     NX_EXPECT(studioSeekBlend(look,0.5f,0.5f)&&fabsf(studioBlendDuration(look)-1)<0.001f&&space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
     NX_EXPECT(studioSeekBlend(look,0.5f,0.75f)&&fabsf(studioBlendDuration(look)-2.5f)<0.001f);
+    // The line editor must never reinterpret a native planar blend as a line.
+    look->moves->blends.plane=true;
+    StudioBlendDraft planarDraft;
+    const float planarPhase=look->time,planarWeight=look->moves->blends.by;
+    NX_EXPECT(!planarDraft.read(look)&&studioBlendDuration(look)==0&&!studioSeekBlend(look,0.1f,0.2f));
+    NX_EXPECT(look->time==planarPhase&&look->moves->blends.by==planarWeight&&look->moves->blends.plane);
+    look->moves->blends.plane=false;
     StudioBlendDraft draft;NX_EXPECT(draft.read(look)&&draft.count==3);
     NX_EXPECT(!draft.remove(0)&&!draft.remove(2)&&!draft.move(2,0.2f));
     NX_EXPECT(draft.move(1,0.25f)&&draft.apply(space,entity,0.5f,0.25f));
