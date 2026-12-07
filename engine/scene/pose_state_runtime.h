@@ -4,8 +4,8 @@
 
 namespace nx
 {
-    // Shared immutable model-bound state plans, small independent instance
-    // clocks and a single reusable four-slot evaluation scratch.
+    // Per-actor model-bound state plans, independent instance clocks and a
+    // single reusable four-slot evaluation scratch. Shared model data is immutable.
     struct BoundPoseStateMachine
     {
         const ModelData* model=nullptr;
@@ -61,6 +61,14 @@ namespace nx
     {
         if(parameter>=kPoseParameters||!std::isfinite(value))return false;
         state.parameters[parameter]=value;return true;
+    }
+    // Change the incoming/active state only. Its own bound settings survive
+    // state exit/re-entry, while an outgoing crossfade retains its previous target.
+    inline bool setPoseStateIKTarget(PoseStateInstance& instance,const std::string& nodeId,const Vec3& target,const Vec3& pole)
+    {
+        const auto active=instance.playback.state;
+        if(active>=instance.machine.stateCount||active>=kPoseStates)return false;
+        return setPoseIKTarget(instance.machine.poses[active],nodeId,target,pole);
     }
     inline bool requestPoseState(const BoundPoseStateMachine& machine,PoseStatePlayback& state,unsigned target)
     {

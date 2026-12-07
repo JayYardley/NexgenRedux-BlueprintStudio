@@ -170,6 +170,25 @@ namespace nx
         }
         return false;
     }
+    // Bound graphs belong to one actor. Update the existing step in place:
+    // no new allocation, no shared model mutation and no clock reset.
+    inline bool setPoseIKTarget(BoundPoseGraph& graph,const std::string& nodeId,const Vec3& target,const Vec3& pole)
+    {
+        if(!graph.model||graph.count>kPoseGraphNodes||nodeId.empty()||nodeId.size()>48||
+           !ikFinite(target)||!ikFinite(pole)||
+           std::abs(target.x)>10000.f||std::abs(target.y)>10000.f||std::abs(target.z)>10000.f||
+           std::abs(pole.x)>10000.f||std::abs(pole.y)>10000.f||std::abs(pole.z)>10000.f)return false;
+        for(unsigned i=0;i<graph.count;++i)
+        {
+            auto& step=graph.steps[i];
+            if(step.kind==PoseGraphKind::TwoBoneIK&&step.nodeId==nodeId)
+            {
+                step.ikTarget=target;step.ikPole=pole;return true;
+            }
+        }
+        return false;
+    }
+
     struct PoseGraphInstance
     {
         BoundPoseGraph graph;

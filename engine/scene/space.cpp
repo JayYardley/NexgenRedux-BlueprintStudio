@@ -1066,6 +1066,18 @@ float4 effect(float2 uv, float4 color)
         if(restarted)a->bentReady=false;
         return restarted;
     }
+    bool Space::actorPoseIKTarget(u32 id,const std::string& nodeId,const Vec3& target,const Vec3& pole)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->model||!a->model->model)return false;
+        bool changed=false;
+        if(a->poseState&&a->poseState->machine.model==a->model->model)
+            changed=setPoseStateIKTarget(*a->poseState,nodeId,target,pole);
+        else if(a->poseGraph&&a->poseGraph->graph.model==a->model->model)
+            changed=setPoseIKTarget(a->poseGraph->graph,nodeId,target,pole);
+        if(changed)a->bentReady=false;
+        return changed;
+    }
     bool Space::actorRequestPoseState(u32 id,const char* state)
     {
         auto* a=getAppearance(id);
