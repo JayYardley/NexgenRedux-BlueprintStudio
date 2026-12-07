@@ -3426,7 +3426,7 @@ float4 effect(float2 uv, float4 color)
     void Space::updateReflectionProbe(Canvas& canvas,gpu::Device& device)
     {
         // Never allocate capture memory on original Xbox or nested target draws.
-        if(m_probeCapturing||canvas.inTarget()||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
+        if(m_baking||m_probeCapturing||canvas.inTarget()||!device.seesDepth()||m_editorOrthoHalfHeight>0||m_ortho>0)return;
         using namespace reflectionProbe;
         struct Candidate {u32 owner=0;Vec3 position,half;float weight=0,ambient=0,refresh=0,radius=0;};
         Candidate selected[2];
@@ -4131,7 +4131,7 @@ float4 effect(float2 uv, float4 color)
         const bool readsDepth = view.skinMarked || look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0 || m_planet.airy(device);
         const bool smooth = antialias == Antialias::Msaa && !readsDepth && !m_baking && device.beginSmooth(4);
         device.beginView(view);
-        if (m_editorOrthoHalfHeight<=0 && (m_hasSky || (m_editorSky && (!m_skyPicture || !m_skyPicture->ready || m_skyPicture->failed))) && !device.drawSky())
+        if (m_editorOrthoHalfHeight<=0 && (m_hasSky || (!capture && m_editorSky && (!m_skyPicture || !m_skyPicture->ready || m_skyPicture->failed))) && !device.drawSky())
         {
             // A dome around the camera, coloured by how high each part of it is.
             const gpu::Color colors[3] = { m_skyTop, m_skyHorizon, m_sunColor };
@@ -4179,7 +4179,7 @@ float4 effect(float2 uv, float4 color)
         }
         // Render the authoring reference as actual world geometry, not a
         // 2D Canvas overlay. Opaque meshes can occlude it through the depth buffer.
-        if(m_editorGrid&&!m_probeCapturing)
+        if(m_editorGrid&&!capture)
         {
             if(!m_editorGridMesh)
             {
@@ -4250,7 +4250,7 @@ float4 effect(float2 uv, float4 color)
             }
         }
         drawWater(view);
-        if(!m_probeCapturing)drawMists(view, frustum);
+        if(!capture)drawMists(view, frustum);
         if (view.shadowStrength <= 0 && m_shadowStrength > 0)
         {
             drawBlobs(view, frustum);
