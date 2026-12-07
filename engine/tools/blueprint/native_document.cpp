@@ -4182,6 +4182,8 @@ namespace nx
                 // links and values remain valid, with native defaults for new pins.
                 if(kind=="api:Space:Space::join:Entity@,Entity@,Vec3")kind="api:Space:Space::join:Entity@,Entity@,Vec3,float";
                 if(kind=="api:Space:Space::hinge:Entity@,Entity@,Vec3,Vec3")kind="api:Space:Space::hinge:Entity@,Entity@,Vec3,Vec3,float,float";
+                // The optional sky fallback defaults to zero, preserving legacy SSR.
+                if(kind=="api:Space:Space::reflections:float")kind="api:Space:Space::reflections:float,float";
                 const float x=n["x"].number(),y=n["y"].number();
                 if(!validText(n["id"])||!blueprintSpec(kind)||!context(g.name,kind,g.owner)||!n["x"].isNumber()||!n["y"].isNumber()||
                     !coordinate(x)||!coordinate(y)||!ids.emplace(n["id"].text(),g.nodes.size()).second||

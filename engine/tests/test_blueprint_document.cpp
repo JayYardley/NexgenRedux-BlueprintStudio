@@ -2131,6 +2131,25 @@ NX_TEST(nativeOldJointNodeIdsMigrate)
     NX_EXPECT(copy.graphs[0].nodes[2].kind=="api:Space:Space::hinge:Entity@,Entity@,Vec3,Vec3,float,float");
 }
 
+NX_TEST(nativeOldReflectionNodeIdMigrates)
+{
+    BlueprintDocument doc;doc.create();std::string error,bytes,source,expected;
+    const std::string current="api:Space:Space::reflections:float,float",legacy="api:Space:Space::reflections:float";
+    if(!doc.addNode(0,current,0,0,error)||!doc.connect(0,0,"then",1,"in",error)||
+        !doc.setInputValue(0,1,"strength","0.75",error)||!doc.serialize(bytes,error)||!compileBlueprint(doc,expected,error))
+    {NX_ERROR("Reflection migration setup: %s",error.c_str());NX_EXPECT(false);return;}
+    const auto at=bytes.find(current);
+    NX_EXPECT(at!=std::string::npos);if(at==std::string::npos)return;
+    bytes.replace(at,current.size(),legacy);
+    BlueprintDocument copy;
+    if(!copy.load(bytes.data(),bytes.size(),error))
+    {NX_ERROR("Reflection migration: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(copy.graphs[0].nodes[1].kind==current);
+    NX_EXPECT(compileBlueprint(copy,source,error)&&source==expected);
+    NX_EXPECT(source.find("Space::reflections(")!=std::string::npos);
+    NX_EXPECT(copy.serialize(bytes,error)&&bytes.find(current)!=std::string::npos);
+}
+
 NX_TEST(nativeImportUpstreamHandleAndBlendWorkflows)
 {
     const char* script=R"AS(

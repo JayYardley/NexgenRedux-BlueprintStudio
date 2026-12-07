@@ -912,7 +912,7 @@ namespace nx
             chain(lighting,sky,sun);wire(lighting,sunlight,"result",sun,"color");val(lighting,sun,"direction","0.5,0.75,0.35");
             const auto ambSky=tint("0.48,0.57,0.7,1","0.09,0.12,0.2,1",1420,720),ambGround=tint("0.27,0.29,0.34,1","0.04,0.05,0.08,1",1780,720),ambient=add(lighting,"api:Space:Space::ambient:Color,Color",3580,60);
             chain(lighting,sun,ambient);wire(lighting,ambSky,"result",ambient,"sky");wire(lighting,ambGround,"result",ambient,"ground");
-            const auto strength=add(lighting,"select:float",340,940),reflections=add(lighting,"api:Space:Space::reflections:float",3940,60);
+            const auto strength=add(lighting,"select:float",340,940),reflections=add(lighting,"api:Space:Space::reflections:float,float",3940,60);
             wire(lighting,reflection,"value",strength,"condition");val(lighting,strength,"true","0.75");val(lighting,strength,"false","0");chain(lighting,ambient,reflections);wire(lighting,strength,"result",reflections,"strength");
             const auto turns=add(lighting,"multiply:float",700,940),orbit=add(lighting,"math:orbit-position",1060,940),lampRef=variable(lighting,"lamp",false,1420,940),move=add(lighting,"api:Entity:set_place:Entity@,Vec3",4300,60);
             wire(lighting,elapsed,"value",turns,"a");val(lighting,turns,"b","0.12");wire(lighting,turns,"result",orbit,"turns");val(lighting,orbit,"center","0,0,0");val(lighting,orbit,"radius","5");val(lighting,orbit,"height","3");
