@@ -35,3 +35,7 @@ New pushes to an integration branch cancel its older upstream-sync run, so corre
 See [XEMU_EVIDENCE.md](XEMU_EVIDENCE.md). Keep this isolated from Quick/Windows development and release publication; it consumes an existing Xbox package on a separately configured trusted runner. Capture failures and suspected visual anomalies retain diagnostic evidence. No physical Xbox or guest boot acceptance is inferred. The normal workflow cadence is unchanged.
 
 The recommended test disk is the [Copyright-Free Xbox HDD Image](https://github.com/xemu-project/xemu-hdd-image/releases), credited to the xemu project, Matt Borgerson (mborgerson) and contributors. The operator supplies MCPX/BIOS separately; keep all emulator inputs outside repository artifacts.
+
+
+### In-Studio update checks
+Help > Check for updates and the Project Library button query the fork's published beta releases asynchronously. The packaged Studio beta identity comes from the numbered CI branch, separately from Redux's VERSION; local builds without that identity are reported as unversioned. Choose the latest compatible desktop package numerically (Windows-only releases do not supersede macOS/Linux packages). Cancel via the same button; a 25-second UI deadline releases a stalled request. Confirm the official archive download, save projects and close both Studio and Redux before manual replacement; preserve project/media backups and check SHA256SUMS.txt on the release page. This stage does not silently install, restart or overwrite any files. Full release gates are unchanged.

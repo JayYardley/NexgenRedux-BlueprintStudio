@@ -3,6 +3,10 @@
 #include <cstdlib>
 #include <angelscript.h>
 #include "app/blueprint_workspace.h"
+#include "app/studio_update.h"
+#include "base/version.h"
+#include "net/net.h"
+#include "platform/machines.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_assets.h"
 #include "studio_deploy_embedded.h"
@@ -358,6 +362,7 @@ namespace nx
 
     void BlueprintWorkspace::close(Services& s)
     {
+        if(m_updateRequest){m_updateRequest->release();m_updateRequest=nullptr;}
         releasePosePreview();
         closeForestPreview();
         releaseSceneTexturePicker(s);
@@ -468,6 +473,82 @@ namespace nx
         else NX_ERROR("Blueprint Studio: editor layout could not be saved");
         m_status=previous;
     }
+    namespace
+    {
+        bool openStudioRelease(Platform& platform,const std::string& url)
+        {
+            if(windows::available())return windows::open(url.c_str());
+            if(mac::available())return mac::open(url.c_str());
+            if(linux_::available())return linux_::open(url.c_str());
+            return platform.openOutside(url.c_str());
+        }
+        std::string studioBuildLabel()
+        {
+            return std::string(NX_STUDIO_BETA).empty()?"Local / unversioned build":
+                std::string("Beta ")+NX_STUDIO_BETA+" ("+NX_STUDIO_CHANNEL+")";
+        }
+    }
+    void BlueprintWorkspace::checkStudioUpdates(Services& s)
+    {
+        if(m_updateRequest)
+        {
+            m_updateRequest->release();m_updateRequest=nullptr;
+            m_status="Update check cancelled.";return;
+        }
+        if(!s.net)
+        {m_status="Network unavailable. Check the Studio releases page.";return;}
+        m_updateRequest=create<Request>(MemTag::General,*s.net,studioUpdate::api,"GET",std::string{},"");
+        if(!m_updateRequest){m_status="Could not start update check.";return;}
+        m_updateStarted=s.platform->seconds();
+        m_status="Checking for Studio updates...";
+    }
+    void BlueprintWorkspace::pollStudioUpdates(Services& s)
+    {
+        if(!m_updateRequest)return;
+        if(!m_updateRequest->done())
+        {
+            if(s.platform->seconds()-m_updateStarted>=25.0)
+            {m_updateRequest->release();m_updateRequest=nullptr;m_status="Update check timed out. Retry from Help.";}
+            return;
+        }
+        auto* request=m_updateRequest;m_updateRequest=nullptr;
+        const int status=request->status();
+        if(request->failed()||status!=200)
+        {
+            request->release();
+            m_status=status==403||status==429?"Update service rate limited. Retry later.":"Could not check for updates. Check your connection and retry.";
+            s.platform->showMessage("Studio updates",m_status.c_str(),false);return;
+        }
+        const auto result=studioUpdate::select(request->text(),studioUpdate::platformPackage());
+        request->release();
+        if(!result.valid||result.latest.tag.empty())
+        {m_status="Could not read Studio release information.";s.platform->showMessage("Studio updates",m_status.c_str(),false);return;}
+        const auto& match=result.compatible;
+        if(match.tag.empty())
+        {
+            m_status="No compatible Studio package found. Latest published Beta "+result.latest.beta+".";
+            if(s.platform->showMessage("Studio updates",(m_status+"\nOpen the release list?").c_str(),true))
+                if(!openStudioRelease(*s.platform,studioUpdate::releases))m_status="Could not open the releases page.";
+            return;
+        }
+        studioUpdate::Version current{};
+        const bool known=studioUpdate::parseVersion(NX_STUDIO_BETA,current);
+        const std::string platformNote=result.latest.version>match.version?
+            "\nBeta "+result.latest.beta+" has no matching package; showing latest compatible beta.":"";
+        if(known&&match.version<=current)
+        {
+            m_status="No newer compatible published beta. Latest compatible: "+match.beta+".";
+            s.platform->showMessage("Studio updates",(studioBuildLabel()+"\n"+m_status+platformNote).c_str(),false);return;
+        }
+        m_status=(known?"Update available: Beta ":"Published package: Beta ")+match.beta+".";
+        const std::string details=studioBuildLabel()+"\n"+m_status+platformNote+
+            "\nOpen the official "+studioUpdate::platformPackage()+" download?\nSave your projects and close Studio and Redux before replacing files. Installation is manual.";
+        if(s.platform->showMessage("Studio updates",details.c_str(),true))
+        {
+            if(openStudioRelease(*s.platform,match.url))m_status="Opened official update download. Save and close Studio before installing.";
+            else m_status="Could not open the update download.";
+        }
+    }
     bool BlueprintWorkspace::studioMenuAvailable() const
     {
         return !m_playing&&!m_browsing&&!m_focus&&!m_visualInput&&!m_sceneDeleteConfirm&&!m_tileActive&&m_notice.empty()&&
@@ -483,7 +564,7 @@ namespace nx
         if(group==1)return {"Undo    Ctrl+Z","Redo    Ctrl+Y",graph?"Graph layout and commands":"Graph commands (Graph tab)","Function signature / level events","Toggle public / private","Editor settings..."};
         if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight)),"Hide Unrelated: "+std::string(on(m_hideUnrelated)),"Output Log...","Blueprint Diff..."};
         if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint",std::string("Desktop trace: ")+on(m_traceEnabled),"Inspect Xbox runtime actors..."};
-        return {"Editor controls","About Blueprint Studio (Beta)"};
+        return {"Editor controls","About Blueprint Studio (Beta)",m_updateRequest?"Cancel update check":"Check for updates"};
     }
     bool BlueprintWorkspace::updateStudioMenu(Services& s,float x,float y,bool click)
     {
@@ -611,7 +692,8 @@ namespace nx
             }
         }
         else if(row==0)m_notice="Scene: WASD flies in view direction; Shift accelerates; wheel while flying changes speed; wheel at rest zooms. Right drag looks/orbits; middle drag pans; Space focuses actor; E cycles gizmos. Drag gizmo handles to transform; Shift snaps. Ctrl+S saves, Ctrl+Z/Y undoes/redoes, Ctrl+Shift+P opens floating panels.";
-        else m_notice="Nexgen Redux Blueprint Studio — Beta. Native graph, scene and widget authoring. Keep project backups and test exported projects on the target hardware.";
+        else if(row==1)m_notice="Nexgen Redux Blueprint Studio — "+studioBuildLabel()+". Native graph, scene and widget authoring. Keep project backups and test exported projects on the target hardware.";
+        else if(row==2){checkStudioUpdates(s);return true;}
         if(group==4&&m_actorEditor)leaveActorViewport(false); // shared help dialog uses the main workspace overlay
         return true;
     }
@@ -14135,6 +14217,7 @@ namespace nx
     }
     void BlueprintWorkspace::update(Services& s)
     {
+        pollStudioUpdates(s);
         if(m_focus!=32&&!(m_focus==33&&m_stateTesting)&&m_poseWorld)releasePosePreview();
         if(m_visualInput!=27&&!m_sceneTexturePreviews.empty())releaseSceneTexturePicker(s);
         auto& input = *s.input;
@@ -14834,6 +14917,8 @@ namespace nx
                 else if(click&&in(x,y,510,398,670,438)){m_projectDelete.clear();m_projectDeleteBaseline.clear();}
                 m_left=left;return;
             }
+            if(click&&in(x,y,28,396,250,430))
+            {checkStudioUpdates(s);m_left=left;return;}
             std::string droppedProject;
             if(s.platform->takeDropped(droppedProject))
             {
@@ -16380,6 +16465,8 @@ namespace nx
                 c.roundRect(56,332,16,12,2,accent);c.rect(57,328,8,5,accent);
                 c.text(*m_font,"Nexgen Redux",80,328,text);
                 c.text(*m_font,(std::to_string(m_references.size())+" permanent references").c_str(),40,365,muted);
+                projectButton(28,396,222,m_updateRequest?"Cancel update check":"Check for updates");
+                c.clip(28,434,222,24);c.text(*m_font,studioBuildLabel().c_str(),40,438,muted);c.noClip();
                 c.text(*m_font,pages[m_projectPage],280,122,text);
                 c.line(264,112,264,612,1,{0.20f,0.23f,0.27f,1});
                 if(!m_filePath.empty())projectButton(550,116,100,"Save");

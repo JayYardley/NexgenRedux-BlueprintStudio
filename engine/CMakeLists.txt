@@ -9,6 +9,20 @@ set(NX_COMMIT "")
 if(DEFINED ENV{GITHUB_SHA})
   string(SUBSTRING "$ENV{GITHUB_SHA}" 0 7 NX_COMMIT)
 endif()
+# Published Studio beta identity comes from the verified numbered release branch.
+# Do not confuse it with Redux's engine version, or invent a local build version.
+set(NX_STUDIO_BETA "")
+set(NX_STUDIO_CHANNEL "local")
+if("$ENV{GITHUB_REF_NAME}" MATCHES "^blueprint/beta-([0-9]+([.][0-9]+)?([.][0-9]+)?)(-development|-candidate)?$")
+  set(NX_STUDIO_BETA "${CMAKE_MATCH_1}")
+  if(CMAKE_MATCH_4 STREQUAL "-development")
+    set(NX_STUDIO_CHANNEL "development")
+  elseif(CMAKE_MATCH_4 STREQUAL "-candidate")
+    set(NX_STUDIO_CHANNEL "candidate")
+  else()
+    set(NX_STUDIO_CHANNEL "release")
+  endif()
+endif()
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/base/version.h @ONLY)
 
 # One project for every target. The toolchain decides the platform:

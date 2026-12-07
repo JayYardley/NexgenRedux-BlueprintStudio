@@ -1279,3 +1279,8 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 ### Media clip skeleton transport (development)
 
 - Exact 6657101 Quick 47931917546 passed; Windows 47931917632 running at preparation. Add private skeleton playback to Media clip details with native sampler, Play/Pause, Loop and scrub, copied coordinates and bounded hierarchy/channel validation. No retained model pointer dereference or new GPU/world resources. Keep isolate/rename/remove copy actions and name field available, reset preview on selection changes and close. Regression covers sampling, wrap, endpoint, restart, invalid model/time, cycle and reset. Skinned and morph preview remain outstanding; no numbered release, runtime format or catalogue change. Exact CI and interactive acceptance pending.
+
+
+### Studio update checker (development)
+
+- Exact 771e377 Quick 47932497011 and Windows 47932497210 passed. Add Help > Check for updates and Project Library button with cancelable native asynchronous GitHub release query, 25-second UI timeout, rate-limit/error feedback, platform/architecture-specific published prerelease selection, numeric Studio beta comparison independent of Redux VERSION, and build identity generated from numbered CI branch. Only fixed official fork release asset URLs are accepted; no upstream, draft, development or wrong-platform packages. Explicit user confirmation opens the correct archive in the OS browser; installation remains manual, no automatic executable replacement, no project writes. Regression covers out-of-order beta versions, malformed tags, draft/stable exclusion, malicious URL and Windows-only compatibility fallback. Exact CI, live endpoint and desktop interaction pending. No release requested.

@@ -20,6 +20,7 @@
 #include "tools/blueprint/native_compile.h"
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
+#include "app/studio_update.h"
 #include "app/studio_retarget_draft.h"
 #include "app/studio_retarget_profile.h"
 #include "app/studio_retarget_export.h"
@@ -57,6 +58,33 @@ namespace
     {
         return host.compile("blueprint", "blueprint.as", text, strlen(text));
     }
+}
+
+NX_TEST(nativeStudioUpdateReleaseSelection)
+{
+    studioUpdate::Version a{},b{};
+    NX_EXPECT(studioUpdate::parseVersion("8.95",a)&&studioUpdate::parseVersion("8.9",b)&&a>b);
+    NX_EXPECT(studioUpdate::parseVersion("9",a)&&studioUpdate::parseVersion("8.95.9",b)&&a>b);
+    NX_EXPECT(!studioUpdate::parseVersion("9-development",a)&&!studioUpdate::parseVersion("9.",a)&&
+        !studioUpdate::parseVersion("9.0.1.2",a)&&!studioUpdate::parseVersion("09",a)&&!studioUpdate::parseVersion("9999999",a));
+    const std::string base=studioUpdate::releases;
+    const auto row=[&](const std::string& tag,const std::string& package,bool draft,bool pre,bool safe)
+    {
+        return std::string("{\"tag_name\":\"")+tag+"\",\"draft\":"+(draft?"true":"false")+
+            ",\"prerelease\":"+(pre?"true":"false")+",\"assets\":[{\"name\":\""+package+
+            "\",\"state\":\"uploaded\",\"size\":123,\"browser_download_url\":\""+
+            (safe?base:"https://example.invalid")+"/download/"+tag+"/"+package+"\"}]}";
+    };
+    const std::string prefix="blueprint-studio-beta.";
+    const std::string win="Nexgen-windows-x64.zip",mac="Nexgen-macos-arm64.zip";
+    const auto json="["+row(prefix+"8.9",mac,false,true,true)+","+row(prefix+"8.95",win,false,true,true)+","+
+        row(prefix+"9",win,true,true,true)+","+row(prefix+"10",win,false,false,true)+","+row("v99",win,false,true,true)+","+
+        row(prefix+"8.96",win,false,true,false)+"]";
+    const auto windows=studioUpdate::select(json,win),apple=studioUpdate::select(json,mac);
+    NX_EXPECT(windows.valid&&windows.latest.beta=="8.96"&&windows.compatible.beta=="8.95");
+    NX_EXPECT(apple.valid&&apple.compatible.beta=="8.9"&&apple.compatible.url==base+"/download/"+prefix+"8.9/"+mac);
+    NX_EXPECT(studioUpdate::select(json,"Nexgen-linux-x64.tar.gz").compatible.tag.empty());
+    NX_EXPECT(!studioUpdate::select("invalid",win).valid&&!studioUpdate::select("{}",win).valid);
 }
 
 NX_TEST(nativeStudioAnimationClipScrub)
