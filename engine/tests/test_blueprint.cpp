@@ -462,6 +462,10 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(facial.begin(space,entity,{smileTrack},"Blink")&&facial.apply(space,entity,blinkCurve,0.5f,false));
     NX_EXPECT(fabsf(space.morphWeight(entity,"Smile")-0.8f)<0.001f&&fabsf(space.morphWeight(entity,"Blink")-0.6f)<0.001f);
     NX_EXPECT(facial.apply(space,entity,blinkCurve,0.25f,true)&&fabsf(space.morphWeight(entity,"Smile")-0.3f)<0.001f);
+    NX_EXPECT(facial.toggleMute(0)&&facial.apply(space,entity,blinkCurve,0.5f,false));
+    NX_EXPECT(fabsf(space.morphWeight(entity,"Smile")-0.3f)<0.001f&&fabsf(space.morphWeight(entity,"Blink")-0.6f)<0.001f);
+    NX_EXPECT(facial.toggleMute(0)&&facial.apply(space,entity,blinkCurve,0.5f,false));
+    NX_EXPECT(fabsf(space.morphWeight(entity,"Smile")-0.8f)<0.001f&&!facial.toggleMute(2));
     NX_EXPECT(!facial.apply(space,0,blinkCurve,0.5f,false));
     facial.restore(space,0);
     NX_EXPECT(facial.ownerEntity==entity);

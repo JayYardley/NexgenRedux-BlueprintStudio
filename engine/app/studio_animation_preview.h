@@ -395,7 +395,7 @@ namespace nx
 
     struct StudioMorphPreview
     {
-        struct Track { NamedMorphCurve item; bool held=false; float original=0; };
+        struct Track { NamedMorphCurve item; bool held=false; float original=0; bool muted=false; };
         std::vector<Track> tracks;
         const ModelData* model=nullptr;
         u32 ownerEntity=0;
@@ -431,11 +431,16 @@ namespace nx
             for(size_t i=0;i<tracks.size();++i)
             {
                 const auto& t=tracks[i];const bool current=i+1==tracks.size();
-                if(solo&&!current){ok=restoreTrack(space,entity,t)&&ok;continue;}
+                if(t.muted||(solo&&!current)){ok=restoreTrack(space,entity,t)&&ok;continue;}
                 const float weight=(current?selected:t.item.curve).sample(phase);
                 ok=space.holdMorph(entity,t.item.name.c_str(),weight)&&ok;
             }
             return ok;
+        }
+        bool toggleMute(size_t index)
+        {
+            if(index>=tracks.size())return false;
+            tracks[index].muted=!tracks[index].muted;return true;
         }
         void restore(Space& space,u32 entity)
         {

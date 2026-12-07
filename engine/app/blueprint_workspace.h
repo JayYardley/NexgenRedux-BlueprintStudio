@@ -326,7 +326,8 @@ namespace nx
         MorphCurveDraft m_actorMorphCurve;
         StudioMorphPreview m_actorMorphPreview;
         StudioMorphTransport m_actorMorphTransport;
-        bool m_actorMorphSolo=false;
+        bool m_actorMorphSolo=false,m_actorMorphHasTiming=false,m_actorMorphAutoPlay=false;
+        size_t m_actorMorphMixTrack=0;
         bool m_actorMorphEditing=false,m_actorMorphCurvePlaying=false,m_actorMorphCurveDrag=false,m_actorMorphKeyDrag=false;
         size_t m_actorMorphKey=1,m_actorMorphRevision=0;
         bool m_actorMorphReopen=false,m_actorMorphAppend=false;

@@ -2614,6 +2614,46 @@ namespace nx
         tracks=std::move(next);phase=p;error.clear();return true;
     }
 
+    bool BlueprintDocument::actorMorphTiming(const std::string& id,size_t component,float& duration,bool& loop,bool& autoPlay,std::string& error) const
+    {
+        MorphCurveDraft draft;float phase=0;std::string owner;
+        if(!actorMorphCurve(id,component,"",draft,phase,owner,error))return false;
+        for(const auto& item:graphs)if(item.owner==owner&&item.name=="update")
+            if(item.nodes.size()<12||item.nodes[6].kind!="animation:morph-phase")
+            {error="This legacy controller has no automatic clock.";return false;}
+        for(const auto& item:graphs)if(item.owner==owner&&item.name=="start")
+        {
+            const Field *seconds=nullptr,*repeat=nullptr,*playing=nullptr;
+            for(const auto& field:item.fields)
+            {
+                if(field.name=="morphDuration"&&field.type=="float"&&field.initialized)seconds=&field;
+                if(field.name=="morphLoop"&&field.type=="bool"&&field.initialized)repeat=&field;
+                if(field.name=="morphAutoPlay"&&field.type=="bool"&&field.initialized)playing=&field;
+            }
+            if(!seconds||!repeat||!playing)break;
+            const float value=std::strtof(seconds->value.c_str(),nullptr);
+            if(!std::isfinite(value)||value<=0.f||
+               (repeat->value!="true"&&repeat->value!="false")||(playing->value!="true"&&playing->value!="false"))break;
+            duration=value;loop=repeat->value=="true";autoPlay=playing->value=="true";error.clear();return true;
+        }
+        error="Invalid saved morph clock fields.";return false;
+    }
+
+    bool BlueprintDocument::editActorMorphTiming(const std::string& id,size_t component,float duration,bool loop,bool autoPlay,std::string& error)
+    {
+        if(!std::isfinite(duration)||duration<0.25f||duration>8.f){error="Choose a duration from 0.25 to 8 seconds.";return false;}
+        float previousDuration=0;bool previousLoop=false,previousAuto=false;
+        if(!actorMorphTiming(id,component,previousDuration,previousLoop,previousAuto,error))return false;
+        MorphCurveDraft draft;float phase=0;std::string owner;
+        if(!actorMorphCurve(id,component,"",draft,phase,owner,error))return false;
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        if(!staged.editVariableDeclaration(owner,"field morphDuration:float="+std::to_string(duration),error)||
+           !staged.editVariableDeclaration(owner,std::string("field morphLoop:bool=")+(loop?"true":"false"),error)||
+           !staged.editVariableDeclaration(owner,std::string("field morphAutoPlay:bool=")+(autoPlay?"true":"false"),error))return false;
+        recordGraphList();graphs.swap(staged.graphs);error.clear();return true;
+    }
+
     bool BlueprintDocument::editActorMorphCurve(const std::string& id,size_t component,const std::string& target,const MorphCurveDraft& draft,float phase,size_t& graph,std::string& error)
     {
         MorphCurveDraft previous;float previousPhase=0;std::string owner,keyField;

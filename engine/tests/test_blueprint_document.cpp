@@ -3192,6 +3192,15 @@ NX_TEST(nativeStudioAuthorMorphCurve)
     blink.y[1]=0.6f;NX_EXPECT(again.editActorMorphCurve(actor,0,"Blink",blink,0.2f,graph,error));
     NX_EXPECT(again.actorMorphCurve(actor,0,"Blink",changed,phase,owner,error)&&changed.y==blink.y);
     NX_EXPECT(again.actorMorphCurve(actor,0,"Smile",changed,phase,owner,error)&&changed.y==curve.y);
+    BlueprintDocument timing;
+    NX_EXPECT(timing.load(multi.data(),multi.size(),error));
+    float seconds=0;bool repeats=false,autoplay=true;
+    NX_EXPECT(timing.actorMorphTiming(actor,0,seconds,repeats,autoplay,error)&&seconds==1.f&&repeats&&!autoplay);
+    NX_EXPECT(!timing.editActorMorphTiming(actor,0,0.f,false,true,error));
+    NX_EXPECT(timing.editActorMorphTiming(actor,0,2.f,false,true,error));
+    NX_EXPECT(timing.actorMorphTiming(actor,0,seconds,repeats,autoplay,error)&&seconds==2.f&&!repeats&&autoplay);
+    NX_EXPECT(timing.actorMorphCurve(actor,0,"Blink",changed,phase,owner,error)&&changed.y[1]==0.9f&&phase==0.2f);
+    NX_EXPECT(compileBlueprint(timing,source,error)&&timing.undo()&&timing.serialize(source,error)&&source==multi);
     BlueprintDocument removal;
     NX_EXPECT(removal.load(multi.data(),multi.size(),error));
     MorphCurveDraft brow;brow.y[1]=0.4f;

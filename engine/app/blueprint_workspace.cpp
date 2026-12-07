@@ -6813,7 +6813,7 @@ namespace nx
             return true;
         }
         if(!m_actorAnimationOpen)return false;
-        const float panelLeft=kLeft+8,panelRight=right-8,top=kBottom-(m_actorMorphPanel?(m_actorMorphEditing?244.f:118.f):m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
+        const float panelLeft=kLeft+8,panelRight=right-8,top=kBottom-(m_actorMorphPanel?(m_actorMorphEditing?272.f:118.f):m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
         const bool inside=in(x,y,panelLeft,top,panelRight,kBottom-4);
         const double now=s.platform->seconds();
         const float delta=static_cast<float>(std::clamp(now-m_actorAnimationClock,0.0,0.1));
@@ -6938,6 +6938,27 @@ namespace nx
                     }
                     return true;
                 }
+                if(click&&in(x,y,panelLeft+6,top+238,panelRight-6,top+262))
+                {
+                    const float cell=(panelRight-panelLeft-12)/4.f;
+                    if(cell<=0)return true;
+                    const int action=static_cast<int>((x-panelLeft-6)/cell);
+                    if(action==0&&!m_actorMorphPreview.tracks.empty())
+                        m_actorMorphMixTrack=(m_actorMorphMixTrack+1)%m_actorMorphPreview.tracks.size();
+                    else if(action==1){m_actorMorphPreview.toggleMute(m_actorMorphMixTrack);apply();}
+                    else if(action==2&&m_actorMorphHasTiming)m_actorMorphAutoPlay=!m_actorMorphAutoPlay;
+                    else if(action==3&&m_actorMorphHasTiming)
+                    {
+                        if(m_document.revision()!=m_actorMorphRevision){m_status="Project changed; reopen the morph curve.";return true;}
+                        if(m_document.editActorMorphTiming(m_visualSelection,m_visualComponent,m_actorMorphTransport.duration,
+                           m_actorMorphTransport.loop,m_actorMorphAutoPlay,m_status))
+                        {
+                            m_actorMorphRevision=m_document.revision();
+                            m_status="Runtime clock defaults saved for all instances.";
+                        }
+                    }
+                    return true;
+                }
                 return inside;
             }
             if(m_actorMorphDrag||(click&&in(x,y,a,top+76,z,top+104)))
@@ -6984,7 +7005,9 @@ namespace nx
                     std::vector<NamedMorphCurve> tracks;float savedPhase=0;
                     m_document.actorMorphCurves(m_visualSelection,m_visualComponent,tracks,savedPhase,why);
                     m_actorMorphSolo=false;
-                    m_actorMorphTransport={};
+                    m_actorMorphTransport={};m_actorMorphMixTrack=0;m_actorMorphAutoPlay=false;
+                    m_actorMorphHasTiming=m_document.actorMorphTiming(m_visualSelection,m_visualComponent,
+                        m_actorMorphTransport.duration,m_actorMorphTransport.loop,m_actorMorphAutoPlay,why);
                     if(m_actorMorphAppend&&tracks.size()>=16)
                     {m_actorMorphEditing=false;m_status="Morph controller already has 16 tracks.";return true;}
                     if(!m_actorMorphPreview.begin(space,id,tracks,space.morphName(id,m_actorMorphIndex))||
@@ -7263,7 +7286,7 @@ namespace nx
         const auto id=actorPreviewEntity();auto& space=m_placementWorld->space();
         const auto* model=studioAnimationModel(id?space.getAppearance(id):nullptr);
         if(!model)return;
-        const float top=kTop+44,bottom=kBottom-(m_actorMorphPanel?(m_actorMorphEditing?244.f:118.f):m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
+        const float top=kTop+44,bottom=kBottom-(m_actorMorphPanel?(m_actorMorphEditing?272.f:118.f):m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
         StudioBonePoint points[kModelBones];
         const auto count=studioProjectSkeleton(space,id,points,kLeft,top,right,bottom);
         if(!count||bottom<=top)return;
@@ -7291,7 +7314,7 @@ namespace nx
     void BlueprintWorkspace::drawActorAnimation(Canvas& c,float right)
     {
         if(!m_actorAnimationOpen)return;
-        const float height=m_actorMorphPanel?(m_actorMorphEditing?240.f:114.f):m_actorBlendPlanar?286.f:m_actorBlendPreview?184.f:114.f;
+        const float height=m_actorMorphPanel?(m_actorMorphEditing?268.f:114.f):m_actorBlendPlanar?286.f:m_actorBlendPreview?184.f:114.f;
         const float left=kLeft+8,end=right-8,top=kBottom-height-4,width=end-left;
         if(width<40)return;
         c.rect(left,top,width,height,studioPanel);c.rectLine(left,top,width,height,1,studioBorder);
@@ -7341,6 +7364,19 @@ namespace nx
                     const float xx=left+6+transportCell*static_cast<float>(i);
                     studioButton(c,xx,top+210,transportCell-3,24,studioRaised,studioBorder);
                     c.text(*m_font,transport[i],xx+(transportCell-3)*0.5f,top+213,text,Align::Center);
+                }
+                const bool validMix=m_actorMorphMixTrack<m_actorMorphPreview.tracks.size();
+                const std::string mixLabel=validMix?m_actorMorphPreview.tracks[m_actorMorphMixTrack].item.name:"No track";
+                const char* mixActions[]={mixLabel.c_str(),validMix&&m_actorMorphPreview.tracks[m_actorMorphMixTrack].muted?"Unmute preview":"Mute preview",
+                    m_actorMorphHasTiming?(m_actorMorphAutoPlay?"AutoPlay on":"AutoPlay off"):"No runtime clock",
+                    m_actorMorphHasTiming?"Save timing":"Preview only"};
+                for(unsigned i=0;i<4;++i)
+                {
+                    const float xx=left+6+transportCell*static_cast<float>(i);
+                    studioButton(c,xx,top+238,transportCell-3,24,studioRaised,studioBorder);
+                    c.clip(xx,top+238,transportCell-3,24);
+                    c.text(*m_font,mixActions[i],xx+(transportCell-3)*0.5f,top+241,text,Align::Center);
+                    c.noClip();
                 }
                 c.noClip();return;
             }
