@@ -20,7 +20,7 @@ namespace nx
         std::string nodeId{};
         TwoBoneIKChain ikChain{};
         Vec3 ikTarget{},ikPole{};
-        bool ikWorld=false;
+        bool ikWorld=false,ikSuspended=false;
         float ikMinBend=0,ikMaxBend=180;
     };
     struct BoundPoseGraph
@@ -175,21 +175,24 @@ namespace nx
     }
     // Bound graphs belong to one actor. Update the existing step in place:
     // no new allocation, no shared model mutation and no clock reset.
-    inline bool setPoseIKTarget(BoundPoseGraph& graph,const std::string& nodeId,const Vec3& target,const Vec3& pole,bool world=false)
+    inline bool poseIKPointValid(const Vec3& point)
+    {return ikFinite(point)&&std::abs(point.x)<=10000.f&&std::abs(point.y)<=10000.f&&std::abs(point.z)<=10000.f;}
+
+    inline BoundPoseStep* findPoseIKStep(BoundPoseGraph& graph,const std::string& nodeId)
     {
-        if(!graph.model||graph.count>kPoseGraphNodes||nodeId.empty()||nodeId.size()>48||
-           !ikFinite(target)||!ikFinite(pole)||
-           std::abs(target.x)>10000.f||std::abs(target.y)>10000.f||std::abs(target.z)>10000.f||
-           std::abs(pole.x)>10000.f||std::abs(pole.y)>10000.f||std::abs(pole.z)>10000.f)return false;
+        if(!graph.model||graph.count>kPoseGraphNodes||nodeId.empty()||nodeId.size()>48)return nullptr;
         for(unsigned i=0;i<graph.count;++i)
         {
             auto& step=graph.steps[i];
-            if(step.kind==PoseGraphKind::TwoBoneIK&&step.nodeId==nodeId)
-            {
-                step.ikTarget=target;step.ikPole=pole;step.ikWorld=world;return true;
-            }
+            if(step.kind==PoseGraphKind::TwoBoneIK&&step.nodeId==nodeId)return &step;
         }
-        return false;
+        return nullptr;
+    }
+    inline bool setPoseIKTarget(BoundPoseGraph& graph,const std::string& nodeId,const Vec3& target,const Vec3& pole,bool world=false)
+    {
+        auto* step=findPoseIKStep(graph,nodeId);
+        if(!step||!poseIKPointValid(target)||!poseIKPointValid(pole))return false;
+        step->ikTarget=target;step->ikPole=pole;step->ikWorld=world;step->ikSuspended=false;return true;
     }
 
     struct PoseGraphInstance
@@ -300,6 +303,7 @@ namespace nx
                         if(step.weightParameter>=static_cast<int>(kPoseParameters)||!std::isfinite(parameters[step.weightParameter]))return nullptr;
                         weight=std::clamp(parameters[step.weightParameter],0.f,1.f);
                     }
+                    if(step.ikSuspended)weight=0;
                     const bool inspect=inspection&&!inspection->nodeId.empty()&&inspection->nodeId==step.nodeId;
                     Mat4 parent;
                     if(inspect||step.ikWorld)

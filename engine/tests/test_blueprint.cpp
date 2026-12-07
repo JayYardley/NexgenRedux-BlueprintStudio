@@ -201,6 +201,47 @@ NX_TEST(nativeTwoBoneIK)
     NX_EXPECT(!bindTwoBoneIK(model,"Tip",chain));
 }
 
+NX_TEST(nativeGroundIKProbe)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    ModelData model;
+    ModelBone upper{},lower{},tip{};
+    upper.parent=-1;upper.turn={};upper.size={1,1,1};
+    lower=upper;lower.parent=0;lower.place={1,0,0};
+    tip=lower;tip.parent=1;
+    snprintf(upper.name,sizeof(upper.name),"Upper");
+    snprintf(lower.name,sizeof(lower.name),"Lower");
+    snprintf(tip.name,sizeof(tip.name),"Tip");
+    model.bones.push(upper);model.bones.push(lower);model.bones.push(tip);
+    Asset asset;asset.model=&model;
+    BlueprintDocument doc;doc.create();std::string id,error,source;
+    if(!doc.createVisualAsset("actor",id,error)||!doc.visualActorSource(id,source,error)){NX_EXPECT(false);return;}
+    JsonTree tree;if(!tree.parse(source.data(),source.size())){NX_EXPECT(false);return;}
+    World world(r.assets,r.host,"blueprint",64,0);auto& space=world.space();space.init(&r.solids);
+    const auto entity=space.makeActor(tree.root(),"showcase/main",{0,1,0});
+    auto* look=entity?space.getAppearance(entity):nullptr;NX_EXPECT(look!=nullptr);if(!look)return;
+    auto* original=look->model;look->model=&asset;look->animation=-1;look->change=0;
+    PoseGraphDraft graph;graph.count=4;
+    graph.nodes[0]={PoseGraphKind::Rest};
+    graph.nodes[1]={PoseGraphKind::TwoBoneIK,0,-1,"",1.f,"Tip"};
+    graph.nodes[1].nodeId="foot";
+    graph.nodes[2]={PoseGraphKind::LocalToComponent,1};graph.nodes[3]={PoseGraphKind::Output,2};
+    if(space.setPoseGraph(entity,graph,error))
+    {
+        space.setGround(0);
+        Vec3 joints[kModelBones];
+        NX_EXPECT(space.actorPoseIKGround(entity,"foot",{1,0.1f,0},{0,1,2},0.5f,0.5f,0.1f,0.5f,65535));
+        NX_EXPECT(space.editorBonePositions(entity,joints)==3&&(joints[2]-Vec3{1,0.1f,0}).length()<0.002f);
+        NX_EXPECT(!space.actorPoseIKGround(entity,"foot",{1,0.1f,0},{0,1,2},0.5f,-1,0.1f,0.5f,65535));
+        NX_EXPECT(space.editorBonePositions(entity,joints)==3&&(joints[2]-Vec3{1,0.1f,0}).length()<0.002f);
+        NX_EXPECT(!space.actorPoseIKGround(entity,"foot",{1,5,0},{0,1,2},0.5f,0.5f,0.1f,0.5f,65535));
+        NX_EXPECT(space.editorBonePositions(entity,joints)==3&&(joints[2]-Vec3{2,1,0}).length()<0.002f);
+        NX_EXPECT(space.actorPoseIKTarget(entity,"foot",{1,-1,0},{0,0,2}));
+        NX_EXPECT(space.editorBonePositions(entity,joints)==3&&(joints[2]-Vec3{1,0,0}).length()<0.002f);
+    }
+    else NX_EXPECT(false);
+    space.clearPoseGraph(entity);look->model=original;look->animation=-1;
+}
 NX_TEST(nativeStudioSkeletonProjectionAndPose)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
@@ -553,7 +594,7 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(space.actorPoseStateName(entity)=="state-1"&&space.actorPoseStatePhase(entity)==0.25f);
     NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
     space.clearPoseGraph(entity);
-    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool ik=e.poseIKTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool worldIK=e.poseIKWorldTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
+    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool ik=e.poseIKTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool worldIK=e.poseIKWorldTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool ground=e.poseIKGround(\"ik\",Vec3(1,0,0),Vec3(0,1,0),0.5f,1,0.05f,0.5f,65535); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
     asset.model=nullptr;
     NX_EXPECT(space.queuePoseStateMachine(entity,actorMachine,poseError)&&space.actorRequestPoseState(entity,"state-2"));
     NX_EXPECT(space.actorRequestPoseState(entity,"state-1")&&space.actorRequestPoseState(entity,"state-2"));

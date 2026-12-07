@@ -1078,6 +1078,33 @@ float4 effect(float2 uv, float4 color)
         if(changed)a->bentReady=false;
         return changed;
     }
+    bool Space::actorPoseIKGround(u32 id,const std::string& nodeId,const Vec3& center,const Vec3& pole,float above,float below,float offset,float minUp,u32 groups)
+    {
+        auto* a=getAppearance(id);
+        if(!a||!a->model||!a->model->model||!poseIKPointValid(center)||!poseIKPointValid(pole)||
+           !std::isfinite(above)||!std::isfinite(below)||!std::isfinite(offset)||!std::isfinite(minUp)||
+           above<0||above>100||below<=0||below>100||offset<0||offset>10||minUp<0||minUp>1||
+           !groups||groups>0xFFFFu)return false;
+        BoundPoseGraph* graph=nullptr;
+        if(a->poseState&&a->poseState->machine.model==a->model->model)
+        {
+            const auto active=a->poseState->playback.state;
+            if(active<a->poseState->machine.stateCount&&active<kPoseStates)graph=&a->poseState->machine.poses[active];
+        }
+        else if(a->poseGraph&&a->poseGraph->graph.model==a->model->model)graph=&a->poseGraph->graph;
+        auto* step=graph?findPoseIKStep(*graph,nodeId):nullptr;
+        if(!step)return false;
+        // Run on an explicit gameplay update, never from rendering or skinning.
+        // A miss/steep surface suspends this limb until the next valid setter.
+        u32 hitId=0;Vec3 hit,normal;
+        if(raycast(center+Vec3{0,above,0},center-Vec3{0,below,0},groups,id,hitId,hit,normal)&&
+           ikFinite(normal)&&normal.y>=minUp&&normal.y>0)
+        {
+            const Vec3 goal=hit+Vec3{0,offset,0};
+            if(setPoseIKTarget(*graph,nodeId,goal,pole,true)){a->bentReady=false;return true;}
+        }
+        step->ikSuspended=true;a->bentReady=false;return false;
+    }
     bool Space::actorRequestPoseState(u32 id,const char* state)
     {
         auto* a=getAppearance(id);
