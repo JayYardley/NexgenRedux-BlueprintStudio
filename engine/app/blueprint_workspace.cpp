@@ -13,6 +13,7 @@
 #include "tools/blueprint/studio_script_objects.h"
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
+#include "app/studio_retarget_profile.h"
 #include "scene/pose_state_runtime.h"
 #include "tools/blueprint/studio_forest_preview.h"
 #include "tools/blueprint/studio_procedural_preview.h"
@@ -6925,6 +6926,14 @@ namespace nx
                 if(changed)m_retargetDraft.refresh(*model,*asset->model);
                 else m_status="Cannot override an ambiguous or unnamed bone.";
             }
+            if(click&&in(x,y,a+6,top+248,z-6,top+270))
+            {
+                const bool save=x<(a+z)*0.5f;
+                std::string error;
+                if(studioRetargetProfileFile(*s.platform,m_document.assetRoot,*model,*asset->model,m_retargetDraft,save,error))
+                    m_status=save?"Retarget profile saved in shared project media.":"Retarget profile loaded.";
+                else m_status=error;
+            }
             m_actorAnimationBone=static_cast<int>(m_retargetRow);
         }
         s.assets->release(asset);
@@ -7036,7 +7045,11 @@ namespace nx
         }
         const char* editing[]={"Prev bone","Next bone","Auto match","Reset all"};
         buttons(top+220,editing);
-        c.text(*m_font,"Select row; wheel scrolls. Draft only; shared model unchanged.",a+6,top+250,muted);
+        const float profileCell=(width-12)*0.5f;
+        studioButton(c,a+6,top+248,profileCell-3,22,studioRaised,studioBorder);
+        studioButton(c,a+6+profileCell,top+248,profileCell-3,22,studioRaised,studioBorder);
+        c.text(*m_font,"Save profile",a+6+profileCell*0.5f,top+250,text,Align::Center);
+        c.text(*m_font,"Load profile",a+6+profileCell*1.5f,top+250,text,Align::Center);
         c.noClip();
     }
     bool BlueprintWorkspace::updateActorAnimation(Services& s,float x,float y,bool left,bool click,float right)

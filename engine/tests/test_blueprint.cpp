@@ -21,6 +21,7 @@
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
 #include "app/studio_retarget_draft.h"
+#include "app/studio_retarget_profile.h"
 #include "app/studio_retarget_preview.h"
 #include "scene/pose_graph_runtime.h"
 #include "scene/two_bone_ik.h"
@@ -104,6 +105,18 @@ NX_TEST(nativeRetargetMapping)
     NX_EXPECT(draft.refresh(to,from)&&!draft.set(3,4)&&draft.mapping.entries[2].ambiguous);
     snprintf(from.bones[4].name,sizeof(from.bones[4].name),"Custom");
     NX_EXPECT(draft.refresh(to,from)&&draft.overrides[3]==-1);
+    std::string profile,error;
+    NX_EXPECT(draft.set(3,4)&&draft.refresh(to,from)&&studioWriteRetargetProfile(to,from,draft,profile,error));
+    StudioRetargetDraft restored;
+    NX_EXPECT(studioReadRetargetProfile(to,from,profile,restored,error)&&restored.overrides==draft.overrides&&restored.mapping.matched==5);
+    const auto key=studioRetargetProfileName(draft.targetRig,draft.sourceRig);
+    NX_EXPECT(key==studioRetargetProfileName(restored.targetRig,restored.sourceRig)&&key!=studioRetargetProfileName(draft.sourceRig,draft.targetRig));
+    to.bones[3].parent=2;
+    NX_EXPECT(!studioReadRetargetProfile(to,from,profile,restored,error)&&restored.overrides[3]==4);
+    NX_EXPECT(draft.refresh(to,from)&&draft.overrides[3]==-1);
+    to.bones[3].parent=0;
+    NX_EXPECT(!studioReadRetargetProfile(to,from,"{}",restored,error)&&restored.overrides[3]==4);
+    NX_EXPECT(studioReadRetargetProfile(to,from,profile,restored,error)&&restored.mapping.matched==5);
     const char* pairs[]={"LeftForeArm=forearm.L","Unmapped=Custom","Bad=Head"};
     NX_EXPECT(to.inspectBorrowMapping(from,mapping,pairs,3));
     NX_EXPECT(mapping.matched==5&&mapping.invalidPairs==1);
