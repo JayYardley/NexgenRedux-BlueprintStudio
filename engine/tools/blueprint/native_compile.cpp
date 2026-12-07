@@ -1587,7 +1587,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         // These helpers use stock Redux script APIs, so the exported game needs no editor
         // runtime. Only modules with synthesis nodes receive them. Limit work per call;
         // callers advance their phase/range on successive updates.
-        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesThreeAnimationBlend=false,usesBlendSpace=false,usesAnimationState=false,usesNamedAnimationState=false,usesMorphCurve=false;
+        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesThreeAnimationBlend=false,usesBlendSpace=false,usesAnimationState=false,usesNamedAnimationState=false,usesMorphCurve=false,usesMorphPhase=false;
         bool usesQuatRotation=false,usesQuatAddCopy=false,usesQuatSetCopy=false;
         for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
         {
@@ -1598,6 +1598,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
             usesAnimationState|=node.kind=="animation:state-two";
             usesNamedAnimationState|=node.kind=="animation:state-named";
             usesMorphCurve|=node.kind=="animation:morph-curve";
+            usesMorphPhase|=node.kind=="animation:morph-phase";
             usesRegionSamples|=node.kind.starts_with("terrain:");
             usesAddCopy|=node.kind=="space:add-copy";
             usesSetCopy|=node.kind=="space:set-copy";
@@ -1668,6 +1669,16 @@ string bp_animation_state_named(Entity@ actor, string desired, string applied, b
     return desired;
 }
 )BP_NAMED_STATE";
+        if(usesMorphPhase)result+=R"BP_MORPH_PHASE(
+float bp_morph_phase(float phase, float dt, float duration, bool playing, bool loop)
+{
+    if (!playing || dt != dt || dt <= 0.0f || dt > 3600.0f ||
+        duration != duration || duration < 0.001f || duration > 3600.0f ||
+        phase != phase || phase < 0.0f || phase > 1.0f) return phase;
+    float next=phase+dt/duration;
+    return loop ? next-floor(next) : min(next,1.0f);
+}
+)BP_MORPH_PHASE";
         if(usesMorphCurve)result+=R"BP_MORPH(
 float bp_morph_curve_sample(array<Vec2>@ keys, float phase)
 {

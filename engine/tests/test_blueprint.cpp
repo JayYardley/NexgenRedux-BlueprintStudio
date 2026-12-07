@@ -1065,6 +1065,38 @@ void bp_test_blend_validation()
     NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("blend_validation","missing"),"safe")==0);
 }
 
+NX_TEST(nativeStudioMorphPhaseRuntime)
+{
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const bool ok=doc.addNode(0,"animation:morph-phase",0,0,error)&&doc.addNode(0,"api:Save:Save::set:string,string",0,0,error)&&
+        doc.connect(0,0,"then",2,"in",error)&&doc.setInputValue(0,2,"key","morph_phase_generated",error)&&
+        doc.setInputValue(0,2,"value","ok",error)&&compileBlueprint(doc,source,error);
+    if(!ok){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    const auto entry=source.find("void onEnter(");
+    const auto body=entry==std::string::npos?entry:source.find('{',entry);
+    if(body==std::string::npos){NX_EXPECT(false);return;}
+    source.insert(body+1,"\n        bp_test_morph_phase();\n");
+    source+=R"AS(
+void bp_test_morph_phase()
+{
+    bool ok = abs(bp_morph_phase(0.25f,0.5f,2.0f,true,false)-0.5f)<0.001f &&
+        abs(bp_morph_phase(0.75f,0.5f,1.0f,true,true)-0.25f)<0.001f &&
+        bp_morph_phase(0.75f,0.5f,1.0f,true,false)==1.0f &&
+        bp_morph_phase(0.25f,0.5f,1.0f,false,true)==0.25f &&
+        bp_morph_phase(0.25f,0.5f,0.0f,true,true)==0.25f &&
+        bp_morph_phase(0.25f,-1.0f,1.0f,true,true)==0.25f &&
+        abs(bp_morph_phase(0.25f,4.5f,1.0f,true,true)-0.75f)<0.001f;
+    if(ok) Save::set("morph_phase","safe");
+}
+)AS";
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.files["showcase/morphphase/screen.json"]="{\"title\":\"Morph phase\"}";
+    r.platform.files["showcase/morphphase/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","morphphase")){NX_EXPECT(false);return;}
+    r.step(3);
+    NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("morph_phase","missing"),"safe")==0);
+}
+
 NX_TEST(nativeStudioMorphCurveRuntime)
 {
     BlueprintDocument doc;doc.create();std::string error,source;

@@ -107,6 +107,7 @@ namespace nx
             {"animation:blend-three","Play three-clip animation blend","Animation / Model","in:exec|actor:Entity@|clipA:string|middle:string|clipB:string|weight:float|change:float","then:exec|result:bool","bp_animation_blend_three","","","","bool","","in:actor|in:clipA|in:middle|in:clipB|in:weight|in:change","weight:float(0.5)|change:float(0.25)"},
             {"animation:blend-valid","Validate 1D blend points","Animation / Model","names:array<string>@|points:array<float>@","result:bool","bp_animation_blend_valid","","","pure","bool","","in:names|in:points",""},
             {"animation:blend-space","Play 1D animation blend space","Animation / Model","in:exec|actor:Entity@|names:array<string>@|points:array<float>@|weight:float|change:float","then:exec|result:bool","bp_animation_blend_space","","","","bool","","in:actor|in:names|in:points|in:weight|in:change","weight:float(0.5)|change:float(0.25)"},
+            {"animation:morph-phase","Advance morph curve phase","Animation / Model","phase:float|dt:float|duration:float|playing:bool|loop:bool","result:float","bp_morph_phase","","","pure","float","","in:phase|in:dt|in:duration|in:playing|in:loop","phase:float(0)|dt:float(0)|duration:float(1)|playing:true|loop:true"},
             {"animation:morph-curve","Apply morph weight curve","Animation / Model","in:exec|actor:Entity@|name:string|keys:array<Vec2>@|phase:float|enabled:bool","then:exec|result:bool","bp_animation_morph_curve","","","","bool","","in:actor|in:name|in:keys|in:phase|in:enabled","phase:float(0)|enabled:true"},
             {"animation:state-two","Apply two-state animation transition","Animation / Model","in:exec|actor:Entity@|clipA:string|clipB:string|stateB:bool|applied:int|loop:bool|change:float","then:exec|result:int","bp_animation_state_two","","","","int","","in:actor|in:clipA|in:clipB|in:stateB|in:applied|in:loop|in:change","stateB:false|applied:int(-1)|loop:true|change:float(0.25)"},
             {"animation:state-named","Apply named animation state","Animation / Model","in:exec|actor:Entity@|desired:string|applied:string|loop:bool|change:float","then:exec|result:string","bp_animation_state_named","","","","string","","in:actor|in:desired|in:applied|in:loop|in:change","applied:\"\"|loop:true|change:float(0.25)"},
@@ -2526,15 +2527,23 @@ namespace nx
         const Graph* update=nullptr;const Graph* start=nullptr;
         for(const auto& g:graphs)if(g.owner==scope)
         {if(g.name=="update")update=&g;else if(g.name=="start")start=&g;}
-        if(!update||!start||update->nodes.size()!=6||update->links.size()!=5)
+        if(!update||!start){error="No matching generated morph controller.";return false;}
+        const bool clock=update->nodes.size()==12&&update->links.size()==12;
+        if(!clock&&(update->nodes.size()!=6||update->links.size()!=5))
         {error="No matching generated morph controller.";return false;}
         const auto& ns=update->nodes;
         if(ns[0].kind!="entry"||ns[1].kind!="event:entity"||ns[2].kind!="animation:morph-curve"||
            ns[3].ref!="morphKeys"||ns[4].ref!="morphPhase"||ns[5].ref!="morphEnabled")
         {error="Morph graph has been customized; edit its fields directly.";return false;}
-        const auto linked=[&](size_t from,const char* output,const char* input)
-        {return std::any_of(update->links.begin(),update->links.end(),[&](const Link& link){return link.from==from&&link.to==2&&link.output==output&&link.input==input;});};
-        if(!linked(0,"then","in")||!linked(1,"value","actor")||!linked(3,"value","keys")||!linked(4,"value","phase")||!linked(5,"value","enabled")||
+        const auto linked=[&](size_t from,const char* output,size_t to,const char* input)
+        {return std::any_of(update->links.begin(),update->links.end(),[&](const Link& link){return link.from==from&&link.to==to&&link.output==output&&link.input==input;});};
+        if(clock&&(ns[6].kind!="animation:morph-phase"||ns[7].kind!="event:delta"||
+           ns[8].ref!="morphDuration"||ns[9].ref!="morphAutoPlay"||ns[10].ref!="morphLoop"||ns[11].ref!="morphPhase"||
+           !linked(0,"then",11,"in")||!linked(11,"then",2,"in")||!linked(6,"result",11,"value")||
+           !linked(4,"value",6,"phase")||!linked(7,"value",6,"dt")||!linked(8,"value",6,"duration")||
+           !linked(9,"value",6,"playing")||!linked(10,"value",6,"loop")))
+        {error="Morph playback graph has been customized.";return false;}
+        if((!clock&&!linked(0,"then",2,"in"))||!linked(1,"value",2,"actor")||!linked(3,"value",2,"keys")||!linked(4,"value",2,"phase")||!linked(5,"value",2,"enabled")||
            !std::any_of(ns[2].values.begin(),ns[2].values.end(),[&](const InputValue& v){return v.pin=="name"&&v.value==target;}))
         {error="No matching morph target controller.";return false;}
         const Field* keys=nullptr;const Field* position=nullptr;
@@ -2601,19 +2610,32 @@ namespace nx
         if(!staged.editVariableDeclaration(owner,keys,error)||
            !staged.editVariableDeclaration(owner,"field morphPhase:float="+std::to_string(phase),error)||
            !staged.editVariableDeclaration(owner,"field morphEnabled:bool=true",error)||
+           !staged.editVariableDeclaration(owner,"field morphDuration:float=1",error)||
+           !staged.editVariableDeclaration(owner,"field morphAutoPlay:bool=false",error)||
+           !staged.editVariableDeclaration(owner,"field morphLoop:bool=true",error)||
            !staged.setActorFieldExposed(owner,"morphPhase",true,error)||
-           !staged.setActorFieldExposed(owner,"morphEnabled",true,error))return false;
+           !staged.setActorFieldExposed(owner,"morphEnabled",true,error)||
+           !staged.setActorFieldExposed(owner,"morphDuration",true,error)||
+           !staged.setActorFieldExposed(owner,"morphAutoPlay",true,error)||
+           !staged.setActorFieldExposed(owner,"morphLoop",true,error))return false;
         bool ok=true;
         const auto add=[&](const char* kind,float x,float y){const auto n=staged.graphs[gi].nodes.size();if(ok)ok=staged.addNode(gi,kind,x,y,error);return n;};
         const auto field=[&](const char* key,float x,float y){const auto n=staged.graphs[gi].nodes.size();if(ok)ok=staged.addVariableNode(gi,key,false,false,x,y,error);return n;};
         const auto wire=[&](size_t from,const char* out,size_t to,const char* in){if(ok)ok=staged.connect(gi,from,out,to,in,error);};
-        const auto actor=add("event:entity",20,220),curve=add("animation:morph-curve",400,60);
+        const auto actor=add("event:entity",20,220),curve=add("animation:morph-curve",1050,60);
         const auto keyNode=field("morphKeys",20,340),phaseNode=field("morphPhase",20,460),enabled=field("morphEnabled",20,580);
-        wire(0,"then",curve,"in");wire(actor,"value",curve,"actor");
+        const auto clockNode=add("animation:morph-phase",400,300),deltaNode=add("event:delta",20,700);
+        const auto durationNode=field("morphDuration",20,820),playingNode=field("morphAutoPlay",20,940),loopNode=field("morphLoop",20,1060);
+        const auto remember=staged.graphs[gi].nodes.size();
+        if(ok)ok=staged.addVariableNode(gi,"morphPhase",false,true,720,60,error);
+        wire(0,"then",remember,"in");wire(remember,"then",curve,"in");wire(actor,"value",curve,"actor");
+        wire(phaseNode,"value",clockNode,"phase");wire(deltaNode,"value",clockNode,"dt");
+        wire(durationNode,"value",clockNode,"duration");wire(playingNode,"value",clockNode,"playing");wire(loopNode,"value",clockNode,"loop");
+        wire(clockNode,"result",remember,"value");
         if(ok)ok=staged.setInputValue(gi,curve,"name",target,error)&&staged.connectCompatible(gi,keyNode,"value",curve,"keys",error);
         wire(phaseNode,"value",curve,"phase");wire(enabled,"value",curve,"enabled");
-        if(!ok||!staged.addComment(gi,{0,actor,curve,keyNode,phaseNode,enabled},
-            "Morph curve | Drive morphPhase (0 to 1) from gameplay or a timeline. Edit morphKeys as X=phase, Y=weight. Disable to release the target back to native animation.",error))return false;
+        if(!ok||!staged.addComment(gi,{0,actor,curve,keyNode,phaseNode,enabled,clockNode,deltaNode,durationNode,playingNode,loopNode,remember},
+            "Morph curve | Set morphAutoPlay to advance morphPhase using Update delta, morphDuration and morphLoop. Leave AutoPlay false for manual phase control. Disable morphEnabled to release the target to native animation. Reset phase to restart.",error))return false;
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;
     }

@@ -731,7 +731,8 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2173);
+    NX_EXPECT(blueprintCatalogue().size()==2174);
+    NX_EXPECT(blueprintSpec("animation:morph-phase"));
     NX_EXPECT(blueprintSpec("animation:morph-curve"));
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
     const auto* save=blueprintSpec("api:Save:Save::set:string,string");
@@ -3163,6 +3164,8 @@ NX_TEST(nativeStudioAuthorMorphCurve)
     if(!doc.authorActorMorphCurve(actor,0,"Smile",0.8f,graph,error,&curve,0.2f)){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
     NX_EXPECT(compileBlueprint(doc,source,error)&&source.find("bp_animation_morph_curve(")!=std::string::npos);
     NX_EXPECT(source.find("bp_var_morphKeys")!=std::string::npos&&source.find("bp_var_morphPhase")!=std::string::npos);
+    NX_EXPECT(source.find("bp_morph_phase(")!=std::string::npos&&source.find("bp_var_morphAutoPlay")!=std::string::npos&&source.find("bp_var_morphDuration")!=std::string::npos);
+    NX_EXPECT(doc.graphs[graph].nodes.size()==12&&doc.graphs[graph].links.size()==12);
     NX_EXPECT(doc.serialize(after,error));BlueprintDocument restored;
     NX_EXPECT(restored.load(after.data(),after.size(),error)&&compileBlueprint(restored,source,error));
     NX_EXPECT(!doc.authorActorMorphCurve(actor,0,"Blink",0.5f,graph,error));
