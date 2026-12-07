@@ -3192,6 +3192,27 @@ NX_TEST(nativeStudioAuthorMorphCurve)
     blink.y[1]=0.6f;NX_EXPECT(again.editActorMorphCurve(actor,0,"Blink",blink,0.2f,graph,error));
     NX_EXPECT(again.actorMorphCurve(actor,0,"Blink",changed,phase,owner,error)&&changed.y==blink.y);
     NX_EXPECT(again.actorMorphCurve(actor,0,"Smile",changed,phase,owner,error)&&changed.y==curve.y);
+    BlueprintDocument removal;
+    NX_EXPECT(removal.load(multi.data(),multi.size(),error));
+    MorphCurveDraft brow;brow.y[1]=0.4f;
+    NX_EXPECT(removal.appendActorMorphCurve(actor,0,"Brow",brow,graph,error));
+    std::string three;NX_EXPECT(removal.serialize(three,error));
+    NX_EXPECT(removal.removeActorMorphCurve(actor,0,"Blink",graph,error));
+    NX_EXPECT(removal.actorMorphCurves(actor,0,tracks,phase,error)&&tracks.size()==2);
+    if(tracks.size()==2)NX_EXPECT(tracks[0].name=="Smile"&&tracks[1].name=="Brow"&&tracks[1].curve.y==brow.y);
+    std::string stableKey;
+    NX_EXPECT(removal.actorMorphCurve(actor,0,"Brow",changed,phase,owner,error,&stableKey)&&stableKey=="morphKeys3");
+    NX_EXPECT(compileBlueprint(removal,source,error));
+    NX_EXPECT(removal.undo()&&removal.serialize(source,error)&&source==three);
+    NX_EXPECT(removal.removeActorMorphCurve(actor,0,"Smile",graph,error));
+    NX_EXPECT(removal.actorMorphCurve(actor,0,"Blink",changed,phase,owner,error,&stableKey)&&stableKey=="morphKeys2"&&changed.y[1]==0.9f);
+    NX_EXPECT(removal.removeActorMorphCurve(actor,0,"Brow",graph,error));
+    NX_EXPECT(!removal.removeActorMorphCurve(actor,0,"Blink",graph,error));
+    NX_EXPECT(removal.appendActorMorphCurve(actor,0,"Smile",curve,graph,error));
+    NX_EXPECT(removal.actorMorphCurve(actor,0,"Smile",changed,phase,owner,error,&stableKey)&&stableKey=="morphKeys");
+    NX_EXPECT(compileBlueprint(removal,source,error)&&removal.serialize(three,error));
+    BlueprintDocument roundTrip;
+    NX_EXPECT(roundTrip.load(three.data(),three.size(),error)&&roundTrip.actorMorphCurves(actor,0,tracks,phase,error)&&tracks.size()==2);
     NX_EXPECT(restored.undo()&&restored.serialize(source,error)&&source==after);
     NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
 }

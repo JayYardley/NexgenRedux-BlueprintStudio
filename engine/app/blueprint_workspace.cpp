@@ -6915,12 +6915,27 @@ namespace nx
                 }
                 if(click&&in(x,y,panelLeft+6,top+210,panelRight-6,top+234))
                 {
-                    const float cell=(panelRight-panelLeft-12)/3.f;
+                    const float cell=(panelRight-panelLeft-12)/4.f;
                     if(cell<=0)return true;
                     const int action=static_cast<int>((x-panelLeft-6)/cell);
                     if(action==0)m_actorMorphTransport.cycleDuration();
                     else if(action==1)m_actorMorphTransport.loop=!m_actorMorphTransport.loop;
                     else if(action==2){m_actorMorphPhase=0.f;apply();}
+                    else if(action==3&&m_actorMorphReopen)
+                    {
+                        if(!s.input->raw().keys[static_cast<size_t>(Key::Shift)])
+                        {m_status="Hold Shift and click Delete track to remove the saved curve.";return true;}
+                        if(m_document.revision()!=m_actorMorphRevision)
+                        {m_status="Project changed; reopen the morph curve.";return true;}
+                        size_t graph=0;
+                        if(m_document.removeActorMorphCurve(m_visualSelection,m_visualComponent,space.morphName(id,m_actorMorphIndex),graph,m_status))
+                        {
+                            m_actorMorphPreview.restore(space,id);
+                            saveActorTab();m_actorEditor=false;m_assetBrowser=false;m_actorAnimationOpen=false;
+                            releasePlacementPreview();selectGraph(graph);
+                            m_status="Morph track removed. Undo restores it.";
+                        }
+                    }
                     return true;
                 }
                 return inside;
@@ -7319,9 +7334,9 @@ namespace nx
                 c.rect(a+(z-a)*m_actorMorphPhase,upper,1,lower-upper,text);
                 c.text(*m_font,("Phase "+sceneNumber(m_actorMorphPhase)+" | Weight "+sceneNumber(m_actorMorphCurve.sample(m_actorMorphPhase))+" | "+std::to_string(m_actorMorphSolo?size_t(1):m_actorMorphPreview.tracks.size())+" tracks").c_str(),a,top+190,muted);
                 const std::string durationLabel="Preview "+sceneNumber(m_actorMorphTransport.duration)+" s";
-                const char* transport[]={durationLabel.c_str(),m_actorMorphTransport.loop?"Loop":"Once","Restart"};
-                const float transportCell=(width-12)/3.f;
-                for(unsigned i=0;i<3;++i)
+                const char* transport[]={durationLabel.c_str(),m_actorMorphTransport.loop?"Loop":"Once","Restart",m_actorMorphReopen?"Delete track":"No saved track"};
+                const float transportCell=(width-12)/4.f;
+                for(unsigned i=0;i<4;++i)
                 {
                     const float xx=left+6+transportCell*static_cast<float>(i);
                     studioButton(c,xx,top+210,transportCell-3,24,studioRaised,studioBorder);
