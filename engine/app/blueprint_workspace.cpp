@@ -10412,7 +10412,15 @@ namespace nx
         studioButton(c,940,532,64,28,studioRaised,studioBorder);
         c.text(*m_font,m_posePlaying?"Pause":"Play",972,536,text,Align::Center);
         c.rect(1010,541,140,6,studioField);c.circle(1010+140*m_posePhase,544,5,accent);
-        c.text(*m_font,(sceneNumber(m_posePhase*100.f)+"% | "+std::to_string(preview.count)+" bones").c_str(),940,565,muted);
+        if(m_poseSelected>=0&&static_cast<unsigned>(m_poseSelected)<m_poseDraft.count&&m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)].kind==PoseGraphKind::TwoBoneIK)
+        {
+            const auto& settings=m_poseDraft.nodes[static_cast<unsigned>(m_poseSelected)].ik;
+            studioButton(c,940,563,103,20,studioRaised,studioBorder);
+            studioButton(c,1047,563,103,20,studioRaised,studioBorder);
+            c.clip(941,563,101,20);c.text(*m_font,("Min bend "+sceneNumber(settings.minBend)).c_str(),991,565,text,Align::Center);c.noClip();
+            c.clip(1048,563,101,20);c.text(*m_font,("Max bend "+sceneNumber(settings.maxBend)).c_str(),1098,565,text,Align::Center);c.noClip();
+        }
+        else c.text(*m_font,(sceneNumber(m_posePhase*100.f)+"% | "+std::to_string(preview.count)+" bones").c_str(),940,565,muted);
         c.clip(940,584,214,20);c.text(*m_font,m_poseMeshMode&&m_poseWorld?"Right drag: orbit | Wheel: zoom":preview.ik.found?"Drag T / P | XYZ in details":m_posePreviewError.empty()?"Preview only":m_posePreviewError.c_str(),940,584,muted);c.noClip();
     }
     void BlueprintWorkspace::updatePoseEditor(Services& s,float x,float y,bool left,bool click)
@@ -10561,6 +10569,14 @@ namespace nx
             }
             if(n.kind==PoseGraphKind::TwoBoneIK)
             {
+                if(in(x,y,940,563,1043,583)||in(x,y,1047,563,1150,583))
+                {
+                    const float step=input.raw().keys[static_cast<size_t>(Key::Shift)]?15.f:5.f;
+                    if(x<1043)n.ik.minBend=std::clamp(n.ik.minBend+(x<991?-step:step),0.f,n.ik.maxBend);
+                    else n.ik.maxBend=std::clamp(n.ik.maxBend+(x<1098?-step:step),n.ik.minBend,180.f);
+                    m_status="IK bend limits in degrees: 0 straight, 180 folded.";
+                    return;
+                }
                 if(in(x,y,940,285,1150,327))
                 {
                     const unsigned axis=std::min(2u,static_cast<unsigned>((x-940)/70.f));

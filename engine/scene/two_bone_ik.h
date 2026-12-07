@@ -74,12 +74,17 @@ namespace nx
         return Quat{cross.x,cross.y,cross.z,1.f+dot}.normalized();
     }
 
+    // Bend is the angle between the two forward limb segments:
+    // zero is straight, 180 degrees is completely folded.
+    inline bool ikValidBend(float minimum,float maximum)
+    {return std::isfinite(minimum)&&std::isfinite(maximum)&&minimum>=0&&minimum<=maximum&&maximum<=180;}
+
     // Solve in constant memory: no full-skeleton component matrices, heap
     // allocation, iterative convergence, or pose scratch slot. Only rotations
     // of the upper and lower joints change. The tip keeps its local rotation.
     // Nonuniform/negative scales are deliberately rejected rather than shearing.
     inline bool solveTwoBoneIK(const ModelData& model,const TwoBoneIKChain& chain,BonePose* pose,
-        const Vec3& target,const Vec3& pole,float weight)
+        const Vec3& target,const Vec3& pole,float weight,float minBend=0,float maxBend=180)
     {
         const int count=static_cast<int>(model.bones.count());
         if(!pose||count<=0||count>static_cast<int>(kModelBones)||
@@ -87,7 +92,7 @@ namespace nx
            chain.upper==chain.lower||chain.upper==chain.tip||chain.lower==chain.tip||
            model.bones[static_cast<u32>(chain.tip)].parent!=chain.lower||
            model.bones[static_cast<u32>(chain.lower)].parent!=chain.upper||
-           !ikFinite(target)||!ikFinite(pole)||!std::isfinite(weight)||weight<0.f||weight>1.f)return false;
+           !ikFinite(target)||!ikFinite(pole)||!std::isfinite(weight)||weight<0.f||weight>1.f||!ikValidBend(minBend,maxBend))return false;
         if(weight==0.f)return true;
         auto& upper=pose[chain.upper];auto& lower=pose[chain.lower];const auto& tip=pose[chain.tip];
         if(!ikFinite(upper.place)||!ikFinite(lower.place)||!ikFinite(tip.place)||
@@ -117,8 +122,18 @@ namespace nx
         }
         bend=bend.normalized();
         // Work in double for the triangle law, including near-folded limbs.
-        const double reach=std::clamp(static_cast<double>(distance),
-            std::max(std::abs(static_cast<double>(a)-b),1.e-7),static_cast<double>(a)+b);
+        const double aa=a,bb=b;
+        const auto reachAt=[&](float degrees)
+        {
+            if(degrees<=0)return aa+bb;
+            if(degrees>=180)return std::abs(aa-bb);
+            // Stable near full fold; avoid subtracting nearly equal squares.
+            const double cosine=std::cos(static_cast<double>(degrees)*3.14159265358979323846/360.0);
+            return std::sqrt((aa-bb)*(aa-bb)+4.0*aa*bb*cosine*cosine);
+        };
+        const double least=std::max(reachAt(maxBend),1.e-7);
+        const double most=std::max(reachAt(minBend),least);
+        const double reach=std::clamp(static_cast<double>(distance),least,most);
         const double along=(static_cast<double>(a)*a-static_cast<double>(b)*b+reach*reach)/(2.0*reach);
         const double height=std::sqrt(std::max(0.0,static_cast<double>(a)*a-along*along));
         const Vec3 elbow=direction*static_cast<float>(along)+bend*static_cast<float>(height);

@@ -85,7 +85,7 @@ namespace nx
             dst.id=n["id"].text();dst.a=n["a"].text();dst.b=n["b"].text();dst.clip=n["clip"].text();
             if(n["maskRoot"].exists()&&!n["maskRoot"].isString()){error="Invalid mask root.";return false;}
             if(n["maskRoot"].exists())dst.maskRoot=n["maskRoot"].text();
-            const auto target=n["ikTarget"],pole=n["ikPole"];
+            const auto target=n["ikTarget"],pole=n["ikPole"],limits=n["ikBendLimits"];
             if(dst.kind==PoseGraphKind::TwoBoneIK)
             {
                 if(!target.isArray()||target.count()!=3||!pole.isArray()||pole.count()!=3)
@@ -95,8 +95,16 @@ namespace nx
                     if(!target[axis].isNumber()||!pole[axis].isNumber()){error="Invalid IK coordinate.";return false;}
                     dst.ik.target[axis]=target[axis].number();dst.ik.pole[axis]=pole[axis].number();
                 }
+                if(limits.exists())
+                {
+                    if(!limits.isArray()||limits.count()!=2||!limits[0u].isNumber()||!limits[1u].isNumber())
+                    {error="Invalid IK bend limits.";return false;}
+                    const double minimum=limits[0u].exact(),maximum=limits[1u].exact();
+                    if(!(minimum>=0&&minimum<=maximum&&maximum<=180)){error="Invalid IK bend limits.";return false;}
+                    dst.ik.minBend=static_cast<float>(minimum);dst.ik.maxBend=static_cast<float>(maximum);
+                }
             }
-            else if(target.exists()||pole.exists()){error="IK coordinates require an IK node.";return false;}
+            else if(target.exists()||pole.exists()||limits.exists()){error="IK settings require an IK node.";return false;}
             const auto parameter=n["weightParameter"];
             if(parameter.exists())
             {
@@ -144,6 +152,8 @@ namespace nx
             {
                 const auto triple=[](const float (&values)[3]){return "["+std::to_string(values[0])+","+std::to_string(values[1])+","+std::to_string(values[2])+"]";};
                 source+=",\"ikTarget\":"+triple(n.ik.target)+",\"ikPole\":"+triple(n.ik.pole);
+                if(n.ik.minBend!=0||n.ik.maxBend!=180)
+                    source+=",\"ikBendLimits\":["+std::to_string(n.ik.minBend)+","+std::to_string(n.ik.maxBend)+"]";
             }
             if(n.weightParameter>=0)source+=",\"weightParameter\":"+std::to_string(n.weightParameter);
             if(n.timing!=PoseClipTiming::Synchronized)source+=",\"timing\":"+std::to_string(static_cast<int>(n.timing));

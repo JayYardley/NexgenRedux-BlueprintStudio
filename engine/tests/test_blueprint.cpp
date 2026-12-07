@@ -100,6 +100,16 @@ NX_TEST(nativeTwoBoneIK)
     NX_EXPECT(solveTwoBoneIK(model,chain,pose,{10,0,0},{1,1,0},1));
     model.place(pose,joints);NX_EXPECT(near(joints[2].transformPoint({}),{3,0,0}));
     model.sample(-1,0,pose);
+    NX_EXPECT(solveTwoBoneIK(model,chain,pose,{10,0,0},{1,1,0},1,60,120));
+    model.place(pose,joints);
+    NX_EXPECT(near(joints[2].transformPoint({}),{1+std::sqrt(3.f),0,0}));
+    model.sample(-1,0,pose);
+    NX_EXPECT(solveTwoBoneIK(model,chain,pose,{1,0,0},{1,1,0},1,60,120));
+    model.place(pose,joints);
+    NX_EXPECT(near(joints[2].transformPoint({}),{2,0,0}));
+    model.sample(-1,0,pose);
+    NX_EXPECT(!solveTwoBoneIK(model,chain,pose,{2,1,0},{1,0,2},1,120,60)&&pose[0].turn.w==1&&pose[1].turn.w==1);
+    NX_EXPECT(!solveTwoBoneIK(model,chain,pose,{2,1,0},{1,0,2},1,NAN,180));
     NX_EXPECT(solveTwoBoneIK(model,chain,pose,{-3,0,0},{1,0,0},1));
     model.place(pose,joints);NX_EXPECT(near(joints[2].transformPoint({}),{-1,0,0}));
     model.sample(-1,0,pose);
@@ -127,6 +137,10 @@ NX_TEST(nativeTwoBoneIK)
     BoundPoseGraph bound;PoseGraphScratch scratch;std::string error;
     NX_EXPECT(bindPoseGraph(graph,model,bound,error)&&evaluatePoseGraph(bound,0,scratch,joints));
     NX_EXPECT(near(joints[2].transformPoint({}),{2,1,0}));
+    graph.nodes[1].ik.minBend=120;graph.nodes[1].ik.maxBend=120;
+    NX_EXPECT(bindPoseGraph(graph,model,bound,error)&&evaluatePoseGraph(bound,0,scratch,joints));
+    NX_EXPECT(fabsf((joints[2].transformPoint({})-Vec3{1,0,0}).length()-1.f)<0.002f);
+    graph.nodes[1].ik.minBend=0;graph.nodes[1].ik.maxBend=180;
     graph.nodes[1].nodeId="ik";
     NX_EXPECT(bindPoseGraph(graph,model,bound,error));
     PoseIKInspection inspection;inspection.nodeId="ik";

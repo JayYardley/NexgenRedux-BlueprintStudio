@@ -105,11 +105,17 @@ NX_TEST(nativeTwoBoneIKPoseAsset)
     BlueprintDocument doc;doc.create();std::string id;
     NX_EXPECT(doc.createVisualAsset("animation",id,error)&&doc.setAnimationPoseAsset(id,asset,error)&&doc.serialize(bytes,error));
     BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.animationPoseAsset(id,restored,error));
+    NX_EXPECT(restored.nodes[static_cast<unsigned>(selected)].ik.minBend==0&&restored.nodes[static_cast<unsigned>(selected)].ik.maxBend==180);
+    node.ik.minBend=15;node.ik.maxBend=135;
+    NX_EXPECT(writePoseAsset(asset,source,error)&&readPoseAsset(source,restored,error));
+    NX_EXPECT(restored.nodes[static_cast<unsigned>(selected)].ik.minBend==15&&restored.nodes[static_cast<unsigned>(selected)].ik.maxBend==135);
+    node.ik.minBend=140;NX_EXPECT(!lowerPoseAsset(asset,draft,error));node.ik.minBend=15;
     node.weightParameter=2;node.weight=0.35f;
     auto machine=defaultPoseStateMachine();machine.states[0].pose=asset;machine.parameterNames[2]="IKInfluence";PoseStateMachine loaded;
     NX_EXPECT(writePoseStateMachine(machine,source,error)&&readPoseStateMachine(source,loaded,error));
     const auto& loadedIK=loaded.states[0].pose.nodes[static_cast<unsigned>(selected)];
     NX_EXPECT(loadedIK.weightParameter==2&&fabsf(loadedIK.weight-0.35f)<0.0001f&&loaded.parameterNames[2]=="IKInfluence");
+    NX_EXPECT(loadedIK.ik.minBend==15&&loadedIK.ik.maxBend==135);
     node.weightParameter=static_cast<int>(kPoseParameters);NX_EXPECT(!lowerPoseAsset(asset,draft,error));
     node.weightParameter=-1;
     NX_EXPECT(lowerPoseAsset(asset,draft,error)&&compilePoseGraph(draft,plan,error)&&plan.slots==1);

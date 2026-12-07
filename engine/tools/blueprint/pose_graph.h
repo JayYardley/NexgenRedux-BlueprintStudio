@@ -14,11 +14,12 @@ namespace nx
     {
         float target[3]{1.f,0.f,0.f};
         float pole[3]{0.f,1.f,0.f};
+        float minBend=0,maxBend=180;
         bool valid() const
         {
             for(unsigned i=0;i<3;++i)if(!std::isfinite(target[i])||!std::isfinite(pole[i])||
                 std::fabs(target[i])>10000.f||std::fabs(pole[i])>10000.f)return false;
-            return true;
+            return std::isfinite(minBend)&&std::isfinite(maxBend)&&minBend>=0&&minBend<=maxBend&&maxBend<=180;
         }
     };
     enum class PoseClipTiming { Synchronized, Loop, Once };
@@ -105,6 +106,8 @@ namespace nx
             if(!std::isfinite(n.clipRate)||n.clipRate<0.25f||n.clipRate>4||
                (n.clipRate!=1&&(n.kind!=PoseGraphKind::Clip||n.timing==PoseClipTiming::Synchronized)))
             {error="Independent clip rate must be 0.25–4.";return false;}
+            if(n.kind!=PoseGraphKind::TwoBoneIK&&(n.ik.minBend!=0||n.ik.maxBend!=180))
+            {error="Bend limits require an IK node.";return false;}
             if(!n.nodeId.empty())
                 for(int j=0;j<i;++j)if(graph.nodes[static_cast<unsigned>(j)].nodeId==n.nodeId)
                 {error="Duplicate runtime pose node ID.";return false;}
@@ -130,7 +133,7 @@ namespace nx
                 case PoseGraphKind::TwoBoneIK:
                     if(!link(n.a,PoseGraphSpace::Local)||n.b!=-1||n.maskRoot.empty()||n.maskRoot.size()>64||
                        !std::isfinite(n.weight)||n.weight<0||n.weight>1||!n.ik.valid())
-                    {error="Two-bone IK requires one local pose, a tip name, finite target/pole and weight from 0 to 1.";return false;}
+                    {error="Two-bone IK requires one local pose, a tip name, finite target/pole, weight from 0 to 1 and ordered bend limits from 0 to 180.";return false;}
                     for(unsigned char ch:n.maskRoot)if(ch<32||ch==127){error="Invalid IK tip name.";return false;}
                     break;
                 case PoseGraphKind::LocalToComponent:

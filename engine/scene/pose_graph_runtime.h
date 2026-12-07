@@ -21,6 +21,7 @@ namespace nx
         TwoBoneIKChain ikChain{};
         Vec3 ikTarget{},ikPole{};
         bool ikWorld=false;
+        float ikMinBend=0,ikMaxBend=180;
     };
     struct BoundPoseGraph
     {
@@ -98,6 +99,7 @@ namespace nx
                 if(!bindTwoBoneIK(model,step.maskRoot,bound.ikChain)){error="Missing or invalid IK tip chain: "+step.maskRoot;return false;}
                 bound.ikTarget={step.ik.target[0],step.ik.target[1],step.ik.target[2]};
                 bound.ikPole={step.ik.pole[0],step.ik.pole[1],step.ik.pole[2]};
+                bound.ikMinBend=step.ik.minBend;bound.ikMaxBend=step.ik.maxBend;
             }
             if(step.kind==PoseGraphKind::Rest||step.kind==PoseGraphKind::Clip)
                 durations[step.dest]=bound.length;
@@ -321,7 +323,7 @@ namespace nx
                         }
                     }
                     // Unsupported transforms or degenerate limbs retain the incoming pose.
-                    const bool solved=valid&&solveTwoBoneIK(model,step.ikChain,dest,target,pole,weight);
+                    const bool solved=valid&&solveTwoBoneIK(model,step.ikChain,dest,target,pole,weight,step.ikMinBend,step.ikMaxBend);
                     if(inspect)inspection->solved=solved;
                     break;
                 }
