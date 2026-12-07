@@ -2510,6 +2510,69 @@ namespace nx
         recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;
     }
 
+    bool BlueprintDocument::actorMorphCurve(const std::string& id,size_t component,const std::string& target,MorphCurveDraft& draft,float& phase,std::string& owner,std::string& error) const
+    {
+        const auto* asset=visualAsset(id);std::string source;JsonTree tree;
+        if(!asset||asset->kind!="actor"||!asset->dependencies.empty()||!visualActorSource(id,source,error)||!tree.parse(source.data(),source.size()))
+        {error="Select an independent actor.";return false;}
+        const auto items=tree.root()["entities"];
+        if(component>=items.count()){error="Invalid actor component.";return false;}
+        const std::string behaviour=items[static_cast<u32>(component)]["behaviour"].text();
+        if(behaviour.rfind("BP_Behaviour_",0)!=0){error="No saved morph curve.";return false;}
+        const std::string scope="behaviour:"+behaviour.substr(13);
+        if(!parentBehaviour(scope).empty()){error="Inherited Behaviour must be edited in its graph.";return false;}
+        // Only recover the recognizable generated controller. Do not guess
+        // which field drives an arbitrary hand-wired or shared curve graph.
+        const Graph* update=nullptr;const Graph* start=nullptr;
+        for(const auto& g:graphs)if(g.owner==scope)
+        {if(g.name=="update")update=&g;else if(g.name=="start")start=&g;}
+        if(!update||!start||update->nodes.size()!=6||update->links.size()!=5)
+        {error="No matching generated morph controller.";return false;}
+        const auto& ns=update->nodes;
+        if(ns[0].kind!="entry"||ns[1].kind!="event:entity"||ns[2].kind!="animation:morph-curve"||
+           ns[3].ref!="morphKeys"||ns[4].ref!="morphPhase"||ns[5].ref!="morphEnabled")
+        {error="Morph graph has been customized; edit its fields directly.";return false;}
+        const auto linked=[&](size_t from,const char* output,const char* input)
+        {return std::any_of(update->links.begin(),update->links.end(),[&](const Link& link){return link.from==from&&link.to==2&&link.output==output&&link.input==input;});};
+        if(!linked(0,"then","in")||!linked(1,"value","actor")||!linked(3,"value","keys")||!linked(4,"value","phase")||!linked(5,"value","enabled")||
+           !std::any_of(ns[2].values.begin(),ns[2].values.end(),[&](const InputValue& v){return v.pin=="name"&&v.value==target;}))
+        {error="No matching morph target controller.";return false;}
+        const Field* keys=nullptr;const Field* position=nullptr;
+        for(const auto& field:start->fields)
+        {
+            if(field.name=="morphKeys"&&field.type=="array<Vec2>"&&field.initialized)keys=&field;
+            if(field.name=="morphPhase"&&field.type=="float"&&field.initialized)position=&field;
+        }
+        std::vector<std::string> parts;
+        if(!keys||!position||!blueprintFieldDefaultParts(keys->type,keys->value,parts))
+        {error="Invalid saved morph fields.";return false;}
+        MorphCurveDraft next;next.x.clear();next.y.clear();
+        for(const auto& part:parts)
+        {
+            std::vector<std::string> xy;
+            if(!blueprintInputComponents("Vec2",part,xy)||xy.size()!=2){error="Invalid saved morph key.";return false;}
+            next.x.push_back(std::strtof(xy[0].c_str(),nullptr));next.y.push_back(std::strtof(xy[1].c_str(),nullptr));
+        }
+        const float p=std::strtof(position->value.c_str(),nullptr);
+        if(!next.valid()||!std::isfinite(p)||p<0||p>1){error="Invalid saved morph curve.";return false;}
+        draft=std::move(next);phase=p;owner=scope;error.clear();return true;
+    }
+
+    bool BlueprintDocument::editActorMorphCurve(const std::string& id,size_t component,const std::string& target,const MorphCurveDraft& draft,float phase,size_t& graph,std::string& error)
+    {
+        MorphCurveDraft previous;float previousPhase=0;std::string owner;
+        if(!actorMorphCurve(id,component,target,previous,previousPhase,owner,error))return false;
+        const auto json=draft.json();
+        if(json.empty()||!std::isfinite(phase)||phase<0||phase>1){error="Invalid edited morph curve.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        if(!staged.editVariableDeclaration(owner,"field morphKeys:array<Vec2>="+json,error)||
+           !staged.editVariableDeclaration(owner,"field morphPhase:float="+std::to_string(phase),error))return false;
+        size_t gi=0;while(gi<staged.graphs.size()&&(staged.graphs[gi].owner!=owner||staged.graphs[gi].name!="update"))++gi;
+        if(gi==staged.graphs.size()){error="Missing morph Update graph.";return false;}
+        recordGraphList();graphs.swap(staged.graphs);graph=gi;error.clear();return true;
+    }
+
     bool BlueprintDocument::authorActorMorphCurve(const std::string& id,size_t component,const std::string& target,float peak,size_t& graph,std::string& error,const MorphCurveDraft* edited,float phase)
     {
         const auto* asset=visualAsset(id);
@@ -2545,11 +2608,11 @@ namespace nx
         const auto field=[&](const char* key,float x,float y){const auto n=staged.graphs[gi].nodes.size();if(ok)ok=staged.addVariableNode(gi,key,false,false,x,y,error);return n;};
         const auto wire=[&](size_t from,const char* out,size_t to,const char* in){if(ok)ok=staged.connect(gi,from,out,to,in,error);};
         const auto actor=add("event:entity",20,220),curve=add("animation:morph-curve",400,60);
-        const auto keyNode=field("morphKeys",20,340),phase=field("morphPhase",20,460),enabled=field("morphEnabled",20,580);
+        const auto keyNode=field("morphKeys",20,340),phaseNode=field("morphPhase",20,460),enabled=field("morphEnabled",20,580);
         wire(0,"then",curve,"in");wire(actor,"value",curve,"actor");
         if(ok)ok=staged.setInputValue(gi,curve,"name",target,error)&&staged.connectCompatible(gi,keyNode,"value",curve,"keys",error);
-        wire(phase,"value",curve,"phase");wire(enabled,"value",curve,"enabled");
-        if(!ok||!staged.addComment(gi,{0,actor,curve,keyNode,phase,enabled},
+        wire(phaseNode,"value",curve,"phase");wire(enabled,"value",curve,"enabled");
+        if(!ok||!staged.addComment(gi,{0,actor,curve,keyNode,phaseNode,enabled},
             "Morph curve | Drive morphPhase (0 to 1) from gameplay or a timeline. Edit morphKeys as X=phase, Y=weight. Disable to release the target back to native animation.",error))return false;
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;

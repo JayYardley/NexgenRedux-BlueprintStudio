@@ -6886,7 +6886,12 @@ namespace nx
                     else if(action==4)
                     {
                         size_t graph=0;
-                        if(m_document.authorActorMorphCurve(m_visualSelection,m_visualComponent,space.morphName(id,m_actorMorphIndex),0.5f,graph,m_status,&m_actorMorphCurve,m_actorMorphPhase))
+                        if(m_document.revision()!=m_actorMorphRevision){m_status="Project changed; reopen the morph curve.";return true;}
+                        const std::string target=space.morphName(id,m_actorMorphIndex);
+                        const bool saved=m_actorMorphReopen?
+                            m_document.editActorMorphCurve(m_visualSelection,m_visualComponent,target,m_actorMorphCurve,m_actorMorphPhase,graph,m_status):
+                            m_document.authorActorMorphCurve(m_visualSelection,m_visualComponent,target,0.5f,graph,m_status,&m_actorMorphCurve,m_actorMorphPhase);
+                        if(saved)
                         {
                             saveActorTab();m_actorEditor=false;m_assetBrowser=false;m_actorAnimationOpen=false;
                             releasePlacementPreview();selectGraph(graph);
@@ -6923,6 +6928,15 @@ namespace nx
                     if(!std::isfinite(weight)){m_status="Invalid preview morph weight.";return true;}
                     m_actorMorphCurve={};m_actorMorphCurve.y[1]=std::clamp(weight,0.f,1.f);
                     m_actorMorphPhase=0.5f;m_actorMorphKey=1;m_actorMorphEditing=true;
+                    std::string owner,why;
+                    m_actorMorphReopen=m_document.actorMorphCurve(m_visualSelection,m_visualComponent,space.morphName(id,m_actorMorphIndex),m_actorMorphCurve,m_actorMorphPhase,owner,why);
+                    m_actorMorphRevision=m_document.revision();
+                    if(m_actorMorphReopen)
+                    {
+                        m_actorMorphKey=std::min(size_t(1),m_actorMorphCurve.x.size()-1);
+                        studioHoldMorph(space,id,m_actorMorphIndex,m_actorMorphCurve.sample(m_actorMorphPhase));
+                        m_status="Editing saved Behaviour defaults (all instances).";
+                    }
                     m_actorMorphCurvePlaying=m_actorMorphCurveDrag=m_actorMorphKeyDrag=false;
                 }
                 return true;
@@ -7246,7 +7260,7 @@ namespace nx
             c.text(*m_font,"Animation",end-57,top+2,text,Align::Center);
             if(m_actorMorphEditing)
             {
-                const char* actions[]={"Back","+ Key","Remove key",m_actorMorphCurvePlaying?"Pause":"Play curve","Build graph"};
+                const char* actions[]={"Back","+ Key","Remove key",m_actorMorphCurvePlaying?"Pause":"Play curve",m_actorMorphReopen?"Save defaults":"Build graph"};
                 const float cell=(width-12)/5.f;
                 for(unsigned i=0;i<5;++i)
                 {

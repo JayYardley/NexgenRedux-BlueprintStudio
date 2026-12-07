@@ -3166,6 +3166,14 @@ NX_TEST(nativeStudioAuthorMorphCurve)
     NX_EXPECT(doc.serialize(after,error));BlueprintDocument restored;
     NX_EXPECT(restored.load(after.data(),after.size(),error)&&compileBlueprint(restored,source,error));
     NX_EXPECT(!doc.authorActorMorphCurve(actor,0,"Blink",0.5f,graph,error));
+    MorphCurveDraft reopened;float phase=0;std::string owner;
+    NX_EXPECT(restored.actorMorphCurve(actor,0,"Smile",reopened,phase,owner,error)&&reopened.x==curve.x&&reopened.y==curve.y&&phase==0.2f);
+    NX_EXPECT(!restored.actorMorphCurve(actor,0,"Blink",reopened,phase,owner,error));
+    NX_EXPECT(reopened.move(1,0.3f,0.6f));
+    NX_EXPECT(restored.editActorMorphCurve(actor,0,"Smile",reopened,0.3f,graph,error));
+    MorphCurveDraft changed;
+    NX_EXPECT(restored.actorMorphCurve(actor,0,"Smile",changed,phase,owner,error)&&changed.x==reopened.x&&changed.y==reopened.y&&phase==0.3f);
+    NX_EXPECT(restored.undo()&&restored.serialize(source,error)&&source==after);
     NX_EXPECT(doc.undo()&&doc.serialize(source,error)&&source==before);
 }
 

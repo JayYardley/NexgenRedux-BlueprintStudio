@@ -296,6 +296,8 @@ namespace nx
         std::string parentBehaviour(const std::string& owner)const;
         bool ensureActorComponentBehaviour(const std::string& id,size_t component,std::string& owner,std::string& error);
         bool createLaunchpadActor(std::string& id,std::string& error);
+        bool actorMorphCurve(const std::string& id,size_t component,const std::string& target,MorphCurveDraft& draft,float& phase,std::string& owner,std::string& error) const;
+        bool editActorMorphCurve(const std::string& id,size_t component,const std::string& target,const MorphCurveDraft& draft,float phase,size_t& graph,std::string& error);
         bool authorActorMorphCurve(const std::string& id,size_t component,const std::string& target,float peak,size_t& graph,std::string& error,const MorphCurveDraft* edited=nullptr,float phase=0.5f);
         bool authorActorAnimationStates(const std::string& id,size_t component,const std::string& initialClip,size_t& graph,std::string& error);
         bool authorActorBlend(const std::string& id,size_t component,const std::string& clipA,const std::string& clipB,float weight,size_t& graph,std::string& error,bool stateMachine=false,const std::string& middleClip={},const std::vector<std::string>& blendClips={},const std::vector<float>& blendPoints={},const std::vector<float>& planarY={},float cursorY=0.5f);
