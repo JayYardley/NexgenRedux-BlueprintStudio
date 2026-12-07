@@ -325,6 +325,28 @@ NX_TEST(nativeGroundIKProbe)
         space.setGround(0);
         NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f));
         NX_EXPECT(step&&fabsf(step->ikTarget.y-0.1f)<0.002f);
+        // Automatic contact is based on the uncorrected animated tip,
+        // with different acquisition and release clearances.
+        NX_EXPECT(space.actorPoseIKTarget(entity,"foot",{1,-1,0},{0,0,2}));
+        model.bones[0].place.y=-0.85f;
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f,true,0.08f,0.18f));
+        NX_EXPECT(step&&step->ikGroundLocked&&step->ikGroundBlend==1);
+        model.bones[0].place.y=-0.75f;
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f,true,0.08f,0.18f));
+        NX_EXPECT(step&&step->ikGroundLocked);
+        model.bones[0].place.y=-0.5f;
+        NX_EXPECT(!space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.05f,0.1f,true,0.08f,0.18f));
+        NX_EXPECT(step&&!step->ikGroundLocked&&fabsf(step->ikGroundBlend-0.5f)<0.002f);
+        model.bones[0].place.y=-0.75f;
+        NX_EXPECT(!space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.05f,0.1f,true,0.08f,0.18f));
+        NX_EXPECT(step&&step->ikSuspended);
+        model.bones[0].place.y=-0.85f;
+        NX_EXPECT(space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f,true,0.08f,0.18f));
+        NX_EXPECT(!space.actorPoseIKAutoGround(entity,"foot",true,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f,true,0.2f,0.1f));
+        NX_EXPECT(step&&step->ikGroundLocked);
+        NX_EXPECT(!space.actorPoseIKAutoGround(entity,"foot",false,0.5f,2,0.1f,0.5f,65535,true,1,0.1f,0.1f,true,0.08f,0.18f));
+        NX_EXPECT(step&&step->ikSuspended);
+        model.bones[0].place.y=0;
         // A narrow supporting box moves and rotates under the locked foot.
         const u32 platform=world.spawn({});
         space.spatial(platform)->place={1.75f,0.25f,0};
@@ -722,7 +744,7 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(space.actorPoseStateName(entity)=="state-1"&&space.actorPoseStatePhase(entity)==0.25f);
     NX_EXPECT(space.editorBonePositions(entity,positions)==2&&fabsf(positions[1].y-6)<0.001f);
     space.clearPoseGraph(entity);
-    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool ik=e.poseIKTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool worldIK=e.poseIKWorldTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool ground=e.poseIKGround(\"ik\",Vec3(1,0,0),Vec3(0,1,0),0.5f,1,0.05f,0.5f,65535); bool plant=e.poseIKAutoGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535); bool locked=e.poseIKLockGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535,0.5f,0.016f,0.1f); bool pelvis=e.posePelvis(\"Pelvis\",0.3f,0.016f,0.1f); bool align=e.poseIKAlignment(\"ik\",Vec3(0,1,0),1,45); bool smoothing=e.poseIKGroundSmoothing(\"ik\",0.1f,0.1f,0.1f); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
+    NX_EXPECT(compile(r.host,"void probe(Entity@ e) { if(e !is null) { bool a=e.poseParameter(0,1); bool n=e.poseParameterNamed(\"Speed\",1); bool restart=e.restartPoseClip(\"rest\"); bool ik=e.poseIKTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool worldIK=e.poseIKWorldTarget(\"ik\",Vec3(1,0,0),Vec3(0,1,0)); bool ground=e.poseIKGround(\"ik\",Vec3(1,0,0),Vec3(0,1,0),0.5f,1,0.05f,0.5f,65535); bool plant=e.poseIKAutoGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535); bool locked=e.poseIKLockGround(\"ik\",true,0.5f,1,0.05f,0.5f,65535,0.5f,0.016f,0.1f); bool pelvis=e.posePelvis(\"Pelvis\",0.3f,0.016f,0.1f); bool align=e.poseIKAlignment(\"ik\",Vec3(0,1,0),1,45); bool smoothing=e.poseIKGroundSmoothing(\"ik\",0.1f,0.1f,0.1f); bool autoContact=e.poseIKAutoContact(\"ik\",true,0.5f,1,0.05f,0.5f,65535,0.5f,0.016f,0.1f,0.08f,0.18f); bool b=e.requestPoseState(\"state-2\"); string s=e.poseState; float p=e.posePhase; bool c=e.poseTransitioning; } }"));
     asset.model=nullptr;
     NX_EXPECT(space.queuePoseStateMachine(entity,actorMachine,poseError)&&space.actorRequestPoseState(entity,"state-2"));
     NX_EXPECT(space.actorRequestPoseState(entity,"state-1")&&space.actorRequestPoseState(entity,"state-2"));

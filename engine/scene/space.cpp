@@ -1113,7 +1113,7 @@ float4 effect(float2 uv, float4 color)
         }
         step->ikSuspended=true;step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;step->ikGroundSampled=false;step->ikGroundNormalValid=false;step->ikGroundEntity=0;step->ikGroundAnchorValid=false;a->bentReady=false;return false;
     }
-    bool Space::actorPoseIKAutoGround(u32 id,const std::string& nodeId,bool contact,float above,float below,float offset,float minUp,u32 groups,bool lock,float maxDrift,float seconds,float blendSeconds)
+    bool Space::actorPoseIKAutoGround(u32 id,const std::string& nodeId,bool contact,float above,float below,float offset,float minUp,u32 groups,bool lock,float maxDrift,float seconds,float blendSeconds,bool automatic,float plantClearance,float releaseClearance)
     {
         auto* a=getAppearance(id);
         if(!a||!a->model||!a->model->model)return false;
@@ -1137,8 +1137,11 @@ float4 effect(float2 uv, float4 color)
            !std::isfinite(seconds)||seconds<0||!std::isfinite(blendSeconds)||blendSeconds<0||blendSeconds>10||
            !std::isfinite(above)||!std::isfinite(below)||!std::isfinite(offset)||!std::isfinite(minUp)||
            above<0||above>100||below<=0||below>100||offset<0||offset>10||minUp<0||minUp>1||!groups||groups>0xFFFFu))return false;
+        if(automatic&&(!lock||!std::isfinite(plantClearance)||!std::isfinite(releaseClearance)||
+           plantClearance<0||plantClearance>releaseClearance||releaseClearance>10||
+           releaseClearance+offset>below))return false;
         const float amount=lock?(blendSeconds>0?std::min(seconds/blendSeconds,1.f):1.f):1.f;
-        if(!contact)
+        const auto release=[&]()
         {
             if(lock&&step->ikGroundMode&&!step->ikSuspended)
             {
@@ -1148,7 +1151,8 @@ float4 effect(float2 uv, float4 color)
             else
             {step->ikSuspended=true;step->ikGroundMode=false;step->ikGroundLocked=false;step->ikGroundBlend=1;}
             a->bentReady=false;return false;
-        }
+        };
+        if(!contact)return release();
         const auto& entity=m_world.m_entities[a->owner];
         if(entity.parts3[0]==kNone)return false;
         const auto& actorWorld=m_spatials[entity.parts3[0]].world;
@@ -1163,6 +1167,23 @@ float4 effect(float2 uv, float4 color)
             step->ikGroundSampled=true;step->ikGroundDrop=referenceY-step->ikTarget.y;return true;
         }
         if(!poseIKPointValid(center)||!poseIKPointValid(pole))return false;
+        if(automatic)
+        {
+            // Detect contact from the incoming animation, not from the
+            // previously corrected foot. Hysteresis prevents chatter.
+            u32 detectedId=0;Vec3 detectedHit,detectedNormal;
+            if(!raycast(center+Vec3{0,above,0},center-Vec3{0,below,0},groups,id,detectedId,detectedHit,detectedNormal)||
+               !ikFinite(detectedHit)||!ikFinite(detectedNormal)||detectedNormal.y<minUp||detectedNormal.y<=0)
+            {
+                // No valid surface: never fade toward an unsupported target.
+                step->ikSuspended=true;step->ikGroundLocked=false;step->ikGroundMode=false;
+                step->ikGroundSampled=false;step->ikGroundNormalValid=false;step->ikGroundAnchorValid=false;
+                step->ikGroundEntity=0;step->ikGroundBlend=1;a->bentReady=false;return false;
+            }
+            const bool planted=step->ikGroundMode&&step->ikGroundLocked&&!step->ikSuspended;
+            const float clearance=center.y-detectedHit.y-offset;
+            if(clearance>(planted?releaseClearance:plantClearance))return release();
+        }
         bool retained=step->ikGroundMode&&step->ikGroundLocked&&!step->ikSuspended;
         const u32 supportId=step->ikGroundEntity;
         Vec3 anchor=step->ikTarget;
