@@ -262,6 +262,58 @@ namespace nx
             if(!candidate.valid(model))return false;
             *this=candidate;return true;
         }
+        bool unused(const ModelData* model,u32 clip,u32 except=Moves::kBlends) const
+        {
+            for(u32 i=0;i<count;++i)
+                if(i!=except&&!studioBlendAvailable(model,clips[i],clip))return false;
+            return true;
+        }
+        bool cycle(const ModelData* model,u32 index)
+        {
+            if(!valid(model)||index>=count)return false;
+            const u32 limit=std::min(256u,model->animations.count());
+            for(u32 n=1;n<limit;++n)
+            {
+                const u32 clip=(clips[index]+n)%limit;
+                if(unused(model,clip,index)){clips[index]=clip;return true;}
+            }
+            return false;
+        }
+        bool add(const ModelData* model,u32& selected)
+        {
+            if(!valid(model)||count>=Moves::kBlends)return false;
+            const u32 limit=std::min(256u,model->animations.count());
+            u32 clip=0;
+            while(clip<limit&&!unused(model,clip))++clip;
+            if(clip>=limit)return false;
+            // Choose the least crowded point of a deterministic normalized grid.
+            float best=-1,px=0,py=0;
+            for(u32 row=0;row<5;++row)for(u32 col=0;col<5;++col)
+            {
+                const float xx=col*0.25f,yy=row*0.25f;
+                float nearest=2.f;
+                for(u32 i=0;i<count;++i)
+                {
+                    const float dx=xx-x[i],dy=yy-y[i];
+                    nearest=std::min(nearest,dx*dx+dy*dy);
+                }
+                if(nearest>best){best=nearest;px=xx;py=yy;}
+            }
+            auto candidate=*this;
+            candidate.clips[count]=clip;candidate.x[count]=px;candidate.y[count]=py;++candidate.count;
+            if(!candidate.valid(model))return false;
+            selected=count;*this=candidate;return true;
+        }
+        bool remove(const ModelData* model,u32 index)
+        {
+            if(!valid(model)||count<=3||index>=count)return false;
+            auto candidate=*this;
+            for(u32 i=index;i+1<count;++i)
+            {candidate.clips[i]=clips[i+1];candidate.x[i]=x[i+1];candidate.y[i]=y[i+1];}
+            --candidate.count;
+            if(!candidate.valid(model))return false;
+            *this=candidate;return true;
+        }
         bool apply(Space& space,u32 entity,float phase,float bx,float by) const;
     };
 

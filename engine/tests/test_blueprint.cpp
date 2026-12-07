@@ -291,6 +291,18 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
     NX_EXPECT(loadedPlane.move(&model,1,0.25f,0.75f)&&loadedPlane.apply(space,entity,0.95f,0.25f,0.75f));
     NX_EXPECT(studioAdvancePlanarBlend(space,entity,0.1f,true)&&fabsf(look->time-0.05f)<0.001f);
     NX_EXPECT(!studioSeekPlanarBlend(look,0.5f,NAN,0)&&fabsf(look->time-0.05f)<0.001f);
+    u32 planarSelected=1;
+    NX_EXPECT(!loadedPlane.add(&model,planarSelected)&&planarSelected==1);
+    NX_EXPECT(!loadedPlane.remove(&model,1)&&!loadedPlane.cycle(&model,1)&&loadedPlane.count==3);
+    ModelAnimation fourth=rest;snprintf(fourth.name,sizeof(fourth.name),"Fourth");fourth.length=3;model.animations.push(fourth);
+    NX_EXPECT(loadedPlane.add(&model,planarSelected)&&planarSelected==3&&loadedPlane.count==4&&loadedPlane.clips[3]==3);
+    NX_EXPECT(loadedPlane.apply(space,entity,0.5f,loadedPlane.x[3],loadedPlane.y[3]));
+    NX_EXPECT(fabsf(studioPlanarBlendDuration(space,entity)-3)<0.001f);
+    NX_EXPECT(!loadedPlane.add(&model,planarSelected)&&!loadedPlane.cycle(&model,0));
+    NX_EXPECT(loadedPlane.remove(&model,1)&&loadedPlane.count==3&&loadedPlane.clips[2]==3);
+    NX_EXPECT(loadedPlane.cycle(&model,2)&&loadedPlane.clips[2]==1&&loadedPlane.valid(&model));
+    NX_EXPECT(loadedPlane.apply(space,entity,0.5f,loadedPlane.x[2],loadedPlane.y[2]));
+    NX_EXPECT(fabsf(studioPlanarBlendDuration(space,entity)-1)<0.001f);
     NX_EXPECT(studioSelectAnimation(space,entity,0)&&studioAnimationClip(look)&&studioBlendDuration(look)==0);
     // Bind a saved graph draft to an actual native actor. The ordinary renderer,
     // editor bounds and skeleton all consume Space::posed, not a separate preview.

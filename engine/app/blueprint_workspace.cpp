@@ -6813,7 +6813,7 @@ namespace nx
             return true;
         }
         if(!m_actorAnimationOpen)return false;
-        const float panelLeft=kLeft+8,panelRight=right-8,top=kBottom-(m_actorBlendPlanar?262.f:m_actorBlendPreview?188.f:118.f);
+        const float panelLeft=kLeft+8,panelRight=right-8,top=kBottom-(m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
         const bool inside=in(x,y,panelLeft,top,panelRight,kBottom-4);
         const double now=s.platform->seconds();
         const float delta=static_cast<float>(std::clamp(now-m_actorAnimationClock,0.0,0.1));
@@ -6913,6 +6913,21 @@ namespace nx
             return false;
         }
         if(!click)return true;
+        if(hasPlane&&in(x,y,panelLeft+6,top+256,panelRight-6,top+278))
+        {
+            const float cell=(panelRight-panelLeft-12)/3.f;
+            if(cell<=0)return true;
+            const int action=static_cast<int>((x-panelLeft-6)/cell);
+            u32 selected=std::min(m_actorBlendSelected,plane.count-1);
+            bool changed=false;
+            if(action==0)changed=plane.add(model,selected);
+            else if(action==1){changed=plane.remove(model,selected);if(changed)selected=std::min(selected,plane.count-1);}
+            else if(action==2)changed=plane.cycle(model,selected);
+            if(changed&&plane.apply(space,id,look->time,m_actorBlendWeight,m_actorBlendY))
+            {m_actorBlendSelected=selected;m_status="2D blend sample updated.";}
+            else m_status="No unused clip, or sample limit reached (three to eight samples).";
+            return true;
+        }
         if(hasDraft&&in(x,y,panelLeft+6,top+160,panelRight-6,top+182))
         {
             const float cell=(panelRight-panelLeft-12)/4.f;
@@ -7076,7 +7091,7 @@ namespace nx
         const auto id=actorPreviewEntity();auto& space=m_placementWorld->space();
         const auto* model=studioAnimationModel(id?space.getAppearance(id):nullptr);
         if(!model)return;
-        const float top=kTop+44,bottom=kBottom-(m_actorBlendPlanar?262.f:m_actorBlendPreview?188.f:118.f);
+        const float top=kTop+44,bottom=kBottom-(m_actorBlendPlanar?290.f:m_actorBlendPreview?188.f:118.f);
         StudioBonePoint points[kModelBones];
         const auto count=studioProjectSkeleton(space,id,points,kLeft,top,right,bottom);
         if(!count||bottom<=top)return;
@@ -7104,7 +7119,7 @@ namespace nx
     void BlueprintWorkspace::drawActorAnimation(Canvas& c,float right)
     {
         if(!m_actorAnimationOpen)return;
-        const float height=m_actorBlendPlanar?258.f:m_actorBlendPreview?184.f:114.f;
+        const float height=m_actorBlendPlanar?286.f:m_actorBlendPreview?184.f:114.f;
         const float left=kLeft+8,end=right-8,top=kBottom-height-4,width=end-left;
         if(width<40)return;
         c.rect(left,top,width,height,studioPanel);c.rectLine(left,top,width,height,1,studioBorder);
@@ -7174,6 +7189,16 @@ namespace nx
             c.text(*m_font,("X "+sceneNumber(m_actorBlendWeight)+"  Y "+sceneNumber(m_actorBlendY)+" | Drag / Shift-drag sample").c_str(),a,top+115,muted);
             const u32 selected=std::min(m_actorBlendSelected,plane.count-1);
             c.text(*m_font,(std::string(model->animations[plane.clips[selected]].name)+" @ "+sceneNumber(plane.x[selected])+", "+sceneNumber(plane.y[selected])).c_str(),a,top+238,text);
+            const float button=(width-12)/3.f;
+            auto probe=plane;u32 added=selected;
+            const bool available[]={probe.add(model,added),plane.count>3,(probe=plane,probe.cycle(model,selected))};
+            const char* actions[]={"+ Sample","Remove sample","Change clip"};
+            for(unsigned i=0;i<3;++i)
+            {
+                const float xx=left+6+button*static_cast<float>(i);
+                studioButton(c,xx,top+256,button-3,22,available[i]?studioRaised:studioField,studioBorder);
+                c.text(*m_font,actions[i],xx+(button-3)*0.5f,top+258,available[i]?text:muted,Align::Center);
+            }
         }
         else if(blending)
         {
