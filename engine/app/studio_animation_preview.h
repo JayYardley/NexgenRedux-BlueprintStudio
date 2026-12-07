@@ -410,12 +410,14 @@ namespace nx
             auto capture=[&](const NamedMorphCurve& item)
             {
                 if(model->findMorph(item.name.c_str())<0||!item.curve.valid())return;
-                Track t;t.item=item;t.held=studioMorphHeld(space.getAppearance(entity),item.name.c_str());
+                Track t;t.item=item;t.muted=!item.enabled;t.held=studioMorphHeld(space.getAppearance(entity),item.name.c_str());
                 if(t.held)t.original=space.morphWeight(entity,item.name.c_str());
                 tracks.push_back(std::move(t));
             };
             for(const auto& item:curves)if(item.name!=selected)capture(item);
-            NamedMorphCurve current;current.name=selected;capture(current);
+            NamedMorphCurve current;current.name=selected;
+            for(const auto& item:curves)if(item.name==selected){current.enabled=item.enabled;break;}
+            capture(current);
             if(tracks.empty()||tracks.back().item.name!=selected){clear();return false;}
             return true;
         }

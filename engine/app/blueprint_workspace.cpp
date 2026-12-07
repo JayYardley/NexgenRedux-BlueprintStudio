@@ -6940,7 +6940,7 @@ namespace nx
                 }
                 if(click&&in(x,y,panelLeft+6,top+238,panelRight-6,top+262))
                 {
-                    const float cell=(panelRight-panelLeft-12)/4.f;
+                    const float cell=(panelRight-panelLeft-12)/5.f;
                     if(cell<=0)return true;
                     const int action=static_cast<int>((x-panelLeft-6)/cell);
                     if(action==0&&!m_actorMorphPreview.tracks.empty())
@@ -6955,6 +6955,16 @@ namespace nx
                         {
                             m_actorMorphRevision=m_document.revision();
                             m_status="Runtime clock defaults saved for all instances.";
+                        }
+                    }
+                    else if(action==4&&m_actorMorphMixTrack<m_actorMorphPreview.tracks.size())
+                    {
+                        if(m_document.revision()!=m_actorMorphRevision){m_status="Project changed; reopen the morph curve.";return true;}
+                        auto& track=m_actorMorphPreview.tracks[m_actorMorphMixTrack];
+                        if(m_document.setActorMorphTrackEnabled(m_visualSelection,m_visualComponent,track.item.name,!track.muted,m_status))
+                        {
+                            track.item.enabled=!track.muted;m_actorMorphRevision=m_document.revision();
+                            m_status="Runtime track default saved for all instances.";
                         }
                     }
                     return true;
@@ -7369,13 +7379,14 @@ namespace nx
                 const std::string mixLabel=validMix?m_actorMorphPreview.tracks[m_actorMorphMixTrack].item.name:"No track";
                 const char* mixActions[]={mixLabel.c_str(),validMix&&m_actorMorphPreview.tracks[m_actorMorphMixTrack].muted?"Unmute preview":"Mute preview",
                     m_actorMorphHasTiming?(m_actorMorphAutoPlay?"AutoPlay on":"AutoPlay off"):"No runtime clock",
-                    m_actorMorphHasTiming?"Save timing":"Preview only"};
-                for(unsigned i=0;i<4;++i)
+                    m_actorMorphHasTiming?"Save timing":"Preview only","Save track"};
+                const float mixCell=(width-12)/5.f;
+                for(unsigned i=0;i<5;++i)
                 {
-                    const float xx=left+6+transportCell*static_cast<float>(i);
-                    studioButton(c,xx,top+238,transportCell-3,24,studioRaised,studioBorder);
-                    c.clip(xx,top+238,transportCell-3,24);
-                    c.text(*m_font,mixActions[i],xx+(transportCell-3)*0.5f,top+241,text,Align::Center);
+                    const float xx=left+6+mixCell*static_cast<float>(i);
+                    studioButton(c,xx,top+238,mixCell-3,24,studioRaised,studioBorder);
+                    c.clip(xx,top+238,mixCell-3,24);
+                    c.text(*m_font,mixActions[i],xx+(mixCell-3)*0.5f,top+241,text,Align::Center);
                     c.noClip();
                 }
                 c.noClip();return;

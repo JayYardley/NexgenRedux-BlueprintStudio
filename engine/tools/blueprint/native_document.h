@@ -300,6 +300,7 @@ namespace nx
         bool actorMorphCurve(const std::string& id,size_t component,const std::string& target,MorphCurveDraft& draft,float& phase,std::string& owner,std::string& error,std::string* keyField=nullptr) const;
         bool removeActorMorphCurve(const std::string& id,size_t component,const std::string& target,size_t& graph,std::string& error);
         bool appendActorMorphCurve(const std::string& id,size_t component,const std::string& target,const MorphCurveDraft& draft,size_t& graph,std::string& error);
+        bool setActorMorphTrackEnabled(const std::string& id,size_t component,const std::string& target,bool enabled,std::string& error);
         bool actorMorphTiming(const std::string& id,size_t component,float& duration,bool& loop,bool& autoPlay,std::string& error) const;
         bool editActorMorphTiming(const std::string& id,size_t component,float duration,bool loop,bool autoPlay,std::string& error);
         bool editActorMorphCurve(const std::string& id,size_t component,const std::string& target,const MorphCurveDraft& draft,float phase,size_t& graph,std::string& error);

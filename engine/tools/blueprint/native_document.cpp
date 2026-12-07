@@ -2511,6 +2511,25 @@ namespace nx
         recordGraphList();graphs.swap(staged.graphs);m_visualAssets.swap(staged.m_visualAssets);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;
     }
 
+    // Generated controller layout: fixed legacy/clock prefix, curve/key pairs,
+    // then optional independent enable gates. Keep keys and node IDs stable.
+    static std::string morphTrackEnableField(const std::string& keys)
+    {
+        return "morphTrackEnabled"+keys.substr(9);
+    }
+    static size_t morphTrackEnd(const BlueprintDocument::Graph& g,size_t base)
+    {
+        size_t end=base;
+        while(end+1<g.nodes.size()&&g.nodes[end].kind=="animation:morph-curve")end+=2;
+        return end;
+    }
+    static size_t morphTrackGate(const BlueprintDocument::Graph& g,size_t end,const std::string& field)
+    {
+        for(size_t i=end;i+1<g.nodes.size();i+=2)
+            if(g.nodes[i].kind=="and:bool"&&g.nodes[i+1].ref==field)return i;
+        return g.nodes.size();
+    }
+
     bool BlueprintDocument::actorMorphCurve(const std::string& id,size_t component,const std::string& target,MorphCurveDraft& draft,float& phase,std::string& owner,std::string& error,std::string* keyField) const
     {
         const auto* asset=visualAsset(id);std::string source;JsonTree tree;
@@ -2528,11 +2547,12 @@ namespace nx
         for(const auto& g:graphs)if(g.owner==scope)
         {if(g.name=="update")update=&g;else if(g.name=="start")start=&g;}
         if(!update||!start){error="No matching generated morph controller.";return false;}
-        const bool clock=update->nodes.size()>=12&&(update->nodes.size()-12)%2==0&&update->nodes.size()<=42&&
-            update->links.size()==12+5*((update->nodes.size()-12)/2);
+        const bool clock=update->nodes.size()>=12&&update->nodes[6].kind=="animation:morph-phase";
         const size_t base=clock?12:6,baseLinks=clock?12:5;
-        if(update->nodes.size()<base||(update->nodes.size()-base)%2||update->nodes.size()>base+30||
-           update->links.size()!=baseLinks+5*((update->nodes.size()-base)/2))
+        const size_t end=morphTrackEnd(*update,base);
+        if(update->nodes.size()<base||end>base+30||(update->nodes.size()-end)%2||
+           (update->nodes.size()-end)/2>1+(end-base)/2||
+           update->links.size()!=baseLinks+5*((end-base)/2)+(update->nodes.size()-end))
         {error="No matching generated morph controller.";return false;}
         const auto& ns=update->nodes;
         if(ns[0].kind!="entry"||ns[1].kind!="event:entity"||ns[2].kind!="animation:morph-curve"||
@@ -2546,10 +2566,11 @@ namespace nx
            !linked(4,"value",6,"phase")||!linked(7,"value",6,"dt")||!linked(8,"value",6,"duration")||
            !linked(9,"value",6,"playing")||!linked(10,"value",6,"loop")))
         {error="Morph playback graph has been customized.";return false;}
-        if((!clock&&!linked(0,"then",2,"in"))||!linked(1,"value",2,"actor")||!linked(3,"value",2,"keys")||!linked(4,"value",2,"phase")||!linked(5,"value",2,"enabled"))
+        if((!clock&&!linked(0,"then",2,"in"))||!linked(1,"value",2,"actor")||!linked(3,"value",2,"keys")||!linked(4,"value",2,"phase"))
         {error="No matching morph target controller.";return false;}
         std::string selectedField;
         std::vector<std::string> targets,usedFields;
+        size_t usedGates=0;
         const auto track=[&](size_t node,const std::string& field)
         {
             bool validField=field=="morphKeys";
@@ -2557,6 +2578,19 @@ namespace nx
             if(!validField||std::find(usedFields.begin(),usedFields.end(),field)!=usedFields.end()||
                ns[node].kind!="animation:morph-curve")return false;
             usedFields.push_back(field);
+            const auto enableField=morphTrackEnableField(field);
+            const size_t gate=morphTrackGate(*update,end,enableField);
+            if(gate==ns.size())
+            {
+                if(!linked(5,"value",node,"enabled"))return false;
+            }
+            else
+            {
+                if(!linked(5,"value",gate,"a")||!linked(gate+1,"value",gate,"b")||!linked(gate,"result",node,"enabled")||
+                   std::none_of(start->fields.begin(),start->fields.end(),[&](const Field& f)
+                   {return f.name==enableField&&f.type=="bool"&&f.initialized&&(f.value=="true"||f.value=="false");}))return false;
+                ++usedGates;
+            }
             const auto name=std::find_if(ns[node].values.begin(),ns[node].values.end(),[](const InputValue& v){return v.pin=="name";});
             if(name==ns[node].values.end()||name->value.empty()||std::find(targets.begin(),targets.end(),name->value)!=targets.end())return false;
             targets.push_back(name->value);
@@ -2565,14 +2599,15 @@ namespace nx
         };
         if(!track(2,ns[3].ref)){error="Invalid first morph track.";return false;}
         size_t tail=2;
-        for(size_t i=base;i<ns.size();i+=2)
+        for(size_t i=base;i<end;i+=2)
         {
             const auto& key=ns[i+1].ref;
             if(!linked(tail,"then",i,"in")||!linked(1,"value",i,"actor")||
-               !linked(i+1,"value",i,"keys")||!linked(4,"value",i,"phase")||!linked(5,"value",i,"enabled")||!track(i,key))
+               !linked(i+1,"value",i,"keys")||!linked(4,"value",i,"phase")||!track(i,key))
             {error="Morph tracks have been customized.";return false;}
             tail=i;
         }
+        if(usedGates!=(ns.size()-end)/2){error="Unrecognized morph enable gate.";return false;}
         if(selectedField.empty()){error="No saved curve for this morph target.";return false;}
         const Field* keys=nullptr;const Field* position=nullptr;
         for(const auto& field:start->fields)
@@ -2606,12 +2641,62 @@ namespace nx
                 const auto targetName=std::find_if(node.values.begin(),node.values.end(),[](const InputValue& v){return v.pin=="name";});
                 if(targetName==node.values.end()||next.size()>=16){error="Invalid morph track.";return false;}
                 NamedMorphCurve item;item.name=targetName->value;
-                float q=0;std::string scope;
-                if(!actorMorphCurve(id,component,item.name,item.curve,q,scope,error))return false;
+                float q=0;std::string scope,keyField;
+                if(!actorMorphCurve(id,component,item.name,item.curve,q,scope,error,&keyField))return false;
+                const size_t base=g.nodes.size()>=12&&g.nodes[6].kind=="animation:morph-phase"?12:6;
+                const auto enableField=morphTrackEnableField(keyField);
+                if(morphTrackGate(g,morphTrackEnd(g,base),enableField)<g.nodes.size())
+                    for(const auto& start:graphs)if(start.owner==scope&&start.name=="start")
+                        for(const auto& field:start.fields)if(field.name==enableField)item.enabled=field.value=="true";
                 next.push_back(std::move(item));
             }
         if(next.empty()){error="No saved morph tracks.";return false;}
         tracks=std::move(next);phase=p;error.clear();return true;
+    }
+
+    bool BlueprintDocument::setActorMorphTrackEnabled(const std::string& id,size_t component,const std::string& target,bool enabled,std::string& error)
+    {
+        if(target.empty()){error="Select a saved morph track.";return false;}
+        MorphCurveDraft draft;float phase=0;std::string owner,keyField;
+        if(!actorMorphCurve(id,component,target,draft,phase,owner,error,&keyField))return false;
+        size_t gi=0;while(gi<graphs.size()&&(graphs[gi].owner!=owner||graphs[gi].name!="update"))++gi;
+        if(gi==graphs.size()){error="Missing morph controller.";return false;}
+        const auto& original=graphs[gi];
+        const size_t base=original.nodes.size()>=12&&original.nodes[6].kind=="animation:morph-phase"?12:6;
+        const size_t end=morphTrackEnd(original,base);
+        size_t nodeIndex=2;
+        if(original.nodes[3].ref!=keyField)
+        {
+            nodeIndex=base;while(nodeIndex<end&&original.nodes[nodeIndex+1].ref!=keyField)nodeIndex+=2;
+        }
+        if(nodeIndex>=end){error="Missing morph track.";return false;}
+        const auto enableField=morphTrackEnableField(keyField);
+        const size_t gate=morphTrackGate(original,end,enableField);
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        if(gate==original.nodes.size())
+        {
+            for(const auto& item:graphs)if(item.owner==owner)
+            {
+                for(const auto& field:item.fields)if(field.name==enableField){error="Morph enable field already exists.";return false;}
+                for(const auto& node:item.nodes)if(node.ref==enableField){error="Morph enable field already has references.";return false;}
+            }
+        }
+        if(!staged.editVariableDeclaration(owner,"field "+enableField+":bool="+(enabled?"true":"false"),error))return false;
+        if(gate==original.nodes.size())
+        {
+            const float x=original.nodes[nodeIndex].x,y=original.nodes[nodeIndex].y;
+            if(!staged.setActorFieldExposed(owner,enableField,true,error)||
+               !staged.addNode(gi,"and:bool",x-200,y+140,error)||
+               !staged.addVariableNode(gi,enableField,false,false,x-420,y+220,error)||
+               !staged.disconnect(gi,nodeIndex,"enabled",false)||
+               !staged.connect(gi,5,"value",gate,"a",error)||
+               !staged.connect(gi,gate+1,"value",gate,"b",error)||
+               !staged.connect(gi,gate,"result",nodeIndex,"enabled",error))return false;
+        }
+        if(!staged.actorMorphCurve(id,component,target,draft,phase,owner,error))return false;
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        recordGraphList();graphs.swap(staged.graphs);m_nextId=staged.m_nextId;error.clear();return true;
     }
 
     bool BlueprintDocument::actorMorphTiming(const std::string& id,size_t component,float& duration,bool& loop,bool& autoPlay,std::string& error) const
@@ -2682,8 +2767,8 @@ namespace nx
         for(const auto& node:g.nodes)if(node.kind=="animation:morph-curve")
             for(const auto& v:node.values)if(v.pin=="name"&&v.value==target)
             {error="This target already has a curve; reopen it instead.";return false;}
-        const bool clock=g.nodes.size()>=12&&g.links.size()==12+5*((g.nodes.size()-12)/2);
-        const size_t base=clock?12:6,tracks=1+(g.nodes.size()-base)/2;
+        const size_t base=g.nodes.size()>=12&&g.nodes[6].kind=="animation:morph-phase"?12:6;
+        const size_t end=morphTrackEnd(g,base),tracks=1+(end-base)/2;
         if(tracks>=16){error="Morph controller supports up to 16 tracks.";return false;}
         std::string fieldName;
         for(unsigned slot=1;slot<=16;++slot)
@@ -2698,7 +2783,7 @@ namespace nx
             if(!used){fieldName=candidate;break;}
         }
         if(fieldName.empty()){error="No free morph key field.";return false;}
-        const size_t tail=tracks==1?2:g.nodes.size()-2;
+        const size_t tail=tracks==1?2:end-2;
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
         staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
         if(!staged.editVariableDeclaration(owner,"field "+fieldName+":array<Vec2>="+json,error))return false;
@@ -2712,6 +2797,16 @@ namespace nx
            !staged.connectCompatible(gi,keyNode,"value",node,"keys",error)||
            !staged.connect(gi,4,"value",node,"phase",error)||
            !staged.connect(gi,5,"value",node,"enabled",error))return false;
+        // New curve/key pair belongs before existing enable gates.
+        auto& update=staged.graphs[gi];
+        if(end<node)
+        {
+            std::rotate(update.nodes.begin()+static_cast<std::ptrdiff_t>(end),update.nodes.begin()+static_cast<std::ptrdiff_t>(node),update.nodes.end());
+            const auto remap=[&](size_t index){return index<end?index:index<node?index+2:end+(index-node);};
+            for(auto& link:update.links){link.from=remap(link.from);link.to=remap(link.to);}
+        }
+        MorphCurveDraft verified;float checkedPhase=0;std::string checkedOwner;
+        if(!staged.actorMorphCurve(id,component,target,verified,checkedPhase,checkedOwner,error))return false;
         std::string checked;if(!staged.serialize(checked,error))return false;
         recordGraphList();graphs.swap(staged.graphs);m_nextId=staged.m_nextId;graph=gi;error.clear();return true;
     }
@@ -2730,15 +2825,21 @@ namespace nx
             for(const auto& field:item.fields)if(field.name==keyField&&field.exposed)
             {error="Unexpose the curve field before removing this track.";return false;}
         const auto& original=graphs[gi];
-        const bool clock=original.nodes.size()>=12&&original.links.size()==12+5*((original.nodes.size()-12)/2);
-        const size_t base=clock?12:6;
+        const size_t base=original.nodes.size()>=12&&original.nodes[6].kind=="animation:morph-phase"?12:6;
+        const size_t end=morphTrackEnd(original,base);
+        const auto enableField=morphTrackEnableField(keyField);
+        const size_t gate=morphTrackGate(original,end,enableField);
+        if(gate<original.nodes.size())
+            for(const auto& item:graphs)if(item.owner==owner&&item.name=="start")
+                for(const auto& field:item.fields)if(field.name==enableField&&field.exposed)
+                {error="Unexpose the track enable field before deleting this track.";return false;}
         size_t nodeIndex=2;
         if(original.nodes[3].ref!=keyField)
         {
             nodeIndex=base;
-            while(nodeIndex<original.nodes.size()&&original.nodes[nodeIndex+1].ref!=keyField)nodeIndex+=2;
+            while(nodeIndex<end&&original.nodes[nodeIndex+1].ref!=keyField)nodeIndex+=2;
         }
-        if(nodeIndex>=original.nodes.size()){error="Missing morph track.";return false;}
+        if(nodeIndex>=end){error="Missing morph track.";return false;}
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
         staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
         auto& update=staged.graphs[gi];
@@ -2747,13 +2848,19 @@ namespace nx
             // Promote the second track without renaming its field or changing its stable node IDs.
             std::swap(update.nodes[2],update.nodes[base]);
             std::swap(update.nodes[3],update.nodes[base+1]);
+            // Unlike the common clock links, enabled inputs follow their track.
+            for(auto& link:update.links)if(link.input=="enabled")
+            {if(link.to==2)link.to=base;else if(link.to==base)link.to=2;}
             nodeIndex=base;
         }
         const size_t previous=nodeIndex==base?2:nodeIndex-2;
-        const bool hasNext=nodeIndex+2<update.nodes.size();
-        if(!staged.deleteNodes(gi,{nodeIndex,nodeIndex+1},error))return false;
+        const bool hasNext=nodeIndex+2<end;
+        std::vector<size_t> deleted={nodeIndex,nodeIndex+1};
+        if(gate<original.nodes.size()){deleted.push_back(gate);deleted.push_back(gate+1);}
+        if(!staged.deleteNodes(gi,deleted,error))return false;
         if(hasNext&&!staged.connect(gi,previous,"then",nodeIndex,"in",error))return false;
         if(!staged.editVariableDeclaration(owner,"field -"+keyField,error))return false;
+        if(gate<original.nodes.size()&&!staged.editVariableDeclaration(owner,"field -"+enableField,error))return false;
         std::vector<NamedMorphCurve> remaining;
         if(!staged.actorMorphCurves(id,component,remaining,phase,error)||remaining.size()+1!=tracks.size())
         {error="Remaining morph controller could not be validated.";return false;}
