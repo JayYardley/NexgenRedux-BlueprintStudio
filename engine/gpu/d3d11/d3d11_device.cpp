@@ -10,12 +10,13 @@
 #include "gpu/probe_shaders.h"
 #include "scene/reflection_probe.h"
 #include "base/grow_array.h"
+#include "gpu/windows_display.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
-#include <dxgi1_3.h>
+#include <dxgi1_6.h>
 
 #if defined(NX_UWP)
 #include "gpu/d3d11/uwp_window.h"
@@ -221,9 +222,11 @@ namespace nx::gpu
                 release(m_occludePs);
                 release(m_reflectPs);
                 release(m_focusPs);
+                release(m_scatterPs);
                 release(m_meterPs);
                 release(m_exposePs);
                 release(m_tonemapPs);
+                release(m_presentPs);
                 release(m_swarmStepPs);
                 release(m_swarmFreshPs);
                 release(m_swarmPs);
@@ -245,6 +248,9 @@ namespace nx::gpu
                 release(m_probeMeshPs);release(m_dualProbePs);
                 release(m_lightmapVs);release(m_lightmapPs);release(m_lightmapLayout);
                 release(m_meshPs);
+                release(m_meshTessVs);
+                release(m_meshHs);
+                release(m_meshDs);
                 release(m_shadowVs);
                 release(m_screenVs);
                 release(m_skyPs);
@@ -402,22 +408,25 @@ namespace nx::gpu
                 }
             }
 
-            Texture createVolume(const u8* pixels, u32 size) override
+            Texture createVolume(const u8* pixels, u32 width, u32 height, u32 depth) override
             {
-                if (pixels == nullptr || size == 0 || size > 256 || (size & (size - 1)) != 0)
+                if (pixels == nullptr || width == 0 || height == 0 || depth == 0 || width > 2048 || height > 2048 || depth > 2048)
                 {
                     return {};
                 }
                 D3D11_TEXTURE3D_DESC desc = {};
-                desc.Width = desc.Height = desc.Depth = size;
+                desc.Width = width;
+                desc.Height = height;
+                desc.Depth = depth;
                 desc.MipLevels = 1;
                 desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
                 desc.Usage = D3D11_USAGE_IMMUTABLE;
                 desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                const D3D11_SUBRESOURCE_DATA data = { pixels, size * 4, size * size * 4 };
+                const D3D11_SUBRESOURCE_DATA data = { pixels, width * 4, width * height * 4 };
                 TextureSlot t = {};
-                t.info.width = t.info.height = size;
-                t.info.bytes = size * size * size * 4;
+                t.info.width = width;
+                t.info.height = height;
+                t.info.bytes = static_cast<size_t>(width) * height * depth * 4;
                 if (!ok(m_device->CreateTexture3D(&desc, &data, &t.volume), "volume") || !ok(m_device->CreateShaderResourceView(t.volume, nullptr, &t.view), "volume view"))
                 {
                     releaseTexture(t);
@@ -641,6 +650,19 @@ namespace nx::gpu
                 m_mode = Mode::None;
                 m_bound = {};
                 m_boundTexture = {};
+                return true;
+            }
+
+            bool keepPicture(Texture handle) override
+            {
+                TextureSlot* t = m_textures.get(handle);
+                if (!readable() || t == nullptr || t->target == nullptr || t->info.width != m_width || t->info.height != m_height || !copyTargets())
+                {
+                    return false;
+                }
+                m_context->CopyResource(m_copy, m_color);
+                pass(m_copyPs, m_copyView, t->target, {}, m_width, m_height, false);
+                m_context->OMSetRenderTargets(1, &m_colorView, m_depthView);
                 return true;
             }
 
@@ -925,7 +947,7 @@ float3 bakedPhysical(float3 albedo,float3 normal,float3 place,float2 uv,float4 b
     float3 zero=float3(0.0,0.0,0.0);
     float3 direct=litBy(zero,f0,1.0,a2,k,normal,toEye,nv,sunDirection.xyz,sunColor.rgb*shadow);
     direct+=pointLit(zero,f0,1.0,a2,k,normal,toEye,nv,place);
-    float3 mirrored=skyAt(probeWay(place,reflect(-toEye,normal)),rough);
+    float3 mirrored=mirroredAt(place,reflect(-toEye,normal),rough);
     float3 own=emissive.rgb;
     if(maps.z>0.5)own*=readEmissive(uv).rgb;
     return diffuse+direct+mirrored*shown(f0,rough,nv)*occluded+own;
@@ -948,7 +970,6 @@ float4 effectMain(LightmapOut input) : SV_Target
     return float4(lit,base.a);
 }
 )";
-                if(dual&&!probeShaders::patchLightmap(pixel))return false;
                 char error[1024]={};
                 ID3DBlob* vs=compile(vertex,"vs_4_0",error,sizeof(error));
                 const D3D11_INPUT_ELEMENT_DESC layout[]={
@@ -1023,10 +1044,17 @@ float4 effectMain(LightmapOut input) : SV_Target
                     m_context->PSSetShaderResources(9, 1, &sky->view);
                     m_context->PSSetSamplers(6, 1, &m_wrap);
                 }
+                m_viewSky = sky ? view.skyPicture : Texture();
+                m_skyAside = false;
+                // Each part of the view's lights, on 13, where there are many.
+                const TextureSlot* clusters = view.clusters ? m_textures.get(view.clusters) : nullptr;
+                ID3D11ShaderResourceView* clusterView = clusters ? clusters->view : nullptr;
+                m_context->PSSetShaderResources(13, 1, &clusterView);
+                u.clusters[0] = clusters ? 1.0f : 0.0f;
                 const TextureSlot* second=view.secondProbePicture?m_textures.get(view.secondProbePicture):nullptr;
                 m_dualProbeActive=sky&&second&&m_dualProbePs;
                 ID3D11ShaderResourceView* secondView=m_dualProbeActive?second->view:nullptr;
-                m_context->PSSetShaderResources(12,1,&secondView);
+                m_context->PSSetShaderResources(14,1,&secondView);
                 m_probeMeshActive=sky&&u.probeHalf[3]>0;
                 if(m_probeMeshActive&&!m_probeMeshTried)
                 {
@@ -1100,6 +1128,16 @@ float4 effectMain(LightmapOut input) : SV_Target
                         m_context->PSSetShaderResources(2, 1, &volume->view);
                         m_context->PSSetSamplers(2, 1, &m_wrap);
                     }
+                    // A reflection box's picture in the sky's place, and the sky's again after it.
+                    if (draw.reflection || m_skyAside)
+                    {
+                        if (const TextureSlot* sky = m_textures.get(draw.reflection ? draw.reflection : m_viewSky))
+                        {
+                            m_context->PSSetShaderResources(9, 1, &sky->view);
+                            m_context->PSSetSamplers(6, 1, &m_wrap);
+                        }
+                        m_skyAside = static_cast<bool>(draw.reflection);
+                    }
                     // Its material's maps, lit physically: normals on 3, metal and roughness on 4, its own light on
                     // 7 and occlusion on 8; white where it hasn't one, though the shader doesn't look.
                     if (draw.physical)
@@ -1120,6 +1158,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 const UINT offset = 0;
                 m_context->IASetIndexBuffer(m->indices, DXGI_FORMAT_R16_UINT, 0);
                 const TextureSlot* lightmap=draw.lightmap&&draw.lightmap!=m_picture?m_textures.get(draw.lightmap):nullptr;
+                // UV2 baked geometry retains its authored lightmap; tessellation is for ordinary meshes.
                 if(lightmap&&m->lightmapUv&&m_lightmapVs&&m_lightmapPs&&m_lightmapLayout&&!m_shadowing&&!effect&&!m_copies)
                 {
                     ID3D11Buffer* buffers[]={m->vertices,m->lightmapUv};
@@ -1161,7 +1200,32 @@ float4 effectMain(LightmapOut input) : SV_Target
                     return;
                 }
                 m_context->IASetVertexBuffers(0, 1, &m->vertices, &stride, &offset);
-                m_context->DrawIndexed(count, draw.first, 0);
+                if (draw.tessellate > 0 && m_meshDs && !m_shadowing && !effect)
+                {
+                    // Cut into more as it is drawn: each triangle a patch of three, through the hull and domain.
+                    ID3D11Buffer* blocks[2] = { m_viewUniforms, m_objectUniforms };
+                    m_context->HSSetConstantBuffers(0, 2, blocks);
+                    m_context->DSSetConstantBuffers(0, 2, blocks);
+                    const TextureSlot* heights = draw.heightMap ? m_textures.get(draw.heightMap) : nullptr;
+                    heights = heights ? heights : m_textures.get(m_white);
+                    m_context->DSSetShaderResources(12, 1, &heights->view);
+                    m_context->DSSetSamplers(7, 1, &m_wrap);
+                    m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST);
+                    m_context->VSSetShader(m_meshTessVs, nullptr, 0);
+                    m_context->HSSetShader(m_meshHs, nullptr, 0);
+                    m_context->DSSetShader(m_meshDs, nullptr, 0);
+                    m_context->DrawIndexed(count, draw.first, 0);
+                    m_context->HSSetShader(nullptr, nullptr, 0);
+                    m_context->DSSetShader(nullptr, nullptr, 0);
+                    ID3D11ShaderResourceView* noHeight=nullptr;
+                    m_context->DSSetShaderResources(12,1,&noHeight);
+                    m_context->VSSetShader(m_meshVs, nullptr, 0);
+                    m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                }
+                else
+                {
+                    m_context->DrawIndexed(count, draw.first, 0);
+                }
                 if (effect)
                 {
                     m_context->VSSetShader(m_meshVs, nullptr, 0);
@@ -1191,6 +1255,8 @@ float4 effectMain(LightmapOut input) : SV_Target
             }
 
             bool copiesAtOnce() const override { return m_meshCopiesVs != nullptr && m_copiesLayout != nullptr; }
+            bool hazes() const override { return true; }
+            bool reflectionBoxes() const override { return true; }
             u32 lightsPerMesh() const override { return 8; }
 
             // Room in the copies' buffer for so many, made larger if it must be.
@@ -1249,19 +1315,24 @@ float4 effectMain(LightmapOut input) : SV_Target
 
             u32 shadowLayers() const override { return 3; }
             bool pointShadows() const override { return true; }
+            u32 viewLights() const override { return kLights; }
+            u32 shadowTiles() const override { return kShadowTiles; }
 
             bool beginShadows(const Mat4& sunViewProjection, u32 layer) override
             {
                 NX_ASSERT(m_inFrame && !m_shadowing);
-                if (layer >= 9)
+                if (layer >= 9 + kShadowTiles)
                 {
                     return false;
                 }
-                // Layers 3 to 8 are the faces of a light all round, each a quarter of the fourth and fifth.
-                const u32 face = layer >= 3 ? layer - 3 : 0;
-                m_shadowTile = layer >= 3 ? static_cast<int>(face % 4) : -1;
-                const bool clear = layer < 3 || face % 4 == 0;
-                layer = layer >= 3 ? 3 + face / 4 : layer;
+                // Layers 3 to 8 are the faces of a light all round, each a quarter of the fourth and fifth; from 9, more
+                // lights' tiles, each a sixteenth of the sixth.
+                const u32 face = layer >= 3 && layer < 9 ? layer - 3 : 0;
+                const u32 tile = layer >= 9 ? layer - 9 : 0;
+                m_shadowTile = layer >= 9 ? static_cast<int>(tile) : layer >= 3 ? static_cast<int>(face % 4) : -1;
+                m_shadowSplit = layer >= 9 ? 4 : 2;
+                const bool clear = layer < 3 || (layer < 9 && face % 4 == 0) || (layer >= 9 && tile == 0);
+                layer = layer >= 9 ? 5 : layer >= 3 ? 3 + face / 4 : layer;
                 m_shadowing = true;
                 m_mode = Mode::None;
                 ViewUniforms u;
@@ -1473,7 +1544,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 }
                 // Brought back for the screen, within the area: what is outside it was copied in, and is as it was.
                 m_colorView = m_hdrWas;
-                const float values[kEffectValues] = { hdr.exposure > 0 ? hdr.exposure : 1 };
+                const float values[kEffectValues] = { hdr.exposure > 0 ? hdr.exposure : 1, m_hdr10 ? m_most : 1, hdr.plain ? 1.0f : 0.0f };
                 setValues(values, 0, all);
                 pass(m_tonemapPs, m_hdr.view, m_colorView, all, m_width, m_height, false, area);
                 m_context->OMSetRenderTargets(1, &m_colorView, m_depthView);
@@ -1750,6 +1821,7 @@ float4 effectMain(LightmapOut input) : SV_Target
             }
 
             bool seesDepth() const override { return m_depthRead != nullptr && m_occlusionPs != nullptr; }
+            bool tessellates() const override { return m_meshDs != nullptr; }
 
             bool spaceLook(const SpaceLook& look, const Scissor& area) override
             {
@@ -1766,6 +1838,14 @@ float4 effectMain(LightmapOut input) : SV_Target
                     pass(shader, m_copyView, m_colorView, area, m_width, m_height, false);
                     unseeDepth();
                 };
+                // Light under skin, across and then up: the second gives skin its alpha back.
+                if (look.scatter > 0)
+                {
+                    const float across[kEffectValues] = { look.scatter, look.scatterWidth, 1, 0, 0 };
+                    const float up[kEffectValues] = { look.scatter, look.scatterWidth, 0, 1, 1 };
+                    run(m_scatterPs, across, nullptr);
+                    run(m_scatterPs, up, nullptr);
+                }
                 if (look.occlusion > 0)
                 {
                     const float values[kEffectValues] = { look.occlusion, look.occlusionRadius };
@@ -1778,7 +1858,8 @@ float4 effectMain(LightmapOut input) : SV_Target
                 }
                 if (look.reflections > 0)
                 {
-                    const float values[kEffectValues] = { look.reflections };
+                    float values[kEffectValues];
+                    look.reflectValues(values);
                     run(m_reflectPs, values, nullptr);
                 }
                 if (look.focus > 0 && look.focusBlur > 0)
@@ -1859,7 +1940,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                     return false;
                 }
                 Smooth& m = m_smooths[inPicture ? 1 : 0];
-                const bool bright = !inPicture && m_hdrOn;
+                const bool bright = !inPicture && (m_hdrOn || m_hdr10);
                 const DXGI_FORMAT format = bright ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
                 if (m.color && (m.width != m_width || m.height != m_height || m.samples != samples || m.bright != bright))
                 {
@@ -1899,7 +1980,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 {
                     pass(m_copyPs, picture->view, m.view, {}, width, height, false);
                 }
-                else if (bright)
+                else if (m_hdrOn)
                 {
                     pass(m_copyPs, m_hdr.view, m.view, {}, width, height, false);
                 }
@@ -1917,7 +1998,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 m_context->RSSetViewports(1, &viewport);
                 m_context->OMSetRenderTargets(1, &m_colorView, m_depthView);
                 m_smoothing = &m;
-                m_smoothInto = inPicture ? picture->texture : bright ? m_hdr.texture : m_color;
+                m_smoothInto = inPicture ? picture->texture : m_hdrOn ? m_hdr.texture : m_color;
                 return true;
             }
 
@@ -1955,7 +2036,20 @@ float4 effectMain(LightmapOut input) : SV_Target
                 ID3D11Texture2D* backBuffer = nullptr;
                 if (SUCCEEDED(m_swapchain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))))
                 {
-                    m_context->CopyResource(backBuffer, m_color);
+                    ID3D11RenderTargetView* shown = nullptr;
+                    if (!m_hdr10)
+                    {
+                        m_context->CopyResource(backBuffer, m_color);
+                    }
+                    else if (copyTargets() && ok(m_device->CreateRenderTargetView(backBuffer, nullptr, &shown), "screen"))
+                    {
+                        // As the HDR display wants it.
+                        m_context->CopyResource(m_copy, m_color);
+                        const float values[kEffectValues] = { m_paperWhite, m_most, 0 };
+                        setValues(values, 0, {});
+                        pass(m_presentPs, m_copyView, shown, {}, m_width, m_height, false);
+                        release(shown);
+                    }
                     release(backBuffer);
                 }
                 const HRESULT shown = m_swapchain->Present(m_wait ? 1 : 0, 0);
@@ -2013,17 +2107,31 @@ float4 effectMain(LightmapOut input) : SV_Target
                 {
                     return false;
                 }
+                // On an HDR screen, as it would be without: white and what is brighter, white.
+                ID3D11Texture2D* from = m_color;
+                if (m_hdr10)
+                {
+                    if (!copyTargets() || !workTargets())
+                    {
+                        return false;
+                    }
+                    m_context->CopyResource(m_copy, m_color);
+                    pass(m_copyPs, m_copyView, m_work.target, {}, m_width, m_height, false);
+                    m_context->OMSetRenderTargets(1, &m_colorView, m_depthView);
+                    from = m_work.texture;
+                }
                 D3D11_TEXTURE2D_DESC desc;
-                m_color->GetDesc(&desc);
+                from->GetDesc(&desc);
                 desc.Usage = D3D11_USAGE_STAGING;
                 desc.BindFlags = 0;
                 desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                desc.MiscFlags = 0;
                 ID3D11Texture2D* staging = nullptr;
                 if (!ok(m_device->CreateTexture2D(&desc, nullptr, &staging), "capture texture"))
                 {
                     return false;
                 }
-                m_context->CopyResource(staging, m_color);
+                m_context->CopyResource(staging, from);
                 D3D11_MAPPED_SUBRESOURCE mapped;
                 const bool read = SUCCEEDED(m_context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped));
                 if (read)
@@ -2039,6 +2147,39 @@ float4 effectMain(LightmapOut input) : SV_Target
             }
 
             void setWait(bool wait) override { m_wait = wait; }
+
+            bool hdrDisplay(float& peak, float& white) override
+            {
+                peak = white = 0;
+#if defined(NX_UWP)
+                return false;
+#else
+                const WindowsDisplay d = windowsDisplay(m_window);
+                peak = d.peak;
+                white = d.white;
+                return d.hdr;
+#endif
+            }
+
+            bool setHdrOutput(bool on, float white, float peak) override
+            {
+                UINT support = 0;
+                IDXGISwapChain3* three = nullptr;
+                const bool can = m_presentPs && SUCCEEDED(m_swapchain->QueryInterface(IID_PPV_ARGS(&three))) &&
+                                 SUCCEEDED(three->CheckColorSpaceSupport(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, &support)) && (support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT);
+                release(three);
+                if (on && !can)
+                {
+                    return false;
+                }
+                m_hdr10Wanted = on;
+                m_paperWhite = white > 0 ? white : 200;
+                m_peak = peak > m_paperWhite ? peak : m_paperWhite;
+                m_most = hdrMost(m_paperWhite, m_peak);
+                return true;
+            }
+
+            bool hdrOutput() const override { return m_hdr10Wanted; }
 
             Stats stats() const override
             {
@@ -2142,7 +2283,7 @@ float4 effectMain(LightmapOut input) : SV_Target
                 desc.Height = m_height;
                 desc.MipLevels = desc.ArraySize = 1;
                 desc.SampleDesc.Count = 1;
-                desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                desc.Format = m_hdr10 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
                 desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
                 bool fine = ok(m_device->CreateTexture2D(&desc, nullptr, &m_copy), "effect picture") && ok(m_device->CreateShaderResourceView(m_copy, nullptr, &m_copyView), "effect picture");
                 desc.Format = DXGI_FORMAT_R11G11B10_FLOAT;
@@ -2171,9 +2312,10 @@ float4 effectMain(LightmapOut input) : SV_Target
                 D3D11_VIEWPORT viewport = { 0, 0, static_cast<float>(m_width), static_cast<float>(m_height), 0, 1 };
                 if (mode == Mode::Shadow)
                 {
-                    viewport.Width = viewport.Height = static_cast<float>(m_shadowTile < 0 ? kShadowSize : kShadowSize / 2);
-                    viewport.TopLeftX = m_shadowTile < 0 ? 0.0f : static_cast<float>((m_shadowTile % 2) * (kShadowSize / 2));
-                    viewport.TopLeftY = m_shadowTile < 0 ? 0.0f : static_cast<float>((m_shadowTile / 2) * (kShadowSize / 2));
+                    const int split = m_shadowTile < 0 ? 1 : m_shadowSplit;
+                    viewport.Width = viewport.Height = static_cast<float>(kShadowSize / split);
+                    viewport.TopLeftX = static_cast<float>((m_shadowTile < 0 ? 0 : m_shadowTile % split) * (kShadowSize / split));
+                    viewport.TopLeftY = static_cast<float>((m_shadowTile < 0 ? 0 : m_shadowTile / split) * (kShadowSize / split));
                 }
                 else if (mode != Mode::Flat && m_area.enabled)
                 {
@@ -2225,6 +2367,16 @@ float4 effectMain(LightmapOut input) : SV_Target
                             ok(m_device->CreatePixelShader(skyPs, sizeof(skyPs), nullptr, &m_skyPs), "sky shader") &&
                             ok(m_device->CreatePixelShader(fieldPs, sizeof(fieldPs), nullptr, &m_fieldPs), "field shader") &&
                             ok(m_device->CreateInputLayout(layout, ARRAYSIZE(layout), meshVs, sizeof(meshVs), &m_meshLayout), "mesh layout");
+                // Tessellation, where there are hull and domain shaders: without them, meshes are drawn as they are.
+                if (fine && m_device->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0 &&
+                    !(SUCCEEDED(m_device->CreateVertexShader(meshTessVs, sizeof(meshTessVs), nullptr, &m_meshTessVs)) &&
+                      SUCCEEDED(m_device->CreateHullShader(meshHs, sizeof(meshHs), nullptr, &m_meshHs)) &&
+                      SUCCEEDED(m_device->CreateDomainShader(meshDs, sizeof(meshDs), nullptr, &m_meshDs))))
+                {
+                    release(m_meshTessVs);
+                    release(m_meshHs);
+                    release(m_meshDs);
+                }
                 // Copies: the same, and each one's world, as four columns, and tint, a step for each copy. Without
                 // them, each is drawn on its own.
                 const D3D11_INPUT_ELEMENT_DESC copies[] = {
@@ -2263,9 +2415,11 @@ float4 effectMain(LightmapOut input) : SV_Target
                        ok(m_device->CreatePixelShader(occludePs, sizeof(occludePs), nullptr, &m_occludePs), "occlusion shader") &&
                        ok(m_device->CreatePixelShader(reflectPs, sizeof(reflectPs), nullptr, &m_reflectPs), "reflection shader") &&
                        ok(m_device->CreatePixelShader(focusPs, sizeof(focusPs), nullptr, &m_focusPs), "focus shader") &&
+                       ok(m_device->CreatePixelShader(scatterPs, sizeof(scatterPs), nullptr, &m_scatterPs), "skin shader") &&
                        ok(m_device->CreatePixelShader(meterPs, sizeof(meterPs), nullptr, &m_meterPs), "exposure shader") &&
                        ok(m_device->CreatePixelShader(exposePs, sizeof(exposePs), nullptr, &m_exposePs), "exposure shader") &&
-                       ok(m_device->CreatePixelShader(tonemapPs, sizeof(tonemapPs), nullptr, &m_tonemapPs), "tone shader");
+                       ok(m_device->CreatePixelShader(tonemapPs, sizeof(tonemapPs), nullptr, &m_tonemapPs), "tone shader") &&
+                       ok(m_device->CreatePixelShader(presentPs, sizeof(presentPs), nullptr, &m_presentPs), "HDR shader");
                 // Particles on the GPU: where they can't be made, there are none, and the CPU's are used.
                 const D3D11_INPUT_ELEMENT_DESC freshLayout[] = {
                     { "TEXCOORD", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
@@ -2466,6 +2620,41 @@ float4 effectMain(LightmapOut input) : SV_Target
                 release(m_depth);
             }
 
+            // The swap chain's colours: HDR10's, with how bright the game is, or sRGB's.
+            bool screenColours()
+            {
+                IDXGISwapChain4* four = nullptr;
+                if (FAILED(m_swapchain->QueryInterface(IID_PPV_ARGS(&four))))
+                {
+                    return !m_hdr10;
+                }
+                const bool fine = ok(four->SetColorSpace1(m_hdr10 ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709), "screen colours");
+                if (fine && m_hdr10)
+                {
+                    // BT.2020's primaries and D65's white, in 50000ths; light in nits, the least in 10000ths.
+                    DXGI_HDR_METADATA_HDR10 meta = {};
+                    meta.RedPrimary[0] = 35400;
+                    meta.RedPrimary[1] = 14600;
+                    meta.GreenPrimary[0] = 8500;
+                    meta.GreenPrimary[1] = 39850;
+                    meta.BluePrimary[0] = 6550;
+                    meta.BluePrimary[1] = 2300;
+                    meta.WhitePoint[0] = 15635;
+                    meta.WhitePoint[1] = 16450;
+                    meta.MaxMasteringLuminance = static_cast<UINT>(m_peak);
+                    meta.MinMasteringLuminance = 10;
+                    meta.MaxContentLightLevel = static_cast<UINT16>(m_peak);
+                    meta.MaxFrameAverageLightLevel = static_cast<UINT16>(m_paperWhite);
+                    four->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, sizeof(meta), &meta);
+                }
+                else if (fine)
+                {
+                    four->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0, nullptr);
+                }
+                release(four);
+                return fine;
+            }
+
             void windowSize(u32& width, u32& height)
             {
 #if defined(NX_UWP)
@@ -2487,12 +2676,13 @@ float4 effectMain(LightmapOut input) : SV_Target
                 {
                     return false;
                 }
-                if (width == m_width && height == m_height && m_depthView)
+                if (width == m_width && height == m_height && m_depthView && m_hdr10 == m_hdr10Wanted)
                 {
                     return true;
                 }
                 m_context->OMSetRenderTargets(0, nullptr, nullptr);
                 releaseTargets();
+                m_hdr10 = m_hdr10Wanted;
                 m_width = width;
                 m_height = height;
 
@@ -2515,7 +2705,8 @@ float4 effectMain(LightmapOut input) : SV_Target
                 read.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
                 read.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
                 read.Texture2D.MipLevels = 1;
-                return ok(m_swapchain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0), "resize") &&
+                desc.Format = m_hdr10 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+                return ok(m_swapchain->ResizeBuffers(0, width, height, m_hdr10 ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM, 0), "resize") && screenColours() &&
                        ok(m_device->CreateTexture2D(&desc, nullptr, &m_color), "colour target") &&
                        ok(m_device->CreateRenderTargetView(m_color, nullptr, &m_colorView), "colour view") &&
                        ok(m_device->CreateTexture2D(&depth, nullptr, &m_depth), "depth target") &&
@@ -2554,9 +2745,11 @@ float4 effectMain(LightmapOut input) : SV_Target
             ID3D11PixelShader* m_occludePs = nullptr;
             ID3D11PixelShader* m_reflectPs = nullptr;
             ID3D11PixelShader* m_focusPs = nullptr;
+            ID3D11PixelShader* m_scatterPs = nullptr;
             ID3D11PixelShader* m_meterPs = nullptr;
             ID3D11PixelShader* m_exposePs = nullptr;
             ID3D11PixelShader* m_tonemapPs = nullptr;
+            ID3D11PixelShader* m_presentPs = nullptr;
             // Light brighter than white: the screen as it is drawn meanwhile, and what it was.
             Blur m_hdr = {};
             ID3D11RenderTargetView* m_hdrWas = nullptr;
@@ -2604,6 +2797,9 @@ float4 effectMain(LightmapOut input) : SV_Target
             ID3D11InputLayout* m_lightmapLayout=nullptr;
             bool m_lightmapTried=false;
             bool m_probeMeshActive=false,m_probeMeshTried=false;
+            ID3D11VertexShader* m_meshTessVs = nullptr;   // tessellation's, on feature level 11
+            ID3D11HullShader* m_meshHs = nullptr;
+            ID3D11DomainShader* m_meshDs = nullptr;
             ID3D11VertexShader* m_shadowVs = nullptr;
             ID3D11VertexShader* m_screenVs = nullptr;
             ID3D11PixelShader* m_skyPs = nullptr;
@@ -2654,7 +2850,8 @@ float4 effectMain(LightmapOut input) : SV_Target
             ID3D11RasterizerState* m_meshRaster[3] = {};  // the last, of lines
             ID3D11RasterizerState* m_shadowRaster = nullptr;
             ID3D11Texture2D* m_shadowMap = nullptr;
-            static constexpr u32 kShadowLayers = 5;   // the sun far, the sun near, a spotlight, a light all round in two
+            static constexpr u32 kShadowLayers = 6;   // the sun far, the sun near, a spotlight, a light all round in two, more lights' tiles
+            int m_shadowSplit = 2;                    // tiles across a layer: 2 for a light all round's, 4 for more lights'
             int m_shadowTile = -1;                    // the quarter of a layer a face of the cube is drawn in, or -1
             ID3D11DepthStencilView* m_shadowTargets[kShadowLayers] = {};
             ID3D11ShaderResourceView* m_shadowView = nullptr;
@@ -2674,6 +2871,8 @@ float4 effectMain(LightmapOut input) : SV_Target
             Texture m_white;
             Pipeline m_bound;
             Texture m_boundTexture;
+            Texture m_viewSky;        // the view's sky picture, on 9 unless a reflection box's is
+            bool m_skyAside = false;
             Stats m_current;
             Stats m_last;
             size_t m_bufferBytes = 0;
@@ -2684,7 +2883,9 @@ float4 effectMain(LightmapOut input) : SV_Target
             bool m_wait = true;
             bool m_inFrame = false;
             bool m_warp = false;
-            bool m_lost = false;    // removed or reset: Present said so, once
+            bool m_lost = false;
+            bool m_hdr10 = false, m_hdr10Wanted = false;   // the screen sent as HDR10: as it is, and from the next frame
+            float m_paperWhite = 200, m_peak = 1000, m_most = 1;    // removed or reset: Present said so, once
         };
     }
 
