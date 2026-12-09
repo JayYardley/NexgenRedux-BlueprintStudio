@@ -1,10 +1,11 @@
-# Upstream 1.0.5 integration staging — NOT BUILD READY
+# Upstream 1.0.5 integration — DEVELOPMENT VERIFIED
 
 Beta 9 base: 43019ff91ce4d5c2355316bb06263f6962f05172
-Upstream target: d1e0f9b484db317c487d04dd28a02b90108d3267
+Initial upstream target: d1e0f9b484db317c487d04dd28a02b90108d3267
+Verified upstream target: 94f73986cd9d7322c7d190369d3600471458d670
 Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 
-81 incoming commits, 106 changed paths. Partial staging only; do not promote or publish until all overlaps and media pins are reconciled, actual merge parent recorded and exact verification passes.
+Historical staging record (81 initial incoming commits, 106 changed paths; final target 82 commits). Development verification is now green; see final acceptance section below. Historical pending notes are retained for traceability. This is not numbered-release or physical hardware acceptance.
 
 ## Exact upstream-only blob changes (71)
 
@@ -176,3 +177,9 @@ Upstream advanced one commit to 94f73986cd9d7322c7d190369d3600471458d670 (82 com
 Reconstructed both source sides against 0ff0fec before combining the final overlap, including the upstream blend-space changes, morphs, tessellation, many lights, planet, and temporal rendering. Studio pose graph/state remains the exclusive base skeletal pose when bound; explicit successful native blend/play switches ownership. Native morph tracks, layer morphs and manual overrides remain; Studio graph-driven morph curves are not implemented. Renamed Studio reflection cache to m_studioReflectionProbes, preserving upstream LightProbes m_probes and removing duplicate m_cameraUp. Both capture paths bypass actor-camera refresh, nested capture scheduling, Studio reflection blending while upstream bakes, temporal jitter/history changes, HDR/post effects, editor-only sky/grid/colliders and dynamic particles/mists. Upstream bake saves/restores actor camera and editor orthographic settings. Preserve bake shadow reuse via m_lastView, upstream native reflection-box precedence, and perspective/orthographic picking fields. Planet atmospheric postpass is intentionally skipped during captures pending capture-specific validation. Source inspection found no old blendCount/blendAt/blendBy fields or conflict markers. No runtime acceptance claim.
 
 106/106 incoming paths dispositioned at source level; both submodule pins previously reconciled. This is not yet a build-ready claim. Next gates: record actual upstream merge ancestry at 94f73986, regenerate and verify native API catalogues/fixtures against the integrated sources, run Quick and Windows Development for exact candidate, then resolve any failures before promotion. Verify actual GPU/animation/capture behavior and platform release gates separately. Existing beta development remains untouched. No numbered release.
+
+## Development acceptance — run 67
+
+Exact main candidate `7ccb61f2ee54cb52838fe8457979c36e4fc52ad9`: [integration workflow 48262343857](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/48262343857), completed successfully, all ten jobs passed. Refresh, Windows Development, workspace, document, runtime sanitizer, native Windows/macOS and interaction/orbit/timed shards succeeded. Interaction passed real native input, save/play/export, compact desktop, first-person template, linked-widget preview transition and process contention checks. [Windows development artifact](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/48262343857/artifacts/16264445062) is available. Earlier run 66's playback input-ownership failure is superseded by this exact successful run.
+
+Upstream main was checked at `94f73986cd9d7322c7d190369d3600471458d670`; comparison from verified Studio main to upstream reports zero incoming commits, with upstream head as common ancestor. This establishes ancestry and development integration, not full GPU coverage. No further integration source changes are required by the current CI evidence. Remaining gates: numbered-release verification/packaging when explicitly requested, physical Xbox and GPU-specific visual validation, and the previously documented rendering and animation limitations. Preserve the verified development baseline; do not start a numbered release solely for this documentation update.
