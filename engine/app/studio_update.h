@@ -92,14 +92,24 @@ namespace nx::studioUpdate
             if(result.latest.tag.empty()||candidate.version>result.latest.version)result.latest=candidate;
             if(package.empty()||!row["assets"].isArray())continue;
             const std::string expected=base+"/download/"+tag+"/"+package;
+            // Reject ambiguous asset records, invalid sizes and unexpected
+            // URLs. An older compatible published beta remains a valid choice.
+            unsigned matches=0;
+            bool validAsset=false;
             for(auto asset=row["assets"].first();asset;asset=asset.next())
             {
-                if(package!=asset["name"].text()||std::string(asset["state"].text())!="uploaded"||
-                   !asset["size"].isNumber()||asset["size"].exact()<=0||
-                   expected!=asset["browser_download_url"].text())continue;
+                if(!asset.isObject()||package!=asset["name"].text())continue;
+                ++matches;
+                const double bytes=asset["size"].exact();
+                validAsset=std::string(asset["state"].text())=="uploaded"&&
+                    asset["size"].isNumber()&&bytes>=1&&bytes<=2147483648.0&&
+                    bytes==static_cast<double>(static_cast<u64>(bytes))&&
+                    expected==asset["browser_download_url"].text();
+            }
+            if(matches==1&&validAsset)
+            {
                 candidate.url=expected;
                 if(result.compatible.tag.empty()||candidate.version>result.compatible.version)result.compatible=candidate;
-                break;
             }
         }
         result.valid=true;return result;
