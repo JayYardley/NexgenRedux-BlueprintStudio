@@ -304,11 +304,14 @@ with log.open("wb") as out:
         assert placement_values()["place"]==original_place,"Actor-body drag unexpectedly moved actor"
         click(385,90)
         live_count=log.read_text(errors="replace").count("scene transform live preview mode 0")
-        transform_commit_count=log.read_text(errors="replace").count("scene transform committed mode 0")
+        commit_marker="scene transform committed mode 0 actor "+placed_id
+        arm_marker="scene transform armed actor "+placed_id
+        transform_commit_count=log.read_text(errors="replace").count(commit_marker)
+        arm_count=log.read_text(errors="replace").count(arm_marker)
         xdo("mousemove","--window",window,600,260)
         xdo("mousedown",1)
         try:
-            time.sleep(0.2)
+            wait_for(lambda:log.read_text(errors="replace").count(arm_marker)>arm_count,"arm gizmo on the exact newly placed actor")
             xdo("mousemove","--window",window,600,215)
             wait_for(lambda:log.read_text(errors="replace").count("scene transform live preview mode 0")>live_count,"real native scene actor transform while LMB is held")
             capture("08a-scene-transform-held")
@@ -319,7 +322,7 @@ with log.open("wb") as out:
         # A fixed 200 ms Ctrl+S pulse may occur entirely inside that frame.
         # First require a real document mutation, then hold Save until the
         # changed placement is observed on disk (not merely in the preview).
-        wait_for(lambda:log.read_text(errors="replace").count("scene transform committed mode 0")>transform_commit_count,
+        wait_for(lambda:log.read_text(errors="replace").count(commit_marker)>transform_commit_count,
                  "commit released scene transform")
         # Re-arm the shortcut after the synchronous preview rebuild.
         xdo("keyup","ctrl+s")
@@ -561,6 +564,7 @@ with log.open("wb") as out:
             before = log.read_text(errors="replace")
             armed_count = before.count(armed)
             active_count = before.count("Outliner drag active")
+            released_count = before.count("workspace mouse released")
             drop_count = before.count("Outliner drop ")
             xdo("mousemove","--window",window,1080,y1)
             time.sleep(0.15)
@@ -578,6 +582,7 @@ with log.open("wb") as out:
             wait_for(lambda:log.read_text(errors="replace").count("Outliner drop ")>drop_count,
                      "Outliner receives release: "+label)
             wait_for(lambda:order_ids()[:2]==expected,label)
+            wait_for(lambda:log.read_text(errors="replace").count("workspace mouse released")>released_count,"editor sampled drag release")
             assert json.loads(path.read_text())==before_order,"Outliner order changed runtime document"
         acknowledged_outliner_drag(root_ids[0],157,195,[root_ids[1],root_ids[0]],"drop actor after sibling",True)
         acknowledged_outliner_drag(root_ids[0],185,147,root_ids[:2],"drop actor before sibling")
