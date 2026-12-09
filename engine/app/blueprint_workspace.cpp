@@ -28,6 +28,9 @@
 #include "base/memory.h"
 #include "audio/audio.h"
 #include "base/json_tree.h"
+#include "base/version.h"
+#include "net/net.h"
+#include "tools/blueprint/studio_update.h"
 #include "base/curve.h"
 #include "base/json_value.h"
 #include "scene/world.h"
@@ -356,6 +359,7 @@ namespace nx
 
     void BlueprintWorkspace::close(Services& s)
     {
+        if(m_updateRequest){m_updateRequest->release();m_updateRequest=nullptr;}
         releasePosePreview();
         closeForestPreview();
         releaseSceneTexturePicker(s);
@@ -481,7 +485,7 @@ namespace nx
         if(group==1)return {"Undo    Ctrl+Z","Redo    Ctrl+Y",graph?"Graph layout and commands":"Graph commands (Graph tab)","Function signature / level events","Toggle public / private","Editor settings..."};
         if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight)),"Hide Unrelated: "+std::string(on(m_hideUnrelated)),"Output Log...","Blueprint Diff..."};
         if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint",std::string("Desktop trace: ")+on(m_traceEnabled),"Inspect Xbox runtime actors..."};
-        return {"Editor controls","About Blueprint Studio (Beta)","Check for updates..."};
+        return {"Editor controls","About Blueprint Studio (Beta)","Check for updates...","Open release page..."};
     }
     bool BlueprintWorkspace::updateStudioMenu(Services& s,float x,float y,bool click)
     {
@@ -608,7 +612,8 @@ namespace nx
                 leave();m_focus=29;m_actorFirst=m_actorPropertyFirst=0;m_actorEditName.clear();m_device.requestActors(0,s.platform->seconds());
             }
         }
-        else if(row==2)
+        else if(row==2){checkStudioUpdates(s);return true;}
+        else if(row==3)
         {
             if(s.platform->openStudioReleases())m_status="Opened official Studio releases in your browser.";
             else m_notice="Could not open the browser. Visit github.com/JayYardley/NexgenRedux-BlueprintStudio/releases to check for updates.";
@@ -12857,8 +12862,45 @@ namespace nx
                 m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,command.key,command.value,m_status);
         }
     }
+    void BlueprintWorkspace::checkStudioUpdates(Services& s)
+    {
+        if(m_updateRequest){m_status="Checking for Studio updates...";return;}
+        if(!s.net){m_status="Network unavailable. Use Help > Open release page.";return;}
+        m_updateRequest=create<Request>(MemTag::General,*s.net,
+            "https://api.github.com/repos/JayYardley/NexgenRedux-BlueprintStudio/releases?per_page=30",
+            "GET",std::string(),"");
+        if(!m_updateRequest){m_status="Could not start update check.";return;}
+        m_updateDeadline=s.platform->seconds()+30.0;
+        m_status="Checking for Studio updates...";
+    }
+
+    void BlueprintWorkspace::pollStudioUpdates(Services& s)
+    {
+        if(!m_updateRequest)return;
+        if(!m_updateRequest->done()&&s.platform->seconds()<m_updateDeadline)return;
+        std::string latest;
+        if(!m_updateRequest->done())m_status="Update check timed out. Use Help > Open release page.";
+        else if(m_updateRequest->failed()||m_updateRequest->status()!=200)
+            m_status="Update check failed. Use Help > Open release page.";
+        else if(!newestStudioBeta(m_updateRequest->text(),latest))
+            m_status="No numbered Studio beta found in recent releases. Check the release page.";
+        else
+        {
+            StudioBetaVersion installed,remote;
+            if(!installed.parse(NX_STUDIO_BETA))
+                m_status="Development build. Newest recent published Studio beta: "+latest+".";
+            else if(remote.parse(latest)&&installed<remote)
+                m_status="Studio beta "+latest+" available (installed "+NX_STUDIO_BETA+"). Use Help > Open release page.";
+            else m_status=std::string("Installed Studio beta ")+NX_STUDIO_BETA+"; no newer beta among recent releases.";
+        }
+        m_updateRequest->release();m_updateRequest=nullptr;
+        appendOutput("Updates",m_status,false);
+        NX_INFO("Blueprint Studio: %s",m_status.c_str());
+    }
+
     void BlueprintWorkspace::update(Services& s)
     {
+        pollStudioUpdates(s);
         if(m_focus!=32&&!(m_focus==33&&m_stateTesting)&&m_poseWorld)releasePosePreview();
         if(m_visualInput!=27&&!m_sceneTexturePreviews.empty())releaseSceneTexturePicker(s);
         auto& input = *s.input;
