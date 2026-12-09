@@ -2,6 +2,7 @@
 Run under xvfb-run with xdotool and python3-xlib installed.
 """
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -24,6 +25,7 @@ def connect_display():
             time.sleep(0.2)
 
 display_guard = connect_display()
+os.environ["NX_BLUEPRINT_TEST_INPUT_ACK"] = "1"
 
 binary = pathlib.Path(sys.argv[1]).resolve()
 browser = binary.with_name("nexgen")
@@ -510,13 +512,25 @@ with menu_log.open("wb") as out:
         assert [float(v) for v in placements[-1]["values"]["place"].split(",")] == [3, 0, 2], "Actor-body drag moved the placed instance"
         assert any(n["kind"] == "api:Ui:Ui::draw:Canvas@" for n in linked_graphs[2]["nodes"])
         # The content drawer must create a real native UI thumbnail from this saved widget.
-        click(1200, 688, window)
+        def acknowledged_click(x, y, marker):
+            before = menu_log.read_text(errors="replace").count(marker)
+            geo = display_guard.create_resource_object("window", window).get_geometry()
+            scale = min(geo.width / 1280, geo.height / 720)
+            px = round(x * scale + (geo.width - 1280 * scale) / 2)
+            py = round(y * scale + (geo.height - 720 * scale) / 2)
+            xdo("mousemove", "--window", window, px, py)
+            time.sleep(0.15)
+            xdo("mousedown", 1)
+            try:
+                wait_for(lambda: menu_log.read_text(errors="replace").count(marker) > before, marker, process, timeout=45)
+            finally:
+                xdo("mouseup", 1)
+            time.sleep(1)
+        acknowledged_click(1200, 688, "content drawer opened")
         wait_for(lambda: "native widget thumbnail ready: " + widget["id"] in menu_log.read_text(errors="replace"),
                  "native widget thumbnail", process)
-        click(1200, 688, window)
-        before_preview = menu_log.read_text(errors="replace").count("preview started: Screen")
-        click(553, 53, window)
-        wait_for(lambda: menu_log.read_text(errors="replace").count("preview started: Screen") > before_preview, "play linked widget page", process)
+        acknowledged_click(1200, 688, "content drawer closed")
+        acknowledged_click(553, 53, "preview started: Screen")
         time.sleep(1)
         key("Escape")
         assert "Preview error:" not in menu_log.read_text(errors="replace")
