@@ -1,5 +1,6 @@
 #pragma once
 #include "tools/blueprint/native_compile.h"
+#include "tools/blueprint/studio_update.h"
 #include "tools/blueprint/device_client.h"
 #include "tools/blueprint/trace_actor_filter.h"
 #include "tools/blueprint/native_assets.h"
@@ -54,6 +55,9 @@ namespace nx
         void pollStudioUpdates(Services& services);
         Request* m_updateRequest=nullptr;
         double m_updateDeadline=0;
+        StudioUpdatePackage m_updatePackage;
+        std::string m_updateDigest;
+        bool m_updateManifestPending=false;
         void recoveryWarning(const std::string& message);
         void selectGraph(size_t index);
         struct NavigationRow {std::string key,label;size_t graph=static_cast<size_t>(-1);unsigned depth=0;};
