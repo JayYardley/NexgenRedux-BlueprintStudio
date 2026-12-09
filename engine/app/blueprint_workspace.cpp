@@ -3859,6 +3859,7 @@ namespace nx
         m_sceneSpaceHeld=spaceHeld;
         const auto& sceneKeys=s.input->raw().keys;const bool modeHeld=sceneKeys[static_cast<size_t>(Key::E)];
         if(modeHeld&&!m_sceneModeHeld&&!m_placementDragging&&!s.input->typing()&&!sceneKeys[static_cast<size_t>(Key::Control)]&&!sceneKeys[static_cast<size_t>(Key::Alt)]){m_gizmoMode=(m_gizmoMode+1)%3;NX_INFO("Blueprint Studio: scene gizmo mode %u",m_gizmoMode);}
+        if(!modeHeld&&m_sceneModeHeld&&std::getenv("NX_BLUEPRINT_TEST_INPUT_ACK"))NX_INFO("Blueprint Studio: scene gizmo key released");
         m_sceneModeHeld=modeHeld;
         if(m_placementDragging){updateVisualPlacement(s,x,y,left,click);return;}
         if(m_sceneFourViews&&!m_sceneOrbit&&!m_scenePan&&!m_sceneSplitter&&m_sceneFolderDrag.empty()&&(click||s.input->raw().mouseButtons[1]||s.input->wheel()!=0)&&in(x,y,layout.left,layout.top,layout.right,layout.bottom))
@@ -7836,7 +7837,7 @@ namespace nx
             return true;
         }
         if(click&&in(x,y,kWidth-150,kBottom+2,kWidth-8,kBottom+24))
-        {m_contentDrawer=!m_contentDrawer;return true;}
+        {m_contentDrawer=!m_contentDrawer;if(std::getenv("NX_BLUEPRINT_TEST_INPUT_ACK"))NX_INFO("Blueprint Studio: content drawer %s",m_contentDrawer?"opened":"closed");return true;}
         if(!m_contentDrawer||!in(x,y,bounds.left,bounds.top,bounds.right,bounds.bottom))return false;
         const auto& assets=m_document.visualAssets();const size_t columns=contentColumns(bounds),rows=contentRows(bounds),capacity=columns*rows;
         if(m_contentFirst>=assets.size())m_contentFirst=0;
