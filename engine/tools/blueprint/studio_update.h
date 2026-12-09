@@ -2,6 +2,7 @@
 
 #include "base/json_tree.h"
 #include <string>
+#include <vector>
 
 namespace nx
 {
@@ -35,6 +36,43 @@ namespace nx
             return false;
         }
     };
+
+    // Release publication emits sha256sum records with exact archive basenames.
+    // Never derive local paths or commands from untrusted manifest entries.
+    inline bool studioPackageDigest(const std::string& manifest,const std::string& package,std::string& digest)
+    {
+        digest.clear();
+        if(package!="Nexgen-windows-x64.zip"&&package!="Nexgen-windows-arm64.zip"&&
+            package!="Nexgen-macos-x64.zip"&&package!="Nexgen-macos-arm64.zip"&&
+            package!="Nexgen-linux-x64.tar.gz")return false;
+        if(manifest.empty()||manifest.size()>65536)return false;
+        std::vector<std::string> seen;
+        std::string match;
+        size_t pos=0;
+        while(pos<manifest.size())
+        {
+            const auto end=manifest.find('\n',pos);
+            auto line=manifest.substr(pos,end==std::string::npos?std::string::npos:end-pos);
+            pos=end==std::string::npos?manifest.size():end+1;
+            if(!line.empty()&&line.back()=='\r')line.pop_back();
+            if(line.size()<67||line.size()>256||line[64]!=' '||(line[65]!=' '&&line[65]!='*'))return false;
+            std::string hash=line.substr(0,64);
+            for(char& ch:hash)
+            {
+                if(ch>='A'&&ch<='F')ch=static_cast<char>(ch-'A'+'a');
+                if(!((ch>='0'&&ch<='9')||(ch>='a'&&ch<='f')))return false;
+            }
+            const auto name=line.substr(66);
+            if(name.empty()||name=="."||name=="..")return false;
+            for(const char ch:name)
+                if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='.'||ch=='_'||ch=='-'))return false;
+            for(const auto& previous:seen)if(previous==name)return false;
+            seen.push_back(name);
+            if(name==package)match=hash;
+        }
+        if(match.empty())return false;
+        digest=match;return true;
+    }
 
     // GitHub's latest endpoint excludes prereleases. Inspect recent published
     // release records instead, and compare numeric Studio tags, not dates or
