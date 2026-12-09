@@ -1,26 +1,36 @@
 #pragma once
 #include "base/json_tree.h"
-#include <array>
 #include <string>
 
 namespace nx::studioUpdate
 {
     // Studio versions are independent of Redux's VERSION. Compare integer
     // components, never floating point or lexicographic strings.
-    using Version=std::array<unsigned,3>;
+    struct Version
+    {
+        unsigned parts[3]={};
+        bool operator<(const Version& other) const
+        {
+            for(unsigned i=0;i<3;++i)
+                if(parts[i]!=other.parts[i])return parts[i]<other.parts[i];
+            return false;
+        }
+        bool operator>(const Version& other) const {return other<*this;}
+        bool operator<=(const Version& other) const {return !(other<*this);}
+    };
     inline constexpr const char* releases="https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases";
     inline constexpr const char* api="https://api.github.com/repos/JayYardley/NexgenRedux-BlueprintStudio/releases?per_page=30";
     inline bool parseVersion(const std::string& text,Version& out)
     {
         Version value{};
         size_t pos=0;
-        for(size_t i=0;i<value.size();++i)
+        for(size_t i=0;i<3;++i)
         {
             const size_t start=pos;
             while(pos<text.size()&&text[pos]>='0'&&text[pos]<='9')
             {
                 if(pos-start>=6)return false;
-                value[i]=value[i]*10u+static_cast<unsigned>(text[pos++]-'0');
+                value.parts[i]=value.parts[i]*10u+static_cast<unsigned>(text[pos++]-'0');
             }
             if(pos==start||(pos-start>1&&text[start]=='0'))return false;
             if(pos==text.size()){out=value;return true;}
