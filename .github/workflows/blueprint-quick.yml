@@ -32,6 +32,7 @@ jobs:
           python3 engine/tools/blueprint/generate_native_catalog.py --check
           node engine/tools/blueprint/make_examples.js --check
           node engine/tools/blueprint/test_compiler.js
+          node engine/tools/blueprint/test_cook_package.js
           python3 engine/tools/blueprint/test_deploy_xbox.py
           python3 engine/tools/blueprint/test_xemu_evidence.py
       - name: Compile and run focused native document tests
