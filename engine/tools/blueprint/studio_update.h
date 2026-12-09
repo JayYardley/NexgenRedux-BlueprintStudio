@@ -37,14 +37,83 @@ namespace nx
         }
     };
 
+    inline bool studioDesktopPackage(const std::string& name)
+    {
+        return name=="Nexgen-windows-x64.zip"||name=="Nexgen-windows-arm64.zip"||
+            name=="Nexgen-macos-x64.zip"||name=="Nexgen-macos-arm64.zip"||
+            name=="Nexgen-linux-x64.tar.gz";
+    }
+
+    inline const char* studioHostPackage()
+    {
+#if defined(_WIN32) && (defined(_M_ARM64)||defined(__aarch64__))
+        return "Nexgen-windows-arm64.zip";
+#elif defined(_WIN32) && (defined(_M_X64)||defined(__x86_64__))
+        return "Nexgen-windows-x64.zip";
+#elif defined(__APPLE__) && defined(__aarch64__)
+        return "Nexgen-macos-arm64.zip";
+#elif defined(__APPLE__) && defined(__x86_64__)
+        return "Nexgen-macos-x64.zip";
+#elif defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
+        return "Nexgen-linux-x64.tar.gz";
+#else
+        return "";
+#endif
+    }
+
+    struct StudioUpdatePackage
+    {
+        std::string version,name,archiveUrl,manifestUrl;
+        u64 archiveBytes=0,manifestBytes=0;
+    };
+
+    // Only exact published asset names are accepted. Construct the download
+    // address from the validated version, never from an API-supplied URL.
+    inline bool studioReleasePackage(const std::string& response,const std::string& version,
+        const std::string& name,StudioUpdatePackage& output)
+    {
+        output={};
+        StudioBetaVersion parsed;
+        if(!parsed.parse(version)||!studioDesktopPackage(name)||response.empty()||response.size()>4u*1024u*1024u)return false;
+        const std::string tag="blueprint-studio-beta."+version;
+        JsonTree tree;
+        if(!tree.parse(response.data(),response.size())||!tree.root().isArray())return false;
+        StudioUpdatePackage candidate;
+        bool found=false;
+        for(auto item=tree.root().first();item.exists();item=item.next())
+        {
+            if(!item.isObject()||tag!=item["tag_name"].text())continue;
+            if(found||item["draft"].type()!=JsonTree::Type::Bool||item["draft"].flag()||
+                item["prerelease"].type()!=JsonTree::Type::Bool||!item["prerelease"].flag())return false;
+            found=true;
+            if(!item["assets"].isArray())return false;
+            for(auto asset=item["assets"].first();asset.exists();asset=asset.next())
+            {
+                const std::string assetName=asset["name"].text();
+                if(assetName!=name&&assetName!="SHA256SUMS.txt")continue;
+                const bool archive=assetName==name;
+                auto& bytes=archive?candidate.archiveBytes:candidate.manifestBytes;
+                const double size=asset["size"].exact();
+                const double limit=archive?2147483648.0:65536.0;
+                if(bytes||!asset["size"].isNumber()||!(size>=1&&size<=limit)||
+                    size!=static_cast<double>(static_cast<u64>(size))||
+                    std::string(asset["state"].text())!="uploaded")return false;
+                bytes=static_cast<u64>(size);
+            }
+        }
+        if(!found||!candidate.archiveBytes||!candidate.manifestBytes)return false;
+        const std::string base="https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases/download/"+tag+"/";
+        candidate.version=version;candidate.name=name;
+        candidate.archiveUrl=base+name;candidate.manifestUrl=base+"SHA256SUMS.txt";
+        output=candidate;return true;
+    }
+
     // Release publication emits sha256sum records with exact archive basenames.
     // Never derive local paths or commands from untrusted manifest entries.
     inline bool studioPackageDigest(const std::string& manifest,const std::string& package,std::string& digest)
     {
         digest.clear();
-        if(package!="Nexgen-windows-x64.zip"&&package!="Nexgen-windows-arm64.zip"&&
-            package!="Nexgen-macos-x64.zip"&&package!="Nexgen-macos-arm64.zip"&&
-            package!="Nexgen-linux-x64.tar.gz")return false;
+        if(!studioDesktopPackage(package))return false;
         if(manifest.empty()||manifest.size()>65536)return false;
         std::vector<std::string> seen;
         std::string match;
