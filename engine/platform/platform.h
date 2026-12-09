@@ -498,6 +498,8 @@ namespace nx
         virtual bool startBlueprintProcess(const std::string&,const std::vector<std::string>&,const std::string&) { return false; }
         // -2 absent, -1 running, otherwise exit code.
         virtual int pollBlueprintProcess() { return -2; }
+        // Open the official Studio release listing on supported desktop platforms.
+        virtual bool openStudioReleases() { return false; }
         virtual bool openStudioDebugger(const StudioDebugView&) { return false; }
         virtual StudioDebugCommand updateStudioDebugger(const StudioDebugView&) { return {}; }
         virtual void closeStudioDebugger() {}
