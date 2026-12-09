@@ -47,6 +47,26 @@ NX_TEST(studioUpdateNumericBetaSelection)
     NX_EXPECT(!newestStudioBeta("[",latest));
     NX_EXPECT(!newestStudioBeta(std::string(4u*1024u*1024u+1u,' '),latest));
 }
+NX_TEST(studioUpdateStrictChecksumManifest)
+{
+    const std::string hash(64,'a'),upper(64,'B');
+    const std::string win="Nexgen-windows-x64.zip";
+    const std::string arm="Nexgen-windows-arm64.zip";
+    const std::string first=hash+"  "+win+"\n";
+    const std::string second=upper+" *"+arm+"\r\n";
+    std::string digest;
+    NX_EXPECT(studioPackageDigest(first+second,win,digest)&&digest==hash);
+    NX_EXPECT(studioPackageDigest(first+second,arm,digest)&&digest==std::string(64,'b'));
+    NX_EXPECT(!studioPackageDigest(first+first,win,digest)&&digest.empty());
+    NX_EXPECT(!studioPackageDigest(second,win,digest));
+    NX_EXPECT(!studioPackageDigest(first,"../"+win,digest));
+    NX_EXPECT(!studioPackageDigest(first+hash+"  ../"+arm+"\n",win,digest));
+    NX_EXPECT(!studioPackageDigest(first+hash+"  "+arm+"\n"+second,win,digest));
+    NX_EXPECT(!studioPackageDigest(std::string(64,'g')+"  "+win,win,digest));
+    NX_EXPECT(!studioPackageDigest(hash+" "+win,win,digest));
+    NX_EXPECT(!studioPackageDigest(std::string(65537,'a'),win,digest));
+    NX_EXPECT(studioPackageDigest(hash+"  "+win,win,digest)&&digest==hash);
+}
 NX_TEST(nativeTypedPoseGraphValidationAndScratchBudget)
 {
     PoseGraphDraft graph;graph.count=5;
