@@ -47,6 +47,32 @@ NX_TEST(studioUpdateNumericBetaSelection)
     NX_EXPECT(!newestStudioBeta("[",latest));
     NX_EXPECT(!newestStudioBeta(std::string(4u*1024u*1024u+1u,' '),latest));
 }
+NX_TEST(studioUpdateExactReleasePackage)
+{
+    const std::string win="Nexgen-windows-x64.zip";
+    const std::string json=R"([{"tag_name":"blueprint-studio-beta.9.1","draft":false,"prerelease":true,"assets":[
+      {"name":"Nexgen-windows-x64.zip","size":123456,"state":"uploaded","browser_download_url":"https://invalid.example/archive"},
+      {"name":"SHA256SUMS.txt","size":128,"state":"uploaded"}]}])";
+    StudioUpdatePackage package;
+    NX_EXPECT(studioReleasePackage(json,"9.1",win,package));
+    NX_EXPECT(package.archiveBytes==123456&&package.manifestBytes==128);
+    NX_EXPECT(package.archiveUrl=="https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases/download/blueprint-studio-beta.9.1/Nexgen-windows-x64.zip");
+    NX_EXPECT(!studioReleasePackage(json,"9.2",win,package)&&package.archiveUrl.empty());
+    NX_EXPECT(!studioReleasePackage(json,"9.1","Nexgen-windows-arm64.zip",package));
+    NX_EXPECT(!studioReleasePackage(json,"9.1","../"+win,package));
+    std::string bad=json;
+    bad.replace(bad.find("123456"),6,"123.5");
+    NX_EXPECT(!studioReleasePackage(bad,"9.1",win,package));
+    bad=json;bad.replace(bad.find("123456"),6,"2147483649");
+    NX_EXPECT(!studioReleasePackage(bad,"9.1",win,package));
+    bad=json;bad.replace(bad.find("uploaded"),8,"new");
+    NX_EXPECT(!studioReleasePackage(bad,"9.1",win,package));
+    bad=json;bad.replace(bad.find("SHA256SUMS.txt"),14,win);
+    NX_EXPECT(!studioReleasePackage(bad,"9.1",win,package));
+    bad=json;bad.replace(bad.find("128"),3,"65537");
+    NX_EXPECT(!studioReleasePackage(bad,"9.1",win,package));
+    NX_EXPECT(!studioReleasePackage(json,"9.1/../",win,package));
+}
 NX_TEST(studioUpdateStrictChecksumManifest)
 {
     const std::string hash(64,'a'),upper(64,'B');
