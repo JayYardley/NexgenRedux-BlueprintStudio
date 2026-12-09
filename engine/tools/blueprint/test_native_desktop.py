@@ -514,6 +514,7 @@ with menu_log.open("wb") as out:
         # The content drawer must create a real native UI thumbnail from this saved widget.
         def acknowledged_click(x, y, marker):
             before = menu_log.read_text(errors="replace").count(marker)
+            released = menu_log.read_text(errors="replace").count("workspace mouse released")
             geo = display_guard.create_resource_object("window", window).get_geometry()
             scale = min(geo.width / 1280, geo.height / 720)
             px = round(x * scale + (geo.width - 1280 * scale) / 2)
@@ -525,7 +526,8 @@ with menu_log.open("wb") as out:
                 wait_for(lambda: menu_log.read_text(errors="replace").count(marker) > before, marker, process, timeout=45)
             finally:
                 xdo("mouseup", 1)
-            time.sleep(1)
+            wait_for(lambda: menu_log.read_text(errors="replace").count("workspace mouse released") > released,
+                     "editor sampled mouse release: " + marker, process, timeout=45)
         acknowledged_click(1200, 688, "content drawer opened")
         wait_for(lambda: "native widget thumbnail ready: " + widget["id"] in menu_log.read_text(errors="replace"),
                  "native widget thumbnail", process)
