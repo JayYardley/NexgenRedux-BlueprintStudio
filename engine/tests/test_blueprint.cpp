@@ -339,6 +339,7 @@ NX_TEST(nativeRetargetPrivatePreview)
     page.refresh(browse,0,false,"walk");
     NX_EXPECT(page.total==1&&page.rows[0].index==0);
     page.clear();NX_EXPECT(!page.total&&!page.count&&!page.first);
+    for(const auto& row:page.rows)NX_EXPECT(row.name.empty()&&!row.index&&!row.duration&&!row.channels);
     from.animations[0].length=121;
     NX_EXPECT(!preview.build(to,from,draft,0,error)&&!preview.ready()&&!preview.destination.count);
     NX_EXPECT(!to.animations.count()&&!to.channels.count());
