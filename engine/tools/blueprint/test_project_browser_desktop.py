@@ -1,5 +1,6 @@
 """Native X11 project-library and first-person starter regression."""
 import json
+import os
 import pathlib
 import struct
 import subprocess
@@ -14,6 +15,7 @@ root.mkdir(parents=True)
 own = root / "own"
 log = root / "library.log"
 conn = display.Display()
+os.environ["NX_BLUEPRINT_TEST_INPUT_ACK"] = "1"
 
 def xdo(*args):
     return subprocess.check_output(["xdotool", *map(str,args)], text=True, stderr=subprocess.DEVNULL, timeout=10).strip()
@@ -302,11 +304,14 @@ with log.open("wb") as out:
         assert placement_values()["place"]==original_place,"Actor-body drag unexpectedly moved actor"
         click(385,90)
         live_count=log.read_text(errors="replace").count("scene transform live preview mode 0")
-        transform_commit_count=log.read_text(errors="replace").count("scene transform committed mode 0")
+        commit_marker="scene transform committed mode 0 actor "+placed_id
+        arm_marker="scene transform armed actor "+placed_id
+        transform_commit_count=log.read_text(errors="replace").count(commit_marker)
+        arm_count=log.read_text(errors="replace").count(arm_marker)
         xdo("mousemove","--window",window,600,260)
         xdo("mousedown",1)
         try:
-            time.sleep(0.2)
+            wait_for(lambda:log.read_text(errors="replace").count(arm_marker)>arm_count,"arm gizmo on the exact newly placed actor")
             xdo("mousemove","--window",window,600,215)
             wait_for(lambda:log.read_text(errors="replace").count("scene transform live preview mode 0")>live_count,"real native scene actor transform while LMB is held")
             capture("08a-scene-transform-held")
@@ -317,7 +322,7 @@ with log.open("wb") as out:
         # A fixed 200 ms Ctrl+S pulse may occur entirely inside that frame.
         # First require a real document mutation, then hold Save until the
         # changed placement is observed on disk (not merely in the preview).
-        wait_for(lambda:log.read_text(errors="replace").count("scene transform committed mode 0")>transform_commit_count,
+        wait_for(lambda:log.read_text(errors="replace").count(commit_marker)>transform_commit_count,
                  "commit released scene transform")
         # Re-arm the shortcut after the synchronous preview rebuild.
         xdo("keyup","ctrl+s")
@@ -337,14 +342,22 @@ with log.open("wb") as out:
         time.sleep(0.5)
         # The actual visual rotation/scale geometry is captured for review.
         click(385,90)
-        key("e")
-        wait_for(lambda:logged("scene gizmo mode 1"),"E switches to Rotate")
+        def cycle_gizmo(mode):
+            marker = f"scene gizmo mode {mode}"
+            before = log.read_text(errors="replace").count(marker)
+            released = log.read_text(errors="replace").count("scene gizmo key released")
+            xdo("keydown", "e")
+            try:
+                wait_for(lambda:log.read_text(errors="replace").count(marker)>before, f"E switches to mode {mode}")
+            finally:
+                xdo("keyup", "e")
+            wait_for(lambda:log.read_text(errors="replace").count("scene gizmo key released")>released, "editor samples E release")
+            assert log.read_text(errors="replace").count(marker)==before+1, "One press must cycle exactly once"
+        cycle_gizmo(1)
         capture("08a-scene-rotation-rings")
-        key("e")
-        wait_for(lambda:logged("scene gizmo mode 2"),"E switches to Scale")
+        cycle_gizmo(2)
         capture("08a-scene-scale-handles")
-        key("e")
-        wait_for(lambda:logged("scene gizmo mode 0"),"E returns to Move")
+        cycle_gizmo(0)
         # WASD changes the camera; Space frames the selected actor again.
         xdo("mousemove","--window",window,650,340)
         before_camera=capture("08a-camera-before-wasd")
@@ -544,25 +557,35 @@ with log.open("wb") as out:
         root_ids=[n["id"] for g in saved_scene["graphs"] if g["name"]=="onEnter" for n in g["nodes"] if n["kind"]=="actor:spawn-asset" and g["owner"]+"/"+n["id"] not in assigned]
         assert len(root_ids)>=3
         before_order=json.loads(path.read_text())
-        drop_count=log.read_text(errors="replace").count("Outliner drop ")
-        xdo("mousemove","--window",window,1080,157)
-        time.sleep(0.15)
-        xdo("mousedown",1)
-        try:
-            time.sleep(0.3)
-            xdo("mousemove","--window",window,1080,195)
-            time.sleep(0.5)
-            capture("08a-outliner-insertion-ghost")
-        finally:
-            xdo("mouseup",1)
         def order_ids():
             return [v.split("/")[-1] for v in json.loads(organization.read_text()).get("folderOrder",[])]
-        wait_for(lambda:log.read_text(errors="replace").count("Outliner drop ")>drop_count,"Outliner receives release after sibling")
-        wait_for(lambda:order_ids()[:2]==[root_ids[1],root_ids[0]],"drop actor after sibling")
-        assert json.loads(path.read_text())==before_order,"Outliner order changed runtime document"
-        drag(1080,185,1080,147)
-        wait_for(lambda:order_ids()[:2]==root_ids[:2],"drop actor before sibling")
-        assert json.loads(path.read_text())==before_order,"Outliner reordering changed runtime document"
+        def acknowledged_outliner_drag(actor_id, y1, y2, expected, label, ghost=False):
+            armed = "Outliner drag armed " + actor_id
+            before = log.read_text(errors="replace")
+            armed_count = before.count(armed)
+            active_count = before.count("Outliner drag active")
+            released_count = before.count("workspace mouse released")
+            drop_count = before.count("Outliner drop ")
+            xdo("mousemove","--window",window,1080,y1)
+            time.sleep(0.15)
+            xdo("mousedown",1)
+            try:
+                wait_for(lambda:log.read_text(errors="replace").count(armed)>armed_count,
+                         "correct actor armed: "+label)
+                xdo("mousemove","--window",window,1080,y2)
+                wait_for(lambda:log.read_text(errors="replace").count("Outliner drag active")>active_count,
+                         "drag active: "+label)
+                if ghost:
+                    capture("08a-outliner-insertion-ghost")
+            finally:
+                xdo("mouseup",1)
+            wait_for(lambda:log.read_text(errors="replace").count("Outliner drop ")>drop_count,
+                     "Outliner receives release: "+label)
+            wait_for(lambda:order_ids()[:2]==expected,label)
+            wait_for(lambda:log.read_text(errors="replace").count("workspace mouse released")>released_count,"editor sampled drag release")
+            assert json.loads(path.read_text())==before_order,"Outliner order changed runtime document"
+        acknowledged_outliner_drag(root_ids[0],157,195,[root_ids[1],root_ids[0]],"drop actor after sibling",True)
+        acknowledged_outliner_drag(root_ids[0],185,147,root_ids[:2],"drop actor before sibling")
         # The scene divider changes the persistent editor layout, not the project document.
         layout_file=own/"blueprint-editor-layout.json"
         drag(224,320,260,320)
