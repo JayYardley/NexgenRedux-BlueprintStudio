@@ -17,6 +17,21 @@ Status: NOT RUN. Use disposable projects and independently backed-up installatio
 - [ ] B9-04 Open content drawer, wait for native widget thumbnail, close, play linked UI, stop and return to originating tab.
 - [ ] B9-05 Repeat project switch/close during animation preview, recovery and export; no stale worlds, failed saves or destructive changes.
 
+## Template coverage audit (candidate de7c79d7)
+
+The following are assertions present in the candidate's native runtime tests, not additional manual acceptance results. The focused Windows source build passed; full candidate native verification 48276248843 is still pending.
+
+| Starter | Existing automated coverage | Remaining interactive checks |
+|---|---|---|
+| First person | nativeFirstPersonTemplateCompilesAndRuns: actual F hit changes target color, movement, jump, collision stop, eye offset, package round trip | Aim FOV, fire/alternate controller input, HUD, art, complete traversal |
+| Third person | nativeAdditionalProjectTemplatesCompileAndRun: live player and camera offset, compile/export/import | Movement, weapon targeting, aiming and camera obstruction |
+| Flight | nativeAdditionalProjectTemplatesCompileAndRun: course geometry, aircraft parts, generated course functions, W movement and Shift reset, package round trip | Ordered checkpoints, timer, finish, boost, repeated reset |
+| Rolling ball | Same test: course geometry, actual collider, W movement and Shift reset, package round trip | Grounded jump, ordered checkpoints, timer, finish, actual obstacle contact |
+| Bouncing sphere | beta31BouncingSphereEditableProject: historical fixture load/compile; desktop starter, sphere/box collider, falling/rebound and Space reset | Visual presentation, repeated reset, performance; no changes to historical fixture |
+| Terrain Lab | nativeTerrainLabTemplateStreamsAndInstances: 144 real copies, height/color and LOD availability, package round trip | Visible streaming, camera, LOD changes, frame time/memory on actual target |
+
+Do not infer complete course or third-person weapon gameplay merely from generated-function presence or a compile pass. Record screenshots, input device, exact starter ID and target runtime for each check. Preserve read-only references and existing release gates. Simplified adjustable-polygon collision was explicitly deferred to upstream in the Beta 8.7 feature register and remains outside this acceptance scope.
+
 ## P1 — animation, rigging and derived media
 
 - [ ] B9-06 Import a real skinned model; compare ordinary native clip, line/planar blend and pose graph. Check shared clip browser, search, native indices and explicit Apply semantics.
