@@ -1,0 +1,37 @@
+# Blueprint Studio Beta 9 — interactive acceptance
+
+Status: NOT RUN. Use disposable projects and independently backed-up installations. This extends BETA_8_9_ACCEPTANCE.md and ANIMATION_STATE_MACHINE.md; it does not replace their checks.
+
+## Automated evidence and promotion
+
+- Main 7ccb61f2: upstream 94f73986, 0 behind, integration run 48262343857 (10/10).
+- Reconciled candidate 8e233788: Quick 48272157878 passed; Windows Development 48272115076 tests source revision ff6c022c (following commit is documentation only). Record final result before promotion.
+- Preserve original Beta 9 development and main branches. Record both histories in the eventual merge; verify that the merge tree matches the reviewed candidate. Do not force-update either branch.
+- Run complete Native Blueprint verification on the exact merged candidate. Only then consider a numbered publication branch. Existing full release gates remain mandatory.
+
+## P0 — project safety and existing behavior
+
+- [ ] B9-01 Clean launch, Redux menu launch, save/reopen backed-up Beta 8.95 projects; verify editable copies of original read-only demos.
+- [ ] B9-02 Create and play first-person, third-person, flight and bouncing-ball templates; export and run disposable copies. Record which templates actually exist and work.
+- [ ] B9-03 Drag selected actor gizmo, verify saved exact actor ID, undo/redo, both Outliner reorder directions; folder/layer edits must not change runtime graph.
+- [ ] B9-04 Open content drawer, wait for native widget thumbnail, close, play linked UI, stop and return to originating tab.
+- [ ] B9-05 Repeat project switch/close during animation preview, recovery and export; no stale worlds, failed saves or destructive changes.
+
+## P1 — animation, rigging and derived media
+
+- [ ] B9-06 Import a real skinned model; compare ordinary native clip, line/planar blend and pose graph. Check shared clip browser, search, native indices and explicit Apply semantics.
+- [ ] B9-07 State transitions (parameter, request and phase), independent clip rates/restart, layer masks, multiple independent actors, bound/pending model behavior. Verify legacy graph playback and undo.
+- [ ] B9-08 Two-bone IK target/pole, reachable/unreachable poses, preview drag, gameplay targets and invalid inputs. Observe actual limb orientation and unaffected bones. Test nonuniform scale fallback.
+- [ ] B9-09 Test native morph tracks, Studio graph/controller morph curves and exported playback with a compatible mesh. Record unsupported cases separately.
+- [ ] B9-10 Retarget between different rigs: mapping, named profile save/browse/load, donor/destination side-by-side, frame stepping and range loop. Compare skeleton and skinned preview.
+- [ ] B9-11 Export full/range/named clip copies; reload, sample fractional endpoints and inspect clip duration. Assign model or model+startup clip, verify inherited overrides and undo. Original model and existing clips must survive.
+- [ ] B9-12 Media inventory, skeleton playback, isolate/rename/remove in copies, collisions and invalid input; verify original GLB/glTF/FBX and existing actor references are unchanged. Do not claim skinned Media preview.
+
+## P1 — updater and platform compatibility
+
+- [ ] B9-13 Check for updates from Help and Project Library on a numbered build and a development build. Test timeout, cancel, offline/rate-limit response, no matching host package and older compatible fallback.
+- [ ] B9-14 Confirm browser download prompt and decline path; verify correct official fork asset URL and no automatic installed-file changes. Existing browser-based updater only. Separate downloader stage 6 is not part of this candidate.
+- [ ] B9-15 Repeat earlier renderer acceptance on D3D11, D3D12, OpenGL, Vulkan and Metal as available; record actual backend, GPU, driver, ray tracing, HDR/capture, tessellation and probe behavior. Known simultaneous GL dual-probe tessellation limitation remains.
+- [ ] B9-16 Export representative scenes and animations to supported targets. Test stock original Xbox separately (64 MiB/733 MHz); measure memory, frame time, startup and stability. No emulator or desktop result substitutes for physical hardware.
+
+Record exact commit, package, OS, GPU/driver, backend, project/model, test ID, Pass/Fail/Not available, screenshots and reproducible steps. No credentials or private project data. Any crash, data loss, wrong asset overwrite or invalid package publication blocks release.
