@@ -500,6 +500,10 @@ namespace nx
         virtual int pollBlueprintProcess() { return -2; }
         // Open the official Studio release listing on supported desktop platforms.
         virtual bool openStudioReleases() { return false; }
+        // Explicit user-selected archive export; never installs or overwrites.
+        virtual bool startStudioArchiveDownload(const std::string&,const std::string&,u64,const std::string&) { return false; }
+        virtual int pollStudioArchiveDownload() { return -2; }
+        virtual void cancelStudioArchiveDownload() {}
         virtual bool openStudioDebugger(const StudioDebugView&) { return false; }
         virtual StudioDebugCommand updateStudioDebugger(const StudioDebugView&) { return {}; }
         virtual void closeStudioDebugger() {}
