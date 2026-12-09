@@ -481,7 +481,7 @@ namespace nx
         if(group==1)return {"Undo    Ctrl+Z","Redo    Ctrl+Y",graph?"Graph layout and commands":"Graph commands (Graph tab)","Function signature / level events","Toggle public / private","Editor settings..."};
         if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight)),"Hide Unrelated: "+std::string(on(m_hideUnrelated)),"Output Log...","Blueprint Diff..."};
         if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint",std::string("Desktop trace: ")+on(m_traceEnabled),"Inspect Xbox runtime actors..."};
-        return {"Editor controls","About Blueprint Studio (Beta)"};
+        return {"Editor controls","About Blueprint Studio (Beta)","Check for updates..."};
     }
     bool BlueprintWorkspace::updateStudioMenu(Services& s,float x,float y,bool click)
     {
@@ -607,6 +607,12 @@ namespace nx
                 if(!m_device.ready()||!m_device.actorsSupported()){m_status="Connect to an Xbox runtime that supports actor inspection.";return true;}
                 leave();m_focus=29;m_actorFirst=m_actorPropertyFirst=0;m_actorEditName.clear();m_device.requestActors(0,s.platform->seconds());
             }
+        }
+        else if(row==2)
+        {
+            if(s.platform->openStudioReleases())m_status="Opened official Studio releases in your browser.";
+            else m_notice="Could not open the browser. Visit github.com/JayYardley/NexgenRedux-BlueprintStudio/releases to check for updates.";
+            if(m_notice.empty())return true; // keep the actor viewport open on success
         }
         else if(row==0)m_notice="Scene: WASD flies in view direction; Shift accelerates; wheel while flying changes speed; wheel at rest zooms. Right drag looks/orbits; middle drag pans; Space focuses actor; E cycles gizmos. Drag gizmo handles to transform; Shift snaps. Ctrl+S saves, Ctrl+Z/Y undoes/redoes, Ctrl+Shift+P opens floating panels.";
         else m_notice="Nexgen Redux Blueprint Studio — Beta. Native graph, scene and widget authoring. Keep project backups and test exported projects on the target hardware.";
