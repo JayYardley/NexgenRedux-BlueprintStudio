@@ -17,6 +17,7 @@
 #include <wchar.h>
 #include "platform/win32/studio_debug_window.h"
 #include "platform/win32/studio_tool_window.h"
+#include "platform/win32/studio_download.h"
 
 #include <vector>
 
@@ -132,6 +133,14 @@ namespace nx
                 const auto result=ShellExecuteW(m_window,L"open",L"https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases",nullptr,nullptr,SW_SHOWNORMAL);
                 return reinterpret_cast<INT_PTR>(result)>32;
             }
+            bool startStudioArchiveDownload(const std::string& version,const std::string& package,u64 bytes,const std::string& digest) override
+            {
+                const auto suggested="Studio-beta-"+version+"-"+package;
+                if(chooseFile("Save verified Studio update archive (new file only)","zip",true,suggested.c_str()).empty())return false;
+                return m_studioDownload.start(m_chosen,version,package,bytes,digest);
+            }
+            int pollStudioArchiveDownload() override {return m_studioDownload.poll();}
+            void cancelStudioArchiveDownload() override {m_studioDownload.cancel();}
             bool openStudioDebugger(const StudioDebugView& view) override { return m_studioDebug.open(m_window,view); }
             StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override { return m_studioDebug.update(view); }
             void closeStudioDebugger() override { m_studioDebug.close(); }
@@ -1321,6 +1330,7 @@ namespace nx
             }
 
             StudioDebugWindow m_studioDebug;
+            StudioDownloadWin32 m_studioDownload;
             StudioToolWindow m_studioTools[static_cast<size_t>(StudioPanel::Count)];
             HANDLE m_blueprintProcess=nullptr;
             HWND m_window = nullptr;
