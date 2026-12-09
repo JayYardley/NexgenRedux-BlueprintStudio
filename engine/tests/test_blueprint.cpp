@@ -152,6 +152,31 @@ NX_TEST(nativeStudioSkeletonProjectionAndPose)
         layered.nodes[2].maskRoot="Spine";layered.nodes[2].weight=0;
         NX_EXPECT(bindPoseGraph(layered,model,layerBound,poseError)&&evaluatePoseGraph(layerBound,0.5f,scratch,component)&&fabsf(component[1].transformPoint({0,0,0}).y-4)<0.001f);
     }
+    // Additive uses the rest-relative overlay rather than replacing the base.
+    {
+        auto additive=pose;additive.nodes[1]=additive.nodes[0];
+        additive.nodes[2].kind=PoseGraphKind::AdditiveBlend;
+        BoundPoseGraph addBound;NX_EXPECT(bindPoseGraph(additive,model,addBound,poseError)&&addBound.duration==2);
+        const auto* local=evaluatePoseGraphLocals(addBound,0.5f,scratch);
+        NX_EXPECT(local&&fabsf(local[1].place.y-5)<0.001f);
+        additive.nodes[2].weightParameter=0;
+        NX_EXPECT(bindPoseGraph(additive,model,addBound,poseError));
+        const float zero[kPoseParameters]{};const float full[kPoseParameters]={1};
+        local=evaluatePoseGraphLocals(addBound,0.5f,scratch,zero);
+        NX_EXPECT(local&&fabsf(local[1].place.y-4)<0.001f);
+        local=evaluatePoseGraphLocals(addBound,0.5f,scratch,full);
+        NX_EXPECT(local&&fabsf(local[1].place.y-6)<0.001f);
+        additive.nodes[2].b=0;additive.nodes[1]=additive.nodes[3];additive.nodes[1].a=2;
+        additive.nodes[3]=additive.nodes[4];additive.nodes[3].a=1;additive.count=4;
+        NX_EXPECT(bindPoseGraph(additive,model,addBound,poseError));
+        local=evaluatePoseGraphLocals(addBound,0.5f,scratch,full);
+        NX_EXPECT(local&&fabsf(local[1].place.y-6)<0.001f);
+        BonePose base[kModelBones],overlay[kModelBones];model.sample(-1,0,base);model.sample(-1,0,overlay);
+        base[1].turn=Quat::fromAngles({0,30,0});overlay[1].turn=Quat::fromAngles({0,60,0});
+        base[1].size={2,2,2};overlay[1].size={3,1,1};
+        addRestRelativePose(model,base,overlay,0.5f);
+        NX_EXPECT(fabsf(base[1].turn.rotate({1,0,0}).x-0.5f)<0.001f&&fabsf(base[1].size.x-3)<0.001f&&base[1].size.y==2);
+    }
     // Full typed poses inside states; independent clocks and crossfade using
     // the native local-pose mixer and the same four-slot scratch.
     {

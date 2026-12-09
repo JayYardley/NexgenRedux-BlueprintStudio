@@ -55,6 +55,21 @@ NX_TEST(nativeTypedPoseGraphValidationAndScratchBudget)
     crowded.nodes[9]={PoseGraphKind::LocalToComponent,8};crowded.nodes[10]={PoseGraphKind::Output,9};
     NX_EXPECT(!compilePoseGraph(crowded,plan,error)&&plan.count==6);
 }
+NX_TEST(nativeAdditivePoseAssetAndBudget)
+{
+    auto asset=defaultPoseAsset();int clip=-1,add=-1;std::string error,source;PoseGraphDraft draft;PoseGraphPlan plan;
+    NX_EXPECT(addPoseDraftNode(asset,PoseGraphKind::Clip,100,250,clip)&&addPoseDraftNode(asset,PoseGraphKind::AdditiveBlend,280,250,add));
+    NX_EXPECT(connectPoseDraft(asset,0,static_cast<unsigned>(add),false)&&connectPoseDraft(asset,static_cast<unsigned>(clip),static_cast<unsigned>(add),true)&&connectPoseDraft(asset,static_cast<unsigned>(add),1,false));
+    auto& node=asset.nodes[static_cast<unsigned>(add)];node.weightParameter=2;
+    NX_EXPECT(lowerPoseAsset(asset,draft,error)&&compilePoseGraph(draft,plan,error)&&plan.slots==2);
+    NX_EXPECT(writePoseAsset(asset,source,error));PoseGraphAsset restored;
+    NX_EXPECT(readPoseAsset(source,restored,error)&&restored.nodes[static_cast<unsigned>(add)].kind==PoseGraphKind::AdditiveBlend&&restored.nodes[static_cast<unsigned>(add)].weightParameter==2);
+    BlueprintDocument doc;doc.create();std::string id,bytes;
+    NX_EXPECT(doc.createVisualAsset("animation",id,error)&&doc.setAnimationPoseAsset(id,asset,error)&&doc.serialize(bytes,error));
+    BlueprintDocument copy;NX_EXPECT(copy.load(bytes.data(),bytes.size(),error)&&copy.animationPoseAsset(id,restored,error)&&restored.nodes[static_cast<unsigned>(add)].kind==PoseGraphKind::AdditiveBlend);
+    node.weight=1.1f;NX_EXPECT(!lowerPoseAsset(asset,draft,error));node.weight=0.5f;
+    node.b.clear();NX_EXPECT(!lowerPoseAsset(asset,draft,error));
+}
 NX_TEST(nativeLayeredPoseAssetAndBudget)
 {
     auto asset=defaultPoseAsset();int overlay=-1,layer=-1;std::string error,source;PoseGraphDraft draft;PoseGraphPlan plan;

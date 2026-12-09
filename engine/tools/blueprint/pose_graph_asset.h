@@ -29,6 +29,7 @@ namespace nx
             case PoseGraphKind::Clip:return "clip";
             case PoseGraphKind::Blend:return "blend";
             case PoseGraphKind::LayeredBlend:return "layered-blend";
+            case PoseGraphKind::AdditiveBlend:return "additive-blend";
             case PoseGraphKind::LocalToComponent:return "local-to-component";
             case PoseGraphKind::Output:return "output";
         }
@@ -76,7 +77,7 @@ namespace nx
                !n["clip"].isString()||!n["weight"].isNumber()||!n["x"].isNumber()||!n["y"].isNumber())
             {error="Invalid pose node fields.";return false;}
             bool found=false;
-            for(const auto kind:{PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LocalToComponent,PoseGraphKind::Output,PoseGraphKind::LayeredBlend})
+            for(const auto kind:{PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LocalToComponent,PoseGraphKind::Output,PoseGraphKind::LayeredBlend,PoseGraphKind::AdditiveBlend})
                 if(std::string(n["kind"].text())==poseKindName(kind)){dst.kind=kind;found=true;break;}
             if(!found){error="Unknown pose node kind.";return false;}
             dst.id=n["id"].text();dst.a=n["a"].text();dst.b=n["b"].text();dst.clip=n["clip"].text();

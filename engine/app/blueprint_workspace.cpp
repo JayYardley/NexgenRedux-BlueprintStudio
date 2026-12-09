@@ -10106,10 +10106,10 @@ namespace nx
         m_poseTyping=false;input.setTyping(false);
         if(in(x,y,120,115,800,150))
         {
-            const unsigned action=static_cast<unsigned>((x-120)/113.f);
-            if(action<5)
+            const unsigned action=static_cast<unsigned>((x-120)/97.f);
+            if(action<6)
             {
-                const PoseGraphKind kinds[]={PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LayeredBlend,PoseGraphKind::LocalToComponent};
+                const PoseGraphKind kinds[]={PoseGraphKind::Rest,PoseGraphKind::Clip,PoseGraphKind::Blend,PoseGraphKind::LayeredBlend,PoseGraphKind::AdditiveBlend,PoseGraphKind::LocalToComponent};
                 const float yy=40.f+static_cast<float>(m_poseDraft.count%5)*72.f;
                 if(!addPoseDraftNode(m_poseDraft,kinds[action],40,yy,m_poseSelected))m_status="Pose graph node budget reached.";
                 else m_status="Connect the new node before applying.";
@@ -10175,8 +10175,8 @@ namespace nx
         c.text(*m_font,m_statePose>=0?"STATE / INTERNAL POSE GRAPH":"ANIMATION BLUEPRINT / POSE GRAPH",120,80,accent);
         const auto button=[&](float x,float y,float w,const char* label)
         {studioButton(c,x,y,w,33,studioRaised,studioBorder);c.text(*m_font,label,x+w*0.5f,y+7,text,Align::Center);};
-        const char* actions[]={"Rest pose","Clip player","Blend","Layered blend","Convert","Delete"};
-        for(unsigned i=0;i<6;++i)button(120+113.f*static_cast<float>(i),115,108,actions[i]);
+        const char* actions[]={"Rest pose","Clip player","Blend","Layered","Additive","Convert","Delete"};
+        for(unsigned i=0;i<7;++i)button(120+97.f*static_cast<float>(i),115,93,actions[i]);
         std::string modelLabel="Select preview model";
         if(!m_poseModels.empty())
         {
@@ -10208,7 +10208,7 @@ namespace nx
             studioButton(c,x,y,142,72,studioRaised,static_cast<int>(i)==m_poseSelected?accent:studioBorder);
             c.rect(x,y,142,4,ink);
             c.clip(x+10,y+5,122,64);c.text(*m_font,poseKindName(n.kind),x+71,y+9,text,Align::Center);
-            const std::string detail=n.kind==PoseGraphKind::Clip?n.clip:n.kind==PoseGraphKind::LayeredBlend?n.maskRoot:n.kind==PoseGraphKind::Blend?"Weight "+sceneNumber(n.weight):n.kind==PoseGraphKind::Output?"Final pose":"";
+            const std::string detail=n.kind==PoseGraphKind::Clip?n.clip:n.kind==PoseGraphKind::LayeredBlend?n.maskRoot:poseGraphTwoInputs(n.kind)?"Weight "+sceneNumber(n.weight):n.kind==PoseGraphKind::Output?"Final pose":"";
             c.text(*m_font,detail.c_str(),x+71,y+35,muted,Align::Center);c.noClip();
             if(n.kind!=PoseGraphKind::Rest&&n.kind!=PoseGraphKind::Clip)c.circle(x,y+36,5,n.kind==PoseGraphKind::Output?component:local);
             if(poseGraphTwoInputs(n.kind))c.circle(x,y+56,5,local);
@@ -10240,6 +10240,7 @@ namespace nx
             }
             if(poseGraphTwoInputs(n.kind))
             {
+                if(n.kind==PoseGraphKind::AdditiveBlend)c.text(*m_font,"Base + rest-relative delta",940,250,muted);
                 c.text(*m_font,((n.weightParameter>=0?"Preview weight ":"Weight ")+sceneNumber(n.weight)).c_str(),940,286,text);
                 c.rect(950,309,190,6,studioField);c.circle(950+190*n.weight,312,6,local);
                 if(m_statePose>=0)
