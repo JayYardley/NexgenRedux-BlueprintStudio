@@ -9,6 +9,8 @@ Status: NOT RUN. Use disposable projects and independently backed-up installatio
 - Merge 64a92677 records both histories and preserves the exact reviewed tree at 5437908d (comparison: zero changed files); verified main is an ancestor. Original development and main branches remain untouched; no forced updates.
 - Run complete Native Blueprint verification on the exact merged candidate. Only then consider a numbered publication branch. Existing full release gates remain mandatory.
 
+- Corrected source candidate `b62a596d8bf7ac1c957e46b2e0d5061bf63a0245` passed all eight Native Blueprint jobs in [48278781003](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/48278781003), including the retried macOS ARM64 job 148265411604. Reconciled merge `5f61d1e7bf2df7f4385fdaf1591a40a6cbfdffda` passed [Quick 48293961844](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/48293961844). Comparison to the native candidate has only four Markdown files changed; main and upstream ancestry are complete (zero behind). Advance the nonpublishing candidate to the documentation-complete merge and require exact-revision native verification before publication. No numbered release or manual/hardware acceptance.
+
 ## P0 — project safety and existing behavior
 
 - [ ] B9-01 Clean launch, Redux menu launch, save/reopen backed-up Beta 8.95 projects; verify editable copies of original read-only demos.
@@ -19,7 +21,7 @@ Status: NOT RUN. Use disposable projects and independently backed-up installatio
 
 ## Template coverage audit (candidate de7c79d7)
 
-The following are assertions present in the candidate's native runtime tests, not additional manual acceptance results. The focused Windows source build passed; full candidate native verification 48276248843 is still pending.
+The following are assertions present in the candidate's native runtime tests, not additional manual acceptance results. Corrected candidate b62a596d passed all eight jobs in 48278781003; the older 48276248843 run is superseded.
 
 | Starter | Existing automated coverage | Remaining interactive checks |
 |---|---|---|

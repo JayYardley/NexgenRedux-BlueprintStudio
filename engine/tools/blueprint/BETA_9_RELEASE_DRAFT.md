@@ -1,11 +1,11 @@
 # Blueprint Studio Beta 9 — draft release notes
 
-Not a published release. Prepared against original candidate de7c79d7 and corrected candidate b62a596d; update after full verification. The candidate branch is intentionally unchanged.
+Not a published release. Corrected source candidate b62a596d has passed native verification; the reconciled documentation-complete candidate requires exact-revision verification.
 
 ## Changes since Beta 8.95
 
 - Integrated upstream Nexgen Redux 1.0.5, including native animation graphs, blend spaces, morph tracks, lighting/reflection, tessellation and HDR work, while retaining Studio editor features and saved-project compatibility.
-- Animation Blueprint and state-machine editing: layered branch masks, gameplay parameters, independent clip clocks, playback rates and restart, two-bone IK with target/pole preview and gameplay targets, ground contact and moving-platform support.
+- Animation Blueprint and state-machine editing: layered branch masks, rest-relative additive blending, gameplay parameters, independent clip clocks, playback rates and restart, two-bone IK with target/pole preview and gameplay targets, ground contact and moving-platform support.
 - Retargeting: skeleton mapping, named profiles, native clip browsing/search, private donor and destination preview, side-by-side skinned comparison, frame stepping, playback ranges, named full/range GLB export, optional undoable model and startup clip assignment.
 - Media animation tooling: inspect embedded clips, private skeletal playback, isolate/rename/remove in derived GLB copies without modifying original assets.
 - Improved desktop interaction verification for transform persistence, Outliner ordering, gizmo input and linked-widget playback.
@@ -31,4 +31,4 @@ All 15 existing release assets remain required: five desktop runtime packages (W
 
 ## Publication gate
 
-Main integration 48262343857 passed all ten jobs; reconciled source ff6c022c passed Windows Development 48272115076. Exact candidate de7c79d7 passed Quick 48276225012; Native Blueprint 48276248843 failed at GCC clip-page reset and overlapping reference search/updater hitboxes; macOS was cancelled before execution. Repairs are in b62a596d. Corrected Native Blueprint 48278781003 and Quick 48278769537 are pending at review. A numbered release must independently pass its exact-commit native and platform packaging gates, README ownership, package integrity and SHA256SUMS checks. Preserve the release tag immutability rule. Do not publish this draft as final verification.
+Main integration 48262343857 passed all ten jobs; reconciled source ff6c022c passed Windows Development 48272115076. Exact candidate de7c79d7 passed Quick 48276225012; Native Blueprint 48276248843 failed at GCC clip-page reset and overlapping reference search/updater hitboxes; macOS was cancelled before execution. Repairs are in b62a596d. Corrected Native Blueprint 48278781003 passed all eight jobs after the macOS-only retry; Quick 48278769537 was superseded. Reconciled merge 5f61d1e7 passed Quick 48293961844. Only Markdown files differ from the native-verified source; exact final candidate verification remains required. A numbered release must independently pass its exact-commit native and platform packaging gates, README ownership, package integrity and SHA256SUMS checks. Preserve the release tag immutability rule. Do not publish this draft as final verification.
