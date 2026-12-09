@@ -10,6 +10,12 @@ on:
       - ".github/workflows/blueprint-development.yml"
       - "Build Studio.bat"
   workflow_dispatch:
+    inputs:
+      runner_target:
+        description: Trusted Windows runner for this manual build
+        type: choice
+        options: [github-hosted, local-windows]
+        default: github-hosted
   workflow_call:
     inputs:
       source_ref:
@@ -25,10 +31,12 @@ concurrency:
 jobs:
   windows:
     name: Development / Windows x64
-    runs-on: windows-latest
-    timeout-minutes: 20
+    # Local execution is opt-in for a direct manual dispatch in the owning repository.
+    # Pushes, integration calls and pull requests retain hosted execution.
+    runs-on: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.runner_target == 'local-windows' && github.repository_id == '1474112014' && '["self-hosted","Windows","X64","redux"]' || '"windows-latest"') }}
+    timeout-minutes: ${{ inputs.runner_target == 'local-windows' && 45 || 20 }}
     env:
-      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_ENABLED: ${{ inputs.runner_target == 'local-windows' && 'false' || 'true' }}
     defaults:
       run:
         shell: pwsh
@@ -64,9 +72,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - name: Focused Windows runtime and document regression
+        id: regression
         run: ctest --test-dir build-dev -C Release --output-on-failure --timeout 180 -R '^(blueprint_runtime|blueprint_native_document|blueprint_platform_files)$'
       - name: Report pinned Redux reference import results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (steps.regression.outcome == 'success' || steps.regression.outcome == 'failure') }}
         run: |
           $log = "build-dev/Testing/Temporary/LastTest.log"
           if (-not (Test-Path $log)) { throw "Missing native CTest audit log." }
