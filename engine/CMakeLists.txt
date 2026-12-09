@@ -9,6 +9,12 @@ set(NX_COMMIT "")
 if(DEFINED ENV{GITHUB_SHA})
   string(SUBSTRING "$ENV{GITHUB_SHA}" 0 7 NX_COMMIT)
 endif()
+# Studio beta numbering is independent of the upstream engine VERSION.
+# Only a numbered publication branch identifies an installed release.
+set(NX_STUDIO_BETA "")
+if("$ENV{GITHUB_REF}" MATCHES "^refs/heads/blueprint/beta-([0-9]+([.][0-9]+)?([.][0-9]+)?)$")
+  set(NX_STUDIO_BETA "${CMAKE_MATCH_1}")
+endif()
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/base/version.h @ONLY)
 
 # One project for every target. The toolchain decides the platform:
