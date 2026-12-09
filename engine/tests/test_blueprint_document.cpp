@@ -14,6 +14,7 @@
 #include "tools/blueprint/studio_forest_preview.h"
 #include "tools/blueprint/studio_procedural_preview.h"
 #include "tools/blueprint/studio_sequence_curve.h"
+#include "tools/blueprint/studio_update.h"
 #include "tools/blueprint/pose_graph.h"
 #include "tools/blueprint/pose_graph_asset.h"
 #include "tools/blueprint/pose_state_machine.h"
@@ -21,6 +22,31 @@
 #include <algorithm>
 
 using namespace nx;
+NX_TEST(studioUpdateNumericBetaSelection)
+{
+    StudioBetaVersion a,b;
+    NX_EXPECT(a.parse("8.95")&&b.parse("9.0")&&a<b);
+    NX_EXPECT(a.parse("9.2.10")&&b.parse("9.10.1")&&a<b);
+    NX_EXPECT(a.parse("9")&&b.parse("9.0.0")&&!(a<b)&&!(b<a));
+    for(const char* bad:{"","v9","09","9.","9..1","9.1.2.3","9-beta","1000000","-9"})
+        NX_EXPECT(!a.parse(bad));
+    std::string latest;
+    const std::string releases=R"([
+      {"tag_name":"v100.0","draft":false,"prerelease":false},
+      {"tag_name":"blueprint-studio-beta.9.2","draft":false,"prerelease":true},
+      {"tag_name":"blueprint-studio-beta.99","draft":true,"prerelease":true},
+      {"tag_name":"blueprint-studio-beta.9.10","draft":false,"prerelease":true},
+      {"tag_name":"blueprint-studio-beta.100","draft":false,"prerelease":false},
+      {"tag_name":"blueprint-studio-beta.999","prerelease":true},
+      {"tag_name":"blueprint-studio-beta.9.10.1","draft":false,"prerelease":true},
+      {"tag_name":"blueprint-studio-beta.999999.0.0.0","draft":false,"prerelease":true}
+    ])";
+    NX_EXPECT(newestStudioBeta(releases,latest)&&latest=="9.10.1");
+    NX_EXPECT(!newestStudioBeta("[]",latest)&&latest.empty());
+    NX_EXPECT(!newestStudioBeta("{\"message\":\"rate limited\"}",latest));
+    NX_EXPECT(!newestStudioBeta("[",latest));
+    NX_EXPECT(!newestStudioBeta(std::string(4u*1024u*1024u+1u,' '),latest));
+}
 NX_TEST(nativeTypedPoseGraphValidationAndScratchBudget)
 {
     PoseGraphDraft graph;graph.count=5;
