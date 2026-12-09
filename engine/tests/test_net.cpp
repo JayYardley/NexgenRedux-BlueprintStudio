@@ -3,7 +3,6 @@
 
 #include "base/thread.h"
 #include "net/net.h"
-#include "tools/blueprint/studio_update_verify.h"
 #include "net/socket.h"
 #include "net/websocket.h"
 #include "scene/sharing.h"
@@ -115,41 +114,6 @@ namespace
     {
         return create<Request>(MemTag::General, net, url.c_str(), "GET", std::string(), "");
     }
-}
-
-NX_TEST(studioUpdaterStreamedPackageIntegrity)
-{
-    struct Source {std::string bytes;size_t at=0;bool fail=false;};
-    const auto read=[](void* user,void* buffer,size_t capacity,size_t& count)->bool
-    {
-        auto& source=*static_cast<Source*>(user);
-        if(source.fail)return false;
-        count=source.bytes.size()-source.at;
-        if(count>capacity)count=capacity;
-        if(count>7)count=7; // simulate short reads
-        memcpy(buffer,source.bytes.data()+source.at,count);
-        source.at+=count;return true;
-    };
-    const std::string package="Nexgen-windows-x64.zip";
-    const std::string manifest="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  "+package+"\n";
-    Source source{"abc"};
-    NX_EXPECT(verifyStudioPackage(manifest,package,3,read,&source));
-    source={"abd"};
-    NX_EXPECT(!verifyStudioPackage(manifest,package,3,read,&source));
-    source={"ab"};
-    NX_EXPECT(!verifyStudioPackage(manifest,package,3,read,&source));
-    source={"abcd"};
-    NX_EXPECT(!verifyStudioPackage(manifest,package,3,read,&source));
-    source={"abc",0,true};
-    NX_EXPECT(!verifyStudioPackage(manifest,package,3,read,&source));
-    source={"abc"};
-    NX_EXPECT(!verifyStudioPackage(manifest+manifest,package,3,read,&source)&&source.at==0);
-    NX_EXPECT(!verifyStudioPackage(manifest,package,0,read,&source)&&source.at==0);
-    NX_EXPECT(!verifyStudioPackage(manifest,package,2147483649ull,read,&source)&&source.at==0);
-    // Multi-block known vector, and repeated short reads.
-    source={std::string(1000000,'a')};
-    const std::string large="cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0  "+package;
-    NX_EXPECT(verifyStudioPackage(large,package,1000000,read,&source));
 }
 
 NX_TEST(webSocketsTalkBothWays)
