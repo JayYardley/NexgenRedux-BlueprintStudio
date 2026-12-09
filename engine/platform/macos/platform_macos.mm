@@ -460,6 +460,11 @@ namespace nx
             }
             void closeStudioPanel(StudioPanel panel) override {const auto i=static_cast<size_t>(panel);if(i<static_cast<size_t>(StudioPanel::Count)){[m_studioPanels[i] release];m_studioPanels[i]=nil;}}
             void closeStudioPanels() override {for(auto& panel:m_studioPanels){[panel release];panel=nil;}}
+            bool openStudioReleases() override
+            {
+                NSURL* url=[NSURL URLWithString:@"https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases"];
+                return url&&[[NSWorkspace sharedWorkspace] openURL:url];
+            }
             bool openStudioDebugger(const StudioDebugView& view) override
             {
                 if(!m_debugPanel)m_debugPanel=[[NXStudioPanelController alloc] init];
