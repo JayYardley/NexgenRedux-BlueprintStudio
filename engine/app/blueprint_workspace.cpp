@@ -14924,7 +14924,7 @@ namespace nx
                 else if(click&&in(x,y,510,398,670,438)){m_projectDelete.clear();m_projectDeleteBaseline.clear();}
                 m_left=left;return;
             }
-            if(click&&in(x,y,28,396,250,430))
+            if(click&&in(x,y,28,486,250,520))
             {checkStudioUpdates(s);m_left=left;return;}
             std::string droppedProject;
             if(s.platform->takeDropped(droppedProject))
@@ -16472,8 +16472,8 @@ namespace nx
                 c.roundRect(56,332,16,12,2,accent);c.rect(57,328,8,5,accent);
                 c.text(*m_font,"Nexgen Redux",80,328,text);
                 c.text(*m_font,(std::to_string(m_references.size())+" permanent references").c_str(),40,365,muted);
-                projectButton(28,396,222,m_updateRequest?"Cancel update check":"Check for updates");
-                c.clip(28,434,222,24);c.text(*m_font,studioBuildLabel().c_str(),40,438,muted);c.noClip();
+                projectButton(28,486,222,m_updateRequest?"Cancel update check":"Check for updates");
+                c.clip(28,524,222,24);c.text(*m_font,studioBuildLabel().c_str(),40,528,muted);c.noClip();
                 c.text(*m_font,pages[m_projectPage],280,122,text);
                 c.line(264,112,264,612,1,{0.20f,0.23f,0.27f,1});
                 if(!m_filePath.empty())projectButton(550,116,100,"Save");
