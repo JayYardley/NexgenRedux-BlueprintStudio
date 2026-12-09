@@ -85,6 +85,28 @@ NX_TEST(nativeStudioUpdateReleaseSelection)
     NX_EXPECT(apple.valid&&apple.compatible.beta=="8.9"&&apple.compatible.url==base+"/download/"+prefix+"8.9/"+mac);
     NX_EXPECT(studioUpdate::select(json,"Nexgen-linux-x64.tar.gz").compatible.tag.empty());
     NX_EXPECT(!studioUpdate::select("invalid",win).valid&&!studioUpdate::select("{}",win).valid);
+    NX_EXPECT(studioUpdate::parseVersion("9",a)&&studioUpdate::parseVersion("9.0.0",b)&&a<=b&&b<=a);
+    NX_EXPECT(studioUpdate::parseVersion("9.2.10",a)&&studioUpdate::parseVersion("9.10.1",b)&&b>a);
+    const auto newer=row(prefix+"9.1",win,false,true,true);
+    const auto older=row(prefix+"8.95",win,false,true,true);
+    for(const char* size:{"0","-1","1.5","2147483649"})
+    {
+        auto invalid=newer;
+        invalid.replace(invalid.find("\"size\":123")+7,3,size);
+        const auto selection=studioUpdate::select("["+older+","+invalid+"]",win);
+        NX_EXPECT(selection.valid&&selection.latest.beta=="9.1"&&selection.compatible.beta=="8.95");
+    }
+    auto duplicate=newer;
+    const auto assetStart=duplicate.find("[{");
+    const auto assetEnd=duplicate.find("}]");
+    NX_EXPECT(assetStart!=std::string::npos&&assetEnd!=std::string::npos);
+    if(assetStart!=std::string::npos&&assetEnd!=std::string::npos)
+    {
+        const auto asset=duplicate.substr(assetStart+1,assetEnd-assetStart);
+        duplicate.insert(assetEnd+1,","+asset);
+        const auto selection=studioUpdate::select("["+older+","+duplicate+"]",win);
+        NX_EXPECT(selection.valid&&selection.compatible.beta=="8.95");
+    }
 }
 
 NX_TEST(nativeStudioAnimationClipScrub)
