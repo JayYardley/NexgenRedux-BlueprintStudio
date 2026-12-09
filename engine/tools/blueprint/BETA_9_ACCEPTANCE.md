@@ -5,8 +5,8 @@ Status: NOT RUN. Use disposable projects and independently backed-up installatio
 ## Automated evidence and promotion
 
 - Main 7ccb61f2: upstream 94f73986, 0 behind, integration run 48262343857 (10/10).
-- Reconciled candidate 8e233788: Quick 48272157878 passed; Windows Development 48272115076 tests source revision ff6c022c (following commit is documentation only). Record final result before promotion.
-- Preserve original Beta 9 development and main branches. Record both histories in the eventual merge; verify that the merge tree matches the reviewed candidate. Do not force-update either branch.
+- Reconciled candidate 8e233788: Quick 48272157878 passed; Windows Development 48272115076 passed at source revision ff6c022c. Documentation-only follow-up 5437908d also passed Quick 48272998791.
+- Merge 64a92677 records both histories and preserves the exact reviewed tree at 5437908d (comparison: zero changed files); verified main is an ancestor. Original development and main branches remain untouched; no forced updates.
 - Run complete Native Blueprint verification on the exact merged candidate. Only then consider a numbered publication branch. Existing full release gates remain mandatory.
 
 ## P0 — project safety and existing behavior
