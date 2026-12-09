@@ -1,5 +1,6 @@
 """Native X11 project-library and first-person starter regression."""
 import json
+import os
 import pathlib
 import struct
 import subprocess
@@ -14,6 +15,7 @@ root.mkdir(parents=True)
 own = root / "own"
 log = root / "library.log"
 conn = display.Display()
+os.environ["NX_BLUEPRINT_TEST_INPUT_ACK"] = "1"
 
 def xdo(*args):
     return subprocess.check_output(["xdotool", *map(str,args)], text=True, stderr=subprocess.DEVNULL, timeout=10).strip()
@@ -337,14 +339,22 @@ with log.open("wb") as out:
         time.sleep(0.5)
         # The actual visual rotation/scale geometry is captured for review.
         click(385,90)
-        key("e")
-        wait_for(lambda:logged("scene gizmo mode 1"),"E switches to Rotate")
+        def cycle_gizmo(mode):
+            marker = f"scene gizmo mode {mode}"
+            before = log.read_text(errors="replace").count(marker)
+            released = log.read_text(errors="replace").count("scene gizmo key released")
+            xdo("keydown", "e")
+            try:
+                wait_for(lambda:log.read_text(errors="replace").count(marker)>before, f"E switches to mode {mode}")
+            finally:
+                xdo("keyup", "e")
+            wait_for(lambda:log.read_text(errors="replace").count("scene gizmo key released")>released, "editor samples E release")
+            assert log.read_text(errors="replace").count(marker)==before+1, "One press must cycle exactly once"
+        cycle_gizmo(1)
         capture("08a-scene-rotation-rings")
-        key("e")
-        wait_for(lambda:logged("scene gizmo mode 2"),"E switches to Scale")
+        cycle_gizmo(2)
         capture("08a-scene-scale-handles")
-        key("e")
-        wait_for(lambda:logged("scene gizmo mode 0"),"E returns to Move")
+        cycle_gizmo(0)
         # WASD changes the camera; Space frames the selected actor again.
         xdo("mousemove","--window",window,650,340)
         before_camera=capture("08a-camera-before-wasd")
