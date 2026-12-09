@@ -48,7 +48,11 @@ namespace nx
                 rows[count++]={i,clip.name,clip.length,clip.count};
             }
         }
-        void clear(){*this={};}
+        void clear()
+        {
+            for(auto& row:rows)row=Row{};
+            count=total=first=0;
+        }
     };
 
     // Own only the private baked skeleton and channels, never GPU/mesh resources.
