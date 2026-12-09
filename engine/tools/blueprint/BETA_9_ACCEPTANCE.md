@@ -52,3 +52,7 @@ Do not infer complete course or third-person weapon gameplay merely from generat
 - [ ] B9-16 Export representative scenes and animations to supported targets. Test stock original Xbox separately (64 MiB/733 MHz); measure memory, frame time, startup and stability. No emulator or desktop result substitutes for physical hardware.
 
 Record exact commit, package, OS, GPU/driver, backend, project/model, test ID, Pass/Fail/Not available, screenshots and reproducible steps. No credentials or private project data. Any crash, data loss, wrong asset overwrite or invalid package publication blocks release.
+
+## Beta 9 publication scope exception
+
+User authorized omitting macOS from Beta 9 after repeated hosted runner cancellations (final candidate 39d3097, Native 48296454346: all seven non-Mac jobs passed, macOS retry 148313059368 cancelled; Quick 48296448667 passed). Scope exception to exact Beta 9 release and its candidate branch. Skip both macOS runtime and Cook architectures; retain Windows x64/ARM64, Linux x64 desktop, Xbox ZIP/XISO, UWP x64, four Windows/Linux Cook builds and VS Code (11 assets plus checksums). Native Windows and Linux document/sanitizer/workspace/GUI gates, all remaining engine builds/tests, README protection, archive checks and immutable tag gates remain mandatory. Source/platform code unchanged; future releases default to full coverage. Exact release CI and physical hardware/manual acceptance not yet confirmed.

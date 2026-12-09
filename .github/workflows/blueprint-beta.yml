@@ -37,7 +37,8 @@ jobs:
     if: needs.validate-branch.outputs.valid == 'true'
     uses: ./.github/workflows/blueprint-native.yml
     with:
-      package_apple_silicon: ${{ github.ref != 'refs/heads/blueprint/beta-8.95' }}
+      package_apple_silicon: ${{ github.ref != 'refs/heads/blueprint/beta-8.95' && github.ref != 'refs/heads/blueprint/beta-9' }}
+      exclude_macos: ${{ github.ref == 'refs/heads/blueprint/beta-9' }}
       windows_only: ${{ github.ref == 'refs/heads/blueprint/beta-8.95' }}
     permissions:
       contents: read
@@ -49,7 +50,8 @@ jobs:
     if: needs.validate-branch.outputs.valid == 'true'
     uses: ./.github/workflows/engine.yml
     with:
-      apple_silicon_in_native: ${{ github.ref != 'refs/heads/blueprint/beta-8.95' }}
+      apple_silicon_in_native: ${{ github.ref != 'refs/heads/blueprint/beta-8.95' && github.ref != 'refs/heads/blueprint/beta-9' }}
+      exclude_macos: ${{ github.ref == 'refs/heads/blueprint/beta-9' }}
       windows_only: ${{ github.ref == 'refs/heads/blueprint/beta-8.95' }}
     permissions:
       contents: write
@@ -97,6 +99,14 @@ jobs:
               Nexgen-vscode.vsix
             )
             # Reject accidental cross-platform artifacts, not just missing Windows files.
+            test "$(find . -maxdepth 1 -type f | wc -l)" -eq "${#expected[@]}"
+          elif [[ "$GITHUB_REF_NAME" == blueprint/beta-9 ]]; then
+            non_mac=()
+            for asset in "${expected[@]}"; do
+              [[ "$asset" == *macos* ]] || non_mac+=("$asset")
+            done
+            expected=("${non_mac[@]}")
+            test "${#expected[@]}" -eq 11
             test "$(find . -maxdepth 1 -type f | wc -l)" -eq "${#expected[@]}"
           fi
           for asset in "${expected[@]}"; do
@@ -148,6 +158,25 @@ jobs:
           New upstream ray-shadow/occlusion changes after the integrated baseline are not included.
           EOF
             printf '\n[Beta 8.95 Windows acceptance checklist](%s/%s/blob/%s/engine/tools/blueprint/BETA_8_95_RELEASE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+          elif [[ "$suffix" == 9 ]]; then
+            cat > notes.md <<'EOF'
+          Native Blueprint Studio Beta 9 — Nexgen Redux 1.0.5 integration.
+
+          Windows x64/ARM64 and Linux x64 desktop packages; original Xbox ZIP/XISO and UWP x64 runtime packages; Windows and Linux x64/ARM64 Cook tools and VS Code debugger extension.
+          macOS Intel/Apple Silicon runtime and Cook packages are omitted for Beta 9 because hosted macOS runner provisioning repeatedly cancelled. Existing macOS releases remain available; macOS source support is unchanged.
+
+          ## Changes since Beta 8.95
+          - Upstream lighting, reflections, tessellation, HDR, animation blend spaces and morph support.
+          - Animation Blueprints, state machines, layered and additive poses, independent clip playback, gameplay parameters, two-bone IK and ground contact.
+          - Retargeting profiles, side-by-side preview, playback ranges and verified GLB clip exports; Media clip browsing and copy-based editing.
+          - Expanded editable first/third-person, flight, rolling-ball, bouncing sphere and Terrain Lab templates.
+          - Native Help and Project Library update checker with compatible release selection and explicit browser download; no automatic installation.
+          - Improved native editor interaction and project safety regression coverage.
+
+          Keep backups and install into a separate folder. Desktop editor only; console builds run exported games. Windows binaries are unsigned; UWP uses a self-signed certificate. Physical Xbox, actual GPU rendering and manual real-rig acceptance remain outstanding.
+          EOF
+            printf '\n[Beta 9 acceptance checklist](%s/%s/blob/%s/engine/tools/blueprint/BETA_9_ACCEPTANCE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+            printf '\n[Detailed Beta 9 changes](%s/%s/blob/%s/engine/tools/blueprint/BETA_9_RELEASE_DRAFT.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
           else
           cat > notes.md <<'EOF'
           Native Blueprint Studio prerelease for Nexgen Redux.

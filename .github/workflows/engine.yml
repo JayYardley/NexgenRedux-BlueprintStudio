@@ -23,6 +23,11 @@ on:
         type: boolean
         required: false
         default: false
+      exclude_macos:
+        description: Omit macOS verification or packaging for this release only
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 
@@ -35,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.windows_only && '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"}]' || inputs.apple_silicon_in_native && '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"},{"name":"linux-x64","os":"ubuntu-22.04","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel"}]' || '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"},{"name":"linux-x64","os":"ubuntu-22.04","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel"},{"name":"macos-arm64","os":"macos-latest"}]') }}
+        include: ${{ fromJSON(inputs.windows_only && '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"}]' || inputs.exclude_macos && '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"},{"name":"linux-x64","os":"ubuntu-22.04","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"}]' || inputs.apple_silicon_in_native && '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"},{"name":"linux-x64","os":"ubuntu-22.04","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel"}]' || '[{"name":"windows-x64","os":"windows-latest"},{"name":"windows-arm64","os":"windows-11-arm"},{"name":"linux-x64","os":"ubuntu-22.04","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel"},{"name":"macos-arm64","os":"macos-latest"}]') }}
 
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -231,7 +236,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.windows_only && '[{"name":"windows-x64","os":"windows-latest","rid":"win-x64"},{"name":"windows-arm64","os":"windows-11-arm","rid":"win-arm64"}]' || '[{"name":"windows-x64","os":"windows-latest","rid":"win-x64"},{"name":"windows-arm64","os":"windows-11-arm","rid":"win-arm64"},{"name":"linux-x64","os":"ubuntu-22.04","rid":"linux-x64","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"linux-arm64","os":"ubuntu-22.04-arm","rid":"linux-arm64","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel","rid":"osx-x64"}]') }}
+        include: ${{ fromJSON(inputs.windows_only && '[{"name":"windows-x64","os":"windows-latest","rid":"win-x64"},{"name":"windows-arm64","os":"windows-11-arm","rid":"win-arm64"}]' || inputs.exclude_macos && '[{"name":"windows-x64","os":"windows-latest","rid":"win-x64"},{"name":"windows-arm64","os":"windows-11-arm","rid":"win-arm64"},{"name":"linux-x64","os":"ubuntu-22.04","rid":"linux-x64","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"linux-arm64","os":"ubuntu-22.04-arm","rid":"linux-arm64","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"}]' || '[{"name":"windows-x64","os":"windows-latest","rid":"win-x64"},{"name":"windows-arm64","os":"windows-11-arm","rid":"win-arm64"},{"name":"linux-x64","os":"ubuntu-22.04","rid":"linux-x64","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"linux-arm64","os":"ubuntu-22.04-arm","rid":"linux-arm64","options":"''-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc''"},{"name":"macos-x64","os":"macos-15-intel","rid":"osx-x64"}]') }}
 
     name: cook-${{ matrix.name }}
     runs-on: ${{ matrix.os }}

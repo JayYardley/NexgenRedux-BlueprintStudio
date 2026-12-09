@@ -22,6 +22,11 @@ on:
         type: boolean
         required: false
         default: false
+      exclude_macos:
+        description: Omit macOS verification or packaging for this release only
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -314,7 +319,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.windows_only && '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"}]' || '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"},{"name":"macos-arm64","os":"macos-latest","binary":"build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio"}]') }}
+        include: ${{ fromJSON((inputs.windows_only || inputs.exclude_macos || github.ref == 'refs/heads/blueprint/beta-9-candidate') && '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"}]' || '[{"name":"windows-x64","os":"windows-latest","binary":"build/showcase/Release/nexgen-blueprint-studio.exe"},{"name":"macos-arm64","os":"macos-latest","binary":"build/showcase/nexgen.app/Contents/MacOS/nexgen-blueprint-studio"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ inputs.package_apple_silicon && matrix.name == 'macos-arm64' && 50 || 25 }}
     defaults:
