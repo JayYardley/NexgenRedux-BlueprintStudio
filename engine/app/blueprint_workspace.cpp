@@ -3957,7 +3957,8 @@ namespace nx
             m_placementFirst=std::min(m_placementFirst,rows.size()>capacity?rows.size()-capacity:0);
             if(left)
             {
-                if(std::hypot(gx-m_sceneFolderDragX,gy-m_sceneFolderDragY)>6)m_sceneFolderDragging=true;
+                if(!m_sceneFolderDragging&&std::hypot(gx-m_sceneFolderDragX,gy-m_sceneFolderDragY)>6)
+                {m_sceneFolderDragging=true;if(std::getenv("NX_BLUEPRINT_TEST_INPUT_ACK"))NX_INFO("Blueprint Studio: Outliner drag active");}
                 if(m_sceneFolderDragging)
                 {
                     if(in(gx,gy,right,144,kWidth,detailsTop-38))
@@ -4018,7 +4019,7 @@ namespace nx
                     if(row.group){if(m_sceneLayerView&&gx>=kWidth-28)sceneToggle(m_sceneLockedLayers,row.id);else if(m_sceneLayerView&&gx>=kWidth-54){sceneToggle(m_sceneHiddenLayers,row.id);m_placementRevision=static_cast<size_t>(-1);}else sceneToggle(m_sceneCollapsed,row.id);saveSceneOrganization(s);}
                     else if(gx>=kWidth-28){sceneToggle(m_sceneLocked,key);m_status=sceneLocked(row.id)?"Actor locked in editor.":"Actor unlocked.";saveSceneOrganization(s);}
                     else if(gx>=kWidth-54){sceneToggle(m_sceneHidden,key);m_placementRevision=static_cast<size_t>(-1);m_status=sceneHidden(row.id)?"Actor hidden in editor.":"Actor shown in editor.";saveSceneOrganization(s);}
-                    else {const bool extend=raw.keys[static_cast<size_t>(Key::Control)]||raw.keys[static_cast<size_t>(Key::Shift)];if(extend||!sceneHas(sceneSelection(),row.id))selectSceneActor(row.id,row.asset,extend);else{m_placementSelectedId=row.id;m_visualSelection=row.asset;}if(!extend){m_sceneFolderDrag=row.id;m_sceneFolderDragX=gx;m_sceneFolderDragY=gy;m_sceneFolderDragging=false;}}
+                    else {const bool extend=raw.keys[static_cast<size_t>(Key::Control)]||raw.keys[static_cast<size_t>(Key::Shift)];if(extend||!sceneHas(sceneSelection(),row.id))selectSceneActor(row.id,row.asset,extend);else{m_placementSelectedId=row.id;m_visualSelection=row.asset;}if(!extend){m_sceneFolderDrag=row.id;m_sceneFolderDragX=gx;m_sceneFolderDragY=gy;m_sceneFolderDragging=false;if(std::getenv("NX_BLUEPRINT_TEST_INPUT_ACK"))NX_INFO("Blueprint Studio: Outliner drag armed %s",row.id.c_str());}}
                 }
             }
             return;
