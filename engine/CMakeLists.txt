@@ -341,7 +341,7 @@ if(NX_PLATFORM)
   add_library(nx_platform STATIC ${_platform})
   target_link_libraries(nx_platform PUBLIC nx_base nx_input)
   if(NX_PLATFORM STREQUAL "win32")
-    target_link_libraries(nx_platform PRIVATE xinput comdlg32 ole32 sapi shell32 uuid advapi32)
+    target_link_libraries(nx_platform PRIVATE xinput comdlg32 ole32 sapi shell32 uuid advapi32 winhttp nx_net)
   elseif(NX_PLATFORM STREQUAL "linux")
     target_link_libraries(nx_platform PRIVATE X11 GL ${CMAKE_DL_LIBS})   # XRandR, if there, is opened as it runs
   elseif(NX_PLATFORM STREQUAL "android")
