@@ -360,6 +360,7 @@ namespace nx
     void BlueprintWorkspace::close(Services& s)
     {
         if(m_updateRequest){m_updateRequest->release();m_updateRequest=nullptr;}
+        m_updatePackage={};m_updateDigest.clear();m_updateManifestPending=false;
         releasePosePreview();
         closeForestPreview();
         releaseSceneTexturePicker(s);
@@ -12865,6 +12866,7 @@ namespace nx
     void BlueprintWorkspace::checkStudioUpdates(Services& s)
     {
         if(m_updateRequest){m_status="Checking for Studio updates...";return;}
+        m_updatePackage={};m_updateDigest.clear();m_updateManifestPending=false;
         if(!s.net){m_status="Network unavailable. Use Help > Open release page.";return;}
         m_updateRequest=create<Request>(MemTag::General,*s.net,
             "https://api.github.com/repos/JayYardley/NexgenRedux-BlueprintStudio/releases?per_page=30",
@@ -12878,22 +12880,54 @@ namespace nx
     {
         if(!m_updateRequest)return;
         if(!m_updateRequest->done()&&s.platform->seconds()<m_updateDeadline)return;
-        std::string latest;
-        if(!m_updateRequest->done())m_status="Update check timed out. Use Help > Open release page.";
-        else if(m_updateRequest->failed()||m_updateRequest->status()!=200)
-            m_status="Update check failed. Use Help > Open release page.";
-        else if(!newestStudioBeta(m_updateRequest->text(),latest))
-            m_status="No numbered Studio beta found in recent releases. Check the release page.";
+        const bool ok=m_updateRequest->done()&&!m_updateRequest->failed()&&m_updateRequest->status()==200;
+        bool next=false;
+        if(!ok)m_status=m_updateRequest->done()?"Update check failed. Use Help > Open release page.":"Update check timed out. Use Help > Open release page.";
+        else if(m_updateManifestPending)
+        {
+            const auto& manifest=m_updateRequest->text();
+            if(manifest.size()!=m_updatePackage.manifestBytes||
+                !studioPackageDigest(manifest,m_updatePackage.name,m_updateDigest))
+                m_status="Release checksum manifest invalid. No package selected.";
+            else m_status="Studio beta "+m_updatePackage.version+" has a matching "+m_updatePackage.name+
+                " checksum record. Download not yet enabled. Use Help > Open release page.";
+        }
         else
         {
-            StudioBetaVersion installed,remote;
-            if(!installed.parse(NX_STUDIO_BETA))
-                m_status="Development build. Newest recent published Studio beta: "+latest+".";
-            else if(remote.parse(latest)&&installed<remote)
-                m_status="Studio beta "+latest+" available (installed "+NX_STUDIO_BETA+"). Use Help > Open release page.";
-            else m_status=std::string("Installed Studio beta ")+NX_STUDIO_BETA+"; no newer beta among recent releases.";
+            std::string latest;
+            if(!newestStudioBeta(m_updateRequest->text(),latest))
+                m_status="No numbered Studio beta found in recent releases. Check the release page.";
+            else
+            {
+                StudioBetaVersion installed,remote;
+                if(!installed.parse(NX_STUDIO_BETA))
+                    m_status="Development build. Newest recent published Studio beta: "+latest+".";
+                else if(remote.parse(latest)&&installed<remote)
+                    m_status="Studio beta "+latest+" available (installed "+NX_STUDIO_BETA+").";
+                else m_status=std::string("Installed Studio beta ")+NX_STUDIO_BETA+"; no newer beta among recent releases.";
+                if(!installed.parse(NX_STUDIO_BETA)||installed<remote)
+                {
+                    if(studioReleasePackage(m_updateRequest->text(),latest,studioHostPackage(),m_updatePackage))
+                        next=true;
+                    else m_status+=" No compatible archive and checksum pair found.";
+                }
+            }
         }
         m_updateRequest->release();m_updateRequest=nullptr;
+        m_updateManifestPending=false;
+        if(next&&s.net)
+        {
+            appendOutput("Updates",m_status,false);
+            m_updateRequest=create<Request>(MemTag::General,*s.net,m_updatePackage.manifestUrl.c_str(),
+                "GET",std::string(),"");
+            if(m_updateRequest)
+            {
+                m_updateManifestPending=true;m_updateDeadline=s.platform->seconds()+30.0;
+                m_status="Checking official release checksum manifest...";return;
+            }
+            m_status="Could not request release checksum manifest.";
+        }
+        if(m_updateDigest.empty())m_updatePackage={};
         appendOutput("Updates",m_status,false);
         NX_INFO("Blueprint Studio: %s",m_status.c_str());
     }
