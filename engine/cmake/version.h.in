@@ -7,3 +7,5 @@
 #define NX_VERSION_PATCH @PROJECT_VERSION_PATCH@
 // The commit it was built from, where that is known (as in CI); otherwise empty.
 #define NX_COMMIT "@NX_COMMIT@"
+// Empty for development and local builds, rather than guessing a Studio release.
+#define NX_STUDIO_BETA "@NX_STUDIO_BETA@"
