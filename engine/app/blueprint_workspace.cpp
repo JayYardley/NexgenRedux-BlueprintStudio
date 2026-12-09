@@ -3270,8 +3270,10 @@ namespace nx
                         bool changed=false;for(unsigned i=0;i<3;++i)changed|=std::abs(m_sceneDragValues[i]-m_gizmoInitial[i])>0.0001f;
                         if(changed)
                         {
+                            const auto beforeRevision=m_document.revision();
                             ok=applySceneProperty(assetScreen(),marker.id,mode,-1,"",true);
-                            if(ok)NX_INFO("Blueprint Studio: scene transform committed mode %u",mode);
+                            if(ok&&m_document.revision()!=beforeRevision)NX_INFO("Blueprint Studio: scene transform committed mode %u actor %s",mode,marker.id.c_str());
+                            else if(ok){NX_INFO("Blueprint Studio: scene transform unchanged after quantization");ok=false;}
                             else NX_WARN("Blueprint Studio: scene transform rejected: %s",m_status.c_str());
                         }
                         else NX_INFO("Blueprint Studio: scene transform unchanged");
@@ -3487,7 +3489,9 @@ namespace nx
                 m_gizmoAxis=hit;m_gizmoDx=hitDx;m_gizmoDy=hitDy;
                 m_placementGraph=marker.graph;m_placementNode=marker.node;m_placementAsset=marker.asset;
                 m_placementStartX=x;m_placementStartY=y;m_placementDragRevision=m_document.revision();m_placementDragging=true;
-                beginSceneTransform(s.platform->seconds());m_status="Drag to transform live; Shift snaps, Escape cancels.";return;
+                beginSceneTransform(s.platform->seconds());m_status="Drag to transform live; Shift snaps, Escape cancels.";
+                if(std::getenv("NX_BLUEPRINT_TEST_INPUT_ACK"))NX_INFO("Blueprint Studio: scene transform armed actor %s",marker.id.c_str());
+                return;
             }
             break;
         }
@@ -12941,6 +12945,7 @@ namespace nx
             (control&&(held(Key::Y)||(held(Key::Z)&&held(Key::Shift)))?4u:0u)|(!control&&held(Key::Q)?8u:0u)|(control&&held(Key::F)?16u:0u)|(!control&&held(Key::C)?32u:0u)|(held(Key::Delete)?64u:0u)|(held(Key::Enter)?128u:0u);
         const unsigned pressed=keys&~m_shortcuts;m_shortcuts=keys;
         const bool click=left&&!m_left;
+        if(!left&&m_left&&std::getenv("NX_BLUEPRINT_TEST_INPUT_ACK"))NX_INFO("Blueprint Studio: workspace mouse released");
         if(m_tileActive){updateTileEditor(s,x,y,click,pressed);m_left=left;return;}
         if(!left)m_paletteDragging=false;
         const bool right=raw.mouseButtons[1];
