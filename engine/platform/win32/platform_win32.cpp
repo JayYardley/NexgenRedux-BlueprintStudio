@@ -127,6 +127,11 @@ namespace nx
                 UnregisterClassW(kWindowClass, GetModuleHandleW(nullptr));
             }
 
+            bool openStudioReleases() override
+            {
+                const auto result=ShellExecuteW(m_window,L"open",L"https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases",nullptr,nullptr,SW_SHOWNORMAL);
+                return reinterpret_cast<INT_PTR>(result)>32;
+            }
             bool openStudioDebugger(const StudioDebugView& view) override { return m_studioDebug.open(m_window,view); }
             StudioDebugCommand updateStudioDebugger(const StudioDebugView& view) override { return m_studioDebug.update(view); }
             void closeStudioDebugger() override { m_studioDebug.close(); }
