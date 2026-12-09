@@ -293,16 +293,54 @@ with log.open("wb") as out:
         time.sleep(0.5)
         capture("08a-scene-move-gizmo")
         before_transform=json.loads(path.read_text())
-        placed_id = [n["id"] for g in before_transform["graphs"] for n in g["nodes"] if n["kind"]=="actor:spawn-asset"][-1]
+        def placements(doc):
+            return {n["id"]:n["values"] for g in doc["graphs"] for n in g["nodes"] if n["kind"]=="actor:spawn-asset"}
+        initial_ids=set(placements(project))
+        new_ids=set(placements(before_transform))-initial_ids
+        assert len(new_ids)==1, f"Expected one new placed actor, got {new_ids}"
+        placed_id=new_ids.pop()
+        assert initial_ids <= set(placements(before_transform)), "Existing placements disappeared"
+        new_assets={a["id"] for a in before_transform["visualAssets"] if a["kind"]=="actor"}-{a["id"] for a in actors}
+        assert len(new_assets)==1, "Expected one new primitive asset"
+        placed_asset=new_assets.pop()
         def placement_values():
             nodes=[n for g in json.loads(path.read_text())["graphs"] for n in g["nodes"] if n["kind"]=="actor:spawn-asset" and n["id"]==placed_id]
             assert len(nodes)==1, "Placed actor identity changed"
             return nodes[0]["values"]
         original_place=placement_values()["place"]
-        drag(600,316,680,360)
+        body_count=log.read_text(errors="replace").count("scene actor selected without transform")
+        xdo("mousemove","--window",window,600,316)
+        xdo("mousedown",1)
+        try:
+            wait_for(lambda:log.read_text(errors="replace").count("scene actor selected without transform")>body_count,"native actor body selected without transform")
+            xdo("mousemove","--window",window,680,360)
+            time.sleep(0.5)
+        finally:
+            released=log.read_text(errors="replace").count("workspace mouse released")
+            xdo("mouseup",1)
+        wait_for(lambda:log.read_text(errors="replace").count("workspace mouse released")>released,"body drag release")
         key("ctrl+s")
-        assert placement_values()["place"]==original_place,"Actor-body drag unexpectedly moved actor"
-        click(385,90)
+        assert placements(json.loads(path.read_text()))==placements(before_transform),"Actor-body drag unexpectedly moved an actor"
+        # A body hit may legitimately select a different overlapping arena actor.
+        # Select the unique newly created asset through the actual Outliner UI.
+        before_search=region_pixels(990,108,230,32)
+        click(1100,124)
+        xdo("type","--delay",50,placed_asset)
+        key("Return")
+        xdo("mousemove","--window",window,680,360)
+        wait_for(lambda:region_pixels(990,108,230,32)!=before_search,"present filtered Outliner")
+        marker="Outliner drag armed "+placed_id
+        old=log.read_text(errors="replace").count(marker)
+        confirmed_click(1100,157,lambda:log.read_text(errors="replace").count(marker)>old,"select exact new actor in filtered Outliner")
+        # Restore the unfiltered list before subsequent organization tests.
+        click(1100,124)
+        xdo("key","--repeat",len(placed_asset),"--delay",70,"BackSpace")
+        key("Return")
+        xdo("mousemove","--window",window,680,360)
+        wait_for(lambda:region_pixels(990,108,230,32)==before_search,"restore unfiltered Outliner")
+        framed=log.read_text(errors="replace").count("Framed scene actors.")
+        confirmed_click(385,90,lambda:log.read_text(errors="replace").count("Framed scene actors.")>framed,"frame the exact selected primitive")
+        time.sleep(0.5)
         live_count=log.read_text(errors="replace").count("scene transform live preview mode 0")
         commit_marker="scene transform committed mode 0 actor "+placed_id
         arm_marker="scene transform armed actor "+placed_id
