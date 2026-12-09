@@ -26,6 +26,7 @@ namespace nx
     struct Asset;
     class ScriptDebugger;
     class ScriptHost;
+    class Request;
 
     // A desktop-only workspace in the existing Redux window.
     class BlueprintWorkspace
@@ -49,6 +50,10 @@ namespace nx
         {return !m_document.dirty()||(m_checkpointPresent&&m_checkpointRevision==m_document.revision()&&m_recoveryWarning.empty());}
     private:
         void returnToRedux(Services& services);
+        void checkStudioUpdates(Services& services);
+        void pollStudioUpdates(Services& services);
+        Request* m_updateRequest=nullptr;
+        double m_updateDeadline=0;
         void recoveryWarning(const std::string& message);
         void selectGraph(size_t index);
         struct NavigationRow {std::string key,label;size_t graph=static_cast<size_t>(-1);unsigned depth=0;};
