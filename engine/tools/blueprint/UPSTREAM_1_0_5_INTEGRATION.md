@@ -1,10 +1,11 @@
-# Upstream 1.0.5 integration staging — NOT BUILD READY
+# Upstream 1.0.5 integration — DEVELOPMENT VERIFIED
 
 Beta 9 base: 43019ff91ce4d5c2355316bb06263f6962f05172
-Upstream target: d1e0f9b484db317c487d04dd28a02b90108d3267
+Initial upstream target: d1e0f9b484db317c487d04dd28a02b90108d3267
+Verified upstream target: 94f73986cd9d7322c7d190369d3600471458d670
 Actual common ancestor: 0ff0fec888fd0908768f6beccd661d889f1dc782
 
-81 incoming commits, 106 changed paths. Partial staging only; do not promote or publish until all overlaps and media pins are reconciled, actual merge parent recorded and exact verification passes.
+Historical staging record (81 initial incoming commits, 106 changed paths; final target 82 commits). Development integration verified; historical warnings retained. Beta 9 release verification is separate.
 
 ## Exact upstream-only blob changes (71)
 
@@ -180,3 +181,9 @@ Reconstructed both source sides against 0ff0fec before combining the final overl
 ## Integration verification and promotion
 
 Integrated baseline b4996d4 passed full integration 47797158389, Quick 47799584376, Windows Development 47799584432 and README protection. Upstream merge base is the exact 94f73986 target. Beta 9 development now descends from this baseline; native planar blend preview be6ce87 passed Quick 47801441953 and Windows Development 47801441993. Historical staging warnings above are retained as history, not current build status. Exact physical GPU/platform release and original Xbox hardware acceptance remain separate gates. No numbered release.
+
+## Development acceptance — run 67
+
+Exact main candidate `7ccb61f2ee54cb52838fe8457979c36e4fc52ad9`: [integration workflow 48262343857](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/48262343857), completed successfully, all ten jobs passed. Refresh, Windows Development, workspace, document, runtime sanitizer, native Windows/macOS and interaction/orbit/timed shards succeeded. Interaction passed real native input, save/play/export, compact desktop, first-person template, linked-widget preview transition and process contention checks. [Windows development artifact](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/48262343857/artifacts/16264445062) is available. Earlier run 66's playback input-ownership failure is superseded by this exact successful run.
+
+Upstream main was checked at `94f73986cd9d7322c7d190369d3600471458d670`; comparison from verified Studio main to upstream reports zero incoming commits, with upstream head as common ancestor. This establishes ancestry and development integration, not full GPU coverage. No further integration source changes are required by the current CI evidence. Remaining gates: numbered-release verification/packaging when explicitly requested, physical Xbox and GPU-specific visual validation, and the previously documented rendering and animation limitations. Preserve the verified development baseline; do not start a numbered release solely for this documentation update.

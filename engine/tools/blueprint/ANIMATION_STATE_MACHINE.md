@@ -179,3 +179,10 @@ Media clip details now offer Rename in copy and Remove from copy alongside Isola
 
 ### Media clip skeleton playback
 Select an embedded clip in Media to inspect its animated skeleton directly. Play/Pause, Loop and the scrub bar operate on a private native model-space skeleton sample; no actor, mesh world or GPU resource is allocated for this preview. The playhead starts at zero, clamps to clip duration and wraps only with Loop enabled. Switching clips or leaving Media clears copied coordinates. Invalid hierarchy, clip identity or sampling disables the preview without disabling the copy-edit actions. The first Media preview is skeletal only, not skinned geometry or morph playback.
+
+## Main follow-up history (reconciled)
+
+## Additive blend
+Add Additive in the pose canvas. Connect locomotion/base to the upper input and a rest-relative overlay to the lower input. Weight 0 preserves base; weight 1 adds the full local translation/scale difference from model rest and composes the full local rotation delta onto base. Use a clip authored around the model's rest pose (not an ordinary absolute locomotion clip unless that difference is intended). Scale is an additive local offset, not a ratio; authored negative or extreme offsets may produce undesirable scales. The base controls cycle duration unless static. State-machine parameter weights and independent clip clocks work unchanged. Uses the same four local scratch buffers, including when both inputs refer to one node. This is full-skeleton rest-relative additive blending; custom reference frames, masked additive nodes, morph curves, IK, root motion and physical Xbox acceptance remain outstanding.
+
+The separate main additive implementation is superseded by the earlier Beta 9 additive implementation, which preserves the same rest-relative translation/scale/quaternion semantics and includes native/editor/document/state tests. Historical entries above are retained for provenance; do not interpret them as an additional implementation or a fresh test pass.
