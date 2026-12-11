@@ -373,3 +373,8 @@ Clip players may retain synchronized phase, independently loop at native duratio
 ### Clip player rate and gameplay restart (development)
 
 Independent players have authored playback rates and targeted restart by stable node ID in active state or standalone graph. Fixed-size per-instance restart origins preserve locomotion phase and other layers. Next: additive pose blending, inverse kinematics, root motion, notifications, dynamic rates and hardware validation.
+
+
+### Studio appearance and editable starter workflow (development)
+
+The user-directed [visual/workflow refresh](VISUAL_WORKFLOW_REFRESH.md) updates all five existing Canvas themes, detached native panels, the full starter picker and project-name editing, dense Scene labels, and presentation in all 12 nonblank editable starters using ordinary serialized nodes and visual assets. Preserve the permanent Nexgen Redux reference library independently. Read the feature register for final verification; platform-specific runtime evidence and hardware visual/performance acceptance remain distinct. Animation Studio and Material Designer remain on the wider roadmap.

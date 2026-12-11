@@ -303,6 +303,17 @@ namespace nx
         Backdrop backdrop = Backdrop::System;
     };
 
+    // Data-only native tool colours, in 0xRRGGBB. Backends own their OS resources;
+    // appearance changes do not replace the panel's selection or editing state.
+    struct StudioPanelPalette
+    {
+        u32 background=0x16181Cu,text=0xE8EDF2u,muted=0xA8B0BDu,accent=0x7DBDFFu;
+        u32 field=0x13161Au,raised=0x282C32u,border=0x414852u;
+        u32 action=0x29405Eu,selected=0x304A6Eu;
+        bool dark=true;
+        bool operator==(const StudioPanelPalette&) const = default;
+    };
+
     // A modeless desktop tool shares the workspace's single remote connection.
     enum class StudioDebugAction : u8 { None, Connect, Disconnect, PauseResume, StepOver, StepInto, StepOut, Trace, Sync, Locate, Follow, Preview, Actors, LiveUpdate, Deploy, SaveWatches, Scan, BuildTitle, UpdateTitle, LaunchTitle, CancelScan, SetAddress, Close, ScanFtp };
     struct StudioDebugView
@@ -313,6 +324,7 @@ namespace nx
         std::string deployContext{},deployStatus{},deployStart{};
         bool deployBusy=false,deployReady=false,deployUpdate=false,deployLaunch=false;
         bool active=false,ready=false,paused=false,trace=false,traceSupported=false,follow=false,sourceIdentity=false,preview=false,actors=false,liveUpdate=false,canNavigate=false,watches=false;
+        StudioPanelPalette palette{};
     };
     inline bool studioDebugActionEnabled(StudioDebugAction action,const StudioDebugView& view)
     {
@@ -362,6 +374,7 @@ namespace nx
         std::string title,context,help,action;
         std::vector<StudioPanelRow> rows;
         bool enabled=false;
+        StudioPanelPalette palette{};
     };
     // The native settings panels share the same limits and slider mapping.
     struct StudioPanelRange

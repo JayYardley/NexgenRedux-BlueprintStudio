@@ -197,8 +197,16 @@ with log.open("wb") as out:
         click(140,234)  # New project
         capture("03a-starter-thumbnails")
         click(740,215)  # First person template
-        click(500,565)  # Project name
+        click(500,592)  # Project name: focusing it must preserve its contents.
+        key("ctrl+a")
         xdo("type","--delay",50,"First Person Test")
+        # Preserve the custom name while browsing other starters/categories.
+        click(440,354)  # Third person
+        click(870,181)  # Labs
+        capture("03b-starter-labs")
+        click(360,181)  # All starters
+        click(740,252)  # First person again
+        capture("03c-starter-ready")
         key("Return")
         path=own/"blueprint-project-First Person Test.bp.json"
         wait_for(lambda:path.is_file() and logged("Created First Person Test from first-person"),"compile and save named template")
@@ -233,7 +241,7 @@ with log.open("wb") as out:
         assert json.loads(path.read_text())==project
         # Integrated tabs must be reachable directly from the graph toolbar.
         actors=[a for a in project.get("visualAssets",[]) if a["kind"]=="actor"]
-        assert len(actors)==26, "Expanded Beta 9 arena must retain its floor and 25 linked obstacles"
+        assert len(actors)==49, "Polished arena must retain its original route and authored scenery"
         assert {"Arena floor", "Range target A", "Range target B", "Traversal platform"} <= {a["title"] for a in actors}
         initial_placed=len(actors)
         def placed_count():
@@ -481,22 +489,37 @@ with log.open("wb") as out:
         key("space")
         wait_for(lambda:log.read_text(errors="replace").count("scene Space frame")>frame_count,"Space frames selected scene actor")
         capture("08a-scene-details")
+        def edit_scene_inline(x,y,row,axis,value,label):
+            ready=f"scene inline ready row {row} axis {axis} actor {placed_id}"
+            previous=log.read_text(errors="replace").count(ready)
+            confirmed_click(x,y,lambda:log.read_text(errors="replace").count(ready)>previous,"begin "+label)
+            xdo("type","--delay",45,value)
+            applied=f"scene inline applied row {row} axis {axis} actor {placed_id}"
+            previous=log.read_text(errors="replace").count(applied)
+            xdo("keydown","Return")
+            try:
+                wait_for(lambda:log.read_text(errors="replace").count(applied)>previous,"apply "+label)
+            finally:
+                xdo("keyup","Return")
+            # Commit may rebuild the scene. Start Save only after the real
+            # commit, and hold it until the existing save path acknowledges it.
+            saved="saved project own/"+path.name
+            previous=log.read_text(errors="replace").count(saved)
+            xdo("keydown","ctrl+s")
+            try:
+                wait_for(lambda:log.read_text(errors="replace").count(saved)>previous,"save "+label)
+            finally:
+                xdo("keyup","ctrl+s")
         # Verify the full-width Name field, including spaces, is editable and
         # does not modify the instance transform. Preserve a visual capture.
         before_name_place=placement_values()["place"]
-        click(1100,438)
-        xdo("type","--delay",45,"Named Scene Actor")
-        key("Return")
-        key("ctrl+s")
+        edit_scene_inline(1100,438,3,-1,"Named Scene Actor","scene instance name")
         wait_for(lambda:placement_values().get("instanceName")=="Named Scene Actor","inline instance name saved")
         assert placement_values()["place"]==before_name_place,"Name edit changed instance placement"
         capture("08a-scene-details-name")
         # Default details panel starts at y=394. Edit only the X location field.
         old_xyz=[float(v) for v in placement_values()["place"].split(",")]
-        click(1025,501)
-        xdo("type","--delay",45,"2.5")
-        key("Return")
-        key("ctrl+s")
+        edit_scene_inline(1025,501,0,0,"2.5","scene X location")
         wait_for(lambda:abs(float(placement_values()["place"].split(",")[0])-2.5)<0.0001,"inline X location edit")
         new_xyz=[float(v) for v in placement_values()["place"].split(",")]
         assert new_xyz[1:]==old_xyz[1:],"Axis edit changed unrelated coordinates"
@@ -626,11 +649,27 @@ with log.open("wb") as out:
         acknowledged_outliner_drag(root_ids[0],185,147,root_ids[:2],"drop actor before sibling")
         # The scene divider changes the persistent editor layout, not the project document.
         layout_file=own/"blueprint-editor-layout.json"
-        drag(224,320,260,320)
-        wait_for(lambda:layout_file.is_file() and abs(json.loads(layout_file.read_text()).get("sceneLeft",0)-260)<5,"scene divider persistence")
+        def resize_scene_divider(start,end):
+            before=log.read_text(errors="replace")
+            armed=before.count("scene divider armed 1")
+            committed=before.count("scene divider committed 1")
+            preview="scene divider preview 1 "+format(end,".3f")
+            previews=before.count(preview)
+            xdo("mousemove","--window",window,start,320)
+            time.sleep(0.15)
+            xdo("mousedown",1)
+            try:
+                wait_for(lambda:log.read_text(errors="replace").count("scene divider armed 1")>armed,"native scene divider press")
+                xdo("mousemove","--window",window,end,320)
+                wait_for(lambda:log.read_text(errors="replace").count(preview)>previews,"native scene divider live resize")
+            finally:
+                xdo("mouseup",1)
+            wait_for(lambda:log.read_text(errors="replace").count("scene divider committed 1")>committed,"native scene divider release")
+            wait_for(lambda:layout_file.is_file() and abs(json.loads(layout_file.read_text()).get("sceneLeft",0)-end)<5,"scene divider persistence")
+            assert json.loads(path.read_text())==before_order,"Scene divider changed the project document"
+        resize_scene_divider(224,260)
         capture("08b-resized-scene")
-        drag(260,320,224,320)
-        wait_for(lambda:abs(json.loads(layout_file.read_text()).get("sceneLeft",0)-224)<5,"scene divider restored")
+        resize_scene_divider(260,224)
         click(553,53)
         wait_for(lambda:log.read_text(errors="replace").count("preview started: Screen")>=2,"play from Scene")
         key("Escape")

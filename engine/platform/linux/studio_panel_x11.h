@@ -30,12 +30,7 @@ namespace nx
             XStoreName(m_display,m_window,view.title.c_str());
             XSizeHints hints={};hints.flags=PMinSize;hints.min_width=360;hints.min_height=280;XSetWMNormalHints(m_display,m_window,&hints);
             XSelectInput(m_display,m_window,ExposureMask|StructureNotifyMask|ButtonPressMask|ButtonReleaseMask|PointerMotionMask|KeyPressMask);
-            const auto colour=[&](const char* hex,unsigned long fallback)
-            {XColor exact={},actual={};return XAllocNamedColor(m_display,DefaultColormap(m_display,screen),hex,&actual,&exact)?actual.pixel:fallback;};
-            m_bg=colour("#131B28",BlackPixel(m_display,screen));m_fg=colour("#E5EDF9",WhitePixel(m_display,screen));
-            m_field=colour("#192434",m_bg);m_border=colour("#3B4F6B",m_fg);
-            m_active=colour("#265080",m_field);m_muted=colour("#A2B3CA",m_fg);
-            XSetWindowBackground(m_display,m_window,m_bg);
+            applyPalette(view.palette);
             m_view=view;m_width=520;m_height=560;m_first=0;m_focus=0;rebuild();
             XMapRaised(m_display,m_window);XFlush(m_display);return true;
         }
@@ -44,10 +39,12 @@ namespace nx
             if(!m_display)return {};
             if(m_view.context!=view.context){m_key.clear();m_value.clear();m_first=0;m_focus=0;}
             const bool changed=m_view.context!=view.context||m_view.rows!=view.rows||m_view.enabled!=view.enabled||m_view.help!=view.help||m_view.action!=view.action;
+            const bool recolor=m_view.palette!=view.palette;
+            if(recolor)applyPalette(view.palette);
             m_view=view;
             if(changed)rebuild();
             StudioPanelCommand command;
-            bool paint=changed;
+            bool paint=changed||recolor;
             while(XPending(m_display))
             {
                 XEvent event;XNextEvent(m_display,&event);paint=true;
@@ -100,10 +97,33 @@ namespace nx
         }
         void destroy()
         {
-            if(m_display){if(m_gc)XFreeGC(m_display,m_gc);if(m_window)XDestroyWindow(m_display,m_window);XCloseDisplay(m_display);}
+            if(m_display){if(m_gc)XFreeGC(m_display,m_gc);if(m_window)XDestroyWindow(m_display,m_window);releaseColors();XCloseDisplay(m_display);}
             m_display=nullptr;m_window=0;m_gc=nullptr;m_view={};m_rows.clear();m_key.clear();m_search.clear();m_value.clear();m_first=0;m_sliderDragging=false;
         }
     private:
+        void releaseColors()
+        {
+            if(m_colorCount)XFreeColors(m_display,DefaultColormap(m_display,DefaultScreen(m_display)),m_colors,static_cast<int>(m_colorCount),0);
+            m_colorCount=0;
+        }
+        void applyPalette(const StudioPanelPalette& palette)
+        {
+            releaseColors();
+            const int screen=DefaultScreen(m_display);
+            const auto colour=[&](u32 rgb,unsigned long fallback)
+            {
+                XColor value={};value.red=static_cast<unsigned short>(((rgb>>16)&255u)*257u);
+                value.green=static_cast<unsigned short>(((rgb>>8)&255u)*257u);value.blue=static_cast<unsigned short>((rgb&255u)*257u);
+                value.flags=DoRed|DoGreen|DoBlue;
+                if(!XAllocColor(m_display,DefaultColormap(m_display,screen),&value))return fallback;
+                m_colors[m_colorCount++]=value.pixel;return value.pixel;
+            };
+            m_bg=colour(palette.background,BlackPixel(m_display,screen));m_fg=colour(palette.text,WhitePixel(m_display,screen));
+            m_field=colour(palette.field,m_bg);m_border=colour(palette.border,m_fg);
+            m_active=colour(palette.accent,m_fg);m_muted=colour(palette.muted,m_fg);
+            m_selected=colour(palette.selected,m_field);m_raised=colour(palette.raised,m_field);
+            XSetWindowBackground(m_display,m_window,m_bg);
+        }
         static std::string lower(std::string s){for(char& c:s)if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');return s;}
         size_t capacity() const{return static_cast<size_t>(std::max(1,(m_height-151)/22));}
         void clampFirst(){m_first=std::min(m_first,m_rows.size()>capacity()?m_rows.size()-capacity():size_t(0));}
@@ -152,7 +172,7 @@ namespace nx
             {
                 const auto& row=m_view.rows[m_rows[m_first+i]];const int y=76+22*static_cast<int>(i);
                 const bool selected=row.key==m_key;
-                XSetForeground(m_display,m_gc,selected?m_active:i%2?m_field:m_bg);XFillRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-12),21);
+                XSetForeground(m_display,m_gc,selected?m_selected:i%2?m_field:m_bg);XFillRectangle(m_display,m_window,m_gc,6,y,static_cast<unsigned>(m_width-12),21);
                 if(m_view.context=="editor-settings")
                 {
                     const int split=m_width*53/100;
@@ -176,12 +196,13 @@ namespace nx
                 XSetForeground(m_display,m_gc,m_active);XFillRectangle(m_display,m_window,m_gc,left,mid-2,static_cast<unsigned>(std::max(0,at-left)),4);
                 XSetForeground(m_display,m_gc,m_fg);XFillArc(m_display,m_window,m_gc,at-6,mid-6,12,12,0,360*64);
             }
-            for(int i=0;i<3;++i){const int bx=i*m_width/3+4;XSetForeground(m_display,m_gc,m_field);XFillRectangle(m_display,m_window,m_gc,bx,m_height-34,static_cast<unsigned>(m_width/3-8),28);XSetForeground(m_display,m_gc,m_border);XDrawRectangle(m_display,m_window,m_gc,bx,m_height-34,static_cast<unsigned>(m_width/3-8),28);}
+            for(int i=0;i<3;++i){const int bx=i*m_width/3+4;XSetForeground(m_display,m_gc,m_raised);XFillRectangle(m_display,m_window,m_gc,bx,m_height-34,static_cast<unsigned>(m_width/3-8),28);XSetForeground(m_display,m_gc,m_border);XDrawRectangle(m_display,m_window,m_gc,bx,m_height-34,static_cast<unsigned>(m_width/3-8),28);}
             label(12,m_height-15,m_view.action.empty()?"Open":m_view.action);label(m_width/3+10,m_height-15,"Apply value");label(2*m_width/3+8,m_height-15,"Dock / close");
             XFlush(m_display);
         }
         Display* m_display=nullptr;Window m_window=0;GC m_gc=nullptr;Atom m_close=0;
-        unsigned long m_bg=0,m_fg=0,m_field=0,m_border=0,m_active=0,m_muted=0;
+        unsigned long m_bg=0,m_fg=0,m_field=0,m_border=0,m_active=0,m_muted=0,m_selected=0,m_raised=0;
+        unsigned long m_colors[8]={};unsigned m_colorCount=0;
         bool m_caret=true,m_sliderDragging=false;
         int m_width=520,m_height=560,m_focus=0;
         size_t m_first=0;

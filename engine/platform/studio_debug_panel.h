@@ -8,6 +8,7 @@ namespace nx
     inline StudioPanelView studioDebugPanel(const StudioDebugView& debug)
     {
         StudioPanelView panel;panel.title="Blueprint Studio - Xbox Debugger";panel.context="xbox-debug";panel.enabled=true;panel.action="Run selected action";
+        panel.palette=debug.palette;
         panel.help="Select IP and apply value, then Auto-scan or Connect. Launch an updated debug-enabled game on Xbox.";
         const auto add=[&](StudioDebugAction action,const char* label,const std::string& value={},bool editable=false)
         {if(studioDebugActionEnabled(action,debug))panel.rows.push_back({std::to_string(static_cast<unsigned>(action)),label,value,editable});};

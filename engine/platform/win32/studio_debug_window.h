@@ -1,5 +1,6 @@
 #pragma once
 #include "platform/platform.h"
+#include "platform/win32/studio_panel_colors.h"
 #include <windows.h>
 #include <utility>
 #include <shobjidl.h>
@@ -23,19 +24,7 @@ namespace nx
                 m_window=CreateWindowExW(WS_EX_CONTROLPARENT,L"NexgenStudioDebugger",L"Blueprint Studio - Xbox Debugger",
                     WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,820,690,owner,nullptr,wc.hInstance,this);
                 if(!m_window)return false;
-                m_background=CreateSolidBrush(RGB(19,27,40));m_editBrush=CreateSolidBrush(RGB(25,36,52));
-                using DwmAttribute=HRESULT(WINAPI*)(HWND,DWORD,LPCVOID,DWORD);
-                if(HMODULE dwm=LoadLibraryW(L"dwmapi.dll"))
-                {
-                    if(auto attribute=reinterpret_cast<DwmAttribute>(reinterpret_cast<void*>(GetProcAddress(dwm,"DwmSetWindowAttribute"))))
-                    {
-                        const BOOL dark=TRUE;const DWORD corner=3;
-                        const COLORREF caption=RGB(19,27,40),foreground=RGB(230,235,245),border=RGB(59,79,107);
-                        attribute(m_window,20,&dark,sizeof(dark));attribute(m_window,33,&corner,sizeof(corner));
-                        attribute(m_window,35,&caption,sizeof(caption));attribute(m_window,36,&foreground,sizeof(foreground));attribute(m_window,34,&border,sizeof(border));
-                    }
-                    FreeLibrary(dwm);
-                }
+                applyPalette(view.palette);
                 m_address=child(L"EDIT",wide(view.address).c_str(),WS_TABSTOP|ES_AUTOHSCROLL,0,WS_EX_CLIENTEDGE);
                 m_watch=child(L"EDIT",wide(view.watchNames).c_str(),WS_TABSTOP|ES_AUTOHSCROLL,0,WS_EX_CLIENTEDGE);
                 SendMessageW(m_address,EM_SETLIMITTEXT,15,0);SendMessageW(m_watch,EM_SETLIMITTEXT,1164,0);
@@ -78,6 +67,7 @@ namespace nx
         {
             StudioDebugCommand command=std::move(m_pending);m_pending={};
             if(!m_window)return command;
+            if(m_palette!=view.palette||!m_background||!m_editBrush)applyPalette(view.palette);
             updateDeploy(view);
             EnableWindow(m_address,!view.active&&!view.scanning);
             if(m_lastAddress!=view.address||view.active){if(GetFocus()!=m_address||view.active){setText(m_address,wide(view.address));m_lastAddress=view.address;}}
@@ -119,6 +109,15 @@ namespace nx
             return m_window&&IsWindowVisible(m_window)&&(msg.hwnd==m_window||IsChild(m_window,msg.hwnd))&&IsDialogMessageW(m_window,&msg);
         }
     private:
+        void applyPalette(const StudioPanelPalette& palette)
+        {
+            HBRUSH background=CreateSolidBrush(studioNativeColor(palette.background)),field=CreateSolidBrush(studioNativeColor(palette.field));
+            if(!background||!field){if(background)DeleteObject(background);if(field)DeleteObject(field);return;}
+            if(m_background)DeleteObject(m_background);if(m_editBrush)DeleteObject(m_editBrush);
+            m_background=background;m_editBrush=field;m_palette=palette;
+            studioNativeCaption(m_window,palette);
+            RedrawWindow(m_window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_FRAME);
+        }
         static std::wstring wide(const std::string& s)
         {
             if(s.empty())return {};
@@ -459,7 +458,9 @@ namespace nx
                 {
                     const HWND control=reinterpret_cast<HWND>(lParam);
                     const bool edit=message!=WM_CTLCOLORSTATIC||control==self->m_summary||control==self->m_deploySummary;
-                    const HDC dc=reinterpret_cast<HDC>(wParam);SetTextColor(dc,RGB(225,230,240));SetBkColor(dc,edit?RGB(25,36,52):RGB(19,27,40));
+                    const HDC dc=reinterpret_cast<HDC>(wParam);
+                    SetTextColor(dc,studioNativeColor(IsWindowEnabled(control)?self->m_palette.text:self->m_palette.muted));
+                    SetBkColor(dc,studioNativeColor(edit?self->m_palette.field:self->m_palette.background));
                     if(self->m_background&&self->m_editBrush)return reinterpret_cast<LRESULT>(edit?self->m_editBrush:self->m_background);
                 }
                 if(message==WM_DRAWITEM)
@@ -468,9 +469,9 @@ namespace nx
                     if(item->CtlType==ODT_BUTTON)
                     {
                         const bool disabled=(item->itemState&ODS_DISABLED)!=0,pressed=(item->itemState&ODS_SELECTED)!=0;
-                        HBRUSH brush=CreateSolidBrush(disabled?RGB(31,40,53):pressed?RGB(38,79,128):RGB(35,49,70));
+                        HBRUSH brush=CreateSolidBrush(studioNativeColor(disabled?self->m_palette.background:pressed?self->m_palette.selected:self->m_palette.raised));
                         FillRect(item->hDC,&item->rcItem,brush);DeleteObject(brush);
-                        SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,disabled?RGB(130,136,148):RGB(240,244,252));
+                        SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,studioNativeColor(disabled?self->m_palette.muted:self->m_palette.text));
                         wchar_t label[160]={};GetWindowTextW(item->hwndItem,label,160);RECT rect=item->rcItem;
                         DrawTextW(item->hDC,label,-1,&rect,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_END_ELLIPSIS);
                         if(item->itemState&ODS_FOCUS)DrawFocusRect(item->hDC,&rect);
@@ -518,6 +519,7 @@ namespace nx
         HWND m_mode=nullptr,m_deployHeading=nullptr,m_startLabel=nullptr,m_screens=nullptr,m_deploySummary=nullptr,m_deployScan=nullptr,m_pythonLink=nullptr;
         HWND m_deployLabels[7]={},m_deployEdits[7]={},m_browse[3]={},m_deployButtons[3]={};
         HBRUSH m_background=nullptr,m_editBrush=nullptr;
+        StudioPanelPalette m_palette{};
         std::string m_deployContext,m_lastDeployAddress;std::vector<std::string> m_screenNames;
         bool m_pythonMissing=false;
         bool m_more=false,m_deployMode=false,m_scanning=false;

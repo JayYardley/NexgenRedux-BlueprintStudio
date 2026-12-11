@@ -21,27 +21,40 @@ namespace nx::studioAppearance
     struct Palette
     {
         Color text,muted,accent,canvas,chrome,panel,raised,border,field,action,selected,node;
+        Color hover{},grid{},gridMajor{},success{},warning{},danger{};
     };
+    inline Color mix(Color a,Color b,float t)
+    {return {a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};}
     inline Palette palette(unsigned theme)
     {
+        // Theme indices are part of saved editor preferences and shared profiles.
+        // Keep surfaces quiet; the accent identifies the current action/selection.
+        Palette p{};
         switch(theme)
         {
-        case 1:return {{.10f,.13f,.17f,1},{.30f,.34f,.40f,1},{.04f,.29f,.58f,1},
-            {.94f,.95f,.97f,1},{.88f,.90f,.93f,1},{.91f,.92f,.94f,1},{.80f,.84f,.89f,1},
-            {.49f,.55f,.63f,1},{.98f,.98f,.99f,1},{.66f,.79f,.92f,1},{.60f,.75f,.90f,1},{.96f,.97f,.99f,1}};
-        case 2:return {{.94f,.94f,.94f,1},{.70f,.70f,.70f,1},{.72f,.84f,.97f,1},
-            {.10f,.10f,.10f,1},{.15f,.15f,.15f,1},{.19f,.19f,.19f,1},{.25f,.25f,.25f,1},
-            {.38f,.38f,.38f,1},{.12f,.12f,.12f,1},{.25f,.32f,.40f,1},{.28f,.36f,.45f,1},{.13f,.13f,.13f,.96f}};
-        case 3:return {{.93f,.97f,.92f,1},{.65f,.77f,.64f,1},{.64f,.91f,.28f,1},
-            {.04f,.08f,.04f,1},{.07f,.13f,.07f,1},{.10f,.16f,.10f,1},{.15f,.23f,.13f,1},
-            {.29f,.42f,.23f,1},{.06f,.12f,.06f,1},{.23f,.37f,.12f,1},{.26f,.40f,.16f,1},{.06f,.12f,.07f,.96f}};
-        case 4:return {{1,1,1,1},{.86f,.86f,.86f,1},{1,.88f,.15f,1},
-            {0,0,0,1},{.04f,.04f,.04f,1},{.08f,.08f,.08f,1},{.14f,.14f,.14f,1},
-            {.78f,.78f,.78f,1},{0,0,0,1},{.20f,.25f,.32f,1},{.22f,.30f,.40f,1},{0,0,0,1}};
-        default:return {{.88f,.91f,.96f,1},{.57f,.65f,.76f,1},{.27f,.65f,.98f,1},
-            {.043f,.063f,.095f,1},{.075f,.105f,.155f,1},{.095f,.125f,.175f,1},{.135f,.18f,.245f,1},
-            {.23f,.31f,.42f,1},{.065f,.09f,.135f,1},{.12f,.30f,.52f,1},{.15f,.31f,.50f,1},{.065f,.095f,.145f,.96f}};
+        case 1:p={{.105f,.125f,.16f,1},{.34f,.37f,.42f,1},{.13f,.35f,.63f,1},
+            {.92f,.925f,.932f,1},{.965f,.966f,.97f,1},{.952f,.954f,.96f,1},{.995f,.995f,1,1},
+            {.71f,.735f,.77f,1},{.99f,.99f,.995f,1},{.82f,.875f,.95f,1},{.75f,.835f,.94f,1},{.99f,.995f,1,1}};break;
+        case 2:p={{.94f,.94f,.95f,1},{.70f,.70f,.73f,1},{.69f,.76f,.94f,1},
+            {.092f,.09f,.099f,1},{.121f,.119f,.13f,1},{.16f,.155f,.174f,1},{.205f,.20f,.22f,1},
+            {.31f,.30f,.34f,1},{.108f,.105f,.12f,1},{.235f,.24f,.30f,1},{.26f,.27f,.35f,1},{.138f,.133f,.152f,1}};break;
+        case 3:p={{.93f,.96f,.91f,1},{.67f,.73f,.65f,1},{.58f,.86f,.30f,1},
+            {.06f,.07f,.062f,1},{.084f,.097f,.086f,1},{.112f,.126f,.114f,1},{.158f,.175f,.151f,1},
+            {.27f,.30f,.26f,1},{.07f,.085f,.073f,1},{.19f,.27f,.14f,1},{.22f,.32f,.15f,1},{.095f,.111f,.097f,1}};break;
+        case 4:p={{1,1,1,1},{.86f,.86f,.86f,1},{1,.88f,.15f,1},
+            {0,0,0,1},{.025f,.025f,.025f,1},{.06f,.06f,.06f,1},{.12f,.12f,.12f,1},
+            {.78f,.78f,.78f,1},{0,0,0,1},{.17f,.21f,.27f,1},{.20f,.28f,.36f,1},{.035f,.035f,.035f,1}};break;
+        default:p={{.91f,.93f,.95f,1},{.66f,.69f,.74f,1},{.49f,.74f,1,1},
+            {.065f,.073f,.086f,1},{.085f,.095f,.11f,1},{.112f,.124f,.143f,1},{.155f,.172f,.196f,1},
+            {.255f,.282f,.32f,1},{.075f,.085f,.101f,1},{.16f,.25f,.37f,1},{.19f,.29f,.43f,1},{.103f,.116f,.137f,1}};break;
         }
+        p.hover=mix(p.raised,p.text,theme==4?.10f:.055f);
+        p.grid=mix(p.canvas,p.text,theme==4?.045f:.025f);
+        p.gridMajor=mix(p.canvas,p.text,theme==4?.11f:.065f);
+        p.success=theme==1?Color{.12f,.39f,.27f,1}:Color{.48f,.80f,.62f,1};
+        p.warning=theme==1?Color{.46f,.28f,.04f,1}:Color{.93f,.75f,.42f,1};
+        p.danger=theme==1?Color{.67f,.17f,.22f,1}:Color{.99f,.53f,.55f,1};
+        return p;
     }
     inline float luminance(Color c)
     {
@@ -56,6 +69,13 @@ namespace nx::studioAppearance
     inline Color readable(Color fill)
     {
         return luminance(fill)>.179f?Color{0,0,0,1}:Color{1,1,1,1};
+    }
+    inline Color onSurface(Color ink,Color surface,float minimum=4.5f)
+    {
+        const Color toward=readable(surface),original=ink;
+        for(unsigned i=0;i<20&&contrast(ink,surface)<minimum;++i)
+            ink=mix(original,toward,static_cast<float>(i+1)/20.f);
+        return ink;
     }
     // Store RGB as 1 + the packed value, reserving 0 for the preset accent.
     inline bool parseAccent(const std::string& value,unsigned& result)
@@ -83,8 +103,6 @@ namespace nx::studioAppearance
         for(unsigned i=0;i<6;++i)text[6-i]=digits[(rgb>>(i*4))&15u];
         return text;
     }
-    inline Color mix(Color a,Color b,float t)
-    {return {a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t,1};}
     inline Palette customized(unsigned theme,unsigned accent)
     {
         auto p=palette(theme);
@@ -93,16 +111,17 @@ namespace nx::studioAppearance
         const Color raw={static_cast<float>((rgb>>16)&255u)/255.f,
             static_cast<float>((rgb>>8)&255u)/255.f,static_cast<float>(rgb&255u)/255.f,1};
         const Color toward=readable(p.raised);
+        p.action=mix(p.raised,raw,.20f);p.selected=mix(p.raised,raw,.28f);
+        if(contrast(p.text,p.action)<4.5f)p.action=p.raised;
+        if(contrast(p.text,p.selected)<4.5f)p.selected=p.raised;
         p.accent=raw;
         for(unsigned i=0;i<20;++i)
         {
             if(contrast(p.accent,p.raised)>=4.5f&&contrast(p.accent,p.canvas)>=4.5f&&
-               contrast(p.accent,p.field)>=4.5f)break;
+               contrast(p.accent,p.field)>=4.5f&&contrast(p.accent,p.hover)>=4.5f&&
+               contrast(p.accent,p.action)>=4.5f&&contrast(p.accent,p.selected)>=4.5f)break;
             p.accent=mix(raw,toward,static_cast<float>(i+1)/20.f);
         }
-        p.action=mix(p.raised,raw,.20f);p.selected=mix(p.raised,raw,.28f);
-        if(contrast(p.text,p.action)<4.5f)p.action=p.raised;
-        if(contrast(p.text,p.selected)<4.5f)p.selected=p.raised;
         return p;
     }
     struct Profile

@@ -45,14 +45,21 @@ namespace nx
             while(bin.size()%4)bin.push_back(0);
             root.find("buffers")->at(0)->put("byteLength")->setNumber(static_cast<double>(bin.size()));
             auto json=root.write(true);while(json.size()%4)json+=' ';
+            if(json.size()>limit-28||bin.size()>limit-28-json.size())
+            {error="Export exceeds 64 MiB.";return false;}
             const size_t total=28+json.size()+bin.size();
-            if(total>limit){error="Export exceeds 64 MiB.";return false;}
-            std::vector<u8> result;result.reserve(total);
-            append32(result,0x46546c67u);append32(result,2);append32(result,static_cast<u32>(total));
-            append32(result,static_cast<u32>(json.size()));append32(result,0x4e4f534au);
-            result.insert(result.end(),json.begin(),json.end());
-            append32(result,static_cast<u32>(bin.size()));append32(result,0x004e4942u);
-            result.insert(result.end(),bin.begin(),bin.end());out.swap(result);return true;
+            // All chunk sizes are known. Fill one bounded allocation rather
+            // than growing a reserved vector for each little-endian word.
+            std::vector<u8> result(total);
+            const auto put32=[&result](size_t offset,u32 value)
+            {for(size_t byte=0;byte<4;++byte)result[offset+byte]=static_cast<u8>(value>>(byte*8));};
+            put32(0,0x46546c67u);put32(4,2);put32(8,static_cast<u32>(total));
+            put32(12,static_cast<u32>(json.size()));put32(16,0x4e4f534au);
+            memcpy(result.data()+20,json.data(),json.size());
+            const size_t binaryChunk=20+json.size();
+            put32(binaryChunk,static_cast<u32>(bin.size()));put32(binaryChunk+4,0x004e4942u);
+            if(!bin.empty())memcpy(result.data()+binaryChunk+8,bin.data(),bin.size());
+            out.swap(result);return true;
         }
         // Build a private cropped copy. Keep all original interior key times and
         // sample exact fractional endpoints with the native skeletal sampler.

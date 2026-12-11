@@ -1,5 +1,6 @@
 #pragma once
 #include "platform/platform.h"
+#include "platform/win32/studio_panel_colors.h"
 #include <windows.h>
 #include <algorithm>
 #include <utility>
@@ -25,12 +26,12 @@ namespace nx
                 m_window=CreateWindowExW(WS_EX_CONTROLPARENT,wc.lpszClassName,wide(view.title).c_str(),
                     (m_settings?(WS_POPUP|WS_THICKFRAME|WS_SYSMENU):(WS_OVERLAPPEDWINDOW))|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,m_settings?760:460,m_settings?720:550,owner,nullptr,wc.hInstance,this);
                 if(!m_window)return false;
-                m_background=CreateSolidBrush(RGB(19,27,40));m_fieldBrush=CreateSolidBrush(RGB(25,36,52));
+                applyPalette(view.palette);
                 m_help=child(L"STATIC",L"",0,1);
                 m_search=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,2,m_settings?0:WS_EX_CLIENTEDGE);
                 SendMessageW(m_search,0x1501,TRUE,reinterpret_cast<LPARAM>(L"Search this panel...")); // EM_SETCUEBANNER (not declared by older SDKs)
-                m_list=child(L"LISTBOX",L"",WS_TABSTOP|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|
-                    (m_settings?LBS_OWNERDRAWFIXED|LBS_HASSTRINGS:WS_VSCROLL|WS_HSCROLL),3,m_settings?0:WS_EX_CLIENTEDGE);
+                m_list=child(L"LISTBOX",L"",WS_TABSTOP|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|
+                    (m_settings?0:WS_VSCROLL|WS_HSCROLL),3,m_settings?0:WS_EX_CLIENTEDGE);
                 if(m_settings&&m_list)
                 {
                     SendMessageW(m_list,LB_SETITEMHEIGHT,0,38);
@@ -52,6 +53,7 @@ namespace nx
         {
             auto result=std::move(m_pending);m_pending={};
             if(!m_window||!IsWindowVisible(m_window))return result;
+            if(m_palette!=view.palette||!m_background||!m_fieldBrush)applyPalette(view.palette);
             const bool changed=m_view.context!=view.context||m_view.rows!=view.rows;
             const bool contextChanged=m_view.context!=view.context;
             if(m_view.help!=view.help)SetWindowTextW(m_help,wide(view.help).c_str());
@@ -76,6 +78,15 @@ namespace nx
             m_pending={};m_view={};m_visible.clear();m_selectedKey.clear();m_lastQuery.clear();m_sliderDragging=false;m_listProc=nullptr;m_scrollDragging=false;m_wheel=0;
         }
     private:
+        void applyPalette(const StudioPanelPalette& palette)
+        {
+            HBRUSH background=CreateSolidBrush(studioNativeColor(palette.background)),field=CreateSolidBrush(studioNativeColor(palette.field));
+            if(!background||!field){if(background)DeleteObject(background);if(field)DeleteObject(field);return;}
+            if(m_background)DeleteObject(m_background);if(m_fieldBrush)DeleteObject(m_fieldBrush);
+            m_background=background;m_fieldBrush=field;m_palette=palette;
+            studioNativeCaption(m_window,palette);
+            RedrawWindow(m_window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_FRAME);
+        }
         static std::wstring wide(const std::string& value)
         {
             if(value.empty())return {};
@@ -171,7 +182,8 @@ namespace nx
             RECT r=item.rcItem;
             const int clip=SaveDC(item.hDC);
             IntersectClipRect(item.hDC,r.left,r.top,r.right,r.bottom);
-            HBRUSH brush=CreateSolidBrush((item.itemState&ODS_SELECTED)?RGB(35,49,70):RGB(22,31,44));
+            const bool selected=(item.itemState&ODS_SELECTED)!=0;
+            HBRUSH brush=CreateSolidBrush(studioNativeColor(selected?m_palette.selected:m_palette.background));
             FillRect(item.hDC,&r,brush);DeleteObject(brush);
             SetBkMode(item.hDC,TRANSPARENT);
             const LONG split=r.left+(r.right-r.left)*53/100,reset=r.right-66;
@@ -179,14 +191,14 @@ namespace nx
             if(startsGroup)
             {
                 RECT group={r.left+12,r.top+2,split-8,r.top+15};
-                SetTextColor(item.hDC,RGB(142,165,192));
+                SetTextColor(item.hDC,studioNativeColor(selected?m_palette.text:m_palette.muted));
                 const auto category=wide(settingGroup(row.key));
                 DrawTextW(item.hDC,category.c_str(),-1,&group,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 RECT rule={r.left,r.top,r.right,r.top+1};
-                brush=CreateSolidBrush(RGB(51,68,89));FillRect(item.hDC,&rule,brush);DeleteObject(brush);
+                brush=CreateSolidBrush(studioNativeColor(m_palette.border));FillRect(item.hDC,&rule,brush);DeleteObject(brush);
             }
             RECT label={r.left+12,r.top+(startsGroup?16:0),split-8,r.bottom-2};
-            SetTextColor(item.hDC,RGB(229,236,245));
+            SetTextColor(item.hDC,studioNativeColor(m_palette.text));
             const std::string& key=row.key;
             const auto concise=key=="appearanceTheme"?"Theme":key=="appearanceVision"?"Graph colour accessibility":
                 key=="appearanceShapes"?"Extra graph pin shapes":key=="appearanceAccent"?"Custom accent (#RRGGBB)":
@@ -198,18 +210,18 @@ namespace nx
             RECT field={split,r.top+7,reset-6,r.bottom-7};
             const bool toggle=row.value=="On"||row.value=="Off";
             const auto choices=studioSettingChoices(row.key);
-            brush=CreateSolidBrush(toggle&&row.value=="On"?RGB(38,79,128):RGB(15,23,35));FillRect(item.hDC,&field,brush);DeleteObject(brush);
-            brush=CreateSolidBrush(RGB(56,74,98));FrameRect(item.hDC,&field,brush);DeleteObject(brush);
-            SetTextColor(item.hDC,m_view.enabled?RGB(229,236,245):RGB(130,136,148));
+            brush=CreateSolidBrush(studioNativeColor(toggle&&row.value=="On"?m_palette.action:m_palette.field));FillRect(item.hDC,&field,brush);DeleteObject(brush);
+            brush=CreateSolidBrush(studioNativeColor(m_palette.border));FrameRect(item.hDC,&field,brush);DeleteObject(brush);
+            SetTextColor(item.hDC,studioNativeColor(m_view.enabled?m_palette.text:m_palette.muted));
             auto value=wide(row.value.empty()?"Run":studioSettingDisplay(row));
             RECT valueRect={field.left+(toggle?30:8),field.top,field.right-(!choices.empty()?20:4),field.bottom};
             if(toggle)
             {
                 RECT check={field.left+8,field.top+5,field.left+22,field.bottom-5};
-                brush=CreateSolidBrush(RGB(91,117,148));FrameRect(item.hDC,&check,brush);DeleteObject(brush);
+                brush=CreateSolidBrush(studioNativeColor(m_palette.accent));FrameRect(item.hDC,&check,brush);DeleteObject(brush);
                 if(row.value=="On")
                 {
-                    HPEN pen=CreatePen(PS_SOLID,2,RGB(229,236,245));HGDIOBJ old=SelectObject(item.hDC,pen);
+                    HPEN pen=CreatePen(PS_SOLID,2,studioNativeColor(m_palette.text));HGDIOBJ old=SelectObject(item.hDC,pen);
                     const LONG mid=(check.top+check.bottom)/2;
                     MoveToEx(item.hDC,check.left+3,mid,nullptr);LineTo(item.hDC,check.left+6,mid+3);LineTo(item.hDC,check.right-2,mid-4);
                     SelectObject(item.hDC,old);DeleteObject(pen);
@@ -219,22 +231,38 @@ namespace nx
             if(!choices.empty())
             {
                 const LONG x=field.right-12,y=(field.top+field.bottom)/2;
-                HPEN pen=CreatePen(PS_SOLID,1,RGB(229,236,245));HGDIOBJ old=SelectObject(item.hDC,pen);
+                HPEN pen=CreatePen(PS_SOLID,1,studioNativeColor(m_palette.text));HGDIOBJ old=SelectObject(item.hDC,pen);
                 MoveToEx(item.hDC,x-4,y-2,nullptr);LineTo(item.hDC,x,y+2);LineTo(item.hDC,x+4,y-2);
                 SelectObject(item.hDC,old);DeleteObject(pen);
             }
             if(studioSettingDefault(row.key))
             {
                 RECT button={reset,r.top+7,r.right-5,r.bottom-7};
-                brush=CreateSolidBrush(RGB(35,49,70));FillRect(item.hDC,&button,brush);DeleteObject(brush);
+                brush=CreateSolidBrush(studioNativeColor(m_palette.raised));FillRect(item.hDC,&button,brush);DeleteObject(brush);
                 DrawTextW(item.hDC,L"Reset",-1,&button,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
             }
             if(item.itemState&ODS_FOCUS)
             {
                 RECT focus={r.left+2,r.top+5,r.left+4,r.bottom-5};
-                brush=CreateSolidBrush(RGB(92,161,226));FillRect(item.hDC,&focus,brush);DeleteObject(brush);
+                brush=CreateSolidBrush(studioNativeColor(m_palette.accent));FillRect(item.hDC,&focus,brush);DeleteObject(brush);
             }
             RestoreDC(item.hDC,clip);
+        }
+        void drawRow(const DRAWITEMSTRUCT& item)
+        {
+            const int saved=SaveDC(item.hDC);
+            HBRUSH brush=CreateSolidBrush(studioNativeColor((item.itemState&ODS_SELECTED)?m_palette.selected:m_palette.field));
+            FillRect(item.hDC,&item.rcItem,brush);DeleteObject(brush);
+            if(item.itemID<m_visible.size())
+            {
+                const auto& row=m_view.rows[m_visible[item.itemID]];
+                const auto label=wide(row.label+(row.value.empty()?"":" = "+row.value));
+                RECT r=item.rcItem;r.left+=2;
+                SetBkMode(item.hDC,TRANSPARENT);SetTextColor(item.hDC,studioNativeColor(m_palette.text));
+                DrawTextW(item.hDC,label.c_str(),-1,&r,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+                if(item.itemState&ODS_FOCUS)DrawFocusRect(item.hDC,&item.rcItem);
+            }
+            RestoreDC(item.hDC,saved);
         }
         int scrollLimit() const
         {
@@ -261,7 +289,7 @@ namespace nx
             HDC dc=bitmap?memory:output;
             HGDIOBJ oldBitmap=bitmap?SelectObject(memory,bitmap):nullptr;
             HGDIOBJ oldFont=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
-            HBRUSH bg=CreateSolidBrush(RGB(22,31,44));FillRect(dc,&area,bg);DeleteObject(bg);
+            HBRUSH bg=CreateSolidBrush(studioNativeColor(m_palette.background));FillRect(dc,&area,bg);DeleteObject(bg);
             const int top=std::max(0,static_cast<int>(SendMessageW(m_list,LB_GETTOPINDEX,0,0)));
             const auto current=SendMessageW(m_list,LB_GETCURSEL,0,0);
             const LONG right=area.right-9; // constant inset; never changes with scroll visibility
@@ -278,7 +306,7 @@ namespace nx
                 const LONG thumb=std::max(18L,area.bottom*std::max(1L,area.bottom/38)/static_cast<LONG>(m_visible.size()));
                 const LONG y=(area.bottom-thumb)*std::min(top,limit)/limit;
                 RECT grip={area.right-5,y,area.right-2,y+thumb};
-                HBRUSH brush=CreateSolidBrush(RGB(83,106,134));FillRect(dc,&grip,brush);DeleteObject(brush);
+                HBRUSH brush=CreateSolidBrush(studioNativeColor(m_palette.muted));FillRect(dc,&grip,brush);DeleteObject(brush);
             }
             SelectObject(dc,oldFont);
             if(bitmap){BitBlt(output,0,0,area.right,area.bottom,memory,0,0,SRCCOPY);SelectObject(memory,oldBitmap);DeleteObject(bitmap);}
@@ -392,11 +420,11 @@ namespace nx
             if(!range.enabled())return;
             const auto r=sliderRect();const LONG mid=(r.top+r.bottom)/2;
             RECT track={r.left,mid-2,r.right,mid+2};
-            HBRUSH brush=CreateSolidBrush(RGB(65,80,103));FillRect(dc,&track,brush);DeleteObject(brush);
+            HBRUSH brush=CreateSolidBrush(studioNativeColor(m_palette.border));FillRect(dc,&track,brush);DeleteObject(brush);
             const double value=std::strtod(read(m_value).c_str(),nullptr);
             const LONG at=r.left+static_cast<LONG>(range.position(value)*(r.right-r.left));
             RECT fill={r.left,mid-2,at,mid+2};
-            brush=CreateSolidBrush(RGB(69,149,231));FillRect(dc,&fill,brush);
+            brush=CreateSolidBrush(studioNativeColor(m_palette.accent));FillRect(dc,&fill,brush);
             HGDIOBJ oldBrush=SelectObject(dc,brush),oldPen=SelectObject(dc,GetStockObject(NULL_PEN));
             Ellipse(dc,at-7,mid-7,at+7,mid+7);
             SelectObject(dc,oldPen);SelectObject(dc,oldBrush);DeleteObject(brush);
@@ -442,15 +470,23 @@ namespace nx
                 {RECT rect={};GetClientRect(window,&rect);FillRect(reinterpret_cast<HDC>(wParam),&rect,self->m_background);return 1;}
                 if(message==WM_CTLCOLORSTATIC||message==WM_CTLCOLOREDIT||message==WM_CTLCOLORLISTBOX)
                 {
-                    const bool field=message!=WM_CTLCOLORSTATIC;
+                    const HWND control=reinterpret_cast<HWND>(lParam);
+                    const bool field=message!=WM_CTLCOLORSTATIC||control==self->m_value||control==self->m_search;
                     const HDC dc=reinterpret_cast<HDC>(wParam);
-                    SetTextColor(dc,RGB(225,230,240));SetBkColor(dc,field?RGB(25,36,52):RGB(19,27,40));
+                    SetTextColor(dc,studioNativeColor(IsWindowEnabled(control)?self->m_palette.text:self->m_palette.muted));
+                    SetBkColor(dc,studioNativeColor(field?self->m_palette.field:self->m_palette.background));
                     if(self->m_background&&self->m_fieldBrush)return reinterpret_cast<LRESULT>(field?self->m_fieldBrush:self->m_background);
                 }
-                if(message==WM_MEASUREITEM&&self->m_settings)
+                if(message==WM_MEASUREITEM)
                 {
                     auto* item=reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
                     if(item->CtlType==ODT_MENU){item->itemWidth=210;item->itemHeight=26;return TRUE;}
+                    if(item->CtlType==ODT_LISTBOX)
+                    {
+                        HDC dc=GetDC(window);HGDIOBJ old=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
+                        TEXTMETRICW metrics={};GetTextMetricsW(dc,&metrics);SelectObject(dc,old);ReleaseDC(window,dc);
+                        item->itemHeight=self->m_settings?38u:static_cast<UINT>(std::max(1L,metrics.tmHeight));return TRUE;
+                    }
                 }
                 if(message==WM_DRAWITEM)
                 {
@@ -459,27 +495,28 @@ namespace nx
                     {
                         const auto& value=self->m_popupChoices[static_cast<size_t>(item->itemData-1)];
                         const bool selected=(item->itemState&ODS_SELECTED)!=0;
-                        HBRUSH brush=CreateSolidBrush(selected?RGB(38,79,128):RGB(22,31,44));FillRect(item->hDC,&item->rcItem,brush);DeleteObject(brush);
-                        SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,RGB(229,236,245));
+                        HBRUSH brush=CreateSolidBrush(studioNativeColor(selected?self->m_palette.selected:self->m_palette.background));FillRect(item->hDC,&item->rcItem,brush);DeleteObject(brush);
+                        SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,studioNativeColor(self->m_palette.text));
                         HGDIOBJ old=SelectObject(item->hDC,GetStockObject(DEFAULT_GUI_FONT));
                         RECT r=item->rcItem;r.left+=10;r.right-=20;
                         const auto label=wide(value);DrawTextW(item->hDC,label.c_str(),-1,&r,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
                         if(value==self->m_popupSelected)
                         {
                             const LONG x=item->rcItem.right-12,y=(r.top+r.bottom)/2;
-                            HPEN pen=CreatePen(PS_SOLID,2,RGB(105,180,245));HGDIOBJ oldPen=SelectObject(item->hDC,pen);
+                            HPEN pen=CreatePen(PS_SOLID,2,studioNativeColor(self->m_palette.accent));HGDIOBJ oldPen=SelectObject(item->hDC,pen);
                             MoveToEx(item->hDC,x-5,y,nullptr);LineTo(item->hDC,x-2,y+3);LineTo(item->hDC,x+4,y-4);
                             SelectObject(item->hDC,oldPen);DeleteObject(pen);
                         }
                         SelectObject(item->hDC,old);return TRUE;
                     }
                     if(item->CtlType==ODT_LISTBOX&&self->m_settings){InvalidateRect(self->m_list,nullptr,FALSE);return TRUE;}
+                    if(item->CtlType==ODT_LISTBOX){self->drawRow(*item);return TRUE;}
                     if(item->CtlType==ODT_BUTTON)
                     {
                         const bool disabled=(item->itemState&ODS_DISABLED)!=0,pressed=(item->itemState&ODS_SELECTED)!=0;
-                        HBRUSH brush=CreateSolidBrush(disabled?RGB(31,40,53):pressed?RGB(38,79,128):RGB(35,49,70));
+                        HBRUSH brush=CreateSolidBrush(studioNativeColor(disabled?self->m_palette.background:pressed?self->m_palette.selected:self->m_palette.raised));
                         if(brush){FillRect(item->hDC,&item->rcItem,brush);DeleteObject(brush);}
-                        SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,disabled?RGB(130,136,148):RGB(240,244,252));
+                        SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,studioNativeColor(disabled?self->m_palette.muted:self->m_palette.text));
                         wchar_t label[160]={};GetWindowTextW(item->hwndItem,label,160);RECT rect=item->rcItem;
                         DrawTextW(item->hDC,label,-1,&rect,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_END_ELLIPSIS);
                         if(item->itemState&ODS_FOCUS)DrawFocusRect(item->hDC,&rect);
@@ -492,8 +529,8 @@ namespace nx
                     if(self->m_settings)
                     {
                         RECT r={};GetClientRect(window,&r);RECT header={0,0,r.right,30};
-                        HBRUSH brush=CreateSolidBrush(RGB(28,39,54));FillRect(dc,&header,brush);DeleteObject(brush);
-                        HGDIOBJ old=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(229,236,245));
+                        HBRUSH brush=CreateSolidBrush(studioNativeColor(self->m_palette.raised));FillRect(dc,&header,brush);DeleteObject(brush);
+                        HGDIOBJ old=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));SetBkMode(dc,TRANSPARENT);SetTextColor(dc,studioNativeColor(self->m_palette.text));
                         RECT label={14,0,r.right-48,30};DrawTextW(dc,L"Editor Settings",-1,&label,DT_SINGLELINE|DT_VCENTER);
                         RECT close={r.right-42,0,r.right,30};DrawTextW(dc,L"\x00d7",-1,&close,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
                         SelectObject(dc,old);
@@ -528,6 +565,7 @@ namespace nx
         }
         HWND m_window=nullptr,m_help=nullptr,m_search=nullptr,m_list=nullptr,m_value=nullptr,m_activate=nullptr,m_apply=nullptr,m_dock=nullptr;
         HBRUSH m_background=nullptr,m_fieldBrush=nullptr;
+        StudioPanelPalette m_palette{};
         StudioPanelView m_view;
         StudioPanelCommand m_pending;
         std::vector<size_t> m_visible;

@@ -138,6 +138,104 @@ namespace nx
             }
             return true;
         }
+        // Author ordinary Canvas/font/value nodes. Nothing is drawn by this
+        // builder at runtime: every panel, label and wire remains editable.
+        struct StarterCanvasGraph
+        {
+            BlueprintDocument& document;
+            size_t graph,surface,tail;
+            const char* surfacePin;
+            bool& ok;
+            std::string& error;
+            size_t titleFont=0,bodyFont=0,count=0;
+            StarterCanvasGraph(BlueprintDocument& doc,size_t graphIndex,size_t surfaceNode,
+                const char* pin,size_t previous,bool& valid,std::string& message)
+                :document(doc),graph(graphIndex),surface(surfaceNode),tail(previous),
+                 surfacePin(pin),ok(valid),error(message){}
+            size_t add(const char* kind)
+            {
+                const auto node=document.graphs[graph].nodes.size();
+                if(ok)ok=document.addNode(graph,kind,340.f+float(count%5)*440.f,
+                    1600.f+float(count/5)*300.f,error);
+                ++count;return node;
+            }
+            void value(size_t node,const char* pin,const std::string& text)
+            {if(ok)ok=document.setInputValue(graph,node,pin,text,error);}
+            void wire(size_t from,const char* output,size_t to,const char* input)
+            {if(ok)ok=document.connect(graph,from,output,to,input,error);}
+            void append(size_t node)
+            {wire(tail,"then",node,"in");tail=node;}
+            void fonts()
+            {
+                titleFont=add("api:Assets:Assets::font:string,uint");append(titleFont);
+                value(titleFont,"name","engine:freesans.sfn");value(titleFont,"size","28");
+                bodyFont=add("api:Assets:Assets::font:string,uint");append(bodyFont);
+                value(bodyFont,"name","engine:freesans.sfn");value(bodyFont,"size","18");
+            }
+            size_t rect(float left,float top,float width,float height,const char* color)
+            {
+                const auto node=add("api:Canvas:rect:Canvas@,float,float,float,float,Color");append(node);
+                wire(surface,surfacePin,node,"target");
+                value(node,"x",audioFloatText(left));value(node,"y",audioFloatText(top));
+                value(node,"w",audioFloatText(width));value(node,"h",audioFloatText(height));value(node,"color",color);
+                return node;
+            }
+            size_t text(const char* label,float left,float top,bool heading=false,const char* color="0.85,0.9,0.94,1")
+            {
+                const auto node=add("api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align");append(node);
+                wire(surface,surfacePin,node,"target");wire(heading?titleFont:bodyFont,"result",node,"font");
+                value(node,"text",label);value(node,"x",audioFloatText(left));value(node,"y",audioFloatText(top));value(node,"color",color);
+                return node;
+            }
+            size_t integer(size_t from,const char* output,float left,float top)
+            {
+                const auto cast=add("cast:float:int64"),format=add("string:format-int");
+                wire(from,output,cast,"a");wire(cast,"result",format,"value");
+                const auto label=text("",left,top,true);wire(format,"result",label,"text");return label;
+            }
+        };
+        bool frameEditableTileStarter(BlueprintDocument& document,bool digger,std::string& error)
+        {
+            size_t drawGraph=0;
+            while(drawGraph<document.graphs.size()&&document.graphs[drawGraph].name!="draw")++drawGraph;
+            if(drawGraph==document.graphs.size()){error="Starter draw graph is missing.";return false;}
+            const auto& draw=document.graphs[drawGraph];size_t tail=0;
+            for(size_t hop=0;hop<draw.nodes.size();++hop)
+            {
+                size_t next=draw.nodes.size();
+                for(const auto& link:draw.links)if(link.from==tail&&link.output=="then"){next=link.to;break;}
+                if(next==draw.nodes.size())break;
+                tail=next;
+            }
+            bool ok=true;const auto canvas=draw.nodes.size();
+            ok=document.addNode(drawGraph,"event:canvas",24,1200,error);
+            StarterCanvasGraph layout(document,drawGraph,canvas,"value",tail,ok,error);layout.fonts();
+            if(digger)
+            {
+                layout.rect(40,100,208,512,"0.035,0.06,0.08,0.96");layout.rect(40,100,4,512,"0.95,0.67,0.28,1");
+                layout.text("DIGGER",60,120,true);layout.text("COLLECT",60,181,false,"0.95,0.67,0.28,1");layout.text("4 GEMS",60,209,true);layout.text("Then reach the exit.",60,252);
+                layout.text("MOVE",60,316,false,"0.45,0.79,0.82,1");layout.text("Arrows / D-pad",60,345);layout.text("or WASD",60,372);
+                layout.text("RESTART",60,439,false,"0.45,0.79,0.82,1");layout.text("Space / A after",60,468);layout.text("a win or a loss.",60,495);
+                layout.rect(952,100,288,512,"0.035,0.06,0.08,0.96");layout.text("FIELD GUIDE",972,120,true);
+                layout.rect(972,181,18,18,"0.35,0.85,1,1");layout.text("Gems open the exit",1004,179);
+                layout.rect(972,226,18,18,"0.55,0.52,0.5,1");layout.text("Rocks fall downward",1004,224);
+                layout.text("Push a rock sideways",972,294);layout.text("when the next space",972,321);layout.text("is clear.",972,348);
+                layout.text("Stay out from under",972,412);layout.text("falling rocks.",972,439);
+                layout.rect(272,92,656,4,"0.27,0.39,0.44,1");layout.rect(272,616,656,4,"0.27,0.39,0.44,1");layout.rect(272,92,4,528,"0.27,0.39,0.44,1");layout.rect(924,92,4,528,"0.27,0.39,0.44,1");
+            }
+            else
+            {
+                layout.rect(680,8,560,704,"0.035,0.06,0.08,1");layout.rect(680,8,4,704,"0.25,0.86,0.88,1");
+                layout.text("TILE WORKSHOP",724,61,true);layout.text("Paint a small world, one tile at a time.",724,103);
+                layout.text("MOVE THE BRUSH",724,172,false,"0.45,0.79,0.82,1");layout.text("Arrows / WASD / D-pad",724,204);
+                const char* labels[]={"Space / A  Water","Shift / X  Path","Backspace / B  Grass"};
+                const char* tints[]={"0.25,0.65,0.88,1","0.8,0.63,0.37,1","0.34,0.66,0.42,1"};
+                for(size_t n=0;n<3;++n)
+                {const float y=286.f+float(n)*64.f;layout.rect(724,y,26,26,tints[n]);layout.text(labels[n],770,y+2);}
+                layout.text("Hold a paint action while moving",724,528);layout.text("to draw a continuous path.",724,558);
+            }
+            return ok;
+        }
     }
     static bool dryToneWave(const BlueprintTone& t,std::string& wav,std::string& error)
     {
@@ -476,6 +574,7 @@ namespace nx
             ;
             if(!importBlueprintScreen(script,candidate,error))return false;
             candidate.name="Digger (editable adaptation)";
+            if(!frameEditableTileStarter(candidate,true,error))return false;
             for(size_t i=0;i<candidate.graphs.size();++i)
             {
                 const auto& graph=candidate.graphs[i];std::vector<size_t> nodes;
@@ -491,6 +590,7 @@ namespace nx
             ;
             if(!importBlueprintScreen(script,candidate,error))return false;
             candidate.name="Redux Tiles (editable)";
+            if(!frameEditableTileStarter(candidate,false,error))return false;
             const char* notes[]={"Load the original Redux tilemap and fonts.","Move the brush with the direction actions and paint with the existing Scene tile API.","Draw the native map, brush outline and controller hints."};
             for(size_t i=0;i<candidate.graphs.size();++i)
             {
@@ -553,24 +653,28 @@ namespace nx
             chain(2,1,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");
             const auto readBall=variable(2,"ball",false,24,460),motion=add(2,"api:Entity:get_motion:Entity@",340,460),speed=add(2,"vec3:length",700,460),place=add(2,"api:Entity:get_place:Entity@",340,660),height=add(2,"vec3:y",700,660);
             wire(2,readBall,"value",motion,"target");wire(2,motion,"result",speed,"target");wire(2,readBall,"value",place,"target");wire(2,place,"result",height,"target");
-            const auto font=add(2,"api:Assets:Assets::font:string,uint",700,60);chain(2,design,font);val(2,font,"name","engine:freesans.sfn");val(2,font,"size","22");
-            size_t drawTail=font;
+            StarterCanvasGraph bounceLayout(candidate,2,canvas,"value",design,ok,error);
+            bounceLayout.fonts();bounceLayout.rect(40,36,390,192,"0.035,0.06,0.08,0.92");bounceLayout.rect(40,36,4,192,"0.25,0.86,0.88,1");
+            bounceLayout.text("BOUNCE LAB",60,50,true);bounceLayout.text("Gravity. Restitution. Momentum.",60,89);
+            bounceLayout.rect(40,604,664,74,"0.035,0.06,0.08,0.92");
+            bounceLayout.text("Space / A  Reset drop     Shift / X  Upward impulse",60,616);
+            bounceLayout.text("Watch the live height and speed after each bounce.",60,643);
+            const auto font=bounceLayout.bodyFont;size_t drawTail=bounceLayout.tail;
             const auto text=[&](const char* label,const char* x,const char* y)
             {
                 const auto n=add(2,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1060+float(candidate.graphs[2].nodes.size())*50,60);
                 chain(2,drawTail,n);drawTail=n;wire(2,canvas,"value",n,"target");wire(2,font,"result",n,"font");val(2,n,"text",label);val(2,n,"x",x);val(2,n,"y",y);val(2,n,"color","0.92,0.96,1,1");return n;
             };
-            text("BOUNCE LAB | Accept: reset drop / Alternate: upward impulse","28","24");
-            text("HEIGHT (0-6 m)","28","62");text("SPEED (0-12 m/s)","28","112");
+            text("HEIGHT / 0-6 m","60","124");text("SPEED / 0-12 m/s","60","174");
             const auto bar=[&](size_t sample,const char* upper,const char* y,const char* color,float nodeY)
             {
                 const auto scale=add(2,"multiply:float",1060,nodeY),clamp=add(2,"api:Maths:clamp:float,float,float",1420,nodeY);
                 wire(2,sample,"result",scale,"a");val(2,scale,"b",upper);wire(2,scale,"result",clamp,"value");val(2,clamp,"low","0");val(2,clamp,"high","240");
                 const auto bg=add(2,"api:Canvas:rect:Canvas@,float,float,float,float,Color",1780,nodeY),fg=add(2,"api:Canvas:rect:Canvas@,float,float,float,float,Color",2140,nodeY);
-                for(size_t n:{bg,fg}){chain(2,drawTail,n);drawTail=n;wire(2,canvas,"value",n,"target");val(2,n,"x","28");val(2,n,"y",y);val(2,n,"w","240");val(2,n,"h","12");val(2,n,"color",n==bg?"0.15,0.22,0.3,0.9":color);}
+                for(size_t n:{bg,fg}){chain(2,drawTail,n);drawTail=n;wire(2,canvas,"value",n,"target");val(2,n,"x","60");val(2,n,"y",y);val(2,n,"w","240");val(2,n,"h","7");val(2,n,"color",n==bg?"0.15,0.22,0.3,0.9":color);}
                 wire(2,clamp,"result",fg,"w");
             };
-            bar(height,"40","90","0.15,0.8,0.9,1",460);bar(speed,"20","140","1,0.65,0.2,1",660);
+            bar(height,"40","153","0.15,0.8,0.9,1",460);bar(speed,"20","203","1,0.65,0.2,1",660);
             for(size_t g=0;g<candidate.graphs.size()&&ok;++g)
             {
                 std::vector<size_t> members;for(size_t n=0;n<candidate.graphs[g].nodes.size();++n)members.push_back(n);
@@ -587,7 +691,7 @@ namespace nx
             candidate.name="Segmented Health HUD";
             // The demo uses ordinary widget assets, callbacks and graph nodes.
             // Fixed pool: six health, four armour, four shield segments.
-            std::string page=R"HUD([{"column":[{"label":"SEGMENTED HEALTH HUD","style":"heading","id":"title"},{"label":"Permanent health / temporary armour / shield","style":"small","id":"subtitle"},{"row":[)HUD";
+            std::string page=R"HUD([{"scroll":[{"column":[{"label":"VITALS / HUD STUDIO","style":"heading","id":"title"},{"label":"Health stays fixed. Armour and shields adapt.","style":"small","id":"subtitle"},{"row":[)HUD";
             const char* groups[]={"health","armour","shield"};
             const char* styles[]={"healthSegment","armourSegment","shieldSegment"};
             const int counts[]={6,4,4},initial[]={150,75,50};
@@ -605,8 +709,8 @@ namespace nx
                 }
                 page+="],\"id\":\""+std::string(groups[g])+"Group\",\"style\":\"plain\",\"padding\":0,\"gap\":2,\"height\":18,\"grow\":"+std::to_string(initial[g])+"}";
             }
-            page+=R"HUD(],"style":"plain","id":"meter","padding":0,"gap":2,"height":20,"align":"center"},{"label":"Base health (capacity stays 150)","style":"small"},{"slider":150,"id":"healthInput","low":0,"high":150,"step":5,"height":48,"change":"bp_fn_HealthChanged"},{"label":"Temporary armour (capacity follows value)","style":"small"},{"slider":75,"id":"armourInput","low":0,"high":100,"step":5,"height":48,"change":"bp_fn_ArmourChanged"},{"label":"Temporary shield (capacity follows value)","style":"small"},{"slider":50,"id":"shieldInput","low":0,"high":100,"step":5,"height":48,"change":"bp_fn_ShieldChanged"},{"label":"Move the sliders with mouse or gamepad. Empty armour/shield frees space for base health.","wrap":true,"style":"small"}],"id":"hud","padding":20,"gap":8,"align":"stretch","grow":1}])HUD";
-            const std::string theme=R"HUD({"styles":{"healthSegment":{"base":"plain","line":"#EEF2F7","track":"#303944","minWidth":0,"minHeight":0},"armourSegment":{"base":"plain","line":"#E9B849","track":"#523D19","minWidth":0,"minHeight":0},"shieldSegment":{"base":"plain","line":"#58B8E9","track":"#1B3C51","minWidth":0,"minHeight":0}}})HUD";
+            page+=R"HUD(],"style":"plain","id":"meter","padding":0,"gap":3,"height":24,"align":"center"},{"label":"01  HEALTH / fixed 150 capacity","style":"healthLabel"},{"slider":150,"id":"healthInput","low":0,"high":150,"step":5,"height":40,"change":"bp_fn_HealthChanged"},{"label":"02  ARMOUR / temporary protection","style":"armourLabel"},{"slider":75,"id":"armourInput","low":0,"high":100,"step":5,"height":40,"change":"bp_fn_ArmourChanged"},{"label":"03  SHIELD / temporary protection","style":"shieldLabel"},{"slider":50,"id":"shieldInput","low":0,"high":100,"step":5,"height":40,"change":"bp_fn_ShieldChanged"},{"label":"Adjust with mouse or gamepad. Empty armour and shield return space to health.","wrap":true,"style":"small"}],"id":"hud","style":"labPanel","padding":24,"gap":8,"align":"stretch","width":900,"maxWidth":900}],"style":"labCanvas","padding":24,"align":"center","grow":1}])HUD";
+            const std::string theme=R"HUD({"colors":{"accent":"#50C4CC","onAccent":"#07171D","strong":"#EDF5F7","text":"#C8D9DF","dim":"#8DA6B2","panel":"#12212B","control":"#1B303E","raised":"#284655","track":"#304D5B"},"styles":{"plain":{"size":20},"small":{"size":17},"heading":{"size":26},"labCanvas":{"base":"plain","back":"#081218"},"labPanel":{"base":"panel","back":"#12212B","line":"#2C4654","lineWidth":1,"radius":12},"slider":{"radius":7,"padding":[16,8],"focused":{"lineWidth":2,"back":"#284655"}},"healthLabel":{"base":"small","text":"#EDF5F7"},"armourLabel":{"base":"small","text":"#EFC271"},"shieldLabel":{"base":"small","text":"#62CFD5"},"healthSegment":{"base":"plain","line":"#EDF5F7","track":"#30414B","minWidth":0,"minHeight":0},"armourSegment":{"base":"plain","line":"#EFC271","track":"#514127","minWidth":0,"minHeight":0},"shieldSegment":{"base":"plain","line":"#62CFD5","track":"#1C414C","minWidth":0,"minHeight":0}}})HUD";
             if(!candidate.replaceVisualAssets({{"theme-1","theme","HUD colours",theme,{}},{"widget-2","widget","Segmented HUD",page,{"theme-1"}}},error)||
                 !candidate.connectVisualWidget("Screen","widget-2",error))return false;
             bool ok=true;
@@ -718,12 +822,19 @@ namespace nx
                 {"Hinge stand","3,2.4,0","0.25,4.8,0.25","0.43,0.55,0.64,1"},
                 {"Rope station","-4,0.035,0","3.6,0.05,4","0.12,0.36,0.48,1"},
                 {"Spring station","0,0.035,0","3.6,0.05,4","0.36,0.24,0.12,1"},
-                {"Hinge station","4.6,0.035,0","3.6,0.05,4","0.29,0.18,0.43,1"}};
+                {"Hinge station","4.6,0.035,0","3.6,0.05,4","0.29,0.18,0.43,1"},
+                {"Workshop backdrop","0,2.8,-2.6","15,5.6,0.25","0.1,0.16,0.2,1"},
+                {"Workshop crown","0,5.7,-2.4","15,0.2,0.45","0.25,0.38,0.43,1"},
+                {"Rope station edge","-4,0.075,1.9","3.4,0.04,0.08","0.14,0.72,0.92,1"},
+                {"Spring station edge","0,0.075,1.9","3.4,0.04,0.08","0.95,0.58,0.18,1"},
+                {"Hinge station edge","4.6,0.075,1.9","3.4,0.04,0.08","0.67,0.46,0.92,1"}};
             size_t tail=camera;
             for(size_t n=0;n<sizeof(frames)/sizeof(frames[0]);++n)
             {
                 const auto part=add(build,"spawn:box",340+float(n%4)*360,360+float(n/4)*250);
                 chain(build,tail,part);val(build,part,"name",frames[n].name);val(build,part,"place",frames[n].at);val(build,part,"size",frames[n].size);val(build,part,"color",frames[n].color);tail=part;
+                const auto finish=add(build,"api:Entity:material:Entity@,float,float",340+float(n%4)*360,520+float(n/4)*250);
+                chain(build,tail,finish);wire(build,part,"result",finish,"target");val(build,finish,"metal","0.35");val(build,finish,"rough","0.5");tail=finish;
             }
             struct BodyPart{const char* name;const char* fieldName;const char* at;const char* size;const char* color;};
             constexpr BodyPart bodies[]={
@@ -756,12 +867,23 @@ namespace nx
             const auto ropeKick=kick("accept","pendulum","3,0,0",0,340),springKick=kick("alternate","springWeight","0,-5,0",ropeKick,1060);
             const auto doorInput=add(controls,"api:Input:Input::pressed:string",1780,260),doorBranch=add(controls,"branch",1780,60),doorBody=variable(controls,"hingedDoor",false,1780,480),doorPlace=add(controls,"api:Entity:get_place:Entity@",2140,480),doorPush=add(controls,"api:Entity:push:Entity@,Vec3,Vec3",2500,60);
             val(controls,doorInput,"action","right");wire(controls,springKick,"then",doorBranch,"in");wire(controls,doorInput,"result",doorBranch,"condition");wire(controls,doorBranch,"true",doorPush,"in");wire(controls,doorBody,"value",doorPush,"target");wire(controls,doorBody,"value",doorPlace,"target");wire(controls,doorPlace,"result",doorPush,"at");val(controls,doorPush,"impulse","0,0,8");
-            const auto font=add(hud,"api:Assets:Assets::font:string,uint",340,60);chain(hud,0,font);val(hud,font,"name","engine:freesans.sfn");val(hud,font,"size","23");
-            const auto label=add(hud,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",700,60);
-            chain(hud,font,label);wire(hud,font,"result",label,"font");wire(hud,0,"arg_surface",label,"target");val(hud,label,"x","24");val(hud,label,"y","20");val(hud,label,"text","PHYSICS WORKSHOP | Accept: rope / Alternate: spring / Right: hinge");val(hud,label,"color","1,1,1,1");
+            StarterCanvasGraph physicsLayout(candidate,hud,0,"arg_surface",0,ok,error);
+            physicsLayout.fonts();physicsLayout.rect(40,36,456,100,"0.035,0.06,0.08,0.92");physicsLayout.rect(40,36,4,100,"0.25,0.86,0.88,1");
+            physicsLayout.text("KINETIC WORKSHOP",60,50,true);physicsLayout.text("Rope, spring and hinge. Push to compare.",60,91);
+            const char* stationTitles[]={"01  ROPE","02  SPRING","03  HINGE"};
+            const char* stationKeys[]={"Space / A  Push bob","Shift / X  Push weight","D / Right  Push door"};
+            const char* stationTints[]={"0.14,0.72,0.92,1","0.95,0.58,0.18,1","0.67,0.46,0.92,1"};
+            for(size_t n=0;n<3;++n)
+            {
+                const float stationX=40.f+float(n)*408.f;
+                physicsLayout.rect(stationX,604,384,74,"0.035,0.06,0.08,0.92");physicsLayout.rect(stationX,604,4,74,stationTints[n]);
+                physicsLayout.text(stationTitles[n],stationX+20,615,false,stationTints[n]);physicsLayout.text(stationKeys[n],stationX+20,642);
+            }
+            physicsLayout.rect(960,36,280,100,"0.035,0.06,0.08,0.92");physicsLayout.text("ROPE SPEED / 0-6 m/s",980,55);physicsLayout.rect(980,101,240,7,"0.17,0.24,0.29,1");
+            const auto label=physicsLayout.tail;
             const auto ropeBody=variable(hud,"pendulum",false,24,270),motion=add(hud,"api:Entity:get_motion:Entity@",340,270),speed=add(hud,"vec3:length",700,270),scaled=add(hud,"multiply:float",1060,270),bound=add(hud,"api:Maths:clamp:float,float,float",1420,270),meter=add(hud,"api:Canvas:rect:Canvas@,float,float,float,float,Color",1060,60);
             wire(hud,ropeBody,"value",motion,"target");wire(hud,motion,"result",speed,"target");wire(hud,speed,"result",scaled,"a");val(hud,scaled,"b","40");wire(hud,scaled,"result",bound,"value");val(hud,bound,"low","0");val(hud,bound,"high","240");
-            chain(hud,label,meter);wire(hud,0,"arg_surface",meter,"target");val(hud,meter,"x","24");val(hud,meter,"y","60");val(hud,meter,"h","12");wire(hud,bound,"result",meter,"w");val(hud,meter,"color","0.15,0.8,0.95,1");
+            chain(hud,label,meter);wire(hud,0,"arg_surface",meter,"target");val(hud,meter,"x","980");val(hud,meter,"y","101");val(hud,meter,"h","7");wire(hud,bound,"result",meter,"w");val(hud,meter,"color","0.15,0.8,0.95,1");
             const auto line=add(link,"api:Space:Space::debugLine:Vec3,Vec3,Color",340,60);
             chain(link,0,line);wire(link,0,"arg_anchor",line,"from");wire(link,0,"arg_endpoint",line,"to");wire(link,0,"arg_tint",line,"color");
             size_t lineTail=0;
@@ -806,35 +928,51 @@ namespace nx
             wire(6,xwave,"result",xamp,"a");val(6,xamp,"b","6");wire(6,zwave,"result",zamp,"a");val(6,zamp,"b","4");
             wire(6,xamp,"result",sum,"a");wire(6,zamp,"result",sum,"b");chain(6,0,ret);wire(6,sum,"result",ret,"value");
             // An independent biome graph deliberately does not call Height: callback graphs are stateless.
-            const auto bz=add(7,"multiply:float",340,60),wave=add(7,"math:sin",700,60),compare=add(7,"greater:float",1060,60),color=add(7,"select:Color",1420,60),bret=add(7,"return:function",1780,60);
-            wire(7,0,"arg_z",bz,"a");val(7,bz,"b","0.035");wire(7,bz,"result",wave,"a");wire(7,wave,"result",compare,"a");val(7,compare,"b","0");
-            wire(7,compare,"result",color,"condition");val(7,color,"true","0.28,0.48,0.24,1");val(7,color,"false","0.53,0.42,0.27,1");chain(7,0,bret);wire(7,color,"result",bret,"value");
+            const auto bz=add(7,"multiply:float",340,60),wave=add(7,"math:sin",700,60),half=add(7,"multiply:float",1060,60),blend=add(7,"add:float",1420,60),color=add(7,"api:Color:lerp:Color,Color,float",1780,60),bret=add(7,"return:function",2140,60);
+            wire(7,0,"arg_z",bz,"a");val(7,bz,"b","0.035");wire(7,bz,"result",wave,"a");wire(7,wave,"result",half,"a");val(7,half,"b","0.5");wire(7,half,"result",blend,"a");val(7,blend,"b","0.5");
+            wire(7,blend,"result",color,"t");val(7,color,"a","0.46,0.39,0.29,1");val(7,color,"b","0.25,0.44,0.32,1");chain(7,0,bret);wire(7,color,"result",bret,"value");
             const auto terrain=add(0,"space:sourced-land",340,60),sky=add(0,"api:Space:Space::sky:Color,Color",700,60),sun=add(0,"api:Space:Space::sun:Vec3,Color",1060,60),far=add(0,"api:Space:Space::farthest:float",1420,60),lod=add(0,"api:Space:Space::set_copyDetail:bool",1780,60);
             chain(0,0,terrain);val(0,terrain,"heightFunction","Height");val(0,terrain,"colorFunction","Biome");val(0,terrain,"spacing","2");val(0,terrain,"reach","2");
             chain(0,terrain,sky);val(0,sky,"top","0.26,0.5,0.8,1");val(0,sky,"horizon","0.81,0.86,0.86,1");chain(0,sky,sun);val(0,sun,"direction","0.5,0.7,0.3");val(0,sun,"color","1,0.94,0.82,1");
             chain(0,sun,far);val(0,far,"distance","200");chain(0,far,lod);val(0,lod,"value","true");
-            const auto root=add(0,"spawn:box",2140,60),loop=add(0,"flow:for-uint",2500,60);
+            const auto root=add(0,"spawn:box",2140,60),rockShape=add(0,"api:Entity:shape:Entity@,Solid,Color",2500,60),loop=add(0,"flow:for-uint",2860,60);
             chain(0,lod,root);val(0,root,"name","Boulder instances");val(0,root,"place","0,0,0");val(0,root,"size","1,1,1");val(0,root,"color","0.59,0.56,0.48,1");
-            chain(0,root,loop);val(0,loop,"limit","144");
+            chain(0,root,rockShape);wire(0,root,"result",rockShape,"target");val(0,rockShape,"solid","SolidSphere");val(0,rockShape,"color","0.66,0.64,0.58,1");chain(0,rockShape,loop);val(0,loop,"limit","144");
             const auto col=add(0,"mod:uint",2500,340),row=add(0,"divide:uint",2500,540),cx=add(0,"cast:uint:float",2860,340),cz=add(0,"cast:uint:float",2860,540);
             wire(0,loop,"index",col,"a");val(0,col,"b","12");wire(0,loop,"index",row,"a");val(0,row,"b","12");wire(0,col,"result",cx,"a");wire(0,row,"result",cz,"a");
             const auto dx=add(0,"multiply:float",3220,340),dz=add(0,"multiply:float",3220,540),x=add(0,"subtract:float",3580,340),z=add(0,"subtract:float",3580,540);
             wire(0,cx,"result",dx,"a");val(0,dx,"b","8");wire(0,cz,"result",dz,"a");val(0,dz,"b","8");wire(0,dx,"result",x,"a");val(0,x,"b","44");wire(0,dz,"result",z,"a");val(0,z,"b","44");
-            const auto sample=add(0,"call:function",2860,60,"Height"),lift=add(0,"add:float",3940,340),position=add(0,"make:Vec3",4300,340),copy=add(0,"space:add-copy",4660,60);
-            wire(0,loop,"body",sample,"in");wire(0,x,"result",sample,"arg_x");wire(0,z,"result",sample,"arg_z");
+            const auto index=add(0,"cast:uint:float",2500,1160),phase=add(0,"multiply:float",2860,1160),sine=add(0,"math:sin",3220,1160),cosine=add(0,"math:cos",3220,1380),jitterX=add(0,"multiply:float",3580,1160),jitterZ=add(0,"multiply:float",3580,1380),scatterX=add(0,"add:float",3940,1160),scatterZ=add(0,"add:float",3940,1380);
+            wire(0,loop,"index",index,"a");wire(0,index,"result",phase,"a");val(0,phase,"b","2.3999632");wire(0,phase,"result",sine,"a");wire(0,phase,"result",cosine,"a");
+            wire(0,sine,"result",jitterX,"a");val(0,jitterX,"b","2.6");wire(0,cosine,"result",jitterZ,"a");val(0,jitterZ,"b","2.6");wire(0,x,"result",scatterX,"a");wire(0,jitterX,"result",scatterX,"b");wire(0,z,"result",scatterZ,"a");wire(0,jitterZ,"result",scatterZ,"b");
+            const auto sample=add(0,"call:function",3220,60,"Height"),lift=add(0,"add:float",3940,340),position=add(0,"make:Vec3",4300,340),copy=add(0,"space:add-copy",4660,60);
+            wire(0,loop,"body",sample,"in");wire(0,scatterX,"result",sample,"arg_x");wire(0,scatterZ,"result",sample,"arg_z");
             wire(0,sample,"result",lift,"a");val(0,lift,"b","0.8");wire(0,x,"result",position,"x");wire(0,lift,"result",position,"y");wire(0,z,"result",position,"z");
             chain(0,sample,copy);wire(0,root,"result",copy,"actor");wire(0,position,"result",copy,"place");val(0,copy,"angles","0,35,0");val(0,copy,"size","1.7,1.6,1.2");val(0,copy,"tint","1,1,1,1");
+            // Reuse exactly the sampled X/Z for each visible copy. The bounded
+            // jitter and scale are deterministic ordinary maths nodes.
+            if(ok)ok=candidate.disconnect(0,position,"x",false)&&candidate.disconnect(0,position,"z",false);
+            wire(0,scatterX,"result",position,"x");wire(0,scatterZ,"result",position,"z");
+            const auto variation=add(0,"multiply:float",4300,1160),rockScale=add(0,"add:float",4660,1160),rockSize=add(0,"make:Vec3",5740,1160),wide=add(0,"multiply:float",5020,1160),high=add(0,"multiply:float",5020,1380),deep=add(0,"multiply:float",5020,1600),aboveGround=add(0,"multiply:float",5380,1380);
+            wire(0,sine,"result",variation,"a");val(0,variation,"b","0.5");wire(0,variation,"result",rockScale,"a");val(0,rockScale,"b","1.5");
+            for(size_t axis:{wide,high,deep}){wire(0,rockScale,"result",axis,"a");}
+            val(0,wide,"b","1.25");val(0,high,"b","0.65");val(0,deep,"b","0.9");
+            wire(0,wide,"result",rockSize,"x");wire(0,high,"result",rockSize,"y");wire(0,deep,"result",rockSize,"z");wire(0,rockSize,"result",copy,"size");wire(0,high,"result",aboveGround,"a");val(0,aboveGround,"b","0.5");wire(0,aboveGround,"result",lift,"b");
             const auto camera=add(0,"api:Space:Space::camera:Vec3,Vec3,float",2860,860);chain(0,loop,camera);val(0,camera,"from","75,43,75");val(0,camera,"to","0,0,0");val(0,camera,"angle","60");
             const auto old=add(1,"api:Space:Space::get_copyDetail:",24,260),pressed=add(1,"api:Input:Input::pressed:string",24,460),invert=add(1,"not:bool",340,260),choose=add(1,"select:bool",700,260),set=add(1,"api:Space:Space::set_copyDetail:bool",700,60),orbit=add(1,"camera:orbit-timed",1060,60);
             val(1,pressed,"action","alternate");wire(1,old,"result",invert,"a");wire(1,pressed,"result",choose,"condition");wire(1,invert,"result",choose,"true");wire(1,old,"result",choose,"false");chain(1,0,set);wire(1,choose,"result",set,"value");
             chain(1,set,orbit);val(1,orbit,"name","Boulder instances");val(1,orbit,"radius","92");val(1,orbit,"height","42");val(1,orbit,"duration","36");val(1,orbit,"turns","1");val(1,orbit,"loop","true");
-            const auto canvas=add(2,"event:canvas",24,260),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60),font=add(2,"api:Assets:Assets::font:string,uint",1060,60),label=add(2,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1420,60);
-            chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);chain(2,render,font);val(2,font,"name","engine:freesans.sfn");val(2,font,"size","24");
-            chain(2,font,label);wire(2,canvas,"value",label,"target");wire(2,font,"result",label,"font");val(2,label,"text","TERRAIN LAB | 144 native mesh copies | Alternate: copy LOD");val(2,label,"x","24");val(2,label,"y","24");val(2,label,"color","1,1,1,1");
-            const auto active=add(2,"api:Space:Space::get_copyDetail:",24,460),status=add(2,"select:string",340,460),statusLabel=add(2,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1780,60);
-            wire(2,active,"result",status,"condition");val(2,status,"true","PER-COPY LOD ON");val(2,status,"false","PER-COPY LOD OFF");chain(2,label,statusLabel);wire(2,canvas,"value",statusLabel,"target");wire(2,font,"result",statusLabel,"font");wire(2,status,"result",statusLabel,"text");val(2,statusLabel,"x","24");val(2,statusLabel,"y","55");val(2,statusLabel,"color","0.55,0.95,0.85,1");
-            note(0,"START | Stream continuous terrain and scatter a bounded 12 x 12 grid of native mesh copies.");note(1,"UPDATE | Orbit the landscape and compare per-copy LOD live.");note(2,"DRAW | Report the actual native LOD switch.");
-            note(6,"HEIGHT | Editable world-space sine/cosine waves, shared exactly at chunk borders.");note(7,"BIOME | Editable continuous world-coordinate color selection.");
+            const auto canvas=add(2,"event:canvas",24,260),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60);
+            chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);
+            StarterCanvasGraph terrainLayout(candidate,2,canvas,"value",render,ok,error);
+            terrainLayout.fonts();terrainLayout.rect(40,36,476,100,"0.035,0.06,0.08,0.92");terrainLayout.rect(40,36,4,100,"0.52,0.76,0.48,1");
+            terrainLayout.text("WILDLAND STUDY",60,50,true);terrainLayout.text("Rolling terrain. Soft biomes. Scattered stone.",60,91);
+            terrainLayout.rect(40,604,704,74,"0.035,0.06,0.08,0.92");terrainLayout.text("Shift / X  Toggle distance detail",60,616);terrainLayout.text("144 rock instances. Compare their silhouettes as the camera orbits.",60,643);
+            terrainLayout.rect(960,36,280,100,"0.035,0.06,0.08,0.92");terrainLayout.text("DISTANCE DETAIL",980,52);
+            const auto active=add(2,"api:Space:Space::get_copyDetail:",24,460),status=add(2,"select:string",340,460),statusLabel=terrainLayout.text("",980,87,false,"0.55,0.95,0.85,1");
+            wire(2,active,"result",status,"condition");val(2,status,"true","PER-COPY LOD ON");val(2,status,"false","PER-COPY LOD OFF");wire(2,status,"result",statusLabel,"text");
+            note(0,"START | Stream continuous terrain and scatter 144 rounded mesh copies with deterministic position/scale variation, sampled at their actual visible X/Z.");note(1,"UPDATE | Orbit the landscape and compare per-copy LOD live.");note(2,"DRAW | Editable Canvas panels show the terrain study and actual native LOD switch.");
+            note(6,"HEIGHT | Editable world-space sine/cosine waves, shared exactly at chunk borders.");note(7,"BIOME | Smooth world-coordinate color interpolation between sand and meadow.");
             for(size_t g:{size_t(3),size_t(4),size_t(5)})note(g,"LIFECYCLE | The native screen owns the generator and instances.");
             if(!ok)return false;
             std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
@@ -895,6 +1033,21 @@ namespace nx
             chain(gallery,light,glow);wire(gallery,lamp,"result",glow,"target");val(gallery,glow,"value","0.8");
             const auto fill=add(gallery,"spawn:box",1780,2200),fillLight=add(gallery,"api:Entity:light:Entity@,Color,float,bool",2140,2200);
             chain(gallery,glow,fill);val(gallery,fill,"name","Cool fill light");val(gallery,fill,"place","-5,4,-4");val(gallery,fill,"size","0.24,0.24,0.24");val(gallery,fill,"color","0.2,0.55,1,1");chain(gallery,fill,fillLight);wire(gallery,fill,"result",fillLight,"target");val(gallery,fillLight,"color","0.2,0.55,1,1");val(gallery,fillLight,"range","12");val(gallery,fillLight,"shadows","false");
+            struct GalleryDetail{const char* name;const char* at;const char* size;const char* color;};
+            constexpr GalleryDetail galleryDetails[]={
+                {"Gallery backdrop","0,2.5,-7","16,5,0.3","0.12,0.18,0.23,1"},
+                {"Gallery crown","0,5.1,-7","16.4,0.2,0.5","0.32,0.43,0.48,1"},
+                {"Gallery inset","0,2.5,-6.82","13,3.6,0.04","0.08,0.13,0.18,1"},
+                {"Gallery accent","0,4.42,-6.78","13,0.07,0.06","0.25,0.81,0.86,1"},
+                {"Gallery aisle","0,0.012,0","13.5,0.02,0.1","0.39,0.55,0.61,1"},
+                {"Gallery west edge","-7,0.015,0","0.08,0.025,10","0.25,0.81,0.86,1"},
+                {"Gallery east edge","7,0.015,0","0.08,0.025,10","0.25,0.81,0.86,1"}};
+            tail=fillLight;
+            for(size_t n=0;n<sizeof(galleryDetails)/sizeof(galleryDetails[0]);++n)
+            {
+                const auto detail=add(gallery,"spawn:box",340+float(n%3)*380,2600+float(n/3)*280);
+                chain(gallery,tail,detail);val(gallery,detail,"name",galleryDetails[n].name);val(gallery,detail,"place",galleryDetails[n].at);val(gallery,detail,"size",galleryDetails[n].size);val(gallery,detail,"color",galleryDetails[n].color);tail=detail;
+            }
             const auto elapsed=variable(lighting,"elapsed",false,24,260),sum=add(lighting,"add:float",340,260),setTime=variable(lighting,"elapsed",true,340,60);
             wire(lighting,elapsed,"value",sum,"a");wire(lighting,0,"arg_dt",sum,"b");chain(lighting,0,setTime);wire(lighting,sum,"result",setTime,"value");
             const auto toggle=[&](const char* variableName,const char* action,size_t prior,float x)
@@ -918,12 +1071,15 @@ namespace nx
             wire(lighting,elapsed,"value",turns,"a");val(lighting,turns,"b","0.12");wire(lighting,turns,"result",orbit,"turns");val(lighting,orbit,"center","0,0,0");val(lighting,orbit,"radius","5");val(lighting,orbit,"height","3");
             chain(lighting,reflections,move);wire(lighting,orbit,"result",move,"value");wire(lighting,lampRef,"value",move,"target");
             const auto camera=add(lighting,"api:Space:Space::camera:Vec3,Vec3,float",4660,60);chain(lighting,move,camera);val(lighting,camera,"from","9,7,12");val(lighting,camera,"to","0,1,0");val(lighting,camera,"angle","55");
-            const auto font=add(hud,"api:Assets:Assets::font:string,uint",340,60),label=add(hud,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",700,60);
-            chain(hud,0,font);val(hud,font,"name","engine:freesans.sfn");val(hud,font,"size","24");
-            chain(hud,font,label);wire(hud,0,"arg_surface",label,"target");wire(hud,font,"result",label,"font");val(hud,label,"x","26");val(hud,label,"y","20");val(hud,label,"text","LIGHTING LAB | Accept: day/night  /  Alternate: reflections");val(hud,label,"color","1,1,1,1");
+            StarterCanvasGraph galleryLayout(candidate,hud,0,"arg_surface",0,ok,error);
+            galleryLayout.fonts();galleryLayout.rect(40,36,484,122,"0.035,0.06,0.08,0.92");galleryLayout.rect(40,36,4,122,"0.25,0.86,0.88,1");
+            galleryLayout.text("MATERIAL GALLERY",60,50,true);galleryLayout.text("Six finishes under one moving key light.",60,90);
+            galleryLayout.rect(900,36,340,154,"0.035,0.06,0.08,0.92");galleryLayout.text("BACK ROW",920,50,false,"0.43,0.76,0.82,1");galleryLayout.text("Steel / Brushed steel / Ceramic",920,77);galleryLayout.text("FRONT ROW",920,116,false,"0.94,0.69,0.31,1");galleryLayout.text("Gold / Painted alloy / Copper",920,143);
+            galleryLayout.rect(40,604,744,74,"0.035,0.06,0.08,0.92");galleryLayout.text("Space / A  Day / night     Shift / X  Reflections",60,616);galleryLayout.text("Compare the moving highlight across metal and rough surfaces.",60,643);
+            const auto font=galleryLayout.bodyFont,label=galleryLayout.tail;
             const auto statusNight=variable(hud,"night",false,24,260),statusReflection=variable(hud,"reflections",false,24,460),dayText=add(hud,"select:string",340,260),reflectionText=add(hud,"select:string",340,460),status=add(hud,"add:string",700,260),drawStatus=add(hud,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1060,60);
             wire(hud,statusNight,"value",dayText,"condition");val(hud,dayText,"true","NIGHT  |  ");val(hud,dayText,"false","DAY  |  ");wire(hud,statusReflection,"value",reflectionText,"condition");val(hud,reflectionText,"true","REFLECTIONS ON");val(hud,reflectionText,"false","REFLECTIONS OFF");
-            wire(hud,dayText,"result",status,"a");wire(hud,reflectionText,"result",status,"b");chain(hud,label,drawStatus);wire(hud,0,"arg_surface",drawStatus,"target");wire(hud,font,"result",drawStatus,"font");wire(hud,status,"result",drawStatus,"text");val(hud,drawStatus,"x","26");val(hud,drawStatus,"y","54");val(hud,drawStatus,"color","0.3,0.85,0.95,1");
+            wire(hud,dayText,"result",status,"a");wire(hud,reflectionText,"result",status,"b");chain(hud,label,drawStatus);wire(hud,0,"arg_surface",drawStatus,"target");wire(hud,font,"result",drawStatus,"font");wire(hud,status,"result",drawStatus,"text");val(hud,drawStatus,"x","60");val(hud,drawStatus,"y","122");val(hud,drawStatus,"color","0.3,0.85,0.95,1");
             note(0,"START | Build the native lighting gallery.");note(1,"UPDATE | Advance time, apply lighting controls and orbit the key light.");note(2,"DRAW | Render the native world and status HUD.");
             for(size_t g:{size_t(3),size_t(4),size_t(5)})note(g,"LIFECYCLE | Native screen owns its world and resources.");
             note(gallery,"MATERIAL GALLERY | Six material samples, pedestals, shadow configuration and two native point lights.");
@@ -951,7 +1107,7 @@ namespace nx
             ok=ok&&candidate.placeCameraSequence("Screen",sequence,graph,node,error)&&val(graph,node,"play","true")&&val(graph,node,"anchor","Boss")&&
                 add(2,"render:space",340,60)&&chain(2,0,1)&&candidate.addFunction("RevealBoss",error);
             if(!ok)return false;
-            ok=candidate.editVariableDeclaration("Screen","field boss:Entity@",error);
+            ok=candidate.editVariableDeclaration("Screen","field boss:Entity@",error)&&candidate.editVariableDeclaration("Screen","field introReady:bool=true",error);
             const auto wire=[&](size_t g,size_t a,const char* out,size_t b,const char* in){return candidate.connect(g,a,out,b,in,error);};
             size_t last=candidate.graphs[0].nodes.size()-1;
             const auto keep=candidate.graphs[0].nodes.size();
@@ -963,12 +1119,22 @@ namespace nx
                 {"Left pillar","-5,2.5,-3","1.1,5,1.1","0.25,0.32,0.42,1"},
                 {"Right pillar","5,2.5,-3","1.1,5,1.1","0.25,0.32,0.42,1"},
                 {"Left stage light","-4,3,-1","0.3,0.3,0.3","0.3,0.6,0.95,1"},
-                {"Right stage light","4,3,-1","0.3,0.3,0.3","0.95,0.3,0.18,1"}};
+                {"Right stage light","4,3,-1","0.3,0.3,0.3","0.95,0.3,0.18,1"},
+                {"Dais lower step","0,0.05,0","6.5,0.1,6.5","0.13,0.2,0.25,1"},
+                {"Dais front accent","0,0.2,2.52","4.5,0.08,0.06","0.27,0.78,0.83,1"},
+                {"Stage crown","0,5.3,-3","11.2,0.35,1.1","0.21,0.3,0.36,1"},
+                {"Left pillar inset","-5,2.5,-2.43","0.12,4.6,0.04","0.27,0.78,0.83,1"},
+                {"Right pillar inset","5,2.5,-2.43","0.12,4.6,0.04","0.27,0.78,0.83,1"},
+                {"Backdrop inner panel","0,3.1,-5.67","7.5,4.4,0.04","0.07,0.12,0.18,1"},
+                {"Sentinel left shoulder","-1.26,1.95,0","0.55,1.05,1.15","0.25,0.33,0.39,1"},
+                {"Sentinel right shoulder","1.26,1.95,0","0.55,1.05,1.15","0.25,0.33,0.39,1"},
+                {"Sentinel crown","0,3.2,0","1.4,0.4,1.3","0.25,0.33,0.39,1"},
+                {"Sentinel visor","0,2.55,1.03","1.3,0.16,0.06","0.27,0.88,0.92,1"}};
             for(size_t i=0;i<sizeof(setPieces)/sizeof(setPieces[0])&&ok;++i)
             {
                 const auto box=candidate.graphs[0].nodes.size();
                 ok=add(0,"spawn:box",2120+float(i)*740,60)&&chain(0,last,box)&&val(0,box,"name",setPieces[i].name)&&val(0,box,"place",setPieces[i].place)&&val(0,box,"size",setPieces[i].size)&&val(0,box,"color",setPieces[i].color);last=box;
-                if(i>=4&&ok)
+                if((i==4||i==5)&&ok)
                 {
                     const auto light=candidate.graphs[0].nodes.size();
                     ok=add(0,"api:Entity:light:Entity@,Color,float,bool",2480+float(i)*740,60)&&chain(0,last,light)&&wire(0,box,"result",light,"target")&&val(0,light,"color",setPieces[i].color)&&val(0,light,"range","9")&&val(0,light,"shadows","false");last=light;
@@ -983,8 +1149,23 @@ namespace nx
             ok=ok&&add(reveal,"api:Entity:material:Entity@,float,float",700,60)&&chain(reveal,paint,material)&&wire(reveal,bossRef,"value",material,"target")&&val(reveal,material,"metal","0.65")&&val(reveal,material,"rough","0.28");
             const auto glow=candidate.graphs[reveal].nodes.size();
             ok=ok&&add(reveal,"api:Entity:set_glowing:Entity@,float",1060,60)&&chain(reveal,material,glow)&&wire(reveal,bossRef,"value",glow,"target")&&val(reveal,glow,"value","0.35");
+            const auto ready=candidate.graphs[graph].nodes.size();
+            ok=ok&&candidate.addVariableNode(graph,"introReady",false,false,24,300,error);
+            const auto replay=candidate.graphs[graph].nodes.size();ok=ok&&add(graph,"api:Input:Input::pressed:string",340,300)&&val(graph,replay,"action","accept");
+            const auto play=candidate.graphs[graph].nodes.size();ok=ok&&add(graph,"or:bool",700,300)&&wire(graph,ready,"value",play,"a")&&wire(graph,replay,"result",play,"b")&&wire(graph,play,"result",node,"play");
+            const auto resetReveal=candidate.graphs[graph].nodes.size();ok=ok&&add(graph,"branch",340,60)&&candidate.disconnect(graph,node,"in",false)&&chain(graph,0,resetReveal)&&chain(graph,resetReveal,node)&&wire(graph,play,"result",resetReveal,"condition");
+            const auto replayBoss=candidate.graphs[graph].nodes.size();ok=ok&&candidate.addVariableNode(graph,"boss",false,false,1060,300,error);
+            const auto restoreColor=candidate.graphs[graph].nodes.size();ok=ok&&add(graph,"api:Entity:set_color:Entity@,Color",1420,300)&&wire(graph,resetReveal,"true",restoreColor,"in")&&wire(graph,replayBoss,"value",restoreColor,"target")&&val(graph,restoreColor,"value","0.85,0.18,0.12,1");
+            const auto restoreGlow=candidate.graphs[graph].nodes.size();ok=ok&&add(graph,"api:Entity:set_glowing:Entity@,float",1780,300)&&chain(graph,restoreColor,restoreGlow)&&wire(graph,replayBoss,"value",restoreGlow,"target")&&val(graph,restoreGlow,"value","0");
+            const auto started=candidate.graphs[graph].nodes.size();ok=ok&&candidate.addVariableNode(graph,"introReady",false,true,1060,60,error)&&chain(graph,node,started)&&val(graph,started,"value","false");
+            const auto canvas=candidate.graphs[2].nodes.size();ok=ok&&add(2,"event:canvas",24,240);
+            const auto design=candidate.graphs[2].nodes.size();ok=ok&&add(2,"api:Canvas:design:Canvas@,float,float",700,60)&&chain(2,1,design)&&wire(2,canvas,"value",design,"target")&&val(2,design,"width","1280")&&val(2,design,"height","720");
+            StarterCanvasGraph cinemaLayout(candidate,2,canvas,"value",design,ok,error);
+            cinemaLayout.fonts();cinemaLayout.rect(0,0,1280,104,"0.025,0.045,0.065,0.96");cinemaLayout.rect(0,616,1280,104,"0.025,0.045,0.065,0.96");
+            cinemaLayout.rect(40,36,4,40,"0.25,0.86,0.88,1");cinemaLayout.text("THE SENTINEL",60,33,true);cinemaLayout.text("An ancient machine wakes.",60,66);
+            cinemaLayout.text("Space / A  Replay introduction",40,643);cinemaLayout.text("Escape / Start  Menu",1000,643);
             if(!ok)return false;
-            const char* notes[]={"BUILD STAGE | Assemble a raised dais, pillars and two colored native point lights; store the boss actor for the timed reveal.","CINEMATIC | Play the reusable sequence once. The anchor binds camera and look target offsets to Boss. Open Sequencer to edit timing, cuts and easing.","DRAW | Render the native 3D scene using the active cinematic camera.","SUSPEND | The scene stops receiving Update while suspended.","RESUME | Continue the scene lifecycle.","EXIT | Native scene teardown releases its entities.","REVEAL EVENT | At two seconds, change the boss color, metal/roughness and glow through native entity properties."};
+            const char* notes[]={"BUILD STAGE | Layer the dais, structural frame and sentinel silhouette; two native point lights frame the reveal.","CINEMATIC | Play once on startup or on Accept. The anchor binds camera and look target offsets to Boss. Open Sequencer to edit timing, cuts and easing.","DRAW | Native scene followed by editable Canvas letterbox, title and replay controls.","SUSPEND | The scene stops receiving Update while suspended.","RESUME | Continue the scene lifecycle.","EXIT | Native scene teardown releases its entities.","REVEAL EVENT | At two seconds, change the boss color, metal/roughness and glow through native entity properties."};
             for(size_t g=0;g<candidate.graphs.size();++g){std::vector<size_t> members;for(size_t i=0;i<candidate.graphs[g].nodes.size();++i)members.push_back(i);if(!candidate.addComment(g,members,notes[g],error))return false;}
             std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
             BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;document=std::move(checked);error.clear();return true;
@@ -996,6 +1177,7 @@ namespace nx
             bool ok=true;
             const auto field=[&](const char* declaration){if(ok)ok=candidate.editVariableDeclaration("Screen",declaration,error);};
             field("field hero:Entity@");
+            field("field gateOne:Entity@");field("field gateTwo:Entity@");field("field gateFinish:Entity@");
             field(flight?"field speed:float=8":"field driveStrength:float=18");
             field("field cameraDistance:float=7");field("field checkpoint:float=0");field("field elapsed:float=0");
             if(flight){field("field yaw:float=0");field("field pitch:float=0");}
@@ -1030,13 +1212,16 @@ namespace nx
                 note(g,g==3?"SUSPEND | The screen stops receiving updates.":g==4?"RESUME | Continue the screen lifecycle.":"EXIT | Native screen teardown releases the entities.");
             }
             const auto ground=add(arena,"api:Space:Space::ground:float",340,60),floor=add(arena,"spawn:plane",700,60),sky=add(arena,"api:Space:Space::sky:Color,Color",1060,60),sun=add(arena,"api:Space:Space::sun:Vec3,Color",1420,60);
-            chain(arena,0,ground);val(arena,ground,"height","0");chain(arena,ground,floor);val(arena,floor,"name","Course floor");val(arena,floor,"size","80,1,80");
-            chain(arena,floor,sky);val(arena,sky,"top",flight?"0.09,0.3,0.58,1":"0.14,0.2,0.34,1");val(arena,sky,"horizon",flight?"0.64,0.83,0.94,1":"0.55,0.68,0.79,1");
-            chain(arena,sky,sun);val(arena,sun,"direction","0.5,0.75,0.35");val(arena,sun,"color","1,0.95,0.85,1");
+            chain(arena,0,ground);val(arena,ground,"height","0");chain(arena,ground,floor);val(arena,floor,"name","Course floor");val(arena,floor,"size","80,1,80");val(arena,floor,"color",flight?"0.25,0.39,0.35,1":"0.17,0.23,0.27,1");
+            chain(arena,floor,sky);val(arena,sky,"top",flight?"0.12,0.37,0.59,1":"0.08,0.13,0.23,1");val(arena,sky,"horizon",flight?"0.83,0.85,0.76,1":"0.42,0.56,0.64,1");
+            chain(arena,sky,sun);val(arena,sun,"direction","0.45,0.7,0.55");val(arena,sun,"color",flight?"1,0.92,0.74,1":"0.91,0.95,1,1");
+            const auto courseAmbient=add(arena,"api:Space:Space::ambient:Color,Color",1780,60),floorFinish=add(arena,"api:Entity:material:Entity@,float,float",2140,60);
+            chain(arena,sun,courseAmbient);val(arena,courseAmbient,"sky","0.57,0.7,0.8,1");val(arena,courseAmbient,"ground","0.23,0.29,0.3,1");
+            chain(arena,courseAmbient,floorFinish);wire(arena,floor,"result",floorFinish,"target");val(arena,floorFinish,"metal","0.05");val(arena,floorFinish,"rough","0.85");
             struct Marker{const char* name;const char* place;const char* size;const char* color;bool solid;};
             const Marker markers[]={
-                {"Left gate","-3,2,-8","0.7,4,0.7","0.13,0.68,0.83,1",true},
-                {"Right gate","3,2,-8","0.7,4,0.7","0.13,0.68,0.83,1",true},
+                {"Left gate",flight?"-3,2.7,-8":"-3,2,-8",flight?"0.7,5.4,0.7":"0.7,4,0.7","0.16,0.49,0.55,1",true},
+                {"Right gate",flight?"3,2.7,-8":"3,2,-8",flight?"0.7,5.4,0.7":"0.7,4,0.7","0.16,0.49,0.55,1",true},
                 {"Gate header",flight?"0,5.5,-8":"0,4.2,-8","6.7,0.4,0.7","0.13,0.68,0.83,1",true},
                 {"Slalom left","-2,1,-15","2,2,2","0.92,0.51,0.18,1",true},
                 {"Slalom right","2,1,-22","2,2,2","0.92,0.51,0.18,1",true},
@@ -1056,10 +1241,28 @@ namespace nx
                 {"East service block","11,1.5,-18","5,3,8","0.31,0.43,0.5,1",true},
                 {"Control tower","10,5,-30","2.5,10,2.5","0.28,0.39,0.47,1",true},
                 {"Control tower cap","10,10.2,-30","4,0.4,4","0.18,0.65,0.75,1",true},
-                {"Finish left","-3.5,1.5,-30","0.5,3,0.5","0.21,0.76,0.46,1",true},
-                {"Finish right","3.5,1.5,-30","0.5,3,0.5","0.21,0.76,0.46,1",true},
-                {"Finish header",flight?"0,6,-30":"0,3.2,-30","7.5,0.4,0.5","0.21,0.76,0.46,1",true}};
-            size_t last=sun;
+                {"Finish left",flight?"-3.5,2.9,-30":"-3.5,1.5,-30",flight?"0.5,5.8,0.5":"0.5,3,0.5","0.21,0.76,0.46,1",true},
+                {"Finish right",flight?"3.5,2.9,-30":"3.5,1.5,-30",flight?"0.5,5.8,0.5":"0.5,3,0.5","0.21,0.76,0.46,1",true},
+                {"Finish header",flight?"0,6,-30":"0,3.2,-30","7.5,0.4,0.5","0.21,0.76,0.46,1",true},
+                {"Course apron","0,0.009,-13","9.5,0.015,38","0.105,0.16,0.2,1",false},
+                {"West shoulder","-6.2,0.02,-14","1.2,0.025,36","0.41,0.47,0.46,1",false},
+                {"East shoulder","6.2,0.02,-14","1.2,0.025,36","0.41,0.47,0.46,1",false},
+                {"Start line","0,0.061,1.2","6,0.02,0.12","0.92,0.78,0.46,1",false},
+                {"Finish approach line","0,0.036,-28.4","7,0.025,0.2","0.86,0.92,0.88,1",false},
+                {"Gate one inset left","-2.62,2.2,-7.99","0.07,2.8,0.5","0.39,0.88,0.88,1",false},
+                {"Gate one inset right","2.62,2.2,-7.99","0.07,2.8,0.5","0.39,0.88,0.88,1",false},
+                {"Gate two inset left","-2.62,3,-24.99","0.07,4.6,0.5","0.39,0.88,0.88,1",false},
+                {"Gate two inset right","2.62,3,-24.99","0.07,4.6,0.5","0.39,0.88,0.88,1",false},
+                {"West hangar roof","-11,3.15,-10","5.5,0.3,8.5","0.15,0.25,0.3,1",false},
+                {"East hangar roof","11,3.15,-18","5.5,0.3,8.5","0.15,0.25,0.3,1",false},
+                {"West hangar door","-8.47,1.3,-10","0.035,2.2,4","0.1,0.18,0.23,1",false},
+                {"East hangar door","8.47,1.3,-18","0.035,2.2,4","0.1,0.18,0.23,1",false},
+                {"Tower window band","10,8.8,-30","2.6,1.2,2.6","0.1,0.3,0.39,1",false},
+                {"Tower crown","10,10.55,-30","2.8,0.3,2.8","0.92,0.69,0.3,1",false},
+                {"West course beacon","-4.5,0.2,-4","0.15,0.4,0.15","0.39,0.88,0.88,1",false},
+                {"East course beacon","4.5,0.2,-4","0.15,0.4,0.15","0.39,0.88,0.88,1",false},
+                {"Far service tower","-15,5.5,-34","3,11,3","0.28,0.36,0.39,1",false}};
+            size_t last=floorFinish;
             for(size_t i=0;i<sizeof(markers)/sizeof(markers[0]);++i)
             {
                 const auto box=add(arena,"spawn:box",340+float(i%3)*1220,320+float(i/3)*380);
@@ -1071,13 +1274,23 @@ namespace nx
                     const auto wall=add(arena,"api:Entity:set_wall:Entity@,bool",1060+float(i%3)*1220,320+float(i/3)*380);
                     chain(arena,last,wall);wire(arena,box,"result",wall,"target");val(arena,wall,"value","true");last=wall;
                 }
+                const auto finish=add(arena,"api:Entity:material:Entity@,float,float",340+float(i%3)*1220,500+float(i/3)*380);
+                chain(arena,last,finish);wire(arena,box,"result",finish,"target");val(arena,finish,"metal",markers[i].solid?"0.25":"0.08");val(arena,finish,"rough",markers[i].solid?"0.48":"0.7");last=finish;
+                const char* gateField=i==2?"gateOne":i==16?"gateTwo":i==23?"gateFinish":nullptr;
+                if(gateField)
+                {
+                    const auto storeGate=var(arena,gateField,true,700+float(i%3)*1220,500+float(i/3)*380);
+                    chain(arena,last,storeGate);wire(arena,box,"result",storeGate,"value");last=storeGate;
+                }
             }
-            note(arena,flight?"COURSE | Airfield with visual gates, runway markings and service buildings. Arcade flight has no aircraft collisions.":"COURSE | Native ground, colliding rails, gates and slalom obstacles. Markings do not collide.");
+            note(arena,flight?"COURSE | Authored airfield with runway shoulders, hangar doors, tower windows and framed checkpoint gates. Ordinary primitive/material nodes; arcade aircraft has no collisions.":"COURSE | Authored slalom with native colliding rails and obstacles, separate surface markings and inset gate accents. Material nodes keep every finish editable; decorative details do not collide.");
             const auto entity=add(spawn,"api:Space:Space::spawn:Vec3",340,60),keep=var(spawn,"hero",true,700,60),name=add(spawn,"api:Entity:set_name:Entity@,string",1060,60),size=add(spawn,"api:Entity:set_size:Entity@,Vec3",1420,60),shape=add(spawn,"api:Entity:shape:Entity@,Solid,Color",340,340);
             chain(spawn,0,entity);val(spawn,entity,"place",flight?"0,4,0":"0,1,0");chain(spawn,entity,keep);wire(spawn,entity,"result",keep,"value");
             chain(spawn,keep,name);wire(spawn,entity,"result",name,"target");val(spawn,name,"value",flight?"Aircraft":"Player Ball");
             chain(spawn,name,size);wire(spawn,entity,"result",size,"target");val(spawn,size,"value",flight?"0.65,0.4,2.2":"1,1,1");
-            chain(spawn,size,shape);wire(spawn,entity,"result",shape,"target");val(spawn,shape,"solid",flight?"SolidBox":"SolidSphere");val(spawn,shape,"color","0.15,0.65,0.95,1");
+            chain(spawn,size,shape);wire(spawn,entity,"result",shape,"target");val(spawn,shape,"solid",flight?"SolidBox":"SolidSphere");val(spawn,shape,"color",flight?"0.72,0.83,0.85,1":"0.18,0.73,0.84,1");
+            const auto playerFinish=add(spawn,"api:Entity:material:Entity@,float,float",340,570);
+            chain(spawn,shape,playerFinish);wire(spawn,entity,"result",playerFinish,"target");val(spawn,playerFinish,"metal",flight?"0.4":"0.55");val(spawn,playerFinish,"rough",flight?"0.32":"0.25");
             if(flight)
             {
                 struct Part{const char* name;const char* place;const char* size;const char* color;};
@@ -1085,8 +1298,11 @@ namespace nx
                     {"Main wing","0,0,0","3.3,0.12,0.65","0.19,0.55,0.68,1"},
                     {"Tail wing","0,0,0.83","1.5,0.1,0.42","0.19,0.55,0.68,1"},
                     {"Tail fin","0,0.32,0.84","0.12,0.65,0.42","0.93,0.56,0.19,1"},
-                    {"Cockpit","0,0.26,-0.42","0.38,0.22,0.65","0.12,0.23,0.33,1"}};
-                size_t tail=shape;
+                    {"Cockpit","0,0.26,-0.42","0.38,0.22,0.65","0.08,0.19,0.26,1"},
+                    {"Port nacelle","-0.9,-0.08,0.08","0.25,0.24,1","0.35,0.48,0.52,1"},
+                    {"Starboard nacelle","0.9,-0.08,0.08","0.25,0.24,1","0.35,0.48,0.52,1"},
+                    {"Nose stripe","0,0.208,-0.84","0.16,0.025,0.38","0.96,0.63,0.23,1"}};
+                size_t tail=playerFinish;
                 for(size_t i=0;i<sizeof(parts)/sizeof(parts[0]);++i)
                 {
                     const auto part=add(spawn,"spawn:box",700+float(i)*740,340),attach=add(spawn,"api:Entity:attach:Entity@,Entity@",1060+float(i)*740,340);
@@ -1098,7 +1314,7 @@ namespace nx
             else
             {
                 const auto collider=add(spawn,"api:Entity:sphere:Entity@,float,uint,uint",700,340),mass=add(spawn,"api:Entity:set_mass:Entity@,float",1060,340);
-                chain(spawn,shape,collider);wire(spawn,entity,"result",collider,"target");val(spawn,collider,"radius","0.5");chain(spawn,collider,mass);wire(spawn,entity,"result",mass,"target");val(spawn,mass,"value","1");
+                chain(spawn,playerFinish,collider);wire(spawn,entity,"result",collider,"target");val(spawn,collider,"radius","0.5");chain(spawn,collider,mass);wire(spawn,entity,"result",mass,"target");val(spawn,mass,"value","1");
                 const auto bounce=add(spawn,"api:Entity:set_bounce:Entity@,float",1420,340);chain(spawn,mass,bounce);wire(spawn,entity,"result",bounce,"target");val(spawn,bounce,"value","0.62");
             }
             note(spawn,flight?"AIRCRAFT | A modular primitive fuselage, wings, fin and cockpit. No rigid body; flight is directly controlled.":"BALL | Native sphere appearance and 0.5 m sphere collider; 1 kg mass and 0.62 bounce enable gravity and collision response.");
@@ -1114,7 +1330,10 @@ namespace nx
                 const auto place=add(drive,"api:Entity:get_place:Entity@",340,780),speed=var(drive,"speed",false,340,950),next=add(drive,"player:flight-position",1150,420),set=add(drive,"api:Entity:set_place:Entity@,Vec3",1810,60);
                 wire(drive,hero,"value",place,"target");wire(drive,place,"result",next,"place");wire(drive,move,"result",next,"move");wire(drive,yaw,"value",next,"yaw");wire(drive,pitch,"value",next,"pitch");const auto boost=add(drive,"api:Input:Input::held:string",340,1130),fastSpeed=add(drive,"multiply:float",700,1130),chosenSpeed=add(drive,"select:float",1080,1130);val(drive,boost,"action","fire");wire(drive,speed,"value",fastSpeed,"a");val(drive,fastSpeed,"b","1.8");wire(drive,boost,"result",chosenSpeed,"condition");wire(drive,fastSpeed,"result",chosenSpeed,"true");wire(drive,speed,"value",chosenSpeed,"false");wire(drive,chosenSpeed,"result",next,"speed");wire(drive,0,"arg_dt",next,"dt");
                 chain(drive,setP,set);wire(drive,hero,"value",set,"target");wire(drive,next,"result",set,"value");
-                const auto angles=add(drive,"player:angles",1500,420),face=add(drive,"api:Entity:set_angles:Entity@,Vec3",2180,60);wire(drive,yaw,"value",angles,"yaw");chain(drive,set,face);wire(drive,hero,"value",face,"target");wire(drive,angles,"result",face,"value");
+                const auto angles=add(drive,"make:Vec3",1500,420),face=add(drive,"api:Entity:set_angles:Entity@,Vec3",2180,60),heading=add(drive,"negate:float",1500,720),steer=add(drive,"vec2:x",1500,960),bank=add(drive,"multiply:float",1850,960);
+                wire(drive,yaw,"value",heading,"a");wire(drive,heading,"result",angles,"y");wire(drive,pitch,"value",angles,"x");
+                wire(drive,move,"result",steer,"target");wire(drive,steer,"result",bank,"a");val(drive,bank,"b","-14");wire(drive,bank,"result",angles,"z");
+                chain(drive,set,face);wire(drive,hero,"value",face,"target");wire(drive,angles,"result",face,"value");
             }
             else
             {
@@ -1155,7 +1374,18 @@ namespace nx
             wire(course,cp,"value",nextCP,"a");val(course,nextCP,"b","1");wire(course,gate,"true",setCP,"in");wire(course,nextCP,"result",setCP,"value");chain(course,setCP,rumble);val(course,rumble,"strength","0.4");val(course,rumble,"seconds","0.12");
             const auto resetInput=add(course,"api:Input:Input::pressed:string",2140,1000),resetBranch=add(course,"branch",2140,60),resetCall=add(course,"call:function",2500,60,"ResetCourse");
             val(course,resetInput,"action","alternate");wire(course,gate,"then",resetBranch,"in");wire(course,resetInput,"result",resetBranch,"condition");wire(course,resetBranch,"true",resetCall,"in");
-            note(course,"COURSE | Check three gate volumes in order; advance once, stop timer at finish, rumble on success. Alternate resets position, progress and timer.");
+            size_t gateTail=resetBranch;
+            const char* gateFields[]={"gateOne","gateTwo","gateFinish"};
+            for(size_t i=0;i<3;++i)
+            {
+                const float gx=2860.f+float(i)*1460.f;
+                const auto gateRef=var(course,gateFields[i],false,gx,1200),passed=add(course,"greater:float",gx,1400),current=add(course,"equal:float",gx,1580),pendingColor=add(course,"select:Color",gx+360,1580),gateColor=add(course,"select:Color",gx+720,1400),paintGate=add(course,"api:Entity:set_color:Entity@,Color",gx+1080,60);
+                wire(course,cp,"value",passed,"a");val(course,passed,"b",std::to_string(i).c_str());wire(course,cp,"value",current,"a");val(course,current,"b",std::to_string(i).c_str());
+                wire(course,current,"result",pendingColor,"condition");val(course,pendingColor,"true","0.96,0.69,0.28,1");val(course,pendingColor,"false","0.24,0.4,0.46,1");
+                wire(course,passed,"result",gateColor,"condition");val(course,gateColor,"true","0.18,0.87,0.58,1");wire(course,pendingColor,"result",gateColor,"false");
+                chain(course,gateTail,paintGate);wire(course,gateRef,"value",paintGate,"target");wire(course,gateColor,"result",paintGate,"value");gateTail=paintGate;
+            }
+            note(course,"COURSE | Three ordered checkpoint volumes. Header colors and HUD share progress: amber is next, green is passed, slate is waiting. Stop timer at finish; Alternate resets position, progress, timer and gate feedback.");
             const auto resetHero=var(reset,"hero",false,24,220),resetPos=add(reset,"api:Entity:set_place:Entity@,Vec3",340,60);
             chain(reset,0,resetPos);wire(reset,resetHero,"value",resetPos,"target");val(reset,resetPos,"value",flight?"0,4,0":"0,1,0");
             size_t resetTail=resetPos;
@@ -1169,23 +1399,35 @@ namespace nx
             chain(reset,resetTail,resetCP);val(reset,resetCP,"value","0");chain(reset,resetCP,resetTime);val(reset,resetTime,"value","0");
             note(reset,"RESET | Restore starting position, motion or heading, checkpoint and elapsed time.");
             const auto hudCP=var(courseHUD,"checkpoint",false,24,220),hudTime=var(courseHUD,"elapsed",false,24,420);
-            const auto rect=[&](size_t prev,float posX,const char* left,const char* top,const char* width,const char* height,const char* color)
-            {
-                const auto n=add(courseHUD,"api:Canvas:rect:Canvas@,float,float,float,float,Color",posX,60);
-                chain(courseHUD,prev,n);wire(courseHUD,0,"arg_surface",n,"target");val(courseHUD,n,"x",left);val(courseHUD,n,"y",top);val(courseHUD,n,"w",width);val(courseHUD,n,"h",height);val(courseHUD,n,"color",color);return n;
-            };
-            size_t hudTail=rect(0,340,"470","26","340","64","0.05,0.09,0.15,0.85");
+            StarterCanvasGraph courseLayout(candidate,courseHUD,0,"arg_surface",0,ok,error);
+            courseLayout.fonts();
+            courseLayout.rect(40,36,444,104,"0.035,0.06,0.08,0.92");courseLayout.rect(40,36,4,104,"0.25,0.86,0.88,1");
+            courseLayout.text(flight?"SKYLINE RUN":"MOMENTUM LAB",60,50,true);
+            courseLayout.text(flight?"Fly through three gates in order.":"Roll through three gates in order.",60,88);
+            const auto complete=add(courseHUD,"greater_equal:float",340,220),courseStatus=add(courseHUD,"select:string",700,220);
+            wire(courseHUD,hudCP,"value",complete,"a");val(courseHUD,complete,"b","3");wire(courseHUD,complete,"result",courseStatus,"condition");
+            val(courseHUD,courseStatus,"true","COURSE COMPLETE  |  Shift / X to restart");val(courseHUD,courseStatus,"false","Follow the amber gate header.");
+            const auto statusLabel=courseLayout.text("",60,113,false,"0.51,0.8,0.8,1");wire(courseHUD,courseStatus,"result",statusLabel,"text");
+            courseLayout.rect(928,36,312,128,"0.035,0.06,0.08,0.92");courseLayout.text("CHECKPOINTS",948,50);
             for(size_t i=0;i<3;++i)
             {
-                const auto passed=add(courseHUD,"greater:float",340+float(i)*720,260),color=add(courseHUD,"select:Color",700+float(i)*720,260);
+                const auto passed=add(courseHUD,"greater:float",340+float(i)*1080,560),current=add(courseHUD,"equal:float",340+float(i)*1080,740),pending=add(courseHUD,"select:Color",700+float(i)*1080,740),color=add(courseHUD,"select:Color",1060+float(i)*1080,560);
                 wire(courseHUD,hudCP,"value",passed,"a");val(courseHUD,passed,"b",std::to_string(i).c_str());
-                wire(courseHUD,passed,"result",color,"condition");val(courseHUD,color,"true","0.2,0.95,0.55,1");val(courseHUD,color,"false","0.28,0.44,0.52,1");
-                hudTail=rect(hudTail,700+float(i)*720,std::to_string(490+i*102).c_str(),"40","94","22","1,1,1,1");wire(courseHUD,color,"result",hudTail,"color");
+                wire(courseHUD,hudCP,"value",current,"a");val(courseHUD,current,"b",std::to_string(i).c_str());wire(courseHUD,current,"result",pending,"condition");val(courseHUD,pending,"true","0.96,0.69,0.28,1");val(courseHUD,pending,"false","0.24,0.4,0.46,1");
+                wire(courseHUD,passed,"result",color,"condition");val(courseHUD,color,"true","0.18,0.87,0.58,1");wire(courseHUD,pending,"result",color,"false");
+                courseLayout.text(("0"+std::to_string(i+1)).c_str(),956+float(i)*92,80,true);
+                const auto segment=courseLayout.rect(948+float(i)*92,122,80,8,"1,1,1,1");wire(courseHUD,color,"result",segment,"color");
             }
-            const auto scaled=add(courseHUD,"multiply:float",2500,260),clamp=add(courseHUD,"api:Maths:clamp:float,float,float",2860,260);
-            wire(courseHUD,hudTime,"value",scaled,"a");val(courseHUD,scaled,"b","5");wire(courseHUD,scaled,"result",clamp,"value");val(courseHUD,clamp,"low","0");val(courseHUD,clamp,"high","300");
-            hudTail=rect(hudTail,2860,"490","70","300","6","0.18,0.23,0.29,1");hudTail=rect(hudTail,3220,"490","70","0","6","0.9,0.65,0.2,1");wire(courseHUD,clamp,"result",hudTail,"w");
-            note(courseHUD,"HUD | Three green checkpoint segments and amber elapsed-time bar (60 seconds full). Native Canvas, no external assets.");
+            courseLayout.text("AMBER  Next    GREEN  Passed",948,142,false,"0.62,0.73,0.78,1");
+            courseLayout.rect(40,604,688,74,"0.035,0.06,0.08,0.92");
+            courseLayout.text(flight?"WASD / left stick  Fly     Mouse / right stick  Steer":"WASD / left stick  Roll     Space / A  Jump",60,616);
+            courseLayout.text(flight?"Space / RT  Boost     Shift / X  Restart":"Shift / X  Restart     Build momentum through the slalom.",60,643);
+            courseLayout.rect(1024,584,216,94,"0.035,0.06,0.08,0.92");courseLayout.text("TIME / s",1044,600);
+            const auto secondsLabel=courseLayout.integer(hudTime,"value",1220,624);val(courseHUD,secondsLabel,"align","AlignRight");
+            const auto scaled=add(courseHUD,"multiply:float",2500,1000),clamp=add(courseHUD,"api:Maths:clamp:float,float,float",2860,1000);
+            wire(courseHUD,hudTime,"value",scaled,"a");val(courseHUD,scaled,"b","2.9333333");wire(courseHUD,scaled,"result",clamp,"value");val(courseHUD,clamp,"low","0");val(courseHUD,clamp,"high","176");
+            courseLayout.rect(1044,662,176,4,"0.18,0.23,0.29,1");const auto elapsedBar=courseLayout.rect(1044,662,0,4,"0.9,0.65,0.2,1");wire(courseHUD,clamp,"result",elapsedBar,"w");
+            note(courseHUD,"HUD | Editable Canvas/font nodes show objective, actual controls, next/passed/waiting checkpoint colors and elapsed whole seconds. Timer bar fills over 60 seconds; completion and restart are visible. No external artwork or scripts.");
             if(!ok)return false;
             std::string source,bytes;
             if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
@@ -1200,7 +1442,7 @@ namespace nx
         field("field hero:Entity@");field("field yaw:float=0");field("field pitch:float=0");
         field("field walkSpeed:float=4.6");field("field jumpSpeed:float=6.4");field("field eyeHeight:float=1.55");
         field("field mouseSensitivity:float=0.2");field("field gamepadYawSpeed:float=130");field("field gamepadPitchSpeed:float=100");
-        field("field groundGrip:float=14");field("field airGrip:float=4");field("field weapon:Entity@");field("field aimFov:float=48");field("field hipFov:float=72");field("field shotRange:float=60");field("field rounds:float=8");field("field cooldown:float=0");field("field reloadTime:float=1.4");field("field shotInterval:float=0.2");field("field hitFlash:float=0");if(third){field("field cameraDistance:float=5");field("field modelYawOffset:float=180");}
+        field("field groundGrip:float=14");field("field airGrip:float=4");field("field weapon:Entity@");field("field aimFov:float=48");field("field hipFov:float=72");field("field shotRange:float=60");field("field rounds:float=8");field("field cooldown:float=0");field("field reloadTime:float=1.4");field("field shotInterval:float=0.2");field("field hitFlash:float=0");if(third){field("field cameraDistance:float=5");field("field cameraShoulder:float=0.9");field("field modelYawOffset:float=180");}
         const auto fn=[&](const char* name,bool delta=false)
         {
             const auto index=candidate.graphs.size();
@@ -1253,19 +1495,19 @@ namespace nx
         const auto ground=add(arena,"api:Space:Space::ground:float",340,60);
         value(arena,ground,"height","0");chain(arena,0,ground);
         const auto sky=add(arena,"api:Space:Space::sky:Color,Color",680,60);chain(arena,ground,sky);
-        value(arena,sky,"top",third?"0.18,0.37,0.62,1":"0.09,0.18,0.34,1");value(arena,sky,"horizon",third?"0.76,0.85,0.92,1":"0.44,0.59,0.68,1");
-        const auto ambient=add(arena,"api:Space:Space::ambient:Color,Color",1080,60);chain(arena,sky,ambient);value(arena,ambient,"sky","0.62,0.72,0.86,1");value(arena,ambient,"ground","0.3,0.35,0.42,1");
+        value(arena,sky,"top",third?"0.2,0.38,0.52,1":"0.055,0.12,0.2,1");value(arena,sky,"horizon",third?"0.83,0.76,0.64,1":"0.32,0.49,0.56,1");
+        const auto ambient=add(arena,"api:Space:Space::ambient:Color,Color",1080,60);chain(arena,sky,ambient);value(arena,ambient,"sky","0.6,0.7,0.79,1");value(arena,ambient,"ground","0.24,0.28,0.31,1");
         const auto sun=add(arena,"api:Space:Space::sun:Vec3,Color",1480,60);chain(arena,ambient,sun);
-        value(arena,sun,"direction","0.5,0.75,0.35");value(arena,sun,"color","1,0.93,0.8,1");
-        struct Marker{const char* name;const char* place;const char* size;const char* color;};
+        value(arena,sun,"direction","0.45,0.7,0.55");value(arena,sun,"color",third?"1,0.87,0.68,1":"0.91,0.96,1,1");
+        struct Marker{const char* name;const char* place;const char* size;const char* color;bool solid=true;};
         const Marker markers[]={
             {"Orange marker","0,1,-7","2,2,2","0.92,0.35,0.12,1"},
             {"Blue marker","-5,0.75,-11","2,1.5,2","0.15,0.45,0.9,1"},
             {"Green marker","5,1.5,-12","2,3,2","0.2,0.75,0.36,1"},
-            {"North wall","0,1,-20","40,2,1","0.46,0.49,0.55,1"},
-            {"South wall","0,1,20","40,2,1","0.46,0.49,0.55,1"},
-            {"West wall","-20,1,0","1,2,40","0.46,0.49,0.55,1"},
-            {"East wall","20,1,0","1,2,40","0.46,0.49,0.55,1"},
+            {"North wall","0,1,-20","40,2,1","0.29,0.34,0.37,1"},
+            {"South wall","0,1,20","40,2,1","0.29,0.34,0.37,1"},
+            {"West wall","-20,1,0","1,2,40","0.29,0.34,0.37,1"},
+            {"East wall","20,1,0","1,2,40","0.29,0.34,0.37,1"},
             {"West gallery","-11,0.35,-5","8,0.7,10","0.24,0.31,0.38,1"},
             {"East gallery","11,0.35,-5","8,0.7,10","0.24,0.31,0.38,1"},
             {"West cover","-8,0.9,-5","1.2,1.8,3","0.22,0.37,0.44,1"},
@@ -1283,16 +1525,39 @@ namespace nx
             {"Traversal step 2","-5,0.5,11","3,1,2","0.34,0.43,0.48,1"},
             {"Traversal platform","-5,0.8,14","4,1.6,4","0.34,0.43,0.48,1"},
             {"West light column","-16,2,10","0.8,4,0.8","0.33,0.46,0.54,1"},
-            {"East light column","16,2,10","0.8,4,0.8","0.33,0.46,0.54,1"}};
+            {"East light column","16,2,10","0.8,4,0.8","0.33,0.46,0.54,1"},
+            {"Range apron","0,0.012,-9","15,0.02,14","0.1,0.15,0.19,1",false},
+            {"Arrival pad","0,0.016,0","5,0.025,4","0.19,0.26,0.3,1",false},
+            {"Lane stripe left","-1.5,0.036,-7","0.065,0.025,10","0.48,0.73,0.76,1",false},
+            {"Lane stripe right","1.5,0.036,-7","0.065,0.025,10","0.48,0.73,0.76,1",false},
+            {"Firing line","0,0.037,-3","6,0.025,0.12","0.95,0.67,0.28,1",false},
+            {"Range target frame A","-3,1.5,-9.23","1.05,1.45,0.1","0.1,0.15,0.18,1",false},
+            {"Range target frame B","3,1.5,-9.23","1.05,1.45,0.1","0.1,0.15,0.18,1",false},
+            {"Range wall inset","0,2.1,-16.65","15,2.6,0.06","0.12,0.19,0.23,1",false},
+            {"Range light strip","0,3.92,-16.62","15,0.09,0.08","0.25,0.86,0.88,1",false},
+            {"West gallery edge","-11,0.72,0","7.8,0.04,0.12","0.26,0.76,0.79,1",false},
+            {"East gallery edge","11,0.72,0","7.8,0.04,0.12","0.26,0.76,0.79,1",false},
+            {"West canopy support","-14.6,2.2,-8.8","0.28,3,0.28","0.38,0.47,0.49,1"},
+            {"East canopy support","14.6,2.2,-8.8","0.28,3,0.28","0.38,0.47,0.49,1"},
+            {"West canopy","-11,3.8,-5","8,0.2,10","0.19,0.28,0.33,1"},
+            {"East canopy","11,3.8,-5","8,0.2,10","0.19,0.28,0.33,1"},
+            {"Arrival strip left","-2.35,0.04,0","0.1,0.03,3.6","0.25,0.86,0.88,1",false},
+            {"Arrival strip right","2.35,0.04,0","0.1,0.03,3.6","0.25,0.86,0.88,1",false},
+            {"Traversal edge lower",third?"-5,0.42,8.1":"-6,0.42,8.1","2.8,0.03,0.12","0.95,0.67,0.28,1",false},
+            {"Traversal edge upper","-5,1.62,12.1","3.8,0.03,0.12","0.95,0.67,0.28,1",false},
+            {"North skyline left","-24,4,-26","5,8,5","0.2,0.28,0.32,1",false},
+            {"North skyline right","24,6,-26","6,12,6","0.2,0.28,0.32,1",false},
+            {"Range target stripe A","-3,2.19,-9.16","0.9,0.06,0.1","0.95,0.67,0.28,1",false},
+            {"Range target stripe B","3,2.19,-9.16","0.9,0.06,0.1","0.95,0.67,0.28,1",false}};
         constexpr size_t markerCount=sizeof(markers)/sizeof(markers[0]);
         if(ok)
         {
             std::vector<BlueprintDocument::VisualAsset> assets;
-            assets.push_back({"actor-1","actor","Arena floor","{\"entities\":[{\"name\":\"Arena floor\",\"shape\":\"plane\",\"size\":[80,1,80],\"color\":[0.32,0.37,0.43,1]}]}",{}});
+            assets.push_back({"actor-1","actor","Arena floor",std::string("{\"entities\":[{\"name\":\"Arena floor\",\"shape\":\"plane\",\"size\":[80,1,80],\"color\":[")+(third?"0.39,0.4,0.36,1":"0.25,0.3,0.33,1")+"]}]}",{}});
             for(size_t i=0;i<markerCount;++i)
             {
                 const auto& marker=markers[i];
-                const auto json=std::string("{\"entities\":[{\"name\":\"")+marker.name+"\",\"shape\":\"box\",\"size\":["+marker.size+"],\"color\":["+marker.color+"],\"cube\":[1,1,1],\"wall\":true}]}";
+                const auto json=std::string("{\"entities\":[{\"name\":\"")+marker.name+"\",\"shape\":\"box\",\"size\":["+marker.size+"],\"color\":["+marker.color+"]"+(marker.solid?",\"cube\":[1,1,1],\"wall\":true":"")+"}]}";
                 assets.push_back({"actor-"+std::to_string(i+2),"actor",marker.name,json,{}});
             }
             ok=candidate.replaceVisualAssets(assets,error);
@@ -1300,11 +1565,14 @@ namespace nx
         size_t tail=player;
         for(size_t i=0;i<markerCount+1;++i)
         {
-            const auto actor=add(0,"actor:spawn-asset",1000+static_cast<float>(i%3)*420,60+static_cast<float>(i/3)*260);
+            const auto actor=add(0,"actor:spawn-asset",1000+static_cast<float>(i%3)*840,60+static_cast<float>(i/3)*300);
             chain(0,tail,actor);tail=actor;
             value(0,actor,"id",("actor-"+std::to_string(i+1)).c_str());value(0,actor,"place",i?markers[i-1].place:"0,0,0");
+            const auto finish=add(0,"api:Entity:material:Entity@,float,float",1420+static_cast<float>(i%3)*840,60+static_cast<float>(i/3)*300);
+            chain(0,tail,finish);tail=finish;wire(0,actor,"result",finish,"target");
+            value(0,finish,"metal",i?"0.2":"0.05");value(0,finish,"rough",i?"0.54":"0.82");
         }
-        note(0,"INITIALIZE | Build environment and spawn the player, then instantiate linked floor, markers and walls. Their class assets and constant positions are editable in Scene.");
+        note(0,"INITIALIZE | Build environment and player, then place the editable arena: range apron, framed targets, galleries, arrival pad and traversal edge markings. Each linked actor has an editable material node. Decorative markings do not collide.");
         note(arena,"ARENA | Configure native ground collision, sky and sunlight. Static geometry is placed from reusable actor assets in On Enter.");
         const auto box=add(obstacle,"spawn:box",380,60),collider=add(obstacle,"api:Entity:cube:Entity@,Vec3,uint,uint",820,60);
         chain(obstacle,0,box);chain(obstacle,box,collider);
@@ -1377,8 +1645,19 @@ namespace nx
         wire(camera,ch,"value",feet,"target");wire(camera,feet,"result",eye,"feet");wire(camera,height,"value",eye,"height");
         wire(camera,eye,"result",target,"eye");wire(camera,cy,"value",target,"yaw");wire(camera,cp,"value",target,"pitch");
         wire(camera,cy,"value",angles,"yaw");if(third){const auto modelHeading=variable(camera,"modelYawOffset",false,340,730);wire(camera,modelHeading,"value",angles,"modelYawOffset");}wire(camera,angles,"result",face,"value");wire(camera,ch,"value",face,"target");
-        chain(camera,0,face);chain(camera,face,cam);if(third){const auto chase=add(camera,"player:chase-camera",1080,550),distance=variable(camera,"cameraDistance",false,700,730);wire(camera,eye,"result",chase,"pivot");wire(camera,cy,"value",chase,"yaw");wire(camera,cp,"value",chase,"pitch");wire(camera,distance,"value",chase,"distance");wire(camera,chase,"result",cam,"from");wire(camera,eye,"result",cam,"to");}else{wire(camera,eye,"result",cam,"from");wire(camera,target,"result",cam,"to");}const auto aim=add(camera,"api:Input:Input::held:string",24,900),aimFov=variable(camera,"aimFov",false,340,900),hipFov=variable(camera,"hipFov",false,340,1080),fov=add(camera,"select:float",700,900);value(camera,aim,"action","alternate");wire(camera,aim,"result",fov,"condition");wire(camera,aimFov,"value",fov,"true");wire(camera,hipFov,"value",fov,"false");wire(camera,fov,"result",cam,"angle");
-        note(camera,third?"THIRD PERSON | Chase camera follows the pivot above the feet, offset backward by cameraDistance. Model yaw offset corrects the robot forward axis independently of movement and camera. No camera collision avoidance yet.":"FIRST PERSON | Eye is feet position plus eye height. Target is one unit along yaw/pitch direction; field of view is 72 degrees vertically. Rotate the attached robot body with yaw, then set the native Space camera.");
+        chain(camera,0,face);chain(camera,face,cam);
+        if(third)
+        {
+            const auto shoulder=variable(camera,"cameraShoulder",false,340,1250),sideYaw=add(camera,"add:float",700,1250),side=add(camera,"player:target",1080,1250),
+                lateral=add(camera,"multiply:Vec3",1480,1250),pivot=add(camera,"add:Vec3",1860,550),chase=add(camera,"player:chase-camera",1080,550),distance=variable(camera,"cameraDistance",false,700,730);
+            wire(camera,cy,"value",sideYaw,"a");value(camera,sideYaw,"b","90");wire(camera,sideYaw,"result",side,"yaw");value(camera,side,"eye","0,0,0");value(camera,side,"pitch","0");
+            wire(camera,side,"result",lateral,"a");wire(camera,shoulder,"value",lateral,"b");wire(camera,eye,"result",pivot,"a");wire(camera,lateral,"result",pivot,"b");
+            wire(camera,pivot,"result",chase,"pivot");wire(camera,cy,"value",chase,"yaw");wire(camera,cp,"value",chase,"pitch");wire(camera,distance,"value",chase,"distance");
+            wire(camera,chase,"result",cam,"from");wire(camera,pivot,"result",cam,"to");
+        }
+        else{wire(camera,eye,"result",cam,"from");wire(camera,target,"result",cam,"to");}
+        const auto aim=add(camera,"api:Input:Input::held:string",24,900),aimFov=variable(camera,"aimFov",false,340,900),hipFov=variable(camera,"hipFov",false,340,1080),fov=add(camera,"select:float",700,900);value(camera,aim,"action","alternate");wire(camera,aim,"result",fov,"condition");wire(camera,aimFov,"value",fov,"true");wire(camera,hipFov,"value",fov,"false");wire(camera,fov,"result",cam,"angle");
+        note(camera,third?"THIRD PERSON | Yaw rotates cameraShoulder; cameraDistance follows this offset pivot. Character stays clear of center in hip/aim views. Weapon reads the camera eye. Model yaw offset corrects forward. No camera collision avoidance.":"FIRST PERSON | Eye is feet position plus eye height. Target is one unit along yaw/pitch direction; field of view is 72 degrees vertically. Rotate the attached robot body with yaw, then set the native Space camera.");
         const auto horizontal=add(hud,"api:Canvas:line:Canvas@,float,float,float,float,float,Color",360,60),
             vertical=add(hud,"api:Canvas:line:Canvas@,float,float,float,float,float,Color",830,60);
         chain(hud,0,horizontal);chain(hud,horizontal,vertical);
@@ -1390,16 +1669,38 @@ namespace nx
             value(hud,line,"y1",line==horizontal?"360":"352");value(hud,line,"y2",line==horizontal?"360":"368");
         }
         const auto flash=variable(hud,"hitFlash",false,24,300),flashing=add(hud,"greater:float",340,300),reticleColor=add(hud,"select:Color",700,300);
-        wire(hud,flash,"value",flashing,"a");value(hud,flashing,"b","0");wire(hud,flashing,"result",reticleColor,"condition");value(hud,reticleColor,"true","0.15,1,0.4,1");value(hud,reticleColor,"false","1,1,1,0.9");
+        wire(hud,flash,"value",flashing,"a");value(hud,flashing,"b","0");wire(hud,flashing,"result",reticleColor,"condition");value(hud,reticleColor,"true","0.9,1,0.96,1");value(hud,reticleColor,"false","1,1,1,0.9");
         wire(hud,reticleColor,"result",horizontal,"color");wire(hud,reticleColor,"result",vertical,"color");
-        const auto ammo=variable(hud,"rounds",false,24,540);size_t hudTail=vertical;
+        StarterCanvasGraph hudLayout(candidate,hud,0,"arg_surface",vertical,ok,error);
+        hudLayout.fonts();
+        hudLayout.rect(40,36,420,100,"0.035,0.06,0.08,0.9");
+        hudLayout.rect(40,36,4,100,third?"0.95,0.67,0.28,1":"0.25,0.86,0.88,1");
+        hudLayout.text(third?"ATLAS YARD":"ION RANGE",60,50,true);
+        hudLayout.text("Hit orange targets. Explore the traversal lane.",60,91);
+        hudLayout.rect(40,604,680,74,"0.035,0.06,0.08,0.9");
+        hudLayout.text("WASD / left stick  Move     Mouse / right stick  Look",60,616);
+        hudLayout.text("Space / A  Jump     LMB / F / RT  Fire     Shift / LT  Aim",60,643);
+        hudLayout.rect(944,584,296,94,"0.035,0.06,0.08,0.94");
+        hudLayout.rect(944,584,296,3,"0.25,0.86,0.88,1");
+        hudLayout.text("MAGAZINE",964,600);
+        const auto ammo=variable(hud,"rounds",false,24,540);
+        hudLayout.integer(ammo,"value",1150,590);hudLayout.text("/ 8",1188,600);
+        const auto needsReload=add(hud,"less:float",340,820),magazineState=add(hud,"select:string",700,820);
+        wire(hud,ammo,"value",needsReload,"a");value(hud,needsReload,"b","1");
+        wire(hud,needsReload,"result",magazineState,"condition");value(hud,magazineState,"true","RELOADING...");value(hud,magazineState,"false","READY");
+        const auto magazineLabel=hudLayout.text("",964,626,false,"0.45,0.79,0.82,1");wire(hud,magazineState,"result",magazineLabel,"text");
+        const auto hitText=add(hud,"select:string",1060,820);wire(hud,flashing,"result",hitText,"condition");value(hud,hitText,"true","TARGET HIT");value(hud,hitText,"false","");
+        const auto hitBacking=add(hud,"select:Color",1420,820);wire(hud,flashing,"result",hitBacking,"condition");value(hud,hitBacking,"true","0.035,0.06,0.08,0.94");value(hud,hitBacking,"false","0.035,0.06,0.08,0");
+        const auto hitBadge=hudLayout.rect(566,384,148,32,"0.035,0.06,0.08,0");wire(hud,hitBacking,"result",hitBadge,"color");
+        const auto hitLabel=hudLayout.text("",640,390,false,"0.35,1,0.62,1");wire(hud,hitText,"result",hitLabel,"text");value(hud,hitLabel,"align","AlignCenter");
+        size_t hudTail=hudLayout.tail;
         for(size_t i=0;i<8;++i)
         {
             const auto loaded=add(hud,"greater:float",340+float(i)*700,540),tint=add(hud,"select:Color",700+float(i)*700,540),segment=add(hud,"api:Canvas:rect:Canvas@,float,float,float,float,Color",1300+float(i)*700,60);
             wire(hud,ammo,"value",loaded,"a");value(hud,loaded,"b",std::to_string(i).c_str());wire(hud,loaded,"result",tint,"condition");value(hud,tint,"true","0.2,0.8,0.95,1");value(hud,tint,"false","0.12,0.18,0.23,0.8");
-            chain(hud,hudTail,segment);hudTail=segment;wire(hud,0,"arg_surface",segment,"target");value(hud,segment,"x",std::to_string(974+i*30).c_str());value(hud,segment,"y","640");value(hud,segment,"w","24");value(hud,segment,"h","22");wire(hud,tint,"result",segment,"color");
+            chain(hud,hudTail,segment);hudTail=segment;wire(hud,0,"arg_surface",segment,"target");value(hud,segment,"x",std::to_string(964+i*32).c_str());value(hud,segment,"y","658");value(hud,segment,"w","26");value(hud,segment,"h","7");wire(hud,tint,"result",segment,"color");
         }
-        note(hud,"HUD | Central crosshair flashes green on target hit. Eight segments show rounds in the magazine; empty during automatic reload.");
+        note(hud,"HUD | Editable Canvas panels and font nodes draw the range identity, objective and actual controls. The crosshair and hit label confirm targets; the magazine displays live rounds, eight segments and automatic reload state.");
         const auto decay=[&](const char* name,size_t prev,float px)
         {
             const auto old=variable(weaponState,name,false,24,220+px/4),subtract=add(weaponState,"subtract:float",px,260),clamp=add(weaponState,"api:Maths:clamp:float,float,float",px+350,260),store=variable(weaponState,name,true,px+700,60);
@@ -1440,12 +1741,7 @@ namespace nx
         wire(weapon,shotRounds,"value",subtractRound,"a");value(weapon,subtractRound,"b","1");wire(weapon,fire,"true",consume,"in");wire(weapon,subtractRound,"result",consume,"value");
         wire(weapon,shotRounds,"value",noRounds,"a");value(weapon,noRounds,"b","0");wire(weapon,noRounds,"result",delay,"condition");wire(weapon,reloadDelay,"value",delay,"true");wire(weapon,shotDelay,"value",delay,"false");chain(weapon,consume,setDelay);wire(weapon,delay,"result",setDelay,"value");
         size_t origin=eyeAt;
-        if(third)
-        {
-            const auto distance=variable(weapon,"cameraDistance",false,340,1180);
-            origin=add(weapon,"player:chase-camera",1080,1180);
-            wire(weapon,eyeAt,"result",origin,"pivot");wire(weapon,weaponYaw,"value",origin,"yaw");wire(weapon,elevation,"value",origin,"pitch");wire(weapon,distance,"value",origin,"distance");
-        }
+        if(third)origin=add(weapon,"api:Space:Space::get_eye:",1080,1180);
         const auto range=variable(weapon,"shotRange",false,1810,650),ray=add(weapon,"multiply:Vec3",2170,650),end=add(weapon,"add:Vec3",2550,650);
         wire(weapon,direction,"result",ray,"a");wire(weapon,range,"value",ray,"b");wire(weapon,origin,"result",end,"a");wire(weapon,ray,"result",end,"b");
         const auto pick=add(weapon,"api:Space:Space::pick:Vec3,Vec3,uint,Entity@:Vec3 out",4350,60);

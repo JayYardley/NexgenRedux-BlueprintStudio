@@ -894,6 +894,11 @@ namespace nx
         size_t m_fileFirst=0;
         bool m_browsing=false;
         unsigned m_projectCreate=0,m_projectPage=0;
+        unsigned m_templateCategory=0,m_templateFirst=0,m_projectNameKeys=0;
+        bool m_projectNameFocused=false,m_projectNameSelectAll=false,m_projectNameEdited=false;
+        size_t m_projectNameCaret=0;
+        float m_projectNameScroll=0;
+        std::string m_projectNameIssue;
         bool m_referenceExpanded=false;
         size_t m_referenceFirst=0;
         std::string m_referenceQuery;

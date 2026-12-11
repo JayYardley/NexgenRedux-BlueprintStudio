@@ -1345,6 +1345,7 @@ NX_TEST(blueprintAppearanceProfile)
         {
             const auto p=customized(theme,value);
             NX_EXPECT(contrast(p.accent,p.raised)>=4.5f&&contrast(p.accent,p.canvas)>=4.5f);
+            NX_EXPECT(contrast(p.accent,p.hover)>=4.5f&&contrast(p.accent,p.selected)>=4.5f);
             NX_EXPECT(contrast(p.text,p.action)>=4.5f&&contrast(p.text,p.selected)>=4.5f);
         }
     }
@@ -1355,10 +1356,23 @@ NX_TEST(blueprintAppearancePalettes)
     for(unsigned i=0;i<themeCount;++i)
     {
         const auto p=palette(i);
-        NX_EXPECT(contrast(p.text,p.canvas)>=4.5f&&contrast(p.text,p.panel)>=4.5f);
-        NX_EXPECT(contrast(p.text,p.field)>=4.5f&&contrast(p.text,p.raised)>=4.5f);
+        for(Color surface:{p.canvas,p.chrome,p.panel,p.raised,p.field,p.action,p.selected,p.node,p.hover})
+        {NX_EXPECT(contrast(p.text,surface)>=4.5f);NX_EXPECT(contrast(p.accent,surface)>=4.5f);}
+        for(Color surface:{p.canvas,p.chrome,p.panel,p.raised,p.field,p.hover})
+        {
+            NX_EXPECT(contrast(p.muted,surface)>=4.5f);
+            for(Color ink:{p.success,p.warning,p.danger})NX_EXPECT(contrast(ink,surface)>=4.5f);
+        }
+        // Custom category colours and axes must stay legible on selected fields
+        // and on both light and dark node headers.
+        for(Color ink:{Color{0,0,0,1},Color{1,1,1,1},p.accent,p.success,p.danger})
+            for(Color surface:{p.field,p.selected,mix(p.node,ink,.16f)})
+                NX_EXPECT(contrast(onSurface(ink,surface),surface)>=4.5f);
         NX_EXPECT(contrast(readable(p.action),p.action)>=4.5f);
         NX_EXPECT(themeName(i)[0]!=0);
+        const Profile profile{i,0,0,1,false};Profile restored;
+        const auto profileBytes=exportProfile(profile);
+        NX_EXPECT(importProfile(profileBytes.data(),profileBytes.size(),restored)&&restored.theme==i);
         for(unsigned v=0;v<visionCount;++v)for(unsigned group=0;group<6;++group)
         {
             const auto ink=pin(group,v,i);
@@ -2140,6 +2154,61 @@ NX_TEST(nativeBlueprintInlineInputsRunOnRealEngine)
 }
 
 #ifdef NX_DESKTOP_BLUEPRINT
+NX_TEST(nativeProjectPickerPreservesNamesAndCreatesUniqueDefaults)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.workspaceFiles=true;
+    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Home\"}";
+    r.platform.files["showcase/main/main.as"]="class Home : Screen {}";
+    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.step(3);r.screens.setDevelopmentPaused(true);
+    BlueprintWorkspace studio;studio.open(r.services,true);
+    auto& state=r.platform.state;state.hasMouse=true;
+    const auto frame=[&]()
+    {
+        r.assets.finish();r.input.update(state,1.f/60);r.platform.now+=1.0/60;
+        studio.update(r.services);studio.checkpoint(r.services);
+        r.device->beginFrame({});r.canvas.begin();studio.draw(r.canvas);r.canvas.end();r.device->endFrame();
+    };
+    const auto click=[&](float x,float y)
+    {state.mouseX=x;state.mouseY=y;state.mouseButtons[0]=true;frame();state.mouseButtons[0]=false;frame();};
+    const auto type=[&](const char* value)
+    {for(const char* ch=value;*ch;++ch){state.type(static_cast<u32>(*ch));frame();}};
+    const auto enter=[&](){state.type(13);frame();};
+    const auto library=[&](){click(77,18);click(77,48);click(140,234);};
+    frame();click(140,234);click(420,252);type("Range Study");
+    // Focusing the name, changing a starter/filter, and visiting another page
+    // must preserve the user's draft. Creation still uses the selected starter.
+    click(900,592);click(790,252);click(870,181);click(790,354);
+    click(140,186);click(140,234);click(360,181);
+    click(926,528);click(926,528);click(420,252); // Terrain remains a full card on the last page.
+    click(854,528);click(854,528);click(420,252);enter();
+    const std::string authored="own/blueprint-project-Range Study.bp.json";
+    NX_EXPECT(r.platform.files.count(authored)==1);
+    if(!r.platform.files.count(authored)){studio.close(r.services);return;}
+    BlueprintDocument doc;std::string error;
+    NX_EXPECT(doc.load(r.platform.files[authored].data(),r.platform.files[authored].size(),error));
+    NX_EXPECT(doc.name=="Range Study"&&doc.visualAssets().empty());
+    library();click(420,252);enter();
+    const std::string first="own/blueprint-project-My Project.bp.json";
+    NX_EXPECT(r.platform.files.count(first)==1);
+    const auto original=r.platform.files[first];
+    library();click(420,252);enter();
+    NX_EXPECT(r.platform.files.count("own/blueprint-project-My Project 2.bp.json")==1&&r.platform.files[first]==original);
+    library();click(420,252);type("Bad/Name");enter();
+    NX_EXPECT(!r.platform.files.count("own/blueprint-project-Bad/Name.bp.json"));
+    state.keys[static_cast<size_t>(Key::Control)]=true;state.keys[static_cast<size_t>(Key::A)]=true;frame();
+    state.keys[static_cast<size_t>(Key::Control)]=false;state.keys[static_cast<size_t>(Key::A)]=false;frame();
+    type("Corrected");click(1100,592);
+    NX_EXPECT(r.platform.files.count("own/blueprint-project-Corrected.bp.json")==1);
+    library();click(420,252);type(std::string(64,'W').c_str());
+    // A long accepted name scrolls with its caret. Clicking the visible end
+    // must account for that scroll, then edit the actual end of the name.
+    click(946,592);state.type(8);frame();type("Z");enter();
+    NX_EXPECT(r.platform.files.count("own/blueprint-project-"+std::string(63,'W')+"Z.bp.json")==1);
+    studio.close(r.services);
+}
+
 NX_TEST(nativeBlueprintWorkspaceAuthorsSavesAndRunsThroughMouseAndKeyboard)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
@@ -2571,6 +2640,12 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     const u32 hero=world.findNamed("Player"),marker=world.findNamed("Orange marker");
     NX_EXPECT(hero&&marker);if(!hero||!marker)return;
     NX_EXPECT(world.findNamed("Training blaster")&&world.findNamed("Range target A")&&world.findNamed("Traversal platform"));
+    NX_EXPECT(doc.visualAssets().size()==49);
+    const auto floor=world.findNamed("Arena floor"),apron=world.findNamed("Range apron"),frame=world.findNamed("Range target frame A");
+    const auto* floorFinish=world.space().getAppearance(floor);
+    NX_EXPECT(floorFinish&&floorFinish->material&&std::abs(floorFinish->rough-0.82f)<0.01f);
+    NX_EXPECT(apron&&frame&&!world.space().getCollider(apron)&&!world.space().getCollider(frame));
+    NX_EXPECT(world.findNamed("West canopy")&&world.findNamed("Traversal edge upper"));
     NX_EXPECT(source.find("Space::pick(")!=std::string::npos&&source.find("bp_fn_UpdateWeapon(")!=std::string::npos&&source.find("bp_fn_UpdateWeaponState(")!=std::string::npos);
     NX_EXPECT(source.find("Input::padTriggers(")!=std::string::npos);
     r.platform.state.keys[static_cast<size_t>(Key::F)]=true;r.step(6);r.platform.state.keys[static_cast<size_t>(Key::F)]=false;r.step(2);
@@ -4318,7 +4393,21 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
         r.platform.files["project/main/screen.json"]="{\"title\":\"Template\"}";r.platform.files["project/main/main.as"]=source;
         if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}r.step(120);
         NX_EXPECT(!r.screens.failed()&&r.services.world);if(!r.services.world)return;auto& world=*r.services.world;
-        if(id=="third-person"){const auto hero=world.findNamed("Player");const auto* spatial=world.space().getSpatial(hero);NX_EXPECT(spatial!=nullptr);if(!spatial)return;const auto eye=world.space().cameraPlace();NX_EXPECT(std::abs(eye.z-spatial->place.z-5.f)<0.2f);}
+        if(id=="third-person")
+        {
+            const auto hero=world.findNamed("Player");const auto* spatial=world.space().getSpatial(hero);NX_EXPECT(spatial!=nullptr);if(!spatial)return;
+            const auto eye=world.space().cameraPlace();NX_EXPECT(std::abs(eye.z-spatial->place.z-5.f)<0.2f&&std::abs(eye.x-spatial->place.x-0.9f)<0.05f);
+            Vec2 head{};NX_EXPECT(world.space().toScreen(spatial->place+Vec3(0,1.55f,0),head)&&head.x<585.f);
+            // A narrow target on the rendered center ray would be missed by
+            // the former unshifted weapon origin. Keep shot and aim framing aligned.
+            const auto target=world.findNamed("Range target A");auto* targetPlace=world.space().getSpatial(target);NX_EXPECT(targetPlace!=nullptr);if(!targetPlace)return;
+            targetPlace->place=eye+world.space().rayThrough({640,360})*9.f;r.step(2);
+            r.platform.state.keys[static_cast<size_t>(Key::Shift)]=true;r.step(2);
+            Vec2 targetScreen{};NX_EXPECT(world.space().toScreen(world.space().getSpatial(target)->place,targetScreen)&&std::abs(targetScreen.x-640.f)<1.f&&std::abs(targetScreen.y-360.f)<1.f);
+            NX_EXPECT(world.space().toScreen(world.space().getSpatial(hero)->place+Vec3(0,1.55f,0),head)&&head.x<585.f);
+            r.platform.state.keys[static_cast<size_t>(Key::F)]=true;r.step(6);r.platform.state.keys[static_cast<size_t>(Key::F)]=false;r.platform.state.keys[static_cast<size_t>(Key::Shift)]=false;r.step(2);
+            const auto* hit=world.space().getAppearance(target);NX_EXPECT(!r.screens.failed()&&hit&&hit->color.g>hit->color.r);
+        }
         else if(id=="cinematic")
         {
             const auto boss=world.findNamed("Boss");
@@ -4326,6 +4415,12 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
             r.step(300);NX_EXPECT(!r.screens.failed());
             const auto* appearance=world.space().getAppearance(boss);
             NX_EXPECT(appearance&&appearance->material&&std::abs(appearance->metal-0.65f)<0.01f&&std::abs(appearance->rough-0.28f)<0.01f);
+            NX_EXPECT(world.findNamed("Sentinel visor")&&world.findNamed("Stage crown"));
+            const auto endView=world.space().cameraPlace();
+            r.platform.state.keys[static_cast<size_t>(Key::Space)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Space)]=false;r.step(2);
+            const auto* restarted=world.space().getAppearance(boss);
+            NX_EXPECT(!r.screens.failed()&&restarted&&restarted->glow==0&&(world.space().cameraPlace()-endView).length()>1.f);
+            r.step(125);const auto* revealed=world.space().getAppearance(boss);NX_EXPECT(revealed&&revealed->glow>0.3f);
         }
         else
         {
@@ -4339,8 +4434,29 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
             r.platform.state.keys[static_cast<size_t>(Key::W)]=true;r.step(45);
             r.platform.state.keys[static_cast<size_t>(Key::W)]=false;r.step(5);
             NX_EXPECT(!r.screens.failed()&&world.space().getSpatial(hero)->place.z<start.z-0.2f);
+            const auto* playerFinish=world.space().getAppearance(hero);NX_EXPECT(playerFinish&&playerFinish->material);
+            const auto apron=world.findNamed("Course apron");NX_EXPECT(apron&&!world.space().getCollider(apron)&&world.findNamed("Tower window band"));
+            const auto gateOne=world.findNamed("Gate header"),gateTwo=world.findNamed("Second gate header"),gateFinish=world.findNamed("Finish header");
+            const auto atGate=[&](float z)
+            {
+                world.space().getSpatial(hero)->place=Vec3(0,id=="flight"?3.f:1.f,z);
+                if(auto* body=world.space().getBody(hero))body->velocity=Vec3();
+                r.step(2);
+            };
+            // A later gate cannot be completed before the amber gate. The
+            // visible headers reflect the same authored state as the HUD.
+            r.platform.state.keys[static_cast<size_t>(Key::Shift)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Shift)]=false;r.step(2);
+            atGate(-25);
+            const auto* skipped=world.space().getAppearance(gateTwo);NX_EXPECT(skipped&&skipped->color.r<skipped->color.b);
+            atGate(-8);
+            const auto* firstGate=world.space().getAppearance(gateOne);const auto* nextGate=world.space().getAppearance(gateTwo);
+            NX_EXPECT(firstGate&&nextGate&&firstGate->color.g>firstGate->color.r&&nextGate->color.r>nextGate->color.g);
+            atGate(-25);atGate(-30);
+            for(u32 gateId:{gateOne,gateTwo,gateFinish}){const auto* done=world.space().getAppearance(gateId);NX_EXPECT(done&&done->color.g>done->color.r);}
             r.platform.state.keys[static_cast<size_t>(Key::Shift)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Shift)]=false;r.step(3);
             NX_EXPECT(!r.screens.failed()&&std::abs(world.space().getSpatial(hero)->place.z)<0.25f);
+            const auto* resetGate=world.space().getAppearance(gateOne);const auto* waitingGate=world.space().getAppearance(gateTwo);
+            NX_EXPECT(resetGate&&waitingGate&&resetGate->color.r>resetGate->color.g&&waitingGate->color.r<waitingGate->color.b);
         }
         NX_EXPECT(blueprintExportPackage(r.platform,doc,"extra-template.bp.zip",error));BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"extra-template.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
     }
@@ -4467,6 +4583,18 @@ NX_TEST(nativeTerrainLabTemplateStreamsAndInstances)
     auto& world=*r.services.world;auto& space=world.space();
     const auto actor=world.findNamed("Boulder instances");const auto* a=actor?space.getAppearance(actor):nullptr;
     NX_EXPECT(a&&a->copies&&a->copies->each.count()==144&&space.copyDetail()&&space.hasLand());
+    if(a&&a->copies&&a->copies->each.count()==144)
+    {
+        const auto& first=a->copies->each[0].world;const auto& second=a->copies->each[1].world;
+        const auto firstAt=first.transformPoint(Vec3()),secondAt=second.transformPoint(Vec3());
+        const float firstHeight=first.transformDirection(Vec3(0,1,0)).length();
+        const float secondHeight=second.transformDirection(Vec3(0,1,0)).length();
+        // The visible terrain interpolates the continuous source at 2 m
+        // spacing; its sampled surface stays within 4 cm of these roots.
+        NX_EXPECT(std::abs(firstAt.y-space.heightAt(firstAt.x,firstAt.z)-firstHeight*0.5f)<0.04f);
+        NX_EXPECT(std::abs(secondAt.y-space.heightAt(secondAt.x,secondAt.z)-secondHeight*0.5f)<0.04f);
+        NX_EXPECT(std::abs(firstHeight-secondHeight)>0.05f&&std::abs(firstAt.z-secondAt.z)>0.1f);
+    }
     NX_EXPECT(std::abs(space.heightAt(0,0)-4.f)<0.01f);
     const auto north=space.groundColor(0,20),south=space.groundColor(0,-20);
     NX_EXPECT(north.g>north.r&&south.r>south.g);

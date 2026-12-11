@@ -39,12 +39,18 @@
 - (nx::StudioPanelCommand)update:(const nx::StudioPanelView&)newView;
 - (void)rebuild;
 - (void)layout;
+- (void)applyPalette;
 - (void)submit:(id)sender;
 @end
 
 static NSString* studioString(const std::string& s)
 {
     NSString* converted=[NSString stringWithUTF8String:s.c_str()];return converted?converted:@"";
+}
+static NSColor* studioPanelColor(nx::u32 rgb)
+{
+    return [NSColor colorWithSRGBRed:static_cast<CGFloat>((rgb>>16)&255u)/255.0
+        green:static_cast<CGFloat>((rgb>>8)&255u)/255.0 blue:static_cast<CGFloat>(rgb&255u)/255.0 alpha:1.0];
 }
 @implementation NXStudioPanelController
 - (BOOL)open:(const nx::StudioPanelView&)newView
@@ -55,19 +61,34 @@ static NSString* studioString(const std::string& s)
         backing:NSBackingStoreBuffered defer:NO];
     if(!panel)return NO;
     [panel setReleasedWhenClosed:NO];[panel setDelegate:self];[panel setMinSize:NSMakeSize(360,300)];[panel setTitle:studioString(newView.title)];
-    if(@available(macOS 10.14,*))[panel setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
-    [panel setBackgroundColor:[NSColor colorWithSRGBRed:0.075 green:0.105 blue:0.155 alpha:1.0]];
     NSView* content=[panel contentView];
     help=[[NSTextField alloc] initWithFrame:NSZeroRect];[help setEditable:NO];[help setBezeled:NO];[help setDrawsBackground:NO];[help setSelectable:YES];
     search=[[NSTextField alloc] initWithFrame:NSZeroRect];[[search cell] setPlaceholderString:@"Search this panel..."];[search setDelegate:self];
     scroll=[[NSScrollView alloc] initWithFrame:NSZeroRect];[scroll setHasVerticalScroller:YES];[scroll setHasHorizontalScroller:YES];
-    table=[[NSTableView alloc] initWithFrame:NSZeroRect];[table setDataSource:self];[table setDelegate:self];[table setTarget:self];[table setDoubleAction:@selector(submit:)];[table setUsesAlternatingRowBackgroundColors:YES];
+    table=[[NSTableView alloc] initWithFrame:NSZeroRect];[table setDataSource:self];[table setDelegate:self];[table setTarget:self];[table setDoubleAction:@selector(submit:)];[table setSelectionHighlightStyle:NSTableViewSelectionHighlightStyleNone];
     NSTableColumn* column=[[NSTableColumn alloc] initWithIdentifier:@"item"];[column setTitle:@"Item"];[column setWidth:460];[column setEditable:NO];[table addTableColumn:column];[column release];[scroll setDocumentView:table];
     value=[[NSTextField alloc] initWithFrame:NSZeroRect];[[value cell] setPlaceholderString:@"Select an item to edit"];
     activate=[[NSButton alloc] initWithFrame:NSZeroRect];[activate setBezelStyle:NSBezelStyleRounded];[activate setTarget:self];[activate setAction:@selector(submit:)];
     apply=[[NSButton alloc] initWithFrame:NSZeroRect];[apply setTitle:@"Apply value"];[apply setBezelStyle:NSBezelStyleRounded];[apply setTarget:self];[apply setAction:@selector(submit:)];
     for(NSView* item in @[help,search,scroll,value,activate,apply])[content addSubview:item];
-    view=newView;pending={};[help setStringValue:studioString(view.help)];[activate setTitle:studioString(view.action)];[self layout];[self rebuild];[panel makeKeyAndOrderFront:nil];return YES;
+    view=newView;pending={};[self applyPalette];[help setStringValue:studioString(view.help)];[activate setTitle:studioString(view.action)];[self layout];[self rebuild];[panel makeKeyAndOrderFront:nil];return YES;
+}
+- (void)applyPalette
+{
+    if(@available(macOS 10.14,*))[panel setAppearance:[NSAppearance appearanceNamed:(view.palette.dark?NSAppearanceNameDarkAqua:NSAppearanceNameAqua)]];
+    [panel setBackgroundColor:studioPanelColor(view.palette.background)];[help setTextColor:studioPanelColor(view.palette.muted)];
+    [table setBackgroundColor:studioPanelColor(view.palette.background)];[scroll setBackgroundColor:studioPanelColor(view.palette.background)];
+    for(NSTextField* field in @[search,value])
+    {
+        [field setDrawsBackground:YES];[field setBackgroundColor:studioPanelColor(view.palette.field)];[field setTextColor:studioPanelColor(view.palette.text)];
+    }
+    NSResponder* responder=[panel firstResponder];
+    if([responder isKindOfClass:[NSTextView class]])
+    {
+        NSTextView* editor=(NSTextView*)responder;
+        [editor setTextColor:studioPanelColor(view.palette.text)];[editor setInsertionPointColor:studioPanelColor(view.palette.text)];[editor setBackgroundColor:studioPanelColor(view.palette.field)];
+    }
+    [[panel contentView] setNeedsDisplay:YES];[table setNeedsDisplay:YES];
 }
 - (void)layout
 {
@@ -88,6 +109,15 @@ static NSString* studioString(const std::string& s)
     (void)sender;(void)column;if(rowIndex<0||static_cast<size_t>(rowIndex)>=visible.size())return @"";
     const auto& item=view.rows[visible[static_cast<size_t>(rowIndex)]];
     return studioString(item.label+(item.value.empty()?"":" = "+item.value));
+}
+- (void)tableView:(NSTableView*)sender willDisplayCell:(id)cell forTableColumn:(NSTableColumn*)column row:(NSInteger)rowIndex
+{
+    (void)column;
+    if([cell isKindOfClass:[NSTextFieldCell class]])
+    {
+        const auto background=[sender isRowSelected:rowIndex]?view.palette.selected:rowIndex%2?view.palette.field:view.palette.background;
+        [cell setDrawsBackground:YES];[cell setBackgroundColor:studioPanelColor(background)];[cell setTextColor:studioPanelColor(view.palette.text)];
+    }
 }
 - (void)tableViewSelectionDidChange:(NSNotification*)notification
 {
@@ -122,8 +152,9 @@ static NSString* studioString(const std::string& s)
     if(result.action==nx::StudioPanelAction::Close)return result;
     if(view.context!=newView.context)selected.clear();
     const bool changed=view.context!=newView.context||view.rows!=newView.rows||view.enabled!=newView.enabled||view.action!=newView.action;
+    const bool recolor=view.palette!=newView.palette;
     if(view.help!=newView.help)[help setStringValue:studioString(newView.help)];if(view.action!=newView.action)[activate setTitle:studioString(newView.action)];
-    view=newView;if(changed)[self rebuild];return result;
+    view=newView;if(recolor)[self applyPalette];if(changed)[self rebuild];return result;
 }
 - (void)dealloc
 {
