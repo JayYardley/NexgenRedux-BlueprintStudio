@@ -2812,6 +2812,26 @@ NX_TEST(nativeSceneMultiPropertyAtomicAndMaterial)
     NX_EXPECT(doc.visualActorSource(id,after,error)&&after.find("shine")!=std::string::npos&&after.find("color")!=std::string::npos);
 }
 
+NX_TEST(nativeTypedInspectorAtomicEdits)
+{
+    BlueprintDocument doc;doc.create();std::string error,before,after;
+    NX_EXPECT(doc.addNode(0,"spawn:box",340,60,error));
+    NX_EXPECT(doc.setInputValue(0,1,"size","2,2,2",error)&&doc.serialize(before,error));
+    const auto revision=doc.revision();
+    NX_EXPECT(!doc.editNodeValues(0,1,{{"place","1,2,3"},{"color","0.2,,0.6,1"}},nullptr,error,nullptr,nullptr,nullptr,{"size"}));
+    NX_EXPECT(doc.revision()==revision&&doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.editNodeValues(0,1,{{"place","1,2,3"},{"color","0.2,0.4,0.6,1"}},nullptr,error,nullptr,nullptr,nullptr,{"size"}));
+    NX_EXPECT(doc.graphs[0].nodes[1].values.size()==2);
+    NX_EXPECT(doc.undo()&&doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.addNode(0,"api:Windows:Windows::set_titleLook:TitleLook",600,60,error));
+    NX_EXPECT(doc.editNodeValues(0,2,{{"value","TitleDark"}},nullptr,error));
+    NX_EXPECT(!doc.editNodeValues(0,2,{{"value","BackdropMica"}},nullptr,error));
+    NX_EXPECT(doc.graphs[0].nodes[2].values.size()==1&&doc.graphs[0].nodes[2].values[0].value=="TitleDark");
+    NX_EXPECT(doc.addNode(0,"literal:bool",800,60,error));
+    const std::string yes="true",invalid="yes";
+    NX_EXPECT(doc.editNodeValues(0,3,{},&yes,error)&&doc.graphs[0].nodes[3].ref=="true");
+    NX_EXPECT(!doc.editNodeValues(0,3,{},&invalid,error)&&doc.graphs[0].nodes[3].ref=="true");
+}
 NX_TEST(nativeNodeStagedInputReset)
 {
     BlueprintDocument doc;doc.create();std::string error,before,after;

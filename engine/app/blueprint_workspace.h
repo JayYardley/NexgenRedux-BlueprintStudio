@@ -836,8 +836,14 @@ namespace nx
         size_t m_inspectorFirst=0,m_inspectorRow=static_cast<size_t>(-1);
         std::vector<InputDetail> m_inspectorRows;
         std::vector<std::string> m_inspectorDraft;
+        std::vector<std::vector<std::string>> m_inspectorComponents,m_inspectorChoices;
         std::vector<bool> m_inspectorChanged,m_inspectorReset;
-        bool m_inspectorReplace=false,m_inspectorLiteral=false;
+        size_t m_inspectorAxis=0,m_inspectorChoiceFirst=0,m_inspectorChoiceIndex=0,m_inspectorRevision=0;
+        bool m_inspectorReplace=false,m_inspectorLiteral=false,m_inspectorMenu=false;
+        float inspectorMenuTop() const;
+        void openInspectorChoices();
+        void chooseInspectorValue(size_t choice);
+        void focusInspectorRow(size_t row,size_t axis=0);
         unsigned m_inspectorColour=0,m_commentColour=0,m_pinColour=0;
         bool m_rgbOpen=false,m_rgbReplace=true,m_rgbApplied=false;
         float m_rgbAlpha=1.f;

@@ -11239,6 +11239,42 @@ namespace nx
         c.roundRect(640,565,120,38,4,studioAction);c.text(*m_font,"Apply",700,574,text,Align::Center);
         c.roundRect(770,565,120,38,4,studioRaised);c.text(*m_font,"Cancel",830,574,text,Align::Center);
     }
+    float BlueprintWorkspace::inspectorMenuTop() const
+    {
+        if(m_inspectorRow>=m_inspectorChoices.size()||m_inspectorRow<m_inspectorFirst)return 156.f;
+        const auto count=static_cast<unsigned>(std::min<size_t>(6,m_inspectorChoices[m_inspectorRow].size()));
+        const float y=160.f+44.f*static_cast<float>(m_inspectorRow-m_inspectorFirst);
+        return std::clamp(comboMenuTop(y,32,count,552.f),156.f,552.f-comboRowHeight*count);
+    }
+    void BlueprintWorkspace::focusInspectorRow(size_t row,size_t axis)
+    {
+        if(row>=m_inspectorRows.size()||!m_inspectorRows[row].editable)return;
+        m_inspectorRow=row;m_inspectorAxis=axis;m_inspectorReplace=true;m_inspectorMenu=false;
+        if(row<m_inspectorFirst||row>=m_inspectorFirst+9)
+            m_inspectorFirst=std::min(row,m_inspectorRows.size()>9?m_inspectorRows.size()-9:0);
+    }
+    void BlueprintWorkspace::openInspectorChoices()
+    {
+        if(m_inspectorRow>=m_inspectorChoices.size())return;
+        const auto& choices=m_inspectorChoices[m_inspectorRow];
+        if(choices.empty())return;
+        const auto selected=std::find(choices.begin(),choices.end(),m_inspectorDraft[m_inspectorRow]);
+        m_inspectorChoiceIndex=selected==choices.end()?0:static_cast<size_t>(selected-choices.begin());
+        m_inspectorChoiceFirst=std::min(m_inspectorChoiceIndex,choices.size()>6?choices.size()-6:0);
+        m_inspectorMenu=true;
+    }
+    void BlueprintWorkspace::chooseInspectorValue(size_t choice)
+    {
+        if(m_inspectorRow>=m_inspectorChoices.size()||choice>=m_inspectorChoices[m_inspectorRow].size())return;
+        auto& value=m_inspectorDraft[m_inspectorRow];
+        const auto& selected=m_inspectorChoices[m_inspectorRow][choice];
+        if(value!=selected||m_inspectorReset[m_inspectorRow])
+        {
+            value=selected;m_inspectorChanged[m_inspectorRow]=true;m_inspectorReset[m_inspectorRow]=false;
+            m_status=m_inspectorRows[m_inspectorRow].name+" staged. Apply commits all edits.";
+        }
+        m_inspectorMenu=false;
+    }
     void BlueprintWorkspace::beginNodeEditor(size_t node,Input& input)
     {
         if(m_graph>=m_document.graphs.size()||node>=m_document.graphs[m_graph].nodes.size())return;
@@ -11249,20 +11285,52 @@ namespace nx
         m_inspectorRows.insert(m_inspectorRows.begin(),InputDetail{"Comment","text",n.comment,"Node",true});
         m_inspectorRows.insert(m_inspectorRows.begin(),InputDetail{"Display name","text",m_document.nodeDisplayName(m_graph,n),"Shared",true});
         m_inspectorColour=n.colour;m_inspectorColourChanged=false;
-        m_inspectorDraft.clear();for(const auto& row:m_inspectorRows)m_inspectorDraft.push_back(row.origin=="Required"||row.value=="Event delta time"||row.value=="Native default"?"":row.value);
+        m_inspectorDraft.clear();m_inspectorComponents.clear();m_inspectorChoices.clear();
+        for(const auto& row:m_inspectorRows)
+        {
+            const bool unknown=row.origin=="Required"||row.value=="Event delta time"||row.value=="Native default";
+            m_inspectorDraft.push_back(unknown?"":row.value);
+            std::vector<std::string> parts,choices;
+            if(row.editable)
+            {
+                const auto labels=blueprintInputComponentLabels(row.type);
+                if(!labels.empty()&&!blueprintInputComponents(row.type,m_inspectorDraft.back(),parts))
+                    parts.assign(labels.size(),""); // A required or unresolved value is not a fabricated zero.
+                choices=row.type=="bool"?std::vector<std::string>{"true","false"}:blueprintEnumChoices(row.type);
+            }
+            m_inspectorComponents.push_back(std::move(parts));m_inspectorChoices.push_back(std::move(choices));
+        }
         m_inspectorChanged.assign(m_inspectorRows.size(),false);m_inspectorReset.assign(m_inspectorRows.size(),false);m_inspectorFirst=0;m_inspectorRow=static_cast<size_t>(-1);
-        m_focus=15;input.setTyping(true);m_status="Apply changes together. Reset restores the input default. Connected inputs are read-only.";NX_INFO("Blueprint Studio: Edit Node opened");
+        m_inspectorAxis=m_inspectorChoiceFirst=m_inspectorChoiceIndex=0;m_inspectorMenu=false;m_inspectorRevision=m_document.revision();
+        m_focus=15;input.setTyping(true);m_status="Tab moves through fields. Space opens a focused choice. Apply commits edits together.";NX_INFO("Blueprint Studio: Edit Node opened");
     }
     bool BlueprintWorkspace::applyNodeEditor(Input& input)
     {
+        if(m_document.revision()!=m_inspectorRevision)
+        {m_status="Document changed. Reopen Edit Node before applying.";return false;}
         std::vector<BlueprintDocument::InputValue> values;std::vector<std::string> resets;const std::string* literalValue=nullptr;
         for(size_t i=2;i<m_inspectorRows.size();++i)if(m_inspectorChanged[i])
         {
+            if(!m_inspectorReset[i]&&!m_inspectorComponents[i].empty())
+            {
+                std::vector<std::string> checked;
+                if(!blueprintInputComponents(m_inspectorRows[i].type,m_inspectorDraft[i],checked))
+                {
+                    focusInspectorRow(i);
+                    m_status=m_inspectorRows[i].name+": enter every finite numeric component, or reset the input.";
+                    return false;
+                }
+            }
             if(i==2&&m_inspectorLiteral)literalValue=&m_inspectorDraft[i];
             else if(m_inspectorReset[i])resets.push_back(m_inspectorRows[i].name);
             else values.push_back({m_inspectorRows[i].name,m_inspectorDraft[i]});
         }
-        if(!m_document.editNodeValues(m_graph,m_selection,values,literalValue,m_status,m_inspectorChanged[0]?&m_inspectorDraft[0]:nullptr,m_inspectorChanged[1]?&m_inspectorDraft[1]:nullptr,m_inspectorColourChanged?&m_inspectorColour:nullptr,resets))return false;
+        if(!m_document.editNodeValues(m_graph,m_selection,values,literalValue,m_status,m_inspectorChanged[0]?&m_inspectorDraft[0]:nullptr,m_inspectorChanged[1]?&m_inspectorDraft[1]:nullptr,m_inspectorColourChanged?&m_inspectorColour:nullptr,resets))
+        {
+            for(size_t i=2;i<m_inspectorRows.size();++i)
+                if(m_inspectorChanged[i]&&m_status.rfind(m_inspectorRows[i].name+":",0)==0){focusInspectorRow(i);break;}
+            return false;
+        }
         m_focus=0;input.setTyping(false);clearWire();rebuildPins();filterCatalogue();m_diagnostic={};m_status="Node edits applied.";return true;
     }
     bool BlueprintWorkspace::removeSelectedNode(Input& input)
@@ -14563,6 +14631,7 @@ namespace nx
             if(m_focus==27){if(m_deviceWatchEditing){m_deviceWatchEditing=false;input.setTyping(false);return;}m_deviceAddressEditing=false;input.setTyping(false);m_focus=24;return;}
             if(m_focus==22&&m_sceneNaming){m_sceneNaming=false;input.setTyping(false);return;}
             if(m_focus==6&&m_inputEnumMenu){m_inputEnumMenu=false;return;}
+            if(m_focus==15&&m_inspectorMenu){m_inspectorMenu=false;return;}
             if(m_focus){const bool save=m_focus==5;if(m_focus==25){m_deleteSelection.clear();m_skipDeleteConfirmation=false;}m_focus=0;input.setTyping(false);if(save)restoreSaveOrigin();m_status="Input cancelled.";return;}
             if(m_marquee){m_marquee=false;m_selectedNodes=m_marqueeBase;m_selection=m_selectedNodes.empty()?static_cast<size_t>(-1):m_selectedNodes.back();m_left=input.raw().mouseButtons[0];return;}
             if(m_minimapDragging){m_minimapDragging=false;return;}
@@ -15395,7 +15464,7 @@ namespace nx
             m_left=left;return;
         }
         if(m_rgbOpen&&(m_focus==15||m_focus==11||m_focus==6)){auto& colour=m_focus==15?m_inspectorColour:m_focus==11?m_commentColour:m_pinColour;const auto before=colour;updateRGB(input,x,y,left,click,colour);if(m_focus==15&&colour!=before)m_inspectorColourChanged=true;if(m_focus==6&&!m_rgbOpen&&m_rgbApplied){blueprintInputComponents("Color",colour?blueprintRGBHex(colour):"FFFFFF",m_inputComponents);m_inputComponents[3]=std::to_string(m_rgbAlpha);}m_left=left;return;}
-        if(click&&((m_focus==10&&!in(x,y,150,100,1130,625))||(m_focus==17&&!in(x,y,210,100,1070,620))||(m_focus==15&&!in(x,y,160,68,1140,652))||(m_focus==6&&!in(x,y,340,226,940,m_inputChoices.empty()?450.f:628.f))||(m_focus==5&&!in(x,y,340,240,940,445))||(m_focus==9&&!in(x,y,200,226,1080,466))||(m_focus>=11&&m_focus<=14&&!in(x,y,260,230,1020,450))))
+        if(click&&((m_focus==10&&!in(x,y,150,100,1130,625))||(m_focus==17&&!in(x,y,210,100,1070,620))||(m_focus==15&&!m_inspectorMenu&&!in(x,y,160,68,1140,652))||(m_focus==6&&!in(x,y,340,226,940,m_inputChoices.empty()?450.f:628.f))||(m_focus==5&&!in(x,y,340,240,940,445))||(m_focus==9&&!in(x,y,200,226,1080,466))||(m_focus>=11&&m_focus<=14&&!in(x,y,260,230,1020,450))))
         {m_focus=0;input.setTyping(false);m_left=left;return;}
         if(m_focus==10)
         {
@@ -15560,9 +15629,38 @@ namespace nx
         }
         if(m_focus==15)
         {
+            const auto count=m_inspectorRows.size();
+            if(m_document.revision()!=m_inspectorRevision)
+            {m_inspectorMenu=false;m_focus=0;input.setTyping(false);m_status="Node property draft cancelled: document changed.";m_left=left;return;}
+            if(m_inspectorMenu&&m_inspectorRow<count)
+            {
+                const auto& choices=m_inspectorChoices[m_inspectorRow];
+                const size_t visible=std::min<size_t>(6,choices.size());
+                const float top=inspectorMenuTop();
+                if(input.wheel()<0&&m_inspectorChoiceFirst+visible<choices.size())++m_inspectorChoiceFirst;
+                if(input.wheel()>0&&m_inspectorChoiceFirst)--m_inspectorChoiceFirst;
+                if(click)
+                {
+                    if(in(x,y,425,top,905,top+comboRowHeight*visible))
+                        chooseInspectorValue(m_inspectorChoiceFirst+static_cast<size_t>((y-top)/comboRowHeight));
+                    else m_inspectorMenu=false;
+                }
+                else for(u32 i=0;i<input.typedCount();++i)
+                {
+                    const auto ch=input.typed(i);
+                    if(ch==13||ch==32){chooseInspectorValue(m_inspectorChoiceIndex);break;}
+                    if(ch==9&&!choices.empty())
+                    {
+                        m_inspectorChoiceIndex=(m_inspectorChoiceIndex+1)%choices.size();
+                        if(m_inspectorChoiceIndex<m_inspectorChoiceFirst)m_inspectorChoiceFirst=m_inspectorChoiceIndex;
+                        if(m_inspectorChoiceIndex>=m_inspectorChoiceFirst+visible)m_inspectorChoiceFirst=m_inspectorChoiceIndex-visible+1;
+                    }
+                }
+                m_left=left;return;
+            }
             if(click&&in(x,y,650,603,840,640)){removeSelectedNode(input);m_left=left;return;}
             if(click&&in(x,y,760,82,1104,116)){startRGB(m_inspectorColour?blueprintRGBHex(m_inspectorColour):"34577A");m_left=left;return;}
-            const auto count=m_inspectorRows.size();m_inspectorFirst=std::min(m_inspectorFirst,count>9?count-9:0);
+            m_inspectorFirst=std::min(m_inspectorFirst,count>9?count-9:0);
             if(input.wheel()<0&&m_inspectorFirst+9<count)++m_inspectorFirst;
             if(input.wheel()>0&&m_inspectorFirst)--m_inspectorFirst;
             if(click&&in(x,y,990,603,1120,640)){m_focus=0;input.setTyping(false);m_left=left;return;}
@@ -15570,16 +15668,25 @@ namespace nx
             if(click&&in(x,y,180,156,1100,552))
             {
                 const auto row=m_inspectorFirst+static_cast<size_t>((y-156)/44);
-                if(row<count&&m_inspectorRows[row].origin=="Connected"&&x>=1025)
+                const float yy=156.f+44.f*static_cast<float>(row-m_inspectorFirst);
+                if(row<count&&m_inspectorRows[row].origin=="Connected"&&in(x,y,1025,yy+5,1095,yy+35))
                 {followInputSource(m_selection,m_inspectorRows[row].name,input);m_left=left;return;}
                 if(row<count&&m_inspectorRows[row].editable)
                 {
-                    if(x>=1025&&((row<2)||(row>=2&&!(m_inspectorLiteral&&row==2)&&m_inspectorRows[row].origin=="Custom")))
+                    if(in(x,y,1025,yy+5,1095,yy+35)&&((row<2)||(!(m_inspectorLiteral&&row==2)&&row>=2&&m_inspectorRows[row].origin=="Custom")))
                     {
                         m_inspectorDraft[row].clear();m_inspectorChanged[row]=true;m_inspectorReset[row]=row>=2;
+                        for(auto& part:m_inspectorComponents[row])part.clear();
                         m_inspectorRow=static_cast<size_t>(-1);m_status="Reset staged. Apply commits; Cancel discards.";
                     }
-                    else{m_inspectorRow=row;m_inspectorReplace=true;}
+                    else if(in(x,y,425,yy+4,905,yy+36))
+                    {
+                        const auto& parts=m_inspectorComponents[row];
+                        const size_t axis=parts.empty()?0:std::min(parts.size()-1,static_cast<size_t>((x-425)/(480.f/static_cast<float>(parts.size()))));
+                        focusInspectorRow(row,axis);
+                        if(!m_inspectorChoices[row].empty()){openInspectorChoices();m_left=left;return;}
+                    }
+                    else if(x<425)focusInspectorRow(row);
                 }
             }
             for(u32 i=0;i<input.typedCount();++i)
@@ -15588,18 +15695,41 @@ namespace nx
                 if(ch==13){applyNodeEditor(input);break;}
                 if(ch==9&&count)
                 {
-                    for(size_t n=0;n<count;++n){m_inspectorRow=m_inspectorRow<count?(m_inspectorRow+1)%count:0;if(m_inspectorRows[m_inspectorRow].editable){m_inspectorReplace=true;if(m_inspectorRow<m_inspectorFirst||m_inspectorRow>=m_inspectorFirst+9)m_inspectorFirst=std::min(m_inspectorRow,count>9?count-9:0);break;}}
+                    if(m_inspectorRow<count&&m_inspectorAxis+1<m_inspectorComponents[m_inspectorRow].size())
+                        focusInspectorRow(m_inspectorRow,m_inspectorAxis+1);
+                    else
+                    {
+                        size_t next=m_inspectorRow;
+                        for(size_t n=0;n<count;++n)
+                        {
+                            next=next<count?(next+1)%count:0;
+                            if(m_inspectorRows[next].editable){focusInspectorRow(next);break;}
+                        }
+                    }
                     continue;
                 }
                 if(m_inspectorRow>=count||!m_inspectorRows[m_inspectorRow].editable)continue;
-                auto& value=m_inspectorDraft[m_inspectorRow];
-                if(ch==8||ch>=32)
+                const auto row=m_inspectorRow;
+                if(!m_inspectorChoices[row].empty())
                 {
-                    if(m_inspectorReplace){value.clear();m_inspectorReplace=false;}
-                    if(ch==8&&!value.empty()){size_t end=value.size()-1;while(end&&(static_cast<unsigned char>(value[end])&0xc0)==0x80)--end;value.resize(end);}
-                    else if(ch>=32)appendCharacter(value,ch,4096);
-                    m_inspectorChanged[m_inspectorRow]=true;m_inspectorReset[m_inspectorRow]=false;
+                    if(ch==32){focusInspectorRow(row);openInspectorChoices();break;}
+                    continue;
                 }
+                auto& parts=m_inspectorComponents[row];
+                auto& value=parts.empty()?m_inspectorDraft[row]:parts[m_inspectorAxis];
+                if(ch==1){m_inspectorReplace=true;continue;}
+                const bool erase=ch==8||ch==127;
+                const bool append=ch>=32&&ch!=127&&(parts.empty()||(ch<128&&std::string("0123456789.eE+-").find(static_cast<char>(ch))!=std::string::npos));
+                if(!erase&&!append)continue;
+                if(m_inspectorReplace){value.clear();m_inspectorReplace=false;}
+                else if(erase&&!value.empty()){size_t end=value.size()-1;while(end&&(static_cast<unsigned char>(value[end])&0xc0)==0x80)--end;value.resize(end);}
+                if(append)appendCharacter(value,ch,parts.empty()?4096:64);
+                if(!parts.empty())
+                {
+                    auto& combined=m_inspectorDraft[row];combined.clear();
+                    for(size_t part=0;part<parts.size();++part){if(part)combined+=",";combined+=parts[part];}
+                }
+                m_inspectorChanged[row]=true;m_inspectorReset[row]=false;
             }
             m_left=left;return;
         }
@@ -17094,7 +17224,31 @@ namespace nx
                     c.rect(180,yy,920,40,studioPanel);
                     c.push();c.clip(190,yy,225,40);c.text(*m_font,row.name.c_str(),190,yy+2,text);c.text(*m_font,row.type.c_str(),190,yy+20,muted);c.pop();
                     if(row.editable)
-                        drawInspectorField(c,425,yy+4,480,32,m_inspectorReset[i]?"Default (on Apply)":m_inspectorDraft[i].empty()&&i==0?"Default title":m_inspectorDraft[i].empty()&&i==1?"Add comment...":m_inspectorDraft[i],i==m_inspectorRow,nullptr,in(m_studioPointerX,m_studioPointerY,425,yy+4,905,yy+36));
+                    {
+                        const auto& parts=m_inspectorComponents[i];
+                        const auto& choices=m_inspectorChoices[i];
+                        const bool active=i==m_inspectorRow;
+                        if(m_inspectorReset[i]&&!active)
+                            drawInspectorField(c,425,yy+4,480,32,"Default (on Apply)",false);
+                        else if(!parts.empty())
+                        {
+                            const auto labels=blueprintInputComponentLabels(row.type);
+                            const float cell=480.f/static_cast<float>(parts.size());
+                            for(size_t axis=0;axis<parts.size();++axis)
+                            {
+                                const float xx=425.f+cell*static_cast<float>(axis);
+                                const bool editing=active&&axis==m_inspectorAxis;
+                                drawInspectorField(c,xx,yy+4,cell-3,32,parts[axis].empty()&&!editing?"--":parts[axis],editing,labels[axis].c_str(),in(m_studioPointerX,m_studioPointerY,xx,yy+4,xx+cell-3,yy+36));
+                            }
+                        }
+                        else if(!choices.empty())
+                        {
+                            const auto& value=m_inspectorDraft[i];
+                            studioCombo(c,*m_font,425,yy+4,480,value.empty()?"Choose value...":row.type=="bool"?(value=="true"?"True":"False"):value,32);
+                            if(active)c.roundLine(425,yy+4,480,32,4,1.5f,accent);
+                        }
+                        else drawInspectorField(c,425,yy+4,480,32,m_inspectorDraft[i].empty()&&i==0?"Default title":m_inspectorDraft[i].empty()&&i==1?"Add comment...":m_inspectorDraft[i],active,nullptr,in(m_studioPointerX,m_studioPointerY,425,yy+4,905,yy+36));
+                    }
                     else {c.clip(430,yy,474,40);c.text(*m_font,row.value.c_str(),435,yy+11,muted);c.noClip();}
                     c.clip(920,yy,102,40);c.text(*m_font,m_inspectorReset[i]?"Reset pending":m_inspectorChanged[i]?"Modified":row.origin.c_str(),920,yy+10,muted);c.noClip();
                     if(row.editable&&(i<2||(!(m_inspectorLiteral&&i==2)&&i>=2&&row.origin=="Custom")))
@@ -17104,10 +17258,31 @@ namespace nx
                 }
                 if(m_inspectorRows.empty())c.text(*m_font,"This node has no editable literal inputs.",190,175,muted);
                 c.clip(180,556,920,40);c.paragraph(*m_font,m_status.c_str(),180,558,920,muted);c.noClip();
-                c.text(*m_font,"Enter = Apply | Escape = Cancel",180,615,muted);
+                c.text(*m_font,"Tab = Next field | Enter = Apply | Esc = Cancel",180,615,muted);
                 c.roundRect(650,603,190,37,4,studioAppearance::mix(studioRaised,studioDanger,.12f));c.text(*m_font,"Delete Node",745,611,text,Align::Center);
                 c.roundRect(850,603,130,37,4,studioAction);c.text(*m_font,"Apply",915,611,text,Align::Center);
                 c.roundRect(990,603,130,37,4,studioRaised);c.text(*m_font,"Cancel",1055,611,text,Align::Center);
+                if(m_inspectorMenu&&m_inspectorRow<m_inspectorRows.size())
+                {
+                    const auto& choices=m_inspectorChoices[m_inspectorRow];
+                    const float top=inspectorMenuTop();
+                    const auto limit=std::min(m_inspectorChoiceFirst+6,choices.size());
+                    c.roundRect(423,top-2,484,comboRowHeight*static_cast<float>(limit-m_inspectorChoiceFirst)+4,4,studioBorder);
+                    for(size_t i=m_inspectorChoiceFirst;i<limit;++i)
+                    {
+                        const float yy=top+comboRowHeight*static_cast<float>(i-m_inspectorChoiceFirst);
+                        const auto label=m_inspectorRows[m_inspectorRow].type=="bool"?(choices[i]=="true"?"True":"False"):choices[i];
+                        studioComboOption(c,*m_font,425,yy,480,label,m_inspectorDraft[m_inspectorRow]==choices[i],
+                            i==m_inspectorChoiceIndex||in(m_studioPointerX,m_studioPointerY,425,yy,905,yy+comboRowHeight));
+                    }
+                    if(choices.size()>6)
+                    {
+                        const float height=comboRowHeight*6;
+                        const float thumb=height*6.f/static_cast<float>(choices.size());
+                        c.rect(900,top,5,height,studioPanel);
+                        c.rect(900,top+(height-thumb)*static_cast<float>(m_inspectorChoiceFirst)/static_cast<float>(choices.size()-6),5,thumb,accent);
+                    }
+                }
             }
             else if(m_focus>=12&&m_focus<=14)
             {

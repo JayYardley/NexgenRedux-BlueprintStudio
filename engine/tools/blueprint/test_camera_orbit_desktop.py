@@ -215,6 +215,37 @@ def author_scene(process):
     connect(0,1,0,2,0)
     assert_authored(process, 0, 3, 2)
     capture("01-on-enter")
+    if timed:
+        # Edit actual native XYZ/RGBA inspector cells as one transaction.
+        # Undo must restore the exact recovery document, including defaults.
+        before = recovery.read_bytes()
+        _, nodes = geometry()
+        bx, by, bw, bz = nodes[2]
+        click(round(bx + bw * 0.5), round(by + 12 * bz))
+        opened = log.read_text(errors="replace").count("Edit Node opened")
+        click(1145, 610)
+        wait_for(lambda: log.read_text(errors="replace").count("Edit Node opened") > opened,
+                 "typed box inspector", process)
+        click(505, 304)
+        xdo("type", "--delay", 35, "2")
+        key("Tab")
+        xdo("type", "--delay", 35, "3")
+        key("Tab")
+        xdo("type", "--delay", 35, "4")
+        click(485, 392)
+        for i, part in enumerate(("0.2", "0.4", "0.6", "0.8")):
+            if i:
+                key("Tab")
+            xdo("type", "--delay", 35, part)
+        capture("01-typed-inspector")
+        assert recovery.read_bytes() == before
+        click(915, 621)
+        def typed_box_saved():
+            values = json.loads(recovery.read_text(encoding="utf-8"))["graphs"][0]["nodes"][2]["values"]
+            return values.get("place") == "2,3,4" and values.get("color") == "0.2,0.4,0.6,0.8"
+        wait_for(typed_box_saved, "apply vector and colour together", process)
+        key("ctrl+z")
+        wait_for(lambda: recovery.read_bytes() == before, "one-step typed inspector undo", process)
     operations["graph_switch"] += 1
     select_graph(1)
     if timed:
@@ -235,8 +266,21 @@ def author_scene(process):
         click(1145, 610)
         wait_for(lambda: "Edit Node opened" in log.read_text(errors="replace"), "node inspector opened", process)
         capture("02-input-inspector")
-        click(1055, 621)  # Cancel, not the header colour control.
+        # Loop is the ninth visible row. Its typed dropdown opens upward.
+        click(665, 528)
+        capture("02-bool-choices")
+        click(665, 476)  # True
+        click(1055, 621)  # Cancel staged choice.
         assert recovery.read_bytes() == before
+        click(1145, 610)
+        click(665, 528)
+        click(665, 476)
+        click(915, 621)
+        def loop_saved():
+            return json.loads(recovery.read_text(encoding="utf-8"))["graphs"][1]["nodes"][1]["values"].get("loop") == "true"
+        wait_for(loop_saved, "apply boolean choice", process)
+        key("ctrl+z")
+        wait_for(lambda: recovery.read_bytes() == before, "one-step boolean undo", process)
         operations["graph_switch"] += 1
         select_graph(2)
         right_add(500, 100, "render:space")

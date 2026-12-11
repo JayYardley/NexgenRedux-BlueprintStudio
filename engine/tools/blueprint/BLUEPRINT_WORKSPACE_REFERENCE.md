@@ -50,3 +50,7 @@ Acceptance: native mouse and keyboard regressions for search, editing, reset, in
 ### Connected graph navigation and discovery — development implementation
 
 P2 source navigation is now available through the node inspector, floating node details and input-pin menu, reusing existing graph history. P3 discovery now ranks native compatible catalogue entries using human-friendly synonyms and multiple terms; exact IDs and exact type matches remain prioritized. No runtime API/serialization changes. Continue with typed vector/enum controls in the full node inspector, selected actor/class navigation, validation hints and transactional insert-on-wire. Exact Windows and native desktop verification pending.
+
+### Full-node typed editing — development implementation
+
+P1 now extends the shared Studio field/combo style and native type metadata to the complete node inspector: separate vector/colour/quaternion components, bool/native enum dropdowns, keyboard traversal and staged resets. Stale-draft checks and native validation preserve atomic Apply and Undo. X11 timed orbit authoring adds real interaction coverage; exact Windows and visual/desktop acceptance pending. Continue with typed detached property controls, selection-aware actor/graph cross-navigation, and compatible transactional insert-on-wire.
