@@ -196,6 +196,7 @@ namespace nx
         // Linked actor definitions use native entity JSON and a parent-first hierarchy.
         bool createVisualActorChild(const std::string& parentId,std::string& id,std::string& error);
         bool resetVisualActorOverrides(const std::string& id,std::string& error,size_t component=0);
+        bool resetVisualActorProperty(const std::string& id,size_t component,const std::string& property,std::string& error);
         static bool supportsActorRootOverride(const std::string& property);
         bool hasActorRootOverride(const std::string& id,const std::string& property) const;
         bool resetActorRootOverride(const std::string& id,const std::string& property,std::string& error);
@@ -255,7 +256,7 @@ namespace nx
         bool appendTerrainStroke(size_t graph,size_t terrain,unsigned mode,const std::vector<Point>& points,float radius,float amount,const std::string& color,std::string& error);
         bool appendTerrainBrush(size_t graph,size_t terrain,unsigned mode,float x,float z,float radius,float amount,const std::string& color,std::string& error);
         bool setInputValue(size_t graph,size_t node,const std::string& pin,const std::string& value,std::string& error);
-        bool editNodeValues(size_t graph,size_t node,const std::vector<InputValue>& values,const std::string* literalValue,std::string& error,const std::string* displayName=nullptr,const std::string* comment=nullptr,const unsigned* colour=nullptr);
+        bool editNodeValues(size_t graph,size_t node,const std::vector<InputValue>& values,const std::string* literalValue,std::string& error,const std::string* displayName=nullptr,const std::string* comment=nullptr,const unsigned* colour=nullptr,const std::vector<std::string>& resetInputs={});
         bool disconnectNode(size_t graph,size_t node);
         bool moveConnection(size_t graph,size_t link,size_t node,const std::string& pin,bool output,std::string& error);
         std::string nodeDisplayName(size_t graph,const Node& node) const;

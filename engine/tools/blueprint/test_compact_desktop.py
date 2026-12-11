@@ -130,11 +130,12 @@ with log.open("wb") as output:
         wait_for(lambda:"Actor class preview ready" in log.read_text(errors="replace"),"actor preview")
         # Native full-screen class editor adds a child and edits separate X/Y/Z fields.
         click(110,989)
-        click(1666,218)
-        enter("2.5")
-        click(1764,218)
-        enter("1.25")
-        click(1862,218)
+        click(1666,250)
+        # Tab traverses the same draft across axes; one Enter commits all three.
+        xdo("type","--delay",70,"--","2.5")
+        key("Tab")
+        xdo("type","--delay",70,"--","1.25")
+        key("Tab")
         enter("-0.5")
         key("ctrl+s")
         def place():
@@ -145,9 +146,37 @@ with log.open("wb") as output:
         assert place()==[2.5,1.25,-0.5], place()
         shot("actor-1920.png")
         # Collapse and expand the Transform category without altering the asset.
-        click(1760,181)
+        click(1760,213)
         shot("actor-collapsed-details.png")
-        click(1760,181)
+        click(1760,213)
+        # A property search reveals collapsed groups and keeps the selection.
+        click(1750,125)
+        enter("Mass")
+        click(1750,192)
+        enter("5")
+        key("ctrl+s")
+        def child():
+            assets=json.loads(project.read_text())["visualAssets"]
+            actor=next(a for a in assets if a["kind"]=="actor")
+            return json.loads(actor["source"])["entities"][1]
+        wait_for(lambda:child().get("mass")==5,"inline actor mass")
+        # Reset removes the authored value instead of hard-coding a default.
+        click(1883,175)
+        key("ctrl+s")
+        wait_for(lambda:"mass" not in child(),"individual actor default")
+        key("ctrl+z")
+        key("ctrl+s")
+        wait_for(lambda:child().get("mass")==5,"actor property reset undo")
+        click(1883,175)
+        key("ctrl+s")
+        wait_for(lambda:"mass" not in child(),"actor default restored")
+        click(1898,125)
+        # Cancel a staged edit without changing the saved transform.
+        click(1666,250)
+        xdo("type","--delay",70,"--","99")
+        key("Escape")
+        key("ctrl+s")
+        assert place()==[2.5,1.25,-0.5], place()
         def actor_root():
             assets=json.loads(project.read_text())["visualAssets"]
             actor=next(a for a in assets if a["kind"]=="actor")
@@ -173,7 +202,7 @@ with log.open("wb") as output:
         xdo("windowsize","--sync",window,1280,720)
         wait_for(lambda:(win.get_geometry().width,win.get_geometry().height)==(1280,720),"720p client")
         time.sleep(0.5)
-        click(1026,218)
+        click(1026,250)
         enter("4.25")
         key("ctrl+s")
         wait_for(lambda:place()==[4.25,1.25,-0.5],"resized actor edit")

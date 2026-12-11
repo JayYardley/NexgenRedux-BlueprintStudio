@@ -3243,6 +3243,48 @@ namespace nx
         }
         error="Select a derived actor.";return false;
     }
+    bool BlueprintDocument::resetVisualActorProperty(const std::string& id,size_t component,const std::string& property,std::string& error)
+    {
+        static const std::string optional="|place|angles|size|model|skin|animate|animationBlueprint|camera|color|shine|glowing|twoSided|shadow|collision|colliderAt|wall|group|hits|mass|friction|bounce|gravity|drag|light|lightIntensity|range|lightShadows|spotAngle|spotSoftness|bakeSourceRadius|probeRadius|probeAmbient|probeRefresh|probeBox|";
+        if(property.empty()||property.find('|')!=std::string::npos||(property!="name"&&optional.find("|"+property+"|")==std::string::npos))
+        {error="Property has no independent reset.";return false;}
+        std::string resolved;std::vector<std::string> keys;
+        if(!resolveVisualActor(id,resolved,keys,error))return false;
+        if(component>=keys.size()){error="Select a component.";return false;}
+        auto assets=m_visualAssets;
+        for(auto& asset:assets)if(asset.id==id)
+        {
+            JsonValue source;if(!source.parse(asset.source.data(),asset.source.size(),error))return false;
+            bool changed=false;
+            if(asset.dependencies.empty())
+            {
+                if(property=="name"){error="A component name is required.";return false;}
+                auto* entities=source.find("entities");auto* item=entities?entities->at(static_cast<u32>(component)):nullptr;
+                if(!item){error="Select a component.";return false;}
+                auto fields=actorOverrideKeys(property);
+                // Clearing a model clears its dependent animation, but must
+                // not erase an independently authored primitive shape.
+                if(property=="model")fields={"model","animate","animationBlueprint"};
+                for(const auto& key:fields)if(item->find(key.c_str())){item->remove(key.c_str());changed=true;}
+            }
+            else
+            {
+                if(!supportsActorRootOverride(property)&&property!="colliderAt"){error="Edit this property in the parent actor.";return false;}
+                auto* table=source.find("componentOverrides");
+                auto* fields=component==0?source.find("rootOverrides"):table?table->find(keys[component].c_str()):nullptr;
+                if(fields)for(const auto& key:actorOverrideKeys(property))
+                    if(fields->find(key.c_str())){fields->remove(key.c_str());changed=true;}
+                if(changed&&component&&table&&fields&&!fields->count())
+                {
+                    table->remove(keys[component].c_str());
+                    if(!table->count())source.remove("componentOverrides");
+                }
+            }
+            if(!changed){error.clear();return true;}
+            asset.source=source.write(true);return replaceVisualAssets(assets,error);
+        }
+        error="Actor not found.";return false;
+    }
     namespace
     {
         bool storeActorOverrides(BlueprintDocument::VisualAsset& asset,const JsonValue& effective,const std::string& property,const std::string& keyId,bool rootComponent,std::string& error)
@@ -5516,13 +5558,18 @@ namespace nx
         if(std::none_of(links.begin(),links.end(),match))return false;
         record(graph);links.erase(std::remove_if(links.begin(),links.end(),match),links.end());return true;
     }
-    bool BlueprintDocument::editNodeValues(size_t graph,size_t node,const std::vector<InputValue>& values,const std::string* literalValue,std::string& error,const std::string* displayName,const std::string* comment,const unsigned* colour)
+    bool BlueprintDocument::editNodeValues(size_t graph,size_t node,const std::vector<InputValue>& values,const std::string* literalValue,std::string& error,const std::string* displayName,const std::string* comment,const unsigned* colour,const std::vector<std::string>& resetInputs)
     {
         if(graph>=graphs.size()||node>=graphs[graph].nodes.size()){error="Unknown node.";return false;}
-        if(values.empty()&&!literalValue&&!displayName&&!comment&&!colour){error.clear();return true;}
+        if(values.empty()&&!literalValue&&!displayName&&!comment&&!colour&&resetInputs.empty()){error.clear();return true;}
         if((displayName&&(displayName->size()>96||displayName->find_first_of("\r\n\t")!=std::string::npos||displayName->find('\0')!=std::string::npos))||(comment&&(comment->size()>256||comment->find('\0')!=std::string::npos))||(colour&&*colour>0x1FFFFFFu)){error="Invalid node name, comment or colour.";return false;}
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
         if(literalValue&&!staged.setLiteral(graph,node,*literalValue,error))return false;
+        for(const auto& pin:resetInputs)
+        {
+            if(std::any_of(staged.graphs[graph].links.begin(),staged.graphs[graph].links.end(),[&](const Link& l){return l.to==node&&l.input==pin;})||
+                !staged.clearInputValue(graph,node,pin)){error="Cannot reset input "+pin+".";return false;}
+        }
         for(const auto& value:values)if(!staged.setInputValue(graph,node,value.pin,value.value,error)){error=value.pin+": "+error;return false;}
         if(displayName)
         {

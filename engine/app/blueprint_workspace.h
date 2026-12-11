@@ -318,7 +318,10 @@ namespace nx
         bool editActorProperty(Services& services,const char* property);
         std::string m_actorPreviewId;
         unsigned m_actorPreviewRoot=0;
-        bool m_actorReplace=false;
+        bool m_actorReplace=false,m_actorEditDirty=false,m_actorSearch=false;
+        size_t m_actorEditRevision=0;
+        std::string m_actorDetailsQuery,m_actorChoiceProperty;
+        float m_actorChoiceY=0;
         int m_actorAxis=-1;
         std::vector<std::string> m_actorAxisValues;
         bool m_actorCollision=true,m_actorOrbit=false;
@@ -831,7 +834,7 @@ namespace nx
         size_t m_inspectorFirst=0,m_inspectorRow=static_cast<size_t>(-1);
         std::vector<InputDetail> m_inspectorRows;
         std::vector<std::string> m_inspectorDraft;
-        std::vector<bool> m_inspectorChanged;
+        std::vector<bool> m_inspectorChanged,m_inspectorReset;
         bool m_inspectorReplace=false,m_inspectorLiteral=false;
         unsigned m_inspectorColour=0,m_commentColour=0,m_pinColour=0;
         bool m_rgbOpen=false,m_rgbReplace=true,m_rgbApplied=false;

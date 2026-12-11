@@ -2792,6 +2792,39 @@ NX_TEST(nativeSceneMultiPropertyAtomicAndMaterial)
     NX_EXPECT(doc.visualActorSource(id,after,error)&&after.find("shine")!=std::string::npos&&after.find("color")!=std::string::npos);
 }
 
+NX_TEST(nativeNodeStagedInputReset)
+{
+    BlueprintDocument doc;doc.create();std::string error,before,after;
+    NX_EXPECT(doc.addNode(0,"make:Vec3",340,60,error));
+    NX_EXPECT(doc.setInputValue(0,1,"x","2",error)&&doc.setInputValue(0,1,"y","3",error));
+    NX_EXPECT(doc.serialize(before,error));
+    const auto revision=doc.revision();
+    NX_EXPECT(!doc.editNodeValues(0,1,{{"y","4"}},nullptr,error,nullptr,nullptr,nullptr,{"missing"})&&doc.revision()==revision);
+    NX_EXPECT(doc.editNodeValues(0,1,{{"y","4"}},nullptr,error,nullptr,nullptr,nullptr,{"x"}));
+    const auto& values=doc.graphs[0].nodes[1].values;
+    NX_EXPECT(values.size()==1&&values[0].pin=="y"&&values[0].value=="4");
+    NX_EXPECT(doc.undo()&&doc.serialize(after,error)&&before==after);
+}
+NX_TEST(nativeActorComponentPropertyReset)
+{
+    BlueprintDocument doc;doc.create();std::string base,child,error,source,before,after;
+    NX_EXPECT(doc.createVisualAsset("actor",base,error)&&doc.appendVisualActorComponent(base,0,"box","0,2,0",error));
+    NX_EXPECT(doc.setVisualActorProperty(base,1,"mass","7",error)&&doc.setVisualActorProperty(base,1,"wall","false",error));
+    NX_EXPECT(doc.setVisualActorProperty(base,1,"color","0.2,0.4,0.6,1",error)&&doc.serialize(before,error));
+    NX_EXPECT(doc.resetVisualActorProperty(base,1,"mass",error)&&doc.visualActorSource(base,source,error));
+    JsonTree tree;NX_EXPECT(tree.parse(source.data(),source.size())&&!tree.root()["entities"][1u]["mass"].exists());
+    NX_EXPECT(tree.root()["entities"][1u]["wall"].exists()&&tree.root()["entities"][1u]["color"].exists());
+    NX_EXPECT(doc.undo()&&doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.createVisualActorChild(base,child,error));
+    NX_EXPECT(doc.setVisualActorProperty(child,1,"mass","3",error)&&doc.setVisualActorProperty(child,1,"size","2,3,4",error));
+    NX_EXPECT(doc.resetVisualActorProperty(child,1,"mass",error)&&doc.visualActorSource(child,source,error)&&tree.parse(source.data(),source.size()));
+    NX_EXPECT(tree.root()["entities"][1u]["mass"].number()==7&&tree.root()["entities"][1u]["size"][0u].number()==2);
+    NX_EXPECT(doc.setVisualActorProperty(base,1,"mass","9",error)&&doc.visualActorSource(child,source,error)&&tree.parse(source.data(),source.size()));
+    NX_EXPECT(tree.root()["entities"][1u]["mass"].number()==9);
+    const auto revision=doc.revision();NX_EXPECT(!doc.resetVisualActorProperty(child,1,"skin",error)&&!doc.resetVisualActorProperty(base,1,"name",error)&&doc.revision()==revision);
+    NX_EXPECT(doc.resetVisualActorProperty(base,1,"wall",error)&&doc.visualActorSource(base,source,error)&&tree.parse(source.data(),source.size()));
+    NX_EXPECT(!tree.root()["entities"][1u]["wall"].exists());
+}
 NX_TEST(nativeActorIndividualRootOverrideReset)
 {
     BlueprintDocument doc;doc.create();std::string parent,child,grand,error,source,bytes;
