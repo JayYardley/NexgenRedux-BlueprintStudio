@@ -7,6 +7,7 @@
 #include "base/json_tree.h"
 #include "base/baked_indirect.h"
 #include "tools/blueprint/native_document.h"
+#include "tools/blueprint/graph_arrangement.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_tile_edit.h"
@@ -1921,6 +1922,32 @@ NX_TEST(nativeContextSearchSupportsReversePlacementNamedFunctionsAndSafeConversi
     NX_EXPECT(doc.graphs[0].nodes.back().ref=="Pick"&&doc.undo());
 }
 
+NX_TEST(nativeGraphArrangementUsesSocketOrderAndPreservesHistory)
+{
+    BlueprintDocument doc;doc.create();std::string error,before,after,again;
+    NX_EXPECT(doc.addNode(0,"literal:float",120,300,error)&&doc.addNode(0,"literal:float",120,500,error)&&
+        doc.addNode(0,"make:Vec2",400,140,error));
+    NX_EXPECT(doc.connect(0,1,"value",3,"y",error)&&doc.connect(0,2,"value",3,"x",error));
+    const std::string comment="Annotated value";
+    NX_EXPECT(doc.editNodeValues(0,2,{},nullptr,error,nullptr,&comment));
+    NX_EXPECT(doc.insertRoutePoint(0,0,0,250,180)&&doc.serialize(before,error));
+    NX_EXPECT(doc.arrange(0,error,{196.f,300.f,640.f,196.f}));
+    const auto& g=doc.graphs[0];
+    NX_EXPECT(g.nodes[2].y<g.nodes[1].y&&g.nodes[1].y-g.nodes[2].y>=72.f+24.f+36.f);
+    NX_EXPECT(g.nodes[3].x-g.nodes[2].x>=640.f+56.f);
+    NX_EXPECT(g.links.size()==2&&g.links[0].from==1&&g.links[0].input=="y"&&g.links[0].route.empty()&&
+        g.links[1].from==2&&g.links[1].input=="x"&&g.nodes[2].comment==comment);
+    NX_EXPECT(doc.serialize(after,error));
+    const auto revision=doc.revision();
+    NX_EXPECT(doc.arrange(0,error,{196.f,300.f,640.f,196.f})&&doc.revision()==revision&&doc.serialize(again,error)&&again==after);
+    NX_EXPECT(doc.undo()&&doc.serialize(again,error)&&again==before);
+    NX_EXPECT(doc.redo()&&doc.serialize(again,error)&&again==after);
+    const auto branch=blueprintArrangeGraphRows({0,1,2,2},{0,1,3,2},{72.f,112.f,112.f,112.f},
+        {{0,1,38.f,38.f},{1,3,60.f,38.f},{1,2,38.f,38.f}});
+    NX_EXPECT(branch.size()==4&&branch[2]<branch[3]);
+    NX_EXPECT(blueprintArrangeGraphRows({},{},{},{}).empty());
+}
+
 NX_TEST(nativeLayoutMetadataRoundTripsAndDoesNotChangeGeneratedCode)
 {
     BlueprintDocument doc;doc.create();std::string error,before,after,source,generated;
@@ -1934,6 +1961,7 @@ NX_TEST(nativeLayoutMetadataRoundTripsAndDoesNotChangeGeneratedCode)
     BlueprintDocument restored;NX_EXPECT(restored.load(after.data(),after.size(),error)&&restored.graphs[0].comments.size()==1&&restored.graphs[0].links[0].route.size()==2);
     NX_EXPECT(compileBlueprint(restored,generated,error)&&source==generated);
     NX_EXPECT(restored.arrange(0,error)&&restored.graphs[0].links[0].route.empty());
+    NX_EXPECT(compileBlueprint(restored,generated,error)&&source==generated);
     NX_EXPECT(restored.undo()&&restored.serialize(generated,error)&&generated==after);
     NX_EXPECT(restored.alignNodes(0,{1,2},false,error)&&restored.graphs[0].nodes[1].x==restored.graphs[0].nodes[2].x);
     NX_EXPECT(restored.deleteNode(0,2,error)&&restored.graphs[0].comments[0].members.size()==1);

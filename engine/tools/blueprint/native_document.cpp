@@ -1,4 +1,5 @@
 #include "tools/blueprint/native_document.h"
+#include "tools/blueprint/graph_arrangement.h"
 #include "tools/blueprint/pose_graph_asset.h"
 #include "tools/blueprint/pose_state_machine.h"
 #include "tools/blueprint/studio_script_objects.h"
@@ -5129,14 +5130,38 @@ namespace nx
         for(size_t i=0;i<order.size();++i)for(const auto child:outgoing[order[i]])
         {rank[child]=std::max(rank[child],rank[order[i]]+1);if(!--indegree[child])order.push_back(child);}
         if(order.size()!=count){error="Cannot arrange cyclic graph.";return false;}
-        std::vector<float> offsets(count+1,60.f),columns(count+1,196.f);std::vector<Point> positions(count);
+        std::vector<float> columns(count+1,196.f),heights(count);std::vector<Point> positions(count);
         if(widths.size()==count)for(size_t i=0;i<count;++i)if(std::isfinite(widths[i]))columns[rank[i]]=std::max(columns[rank[i]],std::clamp(widths[i],196.f,640.f));
         std::vector<float> x(count+1,24.f);for(size_t i=1;i<x.size();++i)x[i]=x[i-1]+columns[i-1]+56.f;
+        struct Pins {std::vector<std::string> inputs,outputs;};
+        std::vector<Pins> pins(count);
+        // Match the renderer's unique socket order, including retained legacy links.
+        const auto addPin=[](std::vector<std::string>& list,const std::string& name)
+        {
+            const auto it=std::find(list.begin(),list.end(),name);
+            if(it!=list.end())return static_cast<size_t>(it-list.begin());
+            const size_t index=list.size();list.push_back(name);return index;
+        };
         for(const auto i:order)
         {
             BlueprintNodeSpec spec;if(!nodeSpec(g,g.nodes[i],spec)){error="Unknown node.";return false;}
-            positions[i]={x[rank[i]],offsets[rank[i]]};
-            offsets[rank[i]]+=std::max(72.f,46.f+22.f*static_cast<float>(std::max(spec.inputs.size(),spec.outputs.size())))+36.f;
+            for(const auto& pin:spec.inputs)addPin(pins[i].inputs,pin.name);
+            for(const auto& pin:spec.outputs)addPin(pins[i].outputs,pin.name);
+        }
+        std::vector<BlueprintArrangeEdge> edges;edges.reserve(g.links.size());
+        for(const auto& l:g.links)
+        {
+            const auto output=addPin(pins[l.from].outputs,l.output),input=addPin(pins[l.to].inputs,l.input);
+            edges.push_back({l.from,l.to,38.f+22.f*static_cast<float>(output),38.f+22.f*static_cast<float>(input)});
+        }
+        for(size_t i=0;i<count;++i)
+            heights[i]=std::max(72.f,46.f+22.f*static_cast<float>(std::max(pins[i].inputs.size(),pins[i].outputs.size())))+
+                (g.nodes[i].comment.empty()?0.f:24.f);
+        const auto rows=blueprintArrangeGraphRows(rank,order,heights,edges);
+        for(size_t i=0;i<count;++i)
+        {
+            positions[i]={x[rank[i]],rows[i]};
+            if(!coordinate(positions[i].x)||!coordinate(positions[i].y)){error="Arranged graph exceeds coordinate bounds.";return false;}
         }
         bool changed=std::any_of(g.links.begin(),g.links.end(),[](const Link& l){return !l.route.empty();});
         for(size_t i=0;i<count;++i)changed=changed||g.nodes[i].x!=positions[i].x||g.nodes[i].y!=positions[i].y;
