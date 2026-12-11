@@ -620,7 +620,10 @@ namespace nx
             const auto keepBall=variable(0,"ball",true,2120,60);
             chain(0,tail,keepBall);wire(0,2,"result",keepBall,"value");tail=keepBall;
             const auto sky=add(0,"api:Space:Space::sky:Color,Color",2480,60);
-            chain(0,tail,sky);val(0,sky,"top","0.08,0.16,0.28,1");val(0,sky,"horizon","0.32,0.49,0.61,1");tail=sky;
+            chain(0,tail,sky);val(0,sky,"top","0.08,0.16,0.28,1");val(0,sky,"horizon","0.32,0.49,0.61,1");
+            const auto ballFinish=add(0,"api:Entity:material:Entity@,float,float",2840,340),reflections=add(0,"api:Space:Space::reflections:float,float",3200,340);
+            chain(0,sky,ballFinish);wire(0,2,"result",ballFinish,"target");val(0,ballFinish,"metal","0.45");val(0,ballFinish,"rough","0.24");
+            chain(0,ballFinish,reflections);val(0,reflections,"strength","0.35");tail=reflections;
             struct Accent{const char* name;const char* place;const char* size;const char* color;};
             constexpr Accent accents[]={
                 {"Laboratory plinth","0,-0.65,0","8.4,0.3,8.4","0.11,0.18,0.25,1"},
@@ -647,6 +650,9 @@ namespace nx
             const auto alternate=add(1,"api:Input:Input::pressed:string",340,460),launch=add(1,"branch",1420,60),impulse=add(1,"api:Entity:push:Entity@,Vec3",1780,60);
             val(1,alternate,"action","alternate");wire(1,branch,"then",launch,"in");wire(1,alternate,"result",launch,"condition");
             wire(1,launch,"true",impulse,"in");wire(1,ball,"value",impulse,"target");val(1,impulse,"impulse","0,4,0");
+            const auto velocity=add(1,"api:Entity:get_motion:Entity@",700,460),magnitude=add(1,"vec3:length",1060,460),gain=add(1,"multiply:float",1420,460),limit=add(1,"api:Maths:clamp:float,float,float",1780,460),glow=add(1,"api:Entity:set_glowing:Entity@,float",2140,60);
+            wire(1,ball,"value",velocity,"target");wire(1,velocity,"result",magnitude,"target");wire(1,magnitude,"result",gain,"a");val(1,gain,"b","0.06");
+            wire(1,gain,"result",limit,"value");val(1,limit,"low","0");val(1,limit,"high","0.65");wire(1,launch,"then",glow,"in");wire(1,ball,"value",glow,"target");wire(1,limit,"result",glow,"value");
             const auto canvas=add(2,"event:canvas",24,250),design=add(2,"api:Canvas:design:Canvas@,float,float",340,260);
             // The original draw entry already links to render:space. Insert
             // the virtual-canvas setup after rendering, before the HUD.
@@ -678,7 +684,7 @@ namespace nx
             for(size_t g=0;g<candidate.graphs.size()&&ok;++g)
             {
                 std::vector<size_t> members;for(size_t n=0;n<candidate.graphs[g].nodes.size();++n)members.push_back(n);
-                ok=candidate.addComment(g,members,g==0?"LAB | Spawn the original physics bodies and visual measurement rig.":g==1?"CONTROLS | Reset the drop or apply an upward impulse.":g==2?"TELEMETRY | Measure native position and velocity; display height and speed magnitude.":"LIFECYCLE | Native screen handles suspension and teardown.",error);
+                ok=candidate.addComment(g,members,g==0?"LAB | Spawn the original physics bodies and visual measurement rig.":g==1?"CONTROLS | Reset or apply an upward impulse; native speed drives bounded material glow.":g==2?"TELEMETRY | Measure native position and velocity; display height and speed magnitude.":"LIFECYCLE | Native screen handles suspension and teardown.",error);
             }
             if(!ok)return false;
             std::string code,bytes;
@@ -792,7 +798,7 @@ namespace nx
                 candidate.editVariableDeclaration("Screen","field springWeight:Entity@",error)&&
                 candidate.editVariableDeclaration("Screen","field hingedDoor:Entity@",error);
             const auto fn=[&](const char* title){const auto g=candidate.graphs.size();ok=ok&&candidate.addFunction(title,error);return g;};
-            const auto build=fn("BuildWorkshop"),controls=fn("ApplyImpulses"),hud=fn("DrawHUD"),visual=fn("VisualizeConstraints"),link=fn("DrawLink");
+            const auto build=fn("BuildWorkshop"),controls=fn("ApplyImpulses"),hud=fn("DrawHUD"),visual=fn("VisualizeConstraints"),link=fn("DrawLink"),feedback=fn("UpdateMotionFeedback");
             ok=ok&&candidate.setFunctionSignature(link,{{"anchor","Vec3",true},{"endpoint","Vec3",true},{"tint","Color",true}},"void",error);
             ok=ok&&candidate.setFunctionSignature(hud,{{"surface","Canvas@"}},"void",error);
             const auto add=[&](size_t g,const char* kind,float x,float y,const char* target="")
@@ -805,7 +811,8 @@ namespace nx
             const auto note=[&](size_t g,const char* label)
             {if(!ok)return;std::vector<size_t> members;for(size_t n=0;n<candidate.graphs[g].nodes.size();++n)members.push_back(n);ok=candidate.addComment(g,members,label,error);};
             const auto start=add(0,"call:function",340,60,"BuildWorkshop");chain(0,0,start);
-            const auto tick=add(1,"call:function",340,60,"ApplyImpulses"),show=add(1,"call:function",700,60,"VisualizeConstraints");chain(1,0,tick);chain(1,tick,show);
+            const auto tick=add(1,"call:function",340,60,"ApplyImpulses"),show=add(1,"call:function",700,60,"VisualizeConstraints"),updateFinish=add(1,"call:function",1060,60,"UpdateMotionFeedback");
+            chain(1,0,tick);chain(1,tick,show);chain(1,show,updateFinish);
             const auto canvas=add(2,"event:canvas",24,260),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60),draw=add(2,"call:function",1060,60,"DrawHUD");
             chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);chain(2,render,draw);wire(2,canvas,"value",draw,"arg_surface");
             const auto ground=add(build,"api:Space:Space::ground:float",340,60),floor=add(build,"spawn:plane",700,60),sky=add(build,"api:Space:Space::sky:Color,Color",1060,60),sun=add(build,"api:Space:Space::sun:Vec3,Color",1420,60),camera=add(build,"api:Space:Space::camera:Vec3,Vec3,float",1780,60);
@@ -828,7 +835,11 @@ namespace nx
                 {"Rope station edge","-4,0.075,1.9","3.4,0.04,0.08","0.14,0.72,0.92,1"},
                 {"Spring station edge","0,0.075,1.9","3.4,0.04,0.08","0.95,0.58,0.18,1"},
                 {"Hinge station edge","4.6,0.075,1.9","3.4,0.04,0.08","0.67,0.46,0.92,1"}};
-            size_t tail=camera;
+            const auto ambient=add(build,"api:Space:Space::ambient:Color,Color",2140,60),floorFinish=add(build,"api:Entity:material:Entity@,float,float",2500,60),reflections=add(build,"api:Space:Space::reflections:float,float",2860,60);
+            chain(build,camera,ambient);val(build,ambient,"sky","0.48,0.58,0.72,1");val(build,ambient,"ground","0.2,0.25,0.31,1");
+            chain(build,ambient,floorFinish);wire(build,floor,"result",floorFinish,"target");val(build,floorFinish,"metal","0.18");val(build,floorFinish,"rough","0.42");
+            chain(build,floorFinish,reflections);val(build,reflections,"strength","0.35");
+            size_t tail=reflections;
             for(size_t n=0;n<sizeof(frames)/sizeof(frames[0]);++n)
             {
                 const auto part=add(build,"spawn:box",340+float(n%4)*360,360+float(n/4)*250);
@@ -848,7 +859,10 @@ namespace nx
                 chain(build,tail,body);val(build,body,"name",bodies[n].name);val(build,body,"place",bodies[n].at);val(build,body,"size",bodies[n].size);val(build,body,"color",bodies[n].color);
                 chain(build,body,collider);wire(build,body,"result",collider,"target");val(build,collider,"size","1,1,1");
                 chain(build,collider,mass);wire(build,body,"result",mass,"target");val(build,mass,"value",n==2?"5":"1");
-                chain(build,mass,keep);wire(build,body,"result",keep,"value");
+                const auto bodyFinish=add(build,"api:Entity:material:Entity@,float,float",1060,row+200);
+                chain(build,mass,bodyFinish);wire(build,body,"result",bodyFinish,"target");
+                val(build,bodyFinish,"metal",n==0?"0.45":n==1?"0.28":"0.58");val(build,bodyFinish,"rough",n==0?"0.24":n==1?"0.35":"0.45");
+                chain(build,bodyFinish,keep);wire(build,body,"result",keep,"value");
                 const auto worldAnchor=add(build,"null:entity",1780,row+200);
                 const auto joint=add(build,n==0?"api:Space:Space::rope:Entity@,Entity@,Vec3,Vec3,float":n==1?"api:Space:Space::spring:Entity@,Entity@,Vec3,Vec3,float,float,float":"api:Space:Space::hinge:Entity@,Entity@,Vec3,Vec3,float,float",2140,row);
                 chain(build,keep,joint);wire(build,body,"result",joint,"a");wire(build,worldAnchor,"value",joint,"b");
@@ -879,11 +893,25 @@ namespace nx
                 physicsLayout.rect(stationX,604,384,74,"0.035,0.06,0.08,0.92");physicsLayout.rect(stationX,604,4,74,stationTints[n]);
                 physicsLayout.text(stationTitles[n],stationX+20,615,false,stationTints[n]);physicsLayout.text(stationKeys[n],stationX+20,642);
             }
-            physicsLayout.rect(960,36,280,100,"0.035,0.06,0.08,0.92");physicsLayout.text("ROPE SPEED / 0-6 m/s",980,55);physicsLayout.rect(980,101,240,7,"0.17,0.24,0.29,1");
-            const auto label=physicsLayout.tail;
-            const auto ropeBody=variable(hud,"pendulum",false,24,270),motion=add(hud,"api:Entity:get_motion:Entity@",340,270),speed=add(hud,"vec3:length",700,270),scaled=add(hud,"multiply:float",1060,270),bound=add(hud,"api:Maths:clamp:float,float,float",1420,270),meter=add(hud,"api:Canvas:rect:Canvas@,float,float,float,float,Color",1060,60);
-            wire(hud,ropeBody,"value",motion,"target");wire(hud,motion,"result",speed,"target");wire(hud,speed,"result",scaled,"a");val(hud,scaled,"b","40");wire(hud,scaled,"result",bound,"value");val(hud,bound,"low","0");val(hud,bound,"high","240");
-            chain(hud,label,meter);wire(hud,0,"arg_surface",meter,"target");val(hud,meter,"x","980");val(hud,meter,"y","101");val(hud,meter,"h","7");wire(hud,bound,"result",meter,"w");val(hud,meter,"color","0.15,0.8,0.95,1");
+            physicsLayout.rect(960,36,280,174,"0.035,0.06,0.08,0.92");physicsLayout.text("MOTION / 0-6 m/s",980,52);
+            const char* motionLabels[]={"ROPE","SPRING","HINGE"};
+            size_t finishTail=0;
+            for(size_t n=0;n<3;++n)
+            {
+                const float y=270.f+float(n)*290.f,meterY=87.f+float(n)*38.f;
+                physicsLayout.text(motionLabels[n],980,meterY-5,false,stationTints[n]);
+                physicsLayout.rect(1058,meterY,162,8,"0.17,0.24,0.29,1");
+                const auto meter=physicsLayout.rect(1058,meterY,162,8,stationTints[n]);
+                const auto body=variable(hud,bodies[n].fieldName,false,24,y),motion=add(hud,"api:Entity:get_motion:Entity@",340,y),speed=add(hud,"vec3:length",700,y),scaled=add(hud,"multiply:float",1060,y),bound=add(hud,"api:Maths:clamp:float,float,float",1420,y);
+                wire(hud,body,"value",motion,"target");wire(hud,motion,"result",speed,"target");wire(hud,speed,"result",scaled,"a");val(hud,scaled,"b","27");wire(hud,scaled,"result",bound,"value");val(hud,bound,"low","0");val(hud,bound,"high","162");wire(hud,bound,"result",meter,"w");
+                // A separate update graph reads real body speed rather than an
+                // input-triggered cosmetic timer. It never changes the solver.
+                const auto liveBody=variable(feedback,bodies[n].fieldName,false,24,y),velocity=add(feedback,"api:Entity:get_motion:Entity@",340,y),magnitude=add(feedback,"vec3:length",700,y),gain=add(feedback,"multiply:float",1060,y),limit=add(feedback,"api:Maths:clamp:float,float,float",1420,y),glow=add(feedback,"api:Entity:set_glowing:Entity@,float",1780+float(n)*360,60);
+                wire(feedback,liveBody,"value",velocity,"target");wire(feedback,velocity,"result",magnitude,"target");wire(feedback,magnitude,"result",gain,"a");val(feedback,gain,"b","0.1");
+                wire(feedback,gain,"result",limit,"value");val(feedback,limit,"low","0");val(feedback,limit,"high","0.6");
+                chain(feedback,finishTail,glow);wire(feedback,liveBody,"value",glow,"target");wire(feedback,limit,"result",glow,"value");finishTail=glow;
+            }
+            note(feedback,"MOTION FEEDBACK | Native linear body speed drives a bounded material glow. At rest the glow vanishes; faster motion brightens the body. No force or constraint is modified.");
             const auto line=add(link,"api:Space:Space::debugLine:Vec3,Vec3,Color",340,60);
             chain(link,0,line);wire(link,0,"arg_anchor",line,"from");wire(link,0,"arg_endpoint",line,"to");wire(link,0,"arg_tint",line,"color");
             size_t lineTail=0;
@@ -899,10 +927,10 @@ namespace nx
             const auto axis=add(visual,"call:function",2500,60,"DrawLink");chain(visual,lineTail,axis);val(visual,axis,"arg_anchor","3.1,0.5,0");val(visual,axis,"arg_endpoint","3.1,4.5,0");val(visual,axis,"arg_tint","0.6,0.48,0.94,1");
             note(visual,"CONSTRAINT VISUALIZATION | Refresh live rope, spring and hinge guides each update from native body positions.");
             note(link,"REUSABLE NATIVE FUNCTION | Read-only Vec3 and Color input references; draw a world-space diagnostic link.");
-            note(0,"START | Assemble the workshop once.");note(1,"UPDATE | Native impulse inputs and live constraint visualization.");note(2,"DRAW | Native world and telemetry.");
+            note(0,"START | Assemble the workshop once.");note(1,"UPDATE | Native impulse inputs, live constraint visualization and motion-driven material feedback.");note(2,"DRAW | Native world and three live speed meters.");
             for(size_t g:{size_t(3),size_t(4),size_t(5)})note(g,"LIFECYCLE | Native screen owns its entities.");
             note(build,"WORKSHOP | Three native rigid bodies held by a world-anchored rope, spring and limited hinge. Frame geometry is illustrative.");
-            note(controls,"INTERACTION | Apply impulses to the live bodies. Native constraint solver handles motion.");note(hud,"TELEMETRY | Display rope bob speed using the native Vec3 length node.");
+            note(controls,"INTERACTION | Apply impulses to the live bodies. Native constraint solver handles motion.");note(hud,"TELEMETRY | Measure actual rope, spring and hinge-body linear velocity, then clamp each colored meter at 6 m/s.");
             if(!ok)return false;
             std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
             BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;

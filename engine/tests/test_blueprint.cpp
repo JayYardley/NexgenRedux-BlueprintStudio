@@ -4479,6 +4479,7 @@ NX_TEST(nativePhysicsPlaygroundTemplateUsesRealConstraints)
     {NX_ERROR("Physics Playground: %s",error.c_str());NX_EXPECT(false);return;}
     NX_EXPECT(source.find("Space::rope(")!=std::string::npos&&source.find("Space::spring(")!=std::string::npos&&source.find("Space::hinge(")!=std::string::npos);
     NX_EXPECT(source.find("Space::debugLine(")!=std::string::npos&&source.find("const Vec3 &in bp_arg_anchor")!=std::string::npos);
+    NX_EXPECT(source.find("Space::reflections(")!=std::string::npos&&source.find("bp_fn_UpdateMotionFeedback(")!=std::string::npos);
     const auto* link=reopened.function("Screen","DrawLink");NX_EXPECT(link&&link->parameters.size()==3&&link->parameters[0].constRef);
     NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,doc.assetRoot,"physics-playground",error));
     r.platform.files["project/main/screen.json"]="{\"title\":\"Physics Playground\"}";
@@ -4488,12 +4489,33 @@ NX_TEST(nativePhysicsPlaygroundTemplateUsesRealConstraints)
     auto& world=*r.services.world;
     const auto bob=world.findNamed("Rope bob"),weight=world.findNamed("Spring weight"),door=world.findNamed("Hinged door");
     NX_EXPECT(bob&&weight&&door&&world.space().joints()==3);if(!bob||!weight||!door)return;
+    for(u32 id:{bob,weight,door}){const auto* finish=world.space().getAppearance(id);NX_EXPECT(finish&&finish->material&&finish->metal>0.2f&&finish->rough<0.5f);}
     const auto* spatial=world.space().getSpatial(bob);NX_EXPECT(spatial);if(!spatial)return;
     const Vec3 before=spatial->place;
-    r.platform.state.keys[static_cast<size_t>(Key::Space)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Space)]=false;r.step(15);
+    r.platform.state.keys[static_cast<size_t>(Key::Space)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Space)]=false;
+    float peakGlow=0;
+    for(unsigned n=0;n<15;++n){r.step(1);const auto* finish=world.space().getAppearance(bob);if(finish)peakGlow=std::max(peakGlow,finish->glow);}
+    NX_EXPECT(peakGlow>0.05f&&peakGlow<=0.61f);
     const auto after=world.space().getSpatial(bob)->place;
     NX_EXPECT(!r.screens.failed()&&std::abs(after.x-before.x)>0.05f&&world.space().joints()==3);
     NX_EXPECT((after-Vec3( -4,5,0)).length()<2.8f);
+    // Exercise the other two native constraints and their separate motion feedback.
+    const auto pulse=[&](u32 id,Key key)
+    {
+        const auto* start=world.space().getSpatial(id);NX_EXPECT(start);if(!start)return;
+        const Vec3 origin=start->place;
+        r.platform.state.keys[static_cast<size_t>(key)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(key)]=false;
+        float travel=0,glow=0;
+        for(unsigned n=0;n<15;++n)
+        {
+            r.step(1);const auto* current=world.space().getSpatial(id);const auto* finish=world.space().getAppearance(id);
+            if(current)travel=std::max(travel,(current->place-origin).length());
+            if(finish)glow=std::max(glow,finish->glow);
+        }
+        NX_EXPECT(!r.screens.failed()&&travel>0.02f&&glow>0.01f&&glow<=0.61f);
+    };
+    pulse(weight,Key::Shift);pulse(door,Key::Right);
+    NX_EXPECT(world.space().joints()==3);
     NX_EXPECT(blueprintExportPackage(r.platform,doc,"physics-playground.bp.zip",error));
     BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"physics-playground.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
 }
@@ -7722,6 +7744,7 @@ NX_TEST(beta31BouncingSphereEditableProject)
     BlueprintDocument starter;std::string starterSource;
     NX_EXPECT(blueprintProjectTemplate("bouncing-sphere",starter,error)&&compileBlueprint(starter,starterSource,error));
     NX_EXPECT(starterSource.find("Height mark 3")!=std::string::npos&&starterSource.find(".length()")!=std::string::npos);
+    NX_EXPECT(starterSource.find("Space::reflections(")!=std::string::npos);
     if(!starterSource.empty())source=starterSource;
 #endif
     Rig r; NX_EXPECT(r.ok); if (!r.ok) return;
@@ -7742,6 +7765,10 @@ NX_TEST(beta31BouncingSphereEditableProject)
     const Vec3 camera=world.space().cameraPlace();
     NX_EXPECT(fabsf(camera.x-6)<0.01f && fabsf(camera.y-4.2f)<0.01f && fabsf(camera.z-8)<0.01f);
     float low=100,highAfter=0; bool fell=false,bounced=false;
+#ifdef NX_DESKTOP_BLUEPRINT
+    const auto* ballFinish=world.space().getAppearance(ball);NX_EXPECT(ballFinish&&ballFinish->material&&std::abs(ballFinish->rough-0.24f)<0.01f);
+    float peakGlow=0;
+#endif
     for (int i=0;i<300;++i)
     {
         r.step();
@@ -7754,11 +7781,15 @@ NX_TEST(beta31BouncingSphereEditableProject)
         if (moving->velocity.y < -1) fell=true;
         if (fell && moving->velocity.y > 1) bounced=true;
         if (bounced && y>highAfter) highAfter=y;
+        #ifdef NX_DESKTOP_BLUEPRINT
+        if(const auto* finish=world.space().getAppearance(ball))peakGlow=std::max(peakGlow,finish->glow);
+#endif
         if (i%15==0) NX_INFO("Bounce frame %d: y=%.3f vy=%.3f",i+1,y,moving->velocity.y);
     }
     NX_INFO("Bounce summary: minimum y=%.3f, rebound apex=%.3f",low,highAfter);
     NX_EXPECT(fell && bounced && low>0.2f && low<0.8f && highAfter>1.5f);
 #ifdef NX_DESKTOP_BLUEPRINT
+    NX_EXPECT(peakGlow>0.1f&&peakGlow<=0.66f);
     r.platform.state.keys[static_cast<size_t>(Key::Space)]=true;r.step(1);
     r.platform.state.keys[static_cast<size_t>(Key::Space)]=false;r.step(1);
     NX_EXPECT(!r.screens.failed()&&world.space().getSpatial(ball)->place.y>3.3f);
