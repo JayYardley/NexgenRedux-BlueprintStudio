@@ -13578,6 +13578,21 @@ namespace nx
         const bool widgetEditing=m_widgetDesigner&&m_assetBrowser&&!m_visualInput&&!m_rgbOpen&&!m_playing&&!m_widgetDragging&&!m_widgetPreviewDrag;
         const auto add=[&](std::string key,std::string label,std::string value={},bool editable=false)
         {view.rows.push_back({std::move(key),std::move(label),std::move(value),editable});};
+        const auto typed=[&](const std::string& type)
+        {
+            auto& row=view.rows.back();if(!row.editable)return;
+            row.axes=blueprintInputComponentLabels(type);
+            if(!row.axes.empty()&&!blueprintInputComponents(type,row.value,row.components))row.components.assign(row.axes.size(),"");
+            if(type=="bool")row.choices={{"True","true"},{"False","false"}};
+            else for(const auto& choice:blueprintEnumChoices(type))row.choices.push_back({choice,choice});
+        };
+        const auto actorTyped=[&](const std::string& key)
+        {
+            if(actorVectorProperty(key))typed("Vec3");
+            else if(actorColourProperty(key))typed("Color");
+            else if(actorBooleanProperty(key)&&view.rows.back().editable)
+                view.rows.back().choices={{actorBooleanCaption(key,"true"),"true"},{actorBooleanCaption(key,"false"),"false"}};
+        };
         if(kind==StudioPanel::ClassDefaults||kind==StudioPanel::ClassSettings||kind==StudioPanel::Events)
         {
             const auto actor=classPanelActor(),owner=classPanelOwner();
@@ -13604,7 +13619,7 @@ namespace nx
                             const bool editable=!derived||BlueprintDocument::supportsActorRootOverride(key);
                             const bool overridden=derived&&m_document.hasActorRootOverride(actor,key);
                             const std::string state=!derived?"":!editable?" [parent only]":overridden?" [override]":" [inherited]";
-                            add(key,label+state,value,editable);
+                            add(key,label+state,value,editable);actorTyped(key);
                             if(overridden)add("reset:"+key,"Reset / "+label+(key=="model"?" (mesh + animation)":""));
                         };
                         for(const char* key:{"place","angles","size"})property(key,std::string("Transform / ")+key,actorVector(item[key],key));
@@ -13806,14 +13821,17 @@ namespace nx
         }
         else if(kind==StudioPanel::Details&&graphReady)
         {
-            view.enabled=graphEditing;view.action="Run selected action";view.help="Edit unwired input values, reset overrides or follow a connected input to its source node.";
+            view.enabled=graphEditing;view.action="Run selected action";view.help="Select a property, edit its value or components, then Apply. Reset overrides or follow connected inputs.";
             if(m_selection<m_document.graphs[m_graph].nodes.size())
             {
                 const auto& node=m_document.graphs[m_graph].nodes[m_selection];
-                add("title",title(node));if(node.kind.rfind("literal:",0)==0)add("literal","Literal value",node.ref,true);
+                add("title",title(node));
+                if(node.kind.rfind("literal:",0)==0){add("literal","Literal value",node.ref,true);typed(node.kind.substr(8));}
                 for(const auto& item:inputDetails(m_selection))
                 {
-                    add("input:"+item.name,item.name+" : "+item.type,item.value,item.editable);
+                    const bool unresolved=item.editable&&(item.origin=="Required"||item.value=="Event delta time"||item.value=="Native default");
+                    add("input:"+item.name,item.name+" : "+item.type+(unresolved?" ["+item.origin+"]":""),unresolved?"":item.value,item.editable);
+                    typed(item.type);
                     if(item.editable&&item.origin=="Custom")add("reset:input:"+item.name,"Reset / "+item.name);
                     else if(item.origin=="Connected")add("source:"+item.name,"Go to source / "+item.name,item.value);
                 }
@@ -13841,7 +13859,14 @@ namespace nx
                 const char* props[]={"place","rotationOverride","sizeOverride","instanceName"};
                 const char* names[]={"Location XYZ","Rotation XYZ","Scale XYZ","Instance name"};
                 const auto& node=m_document.graphs[marker.graph].nodes[marker.node];
-                for(unsigned i=0;i<4;++i){std::string value;for(const auto& v:node.values)if(v.pin==props[i])value=v.value;add(props[i],names[i],value,true);}
+                for(unsigned i=0;i<4;++i)
+                {
+                    std::string value;for(const auto& v:node.values)if(v.pin==props[i])value=v.value;
+                    add(props[i],names[i],value,true);
+                    // Optional instance overrides keep text entry so blank
+                    // can explicitly inherit the class without inventing axes.
+                    if(i==0&&!value.empty())typed("Vec3");
+                }
                 break;
             }
         }
@@ -13860,13 +13885,13 @@ namespace nx
                 }
                 else
                 {
-                    view.action="Reset selected property";view.help="Same component properties as the viewport. Use X,Y,Z or R,G,B,A, then Apply. Reset rows restore engine defaults or inherited values.";
+                    view.action="Reset selected property";view.help="Edit the selected value or numeric components, then Apply. Reset rows restore engine defaults or inherited values.";
                     const auto item=entities[static_cast<u32>(m_visualComponent)];const auto* asset=m_document.visualAsset(m_visualSelection);
                     const bool derived=asset&&!asset->dependencies.empty();
                     if(item.exists())for(unsigned i=0;i<sizeof(actorProperties)/sizeof(actorProperties[0]);++i)
                     {
                         const std::string key=actorProperties[i];const bool editable=actorPropertyEditable(derived,key);
-                        add(key,std::string(actorPropertyLabels[i])+(editable?"":" (parent only)"),actorPropertyValue(item,key),editable);
+                        add(key,std::string(actorPropertyLabels[i])+(editable?"":" (parent only)"),actorPropertyValue(item,key),editable);actorTyped(key);
                         if(actorPropertyResettable(derived,key))add("reset:"+key,std::string(derived?"Inherit / ":"Reset / ")+actorPropertyLabels[i]);
                     }
                 }

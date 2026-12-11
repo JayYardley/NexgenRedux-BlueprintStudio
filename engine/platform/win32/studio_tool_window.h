@@ -39,10 +39,25 @@ namespace nx
                 }
                 m_value=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,4,m_settings?0:WS_EX_CLIENTEDGE);
                 SendMessageW(m_value,EM_SETLIMITTEXT,4096,0);
+                if(!m_settings)
+                {
+                    for(unsigned i=0;i<4;++i)
+                    {
+                        m_axisLabels[i]=child(L"STATIC",L"",0,static_cast<int>(24+i));
+                        m_axes[i]=child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,static_cast<int>(20+i),WS_EX_CLIENTEDGE);
+                        SendMessageW(m_axes[i],EM_SETLIMITTEXT,64,0);
+                    }
+                    m_choice=child(L"BUTTON",L"Choose value",WS_TABSTOP|BS_OWNERDRAW,28);
+                }
                 m_activate=child(L"BUTTON",L"Open",WS_TABSTOP|BS_OWNERDRAW,5);
                 m_apply=child(L"BUTTON",L"Apply value",WS_TABSTOP|BS_OWNERDRAW,6);
                 m_dock=child(L"BUTTON",L"Dock back / close",WS_TABSTOP|BS_OWNERDRAW,7);
                 if(!m_help||!m_search||!m_list||!m_value||!m_activate||!m_apply||!m_dock){destroy();return false;}
+                if(!m_settings)
+                {
+                    if(!m_choice){destroy();return false;}
+                    for(unsigned i=0;i<4;++i)if(!m_axes[i]||!m_axisLabels[i]){destroy();return false;}
+                }
                 layout();
             }
             m_pending={};m_view={};m_selectedKey.clear();
@@ -72,7 +87,9 @@ namespace nx
         void destroy()
         {
             if(m_window)DestroyWindow(m_window);
-            m_window=m_help=m_search=m_list=m_value=m_activate=m_apply=m_dock=nullptr;
+            m_window=m_help=m_search=m_list=m_value=m_activate=m_apply=m_dock=m_choice=nullptr;
+            for(unsigned i=0;i<4;++i){m_axes[i]=m_axisLabels[i]=nullptr;}
+            m_choiceDraft.clear();
             if(m_background)DeleteObject(m_background);if(m_fieldBrush)DeleteObject(m_fieldBrush);
             m_background=m_fieldBrush=nullptr;
             m_pending={};m_view={};m_visible.clear();m_selectedKey.clear();m_lastQuery.clear();m_sliderDragging=false;m_listProc=nullptr;m_scrollDragging=false;m_wheel=0;
@@ -122,18 +139,65 @@ namespace nx
             if(at==LB_ERR||static_cast<size_t>(at)>=m_visible.size())return nullptr;
             return &m_view.rows[m_visible[static_cast<size_t>(at)]];
         }
+        bool componentEditor(const StudioPanelRow* row) const
+        {return !m_settings&&row&&studioPanelHasComponents(*row);}
+        bool choiceEditor(const StudioPanelRow* row) const
+        {return !m_settings&&row&&row->editable&&!row->choices.empty();}
+        bool valueFocused() const
+        {
+            const HWND focus=GetFocus();
+            if(focus==m_value||focus==m_choice)return focus!=nullptr;
+            for(const auto axis:m_axes)if(axis&&axis==focus)return true;
+            return false;
+        }
         void refreshButtons()
         {
             const auto* row=selection();
+            const bool editable=m_view.enabled&&row&&row->editable;
             EnableWindow(m_activate,m_view.enabled&&row&&!m_view.action.empty());
-            EnableWindow(m_apply,m_view.enabled&&row&&row->editable);
-            EnableWindow(m_value,m_view.enabled&&row&&row->editable);
+            EnableWindow(m_apply,editable);
+            EnableWindow(m_value,editable&&!componentEditor(row)&&!choiceEditor(row));
+            if(m_choice)EnableWindow(m_choice,editable&&choiceEditor(row));
+            for(unsigned i=0;i<4;++i)if(m_axes[i])EnableWindow(m_axes[i],editable&&componentEditor(row)&&i<row->axes.size());
+        }
+        void showChoiceDraft(const StudioPanelRow& row)
+        {
+            const auto label=wide(studioPanelChoiceLabel(row,m_choiceDraft))+L"  \x25be";
+            SetWindowTextW(m_choice,label.c_str());InvalidateRect(m_choice,nullptr,TRUE);
         }
         void select()
         {
             const auto* row=selection();m_selectedKey=row?row->key:std::string{};
-            SetWindowTextW(m_value,row?wide(row->value).c_str():L"");refreshButtons();layout();
+            SetWindowTextW(m_value,row?wide(row->value).c_str():L"");
+            if(componentEditor(row))for(unsigned i=0;i<row->axes.size();++i)
+            {
+                SetWindowTextW(m_axisLabels[i],wide(row->axes[i]).c_str());
+                SetWindowTextW(m_axes[i],wide(row->components[i]).c_str());
+            }
+            m_choiceDraft=row?row->value:std::string{};
+            if(choiceEditor(row))showChoiceDraft(*row);
+            refreshButtons();layout();
             if(m_settings)InvalidateRect(m_list,nullptr,FALSE);
+        }
+        void chooseValue()
+        {
+            const auto* row=selection();if(!m_view.enabled||!choiceEditor(row))return;
+            const auto choices=row->choices;
+            HMENU menu=CreatePopupMenu();if(!menu)return;
+            m_popupChoices.clear();m_popupSelected=studioPanelChoiceLabel(*row,m_choiceDraft);
+            for(size_t i=0;i<choices.size();++i)
+            {
+                m_popupChoices.push_back(choices[i].label);
+                AppendMenuW(menu,MF_OWNERDRAW,static_cast<UINT_PTR>(i+1),reinterpret_cast<LPCWSTR>(static_cast<UINT_PTR>(i+1)));
+            }
+            RECT bounds={};GetWindowRect(m_choice,&bounds);
+            const UINT chosen=static_cast<UINT>(TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,bounds.left,bounds.bottom,0,m_window,nullptr));
+            DestroyMenu(menu);m_popupChoices.clear();m_popupSelected.clear();
+            if(chosen&&chosen<=choices.size())
+            {
+                m_choiceDraft=choices[chosen-1].value;
+                if(const auto* selected=selection();choiceEditor(selected))showChoiceDraft(*selected);
+            }
         }
         void rebuild()
         {
@@ -161,7 +225,7 @@ namespace nx
             else if(!queryChanged&&oldTop>=0&&static_cast<size_t>(oldTop)<m_visible.size())SendMessageW(m_list,LB_SETTOPINDEX,static_cast<WPARAM>(oldTop),0);
             SendMessageW(m_list,LB_SETCURSEL,static_cast<WPARAM>(selected),0);
             SendMessageW(m_list,WM_SETREDRAW,TRUE,0);InvalidateRect(m_list,nullptr,TRUE);
-            if(GetFocus()!=m_value||!selection())select();
+            if(!valueFocused()||!selection())select();
         }
         static unsigned settingGroupOrder(const std::string& key)
         {
@@ -391,8 +455,24 @@ namespace nx
             const int header=m_settings?30:0;
             move(m_help,12,10+header,space,43);move(m_search,12,55+header,space,26);
             move(m_list,12,89+header,space,std::max(20,height-180-header));
-            const bool slider=studioPanelRange(m_view,selection()).enabled();
+            const auto* row=selection();
+            const bool axes=componentEditor(row),choices=choiceEditor(row);
+            const bool slider=studioPanelRange(m_view,row).enabled();
+            ShowWindow(m_value,axes||choices?SW_HIDE:SW_SHOWNA);
             move(m_value,12,height-83,slider?space/2-8:space,28);
+            if(m_choice){ShowWindow(m_choice,choices?SW_SHOWNA:SW_HIDE);move(m_choice,12,height-83,space,28);}
+            for(unsigned i=0;i<4;++i)if(m_axes[i])
+            {
+                const bool visible=axes&&i<row->axes.size();
+                ShowWindow(m_axes[i],visible?SW_SHOWNA:SW_HIDE);ShowWindow(m_axisLabels[i],visible?SW_SHOWNA:SW_HIDE);
+                if(visible)
+                {
+                    const int count=static_cast<int>(row->axes.size());
+                    const int start=12+space*static_cast<int>(i)/count,end=12+space*static_cast<int>(i+1)/count;
+                    move(m_axisLabels[i],start,height-88,18,28);
+                    move(m_axes[i],start+18,height-88,end-start-22,28);
+                }
+            }
             RECT track={width/2,height-85,width-12,height-52};InvalidateRect(m_window,&track,TRUE);
             move(m_activate,12,height-45,third-4,32);
             move(m_apply,12+third,height-45,third-4,32);
@@ -433,7 +513,21 @@ namespace nx
         {
             const auto* row=selection();
             if(!m_view.enabled||!row||(action==StudioPanelAction::Apply&&!row->editable)||(action==StudioPanelAction::Activate&&m_view.action.empty()))return;
-            m_pending={action,m_view.context,row->key,action==StudioPanelAction::Apply?read(m_value):std::string{}};
+            std::string value;
+            if(action==StudioPanelAction::Apply)
+            {
+                if(componentEditor(row))
+                {
+                    std::vector<std::string> parts;
+                    for(size_t i=0;i<row->axes.size();++i)parts.push_back(read(m_axes[i]));
+                    if(!studioPanelJoinComponents(*row,parts,value))
+                    {SetWindowTextW(m_help,L"Enter every component before applying.");return;}
+                }
+                else if(choiceEditor(row))value=m_choiceDraft;
+                else value=read(m_value);
+            }
+            StudioPanelCommand command{action,m_view.context,row->key,std::move(value)};
+            if(studioPanelCommandMatches(command,m_view))m_pending=std::move(command);
         }
         void hide(){m_pending={StudioPanelAction::Close,{},{},{}};ShowWindow(m_window,SW_HIDE);}
         static LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM wParam,LPARAM lParam)
@@ -555,7 +649,15 @@ namespace nx
                     const auto id=LOWORD(wParam),event=HIWORD(wParam);
                     if(id==2&&event==EN_CHANGE){self->rebuild();return 0;}
                     if(id==3&&event==LBN_SELCHANGE){self->select();return 0;}
-                    if(id==3&&event==LBN_DBLCLK){self->submit(StudioPanelAction::Activate);return 0;}
+                    if(id==3&&event==LBN_DBLCLK)
+                    {
+                        const auto* row=self->selection();
+                        if(self->choiceEditor(row))self->chooseValue();
+                        else if(self->componentEditor(row))SetFocus(self->m_axes[0]);
+                        else self->submit(StudioPanelAction::Activate);
+                        return 0;
+                    }
+                    if(event==BN_CLICKED&&id==28){self->chooseValue();return 0;}
                     if(event==BN_CLICKED&&id==5){self->submit(StudioPanelAction::Activate);return 0;}
                     if(event==BN_CLICKED&&id==6){self->submit(StudioPanelAction::Apply);return 0;}
                     if(event==BN_CLICKED&&id==7){self->hide();return 0;}
@@ -563,7 +665,9 @@ namespace nx
             }
             return DefWindowProcW(window,message,wParam,lParam);
         }
-        HWND m_window=nullptr,m_help=nullptr,m_search=nullptr,m_list=nullptr,m_value=nullptr,m_activate=nullptr,m_apply=nullptr,m_dock=nullptr;
+        HWND m_window=nullptr,m_help=nullptr,m_search=nullptr,m_list=nullptr,m_value=nullptr,m_activate=nullptr,m_apply=nullptr,m_dock=nullptr,m_choice=nullptr;
+        HWND m_axes[4]={},m_axisLabels[4]={};
+        std::string m_choiceDraft;
         HBRUSH m_background=nullptr,m_fieldBrush=nullptr;
         StudioPanelPalette m_palette{};
         StudioPanelView m_view;

@@ -5,6 +5,7 @@
 
 #include <string>
 #include <vector>
+#include <utility>
 #include <stdio.h>
 #include <string.h>
 
@@ -363,12 +364,40 @@ namespace nx
     };
     // Native floating tools use stable document keys, not pointers or a second project.
     enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, SceneDetails, ActorComponents, ActorDetails, WidgetAnimation, EditorSettings, Lighting, ClassDefaults, ClassSettings, Events, Count };
+    struct StudioPanelChoice
+    {
+        std::string label,value;
+        bool operator==(const StudioPanelChoice&) const = default;
+    };
     struct StudioPanelRow
     {
         std::string key,label,value;
         bool editable=false;
+        // Optional typed draft metadata. Existing platforms may still edit the
+        // canonical text value. The workspace remains the validation authority.
+        std::vector<std::string> axes{},components{};
+        std::vector<StudioPanelChoice> choices{};
         bool operator==(const StudioPanelRow&) const = default;
     };
+    inline bool studioPanelHasComponents(const StudioPanelRow& row)
+    {return row.editable&&!row.axes.empty()&&row.axes.size()<=4&&row.axes.size()==row.components.size()&&row.choices.empty();}
+    inline bool studioPanelJoinComponents(const StudioPanelRow& row,const std::vector<std::string>& components,std::string& result)
+    {
+        if(!studioPanelHasComponents(row)||components.size()!=row.axes.size())return false;
+        std::string joined;
+        for(const auto& component:components)
+        {
+            if(component.empty()||component.find(',')!=std::string::npos)return false;
+            if(!joined.empty())joined+=',';
+            joined+=component;
+        }
+        result=std::move(joined);return true;
+    }
+    inline std::string studioPanelChoiceLabel(const StudioPanelRow& row,const std::string& value)
+    {
+        for(const auto& choice:row.choices)if(choice.value==value)return choice.label;
+        return value.empty()?"Select value...":value;
+    }
     struct StudioPanelView
     {
         std::string title,context,help,action;
@@ -471,7 +500,11 @@ namespace nx
             if(row.key==command.key)
             {
                 if(command.action==StudioPanelAction::Reset)return view.context=="editor-settings"&&studioSettingDefault(row.key)!=nullptr;
-                return command.action==StudioPanelAction::Apply?row.editable:!view.action.empty();
+                if(command.action!=StudioPanelAction::Apply)return !view.action.empty();
+                if(!row.editable)return false;
+                if(row.choices.empty())return true;
+                for(const auto& choice:row.choices)if(choice.value==command.value)return true;
+                return false;
             }
         return false;
     }
