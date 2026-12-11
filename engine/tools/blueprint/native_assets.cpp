@@ -1188,6 +1188,7 @@ namespace nx
                 return g;
             };
             const auto arena=fn("BuildCourse"),spawn=fn("SpawnPlayer"),drive=fn(flight?"Fly":"DriveBall",true),camera=fn("FollowCamera"),course=fn("UpdateCourse",true),reset=fn("ResetCourse"),courseHUD=fn("DrawCourseHUD");
+            const auto structures=fn("BuildCourseStructures"),details=fn("BuildCourseDetails");
             ok=ok&&candidate.setFunctionSignature(courseHUD,{{"surface","Canvas@"}},"void",error);
             const auto add=[&](size_t g,const char* kind,float x,float y,const char* target="")
             {if(!ok)return size_t(0);const auto n=candidate.graphs[g].nodes.size();ok=candidate.addNode(g,kind,x,y,error,target);return n;};
@@ -1220,6 +1221,9 @@ namespace nx
             chain(arena,courseAmbient,floorFinish);wire(arena,floor,"result",floorFinish,"target");val(arena,floorFinish,"metal","0.05");val(arena,floorFinish,"rough","0.85");
             const auto courseReflections=add(arena,"api:Space:Space::reflections:float,float",2500,60);
             chain(arena,floorFinish,courseReflections);val(arena,courseReflections,"strength","0.45");
+            const auto buildStructures=add(arena,"call:function",2860,60,"BuildCourseStructures"),buildDetails=add(arena,"call:function",3220,60,"BuildCourseDetails");
+            chain(arena,courseReflections,buildStructures);chain(arena,buildStructures,buildDetails);
+            note(arena,"COURSE | Set up ground, sky, sun, ambient light and reflections, then build structures and decorative details in separate editable functions.");
             struct Marker{const char* name;const char* place;const char* size;const char* color;bool solid;};
             const Marker markers[]={
                 {"Left gate",flight?"-3,2.7,-8":"-3,2,-8",flight?"0.7,5.4,0.7":"0.7,4,0.7","0.16,0.49,0.55,1",true},
@@ -1264,28 +1268,42 @@ namespace nx
                 {"West course beacon","-4.5,0.2,-4","0.15,0.4,0.15","0.39,0.88,0.88,1",false},
                 {"East course beacon","4.5,0.2,-4","0.15,0.4,0.15","0.39,0.88,0.88,1",false},
                 {"Far service tower","-15,5.5,-34","3,11,3","0.28,0.36,0.39,1",false}};
-            size_t last=courseReflections;
-            for(size_t i=0;i<sizeof(markers)/sizeof(markers[0]);++i)
+            // Keep each ordinary Blueprint function well inside the execution
+            // complexity budget. The ordered marker list and entity creation
+            // sequence remain the same as the original BuildCourse graph.
+            constexpr size_t firstDetail=24;
+            const auto buildMarkers=[&](size_t g,size_t begin,size_t end)
             {
-                const auto box=add(arena,"spawn:box",340+float(i%3)*1220,320+float(i/3)*380);
-                chain(arena,last,box);val(arena,box,"name",markers[i].name);val(arena,box,"place",markers[i].place);val(arena,box,"size",markers[i].size);val(arena,box,"color",markers[i].color);last=box;
-                if(!flight&&markers[i].solid)
+                size_t last=0;
+                for(size_t i=begin;i<end;++i)
                 {
-                    const auto col=add(arena,"api:Entity:cube:Entity@,Vec3,uint,uint",700+float(i%3)*1220,320+float(i/3)*380);
-                    chain(arena,last,col);wire(arena,box,"result",col,"target");val(arena,col,"size","1,1,1");last=col;
-                    const auto wall=add(arena,"api:Entity:set_wall:Entity@,bool",1060+float(i%3)*1220,320+float(i/3)*380);
-                    chain(arena,last,wall);wire(arena,box,"result",wall,"target");val(arena,wall,"value","true");last=wall;
+                    const size_t slot=i-begin;
+                    const float x=340+float(slot%3)*1220,y=320+float(slot/3)*380;
+                    const auto box=add(g,"spawn:box",x,y);
+                    chain(g,last,box);val(g,box,"name",markers[i].name);val(g,box,"place",markers[i].place);val(g,box,"size",markers[i].size);val(g,box,"color",markers[i].color);last=box;
+                    if(!flight&&markers[i].solid)
+                    {
+                        const auto col=add(g,"api:Entity:cube:Entity@,Vec3,uint,uint",x+360,y);
+                        chain(g,last,col);wire(g,box,"result",col,"target");val(g,col,"size","1,1,1");last=col;
+                        const auto wall=add(g,"api:Entity:set_wall:Entity@,bool",x+720,y);
+                        chain(g,last,wall);wire(g,box,"result",wall,"target");val(g,wall,"value","true");last=wall;
+                    }
+                    const bool apron=std::string(markers[i].name)=="Course apron";
+                    const auto finish=add(g,"api:Entity:material:Entity@,float,float",x,y+180);
+                    chain(g,last,finish);wire(g,box,"result",finish,"target");
+                    val(g,finish,"metal",apron?"0.22":markers[i].solid?"0.25":"0.08");val(g,finish,"rough",apron?"0.38":markers[i].solid?"0.48":"0.7");last=finish;
+                    const char* gateField=i==2?"gateOne":i==16?"gateTwo":i==23?"gateFinish":nullptr;
+                    if(gateField)
+                    {
+                        const auto storeGate=var(g,gateField,true,x+360,y+180);
+                        chain(g,last,storeGate);wire(g,box,"result",storeGate,"value");last=storeGate;
+                    }
                 }
-                const auto finish=add(arena,"api:Entity:material:Entity@,float,float",340+float(i%3)*1220,500+float(i/3)*380);
-                chain(arena,last,finish);wire(arena,box,"result",finish,"target");val(arena,finish,"metal",i==24?"0.22":markers[i].solid?"0.25":"0.08");val(arena,finish,"rough",i==24?"0.38":markers[i].solid?"0.48":"0.7");last=finish;
-                const char* gateField=i==2?"gateOne":i==16?"gateTwo":i==23?"gateFinish":nullptr;
-                if(gateField)
-                {
-                    const auto storeGate=var(arena,gateField,true,700+float(i%3)*1220,500+float(i/3)*380);
-                    chain(arena,last,storeGate);wire(arena,box,"result",storeGate,"value");last=storeGate;
-                }
-            }
-            note(arena,flight?"COURSE | Authored airfield with runway shoulders, hangar doors, tower windows and framed checkpoint gates. Ordinary primitive/material nodes; arcade aircraft has no collisions.":"COURSE | Authored slalom with native colliding rails and obstacles, separate surface markings and inset gate accents. Material nodes keep every finish editable; decorative details do not collide.");
+            };
+            buildMarkers(structures,0,firstDetail);
+            note(structures,flight?"STRUCTURES | Gates, service buildings, tower, course markings and rails. The arcade aircraft has no collision body.":"STRUCTURES | Gates, slalom obstacles, rails and buildings use native static colliders. Store the three gate headers for progress feedback.");
+            buildMarkers(details,firstDetail,sizeof(markers)/sizeof(markers[0]));
+            note(details,"DETAILS | Reflective apron, shoulders, start and finish markings, inset gate accents and architectural details. These decorative entities do not collide.");
             const auto entity=add(spawn,"api:Space:Space::spawn:Vec3",340,60),keep=var(spawn,"hero",true,700,60),name=add(spawn,"api:Entity:set_name:Entity@,string",1060,60),size=add(spawn,"api:Entity:set_size:Entity@,Vec3",1420,60),shape=add(spawn,"api:Entity:shape:Entity@,Solid,Color",340,340);
             chain(spawn,0,entity);val(spawn,entity,"place",flight?"0,4,0":"0,1,0");chain(spawn,entity,keep);wire(spawn,entity,"result",keep,"value");
             chain(spawn,keep,name);wire(spawn,entity,"result",name,"target");val(spawn,name,"value",flight?"Aircraft":"Player Ball");

@@ -26,3 +26,7 @@ Three ordered checkpoint volumes at z=-8, -25 and -30, constrained by X/Y and a 
 ## Beta 9.1 course lighting iteration
 
 BuildCourse enables the existing native reflection node at strength 0.45 and gives the runway/slalom apron a smoother material (metal 0.22, roughness 0.38). UpdateCourse assigns each gate header an editable glow: 0.55 for the active amber gate, 0.18 for completed green gates, and 0 for waiting slate gates. All effects are ordinary Blueprint nodes; no new rendering path or forced hardware ray tracing. The runtime regression checks material parameters, generated reflection call, ordered gate glow and restart. Exact-revision Windows and visual acceptance remain required; physical Xbox rendering and performance are not certified.
+
+### Compiler-safe course construction
+
+The Windows Development run 48746774343 compiled successfully, but Rolling Ball exceeded the Blueprint execution complexity limit in the former monolithic BuildCourse graph. BuildCourse now calls BuildCourseStructures and BuildCourseDetails after setting up the environment. This preserves the original marker order, colliders and gate references while leaving room for further authored details. Compiler limits remain unchanged. Runtime regression additionally checks the separate compiled functions and representative solid/non-solid entities. Corrected revision awaits CI.
