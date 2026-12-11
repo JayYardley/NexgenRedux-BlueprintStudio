@@ -66,14 +66,16 @@ Local validation of the initial development commit:
 | Strict GCC 14 native Release build | Passed with existing warnings-as-errors flags. |
 | Native runtime | 249 tests, 5,697 checks, zero failures. Includes actual project-name/paging/duplicate-name interactions and TPS centre-ray aim checks. |
 | Native document | 215 tests, 3,085 checks, zero failures. |
-| Platform files and panel adapter | Passed locally. Win32 HWND palette/filter/draft assertions await Windows execution. |
+| Platform files and panel adapter | Passed locally and in Windows Development. The real Win32 HWND test preserves the search filter, unapplied draft, selection and row height through a live palette change, then applies the exact draft. |
 | Starter create/play | All 13 create; all 12 nonblank starters play without preview errors. Corrected primary game/HUD views reviewed at 1280 × 720 and 640 × 480 where applicable. |
 | Theme changes | All five Canvas/picker themes reviewed. Live X11 Settings/debugger switches preserve filters, selection and unapplied address, then successfully apply the exact draft. |
 | Source checks | Catalogue/native catalogue/example checks, 53 compiler checks, Cook missing-tool tests, dependency audit and whitespace checks passed. |
 | Full project-browser interaction | Passed: native launcher/reference library, custom-name navigation, create/play/movement/jump/export/reopen, Scene placement/gizmos/camera/Settings/inline edits/Outliner/dividers, UMG preview and recoverable deletion. |
-| GitHub Quick/Windows Development | Pending at the initial push; exact outcomes are recorded in the follow-up verification entry. |
+| GitHub Quick/Windows Development | [Quick #304](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/48736965981) and [Windows Development #281](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/48736965980) passed on exact code commit `6a8efdcf2b506936028550b666bd05248156371f`. [README protection #20](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/48736965982) also passed. |
 
-Windows native compilation/execution is required before completion. Cocoa changes have been reviewed against existing AppKit interfaces; macOS compilation/runtime and physical Xbox acceptance remain unverified in this development pass.
+Windows native compilation, runtime/document/platform tests, the pinned reference audit, Studio startup and development artifact upload all passed. The hosted job took 7m03s, including 5m33s compiling with a cold cache (297 misses, zero hits); it reported no cache errors, compilation failures or fallback retry. The [Windows development overlay](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/actions/runs/48736965980/artifacts/16497227769) contains both executables and `BUILDINFO.txt`, for use beside the matching existing media folder. Artifact ID `16497227769`, 9,061,603 bytes, SHA-256 `51c2064f6859104c46aa56725513ec8caf7c6a7961a990660f634fa8ccbd5ce0`; the workflow retains it through 18 December 2026.
+
+Cocoa changes have been reviewed against existing AppKit interfaces; macOS compilation/runtime and physical Xbox acceptance remain unverified in this development pass.
 
 The full project-browser regression now uses the editor's opt-in input acknowledgements when dragging a Scene divider or editing the inline instance Name/X fields. It waits for the actual press, width change and release before checking persisted divider width and unchanged project bytes. Inline edits wait for the intended field and commit, then hold Ctrl+S until the real save path acknowledges completion. This avoids missed short input pulses under software-rendering load; the persistence, exact values and document-integrity assertions remain strict.
 
