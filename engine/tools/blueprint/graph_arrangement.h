@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -42,7 +41,12 @@ namespace nx
                 distance+=std::abs(static_cast<double>(a)-b);
             }
             std::sort(ends.begin(),ends.end(),[](const Endpoints& a,const Endpoints& b)
-            {return std::tie(a.fromRank,a.toRank,a.fromY,a.toY)<std::tie(b.fromRank,b.toRank,b.fromY,b.toY);});
+            {
+                if(a.fromRank!=b.fromRank)return a.fromRank<b.fromRank;
+                if(a.toRank!=b.toRank)return a.toRank<b.toRank;
+                if(a.fromY!=b.fromY)return a.fromY<b.fromY;
+                return a.toY<b.toY;
+            });
             size_t crossings=0;
             // Count inverted socket order for each column pair in O(E log E).
             // Ties at a shared socket do not count as crossings.
