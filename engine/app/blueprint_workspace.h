@@ -664,6 +664,8 @@ namespace nx
         struct FindResult {size_t graph,node;std::string label;};
         std::vector<FindResult> findResults() const;
         void openFindResult(const FindResult& result,Input& input);
+        void frameGraphNode(size_t node);
+        bool followInputSource(size_t node,const std::string& pin,Input& input);
         float m_dragX = 0, m_dragY = 0, m_grabX = 0, m_grabY = 0;
         float m_pressX = 0, m_pressY = 0;
         unsigned m_shortcuts = 0;
@@ -887,7 +889,7 @@ namespace nx
         std::vector<BlueprintDocument::Point> wireRoute(size_t link,std::vector<size_t>* segments=nullptr) const;
         bool m_rightDown=false,m_rightMoved=false;
         float m_rightX=0,m_rightY=0;
-        struct ContextResult { std::string kind,reference,title,pin; bool conversion=false; };
+        struct ContextResult { std::string kind,reference,title,pin; bool conversion=false; int rank=0; };
         std::vector<ContextResult> m_contextResults;
         float m_pinStartX=0,m_pinStartY=0,m_pinX=0,m_pinY=0,m_pinMenuX=0,m_pinMenuY=0;
         std::string m_pinQuery,m_pinType;

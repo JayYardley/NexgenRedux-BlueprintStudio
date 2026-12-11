@@ -45,6 +45,8 @@ namespace nx
     };
     const std::vector<BlueprintNodeSpec>& blueprintCatalogue();
     const BlueprintNodeSpec* blueprintSpec(const std::string& kind);
+    // Editor-only discovery: zero means no match, higher ranks are more relevant.
+    int blueprintNodeSearchRank(const std::string& query,const std::string& id,const std::string& title,const std::string& category);
     bool blueprintPhysicsJoint(const std::string& kind);
     bool blueprintLiteralType(const std::string& type);
     bool blueprintInputLiteralType(const std::string& type);

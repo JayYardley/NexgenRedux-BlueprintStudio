@@ -266,6 +266,24 @@ def author_scene(process):
         connect(1,3,0,4,1)
         assert_authored(process, 1, 5, 6)
         capture("02-update")
+        # Follow a connected data input via its pin menu. This is navigation,
+        # not graph authoring, and Back must restore the original camera.
+        before = recovery.read_bytes()
+        original = geometry()
+        px, py = pin(1,4,1)
+        move(px, py)
+        time.sleep(0.15)
+        xdo("mousedown",3)
+        time.sleep(0.18)
+        xdo("mouseup",3)
+        time.sleep(0.25)
+        click(min(px,1020)+110,min(py,540)+165)
+        wait_for(lambda:"followed input" in log.read_text(errors="replace"),"follow connected source",process)
+        wait_for(lambda:geometry()!=original,"source node framed",process)
+        capture("02-source-navigation")
+        click(795,18)
+        wait_for(lambda:geometry()==original,"restore graph view with Back",process)
+        assert recovery.read_bytes()==before
         operations["graph_switch"] += 1
         select_graph(2)
         right_add(272, 250, "event:canvas")

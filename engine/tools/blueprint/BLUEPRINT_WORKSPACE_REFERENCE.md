@@ -46,3 +46,7 @@ Next priorities, in implementation order (check existing functionality before ad
 5. **Feedback and discoverability:** searchable shortcuts, concise contextual node/parameter help with real engine semantics, compile diagnostics linked to exact node and pin, actionable empty states and safe visual error markers. Reuse the existing output log/compile/diff/debug capabilities; avoid invented callbacks or nonfunctional controls.
 
 Acceptance: native mouse and keyboard regressions for search, editing, reset, inheritance, undo, cancel, graph/actor navigation and save/reopen; verify five themes, resize and narrow client layouts, floating tools and non-blocking project state. Maintain Quick/Windows development gates; reserve comprehensive release tests for numbered releases. Visual quality and physical Xbox acceptance remain explicit separate checks.
+
+### Connected graph navigation and discovery — development implementation
+
+P2 source navigation is now available through the node inspector, floating node details and input-pin menu, reusing existing graph history. P3 discovery now ranks native compatible catalogue entries using human-friendly synonyms and multiple terms; exact IDs and exact type matches remain prioritized. No runtime API/serialization changes. Continue with typed vector/enum controls in the full node inspector, selected actor/class navigation, validation hints and transactional insert-on-wire. Exact Windows and native desktop verification pending.

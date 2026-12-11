@@ -808,6 +808,87 @@ namespace nx
         }();
         return catalogue;
     }
+    namespace
+    {
+        char searchLower(char c){return c>='A'&&c<='Z'?static_cast<char>(c-'A'+'a'):c;}
+        std::string searchFold(std::string value)
+        {
+            for(auto& c:value)c=searchLower(c);
+            return value;
+        }
+        bool searchAlpha(char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z');}
+        std::string searchWords(const std::string& value)
+        {
+            std::string result;char previous=0;
+            for(char c:value)
+            {
+                const bool word=searchAlpha(c)||(c>='0'&&c<='9')||static_cast<unsigned char>(c)>=128;
+                if(!word){if(!result.empty()&&result.back()!=' ')result+=' ';previous=0;continue;}
+                if(previous>='a'&&previous<='z'&&c>='A'&&c<='Z'&&!result.empty()&&result.back()!=' ')result+=' ';
+                result+=searchLower(c);previous=c;
+            }
+            if(!result.empty()&&result.back()==' ')result.pop_back();
+            return result;
+        }
+        std::string searchAliases(const std::string& words)
+        {
+            std::string result;size_t at=0;
+            while(at<words.size())
+            {
+                const auto end=words.find(' ',at);auto word=words.substr(at,end==std::string::npos?end:end-at);
+                if(word=="position"||word=="location"||word=="place")word="location";
+                else if(word=="rotation"||word=="angles"||word=="orientation")word="rotation";
+                else if(word=="restitution"||word=="bounce")word="bounce";
+                else if(word=="colour"||word=="color")word="color";
+                else if(word=="emissive"||word=="glowing"||word=="glow"||word=="emission")word="glow";
+                else if(word=="velocity"||word=="motion")word="velocity";
+                else if(word=="boolean"||word=="bool")word="bool";
+                else if(word=="vector"||word=="vec3")word="vector";
+                else if(word=="mesh"||word=="model")word="model";
+                if(!result.empty())result+=' ';
+                result+=word;
+                if(end==std::string::npos)break;
+                at=end+1;
+            }
+            return result;
+        }
+        bool searchAllWords(const std::string& query,const std::string& text)
+        {
+            if(query.empty())return false;
+            size_t at=0;
+            while(at<query.size())
+            {
+                const auto end=query.find(' ',at);
+                if(text.find(query.substr(at,end==std::string::npos?end:end-at))==std::string::npos)return false;
+                if(end==std::string::npos)break;
+                at=end+1;
+            }
+            return true;
+        }
+    }
+    int blueprintNodeSearchRank(const std::string& query,const std::string& id,const std::string& title,const std::string& category)
+    {
+        if(query.empty())return 1;
+        const auto raw=searchFold(query),rawId=searchFold(id),rawTitle=searchFold(title),rawCategory=searchFold(category);
+        if(raw==rawId)return 10000;
+        if(raw==rawTitle)return 9500;
+        const auto words=searchWords(query),name=searchWords(title),identifier=searchWords(id),group=searchWords(category);
+        if(words.empty())return 0;
+        if(words==name)return 9000;
+        if(name.find(words)!=std::string::npos)return name.rfind(words,0)==0?8500:8000;
+        if(rawId.find(raw)!=std::string::npos)return 7500;
+        if(searchAllWords(words,name))return 7000;
+        if(identifier.find(words)!=std::string::npos)return 6500;
+        const auto aliases=searchAliases(words),nameAliases=searchAliases(name),idAliases=searchAliases(identifier);
+        if(nameAliases==aliases)return 6200;
+        if(nameAliases.find(aliases)!=std::string::npos)return 6000;
+        if(idAliases.find(aliases)!=std::string::npos)return 5800;
+        if(searchAllWords(words,name+" "+identifier))return 5500;
+        if(searchAllWords(aliases,nameAliases+" "+idAliases))return 5000;
+        if(rawCategory.find(raw)!=std::string::npos||searchAllWords(words,name+" "+identifier+" "+group))return 4000;
+        if(searchAllWords(aliases,nameAliases+" "+idAliases+" "+searchAliases(group)))return 3000;
+        return 0;
+    }
     const BlueprintNodeSpec* blueprintSpec(const std::string& kind)
     {
         static const auto index=[]{

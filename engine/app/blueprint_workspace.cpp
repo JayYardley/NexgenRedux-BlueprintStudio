@@ -1585,8 +1585,13 @@ namespace nx
             for(const auto* n:m_palette)if(!m_query.empty()||m_paletteGroup==paletteGroups[paletteGroup(*n)])sorted.push_back(n);
             std::stable_sort(sorted.begin(),sorted.end(),[](const auto* a,const auto* b)
             {if(a->category!=b->category)return a->category<b->category;return a->title<b->title;});
-            // Exact ID/name searches stay first, including automation and expert workflows.
-            if(!m_query.empty())std::stable_partition(sorted.begin(),sorted.end(),[&](const auto* n){return n->id==m_query||n->title==m_query;});
+            // Rank once per candidate, not inside the sort comparator.
+            if(!m_query.empty())
+            {
+                std::unordered_map<const BlueprintNodeSpec*,int> ranks;
+                for(const auto* n:sorted)ranks.emplace(n,blueprintNodeSearchRank(m_query,n->id,n->title,n->category));
+                std::stable_sort(sorted.begin(),sorted.end(),[&](const auto* a,const auto* b){return ranks.at(a)>ranks.at(b);});
+            }
             for(const auto* n:sorted)m_paletteRows.push_back({n,n->category+" / "+n->title,""});
         }
         else for(unsigned i=0;i<sizeof(paletteGroups)/sizeof(paletteGroups[0]);++i)
@@ -1619,26 +1624,24 @@ namespace nx
     {
         m_palette.clear();m_paletteRows.clear();m_contextResults.clear();m_paletteFirst=0;
         if(m_graph>=m_document.graphs.size())return;
-        auto lower=[](std::string value){for(char& c:value)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return value;};
-        const auto query=lower(m_query);
-        const auto contextQuery=lower(m_pinQuery);
         const auto& graph=m_document.graphs[m_graph];
         for(const auto* node:compatibleCatalogue())
-            if(m_pinMenu||lower(node->category+" "+node->title+" "+node->id).find(query)!=std::string::npos)m_palette.push_back(node);
+            if(m_pinMenu||blueprintNodeSearchRank(m_query,node->id,node->title,node->category)>0)m_palette.push_back(node);
         if(!m_pinMenu){rebuildPaletteRows();return;}
         const auto namedVariables=m_document.widgetGraphAssets()[m_graph].empty()?variableRows():std::vector<VariableRow>{};
         const auto behaviours=m_document.behaviours();
         auto consider=[&](const BlueprintNodeSpec& spec,const std::string& reference,const std::string& label)
         {
-            if(lower(spec.category+" "+label+" "+spec.id).find(contextQuery)==std::string::npos)return;
+            const int rank=blueprintNodeSearchRank(m_pinQuery,spec.id,label,spec.category);
+            if(!rank)return;
             const auto& pins=m_pendingOutput?spec.inputs:spec.outputs;
-            if(m_pinType.empty()){m_contextResults.push_back({spec.id,reference,label,"",false});return;}
+            if(m_pinType.empty()){m_contextResults.push_back({spec.id,reference,label,"",false,rank});return;}
             // Show all matching pins, so a user can deliberately choose an argument.
             for(const auto& p:pins)
             {
                 const bool exact=p.type==m_pinType;
                 if(exact||(m_pendingOutput?m_document.canAutoConvertPin(m_graph,m_pending,m_pendingPin,p.type):(blueprintLosslessConversion(p.type,m_pinType)||m_document.classAssignable(p.type,m_pinType))))
-                    m_contextResults.push_back({spec.id,reference,label+" / "+p.name+(exact?"":" (convert)"),p.name,!exact});
+                    m_contextResults.push_back({spec.id,reference,label+" / "+p.name+(exact?"":" (convert)"),p.name,!exact,rank});
             }
         };
         for(const auto* base:m_palette)
@@ -1693,10 +1696,12 @@ namespace nx
             for(const auto& event:m_document.graphs)if(event.owner==graph.owner&&event.kind=="event")
             {
                 const std::string label=event.name=="start"?"Event Begin Play":event.name=="update"?"Event Tick":event.name=="onHit"?"Event On Hit":event.name=="onLeave"?"Event On Leave":event.name=="onGone"?"Event On Gone":"Event "+event.name;
-                if(lower(label+" "+event.name+" Actor").find(contextQuery)!=std::string::npos)m_contextResults.push_back({"open:actor-event",event.name,label+" (open graph)","",false});
+                const int rank=blueprintNodeSearchRank(m_pinQuery,event.name,label,"Actor Events");
+                if(rank)m_contextResults.push_back({"open:actor-event",event.name,label+" (open graph)","",false,rank});
             }
         }
-        std::stable_sort(m_contextResults.begin(),m_contextResults.end(),[](const ContextResult& a,const ContextResult& b){return a.conversion<b.conversion;});
+        std::stable_sort(m_contextResults.begin(),m_contextResults.end(),[](const ContextResult& a,const ContextResult& b)
+        {return a.conversion!=b.conversion?a.conversion<b.conversion:a.rank>b.rank;});
     }
 
     void BlueprintWorkspace::openPinMenu(float x,float y)
@@ -11068,10 +11073,40 @@ namespace nx
         }
         return results;
     }
+    void BlueprintWorkspace::frameGraphNode(size_t node)
+    {
+        if(m_graph>=m_document.graphs.size()||node>=m_rows.size()||node>=m_document.graphs[m_graph].nodes.size())return;
+        m_selection=node;m_selectedNodes={node};
+        const auto& n=m_document.graphs[m_graph].nodes[node];
+        m_x=(graphAreaLeft()+graphAreaRight())*0.5f-kLeft-(n.x+m_rows[node].width*0.5f)*m_zoom;
+        m_y=(graphAreaTop()+tabTop())*0.5f-kTop-(n.y+m_rows[node].height*0.5f)*m_zoom;
+    }
+    bool BlueprintWorkspace::followInputSource(size_t node,const std::string& pin,Input& input)
+    {
+        if(m_graph>=m_document.graphs.size()||node>=m_rows.size())return false;
+        const auto& graph=m_document.graphs[m_graph];
+        const auto wire=std::find_if(graph.links.begin(),graph.links.end(),[&](const BlueprintDocument::Link& l){return l.to==node&&l.input==pin;});
+        if(wire==graph.links.end()||wire->from>=m_rows.size()||wire->from>=graph.nodes.size())
+        {m_status="This input is not connected.";return false;}
+        if(m_focus==15&&(m_inspectorColourChanged||std::any_of(m_inspectorChanged.begin(),m_inspectorChanged.end(),[](bool changed){return changed;})))
+        {m_status="Apply or cancel your node edits before following the connection.";return false;}
+        const auto from=wire->from;const auto output=wire->output;
+        const auto sourceName=title(graph.nodes[from]);
+        m_focus=0;input.setTyping(false);clearWire();cancelDrag();
+        m_selection=node;
+        if(std::find(m_selectedNodes.begin(),m_selectedNodes.end(),node)==m_selectedNodes.end())m_selectedNodes={node};
+        rememberGraphLocation(m_locationBack);m_locationForward.clear();
+        frameGraphNode(from);m_nodeClickTime=-1;
+        m_status="Source: "+sourceName+" / "+output+". Use graph Back to return.";
+        NX_INFO("Blueprint Studio: followed input %s to %s.%s",pin.c_str(),graph.nodes[from].id.c_str(),output.c_str());
+        return true;
+    }
     void BlueprintWorkspace::openFindResult(const FindResult& result,Input& input)
     {
-        selectGraph(result.graph);m_focus=0;input.setTyping(false);
-        if(result.node<m_rows.size()){m_selection=result.node;m_selectedNodes={result.node};const auto& n=m_document.graphs[m_graph].nodes[result.node];m_x=(graphAreaLeft()+graphAreaRight())*0.5f-kLeft-(n.x+m_rows[result.node].width*0.5f)*m_zoom;m_y=(graphAreaTop()+tabTop())*0.5f-kTop-(n.y+m_rows[result.node].height*0.5f)*m_zoom;}
+        if(result.graph==m_graph&&result.node<m_rows.size()){rememberGraphLocation(m_locationBack);m_locationForward.clear();}
+        else selectGraph(result.graph);
+        m_focus=0;input.setTyping(false);
+        frameGraphNode(result.node);
     }
     std::vector<BlueprintDocument::Point> BlueprintWorkspace::wireRoute(size_t link,std::vector<size_t>* segments) const
     {
@@ -13650,7 +13685,7 @@ namespace nx
         }
         else if(kind==StudioPanel::Details&&graphReady)
         {
-            view.enabled=graphEditing;view.action="Reset selected input";view.help="Select a graph node in the main editor. Edit unwired input values or reset a custom input to its native default.";
+            view.enabled=graphEditing;view.action="Run selected action";view.help="Edit unwired input values, reset overrides or follow a connected input to its source node.";
             if(m_selection<m_document.graphs[m_graph].nodes.size())
             {
                 const auto& node=m_document.graphs[m_graph].nodes[m_selection];
@@ -13659,6 +13694,7 @@ namespace nx
                 {
                     add("input:"+item.name,item.name+" : "+item.type,item.value,item.editable);
                     if(item.editable&&item.origin=="Custom")add("reset:input:"+item.name,"Reset / "+item.name);
+                    else if(item.origin=="Connected")add("source:"+item.name,"Go to source / "+item.name,item.value);
                 }
             }
         }
@@ -14352,6 +14388,8 @@ namespace nx
                         command.key.rfind("input:",0)==0&&m_document.setInputValue(m_graph,m_selection,command.key.substr(6),command.value,m_status);
                 else if(command.action==StudioPanelAction::Activate&&command.key.rfind("reset:input:",0)==0)
                     ok=m_document.editNodeValues(m_graph,m_selection,{},nullptr,m_status,nullptr,nullptr,nullptr,{command.key.substr(12)});
+                else if(command.action==StudioPanelAction::Activate&&command.key.rfind("source:",0)==0)
+                    followInputSource(m_selection,command.key.substr(7),*s.input);
                 if(ok){clearWire();rebuildPins();filterCatalogue();m_diagnostic={};m_status="Node input updated.";}
             }
             else if(kind==StudioPanel::Content)
@@ -14664,13 +14702,14 @@ namespace nx
             if(click)
             {
                 m_pinContext=false;
-                if(in(x,y,m_pinContextX,m_pinContextY+30,m_pinContextX+260,m_pinContextY+150))
+                if(in(x,y,m_pinContextX,m_pinContextY+30,m_pinContextX+260,m_pinContextY+180))
                 {
                     const int action=static_cast<int>((y-m_pinContextY-30)/30);
                     if(action==0){if(m_document.disconnect(m_graph,m_pinContextNode,m_pinContextName,m_pinContextOutput)){rebuildPins();m_diagnostic={};m_status="Pin links removed.";}else m_status="Pin has no links.";}
                     else if(action==1){if(!m_pinContextOutput&&m_document.clearInputValue(m_graph,m_pinContextNode,m_pinContextName)){rebuildPins();m_diagnostic={};m_status="Input reset.";}else m_status="No editable override to reset.";}
                     else if(action==2){m_pending=m_pinContextNode;m_pendingPin=m_pinContextName;m_pendingOutput=m_pinContextOutput;openPinMenu(x,y);if(m_pinMenu)input.setTyping(true);}
                     else if(action==3){m_selection=m_pinContextNode;m_editPin=m_pinContextName;m_edit="";m_focus=26;input.setTyping(true);m_status="Name the new variable.";}
+                    else if(action==4&&!m_pinContextOutput)followInputSource(m_pinContextNode,m_pinContextName,input);
                 }
             }
             m_left=left;return;
@@ -15531,6 +15570,8 @@ namespace nx
             if(click&&in(x,y,180,156,1100,552))
             {
                 const auto row=m_inspectorFirst+static_cast<size_t>((y-156)/44);
+                if(row<count&&m_inspectorRows[row].origin=="Connected"&&x>=1025)
+                {followInputSource(m_selection,m_inspectorRows[row].name,input);m_left=left;return;}
                 if(row<count&&m_inspectorRows[row].editable)
                 {
                     if(x>=1025&&((row<2)||(row>=2&&!(m_inspectorLiteral&&row==2)&&m_inspectorRows[row].origin=="Custom")))
@@ -16122,7 +16163,7 @@ namespace nx
                 else
                 {
                     const auto pin=hitPin(x,y);
-                    if(pin.node<m_rows.size()){m_pinContext=true;m_pinContextNode=pin.node;m_pinContextName=pin.name;m_pinContextType=pin.type;m_pinContextOutput=pin.output;m_pinContextX=std::clamp(x,0.f,kWidth-260.f);m_pinContextY=std::clamp(y,0.f,kHeight-150.f);m_pan=false;m_left=left;return;}
+                    if(pin.node<m_rows.size()){m_pinContext=true;m_pinContextNode=pin.node;m_pinContextName=pin.name;m_pinContextType=pin.type;m_pinContextOutput=pin.output;m_pinContextX=std::clamp(x,0.f,kWidth-260.f);m_pinContextY=std::clamp(y,0.f,kHeight-180.f);m_pan=false;m_left=left;return;}
                     const auto& nodes=m_document.graphs[m_graph].nodes;
                     for(size_t i=nodes.size();i>0;--i){const auto p=nodeLayoutPosition(i-1);const float nx=kLeft+m_x+p.x*m_zoom,ny=kTop+m_y+p.y*m_zoom;if(!in(x,y,nx,ny,nx+m_rows[i-1].width*m_zoom,ny+m_rows[i-1].height*m_zoom))continue;m_selection=i-1;if(std::find(m_selectedNodes.begin(),m_selectedNodes.end(),i-1)==m_selectedNodes.end())m_selectedNodes={i-1};m_nodeContext=true;m_nodeContextX=std::clamp(x,0.f,kWidth-270.f);m_nodeContextY=std::clamp(y,0.f,kHeight-320.f);m_nodeClickTime=-1;break;}
                     if(!m_nodeContext){openPinMenu(x,y);input.setTyping(true);}
@@ -16643,10 +16684,18 @@ namespace nx
         }
         if(m_pinContext)
         {
-            const float x=m_pinContextX,y=m_pinContextY;c.roundRect(x,y,260,150,6,studioChrome);
+            const float x=m_pinContextX,y=m_pinContextY;c.roundRect(x,y,260,180,6,studioChrome);
             c.clip(x+6,y,248,28);c.text(*m_font,(m_pinContextName+" : "+m_pinContextType).c_str(),x+8,y+5,accent);c.noClip();
-            const char* labels[]={"Break links","Reset input to default","Add compatible node","Promote to variable"};
-            for(unsigned n=0;n<4;++n){const float yy=y+30+30.f*static_cast<float>(n);c.rect(x+4,yy+2,252,26,studioRaised);c.text(*m_font,labels[n],x+10,yy+5,text);}
+            const char* labels[]={"Break links","Reset input to default","Add compatible node","Promote to variable","Go to source node"};
+            const auto& links=m_document.graphs[m_graph].links;
+            const bool hasSource=!m_pinContextOutput&&std::any_of(links.begin(),links.end(),[&](const BlueprintDocument::Link& l){return l.to==m_pinContextNode&&l.input==m_pinContextName;});
+            for(unsigned n=0;n<5;++n)
+            {
+                const float yy=y+30+30.f*static_cast<float>(n);
+                const bool enabled=n!=4||hasSource;
+                c.rect(x+4,yy+2,252,26,enabled&&in(m_studioPointerX,m_studioPointerY,x,yy,x+260,yy+30)?studioSelected:studioRaised);
+                c.text(*m_font,labels[n],x+10,yy+5,enabled?text:muted);
+            }
         }
         if(m_nodeContext&&m_selection<m_rows.size())
         {
@@ -17050,6 +17099,8 @@ namespace nx
                     c.clip(920,yy,102,40);c.text(*m_font,m_inspectorReset[i]?"Reset pending":m_inspectorChanged[i]?"Modified":row.origin.c_str(),920,yy+10,muted);c.noClip();
                     if(row.editable&&(i<2||(!(m_inspectorLiteral&&i==2)&&i>=2&&row.origin=="Custom")))
                     {studioButton(c,1025,yy+5,70,30,studioRaised,studioBorder);c.text(*m_font,"Reset",1060,yy+11,text,Align::Center);}
+                    else if(row.origin=="Connected")
+                    {studioButton(c,1025,yy+5,70,30,studioRaised,studioBorder);c.text(*m_font,"Source",1060,yy+11,text,Align::Center);}
                 }
                 if(m_inspectorRows.empty())c.text(*m_font,"This node has no editable literal inputs.",190,175,muted);
                 c.clip(180,556,920,40);c.paragraph(*m_font,m_status.c_str(),180,558,920,muted);c.noClip();

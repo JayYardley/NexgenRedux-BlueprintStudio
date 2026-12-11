@@ -21,6 +21,26 @@
 #include <algorithm>
 
 using namespace nx;
+NX_TEST(nativeNodeDiscoveryRelevance)
+{
+    const auto score=[](const std::string& query,const std::string& id,const std::string& title,const std::string& category)
+    {return blueprintNodeSearchRank(query,id,title,category);};
+    const auto exact=score("API:Entity:set_place:Entity@,Vec3","api:Entity:set_place:Entity@,Vec3","Set place","Entity");
+    NX_EXPECT(exact>score("set place","api:Entity:set_place:Entity@,Vec3","Set place","Entity"));
+    const auto location=score("set position","api:Entity:set_place:Entity@,Vec3","Set place","Entity");
+    NX_EXPECT(location>0&&location>score("set position","api:Entity:get_place:Entity@","Get place","Entity"));
+    NX_EXPECT(score("rotation","api:Entity:set_angles:Entity@,Vec3","Set angles","Entity")>0);
+    NX_EXPECT(score("restitution","api:Entity:set_bounce:Entity@,float","Set bounce","Physics")>0);
+    NX_EXPECT(score("colour","literal:Color","Color","Values")>0);
+    NX_EXPECT(score("emissive","api:Entity:set_glowing:Entity@,float","Set glowing","Entity")>0);
+    NX_EXPECT(score("velocity","api:Entity:get_motion:Entity@","Get motion","Entity")>0);
+    NX_EXPECT(score("vec3 make","make:Vec3","Make Vec3","Values")>0);
+    NX_EXPECT(score("quaternion","make:Vec3","Make Vec3","Values")==0);
+    NX_EXPECT(score("","spawn:box","Spawn box","Actor")==1);
+    NX_EXPECT(score("!!!","spawn:box","Spawn box","Actor")==0);
+    const auto* real=blueprintSpec("api:Entity:set_glowing:Entity@,float");
+    NX_EXPECT(real&&blueprintNodeSearchRank("emissive",real->id,real->title,real->category)>0);
+}
 NX_TEST(nativeTypedPoseGraphValidationAndScratchBudget)
 {
     PoseGraphDraft graph;graph.count=5;
