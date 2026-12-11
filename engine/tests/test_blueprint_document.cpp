@@ -8,6 +8,7 @@
 #include "base/baked_indirect.h"
 #include "tools/blueprint/native_document.h"
 #include "tools/blueprint/graph_arrangement.h"
+#include "tools/blueprint/wire_obstacles.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
 #include "tools/blueprint/studio_tile_edit.h"
@@ -1946,6 +1947,45 @@ NX_TEST(nativeGraphArrangementUsesSocketOrderAndPreservesHistory)
         {{0,1,38.f,38.f},{1,3,60.f,38.f},{1,2,38.f,38.f}});
     NX_EXPECT(branch.size()==4&&branch[2]<branch[3]);
     NX_EXPECT(blueprintArrangeGraphRows({},{},{},{}).empty());
+}
+
+NX_TEST(nativeObstacleAwareWiresPreserveAnchorsAndSegmentIdentity)
+{
+    using P=BlueprintDocument::Point;
+    const auto same=[](const std::vector<P>& a,const std::vector<P>& b)
+    {return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),[](P lhs,P rhs){return lhs.x==rhs.x&&lhs.y==rhs.y;});};
+    const std::vector<P> anchors{{0,0},{400,0},{800,0}};
+    const std::vector<BlueprintWireRect> obstacles{{150,-40,250,40},{550,-80,650,40}};
+    std::vector<size_t> mapping,baseMapping;
+    for(unsigned style=0;style<2;++style)
+    {
+        const auto routed=blueprintObstacleAwareWire(anchors,style,1.f,0,100,&mapping,0,800,obstacles);
+        NX_EXPECT(routed.size()>2&&mapping.size()+1==routed.size()&&mapping.front()==0&&mapping.back()==1);
+        NX_EXPECT(std::is_sorted(mapping.begin(),mapping.end()));
+        bool foundAnchor=false;
+        for(size_t i=0;i<routed.size();++i)
+        {
+            if(routed[i].x==400.f&&routed[i].y==0.f)foundAnchor=true;
+            if(i)for(const auto& rect:obstacles)NX_EXPECT(!blueprintWireHitsRect(routed[i-1],routed[i],rect));
+        }
+        NX_EXPECT(foundAnchor&&routed.front().x==0.f&&routed.back().x==800.f);
+        NX_EXPECT(same(routed,blueprintObstacleAwareWire(anchors,style,1.f,0,100,nullptr,0,800,obstacles)));
+        const auto normal=blueprintGraphWire(anchors,style,1.f,0,100,&baseMapping,0,800);
+        const auto clear=blueprintObstacleAwareWire(anchors,style,1.f,0,100,&mapping,0,800,{{150,100,250,200}});
+        NX_EXPECT(same(clear,normal)&&mapping==baseMapping);
+        const std::vector<P> backward{{400,0},{0,0}};
+        NX_EXPECT(same(blueprintObstacleAwareWire(backward,style,1.f,0,100,nullptr,0,800,obstacles),
+            blueprintGraphWire(backward,style,1.f,0,100,nullptr,0,800)));
+        const std::vector<P> trapped{{0,0},{400,0}};
+        NX_EXPECT(same(blueprintObstacleAwareWire(trapped,style,1.f,0,100,nullptr,0,800,{{-10,-10,10,10}}),
+            blueprintGraphWire(trapped,style,1.f,0,100,nullptr,0,800)));
+        const std::vector<BlueprintWireRect> dense(33,{150,-40,250,40});
+        NX_EXPECT(same(blueprintObstacleAwareWire(trapped,style,1.f,0,100,nullptr,0,800,dense),
+            blueprintGraphWire(trapped,style,1.f,0,100,nullptr,0,800)));
+    }
+    NX_EXPECT(same(blueprintObstacleAwareWire(anchors,2,1.f,0,100,&mapping,0,800,obstacles),
+        blueprintGraphWire(anchors,2,1.f,0,100,&baseMapping,0,800))&&mapping==baseMapping);
+    NX_EXPECT(blueprintObstacleAwareWire({},0,1.f,0,100,&mapping,0,800,obstacles).empty()&&mapping.empty());
 }
 
 NX_TEST(nativeCommentAutoFitAndArrangementRestoreManualBounds)

@@ -4,7 +4,7 @@ Node widths use the native font's measured titles, pin labels and visible values
 
 Glyphs scale with zoom; titles remain displayed at the minimum 35% zoom. Pin labels are hidden at low zoom to reduce clutter. Pin padding scales with zoom. Node bodies have 83% opacity.
 
-Layout > Wire style cycles Curved (default), Orthogonal and Straight and persists the choice. Curved wires use cubic Bézier sampling even when endpoints face backwards. Only Orthogonal mode uses the automatic endpoint detour. Double-click a visible wire to insert a draggable reroute; Ctrl+right-click remains available. Other intervening nodes are not obstacle-routed. The same sampled geometry is used for reroute hit testing, preserving the original anchor interval.
+Layout > Wire style cycles Curved (default), Orthogonal and Straight and persists the choice. Curved wires use cubic Bézier sampling even when endpoints face backwards. Only Orthogonal mode uses the automatic endpoint detour. Double-click a visible wire to insert a draggable reroute; Ctrl+right-click remains available. Forward curved and orthogonal intervals now attempt bounded detours around intervening unrelated nodes; straight mode retains its original geometry. The same sampled geometry is used for reroute hit testing, preserving the original anchor interval.
 
 When endpoint nodes have unequal widths, automatic detours use their combined left/right bounds. For very narrow forward gaps, the curve handles are constrained to the gap.
 
@@ -54,3 +54,7 @@ Layout > Arrange graph keeps dependency columns and measured horizontal clearanc
 ## Beta 9.1 comment bounds
 
 Click a comment title to edit it. For a manually sized group, toggle Auto-fit to member nodes, then Apply to remove the saved rectangle in the same undo transaction as title and colour. The group follows its actual measured member nodes again; cancel preserves the original bounds, and a stale edit cannot apply. Drag any edge to restore manual sizing. Layout > Arrange graph restores automatic bounds for every group in the same undo step as node positions and reroute reset. Fit Graph also includes manually sized rectangles instead of considering only member nodes. No change to project format or generated source. Groups may still enclose unrelated interleaved nodes; group-aware placement is separate work.
+
+## Beta 9.1 obstacle-aware wire paths
+
+Curved and Orthogonal styles attempt a short, padded corridor around unrelated nodes obstructing a forward anchor interval; Curved uses rounded elbows where their sampled path remains clear. Clear intervals, Straight style, backwards intervals and cases with no safe bounded corridor retain normal geometry. Manual reroute anchors and original anchor-interval mapping are preserved for rendering, hit testing and insert-on-wire. The search is presentation-only (32 nearby rectangles, 16 corridor heights and three lead lengths per endpoint); crowded spans, trapped anchors and routes needing a more complicated detour may still be obstructed. Source/target bodies are not treated as unrelated obstacles. Zoom-scaled geometry is cached until graph/revision/style/zoom changes or pin geometry is rebuilt; panning only translates it. During transient node/reroute dragging use normal geometry for responsiveness and restore detours when the edit completes. No project data or runtime code changes.

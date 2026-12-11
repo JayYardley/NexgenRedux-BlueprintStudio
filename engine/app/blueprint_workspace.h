@@ -634,6 +634,15 @@ namespace nx
         struct WirePins { size_t output, input; };
         std::vector<NodePins> m_rows;
         std::vector<WirePins> m_wirePins;
+        struct CachedGraphWire
+        {
+            std::vector<BlueprintDocument::Point> points;
+            std::vector<size_t> segments;
+        };
+        mutable std::vector<CachedGraphWire> m_cachedGraphWires;
+        mutable size_t m_wireCacheGraph=static_cast<size_t>(-1),m_wireCacheRevision=static_cast<size_t>(-1);
+        mutable unsigned m_wireCacheStyle=0;
+        mutable float m_wireCacheZoom=0.f;
         BlueprintDocument m_document;
         Asset* m_font = nullptr;
         Canvas* m_measureCanvas = nullptr;

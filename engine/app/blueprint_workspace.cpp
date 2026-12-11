@@ -10,7 +10,7 @@
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_assets.h"
 #include "studio_deploy_embedded.h"
-#include "tools/blueprint/graph_geometry.h"
+#include "tools/blueprint/wire_obstacles.h"
 #include "tools/blueprint/studio_diff.h"
 #include "tools/blueprint/studio_appearance.h"
 #include "tools/blueprint/studio_project_templates.h"
@@ -1483,7 +1483,7 @@ namespace nx
     }
     void BlueprintWorkspace::rebuildPins()
     {
-        m_rows.clear();m_wirePins.clear();
+        m_rows.clear();m_wirePins.clear();m_cachedGraphWires.clear();
         const auto& graph=m_document.graphs[m_graph];
         m_rows.resize(graph.nodes.size());
         m_wirePins.reserve(graph.links.size());
@@ -11133,17 +11133,48 @@ namespace nx
     std::vector<BlueprintDocument::Point> BlueprintWorkspace::wireRoute(size_t link,std::vector<size_t>* segments) const
     {
         const auto& g=m_document.graphs[m_graph];const auto& l=g.links[link];const auto& pins=m_wirePins[link];
-        const auto from=nodeLayoutPosition(l.from),to=nodeLayoutPosition(l.to);
-        const float x1=kLeft+m_x+(from.x+m_rows[l.from].width)*m_zoom,y1=kTop+m_y+(from.y+pinY(pins.output))*m_zoom;
-        const float x2=kLeft+m_x+to.x*m_zoom,y2=kTop+m_y+(to.y+pinY(pins.input))*m_zoom;
-        std::vector<BlueprintDocument::Point> anchors{{x1,y1}};
-        for(size_t i=0;i<l.route.size();++i){const auto p=routeLayoutPosition(link,i);anchors.push_back({kLeft+m_x+p.x*m_zoom,kTop+m_y+p.y*m_zoom});}
-        anchors.push_back({x2,y2});
-        const float top=kTop+m_y+std::min(from.y,to.y)*m_zoom;
-        const float bottom=kTop+m_y+std::max(from.y+m_rows[l.from].height,to.y+m_rows[l.to].height)*m_zoom;
-        const float left=kLeft+m_x+std::min(from.x,to.x)*m_zoom;
-        const float right=kLeft+m_x+std::max(from.x+m_rows[l.from].width,to.x+m_rows[l.to].width)*m_zoom;
-        return blueprintGraphWire(anchors,m_wireStyle,m_zoom,top,bottom,segments,left,right);
+        // Cache zoom-scaled graph coordinates, so camera panning never reruns
+        // obstacle searches. Use the same geometry for drawing and wire hits.
+        const auto buildRoute=[&](bool avoid,std::vector<size_t>* mapping)
+        {
+            const auto from=nodeLayoutPosition(l.from),to=nodeLayoutPosition(l.to);
+            const float x1=(from.x+m_rows[l.from].width)*m_zoom,y1=(from.y+pinY(pins.output))*m_zoom;
+            const float x2=to.x*m_zoom,y2=(to.y+pinY(pins.input))*m_zoom;
+            std::vector<BlueprintDocument::Point> anchors{{x1,y1}};
+            for(size_t i=0;i<l.route.size();++i){const auto p=routeLayoutPosition(link,i);anchors.push_back({p.x*m_zoom,p.y*m_zoom});}
+            anchors.push_back({x2,y2});
+            const float top=std::min(from.y,to.y)*m_zoom;
+            const float bottom=std::max(from.y+m_rows[l.from].height,to.y+m_rows[l.to].height)*m_zoom;
+            const float left=std::min(from.x,to.x)*m_zoom;
+            const float right=std::max(from.x+m_rows[l.from].width,to.x+m_rows[l.to].width)*m_zoom;
+            if(!avoid||m_wireStyle==2)return blueprintGraphWire(anchors,m_wireStyle,m_zoom,top,bottom,mapping,left,right);
+            std::vector<BlueprintWireRect> wireObstacles;wireObstacles.reserve(g.nodes.size());
+            for(size_t node=0;node<g.nodes.size();++node)if(node!=l.from&&node!=l.to)
+            {
+                const auto& n=g.nodes[node];
+                wireObstacles.push_back({n.x*m_zoom,n.y*m_zoom,(n.x+m_rows[node].width)*m_zoom,(n.y+m_rows[node].height)*m_zoom});
+            }
+            return blueprintObstacleAwareWire(anchors,m_wireStyle,m_zoom,top,bottom,mapping,left,right,wireObstacles);
+        };
+        std::vector<BlueprintDocument::Point> points;
+        // Keep dragging responsive and retain the authored route during a
+        // preview move. Recompute on commit, or reuse the old cache on cancel.
+        if((m_drag&&m_dragMoved)||(m_layoutDragging&&m_layoutMoved))points=buildRoute(false,segments);
+        else
+        {
+            const auto revision=m_document.revision();
+            if(m_wireCacheGraph!=m_graph||m_wireCacheRevision!=revision||m_wireCacheStyle!=m_wireStyle||
+                m_wireCacheZoom!=m_zoom||m_cachedGraphWires.size()!=g.links.size())
+            {
+                m_cachedGraphWires.clear();m_cachedGraphWires.resize(g.links.size());
+                m_wireCacheGraph=m_graph;m_wireCacheRevision=revision;m_wireCacheStyle=m_wireStyle;m_wireCacheZoom=m_zoom;
+            }
+            auto& cached=m_cachedGraphWires[link];
+            if(cached.points.empty())cached.points=buildRoute(true,&cached.segments);
+            points=cached.points;if(segments)*segments=cached.segments;
+        }
+        for(auto& point:points){point.x+=kLeft+m_x;point.y+=kTop+m_y;}
+        return points;
     }
     std::vector<std::string> BlueprintWorkspace::namedSceneTargets() const
     {
