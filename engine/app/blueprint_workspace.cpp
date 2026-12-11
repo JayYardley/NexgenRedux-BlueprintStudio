@@ -8887,9 +8887,9 @@ namespace nx
             const auto item=entries[static_cast<u32>(m_visualComponent)];
             selectedEntity=actorPreviewEntity();
             const bool derived=!selected->dependencies.empty();
-            const auto rows=actorDetailRows();
-            if(rows.empty())c.text(*m_font,"No matching properties.",right+12,actorDetailsTop+8,muted);
-            for(const auto& row:rows)
+            const auto detailRows=actorDetailRows();
+            if(detailRows.empty())c.text(*m_font,"No matching properties.",right+12,actorDetailsTop+8,muted);
+            for(const auto& row:detailRows)
             {
                 const float y=row.y;
                 if(y<actorDetailsTop||y+(row.property<0?24.f:36.f)>kBottom-88)continue;
