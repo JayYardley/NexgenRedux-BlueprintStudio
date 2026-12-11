@@ -5157,10 +5157,10 @@ namespace nx
         for(size_t i=0;i<count;++i)
             heights[i]=std::max(72.f,46.f+22.f*static_cast<float>(std::max(pins[i].inputs.size(),pins[i].outputs.size())))+
                 (g.nodes[i].comment.empty()?0.f:24.f);
-        const auto rows=blueprintArrangeGraphRows(rank,order,heights,edges);
+        const auto arrangedNodeY=blueprintArrangeGraphRows(rank,order,heights,edges);
         for(size_t i=0;i<count;++i)
         {
-            positions[i]={x[rank[i]],rows[i]};
+            positions[i]={x[rank[i]],arrangedNodeY[i]};
             if(!coordinate(positions[i].x)||!coordinate(positions[i].y)){error="Arranged graph exceeds coordinate bounds.";return false;}
         }
         bool changed=std::any_of(g.links.begin(),g.links.end(),[](const Link& l){return !l.route.empty();});
