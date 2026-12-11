@@ -879,6 +879,8 @@ namespace nx
         bool m_pinDrag=false,m_pinMenu=false,m_pendingOutput=true;
         bool m_layoutMenu=false,m_layoutDragging=false,m_layoutMoved=false;
         unsigned m_commentResize=0;
+        bool m_commentAutoFit=false;
+        size_t m_commentEditRevision=0;
         float m_commentX=0,m_commentY=0,m_commentW=0,m_commentH=0;
         void resizedComment(float& x,float& y,float& w,float& h) const;
         size_t m_layoutComment=static_cast<size_t>(-1),m_layoutLink=static_cast<size_t>(-1),m_layoutPoint=0;

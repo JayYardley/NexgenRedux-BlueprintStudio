@@ -5165,7 +5165,16 @@ namespace nx
         }
         bool changed=std::any_of(g.links.begin(),g.links.end(),[](const Link& l){return !l.route.empty();});
         for(size_t i=0;i<count;++i)changed=changed||g.nodes[i].x!=positions[i].x||g.nodes[i].y!=positions[i].y;
-        if(changed){record(graph);for(size_t i=0;i<count;++i){g.nodes[i].x=positions[i].x;g.nodes[i].y=positions[i].y;}for(auto& l:g.links)l.route.clear();}
+        // Explicit arrangement resets hand-sized group bounds as well as routes.
+        // Automatic bounds are derived from actual measured nodes by the editor.
+        changed=changed||std::any_of(g.comments.begin(),g.comments.end(),[](const Comment& item){return item.width>0;});
+        if(changed)
+        {
+            record(graph);
+            for(size_t i=0;i<count;++i){g.nodes[i].x=positions[i].x;g.nodes[i].y=positions[i].y;}
+            for(auto& l:g.links)l.route.clear();
+            for(auto& item:g.comments){item.x=item.y=item.width=item.height=0;}
+        }
         error.clear();return true;
     }
     bool BlueprintDocument::alignNodes(size_t graph,const std::vector<size_t>& nodes,bool horizontal,std::string& error)
@@ -5197,10 +5206,16 @@ namespace nx
         auto& item=graphs[graph].comments[comment];if(item.x==x&&item.y==y&&item.width==width&&item.height==height)return true;
         record(graph);item.x=x;item.y=y;item.width=width;item.height=height;return true;
     }
-    bool BlueprintDocument::editComment(size_t graph,size_t comment,const std::string& title,unsigned colour,std::string& error)
+    bool BlueprintDocument::editComment(size_t graph,size_t comment,const std::string& title,unsigned colour,std::string& error,bool autoFit)
     {
         if(graph>=graphs.size()||comment>=graphs[graph].comments.size()||title.empty()||title.size()>256||title.find('\0')!=std::string::npos||colour>0x1FFFFFFu){error="Invalid comment title or colour.";return false;}
-        auto& item=graphs[graph].comments[comment];if(item.title!=title||item.colour!=colour){record(graph);item.title=title;item.colour=colour;}error.clear();return true;
+        auto& item=graphs[graph].comments[comment];
+        if(item.title!=title||item.colour!=colour||(autoFit&&item.width>0))
+        {
+            record(graph);item.title=title;item.colour=colour;
+            if(autoFit)item.x=item.y=item.width=item.height=0;
+        }
+        error.clear();return true;
     }
     bool BlueprintDocument::renameComment(size_t graph,size_t comment,const std::string& title,std::string& error)
     {

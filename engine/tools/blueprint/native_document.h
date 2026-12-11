@@ -236,7 +236,7 @@ namespace nx
         bool addComment(size_t graph,const std::vector<size_t>& nodes,const std::string& title,std::string& error);
         bool renameComment(size_t graph,size_t comment,const std::string& title,std::string& error);
         bool resizeComment(size_t graph,size_t comment,float x,float y,float width,float height);
-        bool editComment(size_t graph,size_t comment,const std::string& title,unsigned colour,std::string& error);
+        bool editComment(size_t graph,size_t comment,const std::string& title,unsigned colour,std::string& error,bool autoFit=false);
         bool deleteComment(size_t graph,size_t comment);
         bool insertRoutePoint(size_t graph,size_t link,size_t point,float x,float y);
         bool moveRoutePoint(size_t graph,size_t link,size_t point,float x,float y);

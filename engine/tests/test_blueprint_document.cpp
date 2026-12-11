@@ -1948,6 +1948,36 @@ NX_TEST(nativeGraphArrangementUsesSocketOrderAndPreservesHistory)
     NX_EXPECT(blueprintArrangeGraphRows({},{},{},{}).empty());
 }
 
+NX_TEST(nativeCommentAutoFitAndArrangementRestoreManualBounds)
+{
+    BlueprintDocument doc;doc.create();std::string error,manual,edited,arranged,actual,generated,originalCode;
+    NX_EXPECT(doc.addNode(0,"branch",330,60,error)&&doc.addNode(0,"literal:bool",100,220,error));
+    NX_EXPECT(doc.connect(0,0,"then",1,"in",error)&&doc.connect(0,2,"value",1,"condition",error));
+    NX_EXPECT(doc.addComment(0,{1,2},"Decision",error)&&doc.resizeComment(0,0,-200.f,-100.f,900.f,700.f));
+    NX_EXPECT(doc.insertRoutePoint(0,0,0,225,125)&&doc.serialize(manual,error)&&compileBlueprint(doc,originalCode,error));
+    const auto initialRevision=doc.revision();
+    NX_EXPECT(!doc.editComment(0,0,"",0,error,true)&&doc.revision()==initialRevision);
+    NX_EXPECT(doc.serialize(actual,error)&&actual==manual);
+    NX_EXPECT(doc.editComment(0,0,"Decision updated",0x112233u,error,true));
+    const auto& fitted=doc.graphs[0].comments[0];
+    NX_EXPECT(fitted.width==0&&fitted.height==0&&fitted.x==0&&fitted.y==0&&fitted.colour==0x112233u&&fitted.members.size()==2);
+    NX_EXPECT(doc.graphs[0].links[0].route.size()==1&&doc.graphs[0].nodes[1].x==330.f);
+    NX_EXPECT(doc.serialize(edited,error));
+    BlueprintDocument reopened;NX_EXPECT(reopened.load(edited.data(),edited.size(),error)&&reopened.graphs[0].comments[0].width==0);
+    const auto fittedRevision=doc.revision();
+    NX_EXPECT(doc.editComment(0,0,"Decision updated",0x112233u,error,true)&&doc.revision()==fittedRevision);
+    NX_EXPECT(doc.undo()&&doc.serialize(actual,error)&&actual==manual);
+    NX_EXPECT(doc.redo()&&doc.serialize(actual,error)&&actual==edited);
+    NX_EXPECT(doc.undo()&&doc.arrange(0,error,{196.f,300.f,250.f}));
+    NX_EXPECT(doc.graphs[0].comments[0].width==0&&doc.graphs[0].comments[0].title=="Decision"&&
+        doc.graphs[0].comments[0].members.size()==2&&doc.graphs[0].links[0].route.empty());
+    NX_EXPECT(compileBlueprint(doc,generated,error)&&generated==originalCode&&doc.serialize(arranged,error));
+    const auto arrangedRevision=doc.revision();
+    NX_EXPECT(doc.arrange(0,error,{196.f,300.f,250.f})&&doc.revision()==arrangedRevision);
+    NX_EXPECT(doc.undo()&&doc.serialize(actual,error)&&actual==manual);
+    NX_EXPECT(doc.redo()&&doc.serialize(actual,error)&&actual==arranged);
+}
+
 NX_TEST(nativeLayoutMetadataRoundTripsAndDoesNotChangeGeneratedCode)
 {
     BlueprintDocument doc;doc.create();std::string error,before,after,source,generated;

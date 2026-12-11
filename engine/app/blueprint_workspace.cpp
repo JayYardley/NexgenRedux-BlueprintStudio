@@ -1821,6 +1821,11 @@ namespace nx
         }
         for(const auto& l:graph.links)for(const auto& p:l.route){left=std::min(left,p.x-6);top=std::min(top,p.y-6);right=std::max(right,p.x+6);bottom=std::max(bottom,p.y+6);}
         if(!graph.comments.empty()){left-=18;top-=44;right+=18;bottom+=18;}
+        for(const auto& item:graph.comments)if(item.width>0)
+        {
+            left=std::min(left,item.x);top=std::min(top,item.y);
+            right=std::max(right,item.x+item.width);bottom=std::max(bottom,item.y+item.height);
+        }
         m_zoom=std::clamp(std::min((graphAreaRight()-graphAreaLeft()-48)/(right-left),(tabTop()-graphAreaTop()-48)/(bottom-top)),0.35f,1.0f);
         m_x=graphAreaLeft()-kLeft+24-left*m_zoom;m_y=graphAreaTop()-kTop+24-top*m_zoom;
     }
@@ -14910,7 +14915,7 @@ namespace nx
                 {
                     if(m_commentResize){float gx,gy,gw,gh;resizedComment(gx,gy,gw,gh);if(m_layoutMoved)m_document.resizeComment(m_graph,m_layoutComment,gx,gy,gw,gh);m_commentResize=0;}
                     else if(m_layoutMoved)m_document.moveNodes(m_graph,m_layoutMembers,(x-m_layoutStartX)/m_zoom,(y-m_layoutStartY)/m_zoom);
-                    else {m_edit=m_document.graphs[m_graph].comments[m_layoutComment].title;m_commentColour=m_document.graphs[m_graph].comments[m_layoutComment].colour;m_focus=11;input.setTyping(true);m_status="Edit comment title or colour.";}
+                    else {m_edit=m_document.graphs[m_graph].comments[m_layoutComment].title;m_commentColour=m_document.graphs[m_graph].comments[m_layoutComment].colour;m_commentAutoFit=false;m_commentEditRevision=m_document.revision();m_focus=11;input.setTyping(true);m_status="Edit comment title, colour or bounds.";}
                 }
             }
             m_left=left;return;
@@ -14921,7 +14926,7 @@ namespace nx
             {
                 const auto nodes=m_selectedNodes.empty()&&m_selection<m_document.graphs[m_graph].nodes.size()?std::vector<size_t>{m_selection}:m_selectedNodes;
                 if(in(x,y,300,35,550,65))
-                {std::vector<float> widths;for(const auto& row:m_rows)widths.push_back(row.width);if(m_document.arrange(m_graph,m_status,widths)){fitGraph();m_status="Arranged graph; manual routes reset. Undo restores layout.";}}
+                {std::vector<float> widths;for(const auto& row:m_rows)widths.push_back(row.width);if(m_document.arrange(m_graph,m_status,widths)){fitGraph();m_status="Arranged graph; reroutes reset and comment groups auto-fitted. Undo restores layout.";}}
                 else if(in(x,y,300,65,550,95))
                 {if(m_document.alignNodes(m_graph,nodes,false,m_status))m_status="Aligned selected nodes left.";}
                 else if(in(x,y,300,95,550,125))
@@ -14929,7 +14934,7 @@ namespace nx
                 else if(in(x,y,300,125,550,155))
                 {
                     if(m_document.addComment(m_graph,nodes,"Comment",m_status))
-                    {m_layoutComment=m_document.graphs[m_graph].comments.size()-1;m_edit="Comment";m_commentColour=0;m_focus=11;input.setTyping(true);}
+                    {m_layoutComment=m_document.graphs[m_graph].comments.size()-1;m_edit="Comment";m_commentColour=0;m_commentAutoFit=false;m_commentEditRevision=m_document.revision();m_focus=11;input.setTyping(true);}
                 }
                 else if(in(x,y,300,155,550,185))
                 {m_extractCollapsed=false;m_extractNodes=nodes;m_edit.clear();m_focus=12;input.setTyping(true);m_status="Name the extracted function.";}
@@ -15823,6 +15828,13 @@ namespace nx
         {
             const int focus=m_focus;
             if(focus==11&&click&&in(x,y,820,244,1000,280)){startRGB(m_commentColour?blueprintRGBHex(m_commentColour):"405F6B");m_left=left;return;}
+            if(focus==11&&click&&in(x,y,280,337,530,369)&&m_layoutComment<m_document.graphs[m_graph].comments.size()&&
+                m_document.graphs[m_graph].comments[m_layoutComment].width>0)
+            {
+                m_commentAutoFit=!m_commentAutoFit;
+                m_status=m_commentAutoFit?"Apply to restore automatic group bounds.":"Keep the current manual group bounds.";
+                m_left=left;return;
+            }
             const bool form=focus==5||focus==9||(focus>=11&&focus<=14);
             const float footerY=focus==9?420.f:focus==5?400.f:400.f;
             const bool applyClick=inputApply||(form&&click&&in(x,y,720,footerY,840,footerY+36));
@@ -15871,7 +15883,11 @@ namespace nx
                         if(!m_document.duplicateFunction(m_graph,m_edit,m_status))break;
                         selectGraph(m_document.graphs.size()-1);
                     }
-                    if(focus==11&&!m_document.editComment(m_graph,m_layoutComment,m_edit,m_commentColour,m_status))break;
+                    if(focus==11)
+                    {
+                        if(m_commentEditRevision!=m_document.revision()){m_status="Graph changed. Cancel and reopen this comment.";break;}
+                        if(!m_document.editComment(m_graph,m_layoutComment,m_edit,m_commentColour,m_status,m_commentAutoFit))break;
+                    }
                     if(focus==9)
                     {
                         if(!m_document.editFunctionSignature(m_graph,m_edit,m_status))break;
@@ -15918,7 +15934,7 @@ namespace nx
         {
             if((pressed&64u)&&!m_focus&&!m_pinDrag&&!m_pan&&m_pending==static_cast<size_t>(-1)){if(removeSelectedNode(input)&&!m_confirmDelete)saveLayout(s);m_left=left;return;}
             if((pressed&16u)&&!m_focus){m_focus=20;m_findText.clear();m_findFirst=0;input.setTyping(true);m_left=left;return;}
-            if((pressed&32u)&&!m_focus){const auto nodes=m_selectedNodes.empty()&&m_selection<m_rows.size()?std::vector<size_t>{m_selection}:m_selectedNodes;if(!nodes.empty()&&m_document.addComment(m_graph,nodes,"Comment",m_status)){m_layoutComment=m_document.graphs[m_graph].comments.size()-1;m_edit="Comment";m_commentColour=0;m_focus=11;input.setTyping(true);}m_left=left;return;}
+            if((pressed&32u)&&!m_focus){const auto nodes=m_selectedNodes.empty()&&m_selection<m_rows.size()?std::vector<size_t>{m_selection}:m_selectedNodes;if(!nodes.empty()&&m_document.addComment(m_graph,nodes,"Comment",m_status)){m_layoutComment=m_document.graphs[m_graph].comments.size()-1;m_edit="Comment";m_commentColour=0;m_commentAutoFit=false;m_commentEditRevision=m_document.revision();m_focus=11;input.setTyping(true);}m_left=left;return;}
             if((pressed&8u)&&m_selectedNodes.size()>1){if(m_document.alignNodes(m_graph,m_selectedNodes,true,m_status))m_status="Aligned selected nodes horizontally.";m_left=left;return;}
             if(click&&in(x,y,18,39,245,69)&&!m_actorTabId.empty()&&m_document.visualAsset(m_actorTabId))
             {openActorViewport(m_actorTabId);m_left=left;return;}
@@ -17329,7 +17345,14 @@ namespace nx
                 const Color commentSwatch=rgbColour(m_commentColour,studioRaised);
                 c.roundRect(260,230,760,220,8,studioChrome);c.text(*m_font,"COMMENT TITLE",280,250,accent);c.roundRect(820,244,180,36,4,commentSwatch);c.text(*m_font,"Change Colour",910,252,studioAppearance::readable(commentSwatch),Align::Center);
                 c.rect(280,290,720,36,studioSelected);c.clip(286,290,708,36);drawEntryText(c,m_edit.c_str(),290,297,text,true);c.noClip();
-                c.paragraph(*m_font,m_status.c_str(),280,340,720,muted);c.text(*m_font,"Enter = Apply | Escape = Cancel",280,409,muted);c.roundRect(720,400,120,36,4,studioAction);c.text(*m_font,"Apply",780,407,text,Align::Center);c.roundRect(850,400,130,36,4,studioRaised);c.text(*m_font,"Cancel",915,407,text,Align::Center);
+                if(m_layoutComment<m_document.graphs[m_graph].comments.size()&&m_document.graphs[m_graph].comments[m_layoutComment].width>0)
+                {
+                    c.roundRect(280,337,250,32,4,m_commentAutoFit?studioAction:studioRaised);
+                    c.text(*m_font,m_commentAutoFit?"Auto-fit selected":"Auto-fit to member nodes",405,344,text,Align::Center);
+                }
+                else c.text(*m_font,"Automatic bounds follow member nodes. Drag an edge to resize.",280,344,muted);
+                c.clip(280,372,720,24);c.text(*m_font,m_status.c_str(),280,373,muted);c.noClip();
+                c.text(*m_font,"Enter = Apply | Escape = Cancel",280,409,muted);c.roundRect(720,400,120,36,4,studioAction);c.text(*m_font,"Apply",780,407,text,Align::Center);c.roundRect(850,400,130,36,4,studioRaised);c.text(*m_font,"Cancel",915,407,text,Align::Center);
             }
             else if(m_focus==9)
             {
