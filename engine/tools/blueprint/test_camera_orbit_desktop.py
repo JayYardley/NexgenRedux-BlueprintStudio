@@ -246,6 +246,35 @@ def author_scene(process):
         wait_for(typed_box_saved, "apply vector and colour together", process)
         key("ctrl+z")
         wait_for(lambda: recovery.read_bytes() == before, "one-step typed inspector undo", process)
+        # A symmetric native bezier passes through the midpoint of its
+        # endpoints. Use the actual rendered pin positions, not fixture XY.
+        start, end = pin(0,1,0,True), pin(0,2,0)
+        wx, wy = round((start[0]+end[0])/2), round((start[1]+end[1])/2)
+        def insertion_menu():
+            move(wx, wy)
+            time.sleep(0.15)
+            xdo("mousedown", 3)
+            time.sleep(0.18)
+            xdo("mouseup", 3)
+            time.sleep(0.25)
+            xdo("type", "--delay", 35, "spawn:plane")
+        insertion_menu()
+        capture("01-insert-on-wire")
+        key("Escape")
+        assert recovery.read_bytes() == before
+        insertion_menu()
+        key("Return")
+        def inserted_between():
+            graph = json.loads(recovery.read_text(encoding="utf-8"))["graphs"][0]
+            nodes, links = graph["nodes"], graph["links"]
+            if len(nodes)!=4 or len(links)!=3 or nodes[3]["kind"]!="spawn:plane":
+                return False
+            floor, box, inserted = nodes[1]["id"], nodes[2]["id"], nodes[3]["id"]
+            edges = {(link["from"], link["to"]) for link in links}
+            return (floor, inserted) in edges and (inserted, box) in edges and (floor, box) not in edges
+        wait_for(inserted_between, "insert node into existing execution wire", process)
+        key("ctrl+z")
+        wait_for(lambda: recovery.read_bytes() == before, "one-step wire insertion undo", process)
     operations["graph_switch"] += 1
     select_graph(1)
     if timed:

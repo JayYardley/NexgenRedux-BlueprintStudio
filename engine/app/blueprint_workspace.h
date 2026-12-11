@@ -298,7 +298,7 @@ namespace nx
         void rebuildPins();
         void filterCatalogue();
         void clearWire(){m_pending=static_cast<size_t>(-1);m_pendingPin.clear();m_pinDrag=false;m_pendingOutput=true;}
-        void openPinMenu(float x,float y);
+        void openPinMenu(float x,float y,size_t insertWire=static_cast<size_t>(-1),size_t segment=0);
         void closePinMenu(Services& services);
         bool saveNamed(Services& services,const std::string& name);
         bool openFile(Services& services,const std::string& file,bool managed);
@@ -895,7 +895,8 @@ namespace nx
         std::vector<BlueprintDocument::Point> wireRoute(size_t link,std::vector<size_t>* segments=nullptr) const;
         bool m_rightDown=false,m_rightMoved=false;
         float m_rightX=0,m_rightY=0;
-        struct ContextResult { std::string kind,reference,title,pin; bool conversion=false; int rank=0; };
+        struct ContextResult { std::string kind,reference,title,pin; bool conversion=false; int rank=0; std::string output{}; };
+        size_t m_insertWire=static_cast<size_t>(-1),m_insertSegment=0,m_insertRevision=0;
         std::vector<ContextResult> m_contextResults;
         float m_pinStartX=0,m_pinStartY=0,m_pinX=0,m_pinY=0,m_pinMenuX=0,m_pinMenuY=0;
         std::string m_pinQuery,m_pinType;

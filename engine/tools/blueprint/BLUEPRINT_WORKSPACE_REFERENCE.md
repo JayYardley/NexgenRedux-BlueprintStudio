@@ -54,3 +54,7 @@ P2 source navigation is now available through the node inspector, floating node 
 ### Full-node typed editing — development implementation
 
 P1 now extends the shared Studio field/combo style and native type metadata to the complete node inspector: separate vector/colour/quaternion components, bool/native enum dropdowns, keyboard traversal and staged resets. Stale-draft checks and native validation preserve atomic Apply and Undo. X11 timed orbit authoring adds real interaction coverage; exact Windows and visual/desktop acceptance pending. Continue with typed detached property controls, selection-aware actor/graph cross-navigation, and compatible transactional insert-on-wire.
+
+### Transactional insert-on-wire — development implementation
+
+P3 now supports a first exact-type insertion path using the existing ranked node menu and explicit compatible pin pairs. The graph document stages the node and both links, preserves the selected route's existing control points and other fan-out links, and records one undo transaction. Cancel and invalid operations do not affect the graph. Data insertion is pure-only and flow insertion single-continuation; conversion bridges, branch insertion and general replace-node are deliberately deferred. Invalid connection messages now include both types. Continue with selection-aware layout, typed floating tools and actual desktop acceptance. Exact verification pending.

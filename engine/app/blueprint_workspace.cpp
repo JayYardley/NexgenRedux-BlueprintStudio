@@ -1634,6 +1634,12 @@ namespace nx
         {
             const int rank=blueprintNodeSearchRank(m_pinQuery,spec.id,label,spec.category);
             if(!rank)return;
+            if(m_insertWire!=static_cast<size_t>(-1))
+            {
+                for(const auto& pair:blueprintWireInsertPins(spec,m_pinType))
+                    m_contextResults.push_back({spec.id,reference,label+" / "+pair.input+" -> "+pair.output,pair.input,false,rank,pair.output});
+                return;
+            }
             const auto& pins=m_pendingOutput?spec.inputs:spec.outputs;
             if(m_pinType.empty()){m_contextResults.push_back({spec.id,reference,label,"",false,rank});return;}
             // Show all matching pins, so a user can deliberately choose an argument.
@@ -1704,21 +1710,32 @@ namespace nx
         {return a.conversion!=b.conversion?a.conversion<b.conversion:a.rank>b.rank;});
     }
 
-    void BlueprintWorkspace::openPinMenu(float x,float y)
+    void BlueprintWorkspace::openPinMenu(float x,float y,size_t insertWire,size_t segment)
     {
-        m_pinType.clear();
-        if(m_pending<m_rows.size())
+        m_pinType.clear();m_insertWire=insertWire;m_insertSegment=segment;m_insertRevision=m_document.revision();
+        if(insertWire!=static_cast<size_t>(-1))
+        {
+            m_pinType=m_document.wireInsertType(m_graph,insertWire);
+            if(m_pinType.empty())
+            {
+                m_insertWire=static_cast<size_t>(-1);
+                m_status="Insert requires exact matching wire types. Add an explicit conversion first.";
+                return;
+            }
+        }
+        else if(m_pending<m_rows.size())
         {
             const auto& row=m_rows[m_pending];const auto& pins=m_pendingOutput?row.outputs:row.inputs;
             const auto pin=std::find(pins.begin(),pins.end(),m_pendingPin);if(pin==pins.end())return;
             m_pinType=(m_pendingOutput?row.outputTypes:row.inputTypes)[static_cast<size_t>(pin-pins.begin())];
         }
         m_pinQuery.clear();m_pinX=x;m_pinY=y;m_pinMenuX=std::clamp(x,kLeft+4,kRight-304);m_pinMenuY=std::clamp(y,kTop+4,kBottom-324);
-        m_pinMenu=true;m_pinDrag=false;m_pan=false;filterCatalogue();m_status=m_pinType.empty()?"Choose a node to place.":"Choose a compatible node for "+m_pendingPin+".";
+        m_pinMenu=true;m_pinDrag=false;m_pan=false;filterCatalogue();
+        m_status=m_insertWire!=static_cast<size_t>(-1)?"Insert on wire: choose both pins. Escape preserves the original connection.":m_pinType.empty()?"Choose a node to place.":"Choose a compatible node for "+m_pendingPin+".";
     }
     void BlueprintWorkspace::closePinMenu(Services& s)
     {
-        m_pinMenu=false;m_rightDown=false;clearWire();s.input->setTyping(false);filterCatalogue();
+        m_pinMenu=false;m_insertWire=static_cast<size_t>(-1);m_rightDown=false;clearWire();s.input->setTyping(false);filterCatalogue();
     }
     bool BlueprintWorkspace::graphMap(GraphMap& map) const
     {
@@ -14969,12 +14986,23 @@ namespace nx
         }
         if(m_pinMenu)
         {
+            if(m_insertWire!=static_cast<size_t>(-1)&&m_document.revision()!=m_insertRevision)
+            {closePinMenu(s);m_status="Insertion cancelled: connection changed.";m_left=left;return;}
             auto choose=[&](size_t index)
             {
                 if(index>=m_contextResults.size())return false;
                 const auto choice=m_contextResults[index];
                 if(choice.kind=="open:actor-event"){const auto owner=m_document.graphs[m_graph].owner;for(size_t k=0;k<m_document.graphs.size();++k)if(m_document.graphs[k].owner==owner&&m_document.graphs[k].name==choice.reference&&m_document.graphs[k].kind=="event"){closePinMenu(s);selectGraph(k);m_status="Opened actor event graph.";return true;}return false;}
                 const size_t added=m_document.graphs[m_graph].nodes.size();
+                if(m_insertWire!=static_cast<size_t>(-1))
+                {
+                    const float nx=(m_pinX-kLeft-m_x)/m_zoom-kNodeWidth*.5f,ny=(m_pinY-kTop-m_y)/m_zoom-kPinStart;
+                    if(!m_document.insertNodeOnWire(m_graph,m_insertWire,m_insertSegment,choice.kind,choice.reference,choice.pin,choice.output,nx,ny,m_status))return false;
+                    closePinMenu(s);m_diagnostic={};m_highlightWire=m_lastClickedWire=static_cast<size_t>(-1);m_wireClickTime=-1;
+                    rebuildPins();m_selection=added;m_selectedNodes={added};m_status="Inserted "+choice.title+". Configure any remaining inputs; Ctrl+Z undoes both links.";
+                    NX_INFO("Blueprint Studio: inserted node on wire");
+                    return true;
+                }
                 if(!m_document.placeContextNode(m_graph,m_pending,m_pendingPin,m_pendingOutput,choice.kind,choice.reference,choice.pin,(m_pinX-kLeft-m_x)/m_zoom,(m_pinY-kTop-m_y)/m_zoom,m_status))return false;
                 closePinMenu(s);m_diagnostic={};rebuildPins();m_selection=added;m_selectedNodes.clear();m_status="Added "+choice.title+".";return true;
             };
@@ -16296,7 +16324,12 @@ namespace nx
                     if(pin.node<m_rows.size()){m_pinContext=true;m_pinContextNode=pin.node;m_pinContextName=pin.name;m_pinContextType=pin.type;m_pinContextOutput=pin.output;m_pinContextX=std::clamp(x,0.f,kWidth-260.f);m_pinContextY=std::clamp(y,0.f,kHeight-180.f);m_pan=false;m_left=left;return;}
                     const auto& nodes=m_document.graphs[m_graph].nodes;
                     for(size_t i=nodes.size();i>0;--i){const auto p=nodeLayoutPosition(i-1);const float nx=kLeft+m_x+p.x*m_zoom,ny=kTop+m_y+p.y*m_zoom;if(!in(x,y,nx,ny,nx+m_rows[i-1].width*m_zoom,ny+m_rows[i-1].height*m_zoom))continue;m_selection=i-1;if(std::find(m_selectedNodes.begin(),m_selectedNodes.end(),i-1)==m_selectedNodes.end())m_selectedNodes={i-1};m_nodeContext=true;m_nodeContextX=std::clamp(x,0.f,kWidth-270.f);m_nodeContextY=std::clamp(y,0.f,kHeight-320.f);m_nodeClickTime=-1;break;}
-                    if(!m_nodeContext){openPinMenu(x,y);input.setTyping(true);}
+                    if(!m_nodeContext)
+                    {
+                        size_t segment=0;const auto wire=hitWire(x,y,&segment);
+                        openPinMenu(x,y,wire,segment);
+                        if(m_pinMenu)input.setTyping(true);
+                    }
                 }
                 m_pan=false;m_left=left;return;
             }
@@ -16476,9 +16509,10 @@ namespace nx
             {
                 const auto& l=graph.links[wire];const auto& pins=m_wirePins[wire];const auto points=wireRoute(wire);
                 Color color=pinColor(rows[l.from].outputTypes[pins.output]);
-                if(m_highlightWire<graph.links.size()&&wire!=m_highlightWire)color.a*=0.18f;
+                const auto focusedWire=m_pinMenu&&m_insertWire<graph.links.size()?m_insertWire:m_highlightWire;
+                if(focusedWire<graph.links.size()&&wire!=focusedWire)color.a*=0.18f;
                 if(wire==m_moveWire)color.a*=0.20f;
-                if(wire!=m_highlightWire&&(dimmed(l.from)||dimmed(l.to)))color.a*=0.28f;
+                if(wire!=focusedWire&&(dimmed(l.from)||dimmed(l.to)))color.a*=0.28f;
                 float pulse=0;
                 if(liveTraceView()&&rows[l.from].outputTypes[pins.output]=="exec")for(size_t i=1;i<m_traceHits.size();++i){const auto& a=m_traceHits[i-1];const auto& b=m_traceHits[i];if(a.run==b.run&&a.location.graph==m_graph&&b.location.graph==m_graph&&a.location.node==l.from&&b.location.node==l.to)pulse=std::max(pulse,static_cast<float>(std::clamp(1.0-(m_liveTraceClock-b.time)/0.8,0.0,1.0)));}
                 if(pulse>0)color={color.r+(1-color.r)*pulse,color.g+(0.72f-color.g)*pulse,color.b+(0.22f-color.b)*pulse,1};
@@ -16493,8 +16527,8 @@ namespace nx
                     const auto& a=points[j-1];const auto& b=points[j];
                     if(std::max(a.x,b.x)<areaLeft||std::min(a.x,b.x)>areaRight||std::max(a.y,b.y)<kTop||std::min(a.y,b.y)>kBottom)continue;
                     const bool exec=rows[l.from].outputTypes[pins.output]=="exec";
-                    const float thickness=(wire==m_highlightWire?3.5f:(exec?2.5f:2.f)+2*pulse)*static_cast<float>(appearanceWireWidth);
-                    if(m_zoom>=0.55f&&(wire==m_highlightWire||pulse>0||graph.links.size()<=128))
+                    const float thickness=(wire==focusedWire?3.5f:(exec?2.5f:2.f)+2*pulse)*static_cast<float>(appearanceWireWidth);
+                    if(m_zoom>=0.55f&&(wire==focusedWire||pulse>0||graph.links.size()<=128))
                         c.line(a.x,a.y,b.x,b.y,thickness+4,{color.r,color.g,color.b,color.a*0.16f});
                     c.line(a.x,a.y,b.x,b.y,thickness,color);
                 }
@@ -16786,7 +16820,7 @@ namespace nx
             else
             {
                 c.clip(12,kBottom+24,900,22);
-                c.text(*m_font,"Drag empty space: select | Shift+drag: snap | Q: align | Double-click wire: reroute",12,kBottom+26,muted);
+                c.text(*m_font,"Drag: select | Shift+drag: snap | Q: align | Right-click wire: insert | Double-click: reroute",12,kBottom+26,muted);
                 c.noClip();
             }
             const char* state=!m_document.dirty()?"Saved / clean":recoveryProtected()?"Recovery protected":"Recovery pending";
@@ -16838,12 +16872,12 @@ namespace nx
         {
             const float x=m_pinMenuX,y=m_pinMenuY;
             c.roundRect(x,y,300,320,6,studioChrome);
-            c.clip(x+6,y,288,28);c.text(*m_font,(m_pinType.empty()?"ADD NODE":"COMPATIBLE / "+m_pinType).c_str(),x+8,y+5,accent);c.noClip();
+            c.clip(x+6,y,288,28);c.text(*m_font,(m_insertWire!=static_cast<size_t>(-1)?"INSERT ON WIRE / "+m_pinType:m_pinType.empty()?"ADD NODE":"COMPATIBLE / "+m_pinType).c_str(),x+8,y+5,accent);c.noClip();
             c.rect(x+6,y+28,288,30,studioSelected);c.clip(x+8,y+28,284,30);drawEntryText(c,m_pinQuery.c_str(),x+10,y+33,text,true,"Search nodes...");c.noClip();
             for(size_t i=0;i<8&&m_paletteFirst+i<m_contextResults.size();++i)
             {const float ry=y+64+30*static_cast<float>(i);c.rect(x+6,ry,288,28,studioRaised);c.clip(x+8,ry,284,28);c.text(*m_font,m_contextResults[m_paletteFirst+i].title.c_str(),x+10,ry+5,text);c.noClip();}
             if(m_contextResults.empty())c.text(*m_font,"No compatible results.",x+10,y+75,muted);
-            c.clip(x+6,y+304,288,16);c.text(*m_font,(std::to_string(m_contextResults.size())+" results | Enter to add").c_str(),x+8,y+304,muted);c.noClip();
+            c.clip(x+6,y+304,288,16);c.text(*m_font,(std::to_string(m_contextResults.size())+(m_insertWire!=static_cast<size_t>(-1)?" results | Enter to insert":" results | Enter to add")).c_str(),x+8,y+304,muted);c.noClip();
         }
         if(m_quickDrag)
         {

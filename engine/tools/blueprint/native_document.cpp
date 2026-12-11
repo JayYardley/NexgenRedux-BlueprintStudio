@@ -431,7 +431,9 @@ namespace nx
             BlueprintNodeSpec a,b;
             if(!doc.nodeSpec(g,g.nodes[from],a)||!doc.nodeSpec(g,g.nodes[to],b)){error="Unknown node or function.";return false;}
             const auto* out=findPin(a.outputs,output);const auto* in=findPin(b.inputs,input);
-            if(!out||!in||(out->type!=in->type&&!arrayBorrow(out->type,in->type)&&!doc.classAssignable(out->type,in->type))){error="Pins must have matching types and opposite directions.";return false;}
+            if(!out||!in){error="Choose a valid output pin and input pin.";return false;}
+            if(out->type!=in->type&&!arrayBorrow(out->type,in->type)&&!doc.classAssignable(out->type,in->type))
+            {error="Cannot connect "+out->type+" output to "+in->type+" input. Choose matching pins or an explicit conversion.";return false;}
             if((g.nodes[to].kind=="data:enum-value"&&input=="member")||(listenerNode(g.nodes[to].kind)&&input=="handler")){error="Select a declaration name in the input inspector; this pin is not a runtime expression.";return false;}
             for(const auto& l:g.links)
             {
@@ -888,6 +890,23 @@ namespace nx
         if(rawCategory.find(raw)!=std::string::npos||searchAllWords(words,name+" "+identifier+" "+group))return 4000;
         if(searchAllWords(aliases,nameAliases+" "+idAliases+" "+searchAliases(group)))return 3000;
         return 0;
+    }
+    std::vector<BlueprintWireInsertPins> blueprintWireInsertPins(const BlueprintNodeSpec& spec,const std::string& type)
+    {
+        std::vector<BlueprintWireInsertPins> result;
+        if(type.empty())return result;
+        const auto exec=[](const BlueprintPin& p){return p.type=="exec";};
+        const auto inputs=std::count_if(spec.inputs.begin(),spec.inputs.end(),exec);
+        const auto outputs=std::count_if(spec.outputs.begin(),spec.outputs.end(),exec);
+        if(type=="exec")
+        {
+            if(inputs!=1||outputs!=1||spec.pure)return result;
+        }
+        else if(!spec.pure||inputs||outputs)return result;
+        for(const auto& in:spec.inputs)if(in.type==type)
+            for(const auto& out:spec.outputs)if(out.type==type)
+                result.push_back({in.name,out.name});
+        return result;
     }
     const BlueprintNodeSpec* blueprintSpec(const std::string& kind)
     {
@@ -5347,7 +5366,7 @@ namespace nx
         const auto* out=findPin(a.outputs,output);const auto* in=findPin(b.inputs,input);
         if(!out||!in){error="Unknown pin.";return false;}
         if(out->type==in->type||arrayBorrow(out->type,in->type)||classAssignable(out->type,in->type))return connect(graph,from,output,to,input,error);
-        if(!canAutoConvertPin(graph,from,output,in->type)){error="Pins need matching types or an explicit conversion.";return false;}
+        if(!canAutoConvertPin(graph,from,output,in->type)){error="Cannot connect "+out->type+" output to "+in->type+" input. Choose matching pins or an explicit conversion.";return false;}
         BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;staged.m_nextId=m_nextId;
         const float x=(g.nodes[from].x+g.nodes[to].x)*0.5f,y=(g.nodes[from].y+g.nodes[to].y)*0.5f+100.f;
         if(!staged.addNode(graph,"cast:"+out->type+":"+in->type,x,y,error))return false;
@@ -5631,6 +5650,46 @@ namespace nx
         auto& links=staged.graphs[graph].links;links.erase(links.begin()+static_cast<std::ptrdiff_t>(link));
         if(!staged.connectCompatible(graph,output?node:old.from,output?pin:old.output,output?old.to:node,output?old.input:pin,error))return false;
         record(graph);graphs[graph]=std::move(staged.graphs[graph]);m_nextId=staged.m_nextId;return true;
+    }
+    std::string BlueprintDocument::wireInsertType(size_t graph,size_t link) const
+    {
+        if(graph>=graphs.size()||link>=graphs[graph].links.size())return {};
+        const auto& g=graphs[graph];const auto& l=g.links[link];
+        if(l.from>=g.nodes.size()||l.to>=g.nodes.size())return {};
+        BlueprintNodeSpec source,target;
+        if(!nodeSpec(g,g.nodes[l.from],source)||!nodeSpec(g,g.nodes[l.to],target))return {};
+        const auto* out=findPin(source.outputs,l.output);const auto* in=findPin(target.inputs,l.input);
+        return out&&in&&out->type==in->type?out->type:std::string{};
+    }
+    bool BlueprintDocument::insertNodeOnWire(size_t graph,size_t link,size_t segment,const std::string& kind,const std::string& reference,const std::string& input,const std::string& output,float x,float y,std::string& error)
+    {
+        const auto type=wireInsertType(graph,link);
+        if(type.empty()){error="Insert requires an existing exact-type connection.";return false;}
+        const auto old=graphs[graph].links[link];
+        if(segment>old.route.size()){error="Connection route changed. Select the wire again.";return false;}
+        BlueprintDocument staged;staged.name=name;staged.assetRoot=assetRoot;staged.graphs=graphs;staged.manifests=manifests;
+        staged.m_visualAssets=m_visualAssets;staged.m_visualSerial=m_visualSerial;staged.m_nextId=m_nextId;
+        if(!reference.empty()&&(globalKind(kind)||variableKind(kind)||typedVariable(kind)))
+        {
+            if(!staged.addVariableNode(graph,reference,globalKind(kind)||typedGlobal(kind),kind.find(":set:")!=std::string::npos||kind.ends_with(":set"),x,y,error))return false;
+            if(staged.graphs[graph].nodes.back().kind!=kind){error="Variable type changed.";return false;}
+        }
+        else if(!staged.addNode(graph,kind,x,y,error,reference))return false;
+        const auto added=staged.graphs[graph].nodes.size()-1;
+        BlueprintNodeSpec spec;
+        if(!staged.nodeSpec(staged.graphs[graph],staged.graphs[graph].nodes[added],spec)){error="Invalid inserted node.";return false;}
+        const auto pairs=blueprintWireInsertPins(spec,type);
+        if(std::none_of(pairs.begin(),pairs.end(),[&](const BlueprintWireInsertPins& p){return p.input==input&&p.output==output;}))
+        {error="Choose an exact compatible input/output pair.";return false;}
+        auto& links=staged.graphs[graph].links;
+        links.erase(links.begin()+static_cast<std::ptrdiff_t>(link));
+        if(!staged.connect(graph,old.from,old.output,added,input,error)||!staged.connect(graph,added,output,old.to,old.input,error))return false;
+        // Keep the original reroutes on their respective sides of the
+        // clicked segment. Only the replaced connection is changed.
+        links[links.size()-2].route.assign(old.route.begin(),old.route.begin()+static_cast<std::ptrdiff_t>(segment));
+        links.back().route.assign(old.route.begin()+static_cast<std::ptrdiff_t>(segment),old.route.end());
+        std::string checked;if(!staged.serialize(checked,error))return false;
+        record(graph);graphs[graph]=std::move(staged.graphs[graph]);m_nextId=staged.m_nextId;error.clear();return true;
     }
     bool BlueprintDocument::disconnectNode(size_t graph,size_t node)
     {

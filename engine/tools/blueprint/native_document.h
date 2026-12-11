@@ -45,6 +45,10 @@ namespace nx
     };
     const std::vector<BlueprintNodeSpec>& blueprintCatalogue();
     const BlueprintNodeSpec* blueprintSpec(const std::string& kind);
+    struct BlueprintWireInsertPins { std::string input,output; };
+    // Deliberately exact-typed; data insertion requires a pure node, flow
+    // insertion one unambiguous execution input and continuation.
+    std::vector<BlueprintWireInsertPins> blueprintWireInsertPins(const BlueprintNodeSpec& spec,const std::string& type);
     // Editor-only discovery: zero means no match, higher ranks are more relevant.
     int blueprintNodeSearchRank(const std::string& query,const std::string& id,const std::string& title,const std::string& category);
     bool blueprintPhysicsJoint(const std::string& kind);
@@ -261,6 +265,8 @@ namespace nx
         bool editNodeValues(size_t graph,size_t node,const std::vector<InputValue>& values,const std::string* literalValue,std::string& error,const std::string* displayName=nullptr,const std::string* comment=nullptr,const unsigned* colour=nullptr,const std::vector<std::string>& resetInputs={});
         bool disconnectNode(size_t graph,size_t node);
         bool moveConnection(size_t graph,size_t link,size_t node,const std::string& pin,bool output,std::string& error);
+        std::string wireInsertType(size_t graph,size_t link) const;
+        bool insertNodeOnWire(size_t graph,size_t link,size_t segment,const std::string& kind,const std::string& reference,const std::string& input,const std::string& output,float x,float y,std::string& error);
         std::string nodeDisplayName(size_t graph,const Node& node) const;
         bool clearInputValue(size_t graph,size_t node,const std::string& pin);
         // Constant four-point curves can be edited as a single undoable transaction.

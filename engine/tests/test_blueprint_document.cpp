@@ -2812,6 +2812,49 @@ NX_TEST(nativeSceneMultiPropertyAtomicAndMaterial)
     NX_EXPECT(doc.visualActorSource(id,after,error)&&after.find("shine")!=std::string::npos&&after.find("color")!=std::string::npos);
 }
 
+NX_TEST(nativeTransactionalWireInsertion)
+{
+    BlueprintDocument doc;doc.create();std::string error,before,after,source;
+    NX_EXPECT(doc.addNode(0,"spawn:box",680,60,error)&&doc.connect(0,0,"then",1,"in",error));
+    NX_EXPECT(doc.insertRoutePoint(0,0,0,220,100)&&doc.insertRoutePoint(0,0,1,500,110));
+    NX_EXPECT(doc.serialize(before,error)&&doc.wireInsertType(0,0)=="exec");
+    const auto revision=doc.revision();
+    NX_EXPECT(!doc.insertNodeOnWire(0,0,1,"branch","","in","then",340,60,error));
+    NX_EXPECT(!doc.insertNodeOnWire(0,0,3,"spawn:plane","","in","then",340,60,error));
+    NX_EXPECT(doc.revision()==revision&&doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.insertNodeOnWire(0,0,1,"spawn:plane","","in","then",340,60,error));
+    const auto& flow=doc.graphs[0].links;
+    NX_EXPECT(doc.graphs[0].nodes.size()==3&&flow.size()==2);
+    if(flow.size()==2)
+    {
+        NX_EXPECT(flow[0].from==0&&flow[0].to==2&&flow[0].input=="in"&&flow[0].route.size()==1&&flow[0].route[0].x==220);
+        NX_EXPECT(flow[1].from==2&&flow[1].to==1&&flow[1].output=="then"&&flow[1].route.size()==1&&flow[1].route[0].x==500);
+    }
+    NX_EXPECT(compileBlueprint(doc,source,error));
+    NX_EXPECT(doc.undo()&&doc.serialize(after,error)&&before==after);
+    NX_EXPECT(doc.redo()&&doc.graphs[0].nodes.size()==3);
+    BlueprintDocument data;data.create();
+    NX_EXPECT(data.addNode(0,"literal:float",220,180,error)&&data.addNode(0,"make:Vec3",680,180,error));
+    NX_EXPECT(!data.connectCompatible(0,1,"value",2,"missing",error));
+    NX_EXPECT(data.connect(0,1,"value",2,"x",error)&&data.connect(0,1,"value",2,"y",error));
+    NX_EXPECT(data.insertRoutePoint(0,0,0,440,230)&&data.serialize(before,error));
+    const auto* add=blueprintSpec("add:float");
+    NX_EXPECT(add&&blueprintWireInsertPins(*add,"float").size()==2);
+    const auto dataRevision=data.revision();
+    NX_EXPECT(!data.insertNodeOnWire(0,0,0,"negate:double","","a","result",440,180,error));
+    NX_EXPECT(!data.insertNodeOnWire(0,0,0,"add:float","","wrong","result",440,180,error));
+    NX_EXPECT(data.revision()==dataRevision&&data.serialize(after,error)&&before==after);
+    NX_EXPECT(data.insertNodeOnWire(0,0,0,"negate:float","","a","result",440,180,error));
+    const auto& wires=data.graphs[0].links;
+    NX_EXPECT(wires.size()==3&&data.graphs[0].nodes.size()==4);
+    if(wires.size()==3)
+    {
+        NX_EXPECT(wires[0].from==1&&wires[0].to==2&&wires[0].input=="y");
+        NX_EXPECT(wires[1].from==1&&wires[1].to==3&&wires[1].input=="a"&&wires[1].route.empty());
+        NX_EXPECT(wires[2].from==3&&wires[2].to==2&&wires[2].input=="x"&&wires[2].route.size()==1);
+    }
+    NX_EXPECT(data.undo()&&data.serialize(after,error)&&before==after);
+}
 NX_TEST(nativeTypedInspectorAtomicEdits)
 {
     BlueprintDocument doc;doc.create();std::string error,before,after;
