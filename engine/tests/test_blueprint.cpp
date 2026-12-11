@@ -4436,6 +4436,9 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
             NX_EXPECT(!r.screens.failed()&&world.space().getSpatial(hero)->place.z<start.z-0.2f);
             const auto* playerFinish=world.space().getAppearance(hero);NX_EXPECT(playerFinish&&playerFinish->material);
             const auto apron=world.findNamed("Course apron");NX_EXPECT(apron&&!world.space().getCollider(apron)&&world.findNamed("Tower window band"));
+            const auto* apronFinish=world.space().getAppearance(apron);
+            NX_EXPECT(apronFinish&&apronFinish->material&&std::abs(apronFinish->rough-0.38f)<0.01f);
+            NX_EXPECT(source.find("Space::reflections(")!=std::string::npos);
             const auto gateOne=world.findNamed("Gate header"),gateTwo=world.findNamed("Second gate header"),gateFinish=world.findNamed("Finish header");
             const auto atGate=[&](float z)
             {
@@ -4447,16 +4450,19 @@ NX_TEST(nativeAdditionalProjectTemplatesCompileAndRun)
             // visible headers reflect the same authored state as the HUD.
             r.platform.state.keys[static_cast<size_t>(Key::Shift)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Shift)]=false;r.step(2);
             atGate(-25);
-            const auto* skipped=world.space().getAppearance(gateTwo);NX_EXPECT(skipped&&skipped->color.r<skipped->color.b);
+            const auto* skipped=world.space().getAppearance(gateTwo);NX_EXPECT(skipped&&skipped->color.r<skipped->color.b&&std::abs(skipped->glow)<0.01f);
+            const auto* activeGate=world.space().getAppearance(gateOne);NX_EXPECT(activeGate&&std::abs(activeGate->glow-0.55f)<0.01f);
             atGate(-8);
             const auto* firstGate=world.space().getAppearance(gateOne);const auto* nextGate=world.space().getAppearance(gateTwo);
             NX_EXPECT(firstGate&&nextGate&&firstGate->color.g>firstGate->color.r&&nextGate->color.r>nextGate->color.g);
+            NX_EXPECT(firstGate&&nextGate&&std::abs(firstGate->glow-0.18f)<0.01f&&std::abs(nextGate->glow-0.55f)<0.01f);
             atGate(-25);atGate(-30);
-            for(u32 gateId:{gateOne,gateTwo,gateFinish}){const auto* done=world.space().getAppearance(gateId);NX_EXPECT(done&&done->color.g>done->color.r);}
+            for(u32 gateId:{gateOne,gateTwo,gateFinish}){const auto* done=world.space().getAppearance(gateId);NX_EXPECT(done&&done->color.g>done->color.r&&std::abs(done->glow-0.18f)<0.01f);}
             r.platform.state.keys[static_cast<size_t>(Key::Shift)]=true;r.step(1);r.platform.state.keys[static_cast<size_t>(Key::Shift)]=false;r.step(3);
             NX_EXPECT(!r.screens.failed()&&std::abs(world.space().getSpatial(hero)->place.z)<0.25f);
             const auto* resetGate=world.space().getAppearance(gateOne);const auto* waitingGate=world.space().getAppearance(gateTwo);
             NX_EXPECT(resetGate&&waitingGate&&resetGate->color.r>resetGate->color.g&&waitingGate->color.r<waitingGate->color.b);
+            NX_EXPECT(resetGate&&waitingGate&&std::abs(resetGate->glow-0.55f)<0.01f&&std::abs(waitingGate->glow)<0.01f);
         }
         NX_EXPECT(blueprintExportPackage(r.platform,doc,"extra-template.bp.zip",error));BlueprintDocument restored;NX_EXPECT(blueprintImportPackage(r.platform,"extra-template.bp.zip",restored,error)&&compileBlueprint(restored,source,error));
     }

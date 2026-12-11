@@ -22,3 +22,7 @@ Expanded the airfield/slalom with two gates, color-coded runway, rails, finish a
 
 ### Course iteration
 Three ordered checkpoint volumes at z=-8, -25 and -30, constrained by X/Y and a one-unit Z tolerance; timer stops on completion. HUD displays three checkpoint segments and a bar that fills over 60 seconds. Alternate resets; Flight fire action boosts speed 1.8x and Rolling Ball accept jumps with native impulse. Checkpoint feedback uses controller rumble. No high-score persistence or physical aircraft collision.
+
+## Beta 9.1 course lighting iteration
+
+BuildCourse enables the existing native reflection node at strength 0.45 and gives the runway/slalom apron a smoother material (metal 0.22, roughness 0.38). UpdateCourse assigns each gate header an editable glow: 0.55 for the active amber gate, 0.18 for completed green gates, and 0 for waiting slate gates. All effects are ordinary Blueprint nodes; no new rendering path or forced hardware ray tracing. The runtime regression checks material parameters, generated reflection call, ordered gate glow and restart. Exact-revision Windows and visual acceptance remain required; physical Xbox rendering and performance are not certified.

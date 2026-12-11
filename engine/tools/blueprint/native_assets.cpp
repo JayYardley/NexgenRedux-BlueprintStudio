@@ -1218,6 +1218,8 @@ namespace nx
             const auto courseAmbient=add(arena,"api:Space:Space::ambient:Color,Color",1780,60),floorFinish=add(arena,"api:Entity:material:Entity@,float,float",2140,60);
             chain(arena,sun,courseAmbient);val(arena,courseAmbient,"sky","0.57,0.7,0.8,1");val(arena,courseAmbient,"ground","0.23,0.29,0.3,1");
             chain(arena,courseAmbient,floorFinish);wire(arena,floor,"result",floorFinish,"target");val(arena,floorFinish,"metal","0.05");val(arena,floorFinish,"rough","0.85");
+            const auto courseReflections=add(arena,"api:Space:Space::reflections:float,float",2500,60);
+            chain(arena,floorFinish,courseReflections);val(arena,courseReflections,"strength","0.45");
             struct Marker{const char* name;const char* place;const char* size;const char* color;bool solid;};
             const Marker markers[]={
                 {"Left gate",flight?"-3,2.7,-8":"-3,2,-8",flight?"0.7,5.4,0.7":"0.7,4,0.7","0.16,0.49,0.55,1",true},
@@ -1262,7 +1264,7 @@ namespace nx
                 {"West course beacon","-4.5,0.2,-4","0.15,0.4,0.15","0.39,0.88,0.88,1",false},
                 {"East course beacon","4.5,0.2,-4","0.15,0.4,0.15","0.39,0.88,0.88,1",false},
                 {"Far service tower","-15,5.5,-34","3,11,3","0.28,0.36,0.39,1",false}};
-            size_t last=floorFinish;
+            size_t last=courseReflections;
             for(size_t i=0;i<sizeof(markers)/sizeof(markers[0]);++i)
             {
                 const auto box=add(arena,"spawn:box",340+float(i%3)*1220,320+float(i/3)*380);
@@ -1275,7 +1277,7 @@ namespace nx
                     chain(arena,last,wall);wire(arena,box,"result",wall,"target");val(arena,wall,"value","true");last=wall;
                 }
                 const auto finish=add(arena,"api:Entity:material:Entity@,float,float",340+float(i%3)*1220,500+float(i/3)*380);
-                chain(arena,last,finish);wire(arena,box,"result",finish,"target");val(arena,finish,"metal",markers[i].solid?"0.25":"0.08");val(arena,finish,"rough",markers[i].solid?"0.48":"0.7");last=finish;
+                chain(arena,last,finish);wire(arena,box,"result",finish,"target");val(arena,finish,"metal",i==24?"0.22":markers[i].solid?"0.25":"0.08");val(arena,finish,"rough",i==24?"0.38":markers[i].solid?"0.48":"0.7");last=finish;
                 const char* gateField=i==2?"gateOne":i==16?"gateTwo":i==23?"gateFinish":nullptr;
                 if(gateField)
                 {
@@ -1378,14 +1380,18 @@ namespace nx
             const char* gateFields[]={"gateOne","gateTwo","gateFinish"};
             for(size_t i=0;i<3;++i)
             {
-                const float gx=2860.f+float(i)*1460.f;
+                const float gx=2860.f+float(i)*2180.f;
                 const auto gateRef=var(course,gateFields[i],false,gx,1200),passed=add(course,"greater:float",gx,1400),current=add(course,"equal:float",gx,1580),pendingColor=add(course,"select:Color",gx+360,1580),gateColor=add(course,"select:Color",gx+720,1400),paintGate=add(course,"api:Entity:set_color:Entity@,Color",gx+1080,60);
+                const auto pendingGlow=add(course,"select:float",gx+360,1820),gateGlow=add(course,"select:float",gx+720,1820),lightGate=add(course,"api:Entity:set_glowing:Entity@,float",gx+1440,60);
                 wire(course,cp,"value",passed,"a");val(course,passed,"b",std::to_string(i).c_str());wire(course,cp,"value",current,"a");val(course,current,"b",std::to_string(i).c_str());
                 wire(course,current,"result",pendingColor,"condition");val(course,pendingColor,"true","0.96,0.69,0.28,1");val(course,pendingColor,"false","0.24,0.4,0.46,1");
                 wire(course,passed,"result",gateColor,"condition");val(course,gateColor,"true","0.18,0.87,0.58,1");wire(course,pendingColor,"result",gateColor,"false");
-                chain(course,gateTail,paintGate);wire(course,gateRef,"value",paintGate,"target");wire(course,gateColor,"result",paintGate,"value");gateTail=paintGate;
+                chain(course,gateTail,paintGate);wire(course,gateRef,"value",paintGate,"target");wire(course,gateColor,"result",paintGate,"value");
+                wire(course,current,"result",pendingGlow,"condition");val(course,pendingGlow,"true","0.55");val(course,pendingGlow,"false","0");
+                wire(course,passed,"result",gateGlow,"condition");val(course,gateGlow,"true","0.18");wire(course,pendingGlow,"result",gateGlow,"false");
+                chain(course,paintGate,lightGate);wire(course,gateRef,"value",lightGate,"target");wire(course,gateGlow,"result",lightGate,"value");gateTail=lightGate;
             }
-            note(course,"COURSE | Three ordered checkpoint volumes. Header colors and HUD share progress: amber is next, green is passed, slate is waiting. Stop timer at finish; Alternate resets position, progress, timer and gate feedback.");
+            note(course,"COURSE | Three ordered checkpoint volumes. Header colors, glow and HUD share progress: bright amber is next, softly glowing green is passed, unlit slate is waiting. Stop timer at finish; Alternate resets position, progress, timer and gate feedback.");
             const auto resetHero=var(reset,"hero",false,24,220),resetPos=add(reset,"api:Entity:set_place:Entity@,Vec3",340,60);
             chain(reset,0,resetPos);wire(reset,resetHero,"value",resetPos,"target");val(reset,resetPos,"value",flight?"0,4,0":"0,1,0");
             size_t resetTail=resetPos;
