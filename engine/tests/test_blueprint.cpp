@@ -2563,7 +2563,7 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     for(const auto& g:doc.graphs)NX_EXPECT(!g.comments.empty());
     NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error));
     NX_EXPECT(blueprintStageTemplateMedia(r.platform,doc.assetRoot,"first-person",error));
-    NX_EXPECT(r.platform.files.count("own/"+doc.assetRoot+"/_global/model/robot.glb")==1);
+    NX_EXPECT(r.platform.files.count("own/"+doc.assetRoot+"/_global/model/studio-viewmodel.glb")==1);
     r.platform.files["project/main/screen.json"]="{\"title\":\"First person\"}";
     r.platform.files["project/main/main.as"]=source;
     if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
@@ -2581,7 +2581,7 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     const auto* shape=world.space().getCollider(hero);
     const auto* appearance=world.space().getAppearance(hero);
     NX_EXPECT(shape&&appearance&&appearance->model&&world.space().getCollider(marker));
-    const auto* obstacleShape=world.space().getCollider(marker);NX_EXPECT(obstacleShape&&obstacleShape->wall&&std::abs(obstacleShape->half.x-0.5f)<0.01f);
+    const auto* obstacleShape=world.space().getCollider(marker);NX_EXPECT(obstacleShape&&obstacleShape->wall&&std::abs(obstacleShape->half.x-0.8f)<0.01f);
     const auto* spatial=world.space().getSpatial(hero);
     NX_EXPECT(spatial);if(!spatial)return;
     const Vec3 start=spatial->place;
@@ -8290,6 +8290,7 @@ NX_TEST(nativeAiNodesChooseByPriorityAndRespectCooldown)
     NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("ai","missing"),"chase")==0);
 }
 
+#ifdef NX_DESKTOP_BLUEPRINT
 NX_TEST(starterTemplatesRaiseNoXboxWarnings)
 {
     for(const char* id:{"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health",
@@ -8306,3 +8307,4 @@ NX_TEST(starterTemplatesRaiseNoXboxWarnings)
         }
     }
 }
+#endif

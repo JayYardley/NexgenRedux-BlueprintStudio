@@ -1,3 +1,4 @@
+#include "studio_models_embedded.h"
 #include "tools/blueprint/native_assets.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
@@ -1200,7 +1201,7 @@ namespace nx
         field("field hero:Entity@");field("field yaw:float=0");field("field pitch:float=0");
         field("field walkSpeed:float=4.6");field("field jumpSpeed:float=6.4");field("field eyeHeight:float=1.55");
         field("field mouseSensitivity:float=0.2");field("field gamepadYawSpeed:float=130");field("field gamepadPitchSpeed:float=100");
-        field("field groundGrip:float=14");field("field airGrip:float=4");field("field weapon:Entity@");field("field aimFov:float=48");field("field hipFov:float=72");field("field shotRange:float=60");field("field rounds:float=8");field("field cooldown:float=0");field("field reloadTime:float=1.4");field("field shotInterval:float=0.2");field("field hitFlash:float=0");if(third){field("field cameraDistance:float=5");field("field modelYawOffset:float=180");}
+        field("field groundGrip:float=14");field("field airGrip:float=4");field("field weapon:Entity@");field("field muzzle:Entity@");field("field aimFov:float=48");field("field hipFov:float=72");field("field shotRange:float=60");field("field rounds:float=8");field("field cooldown:float=0");field("field reloadTime:float=1.4");field("field shotInterval:float=0.2");field("field hitFlash:float=0");if(third){field("field cameraDistance:float=5");field("field modelYawOffset:float=180");}
         const auto fn=[&](const char* name,bool delta=false)
         {
             const auto index=candidate.graphs.size();
@@ -1242,8 +1243,10 @@ namespace nx
         const auto canvasPin=add(2,"event:canvas",24,240),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),
             draw=add(2,"render:space",700,60),overlay=add(2,"call:function",1040,60,"DrawHUD");
         chain(2,0,design);wire(2,canvasPin,"value",design,"target");value(2,design,"width","1280");value(2,design,"height","720");
-        chain(2,design,draw);chain(2,draw,overlay);wire(2,canvasPin,"value",overlay,"arg_surface");
-        note(2,"RENDER | Establish a 1280 x 720 virtual canvas. Native Space draws the scene first, then DrawHUD draws the crosshair on top. The same graph runs on desktop and Xbox.");
+        const auto bloom=add(2,"api:Canvas:bloom:Canvas@,float,float,float",870,200);
+        chain(2,design,draw);chain(2,draw,bloom);wire(2,canvasPin,"value",bloom,"target");value(2,bloom,"strength","0.55");value(2,bloom,"threshold","0.72");
+        chain(2,bloom,overlay);wire(2,canvasPin,"value",overlay,"arg_surface");
+        note(2,"RENDER | Establish a 1280 x 720 virtual canvas. Native Space draws the scene, bloom makes the lamps and muzzle flash glow, then DrawHUD draws on top. The same graph runs on desktop and Xbox.");
         for(size_t g:{size_t(3),size_t(4),size_t(5)})
         {
             const auto lock=add(g,"api:Input:Input::lockMouse:bool",360,60);
@@ -1253,46 +1256,68 @@ namespace nx
         const auto ground=add(arena,"api:Space:Space::ground:float",340,60);
         value(arena,ground,"height","0");chain(arena,0,ground);
         const auto sky=add(arena,"api:Space:Space::sky:Color,Color",680,60);chain(arena,ground,sky);
-        value(arena,sky,"top",third?"0.18,0.37,0.62,1":"0.09,0.18,0.34,1");value(arena,sky,"horizon",third?"0.76,0.85,0.92,1":"0.44,0.59,0.68,1");
-        const auto ambient=add(arena,"api:Space:Space::ambient:Color,Color",1080,60);chain(arena,sky,ambient);value(arena,ambient,"sky","0.62,0.72,0.86,1");value(arena,ambient,"ground","0.3,0.35,0.42,1");
+        value(arena,sky,"top","0.05,0.08,0.19,1");value(arena,sky,"horizon","0.93,0.5,0.3,1");
+        const auto ambient=add(arena,"api:Space:Space::ambient:Color,Color",1080,60);chain(arena,sky,ambient);value(arena,ambient,"sky","0.48,0.55,0.76,1");value(arena,ambient,"ground","0.32,0.26,0.26,1");
         const auto sun=add(arena,"api:Space:Space::sun:Vec3,Color",1480,60);chain(arena,ambient,sun);
-        value(arena,sun,"direction","0.5,0.75,0.35");value(arena,sun,"color","1,0.93,0.8,1");
-        struct Marker{const char* name;const char* place;const char* size;const char* color;};
+        value(arena,sun,"direction","0.55,0.5,0.45");value(arena,sun,"color","1,0.76,0.54,1");
+        const auto haze=add(arena,"api:Space:Space::fog:Color,float,float",1880,60);chain(arena,sun,haze);
+        value(arena,haze,"color","0.5,0.32,0.34,1");value(arena,haze,"start","24");value(arena,haze,"end","95");
+        const auto shade=add(arena,"api:Space:Space::shadows:float,float",2280,60);chain(arena,haze,shade);
+        value(arena,shade,"strength","0.65");value(arena,shade,"distance","40");
+        // Each prop is a model with a box collider of the same size. Names used by the weapon stay stable.
+        struct Marker{const char* name;const char* place;const char* body;};
+        #define NX_PROP(model,cube) "\"model\":\"shared:model/studio-" model ".glb\",\"cube\":[" cube "],\"wall\":true"
+        #define NX_ENEMY "\"model\":\"shared:model/studio-enemy.glb\",\"animate\":\"idle\",\"cube\":[0.7,1.8,0.5],\"colliderAt\":[0,0.9,0],\"wall\":true"
+        #define NX_BLOCK(size) "\"shape\":\"box\",\"size\":[" size "],\"color\":[0.27,0.31,0.39,1],\"cube\":[1,1,1],\"wall\":true"
+        #define NX_LAMP NX_PROP("lamp","0.7,4,0.7") ",\"light\":[1,0.72,0.42,1],\"range\":9"
+        #define NX_TOWER "\"model\":\"shared:model/studio-tower.glb\""
         const Marker markers[]={
-            {"Orange marker","0,1,-7","2,2,2","0.92,0.35,0.12,1"},
-            {"Blue marker","-5,0.75,-11","2,1.5,2","0.15,0.45,0.9,1"},
-            {"Green marker","5,1.5,-12","2,3,2","0.2,0.75,0.36,1"},
-            {"North wall","0,1,-20","40,2,1","0.46,0.49,0.55,1"},
-            {"South wall","0,1,20","40,2,1","0.46,0.49,0.55,1"},
-            {"West wall","-20,1,0","1,2,40","0.46,0.49,0.55,1"},
-            {"East wall","20,1,0","1,2,40","0.46,0.49,0.55,1"},
-            {"West gallery","-11,0.35,-5","8,0.7,10","0.24,0.31,0.38,1"},
-            {"East gallery","11,0.35,-5","8,0.7,10","0.24,0.31,0.38,1"},
-            {"West cover","-8,0.9,-5","1.2,1.8,3","0.22,0.37,0.44,1"},
-            {"East cover","8,0.9,-5","1.2,1.8,3","0.22,0.37,0.44,1"},
-            {"Range target A","-3,1.5,-9","0.7,1.1,0.3","0.91,0.44,0.15,1"},
-            {"Range target B","3,1.5,-9","0.7,1.1,0.3","0.91,0.44,0.15,1"},
-            {"Target stand A","-3,0.5,-9","0.35,1,0.35","0.23,0.29,0.36,1"},
-            {"Target stand B","3,0.5,-9","0.35,1,0.35","0.23,0.29,0.36,1"},
-            {"Range backdrop","0,2,-17","18,4,0.6","0.19,0.26,0.33,1"},
-            {"Range header","0,4.3,-17","18,0.5,0.8","0.16,0.63,0.73,1"},
-            {"Gate left","-4,1.75,5","0.6,3.5,0.8","0.28,0.35,0.42,1"},
-            {"Gate right","4,1.75,5","0.6,3.5,0.8","0.28,0.35,0.42,1"},
-            {"Gate lintel","0,3.65,5","8.6,0.3,0.8","0.16,0.63,0.73,1"},
-            {"Traversal step 1",third?"-5,0.2,9":"-6,0.2,9","3,0.4,2","0.34,0.43,0.48,1"},
-            {"Traversal step 2","-5,0.5,11","3,1,2","0.34,0.43,0.48,1"},
-            {"Traversal platform","-5,0.8,14","4,1.6,4","0.34,0.43,0.48,1"},
-            {"West light column","-16,2,10","0.8,4,0.8","0.33,0.46,0.54,1"},
-            {"East light column","16,2,10","0.8,4,0.8","0.33,0.46,0.54,1"}};
+            {"Orange marker","0,0.8,-7",NX_PROP("crate","1.6,1.6,1.6")},
+            {"Blue marker","-7,1.3,-12",NX_PROP("container-blue","6,2.6,2.4")},
+            {"Green marker","7,1.3,-12",NX_PROP("container-red","6,2.6,2.4")},
+            {"North wall","0,1.6,-20",NX_PROP("wall","40,3.2,1")},
+            {"South wall","0,1.6,20",NX_PROP("wall","40,3.2,1")},
+            {"West wall","-20,1.6,0",NX_PROP("wall-side","1,3.2,40")},
+            {"East wall","20,1.6,0",NX_PROP("wall-side","1,3.2,40")},
+            {"West gallery","-11,0.35,-5",NX_BLOCK("8,0.7,10")},
+            {"East gallery","11,0.35,-5",NX_BLOCK("8,0.7,10")},
+            {"West cover","-8,1.25,-5",NX_PROP("barrier-side","0.7,1.1,2.4")},
+            {"East cover","8,1.25,-5",NX_PROP("barrier-side","0.7,1.1,2.4")},
+            {"Range target A","-3,0,-9",NX_ENEMY},
+            {"Range target B","3,0,-9",NX_ENEMY},
+            {"Enemy sentry","-11,0.7,-8",NX_ENEMY},
+            {"Range backdrop","0,1.3,-17",NX_PROP("container-red","6,2.6,2.4")},
+            {"Range header","0,3.9,-17",NX_PROP("container-blue","6,2.6,2.4")},
+            {"Gate left","-4,2,5",NX_LAMP},
+            {"Gate right","4,2,5",NX_LAMP},
+            {"Crate east","11,1.5,-3",NX_PROP("crate","1.6,1.6,1.6")},
+            {"Crate west","-12,0.8,6",NX_PROP("crate","1.6,1.6,1.6")},
+            {"Cover south","8,0.55,8",NX_PROP("barrier","2.4,1.1,0.7")},
+            {"Traversal step 1",third?"-5,0.2,9":"-6,0.2,9",NX_BLOCK("3,0.4,2")},
+            {"Traversal step 2","-5,0.5,11",NX_BLOCK("3,1,2")},
+            {"Traversal platform","-5,0.8,14",NX_BLOCK("4,1.6,4")},
+            {"West light column","-16,2,-14",NX_LAMP},
+            {"East light column","16,2,-14",NX_LAMP},
+            {"Skyline A","-28,9,-32",NX_TOWER},
+            {"Skyline B","-9,9,-38",NX_TOWER},
+            {"Skyline C","13,9,-34",NX_TOWER},
+            {"Skyline D","31,9,-22",NX_TOWER},
+            {"Skyline E","-32,9,10",NX_TOWER},
+            {"Skyline F","33,9,9",NX_TOWER}};
+        #undef NX_PROP
+        #undef NX_ENEMY
+        #undef NX_BLOCK
+        #undef NX_LAMP
+        #undef NX_TOWER
         constexpr size_t markerCount=sizeof(markers)/sizeof(markers[0]);
         if(ok)
         {
             std::vector<BlueprintDocument::VisualAsset> assets;
-            assets.push_back({"actor-1","actor","Arena floor","{\"entities\":[{\"name\":\"Arena floor\",\"shape\":\"plane\",\"size\":[80,1,80],\"color\":[0.32,0.37,0.43,1]}]}",{}});
+            assets.push_back({"actor-1","actor","Arena floor","{\"entities\":[{\"name\":\"Arena floor\",\"model\":\"shared:model/studio-floor.glb\"}]}",{}});
             for(size_t i=0;i<markerCount;++i)
             {
                 const auto& marker=markers[i];
-                const auto json=std::string("{\"entities\":[{\"name\":\"")+marker.name+"\",\"shape\":\"box\",\"size\":["+marker.size+"],\"color\":["+marker.color+"],\"cube\":[1,1,1],\"wall\":true}]}";
+                const auto json=std::string("{\"entities\":[{\"name\":\"")+marker.name+"\","+marker.body+"}]}";
                 assets.push_back({"actor-"+std::to_string(i+2),"actor",marker.name,json,{}});
             }
             ok=candidate.replaceVisualAssets(assets,error);
@@ -1330,15 +1355,26 @@ namespace nx
         const auto mass=add(spawn,"api:Entity:set_mass:Entity@,float",1060,330);
         chain(spawn,walker,mass);wire(spawn,entity,"result",mass,"target");value(spawn,mass,"value","60");
         const auto model=add(spawn,"api:Assets:Assets::model:string",340,590);
-        chain(spawn,mass,model);value(spawn,model,"name","shared:model/robot.glb");
+        chain(spawn,mass,model);value(spawn,model,"name",third?"shared:model/studio-soldier.glb":"shared:model/studio-body.glb");
         const auto apply=add(spawn,"api:Entity:model:Entity@,Model@",740,590);
         chain(spawn,model,apply);wire(spawn,entity,"result",apply,"target");wire(spawn,model,"result",apply,"model");
         size_t finishModel=apply;
         if(third){const auto surfaces=add(spawn,"api:Entity:set_twoSided:Entity@,bool",1100,590);chain(spawn,apply,surfaces);wire(spawn,entity,"result",surfaces,"target");value(spawn,surfaces,"value","true");finishModel=surfaces;}
-        const auto gun=add(spawn,"spawn:box",1460,590),keepGun=variable(spawn,"weapon",true,1820,590);
-        chain(spawn,finishModel,gun);value(spawn,gun,"name","Training blaster");value(spawn,gun,"size","0.16,0.2,0.65");value(spawn,gun,"color","0.17,0.22,0.28,1");
-        chain(spawn,gun,keepGun);wire(spawn,gun,"result",keepGun,"value");
-        const auto lock=add(spawn,"api:Input:Input::lockMouse:bool",2180,590);chain(spawn,keepGun,lock);value(spawn,lock,"locked","true");
+        // A weapon and its muzzle flash: entities the weapon graph places each frame.
+        const auto prop=[&](const char* variableName,const char* label,const char* asset,float y,size_t after)
+        {
+            const auto made=add(spawn,"api:Space:Space::spawn:Vec3",1460,y),keep=variable(spawn,variableName,true,1820,y),
+                name=add(spawn,"api:Entity:set_name:Entity@,string",2180,y),load=add(spawn,"api:Assets:Assets::model:string",2540,y),
+                give=add(spawn,"api:Entity:model:Entity@,Model@",2900,y);
+            chain(spawn,after,made);value(spawn,made,"place","0,-10,0");chain(spawn,made,keep);wire(spawn,made,"result",keep,"value");
+            chain(spawn,keep,name);wire(spawn,made,"result",name,"target");value(spawn,name,"value",label);
+            chain(spawn,name,load);value(spawn,load,"name",asset);chain(spawn,load,give);
+            wire(spawn,made,"result",give,"target");wire(spawn,load,"result",give,"model");
+            return give;
+        };
+        const auto keepGun=prop("weapon","Training blaster",third?"shared:model/studio-rifle.glb":"shared:model/studio-viewmodel.glb",590,finishModel);
+        const auto keepFlash=prop("muzzle","Muzzle flash","shared:model/studio-flash.glb",850,keepGun);
+        const auto lock=add(spawn,"api:Input:Input::lockMouse:bool",2180,590);chain(spawn,keepFlash,lock);value(spawn,lock,"locked","true");
         note(spawn,"PLAYER | Spawn at feet height and retain Entity handle. Add a 0.35 m radius / 1.7 m capsule, offset 0.85 m upward; enable walker and 60 kg mass. Attach robot, use two-sided surfaces in third person, then lock mouse.");
         const auto mouse=add(look,"api:Input:Input::get_mouseMove:",24,300),pad=add(look,"api:Input:Input::padRight:uint",24,460);
         value(look,pad,"pad","0");
@@ -1368,6 +1404,19 @@ namespace nx
         wire(movement,speed,"value",calculate,"speed");wire(movement,jumpSpeed,"value",calculate,"jumpSpeed");
         wire(movement,grip,"value",calculate,"groundGrip");wire(movement,air,"value",calculate,"airGrip");
         chain(movement,0,set);wire(movement,hero,"value",set,"target");wire(movement,calculate,"result",set,"value");
+        if(third)
+        {
+            const auto x=add(movement,"vec2:x",800,620),y=add(movement,"vec2:y",800,760),xx=add(movement,"multiply:float",1100,620),
+                yy=add(movement,"multiply:float",1100,760),pace=add(movement,"add:float",1400,620),moving=add(movement,"greater:float",1700,420),
+                clip=add(movement,"select:string",2040,420),play=add(movement,"api:Entity:animate:Entity@,string,bool,float",2380,60);
+            wire(movement,stick,"result",x,"target");wire(movement,stick,"result",y,"target");
+            wire(movement,x,"result",xx,"a");wire(movement,x,"result",xx,"b");wire(movement,y,"result",yy,"a");wire(movement,y,"result",yy,"b");
+            wire(movement,xx,"result",pace,"a");wire(movement,yy,"result",pace,"b");
+            wire(movement,pace,"result",moving,"a");value(movement,moving,"b","0.04");wire(movement,moving,"result",clip,"condition");
+            value(movement,clip,"true","run");value(movement,clip,"false","idle");
+            chain(movement,set,play);wire(movement,hero,"value",play,"target");wire(movement,clip,"result",play,"name");
+            value(movement,play,"loop","true");value(movement,play,"change","0.2");
+        }
         note(movement,"WALK / JUMP | Rotate normalized move input by yaw. Blend horizontal velocity using ground or air grip; keep native vertical velocity unless grounded jump is pressed. Space's walker applies gravity and collision; no manual position teleport.");
         const auto ch=variable(camera,"hero",false,24,240),feet=add(camera,"api:Entity:get_place:Entity@",340,240),
             cy=variable(camera,"yaw",false,24,410),cp=variable(camera,"pitch",false,24,570),height=variable(camera,"eyeHeight",false,340,410);
@@ -1422,20 +1471,40 @@ namespace nx
         value(weapon,direction,"eye","0,0,0");wire(weapon,weaponYaw,"value",direction,"yaw");wire(weapon,elevation,"value",direction,"pitch");
         wire(weapon,weaponYaw,"value",rightYaw,"a");value(weapon,rightYaw,"b","90");value(weapon,right,"eye","0,0,0");wire(weapon,rightYaw,"result",right,"yaw");value(weapon,right,"pitch","0");
         const auto forwardOffset=add(weapon,"multiply:Vec3",1080,520),sideOffset=add(weapon,"multiply:Vec3",1080,850);
-        wire(weapon,direction,"result",forwardOffset,"a");value(weapon,forwardOffset,"b","0.65");
-        wire(weapon,right,"result",sideOffset,"a");value(weapon,sideOffset,"b",third?"0.43":"0.32");
+        wire(weapon,direction,"result",forwardOffset,"a");
+        const auto kickTime=variable(weapon,"cooldown",false,340,1700),kickLimit=add(weapon,"api:Maths:clamp:float,float,float",700,1700),kick=add(weapon,"multiply:float",1080,1700),push=add(weapon,"add:float",1450,1700);
+        wire(weapon,kickTime,"value",kickLimit,"value");value(weapon,kickLimit,"low","0");value(weapon,kickLimit,"high","0.2");
+        wire(weapon,kickLimit,"result",kick,"a");value(weapon,kick,"b","-0.35");wire(weapon,kick,"result",push,"a");value(weapon,push,"b",third?"0.35":"0");
+        wire(weapon,push,"result",forwardOffset,"b");
+        wire(weapon,right,"result",sideOffset,"a");value(weapon,sideOffset,"b",third?"0.52":"0");
         const auto offset1=add(weapon,"add:Vec3",1450,260),offset2=add(weapon,"add:Vec3",1810,260),offset3=add(weapon,"add:Vec3",2170,260);
         wire(weapon,eyeAt,"result",offset1,"a");wire(weapon,forwardOffset,"result",offset1,"b");
         wire(weapon,offset1,"result",offset2,"a");wire(weapon,sideOffset,"result",offset2,"b");
-        wire(weapon,offset2,"result",offset3,"a");value(weapon,offset3,"b","0,-0.28,0");
+        wire(weapon,offset2,"result",offset3,"a");
+        const auto magazine=variable(weapon,"rounds",false,340,1880),spent=add(weapon,"less_equal:float",700,1880),dip=add(weapon,"select:Vec3",1450,1880);
+        wire(weapon,magazine,"value",spent,"a");value(weapon,spent,"b","0");wire(weapon,spent,"result",dip,"condition");
+        value(weapon,dip,"true",third?"0,-0.75,0":"0,-0.22,0");value(weapon,dip,"false",third?"0,-0.45,0":"0,0,0");
+        wire(weapon,dip,"result",offset3,"b");
         const auto position=add(weapon,"api:Entity:set_place:Entity@,Vec3",2550,60),orient=add(weapon,"api:Entity:face:Entity@,Vec3,float",2910,60);
         chain(weapon,0,position);wire(weapon,gunRef,"value",position,"target");wire(weapon,offset3,"result",position,"value");
         chain(weapon,position,orient);wire(weapon,gunRef,"value",orient,"target");wire(weapon,direction,"result",orient,"direction");
+        const auto flashRef=variable(weapon,"muzzle",false,2550,2100),flashPlace=add(weapon,"api:Entity:set_place:Entity@,Vec3",2910,2100),
+            flashFace=add(weapon,"api:Entity:face:Entity@,Vec3,float",3270,2100),since=variable(weapon,"cooldown",false,2550,2300),
+            interval=variable(weapon,"shotInterval",false,2550,2460),age=add(weapon,"subtract:float",2910,2300),fresh=add(weapon,"greater:float",3270,2300),
+            early=add(weapon,"less_equal:float",3270,2460),lit=add(weapon,"and:bool",3630,2300),size=add(weapon,"select:Vec3",3990,2300),
+            show=add(weapon,"api:Entity:set_size:Entity@,Vec3",4350,2100);
+        chain(weapon,orient,flashPlace);wire(weapon,flashRef,"value",flashPlace,"target");wire(weapon,offset3,"result",flashPlace,"value");
+        chain(weapon,flashPlace,flashFace);wire(weapon,flashRef,"value",flashFace,"target");wire(weapon,direction,"result",flashFace,"direction");
+        // Lit for the first 0.11 s of the shot interval; the long reload timer never lights it.
+        wire(weapon,interval,"value",age,"a");value(weapon,age,"b","0.11");wire(weapon,since,"value",fresh,"a");wire(weapon,age,"result",fresh,"b");
+        wire(weapon,since,"value",early,"a");wire(weapon,interval,"value",early,"b");wire(weapon,fresh,"result",lit,"a");wire(weapon,early,"result",lit,"b");
+        wire(weapon,lit,"result",size,"condition");value(weapon,size,"true",third?"0.001,0.001,0.001":"1,1,1");value(weapon,size,"false","0.001,0.001,0.001");
+        chain(weapon,flashFace,show);wire(weapon,flashRef,"value",show,"target");wire(weapon,size,"result",show,"value");
         const auto mouseFire=add(weapon,"api:Input:Input::mouseDown:uint",2550,440),padFire=add(weapon,"api:Input:Input::padTriggers:uint",2550,900),trigger=add(weapon,"vec2:y",2910,900),triggerDown=add(weapon,"greater:float",3270,900),keyFire=add(weapon,"api:Input:Input::key:string",2550,1100),inputEither=add(weapon,"or:bool",3630,900),inputAny=add(weapon,"or:bool",3990,900);
         value(weapon,mouseFire,"button","0");value(weapon,padFire,"pad","0");wire(weapon,padFire,"result",trigger,"target");wire(weapon,trigger,"result",triggerDown,"a");value(weapon,triggerDown,"b","0.4");value(weapon,keyFire,"name","F");
         wire(weapon,mouseFire,"result",inputEither,"a");wire(weapon,triggerDown,"result",inputEither,"b");wire(weapon,inputEither,"result",inputAny,"a");wire(weapon,keyFire,"result",inputAny,"b");
         const auto shotCooldown=variable(weapon,"cooldown",false,2550,1300),shotRounds=variable(weapon,"rounds",false,2550,1480),canFire=add(weapon,"less_equal:float",2910,1300),loaded=add(weapon,"greater:float",2910,1480),available=add(weapon,"and:bool",3270,1300),wantsShot=add(weapon,"and:bool",4350,900),fire=add(weapon,"branch",3270,60);
-        wire(weapon,shotCooldown,"value",canFire,"a");value(weapon,canFire,"b","0");wire(weapon,shotRounds,"value",loaded,"a");value(weapon,loaded,"b","0");wire(weapon,canFire,"result",available,"a");wire(weapon,loaded,"result",available,"b");wire(weapon,available,"result",wantsShot,"a");wire(weapon,inputAny,"result",wantsShot,"b");chain(weapon,orient,fire);wire(weapon,wantsShot,"result",fire,"condition");
+        wire(weapon,shotCooldown,"value",canFire,"a");value(weapon,canFire,"b","0");wire(weapon,shotRounds,"value",loaded,"a");value(weapon,loaded,"b","0");wire(weapon,canFire,"result",available,"a");wire(weapon,loaded,"result",available,"b");wire(weapon,available,"result",wantsShot,"a");wire(weapon,inputAny,"result",wantsShot,"b");chain(weapon,show,fire);wire(weapon,wantsShot,"result",fire,"condition");
         const auto subtractRound=add(weapon,"subtract:float",3630,1300),consume=variable(weapon,"rounds",true,3630,60),noRounds=add(weapon,"less_equal:float",3990,1300),reloadDelay=variable(weapon,"reloadTime",false,3630,1480),shotDelay=variable(weapon,"shotInterval",false,3990,1480),delay=add(weapon,"select:float",4350,1300),setDelay=variable(weapon,"cooldown",true,3990,60);
         wire(weapon,shotRounds,"value",subtractRound,"a");value(weapon,subtractRound,"b","1");wire(weapon,fire,"true",consume,"in");wire(weapon,subtractRound,"result",consume,"value");
         wire(weapon,shotRounds,"value",noRounds,"a");value(weapon,noRounds,"b","0");wire(weapon,noRounds,"result",delay,"condition");wire(weapon,reloadDelay,"value",delay,"true");wire(weapon,shotDelay,"value",delay,"false");chain(weapon,consume,setDelay);wire(weapon,delay,"result",setDelay,"value");
@@ -1456,11 +1525,19 @@ namespace nx
         wire(weapon,pick,"result",hitName,"target");
         for(size_t eq:{eqA,eqB,eqC})wire(weapon,hitName,"result",eq,"a");
         value(weapon,eqA,"b","Range target A");value(weapon,eqB,"b","Range target B");value(weapon,eqC,"b","Orange marker");
+        const auto eqD=add(weapon,"equal:string",4450,1060),anyTarget=add(weapon,"or:bool",5350,620);
+        wire(weapon,hitName,"result",eqD,"a");value(weapon,eqD,"b","Enemy sentry");wire(weapon,any,"result",anyTarget,"a");wire(weapon,eqD,"result",anyTarget,"b");
         wire(weapon,eqA,"result",either,"a");wire(weapon,eqB,"result",either,"b");wire(weapon,either,"result",any,"a");wire(weapon,eqC,"result",any,"b");
         const auto targetHit=add(weapon,"branch",5520,60),paint=add(weapon,"api:Entity:set_color:Entity@,Color",5880,60);
-        wire(weapon,hit,"true",targetHit,"in");wire(weapon,any,"result",targetHit,"condition");
+        wire(weapon,hit,"true",targetHit,"in");wire(weapon,anyTarget,"result",targetHit,"condition");
         wire(weapon,targetHit,"true",paint,"in");wire(weapon,pick,"result",paint,"target");value(weapon,paint,"value","0.12,0.9,0.42,1");
-        const auto markFlash=variable(weapon,"hitFlash",true,6240,60),haptic=add(weapon,"api:Input:Input::rumble:float,float,int",6600,60);chain(weapon,paint,markFlash);value(weapon,markFlash,"value","0.18");chain(weapon,markFlash,haptic);value(weapon,haptic,"strength","0.35");value(weapon,haptic,"seconds","0.1");
+        const auto markFlash=variable(weapon,"hitFlash",true,6240,60),haptic=add(weapon,"api:Input:Input::rumble:float,float,int",6600,60);// Soldiers fall over when hit; the crate stays put.
+        const auto soldierHit=add(weapon,"or:bool",5520,900),enemy=add(weapon,"or:bool",5520,1060),pose=add(weapon,"select:Vec3",5880,900),
+            fall=add(weapon,"api:Entity:set_angles:Entity@,Vec3",6240,420);
+        wire(weapon,either,"result",soldierHit,"a");wire(weapon,eqD,"result",soldierHit,"b");
+        wire(weapon,soldierHit,"result",enemy,"a");value(weapon,enemy,"b","false");
+        wire(weapon,enemy,"result",pose,"condition");value(weapon,pose,"true","-84,0,0");value(weapon,pose,"false","0,0,0");
+        chain(weapon,paint,fall);wire(weapon,pick,"result",fall,"target");wire(weapon,pose,"result",fall,"value");chain(weapon,fall,markFlash);value(weapon,markFlash,"value","0.18");chain(weapon,markFlash,haptic);value(weapon,haptic,"strength","0.35");value(weapon,haptic,"seconds","0.1");
         note(weapon,"TRAINING BLASTER | Mouse left, F or right trigger fire at the editable shot interval. Consume rounds and start automatic reload on empty. Ignore the player collider; range targets turn green and flash the HUD. Walls occlude the shot. Jump is independent.");
         if(!ok)return false;
         std::string source,bytes;
@@ -1563,8 +1640,13 @@ namespace nx
         if((id!="first-person"&&id!="third-person")||!blueprintAssetRoot(root)){error="Invalid template media request.";return false;}
         if(!ensure(p,root+"/_global")||!ensure(p,root+"/_global/model"))
         {error="Cannot create template model folder.";return false;}
-        size_t total=0;
-        return copy(p,"showcase/shared/model/robot.glb","own/"+root+"/_global/model/robot.glb",total,error);
+        for(const auto& model:studioModels)
+        {
+            const auto dest="own/"+root+"/_global/model/"+model.name;
+            if(p.fileTime(dest.c_str())||!p.writeFile(dest.c_str(),model.bytes,model.size))
+            {error=std::string("Cannot write template model ")+model.name;return false;}
+        }
+        return true;
     }
     bool blueprintAudioAsset(const std::string& relative)
     {
