@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Node search matches words in any order and knows common Unreal names such as Print String and Selector.
+- Nodes the original Xbox can't run are marked [no Xbox] in the node menus.
+- New projects get a ready-to-use name.
+- Fix the menu bar disappearing while typing a node search.
 - Add simple game AI nodes: Priority Selector, Cooldown and Is in view cone.
 - Add original Xbox guards: warnings when adding nodes, a Tools > Check Xbox readiness report on nodes, settings, pictures, video and sound, and the same check after Compile and Export. See the Xbox guard guide.
 - Add nodes for square root, power, absolute value, floor, ceiling, fraction, inverse trigonometry, tangent and logarithms; printing to the log; converting numbers to and from text; and text length, slicing and searching.

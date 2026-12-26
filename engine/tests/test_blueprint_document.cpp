@@ -6,6 +6,7 @@
 #include "script/source_fingerprint.h"
 #include "base/json_tree.h"
 #include "base/baked_indirect.h"
+#include "tools/blueprint/node_search.h"
 #include "tools/blueprint/xbox_guard.h"
 #include "tools/blueprint/native_document.h"
 #include "tools/blueprint/native_compile.h"
@@ -4471,4 +4472,18 @@ NX_TEST(xboxGuardChecksPicturesAndFilms)
     found.clear();xboxCheckAsset("cut.jpg",png,3,found,bytes);
     NX_EXPECT(found.size()==1&&found[0].severity==XboxFinding::Warning);
     found.clear();xboxCheckTextureBudget(40ull<<20,found);NX_EXPECT(found.size()==1);
+}
+
+NX_TEST(nodeSearchFindsUnrealNamesAndAnyWordOrder)
+{
+    for(const auto& alias:blueprintAliases)
+    {
+        if(!blueprintSpec(alias.id))NX_ERROR("Alias for a node that does not exist: %s",alias.id);
+        NX_EXPECT(blueprintSpec(alias.id)!=nullptr);
+    }
+    const auto* print=blueprintSpec("debug:print");
+    NX_EXPECT(print&&blueprintNodeMatches(print->id,print->category,print->title,"Print String"));
+    NX_EXPECT(print&&blueprintNodeMatches(print->id,print->category,print->title,"log print"));
+    NX_EXPECT(print&&blueprintNodeMatches(print->id,print->category,print->title,""));
+    NX_EXPECT(print&&!blueprintNodeMatches(print->id,print->category,print->title,"print banana"));
 }

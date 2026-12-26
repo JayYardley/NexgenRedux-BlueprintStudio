@@ -18,6 +18,7 @@
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
 #include "app/studio_retarget_profile.h"
+#include "tools/blueprint/node_search.h"
 #include "tools/blueprint/xbox_guard.h"
 #include "app/studio_retarget_export.h"
 #include "scene/pose_state_runtime.h"
@@ -552,7 +553,8 @@ namespace nx
     }
     bool BlueprintWorkspace::studioMenuAvailable() const
     {
-        return !m_playing&&!m_browsing&&!m_focus&&!m_visualInput&&!m_sceneDeleteConfirm&&!m_tileActive&&m_notice.empty()&&
+        // The node search (focus 1) is not a dialog, so the menu bar stays while typing there.
+        return !m_playing&&!m_browsing&&(!m_focus||m_focus==1)&&!m_visualInput&&!m_sceneDeleteConfirm&&!m_tileActive&&m_notice.empty()&&
             !m_drag&&!m_marquee&&!m_pinMenu&&!m_pinContext&&!m_quickMenu&&!m_nodeContext&&!m_placementDragging&&
             !m_widgetDragging&&!m_widgetPreviewDrag&&m_widgetPaletteDrag.empty()&&m_actorDragAxis<0&&
             (!m_assetBrowser||m_actorEditor||(visualTabOpen()&&m_visualWorkspace));
@@ -576,6 +578,7 @@ namespace nx
         if(in(x,y,first,4,edges[5],34))
         {
             int group=0;while(group<4&&x>=edges[group+1])++group;
+            if(click&&m_focus==1){m_focus=0;s.input->setTyping(false);}
             if(click)m_studioMenu=m_studioMenu==group?-1:group;
             else if(m_studioMenu>=0)m_studioMenu=group;
             return true;
@@ -1553,6 +1556,11 @@ namespace nx
             return 11;
         }
     }
+    std::string BlueprintWorkspace::xboxTag(const std::string& id) const
+    {
+        XboxFinding advice;
+        return m_document.target().xbox()&&xboxNodeAdvice(id,advice)&&advice.severity!=XboxFinding::Note?"[no Xbox] ":"";
+    }
     void BlueprintWorkspace::rebuildPaletteRows()
     {
         m_paletteRows.clear();m_paletteFirst=0;
@@ -1564,7 +1572,7 @@ namespace nx
             {if(a->category!=b->category)return a->category<b->category;return a->title<b->title;});
             // Exact ID/name searches stay first, including automation and expert workflows.
             if(!m_query.empty())std::stable_partition(sorted.begin(),sorted.end(),[&](const auto* n){return n->id==m_query||n->title==m_query;});
-            for(const auto* n:sorted)m_paletteRows.push_back({n,n->category+" / "+n->title,""});
+            for(const auto* n:sorted)m_paletteRows.push_back({n,xboxTag(n->id)+n->category+" / "+n->title,""});
         }
         else for(unsigned i=0;i<sizeof(paletteGroups)/sizeof(paletteGroups[0]);++i)
         {
@@ -1601,21 +1609,22 @@ namespace nx
         const auto contextQuery=lower(m_pinQuery);
         const auto& graph=m_document.graphs[m_graph];
         for(const auto* node:compatibleCatalogue())
-            if(m_pinMenu||lower(node->category+" "+node->title+" "+node->id).find(query)!=std::string::npos)m_palette.push_back(node);
+            if(m_pinMenu||blueprintNodeMatches(node->id,node->category,node->title,query))m_palette.push_back(node);
         if(!m_pinMenu){rebuildPaletteRows();return;}
         const auto namedVariables=m_document.widgetGraphAssets()[m_graph].empty()?variableRows():std::vector<VariableRow>{};
         const auto behaviours=m_document.behaviours();
         auto consider=[&](const BlueprintNodeSpec& spec,const std::string& reference,const std::string& label)
         {
-            if(lower(spec.category+" "+label+" "+spec.id).find(contextQuery)==std::string::npos)return;
+            if(!blueprintNodeMatches(spec.id,spec.category,label,contextQuery))return;
+            const std::string shown=xboxTag(spec.id)+label;
             const auto& pins=m_pendingOutput?spec.inputs:spec.outputs;
-            if(m_pinType.empty()){m_contextResults.push_back({spec.id,reference,label,"",false});return;}
+            if(m_pinType.empty()){m_contextResults.push_back({spec.id,reference,shown,"",false});return;}
             // Show all matching pins, so a user can deliberately choose an argument.
             for(const auto& p:pins)
             {
                 const bool exact=p.type==m_pinType;
                 if(exact||(m_pendingOutput?m_document.canAutoConvertPin(m_graph,m_pending,m_pendingPin,p.type):(blueprintLosslessConversion(p.type,m_pinType)||m_document.classAssignable(p.type,m_pinType))))
-                    m_contextResults.push_back({spec.id,reference,label+" / "+p.name+(exact?"":" (convert)"),p.name,!exact});
+                    m_contextResults.push_back({spec.id,reference,shown+" / "+p.name+(exact?"":" (convert)"),p.name,!exact});
             }
         };
         for(const auto* base:m_palette)
@@ -10226,7 +10235,9 @@ namespace nx
         {
             // Advice only: the export above has already succeeded.
             const std::string exported=m_status;std::string report;
-            m_status=auditTargetAssets(s,report)?exported+" | "+report:exported+" | Xbox check did not finish: "+report;
+            if(auditTargetAssets(s,report))
+                m_status=report.substr(0,report.find(" (see Output Log)"))+" | "+exported;
+            else m_status="Xbox check did not finish: "+report+" | "+exported;
         }
         appendOutput("Export",m_status,false);
         NX_INFO("Blueprint Studio: %s",m_status.c_str());return true;
@@ -15007,7 +15018,13 @@ namespace nx
             }
             const auto selectTemplate=[&](unsigned kind)
             {
-                m_projectCreate=kind;m_projectName=templateNames[kind-1];
+                m_projectCreate=kind;
+                // Offer a name that works, so Create can be pressed straight away.
+                const std::string base=kind==1?"My Game":templateNames[kind-1];
+                m_projectName=base;
+                std::string file;
+                for(unsigned n=2;n<100&&blueprintManagedName(m_projectName,file)&&s.platform->fileTime(("own/"+file).c_str());++n)
+                    m_projectName=base+" "+std::to_string(n);
                 input.setTyping(true);m_status="Enter a unique project name, then Create.";
             };
             if(m_projectCreate)

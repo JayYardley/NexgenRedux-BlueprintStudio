@@ -13,6 +13,7 @@ the target is the original Xbox.
 
 ## Where warnings appear
 
+- **Node menus** mark nodes the console can't run with **[no Xbox]**.
 - **Adding a node** the console can't run shows why in the status line.
 - **Compile** lists the node warnings in the Output Log.
 - **Tools > Check Xbox readiness** checks nodes, settings and project files.
