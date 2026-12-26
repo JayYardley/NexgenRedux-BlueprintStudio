@@ -42,6 +42,9 @@ namespace nx
         WidgetKind kind = WidgetKind::Column;
         std::string id, text, hint;
         char styleName[32] = {};
+        // What changes with the screen's size (screen_rules.h), and what was there before a rule did.
+        std::string screenRules;
+        std::vector<std::pair<std::string, std::string>> beforeRules;
         const UiStyle* style = nullptr;
 
         bool visible = true, enabled = true;
@@ -156,6 +159,8 @@ namespace nx
         bool load(const char* name, Widget& into, asIScriptObject* screen);
         bool loadPage(const char* data,size_t size,Widget& into,asIScriptObject* screen,const char* path="inline UI page",bool designOnly=false);
         // Renders normal native layout/styles without processing input or callbacks.
+        // Puts each widget's screen rules to work for a screen of so many pixels. True if any asks to fill it.
+        bool applyScreenRules(float width, float height);
         void drawDesign(Canvas& canvas,float x,float y,float w,float h,const char* stateWidget=nullptr,int state=-1,float timelineTime=0);
         bool words(const char* name);
         const char* word(const char* key) const;
@@ -305,6 +310,9 @@ namespace nx
         bool m_themeReady = false;
 
         Widget* m_all = nullptr;
+        float m_rulesWidth = 0, m_rulesHeight = 0;
+        u32 m_rulesWidgets = 0;
+        bool m_rulesFill = false;
         Widget* m_root = nullptr;
         Widget* m_focus = nullptr;
         Widget* m_wanted = nullptr;     // to be gone to once there is something in it

@@ -1,3 +1,4 @@
+#include "ui/screen_rules.h"
 #include "tools/blueprint/native_document.h"
 #include "tools/blueprint/pose_graph_asset.h"
 #include "tools/blueprint/pose_state_machine.h"
@@ -1399,10 +1400,17 @@ namespace nx
                 const auto other=offset&&offset->at(1u-axis)?std::to_string(offset->at(1u-axis)->number()):std::string("0");
                 return setVisualWidgetProperty(id,widget,"offset",axis==0?value+","+other:other+","+value,error);
             }
-            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
+            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
             if(property.empty()||property.find('|')!=std::string::npos||allowed.find("|"+property+"|")==std::string::npos)
             {error="Unsupported widget property.";return false;}
-            if(property=="scaleMode")
+            if(property=="screenRules")
+            {
+                ScreenRules rules;
+                if(value.empty())item.remove("screenRules");
+                else if(!parseScreenRules(value,rules,error))return false;
+                else if(!text(item,"screenRules",value))return false;
+            }
+            else if(property=="scaleMode")
             {
                 if(!item.find("scaleBox")){error="Scale mode requires a Scale Box.";return false;}
                 if(value.empty())item.remove("scaleMode");

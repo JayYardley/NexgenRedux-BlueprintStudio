@@ -1,3 +1,5 @@
+#include "ui/screen_rules.h"
+#include <cstdio>
 #include "ui/ui.h"
 #include "ui/design_geometry.h"
 
@@ -378,15 +380,27 @@ namespace nx
 
     void Ui::drawDesign(Canvas& c,float x,float y,float w,float h,const char* stateWidget,int state,float timelineTime)
     {
+        applyScreenRules(w,h);
         animate(*m_root,1.f,stateWidget&&*stateWidget?find(stateWidget):nullptr,state,timelineTime);
         draw(c,x,y,w,h);
     }
 
     void Ui::drawAuthored(Canvas& c)
     {
+        const bool fill=applyScreenRules(c.pixelWidth(),c.pixelHeight());
         if(m_designResolution>=uiDesignResolutionCount)
         {draw(c,0,0,c.width(),c.height());return;}
         const auto size=uiDesignSize(m_designResolution);
+        if(fill&&c.height()>0)
+        {
+            // The design's height, at the screen's own width: what is held to an edge reaches it.
+            const float scale=c.height()/static_cast<float>(size.height);
+            c.push();c.scale(scale,scale);
+            draw(c,0,0,c.width()/scale,static_cast<float>(size.height));
+            c.pop();
+            m_inputOffsetX=m_inputOffsetY=0;m_inputScaleX=m_inputScaleY=scale;
+            return;
+        }
         // Exact 720x480 anamorphic output assumes display-side stretching.
         const float outputAspect=m_designResolution==1&&c.pixelWidth()==720&&c.pixelHeight()==480?size.pixelAspect:1.f;
         const auto viewport=fitUiDesign(0,0,c.width(),c.height(),size,outputAspect);
@@ -396,6 +410,52 @@ namespace nx
         c.pop();
         m_inputOffsetX=viewport.x;m_inputOffsetY=viewport.y;
         m_inputScaleX=viewport.scaleX;m_inputScaleY=viewport.scaleY;
+    }
+
+    bool Ui::applyScreenRules(float width, float height)
+    {
+        u32 widgets=0;
+        for(Widget* w=m_all;w;w=w->nextAll)widgets++;
+        if(width==m_rulesWidth&&height==m_rulesHeight&&widgets==m_rulesWidgets)return m_rulesFill;
+        m_rulesWidth=width;m_rulesHeight=height;m_rulesWidgets=widgets;m_rulesFill=false;
+        for(Widget* w=m_all;w;w=w->nextAll)
+        {
+            if(w->screenRules.empty())continue;
+            const struct{const char* name;float* number;} numbers[]={{"width",&w->width},{"height",&w->height},{"minWidth",&w->minWidth},{"maxWidth",&w->maxWidth},
+                {"minHeight",&w->minHeight},{"maxHeight",&w->maxHeight},{"translateX",&w->translateX},{"translateY",&w->translateY},{"gap",&w->gap},{"grow",&w->grow}};
+            const auto read=[&](const std::string& key)->std::string
+            {
+                if(key=="visible")return w->visible?"true":"false";
+                if(key=="style")return w->styleName;
+                for(const auto& n:numbers)if(key==n.name){char text[32];snprintf(text,sizeof(text),"%.9g",static_cast<double>(*n.number));return text;}
+                return {};
+            };
+            const auto write=[&](const std::string& key,const std::string& value)
+            {
+                if(key=="visible")w->visible=value=="true";
+                else if(key=="style"){snprintf(w->styleName,sizeof(w->styleName),"%s",value.c_str());restyle(*w);}
+                else for(const auto& n:numbers)if(key==n.name)*n.number=static_cast<float>(atof(value.c_str()));
+            };
+            // Back to how it was authored, then whatever matches this screen.
+            for(const auto& was:w->beforeRules)write(was.first,was.second);
+            w->beforeRules.clear();
+            ScreenRules rules;std::string error;
+            if(!parseScreenRules(w->screenRules,rules,error))continue;
+            m_rulesFill=m_rulesFill||rules.fill;
+            for(const auto& rule:rules.rules)
+            {
+                if(!screenCondition(rule.condition,width,height))continue;
+                for(const auto& change:rule.set)
+                {
+                    bool saved=false;
+                    for(const auto& was:w->beforeRules)saved=saved||was.first==change.first;
+                    if(!saved)w->beforeRules.emplace_back(change.first,read(change.first));
+                    write(change.first,change.second);
+                }
+            }
+        }
+        m_dirty=true;
+        return m_rulesFill;
     }
 
     void Ui::draw(Canvas& c, float x, float y, float w, float h)

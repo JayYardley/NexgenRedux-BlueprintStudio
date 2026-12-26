@@ -1,3 +1,4 @@
+#include "ui/screen_rules.h"
 #include "gpu/xbox_video.h"
 #include "script/debugger_numbers.h"
 #include "script/breakpoint_value.h"
@@ -6358,6 +6359,37 @@ NX_TEST(originalXboxVideoModesFollowCableRegionAndDashboard)
     NX_EXPECT(xboxModeAllowed(s,640,480,false)&&!xboxModeAllowed(s,640,576,false)&&!xboxModeAllowed(s,800,600,false));
     NX_EXPECT(nx::gpu::xboxRenderSizeAllowed(1024,576)&&nx::gpu::xboxRenderSizeAllowed(1152,648)&&nx::gpu::xboxRenderSizeAllowed(0,0)&&!nx::gpu::xboxRenderSizeAllowed(0,576)&&!nx::gpu::xboxRenderSizeAllowed(2048,576));
     NX_EXPECT(nx::gpu::xboxSmoothingAllowed(480,3)&&nx::gpu::xboxSmoothingAllowed(720,1)&&!nx::gpu::xboxSmoothingAllowed(720,2)&&!nx::gpu::xboxSmoothingAllowed(480,4));
+}
+
+NX_TEST(widgetScreenRulesParseAndMatchScreens)
+{
+    nx::ScreenRules r;std::string error;
+    NX_EXPECT(nx::parseScreenRules("sd: width=200 visible=false; >=720: width=360 style=caption; fill",r,error));
+    NX_EXPECT(r.fill&&r.rules.size()==2&&r.rules[0].set.size()==2);
+    NX_EXPECT(nx::screenCondition("sd",640,480)&&!nx::screenCondition("sd",1280,720)&&nx::screenCondition(">=720",1280,720));
+    NX_EXPECT(nx::screenCondition("4:3",640,480)&&nx::screenCondition("wide",1024,576)&&nx::screenCondition("<=480",640,480));
+    NX_EXPECT(!nx::parseScreenRules("tiny: width=1",r,error)&&!nx::parseScreenRules("sd: colour=red",r,error)&&!nx::parseScreenRules("sd width=1",r,error)&&!nx::parseScreenRules("sd: width=wide",r,error));
+}
+
+NX_TEST(widgetScreenRulesChangeRuntimeWidgetsAndUndoThemselves)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    BlueprintDocument doc;doc.create();std::string id,error,source;
+    const bool ok=doc.createVisualAsset("widget",id,error)&&doc.appendVisualWidget(id,"button","HUD",error)&&
+        doc.setVisualWidgetProperty(id,"item-1","width","300",error)&&
+        doc.setVisualWidgetProperty(id,"item-1","screenRules","sd: width=200 visible=false; >=720: width=360",error)&&
+        doc.connectVisualWidget("Screen",id,error)&&compileBlueprint(doc,source,error);
+    NX_EXPECT(ok);if(!ok)return;
+    NX_EXPECT(!doc.setVisualWidgetProperty(id,"item-1","screenRules","sd: nonsense=1",error));
+    r.platform.files["showcase/main/screen.json"]="{\"title\":\"Rules\"}";
+    r.platform.files["showcase/main/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","main")){NX_EXPECT(false);return;}
+    r.step(3);NX_EXPECT(!r.screens.failed());if(!r.services.ui)return;
+    auto* widget=r.services.ui->find("item-1");
+    NX_EXPECT(widget!=nullptr);if(!widget)return;
+    r.services.ui->applyScreenRules(640,480);NX_EXPECT(widget->width==200&&!widget->visible);
+    r.services.ui->applyScreenRules(1280,720);NX_EXPECT(widget->width==360&&widget->visible);
+    r.services.ui->applyScreenRules(800,600);NX_EXPECT(widget->width==300&&widget->visible);
 }
 
 NX_TEST(nativeLinkedThemeStylesReachRuntimeWidgets)

@@ -401,6 +401,11 @@ namespace nx
                     w->setEvent(e.event, bound);
                 }
             }
+            if (strcmp(key, "screenRules") == 0)
+            {
+                known = true;
+                w->screenRules = p.text();
+            }
             if(strcmp(key,"widgetLocals")==0)
             {
                 if(!p.isArray()||p.count()>32){fail(file,p.line(),"invalid widget local declarations",key);return nullptr;}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- UMG screen rules: a widget can change size, position, visibility or style by screen, such as
+  `sd: width=200 style=caption; >=720: width=360`, and `fill` lays a page out at the screen's own shape.
+  The designer previews them at the chosen target resolution.
+
 - Original Xbox video settings: new nodes to check a mode is allowed, smooth the screen (2x, Quincunx, 4x MSAA)
   set the frame interval, and draw the 3D world at any render size (1024x576, 1152x648...) stretched to the screen. Set video mode now refuses modes the console doesn't allow, Set vsync works, and
   screen effects come back after a mode change. Not yet run on xemu or hardware.

@@ -103,6 +103,7 @@ namespace nx
             if(key=="rowHeight")return "Row height";
             if(key=="gridSlot")return "Grid slot";
             if(key=="scaleMode")return "Scale mode";
+            if(key=="screenRules")return "Screen rules";
             if(key=="grow")return "Fill weight";
             if(key=="self")return "Self alignment";
             return name;
@@ -4657,7 +4658,7 @@ namespace nx
         }
         constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow","construct","destruct"};
         constexpr const char* navigationDesignProps[]={"navUp","navDown","navLeft","navRight"};
-        constexpr const char* designProps[]={"text","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode"};
+        constexpr const char* designProps[]={"text","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules"};
         bool widgetInlineProperty(const std::string& p)
         {
             return p!="anchor"&&p!="style"&&p!="gridSlot"&&p!="padding"&&p!="offset";
