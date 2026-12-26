@@ -33,6 +33,10 @@ You can also open the editor from the Nexgen Redux desktop menu, or start the en
 
 Blank, First Person, Third Person, Cinematic Showcase, Flight, Rolling Ball, Segmented Health HUD, Bouncing Sphere, Redux Tiles, Digger, Lighting Lab, Physics Playground and Terrain Lab. A released build may have fewer than the latest source.
 
+### My Blueprint (left side)
+
+Events and functions are listed on top, variables underneath. Press **+** on a heading to add one. Click to open it, drag a variable onto the graph to use it, and right-click a row to edit or delete it.
+
 ### How starters are organised
 
 Every graph has one comment reading `TITLE | what it does`. The project guide (Ctrl+H) is built from those comments, so your own graphs appear in it when you add one.

@@ -819,8 +819,6 @@ namespace nx
         {
             if((actor||!graphLeftHidden())&&std::abs(x-kLeft)<=4)m_splitter=1;
             else if((actor||!graphRightHidden())&&std::abs(x-right)<=4)m_splitter=2;
-            else if(!actor&&!graphLeftHidden()&&x<kLeft&&std::abs(y-(kNavTop-31))<=4){m_splitter=3;m_splitStartBias=m_componentRowBias;}
-            else if(!actor&&!graphLeftHidden()&&x<kLeft&&std::abs(y-(kVariableTop-27))<=4){m_splitter=4;m_splitStartBias=m_navRowBias;}
             else if(!actor&&!classDockVisible()&&!graphRightHidden()&&x>kRight&&std::abs(y-(kTop+374+kPaletteExtra))<=4){m_splitter=5;m_splitStartBias=m_paletteRowBias;}
             if(m_splitter>=3)m_splitStartY=y;
         }
@@ -15553,47 +15551,7 @@ namespace nx
             if(((pressed&4u)||(click&&in(x,y,954,39,1038,69)))&&m_document.redo()){selectGraph(std::min(m_graph,m_document.graphs.size()-1));m_status="Redid graph change.";}
             if(click&&in(x,y,1044,39,1128,69))fitGraph();
         }
-        if(!graphLeftHidden()&&click&&in(x,y,0,kNavTop-29,kLeft-83,kNavTop-2)){openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Graphs));m_left=left;return;}
-        if(!graphLeftHidden()&&click&&in(x,y,kLeft-82,kNavTop-29,kLeft-4,kNavTop-2)){openSceneBrowser(input);m_left=left;return;}
-        if(!graphLeftHidden()&&in(x,y,0,kTop,kLeft,kNavTop-30))
-        {
-            const auto components=componentNavigation();const size_t count=m_componentRows;
-            m_componentNavFirst=std::min(m_componentNavFirst,components.size()>count?components.size()-count:0);
-            if(input.wheel()<0&&m_componentNavFirst+count<components.size())++m_componentNavFirst;
-            if(input.wheel()>0&&m_componentNavFirst)--m_componentNavFirst;
-            if(click&&in(x,y,kLeft-76,kTop+2,kLeft-4,kTop+26)){browseAssets(s);m_assetLibrary=true;m_left=left;return;}
-            if(click&&y>=kTop+30){const auto index=m_componentNavFirst+static_cast<size_t>((y-kTop-30)/29);if(index<components.size()&&index<m_componentNavFirst+count){const auto item=components[index];openActorViewport(item.id);if(item.index!=static_cast<size_t>(-1)){m_visualComponent=item.index;m_visualComponentFirst=item.index>2?item.index-2:0;}}m_left=left;return;}
-        }
-        if(!graphLeftHidden()&&click&&in(x,y,0,kBottom-66,kLeft/3.f,kBottom-36))
-        {
-            m_variableFirst=0;resetVariableEditor();m_focus=10;input.setTyping(true);m_status="Select a variable or create a new one.";m_left=left;return;
-        }
-        if(!graphLeftHidden()&&click&&in(x,y,kLeft/3.f,kBottom-66,2*kLeft/3.f,kBottom-36))
-        {
-            m_edit.clear();m_focus=7;input.setTyping(true);m_status="Type a lowercase screen ID, then Enter.";m_left=left;return;
-        }
-        if(!graphLeftHidden()&&click&&in(x,y,2*kLeft/3.f,kBottom-66,kLeft,kBottom-36))
-        {
-            const std::string owner=m_document.graphs[m_graph].owner;
-            const bool removed=owner.rfind("behaviour:",0)==0?m_document.removeBehaviour(owner.substr(10),m_status):m_document.removeScreen(owner,m_status);
-            if(removed){m_first=0;selectGraph(0);m_status="Removed owner. Undo restores it.";}
-            m_left=left;return;
-        }
-        if(!graphLeftHidden()&&click&&in(x,y,0,kBottom-34,kLeft/3.f,kBottom-4))
-        {
-            m_edit.clear();m_focus=4;input.setTyping(true);m_status="Type a new function name, then Enter.";m_left=left;return;
-        }
-        if(!graphLeftHidden()&&click&&in(x,y,kLeft/3.f,kBottom-34,2*kLeft/3.f,kBottom-4))
-        {
-            if(m_document.removeFunction(m_graph,m_status)){m_first=0;selectGraph(0);m_status="Removed function.";}
-            m_left=left;return;
-        }
-        if(!graphLeftHidden()&&click&&in(x,y,2*kLeft/3.f,kBottom-34,kLeft,kBottom-4))
-        {
-            if(!preserveBeforeSwitch(s)){}
-            else{m_actorTabId.clear();m_actorTabScreen.clear();m_contentFirst=0;m_contentDrag.clear();resetGraphTabs();m_document.create();m_filePath.clear();m_fileBaseline.clear();m_checkpointRevision=static_cast<size_t>(-1);m_graphBack.clear();m_first=0;selectGraph(0);m_status="New Blueprint.";}
-            m_left=left;return;
-        }
+        if(!graphLeftHidden()&&!m_drag&&!m_paletteDragging&&updatePanel(s,x,y,left,right,click)){m_left=left;return;}
         if(!classDockVisible()&&!graphRightHidden()&&!m_drag&&(m_paletteDragging||in(x,y,kRight,kTop,kWidth,kBottom)))
         {
             const bool back=m_query.empty()&&!m_paletteGroup.empty();
@@ -15669,51 +15627,6 @@ namespace nx
                 else if(in(x,y,kRight+8,kBottom-40,kWidth-8,kBottom-8))removeSelectedNode(input);
             }
             m_left=left;return;
-        }
-        if(!graphLeftHidden()&&in(x,y,0,kVariableTop,kLeft,kVariableBottom))
-        {
-            const auto vars=variableRows();
-            m_quickVariableFirst=std::min(m_quickVariableFirst,vars.size()>kVariableRows?vars.size()-kVariableRows:0);
-            if(input.wheel()<0&&m_quickVariableFirst+kVariableRows<vars.size())++m_quickVariableFirst;
-            if(input.wheel()>0&&m_quickVariableFirst)--m_quickVariableFirst;
-            if(click)
-            {
-                const size_t row=m_quickVariableFirst+static_cast<size_t>((y-kVariableTop)/31);
-                if(row<vars.size()){m_quickVariable=vars[row];m_quickDrag=true;m_quickX=x;m_quickY=y;clearWire();m_status="Drag "+m_quickVariable.field.name+" into the graph.";}
-            }
-            m_left=left;return;
-        }
-        if(!graphLeftHidden()&&click&&in(x,y,kLeft-77,kVariableTop-24,kLeft-4,kVariableTop-2))
-        {
-            m_graphTree=!m_graphTree;m_navigationFirst=0;
-            revealNavigationGraph(m_graph);saveLayout(s);
-            m_status=m_graphTree?"Categorized graph navigation. Click a section to collapse or expand.":"Flat graph navigation.";
-            NX_INFO("Blueprint Studio: graph navigator %s",m_graphTree?"categorized":"flat");
-            m_left=left;return;
-        }
-        if (!graphLeftHidden() && left && !m_left && in(x,y,0,kNavTop,kLeft,kNavTop+kRows*31))
-        {
-            const size_t row = static_cast<size_t>((y-kNavTop)/31);
-            if(m_graphTree)
-            {
-                const auto rows=navigationRows();
-                m_navigationFirst=std::min(m_navigationFirst,rows.size()>kRows?rows.size()-kRows:0);
-                const auto at=m_navigationFirst+row;
-                if(at<rows.size())
-                {
-                    const auto& item=rows[at];
-                    if(item.graph<m_document.graphs.size())selectGraph(item.graph);
-                    else if(!item.key.empty())
-                    {
-                        const auto found=std::find(m_navigationCollapsed.begin(),m_navigationCollapsed.end(),item.key);
-                        if(found==m_navigationCollapsed.end())m_navigationCollapsed.push_back(item.key);
-                        else m_navigationCollapsed.erase(found);
-                        const auto count=navigationRows().size();
-                        m_navigationFirst=std::min(m_navigationFirst,count>kRows?count-kRows:0);
-                    }
-                }
-            }
-            else if (row < kRows) selectGraph(m_first + row);
         }
         if (left && !m_left && over)
         {
@@ -15918,21 +15831,6 @@ namespace nx
             m_zoom = std::clamp(m_zoom * std::pow(1.12f, std::clamp(wheel,-8.0f,8.0f)),0.35f,2.0f);
             m_x = x-kLeft-(x-kLeft-m_x)*m_zoom/previous;
             m_y = y-kTop-(y-kTop-m_y)*m_zoom/previous;
-        }
-        else if (!graphLeftHidden() && in(x,y,0,kNavTop,kLeft,kNavTop+kRows*31) && wheel != 0)
-        {
-            if(m_graphTree)
-            {
-                const auto count=navigationRows().size();
-                m_navigationFirst=std::min(m_navigationFirst,count>kRows?count-kRows:0);
-                if(wheel<0&&m_navigationFirst+kRows<count)++m_navigationFirst;
-                if(wheel>0&&m_navigationFirst)--m_navigationFirst;
-            }
-            else
-            {
-                if (wheel < 0 && m_first+kRows < m_document.graphs.size()) ++m_first;
-                if (wheel > 0 && m_first) --m_first;
-            }
         }
         if (input.repeated(Action::Left)) m_x += 24;
         if (input.repeated(Action::Right)) m_x -= 24;
@@ -16294,52 +16192,7 @@ namespace nx
         c.noClip();
         if(!graphLeftHidden())
         {
-        studioSection(c,0,kTop,kLeft,28);c.text(*m_font,"COMPONENTS",10,kTop+5,accent);c.roundRect(kLeft-76,kTop+2,72,24,4,studioAction);c.text(*m_font,"Assets",kLeft-40,kTop+5,text,Align::Center);
-        const auto components=componentNavigation();const auto componentFirst=std::min(m_componentNavFirst,components.size()>m_componentRows?components.size()-m_componentRows:0);
-        for(size_t i=0;i<m_componentRows&&componentFirst+i<components.size();++i){const auto& item=components[componentFirst+i];const float yy=kTop+30.f+29.f*static_cast<float>(i);const float indent=10.f+12.f*static_cast<float>(std::min(item.depth,5u));c.rect(5,yy,kLeft-10,26,{0.20f,0.23f,0.27f,1});c.roundLine(indent,yy+7,10,10,2,1,accent);c.clip(indent+16,yy,kLeft-indent-21,26);c.text(*m_font,item.label.c_str(),indent+16,yy+5,text);c.noClip();}
-        if(components.empty())c.text(*m_font,"No associated actor components",10,kTop+42,muted);
-        c.rect(0,kNavTop-33,kLeft,4,studioBorder);
-        studioSection(c,0,kNavTop-30,kLeft,28);c.text(*m_font,widgetPage?"MY WIDGET":"MY BLUEPRINT",10,kNavTop-24,accent);c.roundRect(kLeft-82,kNavTop-28,78,24,4,studioAction);c.text(*m_font,"Scenes",kLeft-43,kNavTop-24,text,Align::Center);
-        const auto navigation=navigationRows();
-        const size_t navFirst=m_graphTree?std::min(m_navigationFirst,navigation.size()>kRows?navigation.size()-kRows:0):m_first;
-        for(size_t row=0;row<kRows&&navFirst+row<navigation.size();++row)
-        {
-            const auto& item=navigation[navFirst+row];const auto i=item.graph;const float y=kNavTop+static_cast<float>(row)*31;
-            const float indent=10+12.f*item.depth;
-            if(i==m_graph){c.rect(4,y+2,kLeft-8,28,{0.18f,0.30f,0.43f,1});c.rect(4,y+2,3,28,accent);}
-            c.clip(5,y,kLeft-10,31);
-            if(i>=m_document.graphs.size())
-            {
-                c.rect(5,y+2,kLeft-10,28,studioRaised);
-                const bool closed=std::find(m_navigationCollapsed.begin(),m_navigationCollapsed.end(),item.key)!=m_navigationCollapsed.end();
-                if(closed){c.line(indent,y+11,indent+5,y+15,1,muted);c.line(indent+5,y+15,indent,y+19,1,muted);}
-                else {c.line(indent,y+12,indent+4,y+17,1,muted);c.line(indent+4,y+17,indent+8,y+12,1,muted);}
-                c.text(*m_font,item.label.c_str(),indent+15,y+6,item.depth?muted:text);
-            }
-            else
-            {
-                const auto& g=m_document.graphs[i];
-                const Color ink=g.kind=="event"?Color{0.86f,0.37f,0.42f,1}:g.inlineMacro?Color{0.67f,0.48f,0.82f,1}:accent;
-                c.roundLine(indent,y+10,10,10,2,1,ink);
-                c.text(*m_font,shorten(m_graphTree?item.label:g.owner+" / "+(g.sharedLibrary?"[L] ":"")+(g.inlineMacro?"[M] ":"")+(g.dataRole.empty()?"":"["+g.dataRole+"] ")+g.name,32).c_str(),indent+17,y+6,text);
-            }
-            c.noClip();
-        }
-        c.rect(0,kVariableTop-29,kLeft,4,studioBorder);
-        c.text(*m_font,widgetPage?"WIDGET VARIABLES":"VARIABLES",10,kVariableTop-20,accent);
-        c.roundRect(kLeft-77,kVariableTop-24,73,22,3,{0.24f,0.24f,0.26f,1});
-        c.text(*m_font,m_graphTree?"Groups":"List",kLeft-40,kVariableTop-23,text,Align::Center);
-        const auto quickRows=variableRows();
-        const auto quickFirst=std::min(m_quickVariableFirst,quickRows.size()>kVariableRows?quickRows.size()-kVariableRows:0);
-        for(size_t i=0;i<kVariableRows&&quickFirst+i<quickRows.size();++i)
-        {
-            const auto& r=quickRows[quickFirst+i];const float y=kVariableTop+31*static_cast<float>(i);
-            c.rect(5,y+2,kLeft-10,28,studioRaised);c.circle(14,y+16,4,pinColor(r.field.type));
-            c.clip(24,y,kLeft-30,31);c.text(*m_font,shorten(std::string(r.global?"Global / ":"")+r.field.name+" : "+r.field.type,28).c_str(),24,y+6,text);c.noClip();
-        }
-        if(quickRows.empty())c.text(*m_font,"Create variables below.",12,kVariableTop+8,muted);
-        const char* actions[]={"Variables","+ Screen","- Screen","+ Function","- Function","New BP"};
-        for(unsigned i=0;i<6;++i){const float cell=kLeft/3.f,xx=cell*static_cast<float>(i%3),yy=kBottom-(i<3?66.f:34.f);c.roundRect(xx+2,yy,cell-4,30,4,i==2||i==4?Color{0.32f,0.19f,0.23f,1}:studioAction);c.clip(xx+3,yy,cell-6,30);c.text(*m_font,actions[i],xx+cell/2,yy+6,text,Align::Center);c.noClip();}
+        drawPanel(c,widgetPage);
         }
         if(classDockVisible())drawClassDock(c);
         else if(!graphRightHidden())
@@ -16905,3 +16758,4 @@ namespace nx
 }
 
 #include "app/blueprint_flow.inl"
+#include "app/blueprint_panel.inl"

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New left panel: one tree for events, functions and components, with variables pinned underneath. Each section has its own + button, right-click deletes or edits, and the six buttons at the bottom are gone.
 - Long starter graphs open folded into rows, with each value under the step that uses it, instead of as one thin strip.
 - Comment box titles wrap and stay readable when zoomed out, instead of being cut off.
 - Graph, Scene and UMG share one toolbar: Compile, Undo and Redo are in the same places, and Jump (Ctrl+K) works in all three.

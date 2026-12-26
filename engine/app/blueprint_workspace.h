@@ -307,6 +307,23 @@ namespace nx
         struct DetailRow {int property;float y;};
         std::vector<DetailRow> actorDetailRows() const;
         bool actorRing(unsigned axis,float angle,float& x,float& y,float& dx,float& dy) const;
+        // The left panel (blueprint_panel.inl).
+        enum class PanelKind {Section,Graph,Variable,Component};
+        struct PanelRow {PanelKind kind=PanelKind::Section;std::string key,label;std::string tag{};size_t index=static_cast<size_t>(-1);unsigned depth=0;};
+        std::vector<PanelRow> panelRows() const;
+        std::vector<std::string> panelMenuItems() const;
+        float panelListTop() const;
+        void panelChoose(Services& s,size_t item);
+        bool updatePanel(Services& s,float x,float y,bool left,bool right,bool click);
+        void drawPanel(Canvas& c,bool widgetPage);
+        PanelRow m_panelMenu;
+        bool m_panelMenuOpen=false,m_panelRight=false;
+        float m_panelMenuX=0,m_panelMenuY=0;
+        size_t m_panelFirst=0,m_panelVariableFirst=0;
+        // The tree has two stacked lists, so variables stay in view however many graphs there are.
+        struct PanelPane {std::vector<PanelRow> rows;float top=0;size_t visible=0,first=0;};
+        std::vector<PanelPane> panelPanes() const;
+        size_t m_panelShown=static_cast<size_t>(-1);
         bool resizePanels(float x,float y,bool left,bool click,bool actor);
         float kVariableTop=350,kVariableBottom=443,kPaletteExtra=0,kNavTop=220;
         size_t m_componentNavFirst=0;
