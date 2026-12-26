@@ -103,21 +103,36 @@ def box(w, h, d, bevel=0.0):
                     n.append(m)
                 t += [[base, base + 1, base + 2], [base, base + 2, base + 3]] if sign > 0 else [[base, base + 2, base + 1], [base, base + 3, base + 2]]
         return p, n, t
-    # A ball's directions pushed out to a smaller box, so the edges are round.
-    q, m, t = ball(1, 12)
-    inner = (w / 2 - bevel, h / 2 - bevel, d / 2 - bevel)
-    sign = lambda x: 1 if x >= 0 else -1
-    for (x, y, z) in q:
-        p.append((sign(x) * inner[0] + x * bevel, sign(y) * inner[1] + y * bevel, sign(z) * inner[2] + z * bevel))
-    q, t = list(q), list(t)
-    for up in (-1, 1):
-        # The poles have come apart: the flat between them.
-        base = len(p)
-        for x, z in ((-1, -1), (-1, 1), (1, 1), (1, -1)):
-            p.append((x * inner[0], up * h / 2, z * inner[2]))
-            q.append((0, up, 0))
-        t += [[base, base + 1, base + 2], [base, base + 2, base + 3]] if up > 0 else [[base, base + 2, base + 1], [base, base + 3, base + 2]]
-    return p, q, t
+    # A grid on every face, pulled in to a smaller box and pushed back out, so the edges are round.
+    half = (w / 2, h / 2, d / 2)
+    inner = [x - bevel for x in half]
+    def steps(axis):
+        band = [inner[axis] + bevel * math.tan(math.pi / 4 * i / 3) for i in range(4)]
+        return [-x for x in reversed(band)] + band
+    for axis in range(3):
+        for sign in (-1, 1):
+            u, v = (axis + 1) % 3, (axis + 2) % 3
+            us, vs = steps(u), steps(v)
+            base = len(p)
+            for b in vs:
+                for a in us:
+                    q = [0, 0, 0]
+                    q[axis], q[u], q[v] = sign * half[axis], a, b
+                    core = [min(max(q[k], -inner[k]), inner[k]) for k in range(3)]
+                    out = [q[k] - core[k] for k in range(3)]
+                    length = math.sqrt(sum(x * x for x in out))
+                    m = [x / length for x in out]
+                    p.append(tuple(core[k] + bevel * m[k] for k in range(3)))
+                    n.append(tuple(m))
+            row = len(us)
+            for y in range(len(vs) - 1):
+                for x in range(row - 1):
+                    c = base + y * row + x
+                    quad = (c, c + 1, c + row + 1, c + row)
+                    if sign < 0:
+                        quad = quad[::-1]
+                    t += [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]]
+    return p, n, t
 
 
 def smooth(p, tris, weld=False):

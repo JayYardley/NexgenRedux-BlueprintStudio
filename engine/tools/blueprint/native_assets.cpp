@@ -492,10 +492,10 @@ namespace nx
             ;
             if(!importBlueprintScreen(script,candidate,error))return false;
             candidate.name="Redux Tiles (editable)";
-            const char* notes[]={"Load the original Redux tilemap and fonts.","Move the brush with the direction actions and paint with the existing Scene tile API.","Draw the native map, brush outline and controller hints."};
+            const char* notes[]={"START | Loads the tilemap and fonts.","PAINT | D-pad moves the brush and paints tiles.","DRAW | Map, brush outline and button hints."};
             for(size_t i=0;i<candidate.graphs.size();++i)
             {
-                const auto& g=candidate.graphs[i];const char* note=g.name=="onEnter"?notes[0]:g.name=="update"?notes[1]:g.name=="draw"?notes[2]:g.name=="placeOf"?"Convert tile coordinates to native world coordinates.":nullptr;
+                const auto& g=candidate.graphs[i];const char* note=g.name=="onEnter"?notes[0]:g.name=="update"?notes[1]:g.name=="draw"?notes[2]:g.name=="placeOf"?"HELPER | Tile position to world position.":nullptr;
                 if(!note)continue;
                 std::vector<size_t> nodes;for(size_t n=0;n<g.nodes.size();++n)nodes.push_back(n);
                 if(!candidate.addComment(i,nodes,note,error))return false;
@@ -632,7 +632,7 @@ namespace nx
                     chain(g,0,weight);chain(g,weight,visible);
                     wire(g,0,"arg_segment",weight,"target");wire(g,0,"arg_amount",weight,"value");
                     wire(g,0,"arg_segment",visible,"target");wire(g,positive,"result",visible,"value");
-                    note(g,"TEMPORARY SLOT | The remaining capacity is the Fill weight. Hide zero-capacity segments; no widget allocation.");
+                    note(g,"TEMPORARY SLOT | Fills what is left. Hidden when empty.");
                 }
                 else
                 {
@@ -640,7 +640,7 @@ namespace nx
                     const auto set=add(g,"api:Widget:set_value:Widget@,float",650,60);
                     wire(g,0,"arg_amount",fraction,"a");val(g,fraction,"b","25");
                     chain(g,0,set);wire(g,0,"arg_segment",set,"target");wire(g,fraction,"result",set,"value");
-                    note(g,"PERMANENT SLOT | Convert 0..25 health into progress 0..1. Never change the slot weight.");
+                    note(g,"PERMANENT SLOT | Health 0 to 25 becomes 0 to 1.");
                 }
                 return g;
             };
@@ -776,12 +776,12 @@ namespace nx
                 val(visual,drawLink,"arg_anchor",links[n].anchor);wire(visual,place,"result",drawLink,"arg_endpoint");val(visual,drawLink,"arg_tint",links[n].tint);
             }
             const auto axis=add(visual,"call:function",2500,60,"DrawLink");chain(visual,lineTail,axis);val(visual,axis,"arg_anchor","3.1,0.5,0");val(visual,axis,"arg_endpoint","3.1,4.5,0");val(visual,axis,"arg_tint","0.6,0.48,0.94,1");
-            note(visual,"CONSTRAINT VISUALIZATION | Refresh live rope, spring and hinge guides each update from native body positions.");
-            note(link,"REUSABLE NATIVE FUNCTION | Read-only Vec3 and Color input references; draw a world-space diagnostic link.");
-            note(0,"START | Assemble the workshop once.");note(1,"UPDATE | Native impulse inputs and live constraint visualization.");note(2,"DRAW | Native world and telemetry.");
+            note(visual,"GUIDES | Draws the rope, spring and hinge live.");
+            note(link,"LINK | Reusable: draws one line in the world.");
+            note(0,"START | Builds the workshop.");note(1,"UPDATE | Pushes bodies from input, draws the guides.");note(2,"DRAW | World and speed readout.");
             for(size_t g:{size_t(3),size_t(4),size_t(5)})note(g,"LIFECYCLE | Native screen owns its entities.");
-            note(build,"WORKSHOP | Three native rigid bodies held by a world-anchored rope, spring and limited hinge. Frame geometry is illustrative.");
-            note(controls,"INTERACTION | Apply impulses to the live bodies. Native constraint solver handles motion.");note(hud,"TELEMETRY | Display rope bob speed using the native Vec3 length node.");
+            note(build,"WORKSHOP | A rope, a spring and a hinge to play with.");
+            note(controls,"CONTROLS | Buttons push the bodies.");note(hud,"READOUT | Speed of the rope weight.");
             if(!ok)return false;
             std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
             BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;
@@ -836,8 +836,8 @@ namespace nx
             chain(2,font,label);wire(2,canvas,"value",label,"target");wire(2,font,"result",label,"font");val(2,label,"text","TERRAIN LAB | 144 pine tree copies | Alternate: copy LOD");val(2,label,"x","24");val(2,label,"y","24");val(2,label,"color","1,1,1,1");
             const auto active=add(2,"api:Space:Space::get_copyDetail:",24,460),status=add(2,"select:string",340,460),statusLabel=add(2,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1780,60);
             wire(2,active,"result",status,"condition");val(2,status,"true","PER-COPY LOD ON");val(2,status,"false","PER-COPY LOD OFF");chain(2,label,statusLabel);wire(2,canvas,"value",statusLabel,"target");wire(2,font,"result",statusLabel,"font");wire(2,status,"result",statusLabel,"text");val(2,statusLabel,"x","24");val(2,statusLabel,"y","55");val(2,statusLabel,"color","0.55,0.95,0.85,1");
-            note(0,"START | Stream continuous terrain and scatter a bounded 12 x 12 grid of native mesh copies.");note(1,"UPDATE | Orbit the landscape and compare per-copy LOD live.");note(2,"DRAW | Report the actual native LOD switch.");
-            note(6,"HEIGHT | Editable world-space sine/cosine waves, shared exactly at chunk borders.");note(7,"BIOME | Editable continuous world-coordinate color selection.");
+            note(0,"START | Builds the terrain and scatters props.");note(1,"UPDATE | Orbits the camera, toggles level of detail.");note(2,"DRAW | Shows which detail level is on.");
+            note(6,"HEIGHT | Shapes the hills. Change the waves.");note(7,"COLOUR | Picks the ground colour.");
             for(size_t g:{size_t(3),size_t(4),size_t(5)})note(g,"LIFECYCLE | The native screen owns the generator and instances.");
             if(!ok)return false;
             std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
@@ -927,11 +927,11 @@ namespace nx
             const auto statusNight=variable(hud,"night",false,24,260),statusReflection=variable(hud,"reflections",false,24,460),dayText=add(hud,"select:string",340,260),reflectionText=add(hud,"select:string",340,460),status=add(hud,"add:string",700,260),drawStatus=add(hud,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1060,60);
             wire(hud,statusNight,"value",dayText,"condition");val(hud,dayText,"true","NIGHT  |  ");val(hud,dayText,"false","DAY  |  ");wire(hud,statusReflection,"value",reflectionText,"condition");val(hud,reflectionText,"true","REFLECTIONS ON");val(hud,reflectionText,"false","REFLECTIONS OFF");
             wire(hud,dayText,"result",status,"a");wire(hud,reflectionText,"result",status,"b");chain(hud,label,drawStatus);wire(hud,0,"arg_surface",drawStatus,"target");wire(hud,font,"result",drawStatus,"font");wire(hud,status,"result",drawStatus,"text");val(hud,drawStatus,"x","26");val(hud,drawStatus,"y","54");val(hud,drawStatus,"color","0.3,0.85,0.95,1");
-            note(0,"START | Build the native lighting gallery.");note(1,"UPDATE | Advance time, apply lighting controls and orbit the key light.");note(2,"DRAW | Render the native world and status HUD.");
+            note(0,"START | Builds the gallery.");note(1,"UPDATE | Lighting controls and moving key light.");note(2,"DRAW | World and status text.");
             for(size_t g:{size_t(3),size_t(4),size_t(5)})note(g,"LIFECYCLE | Native screen owns its world and resources.");
-            note(gallery,"MATERIAL GALLERY | Six material samples, pedestals, shadow configuration and two native point lights.");
-            note(lighting,"LIGHTING | Accept toggles day/night, alternate toggles reflections. Native sky, sun, ambient and orbiting light; no forced hardware ray tracing.");
-            note(hud,"HUD | Display the actual day/night and reflection state.");
+            note(gallery,"GALLERY | Six materials on pedestals, two lights.");
+            note(lighting,"LIGHTING | A: day or night. X: reflections.");
+            note(hud,"HUD | Shows day or night and reflections.");
             if(!ok)return false;
             std::string source,bytes;
             if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
@@ -1002,7 +1002,7 @@ namespace nx
             const auto glow=candidate.graphs[reveal].nodes.size();
             ok=ok&&add(reveal,"api:Entity:set_glowing:Entity@,float",1060,60)&&chain(reveal,material,glow)&&wire(reveal,bossRef,"value",glow,"target")&&val(reveal,glow,"value","0.35");
             if(!ok)return false;
-            const char* notes[]={"BUILD STAGE | Assemble a raised dais, pillars and two colored native point lights; store the boss actor for the timed reveal.","CINEMATIC | Play the reusable sequence once. The anchor binds camera and look target offsets to Boss. Open Sequencer to edit timing, cuts and easing.","DRAW | Render the native 3D scene using the active cinematic camera.","SUSPEND | The scene stops receiving Update while suspended.","RESUME | Continue the scene lifecycle.","EXIT | Native scene teardown releases its entities.","REVEAL EVENT | At two seconds, change the boss color, metal/roughness and glow through native entity properties."};
+            const char* notes[]={"STAGE | Dais, pillars, lights and the robot.","CINEMATIC | Plays the sequence. Edit it in Sequencer.","DRAW | Shows the scene through the cinematic camera.","SUSPEND | Scene is paused.","RESUME | Scene carries on.","EXIT | Cleans up.","REVEAL EVENT | At two seconds, change the boss color, metal/roughness and glow through native entity properties."};
             for(size_t g=0;g<candidate.graphs.size();++g){std::vector<size_t> members;for(size_t i=0;i<candidate.graphs[g].nodes.size();++i)members.push_back(i);if(!candidate.addComment(g,members,notes[g],error))return false;}
             std::string source,bytes;if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
             BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;document=std::move(checked);error.clear();return true;
@@ -1035,14 +1035,14 @@ namespace nx
             const auto note=[&](size_t g,const char* text)
             {if(!ok)return;std::vector<size_t> members;for(size_t n=0;n<candidate.graphs[g].nodes.size();++n)members.push_back(n);ok=candidate.addComment(g,members,text,error);};
             const auto build=add(0,"call:function",340,60,"BuildCourse"),player=add(0,"call:function",700,60,"SpawnPlayer");
-            chain(0,0,build);chain(0,build,player);note(0,"START | Build the course once, then spawn the controlled entity and keep its handle.");
+            chain(0,0,build);chain(0,build,player);note(0,"START | Builds the course and spawns the player.");
             const auto tick=add(1,"call:function",340,60,flight?"Fly":"DriveBall"),view=add(1,"call:function",1060,60,"FollowCamera"),dt=add(1,"event:delta",30,270);
             chain(1,0,tick);const auto progress=add(1,"call:function",700,60,"UpdateCourse");chain(1,tick,progress);chain(1,progress,view);wire(1,dt,"value",tick,"arg_dt");wire(1,dt,"value",progress,"arg_dt");
-            note(1,"UPDATE | Read native movement input, apply the controller, then update the camera. Delta time makes controls independent of frame rate.");
+            note(1,"UPDATE | Input, movement, camera.");
             const auto canvas=add(2,"event:canvas",24,240),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60),hudCall=add(2,"call:function",1060,60,"DrawCourseHUD");
             chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);const auto bloom=add(2,"api:Canvas:bloom:Canvas@,float,float,float",880,220);chain(2,render,bloom);wire(2,canvas,"value",bloom,"target");
             val(2,bloom,"strength","0.55");val(2,bloom,"threshold","0.72");chain(2,bloom,hudCall);wire(2,canvas,"value",hudCall,"arg_surface");
-            note(2,"DRAW | Render the native world and ordered checkpoint HUD.");
+            note(2,"DRAW | World and checkpoint HUD.");
             for(size_t g:{size_t(3),size_t(4),size_t(5)})
             {
                 if(flight){const auto lock=add(g,"api:Input:Input::lockMouse:bool",340,60);val(g,lock,"locked",g==4?"true":"false");chain(g,0,lock);}
@@ -1170,7 +1170,7 @@ namespace nx
             wire(camera,ch,"value",target,"target");wire(camera,target,"result",offset,"pivot");wire(camera,dist,"value",offset,"distance");
             if(flight){const auto yaw=var(camera,"yaw",false,30,420);wire(camera,yaw,"value",offset,"yaw");}else val(camera,offset,"yaw","0");
             val(camera,offset,"pitch","-25");chain(camera,0,cam);wire(camera,offset,"result",cam,"from");wire(camera,target,"result",cam,"to");val(camera,cam,"angle","65");
-            note(camera,"FOLLOW CAMERA | Offset above and behind the controlled entity, then look at it. Change cameraDistance to adjust framing. No camera collision avoidance.");
+            note(camera,"CAMERA | Follows behind. Change cameraDistance.");
             const auto courseHero=var(course,"hero",false,24,220),coursePlace=add(course,"api:Entity:get_place:Entity@",340,220);
             wire(course,courseHero,"value",coursePlace,"target");
             const auto x=add(course,"vec3:x",700,220),y=add(course,"vec3:y",700,400),z=add(course,"vec3:z",700,580);
@@ -1197,7 +1197,7 @@ namespace nx
             wire(course,cp,"value",nextCP,"a");val(course,nextCP,"b","1");wire(course,gate,"true",setCP,"in");wire(course,nextCP,"result",setCP,"value");chain(course,setCP,rumble);val(course,rumble,"strength","0.4");val(course,rumble,"seconds","0.12");
             const auto resetInput=add(course,"api:Input:Input::pressed:string",2140,1000),resetBranch=add(course,"branch",2140,60),resetCall=add(course,"call:function",2500,60,"ResetCourse");
             val(course,resetInput,"action","alternate");wire(course,gate,"then",resetBranch,"in");wire(course,resetInput,"result",resetBranch,"condition");wire(course,resetBranch,"true",resetCall,"in");
-            note(course,"COURSE | Check three gate volumes in order; advance once, stop timer at finish, rumble on success. Alternate resets position, progress and timer.");
+            note(course,"COURSE | Three gates in order, then the timer stops.");
             const auto resetHero=var(reset,"hero",false,24,220),resetPos=add(reset,"api:Entity:set_place:Entity@,Vec3",340,60);
             chain(reset,0,resetPos);wire(reset,resetHero,"value",resetPos,"target");val(reset,resetPos,"value",flight?"0,4,0":"0,1,0");
             size_t resetTail=resetPos;
@@ -1209,7 +1209,7 @@ namespace nx
             else{const auto clearMotion=add(reset,"api:Entity:set_motion:Entity@,Vec3",700,60);chain(reset,resetTail,clearMotion);wire(reset,resetHero,"value",clearMotion,"target");val(reset,clearMotion,"value","0,0,0");resetTail=clearMotion;}
             const auto resetCP=var(reset,"checkpoint",true,1780,60),resetTime=var(reset,"elapsed",true,2140,60);
             chain(reset,resetTail,resetCP);val(reset,resetCP,"value","0");chain(reset,resetCP,resetTime);val(reset,resetTime,"value","0");
-            note(reset,"RESET | Restore starting position, motion or heading, checkpoint and elapsed time.");
+            note(reset,"RESET | Back to the start.");
             const auto hudCP=var(courseHUD,"checkpoint",false,24,220),hudTime=var(courseHUD,"elapsed",false,24,420);
             const auto rect=[&](size_t prev,float posX,const char* left,const char* top,const char* width,const char* height,const char* color)
             {
@@ -1227,7 +1227,7 @@ namespace nx
             const auto scaled=add(courseHUD,"multiply:float",2500,260),clamp=add(courseHUD,"api:Maths:clamp:float,float,float",2860,260);
             wire(courseHUD,hudTime,"value",scaled,"a");val(courseHUD,scaled,"b","5");wire(courseHUD,scaled,"result",clamp,"value");val(courseHUD,clamp,"low","0");val(courseHUD,clamp,"high","300");
             hudTail=rect(hudTail,2860,"490","70","300","6","0.18,0.23,0.29,1");hudTail=rect(hudTail,3220,"490","70","0","6","0.9,0.65,0.2,1");wire(courseHUD,clamp,"result",hudTail,"w");
-            note(courseHUD,"HUD | Three green checkpoint segments and amber elapsed-time bar (60 seconds full). Native Canvas, no external assets.");
+            note(courseHUD,"HUD | Gates passed and time.");
             if(!ok)return false;
             std::string source,bytes;
             if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
@@ -1280,14 +1280,14 @@ namespace nx
         chain(1,0,inputLook);chain(1,inputLook,move);chain(1,move,view);
         wire(1,dt,"value",inputLook,"arg_dt");wire(1,dt,"value",move,"arg_dt");
         const auto armState=add(1,"call:function",1360,60,"UpdateWeaponState"),arm=add(1,"call:function",1720,60,"UpdateWeapon");chain(1,view,armState);chain(1,armState,arm);wire(1,dt,"value",armState,"arg_dt");
-        note(1,"FRAME UPDATE | Apply mouse/right-stick look, calculate physics motion from left-stick/WASD and jump, then update the camera and weapon. Delta time keeps movement frame-rate independent.");
+        note(1,"FRAME UPDATE | Look, move, aim the camera, run the weapon. Every frame.");
         const auto canvasPin=add(2,"event:canvas",24,240),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),
             draw=add(2,"render:space",700,60),overlay=add(2,"call:function",1040,60,"DrawHUD");
         chain(2,0,design);wire(2,canvasPin,"value",design,"target");value(2,design,"width","1280");value(2,design,"height","720");
         const auto bloom=add(2,"api:Canvas:bloom:Canvas@,float,float,float",870,200);
         chain(2,design,draw);chain(2,draw,bloom);wire(2,canvasPin,"value",bloom,"target");value(2,bloom,"strength","0.55");value(2,bloom,"threshold","0.72");
         chain(2,bloom,overlay);wire(2,canvasPin,"value",overlay,"arg_surface");
-        note(2,"RENDER | Establish a 1280 x 720 virtual canvas. Native Space draws the scene, bloom makes the lamps and muzzle flash glow, then DrawHUD draws on top. The same graph runs on desktop and Xbox.");
+        note(2,"RENDER | Draws the level, adds bloom, then the HUD on top.");
         for(size_t g:{size_t(3),size_t(4),size_t(5)})
         {
             const auto lock=add(g,"api:Input:Input::lockMouse:bool",360,60);
@@ -1363,15 +1363,41 @@ namespace nx
             }
             ok=candidate.replaceVisualAssets(assets,error);
         }
-        size_t tail=player;
-        for(size_t i=0;i<markerCount+1;++i)
+        // The level is built by one small function per kind of thing, so each graph stays readable.
+        struct Area{const char* function;const char* about;};
+        constexpr Area areas[]={
+            {"BuildYard","YARD | Floor, walls and lamps: the edges of the play space."},
+            {"BuildCover","COVER | Containers, crates, barriers and raised galleries."},
+            {"BuildTargets","TARGETS | The soldiers and crate you can shoot. Names matter to UpdateWeapon."},
+            {"BuildTraversal","JUMPING | Two steps up to a platform."},
+            {"BuildSkyline","SKYLINE | Distant towers, for looks only."}};
+        const auto areaOf=[](const std::string& name)->size_t
         {
-            const auto actor=add(0,"actor:spawn-asset",1000+static_cast<float>(i%3)*420,60+static_cast<float>(i/3)*260);
-            chain(0,tail,actor);tail=actor;
-            value(0,actor,"id",("actor-"+std::to_string(i+1)).c_str());value(0,actor,"place",i?markers[i-1].place:"0,0,0");
+            const auto has=[&](const char* word){return name.find(word)!=std::string::npos;};
+            if(has("wall")||has("Gate")||has("light column"))return 0;
+            if(has("Range target")||has("Enemy")||has("Orange marker"))return 2;
+            if(has("Traversal"))return 3;
+            if(has("Skyline"))return 4;
+            return 1;
+        };
+        size_t tail=player;
+        for(size_t area=0;area<sizeof(areas)/sizeof(areas[0])&&ok;++area)
+        {
+            const auto builder=fn(areas[area].function);
+            const auto call=add(0,"call:function",static_cast<float>(area%3)*340,260+static_cast<float>(area/3)*180,areas[area].function);
+            chain(0,tail,call);tail=call;
+            size_t last=0,placed=0;
+            for(size_t i=0;i<markerCount+1&&ok;++i)
+            {
+                if((i?areaOf(markers[i-1].name):size_t(0))!=area)continue;
+                const auto actor=add(builder,"actor:spawn-asset",380+static_cast<float>(placed%4)*440,60+static_cast<float>(placed/4)*300);
+                chain(builder,last,actor);last=actor;++placed;
+                value(builder,actor,"id",("actor-"+std::to_string(i+1)).c_str());value(builder,actor,"place",i?markers[i-1].place:"0,0,0");
+            }
+            note(builder,areas[area].about);
         }
-        note(0,"INITIALIZE | Build environment and spawn the player, then instantiate linked floor, markers and walls. Their class assets and constant positions are editable in Scene.");
-        note(arena,"ARENA | Configure native ground collision, sky and sunlight. Static geometry is placed from reusable actor assets in On Enter.");
+        note(0,"START | Sky, player, then the level area by area.");
+        note(arena,"SKY | Ground, sunset sky, sun, haze and shadows.");
         const auto box=add(obstacle,"spawn:box",380,60),collider=add(obstacle,"api:Entity:cube:Entity@,Vec3,uint,uint",820,60);
         chain(obstacle,0,box);chain(obstacle,box,collider);
         for(const char* pin:{"name","place","size","color"})
@@ -1381,7 +1407,7 @@ namespace nx
         }
         wire(obstacle,box,"result",collider,"target");value(obstacle,collider,"size","1,1,1");
         const auto wall=add(obstacle,"api:Entity:set_wall:Entity@,bool",1260,60);chain(obstacle,collider,wall);wire(obstacle,box,"result",wall,"target");value(obstacle,wall,"value","true");
-        note(obstacle,"OBSTACLE | Spawn a box and attach a unit local collider; entity scale supplies the dimensions. Enable wall collision. No mass keeps it fixed. Reuse for walls and platforms.");
+        note(obstacle,"OBSTACLE | Reusable: makes a solid box. Call it for your own walls.");
         const auto entity=add(spawn,"api:Space:Space::spawn:Vec3",340,60);
         value(spawn,entity,"place","0,0.2,0");chain(spawn,0,entity);
         const auto keep=variable(spawn,"hero",true,680,60);chain(spawn,entity,keep);wire(spawn,entity,"result",keep,"value");
@@ -1416,7 +1442,7 @@ namespace nx
         const auto keepGun=prop("weapon","Training blaster",third?"shared:model/studio-rifle.glb":"shared:model/studio-viewmodel.glb",590,finishModel);
         const auto keepFlash=prop("muzzle","Muzzle flash","shared:model/studio-flash.glb",850,keepGun);
         const auto lock=add(spawn,"api:Input:Input::lockMouse:bool",2180,590);chain(spawn,keepFlash,lock);value(spawn,lock,"locked","true");
-        note(spawn,"PLAYER | Spawn at feet height and retain Entity handle. Add a 0.35 m radius / 1.7 m capsule, offset 0.85 m upward; enable walker and 60 kg mass. Attach robot, use two-sided surfaces in third person, then lock mouse.");
+        note(spawn,"PLAYER | Body, collision, model and weapon. Keyboard and pad.");
         const auto mouse=add(look,"api:Input:Input::get_mouseMove:",24,300),pad=add(look,"api:Input:Input::padRight:uint",24,460);
         value(look,pad,"pad","0");
         const auto yaw=variable(look,"yaw",false,300,300),pitch=variable(look,"pitch",false,300,460);
@@ -1432,7 +1458,7 @@ namespace nx
         wire(look,pitch,"value",turnPitch,"pitch");wire(look,ps,"value",turnPitch,"padSpeed");
         const auto setYaw=variable(look,"yaw",true,1120,60),setPitch=variable(look,"pitch",true,1480,60);
         chain(look,0,setYaw);chain(look,setYaw,setPitch);wire(look,turnYaw,"result",setYaw,"value");wire(look,turnPitch,"result",setPitch,"value");
-        note(look,"LOOK | Mouse movement is measured per frame, right-stick speed per second. Update yaw in degrees, clamp pitch to +/-85 degrees, and store both. Editable sensitivity fields control each input source.");
+        note(look,"LOOK | Mouse or right stick turns. Speeds are variables.");
         const auto hero=variable(movement,"hero",false,24,240),motion=add(movement,"api:Entity:get_motion:Entity@",340,240),
             onGround=add(movement,"api:Entity:get_onGround:Entity@",340,390),stick=add(movement,"api:Input:Input::get_move:",340,540),
             jump=add(movement,"api:Input:Input::pressed:string",340,690),heading=variable(movement,"yaw",false,24,390);
@@ -1458,7 +1484,7 @@ namespace nx
             chain(movement,set,play);wire(movement,hero,"value",play,"target");wire(movement,clip,"result",play,"name");
             value(movement,play,"loop","true");value(movement,play,"change","0.2");
         }
-        note(movement,"WALK / JUMP | Rotate normalized move input by yaw. Blend horizontal velocity using ground or air grip; keep native vertical velocity unless grounded jump is pressed. Space's walker applies gravity and collision; no manual position teleport.");
+        note(movement,"MOVE | WASD or left stick, Space or A to jump. Tune walkSpeed, jumpSpeed.");
         const auto ch=variable(camera,"hero",false,24,240),feet=add(camera,"api:Entity:get_place:Entity@",340,240),
             cy=variable(camera,"yaw",false,24,410),cp=variable(camera,"pitch",false,24,570),height=variable(camera,"eyeHeight",false,340,410);
         const auto eye=add(camera,"player:eye",700,240),target=add(camera,"player:target",1080,240),
@@ -1468,7 +1494,7 @@ namespace nx
         wire(camera,eye,"result",target,"eye");wire(camera,cy,"value",target,"yaw");wire(camera,cp,"value",target,"pitch");
         wire(camera,cy,"value",angles,"yaw");if(third){const auto modelHeading=variable(camera,"modelYawOffset",false,340,730);wire(camera,modelHeading,"value",angles,"modelYawOffset");}wire(camera,angles,"result",face,"value");wire(camera,ch,"value",face,"target");
         chain(camera,0,face);chain(camera,face,cam);if(third){const auto chase=add(camera,"player:chase-camera",1080,550),distance=variable(camera,"cameraDistance",false,700,730);wire(camera,eye,"result",chase,"pivot");wire(camera,cy,"value",chase,"yaw");wire(camera,cp,"value",chase,"pitch");wire(camera,distance,"value",chase,"distance");wire(camera,chase,"result",cam,"from");wire(camera,eye,"result",cam,"to");}else{wire(camera,eye,"result",cam,"from");wire(camera,target,"result",cam,"to");}const auto aim=add(camera,"api:Input:Input::held:string",24,900),aimFov=variable(camera,"aimFov",false,340,900),hipFov=variable(camera,"hipFov",false,340,1080),fov=add(camera,"select:float",700,900);value(camera,aim,"action","alternate");wire(camera,aim,"result",fov,"condition");wire(camera,aimFov,"value",fov,"true");wire(camera,hipFov,"value",fov,"false");wire(camera,fov,"result",cam,"angle");
-        note(camera,third?"THIRD PERSON | Chase camera follows the pivot above the feet, offset backward by cameraDistance. Model yaw offset corrects the robot forward axis independently of movement and camera. No camera collision avoidance yet.":"FIRST PERSON | Eye is feet position plus eye height. Target is one unit along yaw/pitch direction; field of view is 72 degrees vertically. Rotate the attached robot body with yaw, then set the native Space camera.");
+        note(camera,third?"CAMERA | Follows behind. Change cameraDistance to frame it.":"CAMERA | At eye height. Change eyeHeight or hipFov.");
         const auto horizontal=add(hud,"api:Canvas:line:Canvas@,float,float,float,float,float,Color",360,60),
             vertical=add(hud,"api:Canvas:line:Canvas@,float,float,float,float,float,Color",830,60);
         chain(hud,0,horizontal);chain(hud,horizontal,vertical);
@@ -1489,7 +1515,7 @@ namespace nx
             wire(hud,ammo,"value",loaded,"a");value(hud,loaded,"b",std::to_string(i).c_str());wire(hud,loaded,"result",tint,"condition");value(hud,tint,"true","0.2,0.8,0.95,1");value(hud,tint,"false","0.12,0.18,0.23,0.8");
             chain(hud,hudTail,segment);hudTail=segment;wire(hud,0,"arg_surface",segment,"target");value(hud,segment,"x",std::to_string(974+i*30).c_str());value(hud,segment,"y","640");value(hud,segment,"w","24");value(hud,segment,"h","22");wire(hud,tint,"result",segment,"color");
         }
-        note(hud,"HUD | Central crosshair flashes green on target hit. Eight segments show rounds in the magazine; empty during automatic reload.");
+        note(hud,"HUD | Crosshair and ammo bar.");
         const auto decay=[&](const char* name,size_t prev,float px)
         {
             const auto old=variable(weaponState,name,false,24,220+px/4),subtract=add(weaponState,"subtract:float",px,260),clamp=add(weaponState,"api:Maths:clamp:float,float,float",px+350,260),store=variable(weaponState,name,true,px+700,60);
@@ -1579,7 +1605,7 @@ namespace nx
         wire(weapon,soldierHit,"result",enemy,"a");value(weapon,enemy,"b","false");
         wire(weapon,enemy,"result",pose,"condition");value(weapon,pose,"true","-84,0,0");value(weapon,pose,"false","0,0,0");
         chain(weapon,paint,fall);wire(weapon,pick,"result",fall,"target");wire(weapon,pose,"result",fall,"value");chain(weapon,fall,markFlash);value(weapon,markFlash,"value","0.18");chain(weapon,markFlash,haptic);value(weapon,haptic,"strength","0.35");value(weapon,haptic,"seconds","0.1");
-        note(weapon,"TRAINING BLASTER | Mouse left, F or right trigger fire at the editable shot interval. Consume rounds and start automatic reload on empty. Ignore the player collider; range targets turn green and flash the HUD. Walls occlude the shot. Jump is independent.");
+        note(weapon,"WEAPON | Click, F or right trigger. Tune shotInterval, reloadTime.");
         if(!ok)return false;
         std::string source,bytes;
         if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Ctrl+K jumps to any graph, menu item, action or node. Ctrl+H shows a project guide that lists what each part does. Ctrl+Enter play tests, and play mode says how to get back.
+- Starter graphs have short, consistent notes, and the First and Third Person levels are built by one small function per area.
+- Fix rounded boxes from `make_models.py` having two open sides.
 - Flight gets a jet, Flight and Rolling Ball a neon course, the cinematic stage an armoured boss among containers and lamps, and Terrain Lab a pine forest. All share a dusk sky.
 - The First Person and Third Person starters are rebuilt: a dusk training yard with containers, crates, barriers, lamps and a skyline; soldiers that idle, run and fall over when hit; a rifle with arms, recoil and muzzle flash; fog, shadows and bloom. The models are original, vertex coloured and light enough for the original Xbox.
 - Node search matches words in any order and knows common Unreal names such as Print String and Selector.

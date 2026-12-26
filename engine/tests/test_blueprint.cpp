@@ -2559,7 +2559,7 @@ NX_TEST(nativeFirstPersonTemplateCompilesAndRuns)
     BlueprintDocument doc;std::string source,error,bytes;
     if(!blueprintProjectTemplate("first-person",doc,error)||!compileBlueprint(doc,source,error)||!doc.serialize(bytes,error))
     {NX_ERROR("First-person template: %s",error.c_str());NX_EXPECT(false);return;}
-    NX_EXPECT(doc.graphs.size()==15&&source.find("bp_player_motion(")!=std::string::npos);
+    NX_EXPECT(doc.graphs.size()==20&&source.find("bp_player_motion(")!=std::string::npos);
     for(const auto& g:doc.graphs)NX_EXPECT(!g.comments.empty());
     NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error));
     NX_EXPECT(blueprintStageTemplateMedia(r.platform,doc.assetRoot,"first-person",error));

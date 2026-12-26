@@ -1322,7 +1322,7 @@ namespace nx
         else if(validateProject(s,m_previewOutputs))
         {
             if(!m_document.assetRoot.empty()&&!s.platform->fileTime(("own/"+m_document.assetRoot).c_str()))m_status="Project asset folder is missing. Restore it before play testing.";
-            else launchCompiledPreview(s,owner);
+            else {launchCompiledPreview(s,owner);if(m_playing)m_playHintFrames=240;}
         }
         if(!m_playing)m_previewVisualReturn=false;
     }
@@ -1785,7 +1785,7 @@ namespace nx
         }
         for(const auto& l:graph.links)for(const auto& p:l.route){left=std::min(left,p.x-6);top=std::min(top,p.y-6);right=std::max(right,p.x+6);bottom=std::max(bottom,p.y+6);}
         if(!graph.comments.empty()){left-=18;top-=44;right+=18;bottom+=18;}
-        m_zoom=std::clamp(std::min((graphAreaRight()-graphAreaLeft()-48)/(right-left),(tabTop()-graphAreaTop()-48)/(bottom-top)),0.35f,1.0f);
+        m_zoom=std::clamp(std::min((graphAreaRight()-graphAreaLeft()-48-(m_guideOpen?320.f:0.f))/(right-left),(tabTop()-graphAreaTop()-48)/(bottom-top)),0.35f,1.0f);
         m_x=graphAreaLeft()-kLeft+24-left*m_zoom;m_y=graphAreaTop()-kTop+24-top*m_zoom;
     }
 
@@ -2031,6 +2031,8 @@ namespace nx
         m_checkpointRevision=static_cast<size_t>(-1);m_graphBack.clear();m_first=0;
         m_browsing=false;m_projectCreate=0;m_projectName.clear();s.input->setTyping(false);
         selectGraph(0);checkpoint(s,true);m_status="Created "+m_document.name+" from "+id+" (native source compiled).";
+        // A template opens with its guide beside the graph; clicks elsewhere work as usual.
+        m_guideOpen=id!="blank";m_guideFirst=0;fitGraph();
         NX_INFO("Blueprint Studio: %s",m_status.c_str());return true;
     }
     std::vector<size_t> BlueprintWorkspace::visibleReferences() const
@@ -10589,6 +10591,13 @@ namespace nx
     }
     void BlueprintWorkspace::drawPreviewOverlay(Canvas& c)
     {
+        if(m_playHintFrames&&m_font&&!m_sceneEditor&&!tracePaused()&&!playPaused())
+        {
+            --m_playHintFrames;
+            c.design(kBaseWidth,kBaseHeight);c.noClip();
+            c.roundRect(390,14,500,32,5,{0.08f,0.11f,0.17f,0.85f});
+            c.text(*m_font,"Esc back to editor  |  Ctrl+P pause  |  Ctrl+R restart",640,20,text,Align::Center);
+        }
         if(liveTraceView()&&m_font){c.design(kBaseWidth,kBaseHeight);c.noClip();c.roundRect(340,638,600,36,5,{0.10f,0.14f,0.20f,0.95f});c.text(*m_font,"LIVE TRACE | Ctrl+L game view | Ctrl+T pause | Esc stop",640,646,text,Align::Center);return;}
         if(m_profileOpen&&!m_sceneEditor&&!tracePaused()&&!playPaused()&&m_font)
         {
@@ -14377,6 +14386,7 @@ namespace nx
         if(!left)m_paletteDragging=false;
         const bool right=raw.mouseButtons[1];
         if(kWidth>1500&&click&&!modalOpen()&&!m_actorEditor&&!m_tileActive&&in(x,y,1400,39,1500,69)){openFloatingPanel(s,0);m_left=left;return;}
+        if(updateFlow(s,x,y,click)){m_left=left;return;}
         if(updateOutput(s,x,y,click)){m_left=left;return;}
         if(updateClassEdit(s,x,y,click)){m_left=left;return;}
         if(updateStudioMenu(s,x,y,click)){m_left=left;return;}
@@ -15931,7 +15941,7 @@ namespace nx
         c.design(kWidth,kHeight);
         if(m_forestWorld){drawForestPreview(c);return;}
         if(m_tileActive){drawTileEditor(c);return;}
-        if(m_actorEditor){drawActorEditor(c);if(!m_visualInput&&!m_actorCollisionMenu&&!m_actorPoseMenu)drawClassDock(c);drawStudioMenu(c);drawClassEdit(c);return;}
+        if(m_actorEditor){drawActorEditor(c);if(!m_visualInput&&!m_actorCollisionMenu&&!m_actorPoseMenu)drawClassDock(c);drawStudioMenu(c);drawClassEdit(c);drawFlow(c);return;}
         c.rect(0,0,kWidth,kHeight,studioCanvas);
         c.gradient(0,0,kWidth,kTop,studioChrome,studioPanel);
         c.rect(0,34,kWidth,1,studioBorder);
@@ -16358,7 +16368,7 @@ namespace nx
             else
             {
                 c.clip(12,kBottom+24,900,22);
-                c.text(*m_font,"Drag empty space: select | Shift+drag: snap | Q: align | Double-click wire: reroute",12,kBottom+26,muted);
+                c.text(*m_font,"Ctrl+K: jump to anything | Ctrl+H: guide | Ctrl+Enter: play | Q: align | Double-click wire: reroute",12,kBottom+26,muted);
                 c.noClip();
             }
             const char* state=!m_document.dirty()?"Saved / clean":recoveryProtected()?"Recovery protected":"Recovery pending";
@@ -16836,7 +16846,7 @@ namespace nx
             }
             if(m_rgbOpen)drawRGB(c);
             c.pop();
-            if(visualTabOpen()){drawGraphTabs(c);if(m_visualWorkspace){c.rect(0,38,kWidth,32,studioChrome);drawWorkspaceModes(c);drawWorkspaceAction(c,504,100,"Play test",true);drawWorkspaceAction(c,610,132,"Export project",false);if(m_widgetDesigner){drawWorkspaceAction(c,8,116,"Link to screen",false);drawWorkspaceAction(c,130,116,"New widget",false);}}}
+            if(visualTabOpen()){drawGraphTabs(c);if(m_visualWorkspace){c.rect(0,38,kWidth,32,studioChrome);drawWorkspaceModes(c);drawWorkspaceAction(c,504,100,"Play test",true);drawWorkspaceAction(c,610,132,"Export project",false);if(m_widgetDesigner){drawWorkspaceAction(c,8,116,"Link screen",false);drawWorkspaceAction(c,130,116,"New widget",false);}}}
         }
         drawStudioMenu(c);
         drawClassEdit(c);
@@ -16847,5 +16857,8 @@ namespace nx
             c.roundRect(300,220,680,250,8,{0.16f,0.18f,0.22f,1});c.text(*m_font,"BLUEPRINT STUDIO",325,243,accent);
             c.paragraph(*m_font,m_notice.c_str(),325,285,630,text);c.roundRect(780,405,170,38,4,studioAction);c.text(*m_font,"OK",865,414,text,Align::Center);c.pop();
         }
+        drawFlow(c);
     }
 }
+
+#include "app/blueprint_flow.inl"

@@ -33,6 +33,14 @@ You can also open the editor from the Nexgen Redux desktop menu, or start the en
 
 Blank, First Person, Third Person, Cinematic Showcase, Flight, Rolling Ball, Segmented Health HUD, Bouncing Sphere, Redux Tiles, Digger, Lighting Lab, Physics Playground and Terrain Lab. A released build may have fewer than the latest source.
 
+### How starters are organised
+
+Every graph has one comment reading `TITLE | what it does`. The project guide (Ctrl+H) is built from those comments, so your own graphs appear in it when you add one.
+
+- `onEnter` only sets things up, usually by calling one function after another.
+- Each function does one job (player, camera, weapon, one area of the level).
+- Keep a note to one short line. Put the values worth changing in it.
+
 ## The events you build on
 
 | Event | Runs |
@@ -49,6 +57,9 @@ Behaviours (reusable logic attached to an entity) have `start`, `update`, `onHit
 
 | Keys | Does |
 | :--- | :--- |
+| Ctrl+K | Jump to anything: graphs, menu items, actions, nodes |
+| Ctrl+H | Project guide: what each part does, click to open it |
+| Ctrl+Enter | Play test (Esc returns) |
 | Ctrl+S | Save |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+Shift+P | Floating panels |

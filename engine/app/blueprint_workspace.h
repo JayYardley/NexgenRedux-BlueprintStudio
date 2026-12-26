@@ -52,6 +52,24 @@ namespace nx
         bool recoveryProtected() const
         {return !m_document.dirty()||(m_checkpointPresent&&m_checkpointRevision==m_document.revision()&&m_recoveryWarning.empty());}
     private:
+        // Flow aids (blueprint_flow.inl): quick jump and the project guide.
+        enum class JumpKind {Play,Guide,Graph,Scene,Widgets,OpenGraph,Node,Menu};
+        struct JumpEntry {std::string label,hint;JumpKind kind;size_t index=0,row=0;};
+        struct GuideRow {size_t graph=0;std::string title,about;};
+        bool m_jumpOpen=false,m_guideOpen=false;
+        std::string m_jumpText;
+        size_t m_jumpSelected=0,m_guideFirst=0;
+        unsigned m_flowKeys=0,m_playHintFrames=0;
+        bool flowAvailable() const;
+        bool flowOnGraph() const;
+        std::vector<JumpEntry> jumpEntries();
+        std::vector<GuideRow> guideRows() const;
+        void openJump(Services& s);
+        void closeJump(Services& s);
+        void runJump(Services& s,const JumpEntry& entry);
+        void flowGoToGraph(size_t index);
+        bool updateFlow(Services& s,float x,float y,bool click);
+        void drawFlow(Canvas& c);
         void returnToRedux(Services& services);
         void checkStudioUpdates(Services& services);
         void pollStudioUpdates(Services& services);
