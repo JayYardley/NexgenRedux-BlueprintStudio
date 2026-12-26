@@ -1263,6 +1263,9 @@ namespace nx
         if(play){c.line(a-3,b-6,a+6,b,2,ink);c.line(a+6,b,a-3,b+6,2,ink);c.line(a-3,b+6,a-3,b-6,2,ink);}
         else if(x==130){c.line(a-5,b,a+5,b,2,ink);c.line(a,b-5,a,b+5,2,ink);}
         else if(x==8){c.roundLine(a-6,b-5,9,7,2,1,ink);c.roundLine(a-1,b-1,9,7,2,1,ink);}
+        else if(x==748){c.line(a-5,b,a-1,b+4,2,ink);c.line(a-1,b+4,a+6,b-5,2,ink);}
+        else if(x==864||x==954){const float dir=x==954?1.f:-1.f;c.line(a-dir*5,b,a+dir*5,b,2,ink);c.line(a+dir*5,b,a,b-5,2,ink);c.line(a+dir*5,b,a,b+5,2,ink);}
+        else if(x==1134){c.roundLine(a-6,b-6,9,9,4,1.5f,ink);c.line(a+2,b+2,a+6,b+6,2,ink);}
         else {c.line(a,b+4,a,b-6,2,ink);c.line(a,b-6,a-4,b-2,2,ink);c.line(a,b-6,a+4,b-2,2,ink);c.line(a-5,b+6,a+5,b+6,2,ink);}
         c.clip(x+22,39,width-25,30);c.text(*m_font,label,x+width*0.5f+9,44,enabled?text:muted,Align::Center);c.noClip();
     }
@@ -1784,7 +1787,7 @@ namespace nx
             right=std::max(right,n.x+rows[i].width);bottom=std::max(bottom,n.y+rows[i].height);
         }
         for(const auto& l:graph.links)for(const auto& p:l.route){left=std::min(left,p.x-6);top=std::min(top,p.y-6);right=std::max(right,p.x+6);bottom=std::max(bottom,p.y+6);}
-        if(!graph.comments.empty()){left-=18;top-=44;right+=18;bottom+=18;}
+        if(!graph.comments.empty()){left-=18;top-=100;right+=18;bottom+=18;}
         m_zoom=std::clamp(std::min((graphAreaRight()-graphAreaLeft()-48-(m_guideOpen?320.f:0.f))/(right-left),(tabTop()-graphAreaTop()-48)/(bottom-top)),0.35f,1.0f);
         m_x=graphAreaLeft()-kLeft+24-left*m_zoom;m_y=graphAreaTop()-kTop+24-top*m_zoom;
     }
@@ -4513,6 +4516,14 @@ namespace nx
             const auto budget=std::to_string(allMarkers.size())+" placed | "+std::to_string(sites.size())+" script sites"+(m_sceneScriptTerrain?(m_sceneCallbackTerrain?" | callback terrain":" | terrain preview"):"")+
                 (sites.empty()?"":" | inspect Script objects")+(target.xbox()?" | "+std::to_string(target.ram)+" MiB":"")+
                 " | "+previewLightingStatus(m_placement3D||m_sceneFourViews);
+            // Script-built levels have nothing placed here, so say why the view looks empty.
+            if(allMarkers.empty()&&!sites.empty())
+            {
+                const float mid=(viewport.left+viewport.right)*0.5f,y=viewport.top+28,half=std::min(230.f,(viewport.right-viewport.left)*0.5f-8);
+                c.roundRect(mid-half,y,half*2,54,6,{0.11f,0.15f,0.20f,0.94f});
+                c.text(*m_font,"This level is built by script when the game runs.",mid,y+8,text,Align::Center);
+                c.text(*m_font,"Play test to see it, or edit the Build graphs.",mid,y+29,muted,Align::Center);
+            }
             c.rect(viewport.left,viewport.bottom-22,viewport.right-viewport.left,22,{0.11f,0.15f,0.20f,0.92f});
             c.clip(viewport.left+6,viewport.bottom-22,std::max(1.f,viewport.right-viewport.left-12),22);c.text(*m_font,budget.c_str(),viewport.left+6,viewport.bottom-20,muted);c.noClip();
         }
@@ -14386,6 +14397,9 @@ namespace nx
         if(!left)m_paletteDragging=false;
         const bool right=raw.mouseButtons[1];
         if(kWidth>1500&&click&&!modalOpen()&&!m_actorEditor&&!m_tileActive&&in(x,y,1400,39,1500,69)){openFloatingPanel(s,0);m_left=left;return;}
+        // Undo can remove a widget that still has a tab, or is still open in the designer.
+        if(m_widgetDesigner&&visualTabOpen()&&!m_visualSelection.empty()&&!m_document.visualAsset(m_visualSelection))leaveVisualTab();
+        std::erase_if(m_visualTabs,[&](const VisualTab& tab){return tab.widget&&!m_document.visualAsset(tab.id);});
         if(updateFlow(s,x,y,click)){m_left=left;return;}
         if(updateOutput(s,x,y,click)){m_left=left;return;}
         if(updateClassEdit(s,x,y,click)){m_left=left;return;}
@@ -14394,6 +14408,14 @@ namespace nx
         if(updateWorkspaceModes(s,x,y,click)){m_left=left;return;}
         if(m_visualWorkspace&&visualTabOpen()&&!m_sceneDeleteConfirm&&!m_visualInput&&!m_placementDragging&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&!m_widgetPreviewDrag&&click&&in(x,y,504,39,742,69))
         {if(x<604)playWorkspace(s);else if(x>=610)compileAndExport(s);m_left=left;return;}
+        if(m_visualWorkspace&&visualTabOpen()&&!m_sceneDeleteConfirm&&!m_visualInput&&!m_placementDragging&&!m_widgetDragging&&m_widgetPaletteDrag.empty()&&!m_widgetPreviewDrag&&click&&in(x,y,748,39,1266,69))
+        {
+            if(x<858)compileOnly(s);
+            else if(x>=864&&x<948){if(m_document.undo()){selectGraph(std::min(m_graph,m_document.graphs.size()-1));m_status="Undid edit.";}}
+            else if(x>=954&&x<1038){if(m_document.redo()){selectGraph(std::min(m_graph,m_document.graphs.size()-1));m_status="Redid edit.";}}
+            else if(x>=1134)openJump(s);
+            m_left=left;return;
+        }
         if(m_visualWorkspace&&m_widgetDesigner&&!m_visualInput&&m_widgetPaletteDrag.empty()&&click&&in(x,y,8,39,246,69))
         {if(x<126){if(m_document.connectVisualWidget(assetScreen(),m_visualSelection,m_status)){rebuildPins();m_status="UI linked to screen; Play to test.";}}else openWidgetWorkspace(s,true);m_left=left;return;}
         const auto placeInlineCaret=[&](const std::string& value,float position)
@@ -15706,11 +15728,13 @@ namespace nx
             }
             for(size_t i=layout.comments.size();i>0;--i)
             {
-                float cx,cy,cw,ch;if(!commentBounds(i-1,cx,cy,cw,ch)||!in(x,y,cx-5,cy-5,cx+cw+5,cy+ch+5))continue;
+                float cx,cy,cw,ch;if(!commentBounds(i-1,cx,cy,cw,ch))continue;
+                const float rise=i-1<m_commentRise.size()?m_commentRise[i-1]:0.f;
+                if(!in(x,y,cx-5,cy-rise-5,cx+cw+5,cy+ch+5))continue;
                 const float grip=std::max(5.f,8.f*m_zoom);unsigned edges=0;
                 if(std::abs(x-cx)<grip)edges|=1u;else if(std::abs(x-cx-cw)<grip)edges|=2u;
                 if(std::abs(y-cy)<grip)edges|=4u;else if(std::abs(y-cy-ch)<grip)edges|=8u;
-                if(!edges&&!in(x,y,cx,cy,cx+cw,cy+26*m_zoom))continue;
+                if(!edges&&!in(x,y,cx,cy-rise,cx+cw,cy+26*m_zoom))continue;
                 m_commentResize=edges;m_commentX=(cx-kLeft-m_x)/m_zoom;m_commentY=(cy-kTop-m_y)/m_zoom;m_commentW=cw/m_zoom;m_commentH=ch/m_zoom;
                 if(control){m_document.deleteComment(m_graph,i-1);m_layoutComment=static_cast<size_t>(-1);m_commentResize=0;}
                 else {m_layoutDragging=true;m_layoutMoved=false;m_layoutLink=static_cast<size_t>(-1);m_layoutComment=i-1;m_layoutMembers=commentMembers(i-1);m_layoutStartX=m_layoutX=x;m_layoutStartY=m_layoutY=y;}
@@ -16047,13 +16071,32 @@ namespace nx
                 if(trace!=m_testGraphGeometry){m_testGraphGeometry=trace;NX_INFO("BP_GEOMETRY %s",trace.c_str());}
             }
 #endif
+            m_commentRise.assign(graph.comments.size(),0.f);
             for(size_t i=0;i<graph.comments.size();++i)
             {
                 float cx,cy,cw,ch;if(!commentBounds(i,cx,cy,cw,ch))continue;
                 if(cx+cw<areaLeft||cx>areaRight||cy+ch<kTop||cy>kBottom)continue;
                 const Color ink=rgbColour(graph.comments[i].colour,{0.25f,0.37f,0.42f,1});
                 c.rect(cx,cy,cw,ch,{ink.r,ink.g,ink.b,0.25f});c.roundLine(cx,cy,cw,ch,5,1.5f,ink);
-                c.rect(cx,cy,cw,26*m_zoom,ink);const float grip=std::max(5.f,8.f*m_zoom);c.rect(cx+cw-grip,cy+ch-grip,grip,grip,ink);c.rect(cx,cy+ch-grip,grip,grip,ink);c.push();c.clip(cx+4,cy,cw-8,26*m_zoom);c.text(*m_font,graph.comments[i].title.c_str(),cx+8,cy+4,text);c.pop();
+                const float grip=std::max(5.f,8.f*m_zoom);c.rect(cx+cw-grip,cy+ch-grip,grip,grip,ink);c.rect(cx,cy+ch-grip,grip,grip,ink);
+                // Titles stay readable when zoomed out: wrap to the box width and grow upwards, clear of the nodes.
+                const float scale=std::clamp(m_zoom,0.75f,1.0f),room=std::max(1.f,(cw-16)/scale);
+                const auto fits=[&](const std::string& value){return c.measure(*m_font,value.c_str()).x<=room;};
+                std::vector<std::string> lines(1);const auto& title=graph.comments[i].title;
+                for(size_t at=title.find_first_not_of(' ');at!=std::string::npos;)
+                {
+                    const auto stop=title.find(' ',at);const auto word=title.substr(at,stop==std::string::npos?stop:stop-at);
+                    at=title.find_first_not_of(' ',stop);
+                    const auto joined=lines.back().empty()?word:lines.back()+" "+word;
+                    if(fits(joined)||lines.back().empty())lines.back()=joined;else lines.push_back(word);
+                }
+                if(lines.size()>3){lines.resize(3);lines.back()+="...";while(lines.back().size()>3&&!fits(lines.back()))lines.back().erase(lines.back().size()-4,1);}
+                const float line=c.measure(*m_font,"Ag").y*scale,head=std::max(26*m_zoom,line*static_cast<float>(lines.size())+6);
+                const float rise=head-26*m_zoom,ty=cy-rise;
+                m_commentRise[i]=rise;
+                c.rect(cx,ty,cw,head,ink);c.push();c.clip(cx+4,ty,cw-8,head);
+                for(size_t n=0;n<lines.size();++n){c.push();c.translate(cx+8,ty+3+line*static_cast<float>(n));c.scale(scale,scale);c.text(*m_font,lines[n].c_str(),0,0,text);c.pop();}
+                c.pop();
             }
             for(size_t wire=0;wire<graph.links.size();++wire)
             {
@@ -16846,7 +16889,7 @@ namespace nx
             }
             if(m_rgbOpen)drawRGB(c);
             c.pop();
-            if(visualTabOpen()){drawGraphTabs(c);if(m_visualWorkspace){c.rect(0,38,kWidth,32,studioChrome);drawWorkspaceModes(c);drawWorkspaceAction(c,504,100,"Play test",true);drawWorkspaceAction(c,610,132,"Export project",false);if(m_widgetDesigner){drawWorkspaceAction(c,8,116,"Link screen",false);drawWorkspaceAction(c,130,116,"New widget",false);}}}
+            if(visualTabOpen()){drawGraphTabs(c);if(m_visualWorkspace){c.rect(0,35,kWidth,35,studioChrome);drawWorkspaceModes(c);drawWorkspaceAction(c,504,100,"Play test",true);drawWorkspaceAction(c,610,132,"Export project",false);/* The same tools, in the same places, as the Graph toolbar. */drawWorkspaceAction(c,748,110,"Compile",false);drawWorkspaceAction(c,864,84,"Undo",false,m_document.canUndo());drawWorkspaceAction(c,954,84,"Redo",false,m_document.canRedo());drawWorkspaceAction(c,1134,132,"Jump  ^K",false);if(m_widgetDesigner){drawWorkspaceAction(c,8,116,"Link screen",false);drawWorkspaceAction(c,130,116,"New widget",false);}}}
         }
         drawStudioMenu(c);
         drawClassEdit(c);

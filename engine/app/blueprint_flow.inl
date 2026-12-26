@@ -42,7 +42,7 @@ namespace nx
     }
 
     bool BlueprintWorkspace::flowAvailable() const
-    {return m_notice.empty()&&!m_browsing&&!m_assetBrowser&&!m_tileActive&&!m_playing&&!m_document.graphs.empty()&&(m_jumpOpen||!modalOpen());}
+    {return m_notice.empty()&&!m_browsing&&(!m_assetBrowser||visualTabOpen())&&!m_tileActive&&!m_playing&&!m_document.graphs.empty()&&(m_jumpOpen||(visualTabOpen()?!m_focus&&!m_visualInput:!modalOpen()));}
 
     bool BlueprintWorkspace::flowOnGraph() const
     {return !m_actorEditor&&!visualTabOpen()&&m_graph<m_document.graphs.size();}

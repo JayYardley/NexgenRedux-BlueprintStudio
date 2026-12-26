@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Comment box titles wrap and stay readable when zoomed out, instead of being cut off.
+- Graph, Scene and UMG share one toolbar: Compile, Undo and Redo are in the same places, and Jump (Ctrl+K) works in all three.
+- The Scene view says so when a level is built by script and would otherwise look empty.
+- Undoing a new widget no longer leaves a dead "Closed widget" tab behind.
 - Ctrl+K jumps to any graph, menu item, action or node. Ctrl+H shows a project guide that lists what each part does. Ctrl+Enter play tests, and play mode says how to get back.
 - Starter graphs have short, consistent notes, and the First and Third Person levels are built by one small function per area.
 - Fix rounded boxes from `make_models.py` having two open sides.

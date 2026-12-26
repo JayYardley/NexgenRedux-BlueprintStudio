@@ -901,6 +901,8 @@ namespace nx
         BlueprintDocument::Point routeLayoutPosition(size_t wire,size_t point) const;
         std::vector<size_t> commentMembers(size_t comment) const;
         bool commentBounds(size_t comment,float& x,float& y,float& w,float& h) const;
+        // How far each comment title bar reaches above its box, as last drawn.
+        std::vector<float> m_commentRise;
         std::vector<BlueprintDocument::Point> wireRoute(size_t link,std::vector<size_t>* segments=nullptr) const;
         bool m_rightDown=false,m_rightMoved=false;
         float m_rightX=0,m_rightY=0;
