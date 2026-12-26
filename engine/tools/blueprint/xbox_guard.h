@@ -40,6 +40,7 @@ namespace nx
             {"api:Space:Space::set_rayTracing:", XboxFinding::Warning, "No ray tracing on the original Xbox."},
             {"api:Space:Space::set_rayOcclusion:", XboxFinding::Warning, "No ray traced occlusion on the original Xbox."},
             {"api:Xbox:Xbox::setSmoothing:", XboxFinding::Note, "Smoothing costs memory and fill rate, and turns screen effects off while it is on."},
+            {"api:Xbox:Xbox::setRenderSize:", XboxFinding::Note, "A render size needs memory for a second picture (about 4.5 MB at 1024x576) and can't be used with smoothing."},
             {"api:Thread:", XboxFinding::Note, "The original Xbox has one processor; threads share its time."},
         };
         for (const auto& rule : rules)

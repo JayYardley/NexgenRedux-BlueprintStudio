@@ -6356,6 +6356,7 @@ NX_TEST(originalXboxVideoModesFollowCableRegionAndDashboard)
     NX_EXPECT(!xboxModeAllowed(s,1280,720,true)&&!xboxModeAllowed(s,640,480,false)&&xboxModeAllowed(s,640,576,false));
     s.pal60=true;
     NX_EXPECT(xboxModeAllowed(s,640,480,false)&&!xboxModeAllowed(s,640,576,false)&&!xboxModeAllowed(s,800,600,false));
+    NX_EXPECT(nx::gpu::xboxRenderSizeAllowed(1024,576)&&nx::gpu::xboxRenderSizeAllowed(1152,648)&&nx::gpu::xboxRenderSizeAllowed(0,0)&&!nx::gpu::xboxRenderSizeAllowed(0,576)&&!nx::gpu::xboxRenderSizeAllowed(2048,576));
     NX_EXPECT(nx::gpu::xboxSmoothingAllowed(480,3)&&nx::gpu::xboxSmoothingAllowed(720,1)&&!nx::gpu::xboxSmoothingAllowed(720,2)&&!nx::gpu::xboxSmoothingAllowed(480,4));
 }
 

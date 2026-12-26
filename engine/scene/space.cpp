@@ -4352,6 +4352,7 @@ float4 effect(float2 uv, float4 color)
         const bool timely = !capture && whole && m_editorOrthoHalfHeight <= 0 && m_ortho <= 0 && device.seesDepth() && m_solids->temporal();
         const bool overTime = timely && antialias == Antialias::Taa && !m_solids->keepFailed();
         const bool blurs = timely && m_motionBlur > 0;
+        const gpu::Scissor screenArea = view.area;
         const Mat4 seen = view.projection * view.view;
         float nudge[2] = {};
         if (overTime)
@@ -4381,6 +4382,8 @@ float4 effect(float2 uv, float4 color)
         // Many samples to a pixel, if they are chosen and nothing of this view's look reads its depth.
         const bool readsDepth = view.skinMarked || look.occlusion > 0 || look.reflections > 0 || (look.focus > 0 && look.focusBlur > 0) || look.exposure > 0 || m_planet.airy(device);
         const bool smooth = antialias == Antialias::Msaa && !readsDepth && !m_baking && device.beginSmooth(4);
+        // Where the console draws the world smaller (or larger) than the screen, it goes to a picture of its own.
+        const bool scaled = whole && !m_baking && !m_probeCapturing && device.beginScaled(view.area);
         device.beginView(view);
         if (m_editorOrthoHalfHeight<=0 && (m_hasSky || (!capture && m_editorSky && (!m_skyPicture || !m_skyPicture->ready || m_skyPicture->failed))) && !device.drawSky())
         {
@@ -4571,6 +4574,11 @@ float4 effect(float2 uv, float4 color)
         if (!m_baking && !m_probeCapturing && (m_showShapes || m_editorColliderEntity || m_showNavigation || m_debug.vertices.count()))
         {
             drawOverlays();
+        }
+        if (scaled)
+        {
+            device.endScaled();
+            view.area = screenArea;
         }
         // What turns a point as the camera sees it now into where the last frame's camera saw it.
         float values[gpu::kEffectValues] = {};

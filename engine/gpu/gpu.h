@@ -699,6 +699,12 @@ namespace nx::gpu
         virtual bool videoModeAllowed(u32 width, u32 height, bool progressive) { (void)width; (void)height; (void)progressive; return false; }
         virtual bool setSmoothing(u32 smoothing) { (void)smoothing; return false; }
         virtual bool setFrameInterval(u32 refreshes) { (void)refreshes; return false; }
+        // Original Xbox only: draws the 3D world at another size, stretched to the screen (0 by 0 is off).
+        // A view of the whole screen goes between beginScaled, which gives it the area to draw in, and
+        // endScaled. What is drawn on the screen afterwards stays at the screen's own size.
+        virtual bool setRenderSize(u32 width, u32 height) { (void)width; (void)height; return false; }
+        virtual bool beginScaled(Scissor& area) { (void)area; return false; }
+        virtual void endScaled() {}
 
         // Light brighter than white: what is drawn from here, over what the screen has, keeps it, until endHdr brings it
         // back to the screen within the area. Only on the screen. False where it can't.

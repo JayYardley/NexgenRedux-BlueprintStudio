@@ -30,6 +30,12 @@ namespace nx::gpu
         return false;
     }
 
+    // The size the 3D world may be drawn at before it is stretched to the screen. 0 by 0 is off.
+    inline bool xboxRenderSizeAllowed(unsigned width, unsigned height)
+    {
+        return (!width && !height) || (width >= 320 && width <= 1920 && height >= 240 && height <= 1080);
+    }
+
     // 0 off, 1 2x, 2 Quincunx, 3 4x. At HD only off and 2x, to leave memory for the game.
     inline bool xboxSmoothingAllowed(unsigned height, unsigned smoothing)
     {

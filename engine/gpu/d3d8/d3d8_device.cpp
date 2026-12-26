@@ -161,6 +161,7 @@ namespace nx::gpu
                     }
                 });
                 m_meshes.forEach([](MeshSlot& m) { releaseMesh(m); });
+                releaseScene();
                 for (IDirect3DTexture8* t : { m_shadowColor, m_shadowDepth, m_bloom[0], m_bloom[1], m_copy })
                 {
                     if (t)
@@ -296,9 +297,136 @@ namespace nx::gpu
                 return reset(width, height, progressive, widescreen || height >= 720, smoothing, m_interval);
             }
 
+            bool setRenderSize(u32 width, u32 height) override
+            {
+                if (m_inFrame || !xboxRenderSizeAllowed(width, height) || (width && m_smoothing))
+                {
+                    return false;
+                }
+                if (width == m_sceneWidth && height == m_sceneHeight)
+                {
+                    return true;
+                }
+                IDirect3DTexture8* color = nullptr;
+                IDirect3DTexture8* depth = nullptr;
+                if (width && (FAILED(m_device->CreateTexture(width, height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_LIN_X8R8G8B8, D3DPOOL_DEFAULT, &color)) ||
+                              FAILED(m_device->CreateTexture(width, height, 1, D3DUSAGE_DEPTHSTENCIL, D3DFMT_LIN_D24S8, D3DPOOL_DEFAULT, &depth))))
+                {
+                    if (color)
+                    {
+                        color->Release();
+                    }
+                    NX_WARN("d3d8: no memory to draw at %ux%u", static_cast<unsigned>(width), static_cast<unsigned>(height));
+                    return false;
+                }
+                releaseScene();
+                m_scene = color;
+                m_sceneDepth = depth;
+                m_sceneWidth = width;
+                m_sceneHeight = height;
+                return true;
+            }
+
+            void releaseScene()
+            {
+                for (IDirect3DTexture8** t : { &m_scene, &m_sceneDepth })
+                {
+                    if (*t)
+                    {
+                        (*t)->Release();
+                        *t = nullptr;
+                    }
+                }
+                m_sceneWidth = m_sceneHeight = 0;
+            }
+
+            bool beginScaled(Scissor& area) override
+            {
+                const bool whole = area.x == 0 && area.y == 0 && static_cast<u32>(area.width) == m_width && static_cast<u32>(area.height) == m_height;
+                if (!m_scene || !m_inFrame || m_drawing || m_inShadows || m_scaled || !whole)
+                {
+                    return false;
+                }
+                IDirect3DSurface8* color = nullptr;
+                IDirect3DSurface8* depth = nullptr;
+                m_scene->GetSurfaceLevel(0, &color);
+                m_sceneDepth->GetSurfaceLevel(0, &depth);
+                m_device->GetRenderTarget(&m_backColor);
+                m_device->GetDepthStencilSurface(&m_backDepth);
+                for (DWORD i = 0; i < 4; i++)
+                {
+                    m_device->SetTexture(i, nullptr);
+                }
+                m_boundTexture = {};
+                const bool fine = SUCCEEDED(m_device->SetRenderTarget(color, depth));
+                color->Release();
+                depth->Release();
+                if (!fine)
+                {
+                    restoreBack();
+                    return false;
+                }
+                m_scaled = true;
+                m_backWidth = m_width;
+                m_backHeight = m_height;
+                m_width = m_sceneWidth;
+                m_height = m_sceneHeight;
+                m_mode = Mode::None;
+                wholeViewport();
+                m_device->SetScissors(0, FALSE, nullptr);
+                m_device->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, m_clear, 1.0f, 0);
+                area = { true, 0, 0, static_cast<i32>(m_width), static_cast<i32>(m_height) };
+                return true;
+            }
+
+            void restoreBack()
+            {
+                m_device->SetRenderTarget(m_backColor, m_backDepth);
+                for (IDirect3DSurface8** surface : { &m_backColor, &m_backDepth })
+                {
+                    if (*surface)
+                    {
+                        (*surface)->Release();
+                        *surface = nullptr;
+                    }
+                }
+            }
+
+            void endScaled() override
+            {
+                if (!m_scaled)
+                {
+                    return;
+                }
+                restoreBack();
+                m_scaled = false;
+                m_width = m_backWidth;
+                m_height = m_backHeight;
+                m_mode = Mode::None;
+                wholeViewport();
+                flatState();
+                m_device->SetScissors(0, FALSE, nullptr);
+                m_device->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+                m_device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+                m_device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+                m_device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+                m_device->SetTexture(0, m_scene);
+                m_device->SetTextureStageState(0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+                m_device->SetTextureStageState(0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+                m_device->SetVertexShader(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+                // A linear texture is addressed in its own pixels.
+                const float r = static_cast<float>(m_width) - 0.5f, b = static_cast<float>(m_height) - 0.5f;
+                const float u = static_cast<float>(m_sceneWidth), v = static_cast<float>(m_sceneHeight);
+                const PictureVertex quad[6] = { { -0.5f, -0.5f, 0, 1, 0xFFFFFFFF, 0, 0 }, { r, -0.5f, 0, 1, 0xFFFFFFFF, u, 0 }, { r, b, 0, 1, 0xFFFFFFFF, u, v },
+                                                { -0.5f, -0.5f, 0, 1, 0xFFFFFFFF, 0, 0 }, { r, b, 0, 1, 0xFFFFFFFF, u, v }, { -0.5f, b, 0, 1, 0xFFFFFFFF, 0, v } };
+                picture(quad, 6);
+                m_device->SetTexture(0, nullptr);
+                m_boundTexture = {};
+            }
+
             bool setSmoothing(u32 smoothing) override
             {
-                if (m_inFrame || !xboxSmoothingAllowed(m_height, smoothing))
+                if ((smoothing && m_sceneWidth) || m_inFrame || !xboxSmoothingAllowed(m_height, smoothing))
                 {
                     return false;
                 }
@@ -936,6 +1064,7 @@ namespace nx::gpu
                 m_boundTexture = {};
                 m_streamed = 0;
                 m_streamIndex = (m_streamIndex + 1) % kStreamFrames;
+                m_clear = D3DCOLOR_COLORVALUE(clear.r, clear.g, clear.b, clear.a);
 
                 m_device->SetScissors(0, FALSE, nullptr);
                 m_device->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, D3DCOLOR_COLORVALUE(clear.r, clear.g, clear.b, clear.a), 1.0f, 0);
@@ -1960,7 +2089,7 @@ namespace nx::gpu
         private:
             // Whether what has been drawn can be read back now: see canReadBack. Nothing is smoothed here.
             // A smoothed screen is bigger in memory than it looks, so it isn't read back: no screen effects then.
-            bool readable() const { return m_smoothing == 0 && canReadBack(m_inFrame, static_cast<bool>(m_drawing), false, m_inShadows); }
+            bool readable() const { return m_smoothing == 0 && !m_scaled && canReadBack(m_inFrame, static_cast<bool>(m_drawing), false, m_inShadows); }
 
             // False when nothing would be visible: the hardware has no empty scissor rectangle.
             bool setScissor(const Scissor& s)
@@ -2692,6 +2821,13 @@ namespace nx::gpu
             u32 m_screenWidth = 0, m_screenHeight = 0;
             bool m_progressive = false, m_widescreen = false;
             u32 m_smoothing = 0, m_interval = 1;
+            IDirect3DTexture8* m_scene = nullptr;
+            IDirect3DTexture8* m_sceneDepth = nullptr;
+            IDirect3DSurface8* m_backColor = nullptr;
+            IDirect3DSurface8* m_backDepth = nullptr;
+            u32 m_sceneWidth = 0, m_sceneHeight = 0, m_backWidth = 0, m_backHeight = 0;
+            D3DCOLOR m_clear = 0;
+            bool m_scaled = false;
             IDirect3DSurface8* m_screenColor = nullptr;
             IDirect3DSurface8* m_screenDepth = nullptr;
             bool m_inFrame = false;

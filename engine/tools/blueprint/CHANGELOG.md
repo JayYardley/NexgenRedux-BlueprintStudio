@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Original Xbox video settings: new nodes to check a mode is allowed, smooth the screen (2x, Quincunx, 4x MSAA)
-  and set the frame interval. Set video mode now refuses modes the console doesn't allow, Set vsync works, and
+  set the frame interval, and draw the 3D world at any render size (1024x576, 1152x648...) stretched to the screen. Set video mode now refuses modes the console doesn't allow, Set vsync works, and
   screen effects come back after a mode change. Not yet run on xemu or hardware.
 
 - The right side matches the left: the node library lists colour-marked groups with counts, each node shows its
