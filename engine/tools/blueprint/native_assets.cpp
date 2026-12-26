@@ -466,7 +466,7 @@ namespace nx
         if(!ok||!compileBlueprint(candidate,script,error))return false;
         document=std::move(candidate);error.clear();return true;
     }
-    bool blueprintProjectTemplate(const std::string& id,BlueprintDocument& document,std::string& error)
+    static bool buildProjectTemplate(const std::string& id,BlueprintDocument& document,std::string& error)
     {
         BlueprintDocument candidate;candidate.create();
         if(id=="blank"){document=std::move(candidate);error.clear();return true;}
@@ -1640,6 +1640,86 @@ namespace nx
         source.assign(reinterpret_cast<const char*>(data.data),data.size);
         error.clear();return true;
     }
+    namespace
+    {
+        // Folds a long left-to-right graph into rows, so a starter opens readable instead of as one thin strip.
+        void wrapWideGraph(BlueprintDocument& document,BlueprintDocument::Graph& graph)
+        {
+            constexpr float kRow=1100.f,kGap=140.f;
+            const size_t count=graph.nodes.size();
+            if(count<2||graph.comments.size()>1||(!graph.comments.empty()&&graph.comments.front().width>0))return;
+            float left=graph.nodes.front().x,right=left;
+            for(const auto& n:graph.nodes){left=std::min(left,n.x);right=std::max(right,n.x);}
+            if(right-left<=kRow*1.5f)return;
+            const auto tall=[&](size_t i)
+            {
+                BlueprintNodeSpec spec;size_t pins=4;
+                if(document.nodeSpec(graph,graph.nodes[i],spec))pins=std::max(spec.inputs.size(),spec.outputs.size());
+                return std::max(72.f,46.f+22.f*static_cast<float>(pins));
+            };
+            // A plain chain of steps reads best as a tidy two-column page, values under the step that uses them.
+            {
+                const size_t none=count;
+                std::vector<size_t> next(count,none),steps;std::vector<bool> exec(count,false),follows(count,false);
+                bool linear=true;
+                for(const auto& l:graph.links)if(l.input=="in")
+                {
+                    if(next[l.from]!=none||follows[l.to])linear=false;
+                    next[l.from]=l.to;follows[l.to]=true;exec[l.from]=exec[l.to]=true;
+                }
+                for(size_t i=0;i<count;++i)if(exec[i]&&!follows[i])for(size_t at=i;at!=none&&steps.size()<=count;at=next[at])steps.push_back(at);
+                const size_t values=static_cast<size_t>(std::count(exec.begin(),exec.end(),false));
+                if(linear&&steps.size()>=4&&steps.size()+values==count&&values<=steps.size())
+                {
+                    std::vector<bool> placed=exec;
+                    const float x=left;float y=graph.nodes[steps.front()].y;
+                    for(size_t at=0;at<steps.size();at+=2)
+                    {
+                        float lowest=y;
+                        for(size_t column=0;column<2&&at+column<steps.size();++column)
+                        {
+                            const size_t step=steps[at+column];
+                            auto& node=graph.nodes[step];node.x=x+static_cast<float>(column)*600.f;node.y=y;
+                            float below=y+tall(step)+30.f;
+                            for(const auto& l:graph.links)if(l.to==step&&!placed[l.from])
+                            {placed[l.from]=true;graph.nodes[l.from].x=node.x;graph.nodes[l.from].y=below;below+=tall(l.from)+30.f;}
+                            lowest=std::max(lowest,below);
+                        }
+                        y=lowest+70.f;
+                    }
+                    // Values that only feed other values sit at the foot of the page.
+                    for(size_t i=0;i<count;++i)if(!placed[i]){graph.nodes[i].x=x;graph.nodes[i].y=y;y+=tall(i)+30.f;}
+                    for(auto& l:graph.links)l.route.clear();
+                    return;
+                }
+            }
+            std::vector<size_t> row(count);std::vector<bool> runs(count,false);
+            for(size_t i=0;i<count;++i)row[i]=static_cast<size_t>((graph.nodes[i].x-left)/kRow);
+            for(const auto& l:graph.links)if(l.input=="in")runs[l.from]=runs[l.to]=true;
+            // A value node stays on the row of whatever it feeds.
+            for(size_t pass=0;pass<4;++pass)for(const auto& l:graph.links)if(!runs[l.from])row[l.from]=row[l.to];
+            const size_t rows=*std::max_element(row.begin(),row.end())+1;
+            std::vector<float> top(rows,1000000.f),bottom(rows,-1000000.f),shift(rows,0.f);
+            for(size_t i=0;i<count;++i)
+            {
+                BlueprintNodeSpec spec;size_t pins=4;
+                if(document.nodeSpec(graph,graph.nodes[i],spec))pins=std::max(spec.inputs.size(),spec.outputs.size());
+                top[row[i]]=std::min(top[row[i]],graph.nodes[i].y);
+                bottom[row[i]]=std::max(bottom[row[i]],graph.nodes[i].y+std::max(72.f,46.f+22.f*static_cast<float>(pins)));
+            }
+            float next=top[0]<bottom[0]?top[0]:0.f;
+            for(size_t r=0;r<rows;++r)if(top[r]<=bottom[r]){shift[r]=next-top[r];next+=bottom[r]-top[r]+kGap;}
+            for(size_t i=0;i<count;++i){graph.nodes[i].x-=static_cast<float>(row[i])*kRow;graph.nodes[i].y+=shift[row[i]];}
+            for(auto& l:graph.links)l.route.clear();
+        }
+    }
+    bool blueprintProjectTemplate(const std::string& id,BlueprintDocument& document,std::string& error)
+    {
+        if(!buildProjectTemplate(id,document,error))return false;
+        for(auto& graph:document.graphs)wrapWideGraph(document,graph);
+        return true;
+    }
+
     bool blueprintReferenceDocument(Platform& p,const std::string& id,BlueprintDocument& document,std::string& original,std::string& expanded,bool& adapted,std::string& error)
     {
         std::string source,resolved;
