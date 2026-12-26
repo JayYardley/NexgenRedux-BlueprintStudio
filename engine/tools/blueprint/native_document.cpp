@@ -268,6 +268,9 @@ namespace nx
             {"flow:gate","Gate (condition)","Flow","in:exec|open:bool","body:exec|then:exec","","","","","void","","","open:true"},
             {"flow:flip-flop","Flip Flop","Flow","in:exec|reset:bool","a:exec|b:exec|then:exec","","","","","void","","","reset:false"},
             {"flow:multi-gate","MultiGate (4 outputs)","Flow","in:exec|reset:bool|loop:bool","first:exec|second:exec|third:exec|fourth:exec|then:exec","","","","","void","","","reset:false|loop:false"},
+            {"flow:priority","Priority Selector (first true wins)","Flow / AI","in:exec|first:bool|second:bool|third:bool","first:exec|second:exec|third:exec|otherwise:exec|then:exec","","","","","void","","","first:false|second:false|third:false"},
+            {"flow:cooldown","Cooldown (seconds)","Flow / AI","in:exec|dt:float|seconds:float|reset:bool","body:exec|then:exec","","","","","void","","","seconds:float(1)|reset:false"},
+            {"ai:in-view-cone","Is in view cone (no wall check)","Math / AI","from:Vec3|forward:Vec3|target:Vec3|range:float|halfAngle:float","result:bool","bp_in_view_cone","","","pure","bool","","in:from|in:forward|in:target|in:range|in:halfAngle","from:Vec3(0, 0, 0)|forward:Vec3(0, 0, 1)|target:Vec3(0, 0, 0)|range:float(10)|halfAngle:float(45)"},
             {"flow:controlled-gate","Gate (Open / Close / Toggle)","Flow","in:exec|open:exec|close:exec|toggle:exec","body:exec"},
             {"flow:switch-int","Switch on int (4 cases)","Flow","in:exec|value:int|case0:int|case1:int|case2:int|case3:int","first:exec|second:exec|third:exec|fourth:exec|default:exec|then:exec","","","","","void","","","case0:0|case1:1|case2:2|case3:3"},
             {"call:function","Call function","Functions","in:exec","then:exec"},
@@ -3155,7 +3158,7 @@ namespace nx
                 bool allowed=false;
                 for(const char* exact:{"entry","return:function","event:entity","actor:component","actor:valid","null:entity",
                     "branch","sequence","repeat","make:Vec2","make:Vec3","make:Color","math:sin","math:cos","math:orbit-position",
-                    "flow:do-once","flow:do-n","flow:flip-flop","flow:multi-gate","flow:controlled-gate","flow:switch-int",
+                    "flow:do-once","flow:do-n","flow:flip-flop","flow:multi-gate","flow:controlled-gate","flow:switch-int","flow:priority","flow:cooldown","ai:in-view-cone",
                     "api:Entity:get_place:Entity@","api:Entity:get_angles:Entity@","api:Entity:get_size:Entity@",
                     "api:Entity:get_name:Entity@","api:Entity:get_color:Entity@","api:Entity:set_place:Entity@,Vec3",
                     "api:Entity:set_angles:Entity@,Vec3","api:Entity:set_size:Entity@,Vec3",
@@ -5885,7 +5888,7 @@ namespace nx
                     const auto& k=n.kind;
                     if(variableKind(k)||(typedVariable(k)&&!typedGlobal(k))||blueprintNamedCall(k)||k=="call:parent"||
                         k.rfind("event:",0)==0||k.rfind("time:",0)==0||k.rfind("camera:",0)==0||
-                        k.rfind("level:",0)==0||k.rfind("flow:do-",0)==0||k=="flow:flip-flop"||k=="flow:multi-gate"||k=="flow:controlled-gate")
+                        k.rfind("level:",0)==0||k.rfind("flow:do-",0)==0||k=="flow:flip-flop"||k=="flow:multi-gate"||k=="flow:controlled-gate"||k=="flow:cooldown")
                     {error="Object methods cannot access Screen instance state: "+k;return false;}
                 }
             }

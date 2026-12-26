@@ -73,4 +73,4 @@ New projects already target it. The editor warns you as you work, and
 
 ## What it can't do yet
 
-Studio is in beta and is much smaller than Unreal Engine. There are no behaviour trees for AI, no built-in multiplayer replication, no material graph, and no free docking of every panel. The [feature register](../../FEATURE_REGISTER.md) records what is partial.
+Studio is in beta and is much smaller than Unreal Engine. There is no behaviour tree editor for AI (see [simple game AI](EVERYDAY_NODES.md#simple-game-ai)), no built-in multiplayer replication, no material graph, and no free docking of every panel. The [feature register](../../FEATURE_REGISTER.md) records what is partial.

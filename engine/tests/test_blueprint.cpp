@@ -8269,3 +8269,22 @@ NX_TEST(nativeEverydayMathAndTextNodesRun)
     r.step(3);
     NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("root","missing"),"4.00")==0);
 }
+
+NX_TEST(nativeAiNodesChooseByPriorityAndRespectCooldown)
+{
+    // On Enter: a target ahead is in view, so the second choice runs its cooldown, which saves "chase".
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const bool ok=doc.addNode(0,"flow:priority",0,0,error)&&doc.addNode(0,"flow:cooldown",0,0,error)&&
+        doc.addNode(0,"api:Save:Save::set:string,string",0,0,error)&&doc.addNode(0,"ai:in-view-cone",0,0,error)&&
+        doc.connect(0,0,"then",1,"in",error)&&doc.connect(0,1,"second",2,"in",error)&&
+        doc.connect(0,2,"body",3,"in",error)&&doc.connect(0,4,"result",1,"second",error)&&
+        doc.setInputValue(0,2,"dt","0.5",error)&&doc.setInputValue(0,3,"key","ai",error)&&
+        doc.setInputValue(0,3,"value","chase",error)&&compileBlueprint(doc,source,error);
+    if(!ok){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.files["showcase/ai/screen.json"]="{\"title\":\"AI\"}";
+    r.platform.files["showcase/ai/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","ai")){NX_EXPECT(false);return;}
+    r.step(3);
+    NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("ai","missing"),"chase")==0);
+}

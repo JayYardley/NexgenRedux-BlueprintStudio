@@ -782,7 +782,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2203);
+    NX_EXPECT(blueprintCatalogue().size()==2206);
     NX_EXPECT(blueprintSpec("animation:morph-phase"));
     NX_EXPECT(blueprintSpec("animation:morph-curve"));
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));

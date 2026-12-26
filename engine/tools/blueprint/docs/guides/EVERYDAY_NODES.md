@@ -35,3 +35,19 @@ These work on `float`. Clamp, lerp, remap, wrap, min, max and random numbers are
 ## Logging
 
 **Print to log** writes a line to the engine's log, prefixed with `script:`. It does not draw on screen; to show text in the game, use a canvas text or widget node.
+
+## Simple game AI
+
+These are in the Node Library under **Flow / AI** and **Math / AI**.
+
+- **Priority Selector**: runs the first branch whose condition is true, else
+  **otherwise**. For example: attack, else chase, else patrol.
+- **Cooldown**: runs **body** at most once every so many seconds. Wire the
+  update event's delta time into **dt**. Time only counts down while the flow
+  reaches the node.
+- **Is in view cone**: true when a target is within range and within
+  **halfAngle** degrees of the way you face. It does not check for walls.
+
+For movement, use **Distance (Vec3)** and **Move towards (Vec3)**.
+
+This is not a behaviour tree editor; it is enough for simple enemies.

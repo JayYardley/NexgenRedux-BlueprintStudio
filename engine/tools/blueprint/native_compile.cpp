@@ -987,6 +987,38 @@ namespace nx
                     }
                     node=to;pin="then";++depth;continue;
                 }
+                if(n.kind=="flow:priority")
+                {
+                    std::string first,second,third;
+                    if(!value(to,"first",first,0)||!value(to,"second",second,0)||!value(to,"third",third,0))return false;
+                    const auto outer=available;
+                    const std::pair<const char*,std::string> choices[]={{"first",first},{"second",second},{"third",third},{"otherwise",""}};
+                    bool started=false;
+                    for(const auto& choice:choices)
+                    {
+                        source+=pad+(choice.second.empty()?std::string("else"):(started?"else if (":"if (")+choice.second+")")+"\n"+pad+"{\n";
+                        if(!started)mark(start,to);
+                        started=true;
+                        if(!flow(to,choice.first,indent+1,depth+1))return false;
+                        available=outer;source+=pad+"}\n";
+                    }
+                    node=to;pin="then";++depth;continue;
+                }
+                if(n.kind=="flow:cooldown")
+                {
+                    if(graph.inlineMacro)return fail(to,"Stateful flow nodes belong in events or functions, not inline macros.");
+                    std::string dt,seconds,reset;
+                    if(!value(to,"dt",dt,0)||!value(to,"seconds",seconds,0)||!value(to,"reset",reset,0))return false;
+                    const auto state="bp_flow_state_"+std::to_string(graphIndex)+"_"+std::to_string(to);
+                    const auto outer=available;
+                    source+=pad+"if ("+reset+") "+state+" = 0;\n";
+                    source+=pad+"if ("+state+" > 0) "+state+" -= ("+dt+");\n";
+                    source+=pad+"if ("+state+" <= 0)\n"+pad+"{\n"+pad+"    "+state+" = ("+seconds+");\n";
+                    mark(start,to);
+                    if(!flow(to,"body",indent+1,depth+1))return false;
+                    available=outer;source+=pad+"}\n";
+                    node=to;pin="then";++depth;continue;
+                }
                 if(n.kind.rfind("flow:foreach:",0)==0)
                 {
                     std::string target;if(!value(to,"target",target,0))return false;
@@ -1315,6 +1347,8 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
                     const auto& kind=g.nodes[ni].kind;
                     if(kind=="flow:do-once"||kind=="flow:do-n"||kind=="flow:flip-flop"||kind=="flow:multi-gate"||kind=="flow:controlled-gate")
                         result+="    int bp_flow_state_"+std::to_string(gi)+"_"+std::to_string(ni)+" = 0;\n";
+                    else if(kind=="flow:cooldown")
+                        result+="    float bp_flow_state_"+std::to_string(gi)+"_"+std::to_string(ni)+" = 0;\n";
                 }
                 const auto entry=std::find_if(g.nodes.begin(),g.nodes.end(),[](const BlueprintDocument::Node& node){return node.kind=="entry";});
                 if(entry==g.nodes.end()){error="Missing widget graph entry.";return false;}
@@ -1448,6 +1482,8 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
                     result+="    float bp_timeline_state_"+std::to_string(gi)+"_"+std::to_string(ni)+" = 0;\n";
                 else if(kind=="flow:do-once"||kind=="flow:do-n"||kind=="flow:flip-flop"||kind=="flow:multi-gate"||kind=="flow:controlled-gate")
                     result+="    int bp_flow_state_"+std::to_string(gi)+"_"+std::to_string(ni)+" = 0;\n";
+                else if(kind=="flow:cooldown")
+                    result+="    float bp_flow_state_"+std::to_string(gi)+"_"+std::to_string(ni)+" = 0;\n";
             }
         }
         std::vector<std::string> ticking;
@@ -1587,7 +1623,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
         // These helpers use stock Redux script APIs, so the exported game needs no editor
         // runtime. Only modules with synthesis nodes receive them. Limit work per call;
         // callers advance their phase/range on successive updates.
-        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesThreeAnimationBlend=false,usesBlendSpace=false,usesAnimationState=false,usesNamedAnimationState=false,usesMorphCurve=false,usesMorphPhase=false;
+        bool usesRotation=false,usesAddCopy=false,usesSetCopy=false,usesRegionSamples=false,usesAnimationBlend=false,usesThreeAnimationBlend=false,usesBlendSpace=false,usesAnimationState=false,usesNamedAnimationState=false,usesMorphCurve=false,usesMorphPhase=false,usesViewCone=false;
         bool usesQuatRotation=false,usesQuatAddCopy=false,usesQuatSetCopy=false;
         for(const auto& graph:document.graphs)for(const auto& node:graph.nodes)
         {
@@ -1600,6 +1636,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
             usesMorphCurve|=node.kind=="animation:morph-curve";
             usesMorphPhase|=node.kind=="animation:morph-phase";
             usesRegionSamples|=node.kind.starts_with("terrain:");
+            usesViewCone|=node.kind=="ai:in-view-cone";
             usesAddCopy|=node.kind=="space:add-copy";
             usesSetCopy|=node.kind=="space:set-copy";
             usesQuatRotation|=node.kind=="effect:rotation-quat";
@@ -1740,6 +1777,16 @@ void bp_effect_rotation(Effect@ effect, uint index, Vec3 angles)
         effect.set(index, Quat(angles));
 }
 )BP_ROTATION";
+        if(usesViewCone)result+=R"BP_CONE(
+bool bp_in_view_cone(Vec3 from, Vec3 forward, Vec3 target, float range, float halfAngle)
+{
+    const Vec3 to = target - from;
+    const float distance = to.length();
+    if (distance > range) return false;
+    if (distance <= 0.0001f) return true;
+    return to.normalized().dot(forward.normalized()) >= cos(halfAngle * 0.01745329f);
+}
+)BP_CONE";
         if(usesAddCopy)result+=R"BP_COPIES(
 int bp_add_copy(Entity@ actor, Vec3 place, Vec3 angles, Vec3 size, Color tint)
 {
