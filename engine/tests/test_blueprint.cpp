@@ -1,3 +1,4 @@
+#include "gpu/xbox_video.h"
 #include "script/debugger_numbers.h"
 #include "script/breakpoint_value.h"
 #include "script/studio_input.h"
@@ -6342,6 +6343,20 @@ NX_TEST(nativeStackAnchorsAdaptToAspectRatio)
     NX_EXPECT(fabsf(label->y-(stack->h-stack->pad(3)-label->h-24))<0.01f);
     view.drawDesign(r.canvas,0,0,960,720);
     NX_EXPECT(fabsf(wideX-label->x-320)<0.01f);
+}
+
+NX_TEST(originalXboxVideoModesFollowCableRegionAndDashboard)
+{
+    using nx::gpu::xboxModeAllowed;
+    nx::gpu::XboxVideoState s; // NTSC, composite cable
+    NX_EXPECT(xboxModeAllowed(s,640,480,false)&&!xboxModeAllowed(s,640,480,true)&&!xboxModeAllowed(s,1280,720,true));
+    s.hdPack=true;s.allow720p=true;
+    NX_EXPECT(xboxModeAllowed(s,1280,720,true)&&!xboxModeAllowed(s,1920,1080,false)&&!xboxModeAllowed(s,720,480,true));
+    s.pal=true; // PAL at 50 Hz: no HD, 576 only
+    NX_EXPECT(!xboxModeAllowed(s,1280,720,true)&&!xboxModeAllowed(s,640,480,false)&&xboxModeAllowed(s,640,576,false));
+    s.pal60=true;
+    NX_EXPECT(xboxModeAllowed(s,640,480,false)&&!xboxModeAllowed(s,640,576,false)&&!xboxModeAllowed(s,800,600,false));
+    NX_EXPECT(nx::gpu::xboxSmoothingAllowed(480,3)&&nx::gpu::xboxSmoothingAllowed(720,1)&&!nx::gpu::xboxSmoothingAllowed(720,2)&&!nx::gpu::xboxSmoothingAllowed(480,4));
 }
 
 NX_TEST(nativeLinkedThemeStylesReachRuntimeWidgets)

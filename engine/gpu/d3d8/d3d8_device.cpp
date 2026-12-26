@@ -1,3 +1,4 @@
+#include "gpu/xbox_video.h"
 #include "gpu/gpu.h"
 #include "gpu/common.h"
 
@@ -221,6 +222,8 @@ namespace nx::gpu
                 {
                     pp.Flags |= D3DPRESENTFLAG_PROGRESSIVE;
                 }
+                m_progressive = (pp.Flags & D3DPRESENTFLAG_PROGRESSIVE) != 0;
+                m_widescreen = (pp.Flags & D3DPRESENTFLAG_WIDESCREEN) != 0;
                 const HRESULT result = m_d3d->CreateDevice(0, D3DDEVTYPE_HAL, nullptr, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, &m_device);
                 if (FAILED(result))
                 {
@@ -262,36 +265,107 @@ namespace nx::gpu
                 return true;
             }
 
+            bool videoModeAllowed(u32 width, u32 height, bool progressive) override
+            {
+                const DWORD video = XGetVideoFlags();
+                const DWORD pack = XGetAVPack();
+                XboxVideoState s;
+                s.hdPack = pack == XC_AV_PACK_HDTV;
+                s.vgaPack = pack == XC_AV_PACK_VGA;
+                s.pal = XGetVideoStandard() == XC_VIDEO_STANDARD_PAL_I;
+                s.pal60 = (video & XC_VIDEO_FLAGS_PAL_60Hz) != 0;
+                s.allow480p = (video & XC_VIDEO_FLAGS_HDTV_480p) != 0;
+                s.allow720p = (video & XC_VIDEO_FLAGS_HDTV_720p) != 0;
+                s.allow1080i = (video & XC_VIDEO_FLAGS_HDTV_1080i) != 0;
+                return xboxModeAllowed(s, width, height, progressive);
+            }
+
             bool setVideoMode(u32 width, u32 height, bool progressive, bool widescreen) override
             {
-                if (m_inFrame || width < 320 || height < 240 || width > 1920 || height > 1080)
+                if (height == 720)
+                {
+                    progressive = true;
+                }
+                // A mode the console doesn't allow would leave the television blank, so it is refused.
+                if (m_inFrame || !videoModeAllowed(width, height, progressive))
                 {
                     return false;
                 }
-                // As at the start, at another size: interlaced at 1080, progressive where asked, 50 Hz only at 576.
-                D3DPRESENT_PARAMETERS pp = {};
-                pp.BackBufferWidth = width;
-                pp.BackBufferHeight = height;
-                pp.BackBufferFormat = D3DFMT_X8R8G8B8;
-                pp.BackBufferCount = 1;
-                pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
-                pp.EnableAutoDepthStencil = TRUE;
-                pp.AutoDepthStencilFormat = D3DFMT_D24S8;
-                pp.FullScreen_RefreshRateInHz = height == 576 ? 50 : 60;
-                pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_ONE;
-                pp.Flags = (widescreen ? D3DPRESENTFLAG_WIDESCREEN : 0) | (height >= 1080 ? D3DPRESENTFLAG_INTERLACED : progressive ? D3DPRESENTFLAG_PROGRESSIVE : 0);
-                if (FAILED(m_device->Reset(&pp)))
+                // Heavy smoothing doesn't come along to HD.
+                const u32 smoothing = xboxSmoothingAllowed(height, m_smoothing) ? m_smoothing : 1;
+                return reset(width, height, progressive, widescreen || height >= 720, smoothing, m_interval);
+            }
+
+            bool setSmoothing(u32 smoothing) override
+            {
+                if (m_inFrame || !xboxSmoothingAllowed(m_height, smoothing))
                 {
                     return false;
                 }
-                m_width = m_screenWidth = width;
-                m_height = height;
-                // What was as big as the screen is made again at its new size, when it is next wanted.
+                return smoothing == m_smoothing || reset(m_width, m_height, m_progressive, m_widescreen, smoothing, m_interval);
+            }
+
+            bool setFrameInterval(u32 refreshes) override
+            {
+                if (m_inFrame || refreshes > 2)
+                {
+                    return false;
+                }
+                return refreshes == m_interval || reset(m_width, m_height, m_progressive, m_widescreen, m_smoothing, refreshes);
+            }
+
+            void setWait(bool wait) override { setFrameInterval(wait ? 1 : 0); }
+
+            // Makes the screen again. If the console can't, the picture stays as it was.
+            bool reset(u32 width, u32 height, bool progressive, bool widescreen, u32 smoothing, u32 interval)
+            {
+                const auto present = [](u32 w, u32 h, bool scan, bool wide, u32 smooth, u32 waits)
+                {
+                    D3DPRESENT_PARAMETERS pp = {};
+                    pp.BackBufferWidth = w;
+                    pp.BackBufferHeight = h;
+                    pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+                    pp.BackBufferCount = 1;
+                    pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
+                    pp.EnableAutoDepthStencil = TRUE;
+                    pp.AutoDepthStencilFormat = D3DFMT_D24S8;
+                    pp.FullScreen_RefreshRateInHz = h == 576 ? 50 : 60;
+                    pp.FullScreen_PresentationInterval = waits == 0 ? D3DPRESENT_INTERVAL_IMMEDIATE : waits == 2 ? D3DPRESENT_INTERVAL_TWO : D3DPRESENT_INTERVAL_ONE;
+                    pp.Flags = (wide ? D3DPRESENTFLAG_WIDESCREEN : 0) | (h >= 1080 ? D3DPRESENTFLAG_INTERLACED : scan ? D3DPRESENTFLAG_PROGRESSIVE : 0);
+                    if (smooth == 1)
+                    {
+                        pp.MultiSampleType = D3DMULTISAMPLE_2_SAMPLES_MULTISAMPLE_LINEAR;
+                    }
+                    else if (smooth == 2)
+                    {
+                        pp.MultiSampleType = D3DMULTISAMPLE_2_SAMPLES_MULTISAMPLE_QUINCUNX;
+                    }
+                    else if (smooth == 3)
+                    {
+                        pp.MultiSampleType = D3DMULTISAMPLE_4_SAMPLES_MULTISAMPLE_LINEAR;
+                    }
+                    return pp;
+                };
+                // What was as big as the screen is made again when it is next wanted.
                 if (m_copy)
                 {
                     m_copy->Release();
                     m_copy = nullptr;
                 }
+                m_copyTried = false;
+                D3DPRESENT_PARAMETERS pp = present(width, height, progressive, widescreen, smoothing, interval);
+                if (FAILED(m_device->Reset(&pp)))
+                {
+                    D3DPRESENT_PARAMETERS before = present(m_width, m_height, m_progressive, m_widescreen, m_smoothing, m_interval);
+                    m_device->Reset(&before);
+                    return false;
+                }
+                m_width = m_screenWidth = width;
+                m_height = height;
+                m_progressive = progressive;
+                m_widescreen = widescreen;
+                m_smoothing = smoothing;
+                m_interval = interval;
                 return true;
             }
 
@@ -1885,7 +1959,8 @@ namespace nx::gpu
 
         private:
             // Whether what has been drawn can be read back now: see canReadBack. Nothing is smoothed here.
-            bool readable() const { return canReadBack(m_inFrame, static_cast<bool>(m_drawing), false, m_inShadows); }
+            // A smoothed screen is bigger in memory than it looks, so it isn't read back: no screen effects then.
+            bool readable() const { return m_smoothing == 0 && canReadBack(m_inFrame, static_cast<bool>(m_drawing), false, m_inShadows); }
 
             // False when nothing would be visible: the hardware has no empty scissor rectangle.
             bool setScissor(const Scissor& s)
@@ -2615,6 +2690,8 @@ namespace nx::gpu
             // While a picture is drawn into: which, and the screen's to go back to.
             Texture m_drawing;
             u32 m_screenWidth = 0, m_screenHeight = 0;
+            bool m_progressive = false, m_widescreen = false;
+            u32 m_smoothing = 0, m_interval = 1;
             IDirect3DSurface8* m_screenColor = nullptr;
             IDirect3DSurface8* m_screenDepth = nullptr;
             bool m_inFrame = false;

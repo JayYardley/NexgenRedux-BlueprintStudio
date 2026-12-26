@@ -694,6 +694,11 @@ namespace nx::gpu
         virtual bool setGamma(const u8* red, const u8* green, const u8* blue) { (void)red; (void)green; (void)blue; return false; }
         virtual bool setTelevisionFilters(u32 flicker, bool soft) { (void)flicker; (void)soft; return false; }
         virtual bool setVideoMode(u32 width, u32 height, bool progressive, bool widescreen) { (void)width; (void)height; (void)progressive; (void)widescreen; return false; }
+        // Original Xbox only (gpu/xbox_video.h): whether the console allows a mode, smoothing of the whole
+        // screen (0 off, 1 2x, 2 Quincunx, 3 4x), and refreshes per frame (0 don't wait, 1, 2).
+        virtual bool videoModeAllowed(u32 width, u32 height, bool progressive) { (void)width; (void)height; (void)progressive; return false; }
+        virtual bool setSmoothing(u32 smoothing) { (void)smoothing; return false; }
+        virtual bool setFrameInterval(u32 refreshes) { (void)refreshes; return false; }
 
         // Light brighter than white: what is drawn from here, over what the screen has, keeps it, until endHdr brings it
         // back to the screen within the area. Only on the screen. False where it can't.

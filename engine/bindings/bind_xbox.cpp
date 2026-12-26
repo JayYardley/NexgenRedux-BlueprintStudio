@@ -419,6 +419,9 @@ namespace nx
         }
         bool setFilters(u32 flicker, bool soft) { return services().device->setTelevisionFilters(flicker, soft); }
         bool setVideoMode(u32 width, u32 height, bool progressive, bool widescreen) { return services().device->setVideoMode(width, height, progressive, widescreen); }
+        bool videoModeAllowed(u32 width, u32 height, bool progressive) { return services().device->videoModeAllowed(width, height, progressive); }
+        bool setSmoothing(u32 smoothing) { return services().device->setSmoothing(smoothing); }
+        bool setFrameInterval(u32 refreshes) { return services().device->setFrameInterval(refreshes); }
         int padKind(u32 pad) { return services().platform->padKind(pad); }
         bool calibrateGun(u32 pad, int middleX, int middleY, int cornerX, int cornerY) { return services().platform->calibrateLightGun(pad, middleX, middleY, cornerX, cornerY); }
 
@@ -839,7 +842,10 @@ namespace nx
         b.function("bool restartNetwork()", NX_FN(restartNetwork), "Stops the network and starts it again, with what is saved now. What was connected is lost.");
         b.function("bool setGamma(const array<uint> &in red, const array<uint> &in green, const array<uint> &in blue)", NX_FN(setGamma), "What each colour becomes on the television: three tables of 256, 0 to 255. engine:settings.as makes them from brightness and contrast.");
         b.function("bool setTelevisionFilters(uint flicker, bool soft = true)", NX_FN(setFilters), "How much the picture is smoothed down the screen against flicker, 0 to 5, and whether it is softened across.");
-        b.function("bool setVideoMode(uint width, uint height, bool progressive = false, bool widescreen = false)", NX_FN(setVideoMode), "Changes the picture sent to the television, the screen's size with it: 640 by 480, 720 by 480 progressive, 1280 by 720 progressive, 1920 by 1080 interlaced, or 640 by 576 at 50 Hz. Nothing checks that the dashboard allows it, nor that the cable can carry it: the wrong one shows nothing until another is chosen. Between frames.");
+        b.function("bool setVideoMode(uint width, uint height, bool progressive = false, bool widescreen = false)", NX_FN(setVideoMode), "Changes the picture sent to the television, the screen's size with it: 640 by 480, 720 by 480 progressive, 1280 by 720 progressive, 1920 by 1080 interlaced, or 640 by 576 at 50 Hz. On the original Xbox, a mode its dashboard, cable or region doesn't allow is refused; elsewhere nothing checks, and the wrong one shows nothing until another is chosen. Between frames.");
+        b.function("bool videoModeAllowed(uint width, uint height, bool progressive = false)", NX_FN(videoModeAllowed), "Original Xbox: whether the console allows this mode, from its AV cable, region and dashboard video switches. False elsewhere.");
+        b.function("bool setSmoothing(uint level)", NX_FN(setSmoothing), "Original Xbox: smooths the whole screen. 0 off, 1 2x, 2 Quincunx (softer), 3 4x; 720p and 1080i take 0 or 1. Screen effects are off while it is on. False if refused, and elsewhere. Between frames.");
+        b.function("bool setFrameInterval(uint refreshes)", NX_FN(setFrameInterval), "Original Xbox: how many refreshes each frame is shown for. 1 is every refresh, 2 is half rate (30 or 25), 0 doesn't wait and may tear. False elsewhere. Between frames.");
         b.function("int padKind(uint pad)", NX_FN(padKind), "What a pad is, as the system says: 1 a controller, 0x10 a wheel, 0x20 an arcade stick, 0x30 a flight stick, 0x40 a snowboard, 0x50 a light gun, 0x70 a fishing rod, 0x80 a dance pad. -1 if none is there.");
         b.function("bool calibrateLightGun(uint pad, int middleX, int middleY, int cornerX, int cornerY)", NX_FN(calibrateGun), "Where a light gun's shots fall, put right: what it said aimed at the middle of the screen, and at its top left.");
         b.function("int busRead(uint address, uint command, bool word = false)", NX_FN(consoleBusRead), "Reads from something on the SMBus, at any address, or -1. 0x20 is the system controller, 0xA8 the console's settings.");

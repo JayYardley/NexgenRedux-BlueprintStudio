@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Original Xbox video settings: new nodes to check a mode is allowed, smooth the screen (2x, Quincunx, 4x MSAA)
+  and set the frame interval. Set video mode now refuses modes the console doesn't allow, Set vsync works, and
+  screen effects come back after a mode change. Not yet run on xemu or hardware.
+
 - The right side matches the left: the node library lists colour-marked groups with counts, each node shows its
   category, and Details says where you are and what to do when nothing is selected.
 - New left panel: one tree for events, functions and components, with variables pinned underneath. Each section has its own + button, right-click deletes or edits, and the six buttons at the bottom are gone.
