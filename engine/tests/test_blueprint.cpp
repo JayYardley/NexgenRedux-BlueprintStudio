@@ -17,6 +17,7 @@
 #include "scene/model_bake.h"
 #include "scene/offline_model_bake.h"
 #include "scene/hulls.h"
+#include "tools/blueprint/xbox_guard.h"
 #include "tools/blueprint/native_compile.h"
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
@@ -8287,4 +8288,21 @@ NX_TEST(nativeAiNodesChooseByPriorityAndRespectCooldown)
     if(!r.screens.init(r.services,"showcase","ai")){NX_EXPECT(false);return;}
     r.step(3);
     NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("ai","missing"),"chase")==0);
+}
+
+NX_TEST(starterTemplatesRaiseNoXboxWarnings)
+{
+    for(const char* id:{"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health",
+        "bouncing-sphere","redux-tiles","digger","lighting-lab","physics-playground","terrain-lab"})
+    {
+        BlueprintDocument doc;std::string error;
+        const bool made=blueprintProjectTemplate(id,doc,error);
+        NX_EXPECT(made);
+        if(!made){NX_ERROR("%s: %s",id,error.c_str());continue;}
+        for(const auto& finding:xboxCheckDocument(doc))
+        {
+            NX_ERROR("%s: %s",id,finding.text().c_str());
+            NX_EXPECT(finding.severity==XboxFinding::Note);
+        }
+    }
 }
