@@ -6,6 +6,7 @@
 #include "script/source_fingerprint.h"
 #include "base/json_tree.h"
 #include "base/baked_indirect.h"
+#include "tools/blueprint/xbox_guard.h"
 #include "tools/blueprint/native_document.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
@@ -781,7 +782,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2183);
+    NX_EXPECT(blueprintCatalogue().size()==2203);
     NX_EXPECT(blueprintSpec("animation:morph-phase"));
     NX_EXPECT(blueprintSpec("animation:morph-curve"));
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
@@ -4422,4 +4423,52 @@ NX_TEST(nativeSeededStreamTerrainAuthoring)
     NX_EXPECT(doc.serialize(before,error)&&before==after);
     NX_EXPECT(doc.appendTerrainBrush(0,1,1,59999,0,4,1,"",error)&&doc.serialize(after,error));
     NX_EXPECT(!doc.editTerrainGenerator(0,1,"spacing","1",error)&&doc.serialize(before,error)&&before==after);
+}
+
+NX_TEST(xboxGuardWarnsOnlyForOriginalXboxProjects)
+{
+    BlueprintDocument doc;doc.create();std::string error;
+    NX_EXPECT(doc.target().xbox()&&xboxCheckDocument(doc).empty());
+    NX_EXPECT(doc.addNode(0,"api:Space:Space::set_rayTracing:bool",0,0,error));
+    auto found=xboxCheckDocument(doc);
+    NX_EXPECT(found.size()==1&&found[0].severity==XboxFinding::Warning&&found[0].location.graph==0);
+    NX_EXPECT(xboxSummary(found)=="Xbox check: 0 problems, 1 warning, 0 notes");
+    auto target=doc.target();target.ram=128;NX_EXPECT(doc.setTarget(target));
+    NX_EXPECT(xboxCheckDocument(doc).size()==2);
+    target.platform=1;NX_EXPECT(doc.setTarget(target));
+    NX_EXPECT(xboxCheckDocument(doc).empty());
+}
+
+NX_TEST(xboxGuardRulesNameRealNodes)
+{
+    // A renamed node must not silently lose its warning.
+    const char* prefixes[]={"api:Xbox360:","api:XboxOne:","api:Windows:","api:Mac:","api:Linux:","api:Entity:tessellate:",
+        "api:Effect:","api:Entity:effect:","api:Canvas:effect:","api:Assets:Assets::effect:","effect:",
+        "api:Space:Space::set_rayTracing:","api:Space:Space::set_rayOcclusion:","api:Thread:",
+        "api:Entity:light:","api:Entity:spotlight:","api:Entity:panelLight:"};
+    for(const char* prefix:prefixes)
+    {
+        bool real=false;
+        for(const auto& spec:blueprintCatalogue())if(spec.id.rfind(prefix,0)==0){real=true;break;}
+        if(!real)NX_ERROR("No node starts with %s",prefix);
+        NX_EXPECT(real);
+    }
+}
+
+NX_TEST(xboxGuardChecksPicturesAndFilms)
+{
+    std::vector<XboxFinding> found;u64 bytes=0;
+    // A PNG header saying 4096 x 16.
+    const u8 png[24]={0x89,'P','N','G',13,10,26,10,0,0,0,13,'I','H','D','R',0,0,16,0,0,0,0,16};
+    xboxCheckAsset("big.PNG",png,sizeof(png),found,bytes);
+    NX_EXPECT(found.size()==1&&found[0].severity==XboxFinding::Problem&&bytes==4096u*16u*4u);
+    // An MPEG-1 sequence header saying 1280 x 720.
+    const u8 film[8]={0,0,1,0xb3,0x50,0x02,0xd0,0};
+    found.clear();xboxCheckAsset("intro.mpg",film,sizeof(film),found,bytes);
+    NX_EXPECT(found.size()==1&&found[0].severity==XboxFinding::Problem);
+    found.clear();xboxCheckAsset("intro.mp4",film,sizeof(film),found,bytes);
+    NX_EXPECT(found.size()==1&&found[0].severity==XboxFinding::Problem);
+    found.clear();xboxCheckAsset("cut.jpg",png,3,found,bytes);
+    NX_EXPECT(found.size()==1&&found[0].severity==XboxFinding::Warning);
+    found.clear();xboxCheckTextureBudget(40ull<<20,found);NX_EXPECT(found.size()==1);
 }

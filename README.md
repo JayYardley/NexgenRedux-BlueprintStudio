@@ -113,29 +113,26 @@ The roadmap is a direction of travel, not a release schedule or claim of complet
 | Sound | Native synthesis, effects, previews and sample/stream graphs | Game SFX recipes, multi-note synthesis, audio routing and visual sound graphs |
 | Workspace | Project browser, tabs, panel layout and partial docking | Consistent resizable, detachable, movable panels across supported desktops |
 | Deployment | Build, preview, export, validation and Xbox deployment tools | More reliable discovery, tracing, diagnostics, hardware budgeting and deployment UX |
-| Templates | Native starter projects and permanent reference library | More complete editable Nexgen Redux demos, including the Digger template, and larger reusable examples |
+| Templates | Native starter projects and permanent reference library | More complete editable Nexgen Redux demos and larger reusable examples |
 
 > [!NOTE]
 > The latest published beta is the reference point for what has actually shipped. Development branches may contain experimental work that has not passed all verification gates. See the [feature register](engine/tools/blueprint/FEATURE_REGISTER.md) for the detailed history, partial implementations, limitations and outstanding work.
 
 ## Getting started
 
-1. Open the [Blueprint Studio beta releases](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases) and choose the package for your desktop platform.
-2. Extract the complete package and run the separate `nexgen-blueprint-studio` executable, or launch it from the Nexgen Redux desktop menu.
-3. Create a project from a template or open an existing Blueprint project. Explore the graph, scene and UI tools.
-4. Compile and preview your project before exporting. Use the native Cook and deployment workflows when targeting a console.
-5. Verify checksums and keep project backups. Test on the hardware you intend to support.
+1. Download a package from the [Blueprint Studio beta releases](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/releases), or build it with `Build Studio.bat` (Windows) or `./build-studio.sh` (Linux, macOS).
+2. Run `nexgen-blueprint-studio`, create a project from a template, and press Play.
+3. Follow the [getting started guide](engine/tools/blueprint/docs/guides/GETTING_STARTED.md). Keep project backups and test on the hardware you intend to support.
 
 Windows desktop executables are not Authenticode signed; macOS packages are ad-hoc signed, not notarized. Read the release-specific instructions. Beta CI verification does not replace interactive or physical hardware testing.
 
 ### Documentation and contribution
 
-- [Studio documentation](engine/tools/blueprint/README.md)
-- [Feature register and historical reconciliation](engine/tools/blueprint/FEATURE_REGISTER.md)
-- [Visual authoring roadmap](engine/tools/blueprint/VISUAL_AUTHORING_ROADMAP.md)
-- [Advanced widget authoring](engine/tools/blueprint/UMG_ADVANCED.md)
-- [Audio authoring](engine/tools/blueprint/AUDIO_EDITOR.md)
-- [Original Xbox target profiles](engine/tools/blueprint/TARGET_PROFILES.md)
+- [Getting started](engine/tools/blueprint/docs/guides/GETTING_STARTED.md)
+- [All Studio documentation](engine/tools/blueprint/README.md)
+- [Contributing](CONTRIBUTING.md)
+- [Changes](engine/tools/blueprint/CHANGELOG.md) and [feature register](engine/tools/blueprint/FEATURE_REGISTER.md)
+- [Original Xbox target profiles](engine/tools/blueprint/docs/guides/TARGET_PROFILES.md)
 - [Report an issue or suggest a feature](https://github.com/JayYardley/NexgenRedux-BlueprintStudio/issues)
 
 Beta feedback is especially valuable when it describes a task that is difficult or impossible to achieve visually, a confusing workflow, a missing node, a regression or a hardware-specific problem. Include the beta version, platform, steps to reproduce, and a small project where practical.

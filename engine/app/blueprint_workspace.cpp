@@ -18,6 +18,7 @@
 #include "app/studio_terrain_preview.h"
 #include "app/studio_animation_preview.h"
 #include "app/studio_retarget_profile.h"
+#include "tools/blueprint/xbox_guard.h"
 #include "app/studio_retarget_export.h"
 #include "scene/pose_state_runtime.h"
 #include "tools/blueprint/studio_forest_preview.h"
@@ -563,7 +564,7 @@ namespace nx
         if(group==0)return {"Projects / new / open","Save    Ctrl+S","Save as...","Export project","Return to Nexgen Redux"};
         if(group==1)return {"Undo    Ctrl+Z","Redo    Ctrl+Y",graph?"Graph layout and commands":"Graph commands (Graph tab)","Function signature / level events","Toggle public / private","Editor settings..."};
         if(group==2)return {"Floating panels    Ctrl+Shift+P","Graph overview: "+std::string(on(m_minimap)),"Navigator: "+std::string(on(!m_graphHideLeft)),"Node library: "+std::string(on(!m_graphHideRight)),"Hide Unrelated: "+std::string(on(m_hideUnrelated)),"Output Log...","Blueprint Diff..."};
-        if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint",std::string("Desktop trace: ")+on(m_traceEnabled),"Inspect Xbox runtime actors..."};
+        if(group==3)return {"Project assets","Xbox debugger","Build / export manager","Input actions","New behaviour","Toggle selected node watch","Trace: "+std::string(on(m_device.ready()?m_device.tracing():m_traceEnabled)),"My Blueprint...","Class Defaults...","Class Settings...","Events...","Construction Script","Compile Blueprint",std::string("Desktop trace: ")+on(m_traceEnabled),"Inspect Xbox runtime actors...","Check Xbox readiness"};
         return {"Editor controls","About Blueprint Studio (Beta)",m_updateRequest?"Cancel update check":"Check for updates"};
     }
     bool BlueprintWorkspace::updateStudioMenu(Services& s,float x,float y,bool click)
@@ -690,6 +691,7 @@ namespace nx
                 if(!m_device.ready()||!m_device.actorsSupported()){m_status="Connect to an Xbox runtime that supports actor inspection.";return true;}
                 leave();m_focus=29;m_actorFirst=m_actorPropertyFirst=0;m_actorEditName.clear();m_device.requestActors(0,s.platform->seconds());
             }
+            else if(row==15){leave();checkXboxReadiness(s);openOutput(s);}
         }
         else if(row==0)m_notice="Scene: WASD flies in view direction; Shift accelerates; wheel while flying changes speed; wheel at rest zooms. Right drag looks/orbits; middle drag pans; Space focuses actor; E cycles gizmos. Drag gizmo handles to transform; Shift snaps. Ctrl+S saves, Ctrl+Z/Y undoes/redoes, Ctrl+Shift+P opens floating panels.";
         else if(row==1)m_notice="Nexgen Redux Blueprint Studio — "+studioBuildLabel()+". Native graph, scene and widget authoring. Keep project backups and test exported projects on the target hardware.";
@@ -9921,7 +9923,11 @@ namespace nx
         {focusDiagnostic(location);appendOutput("Compile",m_status,true,location);openOutput(s);return false;}
         if(!validateProject(s,outputs)){openOutput(s);return false;}
         m_compileSucceeded=true;m_status="Compiled and validated. No export or playtest started.";
-        appendOutput("Compile",m_status,false);return true;
+        appendOutput("Compile",m_status,false);
+        const auto findings=xboxCheckDocument(m_document);
+        for(const auto& f:findings)appendOutput("Xbox",f.text(),f.severity==XboxFinding::Problem,f.location);
+        if(!findings.empty())m_status+=" | "+xboxSummary(findings);
+        return true;
     }
     bool BlueprintWorkspace::validateProject(Services& s,const std::vector<BlueprintScreenOutput>& screens)
     {
@@ -9945,8 +9951,10 @@ namespace nx
     bool BlueprintWorkspace::auditTargetAssets(Services& s,std::string& summary)
     {
         auto& platform=*s.platform;
-        u64 bytes=0;size_t count=0,missing=0,dynamic=0;
+        u64 bytes=0,textureBytes=0;size_t count=0,missing=0,dynamic=0;
         std::string firstMissing,error;
+        const bool xbox=m_document.target().xbox();
+        auto findings=xboxCheckDocument(m_document);
         const auto& root=m_document.assetRoot;
         const auto readAssets=[&](const std::string& base,const std::vector<std::string>& files)->bool
         {
@@ -9956,6 +9964,7 @@ namespace nx
                 if(!platform.readFile((base+file).c_str(),data,MemTag::General))
                 {summary="Unreadable project asset: "+file;return false;}
                 bytes+=data.size;++count;
+                if(xbox)xboxCheckAsset((base+file).substr(root.size()+5),data.data,data.size,findings,textureBytes);
             }
             return true;
         };
@@ -10008,7 +10017,23 @@ namespace nx
         summary=media;
         if(missing)summary+=" | "+std::to_string(missing)+" unresolved local references; first: "+firstMissing;
         if(dynamic)summary+=" | "+std::to_string(dynamic)+" dynamic/global references unverified";
+        if(xbox)
+        {
+            xboxCheckTextureBudget(textureBytes,findings);
+            // Worst first, so the Output Log opens on what matters.
+            std::stable_sort(findings.begin(),findings.end(),[](const XboxFinding& a,const XboxFinding& b){return a.severity>b.severity;});
+            for(const auto& f:findings)appendOutput("Xbox",f.text(),f.severity==XboxFinding::Problem,f.location);
+            appendOutput("Xbox",xboxSummary(findings),false);
+            summary=xboxSummary(findings)+" (see Output Log) | "+summary;
+        }
         return true;
+    }
+    void BlueprintWorkspace::checkXboxReadiness(Services& s)
+    {
+        if(!m_document.target().xbox()){m_status="This project targets "+std::string(m_document.target().platformName())+". Change the target in Build & Package.";appendOutput("Xbox",m_status,false);return;}
+        std::string summary;
+        if(!auditTargetAssets(s,summary))appendOutput("Xbox","Could not finish the check: "+summary,true);
+        m_status=summary;
     }
     bool BlueprintWorkspace::compileAndExport(Services& s)
     {
@@ -10197,6 +10222,12 @@ namespace nx
         {m_status="Incomplete game manifest. Do not install own/"+root;return false;}
         m_deviceExport="own/"+root;
         m_status="Exported own/"+root+" | "+std::to_string(offline.files.size())+" offline mesh bakes | Install into a separate project folder.";
+        if(m_document.target().xbox())
+        {
+            // Advice only: the export above has already succeeded.
+            const std::string exported=m_status;std::string report;
+            m_status=auditTargetAssets(s,report)?exported+" | "+report:exported+" | Xbox check did not finish: "+report;
+        }
         appendOutput("Export",m_status,false);
         NX_INFO("Blueprint Studio: %s",m_status.c_str());return true;
     }
@@ -14114,7 +14145,12 @@ namespace nx
                 const auto compatible=compatibleCatalogue();
                 const bool allowed=std::any_of(compatible.begin(),compatible.end(),[&](const BlueprintNodeSpec* spec){return spec->id==command.key;});
                 if(allowed&&m_document.addNode(m_graph,command.key,px,py,m_status))
-                {clearWire();rebuildPins();m_selection=m_document.graphs[m_graph].nodes.size()-1;m_selectedNodes={m_selection};}
+                {
+                    clearWire();rebuildPins();m_selection=m_document.graphs[m_graph].nodes.size()-1;m_selectedNodes={m_selection};
+                    XboxFinding advice;
+                    if(m_document.target().xbox()&&xboxNodeAdvice(command.key,advice))
+                        m_status="Xbox "+std::string(advice.severityName())+": "+advice.message;
+                }
                 else if(!allowed)m_status="This node is not available in the selected graph.";
             }
             else if(kind==StudioPanel::Details&&command.action==StudioPanelAction::Apply)
@@ -15563,6 +15599,9 @@ namespace nx
                         m_diagnostic={};clearWire();rebuildPins();m_selection=m_document.graphs[m_graph].nodes.size()-1;m_selectedNodes.clear();
                         if(kTop+m_y+py*m_zoom>kBottom-40)m_y=(kBottom-kTop-height*m_zoom)*0.5f-py*m_zoom;
                         m_status="Added "+spec->title;
+                        XboxFinding advice;
+                        if(m_document.target().xbox()&&xboxNodeAdvice(spec->id,advice))
+                            m_status+=" | Xbox "+std::string(advice.severityName())+": "+advice.message;
                     }
                 }
                 m_left=left;return;

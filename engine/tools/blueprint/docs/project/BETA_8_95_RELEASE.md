@@ -30,4 +30,4 @@ Record commit, Windows version, GPU/driver, backend and resolution. Use backups 
 - [ ] Export and run matching engine; verify older saved projects remain intact and v9 internal-bounce recipes use matching engine.
 - [ ] Check Cook and debugger workflows on Windows. Physical Xbox remains separate and unverified.
 
-See [Beta 8.9 interactive acceptance](BETA_8_9_ACCEPTANCE.md), [feature register](FEATURE_REGISTER.md) and [Xbox acceptance](XBOX_HARDWARE_ACCEPTANCE.md) for detailed historical cases. Successful CI does not certify native GPU output, actual bake-time gains, Windows UI interaction or physical console compatibility.
+See [Beta 8.9 interactive acceptance](BETA_8_9_ACCEPTANCE.md), [feature register](../../FEATURE_REGISTER.md) and [Xbox acceptance](XBOX_HARDWARE_ACCEPTANCE.md) for detailed historical cases. Successful CI does not certify native GPU output, actual bake-time gains, Windows UI interaction or physical console compatibility.

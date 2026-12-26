@@ -6,9 +6,12 @@ if errorlevel 1 (
   echo CMake not found. Install Visual Studio Build Tools with Desktop development with C++ and CMake.
   goto :fail
 )
-if not exist "NexgenRedux-Media\media\showcase" (
+set "NEED_SUBMODULES="
+if not exist "NexgenRedux-Media\media\showcase" set "NEED_SUBMODULES=1"
+if not exist "engine\third_party\angelscript" set "NEED_SUBMODULES=1"
+if defined NEED_SUBMODULES (
   echo Initializing required repository submodules...
-  git submodule update --init --recursive
+  git submodule update --init --recursive engine/third_party NexgenRedux-Media
   if errorlevel 1 goto :fail
 )
 if not exist "build-studio-local\CMakeCache.txt" (

@@ -25,14 +25,14 @@ If the consolidated engine ARM64 job is not assigned, the numbered beta uses the
 Linux native release verification probes sccache before configuring and retries the same targets directly if a cache infrastructure error interrupts compilation. Compiler flags, sanitizer modes and release gates remain intact. Cold builds have additional time budget; dependent GUI tests do not run against nonexistent binaries. A real compiler or test failure still blocks publication.
 
 ### Non-publishing release candidate verification
-Push an exact development revision to a branch named `blueprint/beta-8.9-candidate` (or another `blueprint/beta-*-candidate`) to run the full Native Blueprint workflow without triggering numbered release publication. Confirm the commit and successful required jobs before creating the numbered branch. The numbered release still independently enforces all native and platform-package gates. Use [Beta 8.9 interactive acceptance](BETA_8_9_ACCEPTANCE.md) to record manual results separately; never treat CI as hardware acceptance.
+Push an exact development revision to a branch named `blueprint/beta-8.9-candidate` (or another `blueprint/beta-*-candidate`) to run the full Native Blueprint workflow without triggering numbered release publication. Confirm the commit and successful required jobs before creating the numbered branch. The numbered release still independently enforces all native and platform-package gates. Use [Beta 8.9 interactive acceptance](docs/project/BETA_8_9_ACCEPTANCE.md) to record manual results separately; never treat CI as hardware acceptance.
 
 ### Superseded upstream integration runs
 New pushes to an integration branch cancel its older upstream-sync run, so corrected candidates do not wait behind obsolete builds. Standalone Native Blueprint and numbered release verification retain their existing cancellation policy and test coverage. Catalogue refresh uses non-forced pushes; promotion still requires exact-revision verification.
 
 ### Optional Xbox emulator visual evidence
 
-See [XEMU_EVIDENCE.md](XEMU_EVIDENCE.md). Keep this isolated from Quick/Windows development and release publication; it consumes an existing Xbox package on a separately configured trusted runner. Capture failures and suspected visual anomalies retain diagnostic evidence. No physical Xbox or guest boot acceptance is inferred. The normal workflow cadence is unchanged.
+See [XEMU_EVIDENCE.md](docs/project/XEMU_EVIDENCE.md). Keep this isolated from Quick/Windows development and release publication; it consumes an existing Xbox package on a separately configured trusted runner. Capture failures and suspected visual anomalies retain diagnostic evidence. No physical Xbox or guest boot acceptance is inferred. The normal workflow cadence is unchanged.
 
 The recommended test disk is the [Copyright-Free Xbox HDD Image](https://github.com/xemu-project/xemu-hdd-image/releases), credited to the xemu project, Matt Borgerson (mborgerson) and contributors. The operator supplies MCPX/BIOS separately; keep all emulator inputs outside repository artifacts.
 

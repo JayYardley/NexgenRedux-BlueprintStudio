@@ -1,5 +1,7 @@
 # Blueprint Studio Beta 9 — draft release notes
 
+> Historical draft, written before the `blueprint-studio-beta.9` tag. Kept because the release workflow links to it.
+
 Not a published release. Corrected source candidate b62a596d has passed native verification; the reconciled documentation-complete candidate requires exact-revision verification.
 
 ## Changes since Beta 8.95

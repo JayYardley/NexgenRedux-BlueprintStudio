@@ -328,7 +328,7 @@ namespace nx
                 const BlueprintNodeSpec* selected=nullptr;int best=0;bool ambiguous=false;
                 for(const auto& spec:blueprintCatalogue())
                 {
-                    if((spec.id.rfind("api:",0)!=0&&spec.id!="create:playlist"&&spec.id!="create:websocket"&&spec.id!="space:terrain-height"&&spec.id!="space:drawn-at"&&spec.id!="string:format-int"&&!spec.id.starts_with("vec3:")&&!spec.id.starts_with("quat:")&&spec.id!="vec2:x"&&spec.id!="vec2:y"&&spec.id!="math:sin"&&spec.id!="math:cos")||spec.member!=(target!=nullptr)||spec.property!=property||spec.hasOut||spec.pure!=pure)continue;
+                    if((spec.id.rfind("api:",0)!=0&&spec.id!="create:playlist"&&spec.id!="create:websocket"&&spec.id!="space:terrain-height"&&spec.id!="space:drawn-at"&&spec.id!="string:format-int"&&!spec.id.starts_with("vec3:")&&!spec.id.starts_with("quat:")&&spec.id!="vec2:x"&&spec.id!="vec2:y"&&!spec.id.starts_with("math:")&&!spec.id.starts_with("string:")&&spec.id!="debug:print")||spec.member!=(target!=nullptr)||spec.property!=property||spec.hasOut||spec.pure!=pure)continue;
                     if((property.empty()?spec.call:propertyName(spec))!=id)continue;
                     // Never guess an overload or silently introduce a numeric/handle conversion.
                     if(!pure&&spec.result!="void"&&!blueprintSpec("capture:"+spec.result))continue;

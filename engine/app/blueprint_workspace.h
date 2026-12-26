@@ -587,6 +587,7 @@ namespace nx
         bool compileAndExport(Services& services);
         bool validateProject(Services& services,const std::vector<BlueprintScreenOutput>& screens);
         bool auditTargetAssets(Services& services,std::string& summary);
+        void checkXboxReadiness(Services& services);
         std::string m_targetAudit;
         void focusDiagnostic(BlueprintLocation location);
         void focusPreviewError(const std::string& error);

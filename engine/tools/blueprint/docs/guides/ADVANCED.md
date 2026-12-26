@@ -28,7 +28,7 @@ For sprites, set first/last frame, FPS and looping. For models, set the clip nam
 
 Under Entity Hierarchies, create a 2D or 3D tree with one root and up to 32 entities. Set local transforms, pick a primitive or asset, and attach imported Behaviour classes. Export/import templates; import referenced Behaviours first. The Spawn node accepts an origin and outputs the root and named child references. Store those references if you need them later, rather than relying on repeated names. Spawning can fail; the Failed output attempts cleanup, but native errors may abort execution before it runs.
 
-Use **Scenes** to open Nexgen's original 3D editor through the desktop bridge and bring the saved native scene back into the project. Studio handles Behaviour links, asset references, undo and the load node. The original editor handles 3D rendering and level design. The simple 2D layout remains available, and native 2D prefabs can be chosen on the `Scene::spawn` node. See [the getting-started guide](README.md#build-a-scene) for the workflow.
+Use **Scenes** to open Nexgen's original 3D editor through the desktop bridge and bring the saved native scene back into the project. Studio handles Behaviour links, asset references, undo and the load node. The original editor handles 3D rendering and level design. The simple 2D layout remains available, and native 2D prefabs can be chosen on the `Scene::spawn` node. See [the getting-started guide](../../README.md#build-a-scene) for the workflow.
 
 ## Projects and command line
 

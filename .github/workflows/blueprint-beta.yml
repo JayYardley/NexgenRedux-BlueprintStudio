@@ -157,7 +157,7 @@ jobs:
           Universal docking, full arbitrary scene/script conversion and complete cross-platform editor parity remain partial.
           New upstream ray-shadow/occlusion changes after the integrated baseline are not included.
           EOF
-            printf '\n[Beta 8.95 Windows acceptance checklist](%s/%s/blob/%s/engine/tools/blueprint/BETA_8_95_RELEASE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+            printf '\n[Beta 8.95 Windows acceptance checklist](%s/%s/blob/%s/engine/tools/blueprint/docs/project/BETA_8_95_RELEASE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
           elif [[ "$suffix" == 9 ]]; then
             cat > notes.md <<'EOF'
           Native Blueprint Studio Beta 9 — Nexgen Redux 1.0.5 integration.
@@ -175,8 +175,8 @@ jobs:
 
           Keep backups and install into a separate folder. Desktop editor only; console builds run exported games. Windows binaries are unsigned; UWP uses a self-signed certificate. Physical Xbox, actual GPU rendering and manual real-rig acceptance remain outstanding.
           EOF
-            printf '\n[Beta 9 acceptance checklist](%s/%s/blob/%s/engine/tools/blueprint/BETA_9_ACCEPTANCE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
-            printf '\n[Detailed Beta 9 changes](%s/%s/blob/%s/engine/tools/blueprint/BETA_9_RELEASE_DRAFT.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+            printf '\n[Beta 9 acceptance checklist](%s/%s/blob/%s/engine/tools/blueprint/docs/project/BETA_9_ACCEPTANCE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+            printf '\n[Detailed Beta 9 changes](%s/%s/blob/%s/engine/tools/blueprint/docs/project/BETA_9_RELEASE_DRAFT.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
           else
           cat > notes.md <<'EOF'
           Native Blueprint Studio prerelease for Nexgen Redux.
@@ -358,7 +358,7 @@ jobs:
 
           Directional baked lightmaps, general connected UV islands, UV2 on OpenGL/Vulkan/Metal and full GGX convolution remain outstanding. Compilation is not native GPU or physical Xbox acceptance. Keep backups and report reproducible issues with the actual backend and hardware.
           EOF
-            printf '\n[Interactive Beta 8.9 test checklist](%s/%s/blob/%s/engine/tools/blueprint/BETA_8_9_ACCEPTANCE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+            printf '\n[Interactive Beta 8.9 test checklist](%s/%s/blob/%s/engine/tools/blueprint/docs/project/BETA_8_9_ACCEPTANCE.md)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
           fi
           printf '\nBuilt from commit %s.\n' "$GITHUB_SHA" >> notes.md
           printf '\nVerification: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> notes.md

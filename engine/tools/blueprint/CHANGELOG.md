@@ -1,5 +1,21 @@
 # Changes
 
+## Unreleased
+
+- Add original Xbox guards: warnings when adding nodes, a Tools > Check Xbox readiness report on nodes, settings, pictures, video and sound, and the same check after Compile and Export. See the Xbox guard guide.
+- Add nodes for square root, power, absolute value, floor, ceiling, fraction, inverse trigonometry, tangent and logarithms; printing to the log; converting numbers to and from text; and text length, slicing and searching.
+- Fix the windowless test build (`NX_HEADLESS_TESTS`), which failed to compile.
+- Reorganise documentation into guides, design notes, project records and the legacy editor. Add getting started and contributing guides.
+- Add `build-studio.sh` and `check.py`. `Build Studio.bat` now fetches third-party code when only that is missing.
+
+## Beta 9
+
+- Integrate Nexgen Redux 1.0.5: lighting, reflections, tessellation, HDR, animation blend spaces and morphs.
+- Animation Blueprints, state machines, layered and additive poses, two-bone IK and ground contact.
+- Retargeting profiles, side-by-side preview and GLB clip export.
+- Larger editable starter templates and a built-in update check.
+- No macOS packages for this release. See the [full notes](docs/project/BETA_9_RELEASE_DRAFT.md).
+
 ## Beta 8.9 release candidate (preparation)
 
 - Persistent Studio themes, accessible graph palettes and appearance profiles.
@@ -8,7 +24,7 @@
 - Bounded static light baking, adaptive planar pair charts, diffuse colour bounce, mesh shadows and offline model sidecars with legacy diffuse fallback.
 - Native selected collider visualization and compact property selectors, including the full-width scene viewport combo.
 - Searchable Windows Editor Settings property grid with category captions, aligned labels/values, dark choice menus, checkboxes and individual resets. Linux supports individual resets in its native list. All 19 persisted setting keys have explicit defaults; reset affects only the selected preference.
-- See [interactive acceptance checklist](BETA_8_9_ACCEPTANCE.md) for tests, release gates and outstanding limitations. Native GPU and physical Xbox results are not yet certified.
+- See [interactive acceptance checklist](docs/project/BETA_8_9_ACCEPTANCE.md) for tests, release gates and outstanding limitations. Native GPU and physical Xbox results are not yet certified.
 
 ## Beta 7 debugger and UMG hardening (development)
 

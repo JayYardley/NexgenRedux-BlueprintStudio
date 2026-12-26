@@ -52,7 +52,7 @@ Added Linux X11 and macOS Cocoa modeless tool-window implementations of StudioPa
 
 ### Acceptance coverage
 
-Added X11 interaction regression for the scene divider and separate graph tool window (open, resize, close, retain project). See [original Xbox hardware acceptance](XBOX_HARDWARE_ACCEPTANCE.md) for the required physical test matrix. Hardware is explicitly NOT RUN. The release branch should not be created until the intended 8.2 scope is completed and verified.
+Added X11 interaction regression for the scene divider and separate graph tool window (open, resize, close, retain project). See [original Xbox hardware acceptance](docs/project/XBOX_HARDWARE_ACCEPTANCE.md) for the required physical test matrix. Hardware is explicitly NOT RUN. The release branch should not be created until the intended 8.2 scope is completed and verified.
 
 ### Real Redux project editing: Tiles
 
@@ -525,7 +525,7 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 - Independent static 8-byte vertex UV stream; preserve MeshVertex layout and material UVs, GPU buffer lifetime/accounting, validate shader compilation and standard raster pipeline before reporting capability. Same hybrid baked diffuse + live GGX specular, normal/material/AO/emissive maps and local raster probes as D3D11. Reuse effect texture/sampler slot 5 exclusively for non-effect baked draws, avoiding the DXR root SRVs. Baked receivers use the raster specular shader even when the scene has DXR enabled; other geometry retains ordinary DXR paths. Unsupported shaders/allocations use existing diffuse vertex/dynamic complex material fallback. Actual native GPU visual and PSO validation outstanding; original Xbox unchanged.
 
 ### Beta 8.9 release preparation
-- Consolidated the new renderer/lighting and editor changes in the changelog and Beta 8.9 release notes. [Interactive acceptance checklist](BETA_8_9_ACCEPTANCE.md) records expected behavior and remaining limitations; native GPU and original Xbox checks are not yet run. Added a non-publishing candidate branch trigger for full Native Blueprint verification. Existing numbered release publication, exact-commit platform package and checksum gates remain unchanged.
+- Consolidated the new renderer/lighting and editor changes in the changelog and Beta 8.9 release notes. [Interactive acceptance checklist](docs/project/BETA_8_9_ACCEPTANCE.md) records expected behavior and remaining limitations; native GPU and original Xbox checks are not yet run. Added a non-publishing candidate branch trigger for full Native Blueprint verification. Existing numbered release publication, exact-commit platform package and checksum gates remain unchanged.
 
 - Beta 8.9 candidate verification 47062509060 exposed GCC -Wmaybe-uninitialized for alternate chart weights and Apple Clang -Wmissing-field-initializers for ExportLighting. Initialise weights even on invalid chart input and value-initialise the export context before assigning its platform. Keep strict warnings and all native/release gates enabled. Retest both candidate and development branches.
 
@@ -543,7 +543,7 @@ Release #87 passed the document, Windows and runtime-sanitizer jobs and advanced
 - Combined candidate 47076491549: Quick, native document, Windows and runtime sanitizer passed. Linux project-browser acceptance still used the old label-click-to-cycle viewport interaction; the log confirmed the redesigned dropdown opened instead. Moved the shared menu-selection helper before placement and use real Top/Perspective entries, testing both the label and arrow as openers. Preserve presentation waits, drag acknowledgement, saved actor count, and later viewport/lighting assertions. Full candidate revalidation required; Apple Silicon was still queued when inspected.
 
 ### Post-Beta 8.9 graph/class workspace design reference (planned)
-- Recorded [screenshot-derived workspace requirements](BLUEPRINT_WORKSPACE_REFERENCE.md) with prioritized native editor tasks and acceptance tests. Audit existing implementation first: Components/My Blueprint tree, Class Settings/Defaults, context-valid event creation, compiler status/diagnostics, graph navigation and optional dependency highlighting. Debug-instance and override actions depend on verified native support. Documentation only; no code, in-flight release branch or tag changes.
+- Recorded [screenshot-derived workspace requirements](docs/design/BLUEPRINT_WORKSPACE_REFERENCE.md) with prioritized native editor tasks and acceptance tests. Audit existing implementation first: Components/My Blueprint tree, Class Settings/Defaults, context-valid event creation, compiler status/diagnostics, graph navigation and optional dependency highlighting. Debug-instance and override actions depend on verified native support. Documentation only; no code, in-flight release branch or tag changes.
 
 ### Post-8.9 Settings scroll and custom window chrome (development)
 - Windows screenshot showed copied/overlapping owner-drawn rows after scrolling. Replace incremental native list painting with a clipped, full-client double-buffered row repaint, constant value/reset alignment and a thin draggable scroll indicator; retain keyboard and wheel navigation, filter, reset and exact inputs. Skip redundant child MoveWindow calls and use a frameless Settings-only client titlebar with native hit-test move/resize and close; other floating tools keep existing frames. Actual Windows scroll/resize/DPI visual acceptance and strict build remain required. No release branch changed.
@@ -885,7 +885,7 @@ Recommend the official Copyright-Free Xbox HDD Image from the xemu project, Matt
 
 ### Beta 9 onward — planned workspace expansion (user-approved backlog)
 
-- Record the proposed complete-game-development backlog in [POST_BETA_2_ROADMAP.md](POST_BETA_2_ROADMAP.md#beta-9-onward--complete-game-creation-roadmap-2026-12-05). User singled out Animation Studio and Material Designer as priorities. Also retain AI, particles, profiler, foliage, landscape materials, water, splines, streaming, optimization, prefab groups, decals, audio mixer, saves, multiplayer and live editing. These are planned requirements, not implemented or verified features; audit existing native facilities and partial implementations before starting. No source, release or reference-library change.
+- Record the proposed complete-game-development backlog in [POST_BETA_2_ROADMAP.md](docs/design/POST_BETA_2_ROADMAP.md#beta-9-onward--complete-game-creation-roadmap-2026-12-05). User singled out Animation Studio and Material Designer as priorities. Also retain AI, particles, profiler, foliage, landscape materials, water, splines, streaming, optimization, prefab groups, decals, audio mixer, saves, multiplayer and live editing. These are planned requirements, not implemented or verified features; audit existing native facilities and partial implementations before starting. No source, release or reference-library change.
 
 ### Animation Studio native clip preview (development)
 

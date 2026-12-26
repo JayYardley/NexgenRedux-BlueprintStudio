@@ -345,6 +345,7 @@ NX_TEST(nativeRetargetPrivatePreview)
     NX_EXPECT(!to.animations.count()&&!to.channels.count());
 }
 
+#ifdef NX_DESKTOP_BLUEPRINT
 NX_TEST(nativeRetargetExportRoundTrip)
 {
     Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
@@ -534,6 +535,7 @@ NX_TEST(nativeRetargetExportRoundTrip)
     }
     destroy(original);destroy(donor);
 }
+#endif
 
 NX_TEST(nativeTwoBoneIK)
 {
@@ -8217,4 +8219,53 @@ NX_TEST(nativeSeededStreamTerrainBrushAndPicking)
     NX_EXPECT(!space.pickEditorLand({0,20,0},{0,1,0},100,hit));
     space.streamEditorLand({2048,0,2048});space.streamEditorLand({0,0,0});
     NX_EXPECT(fabsf(space.heightAt(0,0)-raised)<0.01f);
+}
+
+NX_TEST(nativeEverydayMathAndTextNodesCompileInTheRealScriptEngine)
+{
+    size_t checked=0;
+    for(const auto& spec:blueprintCatalogue())
+    {
+        const bool everyday=spec.id=="debug:print"||
+            (spec.id.rfind("math:",0)==0&&spec.id!="math:orbit-position")||
+            (spec.id.rfind("string:",0)==0&&spec.id!="string:format-int");
+        if(!everyday)continue;
+        ++checked;
+        BlueprintDocument doc;doc.create();std::string error,source;
+        bool ok=doc.addNode(0,spec.id,0,0,error);
+        if(spec.pure)ok=ok&&doc.addNode(0,"var:set:"+spec.result,0,0,error)&&
+            doc.connect(0,0,"then",2,"in",error)&&doc.connect(0,1,"result",2,"value",error);
+        else ok=ok&&doc.connect(0,0,"then",1,"in",error);
+        for(const auto& pin:spec.inputs)
+        {
+            if(pin.type=="exec")continue;
+            const bool defaulted=std::any_of(spec.defaults.begin(),spec.defaults.end(),[&](const auto& d){return d.name==pin.name;});
+            if(!defaulted)ok=ok&&doc.setInputValue(0,1,pin.name,pin.type=="string"?"12":"2",error);
+        }
+        ok=ok&&compileBlueprint(doc,source,error);
+        Rig r;
+        ok=ok&&r.ok&&compile(r.host,source.c_str());
+        if(!ok)NX_ERROR("Node %s: %s\n%s",spec.id.c_str(),error.c_str(),source.c_str());
+        NX_EXPECT(ok);
+    }
+    NX_EXPECT(checked==22);
+}
+
+NX_TEST(nativeEverydayMathAndTextNodesRun)
+{
+    // Square root of 16, turned into text, saved from On Enter.
+    BlueprintDocument doc;doc.create();std::string error,source;
+    const bool ok=doc.addNode(0,"math:sqrt",0,0,error)&&doc.addNode(0,"cast:float:double",0,0,error)&&
+        doc.addNode(0,"string:from-float",0,0,error)&&doc.addNode(0,"api:Save:Save::set:string,string",0,0,error)&&
+        doc.setInputValue(0,1,"a","16",error)&&doc.connect(0,1,"result",2,"a",error)&&
+        doc.connect(0,2,"result",3,"value",error)&&doc.connect(0,0,"then",4,"in",error)&&
+        doc.setInputValue(0,4,"key","root",error)&&doc.connect(0,3,"result",4,"value",error)&&
+        compileBlueprint(doc,source,error);
+    if(!ok){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;
+    r.platform.files["showcase/maths/screen.json"]="{\"title\":\"Maths\"}";
+    r.platform.files["showcase/maths/main.as"]=source;
+    if(!r.screens.init(r.services,"showcase","maths")){NX_EXPECT(false);return;}
+    r.step(3);
+    NX_EXPECT(!r.screens.failed()&&strcmp(r.save.get("root","missing"),"4.00")==0);
 }
