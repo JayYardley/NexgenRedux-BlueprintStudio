@@ -363,6 +363,128 @@ def tower():
     save('studio-tower', body, glow)
 
 
+# --- Flight and rolling ball course. Each is exactly the size of the collider it replaces. ---
+
+NEON = {'cyan': CYAN, 'orange': ORANGE, 'green': rgb(70, 255, 140)}
+
+
+def beam(name, size, trim, color=STEEL):
+    """A steel block with glowing lines along its longest axis, on both faces."""
+    body, glow = Mesh(), Mesh()
+    w, h, d = size
+    block(body, size, (0, 0, 0), color, bevel=0.06)
+    axis = int(np.argmax(size))
+    for side in (-1, 1):
+        line, at = [w * 0.9, h * 0.9, d * 0.9], [0.0, 0.0, 0.0]
+        face = 0 if axis == 2 else 2
+        for i in range(3):
+            if i != axis:
+                line[i] = 0.07
+        line[face] = 0.03
+        at[face] = side * (size[face] / 2 + 0.01)
+        block(glow, tuple(line), tuple(at), trim)
+    save(name, body, glow)
+
+
+def hangar():
+    body, glow = Mesh(), Mesh()
+    block(body, (5, 3, 8), (0, 0, 0), rgb(70, 80, 100), bevel=0.25)
+    for i in range(8):
+        block(body, (5.04, 2.7, 0.18), (0, -0.05, -3.5 + i), rgb(52, 62, 82))
+    for side in (-1, 1):
+        block(glow, (0.04, 0.12, 7.4), (side * 2.53, 0.9, 0), WARM)
+        for z in (-2.4, 0, 2.4):
+            block(glow, (0.04, 0.6, 0.9), (side * 2.53, -0.5, z), CYAN)
+    save('studio-hangar', body, glow)
+
+
+def control_tower():
+    body, glow = Mesh(), Mesh()
+    block(body, (1.7, 10, 1.7), (0, 0, 0), rgb(86, 94, 112), bevel=0.3)
+    block(body, (2.5, 1.6, 2.5), (0, 3.9, 0), GUN_DARK, bevel=0.2)
+    block(glow, (2.54, 0.55, 2.2), (0, 4.0, 0), CYAN)
+    block(glow, (2.2, 0.55, 2.54), (0, 4.0, 0), CYAN)
+    for y in (-3, -1, 1):
+        block(glow, (0.25, 0.5, 1.75), (0, y, 0), WARM)
+    save('studio-control-tower', body, glow)
+
+
+def course():
+    beam('studio-gate-post', (0.7, 4, 0.7), NEON['cyan'])
+    beam('studio-gate-header', (6.7, 0.4, 0.7), NEON['cyan'])
+    beam('studio-gate-post-tall', (0.7, 6, 0.7), NEON['cyan'])
+    beam('studio-finish-post', (0.5, 3, 0.5), NEON['green'])
+    beam('studio-finish-header', (7.5, 0.4, 0.5), NEON['green'])
+    beam('studio-finish', (7, 0.5, 2), NEON['green'])
+    beam('studio-rail', (0.45, 0.7, 22), NEON['orange'])
+    beam('studio-tower-cap', (4, 0.4, 4), NEON['cyan'])
+    hangar()
+    control_tower()
+    body, glow = Mesh(), Mesh()                                        # slalom block
+    block(body, (2, 2, 2), (0, 0, 0), rgb(150, 82, 40), bevel=0.2)
+    block(glow, (2.02, 0.16, 1.7), (0, 0.3, 0), ORANGE)
+    block(glow, (1.7, 0.16, 2.02), (0, 0.3, 0), ORANGE)
+    save('studio-slalom', body, glow)
+
+
+# --- The jet. Its nose points along -z, the way the flight template starts. ---
+
+def wedge(mesh, points, thick, color):
+    """A flat plate from an outline in x and z (anticlockwise seen from above), 'thick' tall."""
+    n = len(points)
+    p = [(x, thick / 2, z) for x, z in points] + [(x, -thick / 2, z) for x, z in points]
+    tris = []
+    for i in range(1, n - 1):
+        tris += [[0, i, i + 1], [n, n + i + 1, n + i]]
+    for i in range(n):
+        j = (i + 1) % n
+        tris += [[i, n + i, n + j], [i, n + j, j]]
+    centre = np.mean(np.array(p), axis=0)
+    fixed = []
+    for tri in tris:
+        a, b, c = (np.array(p[k]) for k in tri)
+        out = np.cross(b - a, c - a)
+        fixed.append(tri if np.dot(out, (a + b + c) / 3 - centre) >= 0 else [tri[0], tri[2], tri[1]])
+    put(mesh, (p, [(0, 1, 0)] * len(p), fixed), color)
+
+
+def jet():
+    hull, hull_dark, accent = rgb(176, 186, 200), rgb(92, 102, 120), rgb(232, 120, 44)
+    body, glow = Mesh(), Mesh()                                        # fuselage and engines
+    put(body, lathe([(0.001, -1.35), (0.07, -1.1), (0.2, -0.7), (0.3, -0.1), (0.31, 0.6), (0.24, 1.05), (0.001, 1.05)], 10),
+        hull, (0, 0, 0), rotation(x=90), (1, 1, 0.78))
+    for side in (-1, 1):
+        block(body, (0.22, 0.24, 1.1), (side * 0.3, -0.03, 0.45), hull_dark, bevel=0.07)
+        block(glow, (0.13, 0.13, 0.05), (side * 0.3, -0.03, 1.02), ORANGE)
+    save('studio-jet', body, glow)
+    body, glow = Mesh(), Mesh()                                        # main wing
+    for side in (-1, 1):
+        wedge(body, [(side * 0.2, -0.4), (side * 1.65, 0.3), (side * 1.65, 0.52), (side * 0.2, 0.42)], 0.07, hull)
+        block(body, (0.09, 0.09, 0.55), (side * 1.66, 0, 0.38), accent, bevel=0.03)
+        block(glow, (0.04, 0.04, 0.04), (side * 1.7, 0, 0.09), rgb(255, 60, 50) if side < 0 else rgb(60, 255, 120))
+    save('studio-jet-wing', body, glow)
+    body = Mesh()                                                      # tail plane
+    for side in (-1, 1):
+        wedge(body, [(side * 0.15, -0.22), (side * 0.75, 0.1), (side * 0.75, 0.24), (side * 0.15, 0.2)], 0.06, hull_dark)
+    save('studio-jet-tail', body)
+    body = Mesh()                                                      # fin
+    block(body, (0.07, 0.62, 0.3), (0, 0, 0.06), accent, rotation(x=30), 0.025)
+    save('studio-jet-fin', body)
+    body, glow = Mesh(), Mesh()                                        # canopy
+    block(body, (0.001, 0.001, 0.001), (0, 0, 0), GUN_DARK)
+    put(glow, ball(0.2, 10), rgb(40, 120, 160), (0, -0.04, 0), None, (0.85, 0.7, 2.0))
+    save('studio-jet-cockpit', body, glow)
+
+
+def tree():
+    """A pine, 1.6 tall and centred, for scattering as copies."""
+    body = Mesh()
+    put(body, lathe([(0.001, -0.8), (0.1, -0.8), (0.08, -0.35), (0.001, -0.35)], 6), rgb(96, 70, 48))
+    for low, high, r, shade in ((-0.5, 0.15, 0.55, 0), (-0.15, 0.5, 0.43, 10), (0.2, 0.8, 0.3, 20)):
+        put(body, lathe([(0.001, low), (r, low), (0.001, high)], 7), rgb(46 + shade, 94 + shade, 62 + shade))
+    save('studio-tree', body)
+
+
 def main():
     mm.MEDIA = HERE
     viewmodel()
@@ -379,6 +501,9 @@ def main():
     wall()
     lamp()
     tower()
+    course()
+    jet()
+    tree()
 
 
 if __name__ == '__main__':

@@ -521,7 +521,7 @@ namespace nx
             const auto keepBall=variable(0,"ball",true,2120,60);
             chain(0,tail,keepBall);wire(0,2,"result",keepBall,"value");tail=keepBall;
             const auto sky=add(0,"api:Space:Space::sky:Color,Color",2480,60);
-            chain(0,tail,sky);val(0,sky,"top","0.08,0.16,0.28,1");val(0,sky,"horizon","0.32,0.49,0.61,1");tail=sky;
+            chain(0,tail,sky);val(0,sky,"top","0.04,0.06,0.17,1");val(0,sky,"horizon","0.66,0.34,0.34,1");tail=sky;
             struct Accent{const char* name;const char* place;const char* size;const char* color;};
             constexpr Accent accents[]={
                 {"Laboratory plinth","0,-0.65,0","8.4,0.3,8.4","0.11,0.18,0.25,1"},
@@ -812,26 +812,28 @@ namespace nx
             wire(7,compare,"result",color,"condition");val(7,color,"true","0.28,0.48,0.24,1");val(7,color,"false","0.53,0.42,0.27,1");chain(7,0,bret);wire(7,color,"result",bret,"value");
             const auto terrain=add(0,"space:sourced-land",340,60),sky=add(0,"api:Space:Space::sky:Color,Color",700,60),sun=add(0,"api:Space:Space::sun:Vec3,Color",1060,60),far=add(0,"api:Space:Space::farthest:float",1420,60),lod=add(0,"api:Space:Space::set_copyDetail:bool",1780,60);
             chain(0,0,terrain);val(0,terrain,"heightFunction","Height");val(0,terrain,"colorFunction","Biome");val(0,terrain,"spacing","2");val(0,terrain,"reach","2");
-            chain(0,terrain,sky);val(0,sky,"top","0.26,0.5,0.8,1");val(0,sky,"horizon","0.81,0.86,0.86,1");chain(0,sky,sun);val(0,sun,"direction","0.5,0.7,0.3");val(0,sun,"color","1,0.94,0.82,1");
+            chain(0,terrain,sky);val(0,sky,"top","0.16,0.3,0.55,1");val(0,sky,"horizon","0.96,0.68,0.46,1");chain(0,sky,sun);val(0,sun,"direction","0.65,0.42,0.3");val(0,sun,"color","1,0.82,0.6,1");
             chain(0,sun,far);val(0,far,"distance","200");chain(0,far,lod);val(0,lod,"value","true");
             const auto root=add(0,"spawn:box",2140,60),loop=add(0,"flow:for-uint",2500,60);
             chain(0,lod,root);val(0,root,"name","Boulder instances");val(0,root,"place","0,0,0");val(0,root,"size","1,1,1");val(0,root,"color","0.59,0.56,0.48,1");
-            chain(0,root,loop);val(0,loop,"limit","144");
+            const auto treeLoad=add(0,"api:Assets:Assets::model:string",2140,240),tree=add(0,"api:Entity:model:Entity@,Model@",2500,240);
+            chain(0,root,treeLoad);val(0,treeLoad,"name","shared:model/studio-tree.glb");chain(0,treeLoad,tree);wire(0,root,"result",tree,"target");wire(0,treeLoad,"result",tree,"model");
+            chain(0,tree,loop);val(0,loop,"limit","144");
             const auto col=add(0,"mod:uint",2500,340),row=add(0,"divide:uint",2500,540),cx=add(0,"cast:uint:float",2860,340),cz=add(0,"cast:uint:float",2860,540);
             wire(0,loop,"index",col,"a");val(0,col,"b","12");wire(0,loop,"index",row,"a");val(0,row,"b","12");wire(0,col,"result",cx,"a");wire(0,row,"result",cz,"a");
             const auto dx=add(0,"multiply:float",3220,340),dz=add(0,"multiply:float",3220,540),x=add(0,"subtract:float",3580,340),z=add(0,"subtract:float",3580,540);
             wire(0,cx,"result",dx,"a");val(0,dx,"b","8");wire(0,cz,"result",dz,"a");val(0,dz,"b","8");wire(0,dx,"result",x,"a");val(0,x,"b","44");wire(0,dz,"result",z,"a");val(0,z,"b","44");
             const auto sample=add(0,"call:function",2860,60,"Height"),lift=add(0,"add:float",3940,340),position=add(0,"make:Vec3",4300,340),copy=add(0,"space:add-copy",4660,60);
             wire(0,loop,"body",sample,"in");wire(0,x,"result",sample,"arg_x");wire(0,z,"result",sample,"arg_z");
-            wire(0,sample,"result",lift,"a");val(0,lift,"b","0.8");wire(0,x,"result",position,"x");wire(0,lift,"result",position,"y");wire(0,z,"result",position,"z");
-            chain(0,sample,copy);wire(0,root,"result",copy,"actor");wire(0,position,"result",copy,"place");val(0,copy,"angles","0,35,0");val(0,copy,"size","1.7,1.6,1.2");val(0,copy,"tint","1,1,1,1");
+            wire(0,sample,"result",lift,"a");val(0,lift,"b","1.8");wire(0,x,"result",position,"x");wire(0,lift,"result",position,"y");wire(0,z,"result",position,"z");
+            chain(0,sample,copy);wire(0,root,"result",copy,"actor");wire(0,position,"result",copy,"place");val(0,copy,"angles","0,35,0");val(0,copy,"size","2.3,2.6,2.3");val(0,copy,"tint","1,1,1,1");
             const auto camera=add(0,"api:Space:Space::camera:Vec3,Vec3,float",2860,860);chain(0,loop,camera);val(0,camera,"from","75,43,75");val(0,camera,"to","0,0,0");val(0,camera,"angle","60");
             const auto old=add(1,"api:Space:Space::get_copyDetail:",24,260),pressed=add(1,"api:Input:Input::pressed:string",24,460),invert=add(1,"not:bool",340,260),choose=add(1,"select:bool",700,260),set=add(1,"api:Space:Space::set_copyDetail:bool",700,60),orbit=add(1,"camera:orbit-timed",1060,60);
             val(1,pressed,"action","alternate");wire(1,old,"result",invert,"a");wire(1,pressed,"result",choose,"condition");wire(1,invert,"result",choose,"true");wire(1,old,"result",choose,"false");chain(1,0,set);wire(1,choose,"result",set,"value");
             chain(1,set,orbit);val(1,orbit,"name","Boulder instances");val(1,orbit,"radius","92");val(1,orbit,"height","42");val(1,orbit,"duration","36");val(1,orbit,"turns","1");val(1,orbit,"loop","true");
             const auto canvas=add(2,"event:canvas",24,260),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60),font=add(2,"api:Assets:Assets::font:string,uint",1060,60),label=add(2,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1420,60);
             chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);chain(2,render,font);val(2,font,"name","engine:freesans.sfn");val(2,font,"size","24");
-            chain(2,font,label);wire(2,canvas,"value",label,"target");wire(2,font,"result",label,"font");val(2,label,"text","TERRAIN LAB | 144 native mesh copies | Alternate: copy LOD");val(2,label,"x","24");val(2,label,"y","24");val(2,label,"color","1,1,1,1");
+            chain(2,font,label);wire(2,canvas,"value",label,"target");wire(2,font,"result",label,"font");val(2,label,"text","TERRAIN LAB | 144 pine tree copies | Alternate: copy LOD");val(2,label,"x","24");val(2,label,"y","24");val(2,label,"color","1,1,1,1");
             const auto active=add(2,"api:Space:Space::get_copyDetail:",24,460),status=add(2,"select:string",340,460),statusLabel=add(2,"api:Canvas:text:Canvas@,Font@,string,float,float,Color,Align",1780,60);
             wire(2,active,"result",status,"condition");val(2,status,"true","PER-COPY LOD ON");val(2,status,"false","PER-COPY LOD OFF");chain(2,label,statusLabel);wire(2,canvas,"value",statusLabel,"target");wire(2,font,"result",statusLabel,"font");wire(2,status,"result",statusLabel,"text");val(2,statusLabel,"x","24");val(2,statusLabel,"y","55");val(2,statusLabel,"color","0.55,0.95,0.85,1");
             note(0,"START | Stream continuous terrain and scatter a bounded 12 x 12 grid of native mesh copies.");note(1,"UPDATE | Orbit the landscape and compare per-copy LOD live.");note(2,"DRAW | Report the actual native LOD switch.");
@@ -943,11 +945,11 @@ namespace nx
             const auto val=[&](size_t g,size_t node,const char* pin,const char* text){return candidate.setInputValue(g,node,pin,text,error);};
             const auto chain=[&](size_t g,size_t from,size_t to){return candidate.connect(g,from,"then",to,"in",error);};
             bool ok=add(0,"spawn:plane",320,60)&&val(0,1,"name","Stage floor")&&val(0,1,"size","30,1,30")&&chain(0,0,1)&&
-                add(0,"spawn:box",660,60)&&val(0,2,"name","Boss")&&val(0,2,"place","0,1.5,0")&&val(0,2,"size","2,3,2")&&val(0,2,"color","0.85,0.18,0.12,1")&&chain(0,1,2)&&
-                add(0,"api:Space:Space::sky:Color,Color",1020,60)&&val(0,3,"top","0.12,0.22,0.42,1")&&val(0,3,"horizon","0.6,0.65,0.8,1")&&chain(0,2,3)&&
+                add(0,"spawn:box",660,60)&&val(0,2,"name","Boss")&&val(0,2,"place","0,0.3,0")&&val(0,2,"size","1.75,1.75,1.75")&&val(0,2,"color","0.85,0.18,0.12,1")&&chain(0,1,2)&&
+                add(0,"api:Space:Space::sky:Color,Color",1020,60)&&val(0,3,"top","0.04,0.06,0.17,1")&&val(0,3,"horizon","0.6,0.3,0.3,1")&&chain(0,2,3)&&
                 add(0,"api:Space:Space::sun:Vec3,Color",1380,60)&&val(0,4,"direction","0.5,0.75,0.35")&&val(0,4,"color","1,0.95,0.85,1")&&chain(0,3,4)&&candidate.createVisualAsset("sequence",sequence,error)&&candidate.renameVisualAsset(sequence,"Boss Introduction",error);
             std::vector<BlueprintCameraKey> keys;
-            ok=ok&&blueprintCameraKeys("0,0,2,10,0,0,0,65,0;2,5,2,5,0,0,0,55,2@RevealBoss;4,0,1,4,0,0,0,45,1;6,0,2,8,0,0,0,60,2",keys,error)&&candidate.setCameraSequenceKeys(sequence,keys,error);
+            ok=ok&&blueprintCameraKeys("0,0,3,10,0,1.2,0,65,0;2,5,3,5,0,1.3,0,55,2@RevealBoss;4,0,2.2,4,0,1.6,0,45,1;6,0,3,8,0,1.3,0,60,2",keys,error)&&candidate.setCameraSequenceKeys(sequence,keys,error);
             size_t graph=0,node=0;
             ok=ok&&candidate.placeCameraSequence("Screen",sequence,graph,node,error)&&val(graph,node,"play","true")&&val(graph,node,"anchor","Boss")&&
                 add(2,"render:space",340,60)&&chain(2,0,1)&&candidate.addFunction("RevealBoss",error);
@@ -957,19 +959,34 @@ namespace nx
             size_t last=candidate.graphs[0].nodes.size()-1;
             const auto keep=candidate.graphs[0].nodes.size();
             ok=ok&&candidate.addVariableNode(0,"boss",false,true,1760,60,error)&&chain(0,last,keep)&&wire(0,2,"result",keep,"value");last=keep;
-            struct SetPiece{const char* name;const char* place;const char* size;const char* color;};
+            struct SetPiece{const char* name;const char* place;const char* size;const char* color;const char* model;};
             constexpr SetPiece setPieces[]={
-                {"Boss dais","0,0.15,0","5,0.3,5","0.23,0.26,0.34,1"},
-                {"Backdrop","0,3,-6","16,6,0.6","0.12,0.16,0.23,1"},
-                {"Left pillar","-5,2.5,-3","1.1,5,1.1","0.25,0.32,0.42,1"},
-                {"Right pillar","5,2.5,-3","1.1,5,1.1","0.25,0.32,0.42,1"},
-                {"Left stage light","-4,3,-1","0.3,0.3,0.3","0.3,0.6,0.95,1"},
-                {"Right stage light","4,3,-1","0.3,0.3,0.3","0.95,0.3,0.18,1"}};
+                {"Boss dais","0,0.15,0","5,0.3,5","0.23,0.26,0.34,1",nullptr},
+                {"Backdrop","0,1.3,-6","1,1,1","1,1,1,1","studio-container-red"},
+                {"Left pillar","-5,2,-3","1,1,1","1,1,1,1","studio-lamp"},
+                {"Right pillar","5,2,-3","1,1,1","1,1,1,1","studio-lamp"},
+                {"Left stage light","-4,3,-1","0.3,0.3,0.3","0.3,0.6,0.95,1",nullptr},
+                {"Right stage light","4,3,-1","0.3,0.3,0.3","0.95,0.3,0.18,1",nullptr},
+                {"Backdrop left","-6.2,1.3,-6","1,1,1","1,1,1,1","studio-container-blue"},
+                {"Backdrop right","6.2,1.3,-6","1,1,1","1,1,1,1","studio-container-blue"},
+                {"Backdrop top","0,3.9,-6","1,1,1","1,1,1,1","studio-container-blue"},
+                {"Skyline left","-13,9,-24","1,1,1","1,1,1,1","studio-tower"},
+                {"Skyline right","12,9,-27","1,1,1","1,1,1,1","studio-tower"}};
+            const auto dress=[&](size_t after,size_t target,const char* asset,float x,float y)->size_t
+            {
+                const auto load=candidate.graphs[0].nodes.size();
+                if(!add(0,"api:Assets:Assets::model:string",x,y)||!val(0,load,"name",(std::string("shared:model/")+asset+".glb").c_str())||!chain(0,after,load))return 0;
+                const auto give=candidate.graphs[0].nodes.size();
+                if(!add(0,"api:Entity:model:Entity@,Model@",x+360,y)||!chain(0,load,give)||!wire(0,target,"result",give,"target")||!wire(0,load,"result",give,"model"))return 0;
+                return give;
+            };
+            if(ok){last=dress(last,2,"studio-enemy",2120,420);ok=last!=0;}
             for(size_t i=0;i<sizeof(setPieces)/sizeof(setPieces[0])&&ok;++i)
             {
                 const auto box=candidate.graphs[0].nodes.size();
                 ok=add(0,"spawn:box",2120+float(i)*740,60)&&chain(0,last,box)&&val(0,box,"name",setPieces[i].name)&&val(0,box,"place",setPieces[i].place)&&val(0,box,"size",setPieces[i].size)&&val(0,box,"color",setPieces[i].color);last=box;
-                if(i>=4&&ok)
+                if(setPieces[i].model&&ok){last=dress(last,box,setPieces[i].model,2120+float(i)*740,620);ok=last!=0;}
+                if((i==4||i==5)&&ok)
                 {
                     const auto light=candidate.graphs[0].nodes.size();
                     ok=add(0,"api:Entity:light:Entity@,Color,float,bool",2480+float(i)*740,60)&&chain(0,last,light)&&wire(0,box,"result",light,"target")&&val(0,light,"color",setPieces[i].color)&&val(0,light,"range","9")&&val(0,light,"shadows","false");last=light;
@@ -1023,7 +1040,8 @@ namespace nx
             chain(1,0,tick);const auto progress=add(1,"call:function",700,60,"UpdateCourse");chain(1,tick,progress);chain(1,progress,view);wire(1,dt,"value",tick,"arg_dt");wire(1,dt,"value",progress,"arg_dt");
             note(1,"UPDATE | Read native movement input, apply the controller, then update the camera. Delta time makes controls independent of frame rate.");
             const auto canvas=add(2,"event:canvas",24,240),design=add(2,"api:Canvas:design:Canvas@,float,float",340,60),render=add(2,"render:space",700,60),hudCall=add(2,"call:function",1060,60,"DrawCourseHUD");
-            chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);chain(2,render,hudCall);wire(2,canvas,"value",hudCall,"arg_surface");
+            chain(2,0,design);wire(2,canvas,"value",design,"target");val(2,design,"width","1280");val(2,design,"height","720");chain(2,design,render);const auto bloom=add(2,"api:Canvas:bloom:Canvas@,float,float,float",880,220);chain(2,render,bloom);wire(2,canvas,"value",bloom,"target");
+            val(2,bloom,"strength","0.55");val(2,bloom,"threshold","0.72");chain(2,bloom,hudCall);wire(2,canvas,"value",hudCall,"arg_surface");
             note(2,"DRAW | Render the native world and ordered checkpoint HUD.");
             for(size_t g:{size_t(3),size_t(4),size_t(5)})
             {
@@ -1031,68 +1049,91 @@ namespace nx
                 note(g,g==3?"SUSPEND | The screen stops receiving updates.":g==4?"RESUME | Continue the screen lifecycle.":"EXIT | Native screen teardown releases the entities.");
             }
             const auto ground=add(arena,"api:Space:Space::ground:float",340,60),floor=add(arena,"spawn:plane",700,60),sky=add(arena,"api:Space:Space::sky:Color,Color",1060,60),sun=add(arena,"api:Space:Space::sun:Vec3,Color",1420,60);
-            chain(arena,0,ground);val(arena,ground,"height","0");chain(arena,ground,floor);val(arena,floor,"name","Course floor");val(arena,floor,"size","80,1,80");
-            chain(arena,floor,sky);val(arena,sky,"top",flight?"0.09,0.3,0.58,1":"0.14,0.2,0.34,1");val(arena,sky,"horizon",flight?"0.64,0.83,0.94,1":"0.55,0.68,0.79,1");
-            chain(arena,sky,sun);val(arena,sun,"direction","0.5,0.75,0.35");val(arena,sun,"color","1,0.95,0.85,1");
-            struct Marker{const char* name;const char* place;const char* size;const char* color;bool solid;};
+            chain(arena,0,ground);val(arena,ground,"height","0");chain(arena,ground,floor);val(arena,floor,"name","Course floor");val(arena,floor,"size","80,1,80");val(arena,floor,"color","0.2,0.22,0.3,1");
+            chain(arena,floor,sky);val(arena,sky,"top","0.05,0.08,0.2,1");val(arena,sky,"horizon","0.93,0.5,0.32,1");
+            chain(arena,sky,sun);val(arena,sun,"direction","0.55,0.5,0.45");val(arena,sun,"color","1,0.76,0.56,1");
+            const auto haze=add(arena,"api:Space:Space::fog:Color,float,float",1780,60);chain(arena,sun,haze);
+            val(arena,haze,"color","0.5,0.32,0.36,1");val(arena,haze,"start","28");val(arena,haze,"end","120");
+            struct Marker{const char* name;const char* place;const char* size;const char* color;bool solid;const char* model;};
             const Marker markers[]={
-                {"Left gate","-3,2,-8","0.7,4,0.7","0.13,0.68,0.83,1",true},
-                {"Right gate","3,2,-8","0.7,4,0.7","0.13,0.68,0.83,1",true},
-                {"Gate header",flight?"0,5.5,-8":"0,4.2,-8","6.7,0.4,0.7","0.13,0.68,0.83,1",true},
-                {"Slalom left","-2,1,-15","2,2,2","0.92,0.51,0.18,1",true},
-                {"Slalom right","2,1,-22","2,2,2","0.92,0.51,0.18,1",true},
-                {"Finish","0,0.25,-30","7,0.5,2","0.21,0.76,0.46,1",true},
-                {"Runway left","-4,0.035,-12","0.16,0.05,30","0.73,0.82,0.89,1",false},
-                {"Runway right","4,0.035,-12","0.16,0.05,30","0.73,0.82,0.89,1",false},
-                {"Start pad","0,0.03,0","6,0.04,3","0.17,0.32,0.42,1",false},
-                {"Centre stripe 1","0,0.04,-4","0.18,0.06,2","0.85,0.86,0.68,1",false},
-                {"Centre stripe 2","0,0.04,-12","0.18,0.06,2","0.85,0.86,0.68,1",false},
-                {"Centre stripe 3","0,0.04,-20","0.18,0.06,2","0.85,0.86,0.68,1",false},
-                {"Course left rail","-5,0.35,-20","0.45,0.7,22","0.24,0.36,0.43,1",true},
-                {"Course right rail","5,0.35,-20","0.45,0.7,22","0.24,0.36,0.43,1",true},
-                {"Second gate left","-3,3,-25","0.7,6,0.7","0.13,0.68,0.83,1",true},
-                {"Second gate right","3,3,-25","0.7,6,0.7","0.13,0.68,0.83,1",true},
-                {"Second gate header","0,6.2,-25","6.7,0.4,0.7","0.13,0.68,0.83,1",true},
-                {"West service block","-11,1.5,-10","5,3,8","0.31,0.43,0.5,1",true},
-                {"East service block","11,1.5,-18","5,3,8","0.31,0.43,0.5,1",true},
-                {"Control tower","10,5,-30","2.5,10,2.5","0.28,0.39,0.47,1",true},
-                {"Control tower cap","10,10.2,-30","4,0.4,4","0.18,0.65,0.75,1",true},
-                {"Finish left","-3.5,1.5,-30","0.5,3,0.5","0.21,0.76,0.46,1",true},
-                {"Finish right","3.5,1.5,-30","0.5,3,0.5","0.21,0.76,0.46,1",true},
-                {"Finish header",flight?"0,6,-30":"0,3.2,-30","7.5,0.4,0.5","0.21,0.76,0.46,1",true}};
-            size_t last=sun;
+                {"Left gate","-3,2,-8","0.7,4,0.7","0.13,0.68,0.83,1",true,"shared:model/studio-gate-post.glb"},
+                {"Right gate","3,2,-8","0.7,4,0.7","0.13,0.68,0.83,1",true,"shared:model/studio-gate-post.glb"},
+                {"Gate header",flight?"0,5.5,-8":"0,4.2,-8","6.7,0.4,0.7","0.13,0.68,0.83,1",true,"shared:model/studio-gate-header.glb"},
+                {"Slalom left","-2,1,-15","2,2,2","0.92,0.51,0.18,1",true,"shared:model/studio-slalom.glb"},
+                {"Slalom right","2,1,-22","2,2,2","0.92,0.51,0.18,1",true,"shared:model/studio-slalom.glb"},
+                {"Finish","0,0.25,-30","7,0.5,2","0.21,0.76,0.46,1",true,"shared:model/studio-finish.glb"},
+                {"Runway left","-4,0.035,-12","0.16,0.05,30","0.73,0.82,0.89,1",false,nullptr},
+                {"Runway right","4,0.035,-12","0.16,0.05,30","0.73,0.82,0.89,1",false,nullptr},
+                {"Start pad","0,0.03,0","6,0.04,3","0.17,0.32,0.42,1",false,nullptr},
+                {"Centre stripe 1","0,0.04,-4","0.18,0.06,2","0.85,0.86,0.68,1",false,nullptr},
+                {"Centre stripe 2","0,0.04,-12","0.18,0.06,2","0.85,0.86,0.68,1",false,nullptr},
+                {"Centre stripe 3","0,0.04,-20","0.18,0.06,2","0.85,0.86,0.68,1",false,nullptr},
+                {"Course left rail","-5,0.35,-20","0.45,0.7,22","0.24,0.36,0.43,1",true,"shared:model/studio-rail.glb"},
+                {"Course right rail","5,0.35,-20","0.45,0.7,22","0.24,0.36,0.43,1",true,"shared:model/studio-rail.glb"},
+                {"Second gate left","-3,3,-25","0.7,6,0.7","0.13,0.68,0.83,1",true,"shared:model/studio-gate-post-tall.glb"},
+                {"Second gate right","3,3,-25","0.7,6,0.7","0.13,0.68,0.83,1",true,"shared:model/studio-gate-post-tall.glb"},
+                {"Second gate header","0,6.2,-25","6.7,0.4,0.7","0.13,0.68,0.83,1",true,"shared:model/studio-gate-header.glb"},
+                {"West service block","-11,1.5,-10","5,3,8","0.31,0.43,0.5,1",true,"shared:model/studio-hangar.glb"},
+                {"East service block","11,1.5,-18","5,3,8","0.31,0.43,0.5,1",true,"shared:model/studio-hangar.glb"},
+                {"Control tower","10,5,-30","2.5,10,2.5","0.28,0.39,0.47,1",true,"shared:model/studio-control-tower.glb"},
+                {"Control tower cap","10,10.2,-30","4,0.4,4","0.18,0.65,0.75,1",true,"shared:model/studio-tower-cap.glb"},
+                {"Finish left","-3.5,1.5,-30","0.5,3,0.5","0.21,0.76,0.46,1",true,"shared:model/studio-finish-post.glb"},
+                {"Finish right","3.5,1.5,-30","0.5,3,0.5","0.21,0.76,0.46,1",true,"shared:model/studio-finish-post.glb"},
+                {"Finish header",flight?"0,6,-30":"0,3.2,-30","7.5,0.4,0.5","0.21,0.76,0.46,1",true,"shared:model/studio-finish-header.glb"}};
+            size_t last=haze;
             for(size_t i=0;i<sizeof(markers)/sizeof(markers[0]);++i)
             {
                 const auto box=add(arena,"spawn:box",340+float(i%3)*1220,320+float(i/3)*380);
-                chain(arena,last,box);val(arena,box,"name",markers[i].name);val(arena,box,"place",markers[i].place);val(arena,box,"size",markers[i].size);val(arena,box,"color",markers[i].color);last=box;
+                chain(arena,last,box);val(arena,box,"name",markers[i].name);val(arena,box,"place",markers[i].place);val(arena,box,"size",markers[i].model?"1,1,1":markers[i].size);val(arena,box,"color",markers[i].color);last=box;
+                if(markers[i].model)
+                {
+                    const auto load=add(arena,"api:Assets:Assets::model:string",340+float(i%3)*1220,460+float(i/3)*380),
+                        give=add(arena,"api:Entity:model:Entity@,Model@",1420+float(i%3)*1220,460+float(i/3)*380);
+                    val(arena,load,"name",markers[i].model);chain(arena,last,load);chain(arena,load,give);
+                    wire(arena,box,"result",give,"target");wire(arena,load,"result",give,"model");last=give;
+                }
                 if(!flight&&markers[i].solid)
                 {
                     const auto col=add(arena,"api:Entity:cube:Entity@,Vec3,uint,uint",700+float(i%3)*1220,320+float(i/3)*380);
-                    chain(arena,last,col);wire(arena,box,"result",col,"target");val(arena,col,"size","1,1,1");last=col;
+                    chain(arena,last,col);wire(arena,box,"result",col,"target");val(arena,col,"size",markers[i].model?markers[i].size:"1,1,1");last=col;
                     const auto wall=add(arena,"api:Entity:set_wall:Entity@,bool",1060+float(i%3)*1220,320+float(i/3)*380);
                     chain(arena,last,wall);wire(arena,box,"result",wall,"target");val(arena,wall,"value","true");last=wall;
                 }
+            }
+            constexpr const char* skyline[]={"-26,9,-48","-8,9,-56","12,9,-52","28,9,-42","-30,9,-14","31,9,-20"};
+            for(size_t i=0;i<sizeof(skyline)/sizeof(skyline[0]);++i)
+            {
+                const float x=340+float(i)*1100;
+                const auto made=add(arena,"api:Space:Space::spawn:Vec3",x,3400),load=add(arena,"api:Assets:Assets::model:string",x,3560),give=add(arena,"api:Entity:model:Entity@,Model@",x+360,3400);
+                chain(arena,last,made);val(arena,made,"place",skyline[i]);chain(arena,made,load);val(arena,load,"name","shared:model/studio-tower.glb");
+                chain(arena,load,give);wire(arena,made,"result",give,"target");wire(arena,load,"result",give,"model");last=give;
             }
             note(arena,flight?"COURSE | Airfield with visual gates, runway markings and service buildings. Arcade flight has no aircraft collisions.":"COURSE | Native ground, colliding rails, gates and slalom obstacles. Markings do not collide.");
             const auto entity=add(spawn,"api:Space:Space::spawn:Vec3",340,60),keep=var(spawn,"hero",true,700,60),name=add(spawn,"api:Entity:set_name:Entity@,string",1060,60),size=add(spawn,"api:Entity:set_size:Entity@,Vec3",1420,60),shape=add(spawn,"api:Entity:shape:Entity@,Solid,Color",340,340);
             chain(spawn,0,entity);val(spawn,entity,"place",flight?"0,4,0":"0,1,0");chain(spawn,entity,keep);wire(spawn,entity,"result",keep,"value");
             chain(spawn,keep,name);wire(spawn,entity,"result",name,"target");val(spawn,name,"value",flight?"Aircraft":"Player Ball");
-            chain(spawn,name,size);wire(spawn,entity,"result",size,"target");val(spawn,size,"value",flight?"0.65,0.4,2.2":"1,1,1");
+            chain(spawn,name,size);wire(spawn,entity,"result",size,"target");val(spawn,size,"value","1,1,1");
             chain(spawn,size,shape);wire(spawn,entity,"result",shape,"target");val(spawn,shape,"solid",flight?"SolidBox":"SolidSphere");val(spawn,shape,"color","0.15,0.65,0.95,1");
             if(flight)
             {
-                struct Part{const char* name;const char* place;const char* size;const char* color;};
+                const auto hullLoad=add(spawn,"api:Assets:Assets::model:string",1780,60),hull=add(spawn,"api:Entity:model:Entity@,Model@",2140,60);
+                chain(spawn,shape,hullLoad);val(spawn,hullLoad,"name","shared:model/studio-jet.glb");chain(spawn,hullLoad,hull);
+                wire(spawn,entity,"result",hull,"target");wire(spawn,hullLoad,"result",hull,"model");
+                struct Part{const char* name;const char* place;const char* model;const char* color;};
                 constexpr Part parts[]={
-                    {"Main wing","0,0,0","3.3,0.12,0.65","0.19,0.55,0.68,1"},
-                    {"Tail wing","0,0,0.83","1.5,0.1,0.42","0.19,0.55,0.68,1"},
-                    {"Tail fin","0,0.32,0.84","0.12,0.65,0.42","0.93,0.56,0.19,1"},
-                    {"Cockpit","0,0.26,-0.42","0.38,0.22,0.65","0.12,0.23,0.33,1"}};
-                size_t tail=shape;
+                    {"Main wing","0,0,0","studio-jet-wing","0.19,0.55,0.68,1"},
+                    {"Tail wing","0,0,0.83","studio-jet-tail","0.19,0.55,0.68,1"},
+                    {"Tail fin","0,0.32,0.84","studio-jet-fin","0.93,0.56,0.19,1"},
+                    {"Cockpit","0,0.26,-0.42","studio-jet-cockpit","0.12,0.23,0.33,1"}};
+                size_t tail=hull;
                 for(size_t i=0;i<sizeof(parts)/sizeof(parts[0]);++i)
                 {
                     const auto part=add(spawn,"spawn:box",700+float(i)*740,340),attach=add(spawn,"api:Entity:attach:Entity@,Entity@",1060+float(i)*740,340);
-                    chain(spawn,tail,part);val(spawn,part,"name",parts[i].name);val(spawn,part,"place",parts[i].place);val(spawn,part,"size",parts[i].size);val(spawn,part,"color",parts[i].color);
-                    chain(spawn,part,attach);wire(spawn,part,"result",attach,"target");wire(spawn,entity,"result",attach,"parent");tail=attach;
+                    chain(spawn,tail,part);val(spawn,part,"name",parts[i].name);val(spawn,part,"place",parts[i].place);val(spawn,part,"size","1,1,1");val(spawn,part,"color",parts[i].color);
+                    const auto load=add(spawn,"api:Assets:Assets::model:string",700+float(i)*740,520),give=add(spawn,"api:Entity:model:Entity@,Model@",1060+float(i)*740,520);
+                    chain(spawn,part,load);val(spawn,load,"name",(std::string("shared:model/")+parts[i].model+".glb").c_str());chain(spawn,load,give);
+                    wire(spawn,part,"result",give,"target");wire(spawn,load,"result",give,"model");
+                    chain(spawn,give,attach);wire(spawn,part,"result",attach,"target");wire(spawn,entity,"result",attach,"parent");tail=attach;
                 }
                 const auto lock=add(spawn,"api:Input:Input::lockMouse:bool",3660,340);chain(spawn,tail,lock);val(spawn,lock,"locked","true");
             }
@@ -1102,7 +1143,7 @@ namespace nx
                 chain(spawn,shape,collider);wire(spawn,entity,"result",collider,"target");val(spawn,collider,"radius","0.5");chain(spawn,collider,mass);wire(spawn,entity,"result",mass,"target");val(spawn,mass,"value","1");
                 const auto bounce=add(spawn,"api:Entity:set_bounce:Entity@,float",1420,340);chain(spawn,mass,bounce);wire(spawn,entity,"result",bounce,"target");val(spawn,bounce,"value","0.62");
             }
-            note(spawn,flight?"AIRCRAFT | A modular primitive fuselage, wings, fin and cockpit. No rigid body; flight is directly controlled.":"BALL | Native sphere appearance and 0.5 m sphere collider; 1 kg mass and 0.62 bounce enable gravity and collision response.");
+            note(spawn,flight?"AIRCRAFT | A jet built from a fuselage, wing, tail, fin and canopy model, each its own entity. No rigid body; flight is directly controlled.":"BALL | Native sphere appearance and 0.5 m sphere collider; 1 kg mass and 0.62 bounce enable gravity and collision response.");
             const auto hero=var(drive,"hero",false,30,240),move=add(drive,"api:Input:Input::get_move:",30,420);
             if(flight)
             {
@@ -1626,7 +1667,7 @@ namespace nx
     }
     bool blueprintStageTemplateMedia(Platform& p,const std::string& root,const std::string& id,std::string& error)
     {
-        if(id=="blank"||id=="cinematic"||id=="flight"||id=="rolling-ball"||id=="hud-health"||id=="bouncing-sphere"||id=="digger"||id=="lighting-lab"||id=="physics-playground"||id=="terrain-lab"){error.clear();return true;}
+        if(id=="blank"||id=="hud-health"||id=="bouncing-sphere"||id=="digger"||id=="lighting-lab"||id=="physics-playground"){error.clear();return true;}
         if(id=="redux-tiles")
         {
             if(!blueprintAssetRoot(root)||!ensure(p,root+"/Screen")||!ensure(p,root+"/Screen/asset")||!ensure(p,root+"/Screen/asset/reference"))
@@ -1637,11 +1678,19 @@ namespace nx
                 copy(p,"showcase/tiles/main.as",dest+"reference/tiles-original.as",total,error)&&
                 copy(p,"showcase/tiles/screen.json",dest+"reference/screen-original.json",total,error);
         }
-        if((id!="first-person"&&id!="third-person")||!blueprintAssetRoot(root)){error="Invalid template media request.";return false;}
+        // Name prefixes of the built-in models each template uses.
+        const char* wanted=id=="first-person"||id=="third-person"?"viewmodel flash rifle soldier body enemy crate barrier container floor wall lamp tower":
+            id=="flight"?"jet gate finish rail tower control hangar slalom":id=="rolling-ball"?"gate finish rail tower control hangar slalom":
+            id=="cinematic"?"enemy container lamp tower":id=="terrain-lab"?"tree":nullptr;
+        if(!wanted||!blueprintAssetRoot(root)){error="Invalid template media request.";return false;}
         if(!ensure(p,root+"/_global")||!ensure(p,root+"/_global/model"))
         {error="Cannot create template model folder.";return false;}
+        const std::string needs=std::string(" ")+wanted+" ";
         for(const auto& model:studioModels)
         {
+            // "studio-gate-post.glb" belongs to the group "gate".
+            const std::string name=model.name,group=name.substr(7,name.find_first_of("-.",7)-7);
+            if(needs.find(" "+group+" ")==std::string::npos)continue;
             const auto dest="own/"+root+"/_global/model/"+model.name;
             if(p.fileTime(dest.c_str())||!p.writeFile(dest.c_str(),model.bytes,model.size))
             {error=std::string("Cannot write template model ")+model.name;return false;}

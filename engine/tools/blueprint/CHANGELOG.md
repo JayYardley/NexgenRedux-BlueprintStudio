@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Flight gets a jet, Flight and Rolling Ball a neon course, the cinematic stage an armoured boss among containers and lamps, and Terrain Lab a pine forest. All share a dusk sky.
 - The First Person and Third Person starters are rebuilt: a dusk training yard with containers, crates, barriers, lamps and a skyline; soldiers that idle, run and fall over when hit; a rifle with arms, recoil and muzzle flash; fog, shadows and bloom. The models are original, vertex coloured and light enough for the original Xbox.
 - Node search matches words in any order and knows common Unreal names such as Print String and Selector.
 - Nodes the original Xbox can't run are marked [no Xbox] in the node menus.

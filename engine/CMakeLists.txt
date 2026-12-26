@@ -450,7 +450,9 @@ if(NX_PLATFORM)
       string(APPEND _model_table "  {\"${_model_name}\", studioModel${_model_index}, sizeof(studioModel${_model_index})},\n")
       math(EXPR _model_index "${_model_index} + 1")
     endforeach()
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/studio_models_embedded.h" "#pragma once\n#include <cstddef>\n${_model_arrays}struct StudioModel { const char* name; const unsigned char* bytes; std::size_t size; };\ninline const StudioModel studioModels[] = {\n${_model_table}};\n")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/studio_models_embedded.h.new" "#pragma once\n#include <cstddef>\n${_model_arrays}struct StudioModel { const char* name; const unsigned char* bytes; std::size_t size; };\ninline const StudioModel studioModels[] = {\n${_model_table}};\n")
+    # Only touch the header when the models change, so a reconfigure doesn't recompile the editor.
+    configure_file("${CMAKE_CURRENT_BINARY_DIR}/studio_models_embedded.h.new" "${CMAKE_CURRENT_BINARY_DIR}/studio_models_embedded.h" COPYONLY)
     # Keep every consumer of the workspace source wired to its generated header.
     function(nx_studio_workspace target)
       target_sources(${target} PRIVATE app/blueprint_workspace.cpp tools/blueprint/native_assets.cpp)
