@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The right side matches the left: the node library lists colour-marked groups with counts, each node shows its
+  category, and Details says where you are and what to do when nothing is selected.
 - New left panel: one tree for events, functions and components, with variables pinned underneath. Each section has its own + button, right-click deletes or edits, and the six buttons at the bottom are gone.
 - Long starter graphs open folded into rows, with each value under the step that uses it, instead of as one thin strip.
 - Comment box titles wrap and stay readable when zoomed out, instead of being cut off.

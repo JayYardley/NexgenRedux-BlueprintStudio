@@ -16195,63 +16195,7 @@ namespace nx
         drawPanel(c,widgetPage);
         }
         if(classDockVisible())drawClassDock(c);
-        else if(!graphRightHidden())
-        {
-        studioSection(c,kRight+2,kTop,kWidth-kRight-2,32);c.text(*m_font,"NODE LIBRARY",kRight+12,kTop+10,accent);
-        c.roundRect(kRight+8,kTop+38,kWidth-kRight-16,30,4,m_focus==1?Color{0.24f,0.35f,0.48f,1}:studioField);
-        c.clip(kRight+12,kTop+38,kWidth-kRight-24,30);
-        drawEntryText(c,m_query.c_str(),kRight+14,kTop+43,text,m_focus==1,"Search nodes...",Align::Left,kWidth-kRight-28);c.noClip();
-        const bool back=m_query.empty()&&!m_paletteGroup.empty();
-        const size_t visible=kPaletteRows-(back?1u:0u),maxFirst=m_paletteRows.size()>visible?m_paletteRows.size()-visible:0;
-        const float listTop=kTop+80+(back?26.f:0.f),listHeight=26.f*static_cast<float>(visible);
-        if(back){c.rect(kRight+8,kTop+80,kWidth-kRight-16,24,{0.22f,0.30f,0.39f,1});c.text(*m_font,"< All categories",kRight+14,kTop+82,accent);}
-        for(size_t row=0;row<visible&&m_paletteFirst+row<m_paletteRows.size();++row)
-        {
-            const auto& item=m_paletteRows[m_paletteFirst+row];const float y=listTop+26*static_cast<float>(row);
-            const bool hover=!modalOpen()&&in(m_studioPointerX,m_studioPointerY,kRight+8,y,kWidth-(maxFirst?28:8),y+24);
-            c.roundRect(kRight+8,y,kWidth-kRight-(maxFirst?28:16),24,4,hover?studioSelected:item.spec?studioChrome:studioRaised);
-            const Color mark=item.spec?studioCategory(item.spec->id,item.spec):accent;
-            c.roundRect(kRight+14,y+5,12,12,3,studioShade(mark,0.65f));c.roundLine(kRight+14,y+5,12,12,3,1,mark);
-            c.clip(kRight+31,y,kWidth-kRight-(maxFirst?53:41),24);
-            c.text(*m_font,item.label.c_str(),kRight+32,y+2,item.spec?text:accent);c.noClip();
-        }
-        if(maxFirst){const float thumb=std::max(18.f,listHeight*static_cast<float>(visible)/static_cast<float>(m_paletteRows.size()));c.roundRect(kWidth-18,listTop,10,listHeight,3,studioPanel);c.roundRect(kWidth-18,listTop+(listHeight-thumb)*static_cast<float>(std::min(m_paletteFirst,maxFirst))/static_cast<float>(maxFirst),10,thumb,3,{0.40f,0.53f,0.66f,1});}
-        const auto summary=m_query.empty()?(m_paletteGroup.empty()?"Choose a category":m_paletteGroup):std::to_string(m_palette.size())+" search results";
-        c.clip(kRight+12,kTop+346+kPaletteExtra,kWidth-kRight-24,26);
-        c.text(*m_font,summary.c_str(),kRight+12,kTop+346+kPaletteExtra,muted);c.noClip();
-        c.rect(kRight,kTop+372+kPaletteExtra,kWidth-kRight,4,studioBorder);
-        studioSection(c,kRight+2,kTop+377+kPaletteExtra,kWidth-kRight-2,25);c.text(*m_font,"DETAILS",kRight+12,kTop+378+kPaletteExtra,accent);
-        if(!m_document.graphs.empty()&&m_selection<m_document.graphs[m_graph].nodes.size())
-        {
-            const auto& n=m_document.graphs[m_graph].nodes[m_selection];
-            const auto* spec=blueprintSpec(n.kind);
-            studioButton(c,kRight+8,kTop+405+kPaletteExtra,kWidth-kRight-16,43,studioChrome,studioShade(studioCategory(n.kind,spec),0.65f));
-            const float detailY=kTop+405+kPaletteExtra;
-            const auto nodeTitle=title(n);
-            c.rect(kRight+10,detailY+5,3,32,studioCategory(n.kind,spec));
-            c.clip(kRight+18,detailY+2,kWidth-kRight-30,20);
-            c.text(*m_font,nodeTitle.c_str(),kRight+20,detailY+3,text);c.noClip();
-            const auto& pins=m_rows[m_selection];
-            const auto info=(spec?spec->category:"Node")+" / "+std::to_string(pins.inputs.size())+" in, "+std::to_string(pins.outputs.size())+" out";
-            c.clip(kRight+18,detailY+22,kWidth-kRight-30,20);c.text(*m_font,info.c_str(),kRight+20,detailY+23,muted);c.noClip();
-            if(n.kind.rfind("literal:",0)==0||n.kind.rfind("var:",0)==0||n.kind.rfind("global:",0)==0||n.kind.rfind("capture:",0)==0||blueprintNamedCall(n.kind)||blueprintBehaviourReference(n.kind)||n.kind.rfind("data:",0)==0||n.kind.rfind("typed:",0)==0)
-            {
-                c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,(m_focus==2||m_focus==3)?Color{0.24f,0.35f,0.48f,1}:studioField);
-                c.clip(kRight+12,kTop+456+kPaletteExtra,kWidth-kRight-24,30);
-                drawEntryText(c,((m_focus==2||m_focus==3)?m_edit:n.ref).c_str(),kRight+14,kTop+461+kPaletteExtra,text,m_focus==2||m_focus==3);c.noClip();
-                c.text(*m_font,"Click to edit, Enter = Apply",kRight+12,kTop+490+kPaletteExtra,muted);
-            }
-            if(blueprintPhysicsJoint(n.kind))
-            {c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,studioAction);c.text(*m_font,"Configure joint",(kWidth+kRight)*0.5f,kTop+461+kPaletteExtra,text,Align::Center);}
-            if(n.kind=="camera:sequence"){c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,studioAction);c.text(*m_font,"Open Sequencer",(kWidth+kRight)*0.5f,kTop+461+kPaletteExtra,text,Align::Center);}
-            else if(n.kind=="curve:cubic")
-            {c.roundRect(kRight+8,kTop+456+kPaletteExtra,kWidth-kRight-16,30,4,studioAction);c.text(*m_font,"Edit curve", (kWidth+kRight)*0.5f,kTop+461+kPaletteExtra,text,Align::Center);}
-            if(m_selection<m_document.graphs[m_graph].nodes.size())
-            {c.roundRect(kRight+8,kTop+520+kPaletteExtra,kWidth-kRight-16,32,5,studioAction);c.text(*m_font,"Edit Node", (kWidth+kRight)*0.5f,kTop+526+kPaletteExtra,text,Align::Center);}
-            c.roundRect(kRight+8,kBottom-40,kWidth-kRight-16,32,5,{0.38f,0.19f,0.23f,1});
-            c.text(*m_font,"Delete selected", (kWidth+kRight)*0.5f,kBottom-34,text,Align::Center);
-        }
-        }
+        else if(!graphRightHidden())drawLibrary(c);
         c.rect(0,kBottom,kWidth,kHeight-kBottom,studioChrome);c.rect(0,kBottom,kWidth,1,studioBorder);
         c.circle(13,kBottom+14,4,m_document.dirty()?Color{1,0.72f,0.22f,1}:Color{0.24f,0.85f,0.48f,1});
         c.clip(23,kBottom+2,kWidth*0.55f,24);c.text(*m_font,shorten(m_status,110).c_str(),23,kBottom+6,text);c.noClip();
@@ -16759,3 +16703,4 @@ namespace nx
 
 #include "app/blueprint_flow.inl"
 #include "app/blueprint_panel.inl"
+#include "app/blueprint_library.inl"

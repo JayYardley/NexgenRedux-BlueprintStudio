@@ -307,6 +307,7 @@ namespace nx
         struct DetailRow {int property;float y;};
         std::vector<DetailRow> actorDetailRows() const;
         bool actorRing(unsigned axis,float angle,float& x,float& y,float& dx,float& dy) const;
+        void drawLibrary(Canvas& c); // the right side (blueprint_library.inl)
         // The left panel (blueprint_panel.inl).
         enum class PanelKind {Section,Graph,Variable,Component};
         struct PanelRow {PanelKind kind=PanelKind::Section;std::string key,label;std::string tag{};size_t index=static_cast<size_t>(-1);unsigned depth=0;};
