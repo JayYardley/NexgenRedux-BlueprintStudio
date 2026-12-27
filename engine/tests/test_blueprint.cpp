@@ -8408,4 +8408,18 @@ NX_TEST(nativeWidgetsFollowVariablesAndCanBeFetched)
     NX_EXPECT(doc.setVisualWidgetProperty(page,"staminaRing","bindTo","mana",error));
     NX_EXPECT(!compileBlueprint(doc,source,error)&&error.find("mana")!=std::string::npos);
 }
+NX_TEST(nativeWidgetsCopyBetweenPagesAndKeepFreeNames)
+{
+    BlueprintDocument doc;std::string error,first,second,snippet,created;
+    NX_EXPECT(doc.createVisualAsset("widget",first,error)&&doc.createVisualAsset("widget",second,error));
+    const std::string piece=R"([{"id":"menu","column":[{"id":"go","button":"Go","click":"bp_fn_x","navDown":"stop"},{"id":"stop","button":"Stop"}]}])";
+    NX_EXPECT(doc.pasteVisualWidget(first,"",piece,false,created,error)&&created=="menu");
+    NX_EXPECT(doc.visualAsset(first)->source.find("bp_fn_x")==std::string::npos);
+    NX_EXPECT(doc.pasteVisualWidget(first,"",piece,false,created,error)&&created=="menu-2");
+    NX_EXPECT(doc.visualAsset(first)->source.find("\"stop-2\"")!=std::string::npos);
+    NX_EXPECT(doc.copyVisualWidget(first,"go",snippet,error)&&doc.pasteVisualWidget(second,"",snippet,false,created,error)&&created=="go");
+    // Onto a button means beside it, not inside it.
+    NX_EXPECT(doc.pasteVisualWidget(second,"go",snippet,false,created,error)&&created=="go-2");
+    NX_EXPECT(!doc.pasteVisualWidget(second,"",std::string(),false,created,error)&&!error.empty());
+}
 #endif

@@ -1877,6 +1877,92 @@ namespace nx
         }
         error="Select a widget page.";return false;
     }
+    bool BlueprintDocument::copyVisualWidget(const std::string& id,const std::string& widget,std::string& snippet,std::string& error) const
+    {
+        const auto* page=visualAsset(id);
+        if(!page||page->kind!="widget"){error="Select a widget page.";return false;}
+        JsonValue root;if(!root.parse(page->source.data(),page->source.size(),error))return false;
+        WidgetMatch match;findVisualWidget(root,widget,match);
+        if(widget.empty()||match.matches!=1){error="Select a widget to copy.";return false;}
+        JsonValue list;list.setArray();
+        auto* copy=list.add();if(!copy||!copy->setCopy(*match.item)){error="Could not copy that widget.";return false;}
+        snippet=list.write(true);error.clear();return true;
+    }
+    bool BlueprintDocument::pasteVisualWidget(const std::string& id,const std::string& target,const std::string& snippet,bool keepEvents,std::string& created,std::string& error)
+    {
+        created.clear();
+        JsonValue pieces;
+        if(!pieces.parse(snippet.data(),snippet.size(),error)||pieces.type()!=JsonValue::Type::Array||!pieces.count())
+        {error="Nothing to paste yet. Copy a widget first.";return false;}
+        auto assets=m_visualAssets;
+        for(auto& page:assets)if(page.id==id&&page.kind=="widget")
+        {
+            JsonValue root;
+            if(!root.parse(page.source.data(),page.source.size(),error)||root.type()!=JsonValue::Type::Array)return false;
+            JsonValue* list=&root;
+            if(!target.empty())
+            {
+                WidgetMatch match;findVisualWidget(root,target,match);
+                if(match.matches!=1){error="Select a unique widget.";return false;}
+                list=match.item->find("button")?nullptr:widgetChildren(*match.item);
+                if(list&&(match.item->find("sizeBox")||match.item->find("scaleBox"))&&list->count()){error="A Size Box or Scale Box supports only one child.";return false;}
+                if(!list)list=match.siblings;
+                if(!list){error="Select a container or the page.";return false;}
+            }
+            for(u32 piece=0;piece<pieces.count();++piece)
+            {
+                if(list->count()>=64){error="Container widget limit reached.";return false;}
+                auto* added=list->add();
+                if(!added||!added->setCopy(*pieces.at(piece))){error="Widget hierarchy nesting limit reached.";return false;}
+                // Names stay where they are free, so a pasted healthBar is still healthBar.
+                std::vector<std::pair<std::string,std::string>> remap;
+                const auto rename=[&](auto&& self,JsonValue& node)->bool
+                {
+                    if(widgetKind(node))
+                    {
+                        if(!keepEvents)for(const char* event:{"click","change","focus","done","draw","makeRow","construct","destruct"})node.remove(event);
+                        if(const auto* component=node.find("component"))
+                        {
+                            const std::string used=component->text();
+                            if(used==id){error="A page can't contain itself.";return false;}
+                            if(visualAsset(used)&&std::find(page.dependencies.begin(),page.dependencies.end(),used)==page.dependencies.end())page.dependencies.push_back(used);
+                        }
+                        if(auto* key=node.find("id"))
+                        {
+                            const std::string old=key->text();std::string fresh=old;
+                            for(unsigned n=2;n<=4096;++n)
+                            {
+                                WidgetMatch existing;findVisualWidget(root,fresh,existing);
+                                if(existing.matches<=1)break;   // only itself
+                                fresh=old+"-"+std::to_string(n);
+                            }
+                            key->setText(fresh);remap.emplace_back(old,fresh);
+                            if(created.empty())created=fresh;
+                        }
+                    }
+                    for(u32 i=0;i<node.count();++i)if(!self(self,*node.at(i)))return false;
+                    return true;
+                };
+                if(!rename(rename,*added))return false;
+                const auto relink=[&](auto&& self,JsonValue& node)->void
+                {
+                    if(widgetKind(node))for(const char* property:uiNavigationProperties)
+                        if(auto* rule=node.find(property))
+                        {
+                            const std::string to=rule->text();
+                            for(const auto& entry:remap)if(to==entry.first){rule->setText(entry.second);break;}
+                        }
+                    for(u32 i=0;i<node.count();++i)self(self,*node.at(i));
+                };
+                relink(relink,*added);
+            }
+            page.source=root.write(true);
+            BlueprintDocument staged;staged.m_visualAssets=assets;std::string resolved;
+            if(!staged.visualWidgetPage(id,resolved,error)||!replaceVisualAssets(assets,error))return false;
+            error.clear();return true;
+        }
+        error="Select a widget page.";return false;
+    }
     bool BlueprintDocument::moveVisualWidget(const std::string& id,const std::string& widget,int direction,std::string& error)
     {
         if(direction!=-1&&direction!=1){error="Invalid sibling movement.";return false;}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- UMG: copy and paste widgets within and between pages, five ready-made pieces (health and stamina bars, pause menu, dialogue box, settings, inventory grid), and wired events are marked.
+
 - UMG: bars and text can follow a variable ("Follows variable", with "Full at" for bars), so no graph is needed to keep a HUD up to date.
 - New "Get widget" node, and a "Use this widget in the graph" button under Events that adds it with the ID filled in.
 

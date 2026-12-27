@@ -540,6 +540,8 @@ namespace nx
         std::string widgetThemeId() const;
         std::string widgetStyleName() const;
         void useWidgetInGraph();
+        std::string m_widgetClipboard,m_widgetClipboardPage;   // copied widgets, pasted onto any page
+        void pasteWidgets(const std::string& snippet,bool keepEvents,const char* done);
         std::string m_widgetChoiceProperty;
         std::vector<std::string> m_widgetPictures;   // the project's own, for a meter's picture lists
         size_t m_widgetPictureFirst=0;

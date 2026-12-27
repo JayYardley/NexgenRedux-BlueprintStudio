@@ -177,6 +177,9 @@ namespace nx
         bool resizeVisualWidgets(const std::string& id,const std::vector<WidgetDimensions>& dimensions,std::string& error);
         bool resizeVisualWidget(const std::string& id,const std::string& widget,float x,float y,float width,float height,std::string& error);
         bool duplicateVisualWidget(const std::string& id,const std::string& widget,std::string& created,std::string& error);
+        // A widget and everything in it as JSON, and putting such JSON onto any page (into a box, or beside a widget).
+        bool copyVisualWidget(const std::string& id,const std::string& widget,std::string& snippet,std::string& error) const;
+        bool pasteVisualWidget(const std::string& id,const std::string& target,const std::string& snippet,bool keepEvents,std::string& created,std::string& error);
         bool moveVisualWidget(const std::string& id,const std::string& widget,int direction,std::string& error);
         // Native callbacks are ordinary typed screen function graphs.
         bool openVisualWidgetEvent(const std::string& owner,const std::string& id,const std::string& widget,const std::string& event,size_t& graph,std::string& error);

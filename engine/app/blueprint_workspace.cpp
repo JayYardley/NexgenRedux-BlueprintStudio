@@ -4699,6 +4699,13 @@ namespace nx
             for(size_t i=0;i<sizeof(designPalette)/sizeof(designPalette[0]);++i)if(!category||categories[i]==category)result.push_back(i);
             return result;
         }
+        struct ReadyPiece { const char* label; const char* json; };
+        constexpr ReadyPiece readyPieces[]={
+            {"Health + stamina",R"([{"id":"bars","width":240,"self":"start","column":[{"id":"healthLabel","label":"HEALTH","style":"small"},{"id":"healthBar","progress":0.75,"low":0,"high":1,"width":220,"height":18,"lowColor":"#FF6060","trailColor":"#FFE9A8"},{"id":"staminaLabel","label":"STAMINA","style":"small"},{"id":"staminaBar","progress":1,"low":0,"high":1,"width":220,"height":18}]}])"},
+            {"Pause menu",R"([{"id":"pauseMenu","width":360,"self":"center","gap":8,"column":[{"id":"pauseTitle","label":"PAUSED","style":"heading"},{"id":"resume","button":"Resume"},{"id":"settings","button":"Settings"},{"id":"quit","button":"Quit"}]}])"},
+            {"Dialogue box",R"([{"id":"dialogue","width":520,"self":"center","gap":8,"column":[{"id":"speaker","label":"Name","style":"heading"},{"id":"line","paragraph":"What they say goes here."},{"id":"next","button":"Continue"}]}])"},
+            {"Settings page",R"([{"id":"options","width":380,"self":"center","gap":8,"column":[{"id":"optionsTitle","label":"SETTINGS","style":"heading"},{"id":"volumeLabel","label":"Volume"},{"id":"volume","slider":0.8,"low":0,"high":1},{"id":"invert","toggle":"Invert look","checked":false},{"id":"back","button":"Back"}]}])"},
+            {"Inventory grid",R"([{"id":"inventory","width":360,"self":"center","gap":8,"grid":[{"id":"slot1","button":"1"},{"id":"slot2","button":"2"},{"id":"slot3","button":"3"},{"id":"slot4","button":"4"},{"id":"slot5","button":"5"},{"id":"slot6","button":"6"},{"id":"slot7","button":"7"},{"id":"slot8","button":"8"}],"columns":4}])"}};
         constexpr const char* paletteLabels[]={"Vertical Box","Size Box","Scale Box","Horizontal","Grid","Canvas","Scroll Box","Text","Button","Check Box","Slider","Meter / Bar","Text Field","Spacer","User Widget","Paragraph","Image","Divider"};
         std::string widgetFriendlyRow(const std::string& kind,const std::string& name)
         {
@@ -4841,6 +4848,12 @@ namespace nx
         if(!m_document.setInputValue(target,node,"id",id,m_status))return;
         rememberVisualTab();leaveVisualTab();selectGraph(target);
         m_status="Added Get widget for "+id+". Drag from its pin to do something with it.";
+    }
+    void BlueprintWorkspace::pasteWidgets(const std::string& snippet,bool keepEvents,const char* done)
+    {
+        std::string created;
+        if(m_document.pasteVisualWidget(m_visualSelection,m_widgetSelection,snippet,keepEvents,created,m_status))
+        {m_widgetMulti.clear();m_widgetSelection=created;m_widgetTimelinePlay=false;m_widgetTimelineTime=0;m_status=done;}
     }
     std::string BlueprintWorkspace::widgetThemeId() const
     {
@@ -5600,7 +5613,19 @@ namespace nx
         {if(m_document.moveVisualWidget(m_visualSelection,m_widgetSelection,-1,m_status))m_status="Moved widget up.";return;}
         if(!m_widgetSelection.empty()&&in(x,y,450,moveY,610,moveY+33))
         {if(m_document.moveVisualWidget(m_visualSelection,m_widgetSelection,1,m_status))m_status="Moved widget down.";return;}
-        if(!m_widgetSelection.empty()&&in(x,y,280,layout.hierarchyEnd,610,layout.hierarchyEnd+25))
+        if(in(x,y,391,layout.hierarchyEnd,499,layout.hierarchyEnd+25)&&!m_widgetSelection.empty())
+        {
+            if(m_document.copyVisualWidget(m_visualSelection,m_widgetSelection,m_widgetClipboard,m_status))
+            {m_widgetClipboardPage=m_visualSelection;m_status="Copied. Paste it on this page or another.";}
+            return;
+        }
+        if(in(x,y,502,layout.hierarchyEnd,610,layout.hierarchyEnd+25)&&!m_widgetClipboard.empty())
+        {
+            // Event functions belong to the page they were wired on.
+            const bool same=m_widgetClipboardPage==m_visualSelection;
+            pasteWidgets(m_widgetClipboard,same,same?"Pasted.":"Pasted. Events weren't copied; wire them on this page.");return;
+        }
+        if(!m_widgetSelection.empty()&&in(x,y,280,layout.hierarchyEnd,388,layout.hierarchyEnd+25))
         {
             std::string created;
             if(m_document.duplicateVisualWidget(m_visualSelection,m_widgetSelection,created,m_status))
@@ -5753,6 +5778,12 @@ namespace nx
             if(s.input->wheel()<0&&m_widgetPropertyFirst+visibleProps<properties.size())++m_widgetPropertyFirst;
             if(s.input->wheel()>0&&m_widgetPropertyFirst)--m_widgetPropertyFirst;
         }
+        if(m_widgetSelection.empty()&&m_widgetPropertyQuery.empty())
+            for(unsigned n=0;n<std::size(readyPieces);++n)
+            {
+                const float bx=630+188.f*(n%2),by=580+36.f*(n/2);
+                if(in(x,y,bx,by,bx+182,by+33)){pasteWidgets(readyPieces[n].json,false,"Added. Change anything you like.");return;}
+            }
         if(!m_widgetSelection.empty()&&in(x,y,630,439,1000,layout.propertyEnd))
         {
             const size_t column=static_cast<size_t>((x-630)/propertyWidth),row=static_cast<size_t>((y-439)/propertyStep);
@@ -5933,9 +5964,13 @@ namespace nx
         }
         else if(!layout.hierarchyDetached&&!m_widgetSelection.empty())
         {
-            studioButton(c,280,layout.hierarchyEnd,330,25,studioRaised);panelText("Duplicate",445,layout.hierarchyEnd+3,text,Align::Center);
+            studioButton(c,280,layout.hierarchyEnd,108,25,studioRaised);panelText("Duplicate",334,layout.hierarchyEnd+3,text,Align::Center);
+            studioButton(c,391,layout.hierarchyEnd,108,25,studioRaised);panelText("Copy",445,layout.hierarchyEnd+3,text,Align::Center);
+            studioButton(c,502,layout.hierarchyEnd,108,25,studioRaised);panelText("Paste",556,layout.hierarchyEnd+3,m_widgetClipboard.empty()?muted:text,Align::Center);
             button(280,layout.hierarchyEnd+26,160,"Move up");button(450,layout.hierarchyEnd+26,160,"Move down");
         }
+        else if(!layout.hierarchyDetached&&!m_widgetClipboard.empty())
+        {studioButton(c,502,layout.hierarchyEnd,108,25,studioRaised);panelText("Paste",556,layout.hierarchyEnd+3,text,Align::Center);}
         c.pop();
         c.push();c.translate(layout.rightDx+630,layout.rightDy);c.scale(layout.rightScale,1);c.translate(-630,0);panelScaleX=layout.rightScale;
         button(630,156,120,"All files");button(752,156,66,(m_floatPanels&(1u<<static_cast<unsigned>(StudioPanel::WidgetDetails)))?"Dock":"Pop out");studioCombo(c,*m_font,820,156,180,m_document.target().resolutionName());
@@ -6207,7 +6242,12 @@ namespace nx
             else
             {
                 for(size_t i=0;i<sizeof(designEvents)/sizeof(designEvents[0]);++i)
-                    button(630+123.34f*static_cast<float>(i%3),439+36*static_cast<float>(i/3),119,designEvents[i]);
+                {
+                    const float bx=630+123.34f*static_cast<float>(i%3),by=439+36*static_cast<float>(i/3);
+                    const bool wired=designItem(tree.root(),m_widgetSelection)[designEvents[i]].exists();
+                    button(bx,by,119,wired?(std::string(designEvents[i])+" - wired").c_str():designEvents[i]);
+                    if(wired)c.rect(bx+4,by+27,111,3,accent);
+                }
                 button(630,548,370,m_widgetUnbind?"Mode: unbind event":"Mode: open event graph");
             }
             button(630,584,370,m_widgetNavigation?"Back to widget events":"Controller navigation");
@@ -6223,6 +6263,11 @@ namespace nx
                 {
                     const char* steps[]={"1. Click a thing in the list on the left","     to add it to your page.","2. Click it to change it here.","3. Press Link screen to show it in game."};
                     for(unsigned n=0;n<4;++n)panelText(steps[n],638,452+24.f*static_cast<float>(n),n==1?muted:text);
+                    if(m_widgetSelection.empty()&&m_widgetPropertyQuery.empty())
+                    {
+                        panelText("Or drop in a ready-made piece:",638,554,muted);
+                        for(unsigned n=0;n<std::size(readyPieces);++n)button(630+188.f*(n%2),580+36.f*(n/2),182,readyPieces[n].label);
+                    }
                 }
             for(size_t i=m_widgetPropertyFirst;i<properties.size();++i)
             {
