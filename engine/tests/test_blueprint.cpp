@@ -8430,12 +8430,13 @@ NX_TEST(nativeWidgetsHaveFontSettingsAndImportTrueType)
     BlueprintDocument doc;std::string error,page,created;
     NX_EXPECT(doc.createVisualAsset("widget",page,error));
     NX_EXPECT(doc.pasteVisualWidget(page,"",R"([{"id":"title","label":"Title"},{"id":"bar","progress":1}])",false,created,error));
-    const std::pair<const char*,const char*> set[]={{"fontSize","40"},{"bold","true"},{"italic","true"},{"underline","true"},{"fontQuality","crisp"},
+    const std::pair<const char*,const char*> set[]={{"fontSize","40"},{"bold","true"},{"italic","true"},{"underline","true"},{"fontQuality","crisp"},{"renderSize","96"},{"supersample","4"},
         {"shadowColor","#00000080"},{"shadowX","-3"},{"shadowY","5"},{"outlineColor","#ff0000ff"},{"outlineWidth","2"},{"fontFile","engine:freesans.sfn"}};
     for(const auto& one:set)NX_EXPECT(doc.setVisualWidgetProperty(page,"title",one.first,one.second,error));
     NX_EXPECT(!doc.setVisualWidgetProperty(page,"title","fontSize","900",error));
     NX_EXPECT(!doc.setVisualWidgetProperty(page,"title","fontQuality","blurry",error));
     NX_EXPECT(!doc.setVisualWidgetProperty(page,"title","fontFile","title.ttf",error));
+    NX_EXPECT(!doc.setVisualWidgetProperty(page,"title","supersample","8",error));
     NX_EXPECT(!doc.setVisualWidgetProperty(page,"bar","bold","true",error));
     std::string resolved;NX_EXPECT(doc.visualWidgetPage(page,resolved,error));
     NX_EXPECT(resolved.find("\"shadowX\"")!=std::string::npos&&resolved.find("\"bold\"")!=std::string::npos);

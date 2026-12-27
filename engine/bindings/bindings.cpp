@@ -275,6 +275,11 @@ namespace nx
             return c->grade(*l->look, strength);
         }
 
+        void setFontSupersampling(u32 samples)
+        {
+            services().assets->setFontSupersampling(samples);
+        }
+
         FontRef* loadFont(const std::string& name, u32 size)
         {
             Services& s = services();
@@ -1809,6 +1814,7 @@ namespace nx
             b.function("uint get_textureKilobytes() property", NX_FN(cacheTextureKilobytes), "Memory that images and fonts take.");
             b.function("uint get_soundKilobytes() property", NX_FN(cacheSoundKilobytes), "Memory that sounds take.");
             b.function("uint get_soundBudgetKilobytes() property", NX_FN(cacheSoundBudgetKilobytes), "Memory that sounds may take.");
+            b.function("void setFontSupersampling(uint samples)", NX_FN(setFontSupersampling), "Fonts loaded from now on are drawn this many times larger each way and averaged down, 1 to 4; 2 at the start.");
             b.function("Font@ font(const string &in name, uint size)", NX_FN(loadFont), "A font at a size in design units: an SSFN font, drawn sharp at any size; or a BMFont .fnt, with its one picture beside it, as BMFont, Hiero and Littera make them, its line that many units high (0 as it was drawn).");
             b.function("Font@ imageFont(const string &in name, const string &in glyphs, uint size = 0, uint spacing = 1)", NX_FN(loadImageFont), "A font drawn in a picture, as pixel art often is: its glyphs side by side in the order given, with a column of the top left pixel's colour between each. Its letters as tall as the picture, or size units, with a quarter of that between lines; spacing is the pixels between letters. Draw it with FilterNearest to keep it sharp. Its own colours are kept, tinted by the text's colour, so white shows them as they are.");
             b.function("uint get_inUse() property", NX_FN(cacheInUse), "Assets that something is holding.");

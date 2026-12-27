@@ -50,6 +50,7 @@ namespace nx
         bool coloured = false; // glyphs with colours of their own, which text's colour tints; others are white
         u32 pixels = 0;        // the size its glyphs are made at
         u8 style = 0;          // bold, italic, hard edges (see nx_font_open)
+        u8 samples = 1;        // each glyph was drawn this many times larger and averaged down
         char path[128] = {};   // its file, read again for those
     };
 
@@ -172,6 +173,9 @@ namespace nx
 
         // How many pixels a design unit covers, for fonts loaded from now on.
         void setFontScale(float pixelsPerUnit) { m_fontScale = pixelsPerUnit; }
+        // How finely fonts loaded from now on are drawn: 1 to 4 (see fontSamples). Ones already loaded stay.
+        void setFontSupersampling(u32 samples) { m_fontSamples = samples < 1 ? 1 : samples > 4 ? 4 : samples; }
+        u32 fontSupersampling() const { return m_fontSamples; }
 
         AssetStats stats() const;
 
@@ -207,7 +211,7 @@ namespace nx
         void takeIn(size_t bytes);
         void finishLoad(Load& load);
         void fail(Asset& asset);
-        bool loadFont(Asset& asset, const char* path, u32 size, u8 style);
+        bool loadFont(Asset& asset, const char* path, u32 size, u8 style, u32 samples);
         bool loadBitmapFont(Asset& asset, const char* path, const char* glyphs, u32 spacing);
         void makeRoom(AssetType type, size_t bytes);
         bool evictOne(size_t budget);
@@ -230,6 +234,7 @@ namespace nx
         size_t m_bytes[2] = {};
         u64 m_clock = 0;
         float m_fontScale = 1;
+        u32 m_fontSamples = 2;
         AssetStats m_stats;
         struct
         {

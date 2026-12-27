@@ -449,9 +449,10 @@ namespace nx
             else snprintf(path, sizeof(path), "%s", styled->font->path);
             if (ok)
             {
-                char full[208];
-                const char quality[2] = { t.quality, 0 };
-                snprintf(full, sizeof(full), "%s#%s%s%s", path, t.bold ? "b" : "", t.italic ? "i" : "", quality);
+                char full[224];
+                int n = snprintf(full, sizeof(full), "%s#%s%s%s", path, t.bold ? "b" : "", t.italic ? "i" : "", t.crisp ? "c" : "");
+                if (t.render) n += snprintf(full + n, sizeof(full) - static_cast<size_t>(n), "r%u", static_cast<unsigned>(t.render));
+                if (t.samples) snprintf(full + n, sizeof(full) - static_cast<size_t>(n), "x%u", static_cast<unsigned>(t.samples));
                 Asset* made = m_assets.font(full, t.size ? t.size : w.style ? w.style->size : 24);
                 ok = made && made->font;
                 if (ok) t.face = made;

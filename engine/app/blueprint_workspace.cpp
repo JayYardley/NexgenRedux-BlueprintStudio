@@ -130,7 +130,9 @@ namespace nx
             if(key=="bold")return "Bold";
             if(key=="italic")return "Italic";
             if(key=="underline")return "Underline";
-            if(key=="fontQuality")return "Font quality";
+            if(key=="fontQuality")return "Font edges";
+            if(key=="renderSize")return "Render size (px)";
+            if(key=="supersample")return "Supersampling";
             if(key=="shadowColor")return "Shadow colour";
             if(key=="shadowX")return "Shadow right";
             if(key=="shadowY")return "Shadow down";
@@ -4755,7 +4757,7 @@ namespace nx
         }
         constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow","construct","destruct"};
         constexpr const char* navigationDesignProps[]={"navUp","navDown","navLeft","navRight"};
-        constexpr const char* designProps[]={"text","fontFile","fontSize","bold","italic","underline","fontQuality","shadowColor","shadowX","shadowY","outlineColor","outlineWidth","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules","fillImage","backImage","frameImage","maskImage","shineImage","fillMode","shineBlend","lowColor","lowAt","trailColor","segments","shineSpeed","bindTo","bindMax"};
+        constexpr const char* designProps[]={"text","fontFile","fontSize","bold","italic","underline","renderSize","supersample","fontQuality","shadowColor","shadowX","shadowY","outlineColor","outlineWidth","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules","fillImage","backImage","frameImage","maskImage","shineImage","fillMode","shineBlend","lowColor","lowAt","trailColor","segments","shineSpeed","bindTo","bindMax"};
         bool widgetInlineProperty(const std::string& p)
         {
             return p!="anchor"&&p!="style"&&p!="gridSlot"&&p!="padding"&&p!="offset";
@@ -4767,7 +4769,8 @@ namespace nx
             if(p=="align"||p=="justify"||p=="self")return {"","start","center","end","stretch","spread"};
             if(p=="scaleMode")return {"","fit","down-only"};
             if(p=="fillMode")return {"","right","left","up","down","center","radial","radialBack"};
-            if(p=="fontQuality")return {"","normal","smooth","crisp"};
+            if(p=="fontQuality")return {"","normal","crisp"};
+            if(p=="supersample")return {"","1","2","3","4"};
             if(p=="fontFile")return {""};
             if(p=="shineBlend")return {"","add","screen","multiply","alpha","lighten","darken"};
             if(p=="fillImage"||p=="backImage"||p=="frameImage"||p=="maskImage"||p=="shineImage"||p=="bindTo")return {""};
@@ -4829,7 +4832,7 @@ namespace nx
             {
                 const std::string p=key;
                 if(p=="text")return hasText;
-                if(p=="fontFile"||p=="fontSize"||p=="bold"||p=="italic"||p=="underline"||p=="fontQuality"||p=="shadowColor"||p=="shadowX"||p=="shadowY"||p=="outlineColor"||p=="outlineWidth")
+                if(p=="fontFile"||p=="fontSize"||p=="bold"||p=="italic"||p=="underline"||p=="fontQuality"||p=="renderSize"||p=="supersample"||p=="shadowColor"||p=="shadowX"||p=="shadowY"||p=="outlineColor"||p=="outlineWidth")
                     return hasText||item["choice"].exists()||item["tabs"].exists()||item["list"].exists();
                 if(p=="gap"||p=="align"||p=="justify")return container;
                 if(p=="scaleMode")return item["scaleBox"].exists();

@@ -173,6 +173,14 @@ namespace nx
         {
             return w->ui && w->lettering().setQuality(quality.c_str()) && w->ui->applyFont(*w);
         }
+        bool textRender(int size, int samples, Widget* w)
+        {
+            if (!w->ui) return false;
+            UiTextLook& t = w->lettering();
+            t.render = size <= 0 ? 0u : static_cast<u32>(size > 190 ? 190 : size);
+            t.samples = samples <= 0 ? 0u : static_cast<u32>(samples > 4 ? 4 : samples);
+            return w->ui->applyFont(*w);
+        }
         void textShadow(const Color& color, float x, float y, Widget* w)
         {
             UiTextLook& t = w->lettering();
@@ -698,7 +706,8 @@ namespace nx
         b.method("void set_color(const Color &in) property", NX_OBJ_LAST(setField<&Widget::color>), "Changes it.");
         b.method("void set_picture(Texture@+) property", NX_OBJ_LAST(giveImage), "The picture of an image, or in a button.");
         b.method("bool setFont(const string &in file, int size, bool bold = false, bool italic = false)", NX_OBJ_LAST(textFont), "Its own font such as asset:title.sfn (blank: the style's), size (0: the style's), bold and italic. False if the font can't be loaded.");
-        b.method("bool setFontQuality(const string &in quality)", NX_OBJ_LAST(textQuality), "normal, smooth (made at twice the size) or crisp (hard edges).");
+        b.method("bool setFontQuality(const string &in quality)", NX_OBJ_LAST(textQuality), "normal or crisp (hard edges).");
+        b.method("bool setFontRender(int size, int supersample = 0)", NX_OBJ_LAST(textRender), "How its glyphs are made, apart from how large they are drawn: size in pixels (0 to match the screen) and supersampling 1 to 4 (0 for the engine's setting).");
         b.method("void setTextShadow(const Color &in color, float x = 2, float y = 2)", NX_OBJ_LAST(textShadow), "A shadow that far right and down; the color's alpha is how strong. A clear color turns it off.");
         b.method("void setTextOutline(const Color &in color, float width)", NX_OBJ_LAST(textOutline), "A line round the letters; width 0 for none.");
         b.method("void setTextUnderline(bool on)", NX_OBJ_LAST(textUnderline), "A line under one-line text.");

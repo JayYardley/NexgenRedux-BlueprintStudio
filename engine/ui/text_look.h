@@ -13,7 +13,9 @@ namespace nx
         char font[96] = {};        // blank: the style's
         u32 size = 0;              // 0: the style's
         bool bold = false, italic = false, underline = false;
-        char quality = 0;          // 0 normal, 's' smooth (made twice the size), 'c' crisp (hard edges)
+        bool crisp = false;        // hard edges, for pixel fonts
+        u32 render = 0;            // glyphs made this many pixels high whatever the size drawn; 0: to match
+        u32 samples = 0;           // supersampling, 1 to 4; 0: the engine's setting
         Color shadow{ 0, 0, 0, 0 };    // its alpha is how strong it is
         float shadowX = 2, shadowY = 2;
         Color outline{ 0, 0, 0, 1 };
@@ -22,12 +24,11 @@ namespace nx
 
         bool setQuality(const char* name)
         {
-            if (strcmp(name, "normal") == 0) quality = 0;
-            else if (strcmp(name, "smooth") == 0) quality = 's';
-            else if (strcmp(name, "crisp") == 0) quality = 'c';
+            if (strcmp(name, "normal") == 0) crisp = false;
+            else if (strcmp(name, "crisp") == 0) crisp = true;
             else return false;
             return true;
         }
-        bool ownFace() const { return font[0] || size || bold || italic || quality; }
+        bool ownFace() const { return font[0] || size || bold || italic || crisp || render || samples; }
     };
 }

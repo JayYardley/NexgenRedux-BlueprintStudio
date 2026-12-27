@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- UMG text: each widget can have its own font, size, bold, italic, underline, quality (normal, smooth, crisp), a
+- UMG text: each widget can have its own font, size, bold, italic, underline, quality (normal or crisp), a
   shadow with its own colour, strength and distance, and an outline. All of it can also be changed while the game runs.
+- Text size and font render size are separate, and supersampling (1x to 4x) is built into the font renderer, on at
+  2x by default.
 - Drop a .ttf, .otf or .woff onto the desktop Studio and it is converted to the engine's font format, ready to pick.
 
 - UMG: copy and paste widgets within and between pages, five ready-made pieces (health and stamina bars, pause menu, dialogue box, settings, inventory grid), and wired events are marked.

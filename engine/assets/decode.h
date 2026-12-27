@@ -33,7 +33,17 @@ namespace nx
 
     // Draws every glyph of Latin-1 of an SSFN font (gzipped or not) at a pixel size into one image. When false, the
     // image holds nothing to free.
-    bool renderFont(const u8* data, size_t size, u32 pixels, FontData& font, FontImage& image, u8 style = 0);
+    bool renderFont(const u8* data, size_t size, u32 pixels, FontData& font, FontImage& image, u8 style = 0, u32 samples = 1);
+
+    // How many times larger each way glyphs are drawn and averaged down: 1 to 4, as far as the renderer's largest
+    // size (192) allows. Hard-edged text is never averaged.
+    inline u32 fontSamples(u32 pixels, u8 style, u32 asked)
+    {
+        u32 n = asked < 1 ? 1 : asked > 4 ? 4 : asked;
+        if (style & 64) return 1;
+        while (n > 1 && pixels * n > 192) n--;
+        return n;
+    }
 
     // One character drawn into scratch, a square of cell by cell RGBA pixels, and the part of it with ink. False if the
     // font hasn't it; width 0 if it has no ink, as a space.
@@ -44,6 +54,8 @@ namespace nx
         float advance = 0;
     };
     bool cutGlyph(NxFont* source, u32 code, u8* scratch, u32 cell, GlyphCut& cut);
+    // cutGlyph from a font opened samples times larger, averaged down in place.
+    bool cutSampled(NxFont* source, u32 code, u8* scratch, u32 cell, u32 samples, GlyphCut& cut);
     // The inked part of a glyph cut, into an RGBA image at x, y: white with its shape in alpha, or in its own colours.
     void copyGlyph(const u8* scratch, u32 cell, const GlyphCut& cut, u8* image, u32 imageWidth, u32 x, u32 y, bool coloured);
     // The cell cutGlyph needs for a font made at a size.

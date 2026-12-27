@@ -1630,17 +1630,26 @@ A widget takes its font from its style. It can also have its own:
 
 ```json
 { "label": "LEVEL COMPLETE", "fontFile": "asset:font/title.sfn", "fontSize": 48, "bold": true, "italic": true,
-  "underline": true, "fontQuality": "smooth", "shadowColor": "#000000b0", "shadowX": 3, "shadowY": 3,
+  "underline": true, "renderSize": 96, "supersample": 4, "shadowColor": "#000000b0", "shadowX": 3, "shadowY": 3,
   "outlineColor": "#000000", "outlineWidth": 2 }
 ```
 
-`fontQuality` is `normal`, `smooth` (made at twice the size, up to size 95) or `crisp` (hard edges, for pixel fonts). The last
-two digits of a colour such as `shadowColor` are its strength. From script: `setFont`, `setFontQuality`, `setTextShadow`,
+How large the text is and how its glyphs are made are separate:
+
+- `fontSize` is how large it is on the screen.
+- `renderSize` is how many pixels high the glyphs are made (8 to 190). Left out, they match the screen. Set it higher for
+  text that grows, as in a Scale Box or an animation. Far above the size drawn it can shimmer, as there are no mipmaps.
+- `supersample` (1 to 4) draws each glyph that many times larger and averages it down, for cleaner edges. It costs load
+  time, not memory. Render size times supersampling goes no higher than 192, so large text gets less of it.
+
+The engine supersamples all fonts 2 times; `Assets::setFontSupersampling` changes that for fonts loaded afterwards.
+`fontQuality` is `normal` or `crisp` (hard edges, for pixel fonts, never supersampled). The last two digits of a colour
+such as `shadowColor` are its strength. From script: `setFont`, `setFontQuality`, `setFontRender`, `setTextShadow`,
 `setTextOutline` and `setTextUnderline`.
 
 In Blueprint Studio these are under a text widget's Basics. Drop a `.ttf`, `.otf` or `.woff` onto the desktop Studio to add
 a font: it is converted to SSFN with Western European letters. Check that the font's licence lets you ship it.
-Each size and weight used is its own picture in memory, and an outline draws the text nine times, so keep both few on the
+Each render size and weight used is its own picture in memory, and an outline draws the text nine times, so keep both few on the
 original Xbox.
 
 ## Shaders, bloom and grading

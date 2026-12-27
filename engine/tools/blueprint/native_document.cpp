@@ -1403,7 +1403,7 @@ namespace nx
                 const auto other=offset&&offset->at(1u-axis)?std::to_string(offset->at(1u-axis)->number()):std::string("0");
                 return setVisualWidgetProperty(id,widget,"offset",axis==0?value+","+other:other+","+value,error);
             }
-            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|backImage|fillImage|shineImage|frameImage|maskImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|bindTo|bindMax|fontFile|fontSize|bold|italic|underline|fontQuality|shadowColor|shadowX|shadowY|outlineColor|outlineWidth|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
+            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|backImage|fillImage|shineImage|frameImage|maskImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|bindTo|bindMax|fontFile|fontSize|bold|italic|underline|fontQuality|renderSize|supersample|shadowColor|shadowX|shadowY|outlineColor|outlineWidth|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
             if(property.empty()||property.find('|')!=std::string::npos||allowed.find("|"+property+"|")==std::string::npos)
             {error="Unsupported widget property.";return false;}
             if(property=="bindTo"&&!value.empty()&&!identifier(value)){error="Choose a variable of this screen.";return false;}
@@ -1496,7 +1496,7 @@ namespace nx
                 }
             }
             else if(value.empty()&&property!="text")item.remove(property.c_str());
-            else if(std::string("|fontFile|fontSize|bold|italic|underline|fontQuality|shadowColor|shadowX|shadowY|outlineColor|outlineWidth|").find("|"+property+"|")!=std::string::npos)
+            else if(std::string("|fontFile|fontSize|bold|italic|underline|fontQuality|renderSize|supersample|shadowColor|shadowX|shadowY|outlineColor|outlineWidth|").find("|"+property+"|")!=std::string::npos)
             {
                 bool lettered=false;
                 for(const char* kind:{"label","paragraph","button","toggle","field","choice","tabs","list"})lettered=lettered||item.find(kind);
@@ -1505,6 +1505,14 @@ namespace nx
                 {
                     if(value!="true"&&value!="false"){error="Use true or false.";return false;}
                     auto* field=item.put(property.c_str());if(!field)return false;field->setFlag(value=="true");
+                }
+                else if(property=="renderSize"||property=="supersample")
+                {
+                    char* end=nullptr;const double n=std::strtod(value.c_str(),&end);
+                    const bool render=property=="renderSize";
+                    if(end==value.c_str()||*end||std::floor(n)!=n||n<(render?8:1)||n>(render?190:4))
+                    {error=render?"Render size is 8 to 190 pixels.":"Supersampling is 1 to 4.";return false;}
+                    auto* field=item.put(property.c_str());if(!field)return false;field->setNumber(n);
                 }
                 else if(property=="fontSize"||property=="shadowX"||property=="shadowY"||property=="outlineWidth")
                 {
@@ -1517,7 +1525,7 @@ namespace nx
                 else
                 {
                     UiTextLook check;
-                    if(property=="fontQuality"&&!check.setQuality(value.c_str())){error="Use normal, smooth or crisp.";return false;}
+                    if(property=="fontQuality"&&!check.setQuality(value.c_str())){error="Use normal or crisp.";return false;}
                     if(property=="fontFile"&&value.rfind("asset:",0)!=0&&value.rfind("shared:",0)!=0&&value.rfind("engine:",0)!=0&&value.rfind("global:",0)!=0)
                     {error="Start the font name with asset: or shared:";return false;}
                     if(value.size()>95||!text(item,property.c_str(),value))return false;

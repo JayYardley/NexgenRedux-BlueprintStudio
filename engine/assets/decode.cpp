@@ -169,6 +169,47 @@ namespace nx
         return true;
     }
 
+    bool cutSampled(NxFont* source, u32 code, u8* scratch, u32 cell, u32 samples, GlyphCut& cut)
+    {
+        if (!cutGlyph(source, code, scratch, cell, cut)) return false;
+        if (samples <= 1) return true;
+        const float by = 1.0f / static_cast<float>(samples);
+        // The pen stays on a whole pixel of the smaller picture. What is read is never behind what is written.
+        const u32 shiftX = static_cast<u32>(cut.penX) % samples, shiftY = static_cast<u32>(cut.penY) % samples;
+        const u32 across = (cell - shiftX) / samples, down = (cell - shiftY) / samples;
+        u32 left = across, top = down, right = 0, bottom = 0;
+        for (u32 y = 0; y < down; y++)
+        {
+            for (u32 x = 0; x < across; x++)
+            {
+                u32 sum[4] = {};
+                for (u32 j = 0; j < samples; j++)
+                {
+                    const u8* in = scratch + ((static_cast<size_t>(y) * samples + shiftY + j) * cell + x * samples + shiftX) * 4;
+                    for (u32 i = 0; i < samples * 4; i++) sum[i & 3] += in[i];
+                }
+                u8* out = scratch + (static_cast<size_t>(y) * cell + x) * 4;
+                for (u32 k = 0; k < 4; k++) out[k] = static_cast<u8>((sum[k] + samples * samples / 2) / (samples * samples));
+                if (out[3])
+                {
+                    left = x < left ? x : left;
+                    right = x + 1 > right ? x + 1 : right;
+                    top = y < top ? y : top;
+                    bottom = y + 1 > bottom ? y + 1 : bottom;
+                }
+            }
+        }
+        cut.penX = static_cast<int>((static_cast<u32>(cut.penX) - shiftX) / samples);
+        cut.penY = static_cast<int>((static_cast<u32>(cut.penY) - shiftY) / samples);
+        cut.advance *= by;
+        const bool inked = right > left && bottom > top;
+        cut.left = inked ? left : 0;
+        cut.top = inked ? top : 0;
+        cut.width = inked ? right - left : 0;
+        cut.height = inked ? bottom - top : 0;
+        return true;
+    }
+
     void copyGlyph(const u8* scratch, u32 cell, const GlyphCut& cut, u8* image, u32 imageWidth, u32 x, u32 y, bool coloured)
     {
         for (u32 py = 0; py < cut.height; py++)
@@ -196,9 +237,12 @@ namespace nx
         }
     }
 
-    bool renderFont(const u8* data, size_t size, u32 pixels, FontData& font, FontImage& image, u8 style)
+    bool renderFont(const u8* data, size_t size, u32 pixels, FontData& font, FontImage& image, u8 style, u32 samples)
     {
-        NxFont* source = nx_font_open(data, size, static_cast<int>(pixels), style);
+        samples = fontSamples(pixels, style, samples);
+        const u32 drawn = pixels * samples;
+        font.samples = static_cast<u8>(samples);
+        NxFont* source = nx_font_open(data, size, static_cast<int>(drawn), style);
         font.style = style;
         if (source == nullptr)
         {
@@ -217,7 +261,7 @@ namespace nx
                 nx_font_kerning(source, found, pairs);
                 for (int i = 0; i < pairs; i++)
                 {
-                    kept[i] = KernPair{ found[i].left, found[i].right, static_cast<float>(found[i].amount) };
+                    kept[i] = KernPair{ found[i].left, found[i].right, static_cast<float>(found[i].amount) / static_cast<float>(samples) };
                 }
                 setKerning(font, kept, static_cast<u32>(pairs));
             }
@@ -226,7 +270,7 @@ namespace nx
         }
 
         // Every glyph gets the same cell, big enough for the largest.
-        const u32 cell = glyphCell(pixels);
+        const u32 cell = glyphCell(drawn);
         u8* scratch = static_cast<u8*>(memAlloc(static_cast<size_t>(cell) * cell * 4, MemTag::UI));
         bool ok = scratch != nullptr;
 
@@ -257,7 +301,7 @@ namespace nx
                 Glyph& g = font.glyphs[i];
                 g = Glyph();
                 GlyphCut cut;
-                if (!cutGlyph(source, code, scratch, cell, cut))
+                if (!cutSampled(source, code, scratch, cell, samples, cut))
                 {
                     continue;
                 }

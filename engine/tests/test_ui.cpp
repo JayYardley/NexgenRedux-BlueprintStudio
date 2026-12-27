@@ -388,11 +388,24 @@ NX_TEST(uiTextHasItsOwnFontShadowAndOutline)
 {
     Rig w;
     NX_EXPECT(openPage(w, "Widget@ a = Ui::root.label(\"Hello\"); a.id = \"a\"; Widget@ b = Ui::root.label(\"Hello\"); b.id = \"b\";"
-        "note(\"ok\", b.setFont(\"\", 48, true, true) && b.setFontQuality(\"smooth\") ? \"yes\" : \"no\");"
+        "note(\"ok\", b.setFont(\"\", 48, true, true) && b.setFontRender(96, 4) ? \"yes\" : \"no\");"
         "note(\"bad\", b.setFontQuality(\"blurry\") || a.setFont(\"asset:missing.sfn\", 0) ? \"taken\" : \"refused\");"
         "b.setTextShadow(Color(0, 0, 0, 0.5f), 3, 4); b.setTextOutline(Color(1, 0, 0, 1), 2); b.setTextUnderline(true);"));
     NX_EXPECT(is(w, "ok", "yes") && is(w, "bad", "refused"));
     const Widget* a = named(w, "a"); const Widget* b = named(w, "b");
     NX_EXPECT(Ui::fontOf(*a) == a->style->font && Ui::fontOf(*b) != b->style->font && b->h > a->h * 1.5f);
     NX_EXPECT(b->textLook && b->textLook->shadowY == 4 && b->textLook->outlineWidth == 2 && b->textLook->underline);
+}
+
+NX_TEST(uiTextSizeAndRenderSizeAreSeparate)
+{
+    Rig w;
+    NX_EXPECT(openPage(w, "Widget@ a = Ui::root.label(\"Hello\"); a.id = \"a\"; a.setFont(\"\", 24); Widget@ b = Ui::root.label(\"Hello\"); b.id = \"b\"; b.setFont(\"\", 24);"
+        "b.setFontRender(96, 4);"));
+    const Widget* a = named(w, "a"); const Widget* b = named(w, "b");
+    const Asset* fa = Ui::fontOf(*a); const Asset* fb = Ui::fontOf(*b);
+    NX_EXPECT(fa && fb && fa != fb && fa->font && fb->font);
+    if (!fa || !fb || !fa->font || !fb->font) return;
+    // Four times the pixels inside, the same size outside.
+    NX_EXPECT(fb->font->pixels == 96 && fb->font->samples == 2 && fa->font->samples == 2 && b->h > a->h * 0.9f && b->h < a->h * 1.1f);
 }

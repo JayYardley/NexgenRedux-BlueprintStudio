@@ -173,6 +173,7 @@ Loading. Names start with `asset:` for the screen's own files, `shared:` for tho
 | `uint Assets::get_soundKilobytes() property` | Memory that sounds take. |
 | `uint Assets::get_soundBudgetKilobytes() property` | Memory that sounds may take. |
 | `Font@ Assets::font(const string &in name, uint size)` | A font at a size in design units: an SSFN font, drawn sharp at any size; or a BMFont .fnt, with its one picture beside it, as BMFont, Hiero and Littera make them, its line that many units high (0 as it was drawn). |
+| `void Assets::setFontSupersampling(uint samples)` | Fonts loaded from now on are drawn this many times larger each way and averaged down, 1 to 4; 2 at the start. |
 | `Font@ Assets::imageFont(const string &in name, const string &in glyphs, uint size = 0, uint spacing = 1)` | A font drawn in a picture, as pixel art often is: its glyphs side by side in the order given, with a column of the top left pixel's colour between each. Its letters as tall as the picture, or size units, with a quarter of that between lines; spacing is the pixels between letters. Draw it with FilterNearest to keep it sharp. Its own colours are kept, tinted by the text's colour, so white shows them as they are. |
 | `uint Assets::get_inUse() property` | Assets that something is holding. |
 | `uint Assets::get_warm() property` | Assets kept ready though nothing holds them. |
@@ -1652,7 +1653,8 @@ Is told which of a dialog's buttons was pressed, or -1.
 | `void set_color(const Color &in) property` | Changes it. |
 | `void set_picture(Texture@+) property` | The picture of an image, or in a button. |
 | `bool setFont(const string &in file, int size, bool bold = false, bool italic = false)` | Its own font such as "asset:title.sfn" (blank: the style's), size (0: the style's), bold and italic. |
-| `bool setFontQuality(const string &in quality)` | normal, smooth or crisp. |
+| `bool setFontQuality(const string &in quality)` | normal or crisp. |
+| `bool setFontRender(int size, int supersample = 0)` | How its glyphs are made, apart from how large they are drawn. |
 | `void setTextShadow(const Color &in color, float x = 2, float y = 2)` | The color's alpha is how strong; a clear color turns it off. |
 | `void setTextOutline(const Color &in color, float width)` | A line round the letters; 0 for none. |
 | `void setTextUnderline(bool on)` | A line under one-line text. |

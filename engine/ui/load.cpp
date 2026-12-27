@@ -448,7 +448,7 @@ namespace nx
             if (strcmp(key, "fontQuality") == 0)
             {
                 known = true;
-                if (!w->lettering().setQuality(p.text())) { fail(file, p.line(), "isn't normal, smooth or crisp", p.text()); return nullptr; }
+                if (!w->lettering().setQuality(p.text())) { fail(file, p.line(), "isn't normal or crisp", p.text()); return nullptr; }
             }
             if (strcmp(key, "shadowColor") == 0 || strcmp(key, "outlineColor") == 0)
             {
@@ -456,6 +456,8 @@ namespace nx
                 UiTextLook& t = w->lettering();
                 if (!m_theme.readColor(p, key[0] == 's' ? t.shadow : t.outline, file)) return nullptr;
             }
+            if (strcmp(key, "renderSize") == 0) { w->lettering().render = static_cast<u32>(p.number() < 0 ? 0 : p.number() > 190 ? 190 : p.number()); known = true; }
+            if (strcmp(key, "supersample") == 0) { w->lettering().samples = static_cast<u32>(p.number() < 0 ? 0 : p.number() > 4 ? 4 : p.number()); known = true; }
             if (strcmp(key, "shadowX") == 0) { w->lettering().shadowX = p.number(); known = true; }
             if (strcmp(key, "shadowY") == 0) { w->lettering().shadowY = p.number(); known = true; }
             if (strcmp(key, "outlineWidth") == 0) { w->lettering().outlineWidth = p.number(); known = true; }

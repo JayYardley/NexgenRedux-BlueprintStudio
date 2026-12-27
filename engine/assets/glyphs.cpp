@@ -262,13 +262,13 @@ namespace nx
             if (e->source == nullptr && !e->unreadable)
             {
                 FileData file;
-                e->cell = glyphCell(font->pixels);
+                e->cell = glyphCell(font->pixels * font->samples);
                 e->scratch = static_cast<u8*>(memAlloc(static_cast<size_t>(e->cell) * e->cell * 4, MemTag::UI));
                 if (e->scratch && m_platform->readFile(font->path, file, MemTag::UI))
                 {
                     // An SSFN font that isn't gzipped is read where it is, so it is kept.
                     e->file = file.data;
-                    e->source = nx_font_open(file.data, file.size, static_cast<int>(font->pixels), font->style);
+                    e->source = nx_font_open(file.data, file.size, static_cast<int>(font->pixels * font->samples), font->style);
                     file.data = nullptr;
                     file.size = 0;
                 }
@@ -279,7 +279,7 @@ namespace nx
                 }
             }
             GlyphCut cut;
-            if (e->source == nullptr || !cutGlyph(e->source, code, e->scratch, e->cell, cut))
+            if (e->source == nullptr || !cutSampled(e->source, code, e->scratch, e->cell, font->samples, cut))
             {
                 continue;   // not in the font: '?'
             }
@@ -291,9 +291,10 @@ namespace nx
                 const u32 w = cut.width, h = cut.height;
                 if (e->pixels == nullptr)
                 {
-                    e->width = powerOfTwo(e->cell * 4 > 256 ? e->cell * 4 : 256);
+                    const u32 room = glyphCell(font->pixels);
+                    e->width = powerOfTwo(room * 4 > 256 ? room * 4 : 256);
                     e->width = e->width > gpu::kMaxTextureSize ? gpu::kMaxTextureSize : e->width;
-                    e->height = powerOfTwo(e->cell * 2);
+                    e->height = powerOfTwo(room * 2);
                     e->pixels = static_cast<u8*>(memAlloc(static_cast<size_t>(e->width) * e->height * 4, MemTag::UI));
                     if (e->pixels == nullptr)
                     {
