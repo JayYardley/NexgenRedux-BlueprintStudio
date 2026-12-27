@@ -839,8 +839,21 @@ namespace nx
         return true;
     }
 
-    Asset* Assets::font(const char* path, u32 size)
+    Asset* Assets::font(const char* wanted, u32 size)
     {
+        // "name.sfn#bis": bold, italic, smooth (made twice the size) or c for crisp.
+        char path[160];
+        snprintf(path, sizeof(path), "%s", wanted);
+        u8 style = 0;
+        bool smooth = false;
+        char flags[8] = {};
+        if (char* mark = strrchr(path, '#'))
+        {
+            snprintf(flags, sizeof(flags), "%s", mark + 1);
+            *mark = 0;
+            style = static_cast<u8>((strchr(flags, 'b') ? 1 : 0) | (strchr(flags, 'i') ? 2 : 0) | (strchr(flags, 'c') ? 64 : 0));
+            smooth = strchr(flags, 's') != nullptr;
+        }
         const size_t length = strlen(path);
         if (length > 4 && (strcmp(path + length - 4, ".fnt") == 0 || strcmp(path + length - 4, ".FNT") == 0))
         {
@@ -854,8 +867,8 @@ namespace nx
         u32 pixels = static_cast<u32>(static_cast<float>(size) * m_fontScale + 0.5f);
         pixels = pixels < 8 ? 8 : (pixels > 190 ? 190 : pixels);
         // Small glyphs come out better at twice the size, halved when drawn.
-        pixels = pixels < 20 ? pixels * 2 : pixels;
-        snprintf(key, sizeof(key), "%s@%u/%u", valid ? lower : "?", static_cast<unsigned>(size), static_cast<unsigned>(pixels));
+        pixels = pixels < 20 || (smooth && pixels <= 95) ? pixels * 2 : pixels;
+        snprintf(key, sizeof(key), "%s@%u/%u#%s", valid ? lower : "?", static_cast<unsigned>(size), static_cast<unsigned>(pixels), flags);
         const u64 hash = hashText(key);
         if (Asset* found = find(key, hash))
         {
@@ -863,7 +876,7 @@ namespace nx
         }
         Asset* asset = add(key, hash, AssetType::Font);
         m_stats.loads++;
-        if (!valid || !loadFont(*asset, clean, pixels))
+        if (!valid || !loadFont(*asset, clean, pixels, style))
         {
             NX_ERROR("cannot load font %s", path);
             fail(*asset);
@@ -875,7 +888,7 @@ namespace nx
         return asset;
     }
 
-    bool Assets::loadFont(Asset& asset, const char* path, u32 size)
+    bool Assets::loadFont(Asset& asset, const char* path, u32 size, u8 style)
     {
         FileData file;
         if (!m_platform->readFile(path, file, MemTag::Texture))
@@ -885,7 +898,7 @@ namespace nx
         FontMaking making(*m_device);
         FontData* font = making.get();
         FontImage image;
-        if (font == nullptr || !renderFont(file.data, file.size, size, *font, image))
+        if (font == nullptr || !renderFont(file.data, file.size, size, *font, image, style))
         {
             return false;
         }

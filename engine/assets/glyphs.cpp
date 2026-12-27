@@ -268,7 +268,7 @@ namespace nx
                 {
                     // An SSFN font that isn't gzipped is read where it is, so it is kept.
                     e->file = file.data;
-                    e->source = nx_font_open(file.data, file.size, static_cast<int>(font->pixels));
+                    e->source = nx_font_open(file.data, file.size, static_cast<int>(font->pixels), font->style);
                     file.data = nullptr;
                     file.size = 0;
                 }

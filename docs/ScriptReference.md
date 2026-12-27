@@ -1651,6 +1651,11 @@ Is told which of a dialog's buttons was pressed, or -1.
 | `Color get_color() const property` | Multiplies its picture, or its text. |
 | `void set_color(const Color &in) property` | Changes it. |
 | `void set_picture(Texture@+) property` | The picture of an image, or in a button. |
+| `bool setFont(const string &in file, int size, bool bold = false, bool italic = false)` | Its own font such as "asset:title.sfn" (blank: the style's), size (0: the style's), bold and italic. |
+| `bool setFontQuality(const string &in quality)` | normal, smooth or crisp. |
+| `void setTextShadow(const Color &in color, float x = 2, float y = 2)` | The color's alpha is how strong; a clear color turns it off. |
+| `void setTextOutline(const Color &in color, float width)` | A line round the letters; 0 for none. |
+| `void setTextUnderline(bool on)` | A line under one-line text. |
 | `bool setMeterPicture(const string &in layer, const string &in picture)` | A progress meter's picture, such as "asset:liquid.png": layer back, fill, shine, frame or mask. Blank takes it away. |
 | `bool setMeterFill(const string &in mode)` | right, left, up, down, center, radial or radialBack. |
 | `bool setMeterShine(const string &in blend, float speed)` | add, alpha, multiply, screen, lighten or darken, drifting that many widths a second. |

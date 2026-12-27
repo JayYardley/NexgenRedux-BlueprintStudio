@@ -545,6 +545,18 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT XBOXOG AND NOT XBOX360 AND NOT CMAKE_SYSTEM_
   nx_options(cook)
   nx_no_warnings(tools/cook/third_party.c)
 
+  # The Studio imports TrueType fonts with the cook tool's converter.
+  add_library(nx_studio_font STATIC tools/blueprint/font_import.cpp tools/cook/font.cpp tools/cook/font_bitmaps.cpp tools/cook/woff2.cpp tools/cook/third_party.c)
+  target_link_libraries(nx_studio_font PUBLIC nx_assets nx_vorbisenc nx_brotli)
+  nx_options(nx_studio_font)
+  nx_no_warnings(tools/cook/third_party.c)
+  foreach(_studio blueprint_studio)
+    if(TARGET ${_studio})
+      target_link_libraries(${_studio} PRIVATE nx_studio_font)
+      target_compile_definitions(${_studio} PRIVATE NX_STUDIO_FONT_IMPORT=1)
+    endif()
+  endforeach()
+
   enable_testing()
   add_executable(nx_tests tests/main.cpp tests/test_base.cpp tests/test_gpu_null.cpp tests/test_audio.cpp tests/test_services.cpp tests/test_script.cpp tests/test_engine.cpp tests/test_scene.cpp tests/test_space.cpp tests/test_ui.cpp tests/test_net.cpp tests/test_video.cpp tests/test_ftp.cpp tests/test_json.cpp tests/test_import.cpp tests/test_love.cpp)
   target_link_libraries(nx_tests PRIVATE nx_screens)
@@ -557,6 +569,8 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT XBOXOG AND NOT XBOX360 AND NOT CMAKE_SYSTEM_
   target_link_libraries(nx_blueprint_tests PRIVATE nx_screens)
   if(NX_PLATFORM MATCHES "^(win32|linux|macos)$")
     nx_studio_workspace(nx_blueprint_tests)
+    target_link_libraries(nx_blueprint_tests PRIVATE nx_studio_font)
+    target_compile_definitions(nx_blueprint_tests PRIVATE NX_STUDIO_FONT_IMPORT=1)
   endif()
   target_compile_definitions(nx_blueprint_tests PRIVATE NX_MEDIA="${NX_MEDIA}" NX_BP_BOUNCE_PROJECT="${CMAKE_CURRENT_SOURCE_DIR}/tools/blueprint/examples/bouncing-sphere.bp.json")
   nx_options(nx_blueprint_tests)

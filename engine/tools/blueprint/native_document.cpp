@@ -1,3 +1,4 @@
+#include "ui/text_look.h"
 #include "ui/screen_rules.h"
 #include "ui/meter.h"
 #include "tools/blueprint/native_document.h"
@@ -1402,7 +1403,7 @@ namespace nx
                 const auto other=offset&&offset->at(1u-axis)?std::to_string(offset->at(1u-axis)->number()):std::string("0");
                 return setVisualWidgetProperty(id,widget,"offset",axis==0?value+","+other:other+","+value,error);
             }
-            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|backImage|fillImage|shineImage|frameImage|maskImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|bindTo|bindMax|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
+            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|backImage|fillImage|shineImage|frameImage|maskImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|bindTo|bindMax|fontFile|fontSize|bold|italic|underline|fontQuality|shadowColor|shadowX|shadowY|outlineColor|outlineWidth|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
             if(property.empty()||property.find('|')!=std::string::npos||allowed.find("|"+property+"|")==std::string::npos)
             {error="Unsupported widget property.";return false;}
             if(property=="bindTo"&&!value.empty()&&!identifier(value)){error="Choose a variable of this screen.";return false;}
@@ -1495,6 +1496,33 @@ namespace nx
                 }
             }
             else if(value.empty()&&property!="text")item.remove(property.c_str());
+            else if(std::string("|fontFile|fontSize|bold|italic|underline|fontQuality|shadowColor|shadowX|shadowY|outlineColor|outlineWidth|").find("|"+property+"|")!=std::string::npos)
+            {
+                bool lettered=false;
+                for(const char* kind:{"label","paragraph","button","toggle","field","choice","tabs","list"})lettered=lettered||item.find(kind);
+                if(!lettered){error="Only widgets with text have font settings.";return false;}
+                if(property=="bold"||property=="italic"||property=="underline")
+                {
+                    if(value!="true"&&value!="false"){error="Use true or false.";return false;}
+                    auto* field=item.put(property.c_str());if(!field)return false;field->setFlag(value=="true");
+                }
+                else if(property=="fontSize"||property=="shadowX"||property=="shadowY"||property=="outlineWidth")
+                {
+                    char* end=nullptr;const double n=std::strtod(value.c_str(),&end);
+                    const bool size=property=="fontSize",line=property=="outlineWidth";
+                    if(end==value.c_str()||*end||!std::isfinite(n)||n<(size?4:line?0:-100)||n>(size?160:line?16:100))
+                    {error=size?"Text size is 4 to 160.":line?"Outline width is 0 to 16.":"Shadow distance is -100 to 100.";return false;}
+                    auto* field=item.put(property.c_str());if(!field)return false;field->setNumber(n);
+                }
+                else
+                {
+                    UiTextLook check;
+                    if(property=="fontQuality"&&!check.setQuality(value.c_str())){error="Use normal, smooth or crisp.";return false;}
+                    if(property=="fontFile"&&value.rfind("asset:",0)!=0&&value.rfind("shared:",0)!=0&&value.rfind("engine:",0)!=0&&value.rfind("global:",0)!=0)
+                    {error="Start the font name with asset: or shared:";return false;}
+                    if(value.size()>95||!text(item,property.c_str(),value))return false;
+                }
+            }
             else if(property=="bindTo"||property=="bindMax")
             {
                 const bool meter=item.find("progress");

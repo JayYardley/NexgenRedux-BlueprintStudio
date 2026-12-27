@@ -136,16 +136,12 @@ namespace nx
 
     void Ui::drawText(Canvas& c, const Widget& w, const char* text, float x, float y, float width, float height, const Color& color, Align align)
     {
-        if (w.style == nullptr || w.style->font == nullptr || *text == 0)
+        const Asset* face = fontOf(w);
+        if (face == nullptr || *text == 0)
         {
             return;
         }
-        const Asset& font = *w.style->font;
-        if (w.wrap)
-        {
-            c.paragraph(font, text, x, y, width, color, align);
-            return;
-        }
+        const Asset& font = *face;
         u32 lines = 1;
         for (const char* p = text; *p; p++)
         {
@@ -153,8 +149,37 @@ namespace nx
         }
         // The font's line is taller below the letters than above them.
         const float tall = lineHeight(w) * static_cast<float>(lines);
-        const float top = y + (height - tall) * 0.5f;
-        c.text(font, text, align == Align::Center ? x + width * 0.5f : align == Align::Right ? x + width : x, top, color, align);
+        const float top = w.wrap ? y : y + (height - tall) * 0.5f;
+        const float at = align == Align::Center ? x + width * 0.5f : align == Align::Right ? x + width : x;
+        const auto pass = [&](float dx, float dy, const Color& ink)
+        {
+            if (w.wrap) c.paragraph(font, text, x + dx, y + dy, width, ink, align);
+            else c.text(font, text, at + dx, top + dy, ink, align);
+        };
+        if (const UiTextLook* t = w.textLook)
+        {
+            // Behind the letters: the shadow, then the outline, both fading with the text.
+            const float wide = t->outlineWidth;
+            if (t->shadow.a > 0.003f)
+            {
+                pass(t->shadowX, t->shadowY, { t->shadow.r, t->shadow.g, t->shadow.b, t->shadow.a * color.a });
+            }
+            if (wide > 0 && t->outline.a > 0.003f)
+            {
+                const Color ink{ t->outline.r, t->outline.g, t->outline.b, t->outline.a * color.a };
+                const float d = wide * 0.7071f;
+                const float around[8][2] = { { wide, 0 }, { -wide, 0 }, { 0, wide }, { 0, -wide }, { d, d }, { -d, d }, { d, -d }, { -d, -d } };
+                for (const auto& way : around) pass(way[0], way[1], ink);
+            }
+            if (t->underline && !w.wrap && lines == 1 && font.font)
+            {
+                const float length = m_canvas.measure(font, text).x;
+                const float left = align == Align::Center ? at - length * 0.5f : align == Align::Right ? at - length : at;
+                const float below = top + (font.font->ascent + 2) * font.font->scale;
+                c.rect(left, below, length, (lineHeight(w) > 16 ? lineHeight(w) * 0.06f : 1.0f), color);
+            }
+        }
+        pass(0, 0, color);
     }
 
     void Ui::drawField(Canvas& c, Widget& w, float x, float y)

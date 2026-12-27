@@ -33,7 +33,7 @@ namespace nx
 
     // Draws every glyph of Latin-1 of an SSFN font (gzipped or not) at a pixel size into one image. When false, the
     // image holds nothing to free.
-    bool renderFont(const u8* data, size_t size, u32 pixels, FontData& font, FontImage& image);
+    bool renderFont(const u8* data, size_t size, u32 pixels, FontData& font, FontImage& image, u8 style = 0);
 
     // One character drawn into scratch, a square of cell by cell RGBA pixels, and the part of it with ink. False if the
     // font hasn't it; width 0 if it has no ink, as a space.

@@ -185,7 +185,7 @@ static int fontFits(const unsigned char* data, size_t size)
     return 1;
 }
 
-NxFont* nx_font_open(const unsigned char* data, size_t size, int pixels)
+NxFont* nx_font_open(const unsigned char* data, size_t size, int pixels, int style)
 {
     NxFont* font = (NxFont*)fontRealloc(NULL, sizeof(NxFont));
     if (font == NULL)
@@ -204,7 +204,7 @@ NxFont* nx_font_open(const unsigned char* data, size_t size, int pixels)
         data = font->data;
     }
     if (!fontFits(data, size) || ssfn_load(&font->context, data) != SSFN_OK ||
-        ssfn_select(&font->context, SSFN_FAMILY_ANY, NULL, SSFN_STYLE_REGULAR | SSFN_STYLE_NOKERN | SSFN_STYLE_NOCACHE | SSFN_STYLE_NODEFGLYPH, pixels) != SSFN_OK)
+        ssfn_select(&font->context, SSFN_FAMILY_ANY, NULL, (style & (SSFN_STYLE_BOLD | SSFN_STYLE_ITALIC | SSFN_STYLE_NOAA)) | SSFN_STYLE_NOKERN | SSFN_STYLE_NOCACHE | SSFN_STYLE_NODEFGLYPH, pixels) != SSFN_OK)
     {
         nx_font_close(font);
         return NULL;

@@ -125,6 +125,17 @@ namespace nx
             if(key=="trailColor")return "Loss trail";
             if(key=="segments")return "Notches";
             if(key=="bindTo")return "Follows variable";
+            if(key=="fontFile")return "Font";
+            if(key=="fontSize")return "Text size";
+            if(key=="bold")return "Bold";
+            if(key=="italic")return "Italic";
+            if(key=="underline")return "Underline";
+            if(key=="fontQuality")return "Font quality";
+            if(key=="shadowColor")return "Shadow colour";
+            if(key=="shadowX")return "Shadow right";
+            if(key=="shadowY")return "Shadow down";
+            if(key=="outlineColor")return "Outline colour";
+            if(key=="outlineWidth")return "Outline width";
             if(key=="bindMax")return "Full at";
             if(key=="grow")return "Fill space";
             if(key=="self")return "Align";
@@ -4744,18 +4755,20 @@ namespace nx
         }
         constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow","construct","destruct"};
         constexpr const char* navigationDesignProps[]={"navUp","navDown","navLeft","navRight"};
-        constexpr const char* designProps[]={"text","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules","fillImage","backImage","frameImage","maskImage","shineImage","fillMode","shineBlend","lowColor","lowAt","trailColor","segments","shineSpeed","bindTo","bindMax"};
+        constexpr const char* designProps[]={"text","fontFile","fontSize","bold","italic","underline","fontQuality","shadowColor","shadowX","shadowY","outlineColor","outlineWidth","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules","fillImage","backImage","frameImage","maskImage","shineImage","fillMode","shineBlend","lowColor","lowAt","trailColor","segments","shineSpeed","bindTo","bindMax"};
         bool widgetInlineProperty(const std::string& p)
         {
             return p!="anchor"&&p!="style"&&p!="gridSlot"&&p!="padding"&&p!="offset";
         }
-        bool widgetBoolProperty(const std::string& p){return p=="visible"||p=="enabled"||p=="checked"||p=="wrap";}
+        bool widgetBoolProperty(const std::string& p){return p=="visible"||p=="enabled"||p=="checked"||p=="wrap"||p=="bold"||p=="italic"||p=="underline";}
         bool widgetBoolValue(JsonTree::Value item,const std::string& p){const auto f=item[p.c_str()];return f.exists()?f.flag():p=="visible"||p=="enabled"||(p=="wrap"&&item["paragraph"].exists());}
         std::vector<const char*> widgetChoiceOptions(const std::string& p)
         {
             if(p=="align"||p=="justify"||p=="self")return {"","start","center","end","stretch","spread"};
             if(p=="scaleMode")return {"","fit","down-only"};
             if(p=="fillMode")return {"","right","left","up","down","center","radial","radialBack"};
+            if(p=="fontQuality")return {"","normal","smooth","crisp"};
+            if(p=="fontFile")return {""};
             if(p=="shineBlend")return {"","add","screen","multiply","alpha","lighten","darken"};
             if(p=="fillImage"||p=="backImage"||p=="frameImage"||p=="maskImage"||p=="shineImage"||p=="bindTo")return {""};
             if(p=="anchor")return {"","top-left","top-center","top-right","middle-left","center","middle-right","bottom-left","bottom-center","bottom-right","stretch-x","stretch-y","stretch-both"};
@@ -4816,6 +4829,8 @@ namespace nx
             {
                 const std::string p=key;
                 if(p=="text")return hasText;
+                if(p=="fontFile"||p=="fontSize"||p=="bold"||p=="italic"||p=="underline"||p=="fontQuality"||p=="shadowColor"||p=="shadowX"||p=="shadowY"||p=="outlineColor"||p=="outlineWidth")
+                    return hasText||item["choice"].exists()||item["tabs"].exists()||item["list"].exists();
                 if(p=="gap"||p=="align"||p=="justify")return container;
                 if(p=="scaleMode")return item["scaleBox"].exists();
                 if(p=="value"||p=="low"||p=="high"||p=="step")return range;
@@ -5049,7 +5064,7 @@ namespace nx
     std::vector<std::string> BlueprintWorkspace::widgetChoices(const std::string& property) const
     {
         std::vector<std::string> out;
-        if(!property.ends_with("Image")&&property!="bindTo"){for(const char* one:widgetChoiceOptions(property))out.emplace_back(one);return out;}
+        if(!property.ends_with("Image")&&property!="bindTo"&&property!="fontFile"){for(const char* one:widgetChoiceOptions(property))out.emplace_back(one);return out;}
         out.emplace_back("");
         for(size_t i=m_widgetPictureFirst;i<m_widgetPictures.size()&&i<m_widgetPictureFirst+9;++i)out.push_back(m_widgetPictures[i]);
         if(property!="bindTo")out.emplace_back("?");
@@ -5798,9 +5813,11 @@ namespace nx
             };
             find(find,tree.root());if(!selected.exists())return;
             if(widgetBoolProperty(m_visualProperty)){m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,m_visualProperty,widgetBoolValue(selected,m_visualProperty)?"false":"true",m_status);return;}
-            if(m_visualProperty=="lowColor"||m_visualProperty=="trailColor")
+            if(m_visualProperty=="lowColor"||m_visualProperty=="trailColor"||m_visualProperty=="shadowColor"||m_visualProperty=="outlineColor")
             {
-                const auto old=themePickerColor(selected[m_visualProperty.c_str()].text());
+                const std::string set=selected[m_visualProperty.c_str()].text();
+                // An unset shadow or outline starts black, at a strength that reads as one.
+                const auto old=themePickerColor(set.empty()&&m_visualProperty=="shadowColor"?"#000000b0":set.empty()&&m_visualProperty=="outlineColor"?"#000000ff":set.c_str());
                 startRGB(themePickerHex(old).substr(0,6),true,old.a);m_visualInput=40;s.input->setTyping(false);return;
             }
             if(m_visualProperty.ends_with("Image"))
@@ -5809,6 +5826,14 @@ namespace nx
                 if(blueprintListAssets(*s.platform,m_document.assetRoot,assetScreen(),files,why))
                     for(const auto& file:files)if(file.ends_with(".png")||file.ends_with(".jpg")||file.ends_with(".jpeg")||file.ends_with(".dds")||file.ends_with(".tga")||file.ends_with(".bmp"))m_widgetPictures.push_back("asset:"+file);
                 m_status=m_widgetPictures.empty()?"No pictures yet. Import some in the Content drawer.":"Pick a picture. Scroll for more.";
+            }
+            if(m_visualProperty=="fontFile")
+            {
+                m_widgetPictures.clear();m_widgetPictureFirst=0;std::vector<std::string> files;std::string why;
+                if(blueprintListAssets(*s.platform,m_document.assetRoot,assetScreen(),files,why))
+                    for(const auto& file:files)if(file.ends_with(".sfn")||file.ends_with(".fnt"))m_widgetPictures.push_back("asset:"+file);
+                m_widgetPictures.push_back("engine:freesans.sfn");
+                m_status="Pick a font. To add your own, drop a .ttf or .otf onto the window.";
             }
             if(m_visualProperty=="bindTo")
             {
@@ -14559,6 +14584,12 @@ namespace nx
         if (!m_outputOpen && !m_classSearch && m_classEditKey.empty() && !m_tileActive && !m_marquee && !m_drag && !m_layoutDragging && !m_layoutMenu && !m_pinMenu && !m_pinDrag && !m_quickDrag && !m_quickMenu && !m_focus && !m_browsing && s.platform->takeDropped(dropped))
         {
             if(m_audioEditor)m_status="Close audio synthesis before importing files.";
+            else if(const auto to=blueprintAssetImportPath(dropped);to.starts_with("font/"))
+            {
+                // A font can be dropped anywhere, the designer included; it is then in the Font list.
+                importAsset(s,dropped);
+                if(m_status.starts_with("Imported ")){m_status+=". Pick it under Font on any text widget.";releaseWidgetPreview();}
+            }
             else if(m_assetBrowser&&m_assetLibrary)m_status="Switch to Media before importing files.";
             else if(m_assetBrowser)importAsset(s,dropped);
             else if(blueprintFileName(dropped)||blueprintPackageName(dropped))openFile(s,dropped,false);

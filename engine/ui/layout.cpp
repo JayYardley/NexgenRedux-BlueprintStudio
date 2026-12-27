@@ -102,19 +102,20 @@ namespace nx
 
     float Ui::lineHeight(const Widget& w) const
     {
-        const Asset* font = w.style ? w.style->font : nullptr;
+        const Asset* font = fontOf(w);
         return font && font->font ? font->font->lineHeight * font->font->scale : 24;
     }
 
     float Ui::textWidth(const Widget& w, const char* text) const
     {
-        return w.style && w.style->font ? m_canvas.measure(*w.style->font, text).x : 0;
+        const Asset* font = fontOf(w);
+        return font ? m_canvas.measure(*font, text).x : 0;
     }
 
     float Ui::textHeight(const Widget& w, float width) const
     {
         const float line = lineHeight(w);
-        if (!w.wrap || w.style == nullptr || w.style->font == nullptr)
+        if (!w.wrap || fontOf(w) == nullptr)
         {
             u32 lines = 1;
             for (const char* p = shown(w); *p; p++)
@@ -123,7 +124,7 @@ namespace nx
             }
             return line * static_cast<float>(lines);
         }
-        return m_canvas.paragraphHeight(*w.style->font, shown(w), width);
+        return m_canvas.paragraphHeight(*fontOf(w), shown(w), width);
     }
 
     u32 Ui::gridColumns(const Widget& w, float inner) const

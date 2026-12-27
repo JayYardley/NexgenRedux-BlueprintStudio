@@ -440,6 +440,25 @@ namespace nx
                 if (strcmp(key, "shineSpeed") == 0) { w->textured().shineSpeed = p.number(); known = true; }
                 if (strcmp(key, "segments") == 0) { w->textured().segments = static_cast<int>(p.number()); known = true; }
             }
+            if (strcmp(key, "fontFile") == 0) { snprintf(w->lettering().font, sizeof(w->lettering().font), "%s", p.text()); known = true; }
+            if (strcmp(key, "fontSize") == 0) { w->lettering().size = static_cast<u32>(p.number() < 4 ? 4 : p.number() > 160 ? 160 : p.number()); known = true; }
+            if (strcmp(key, "bold") == 0) { w->lettering().bold = p.flag(); known = true; }
+            if (strcmp(key, "italic") == 0) { w->lettering().italic = p.flag(); known = true; }
+            if (strcmp(key, "underline") == 0) { w->lettering().underline = p.flag(); known = true; }
+            if (strcmp(key, "fontQuality") == 0)
+            {
+                known = true;
+                if (!w->lettering().setQuality(p.text())) { fail(file, p.line(), "isn't normal, smooth or crisp", p.text()); return nullptr; }
+            }
+            if (strcmp(key, "shadowColor") == 0 || strcmp(key, "outlineColor") == 0)
+            {
+                known = true;
+                UiTextLook& t = w->lettering();
+                if (!m_theme.readColor(p, key[0] == 's' ? t.shadow : t.outline, file)) return nullptr;
+            }
+            if (strcmp(key, "shadowX") == 0) { w->lettering().shadowX = p.number(); known = true; }
+            if (strcmp(key, "shadowY") == 0) { w->lettering().shadowY = p.number(); known = true; }
+            if (strcmp(key, "outlineWidth") == 0) { w->lettering().outlineWidth = p.number(); known = true; }
             // Blueprint Studio turns these into script when it compiles; nothing to do here.
             if (strcmp(key, "bindTo") == 0 || strcmp(key, "bindMax") == 0) known = true;
             if (strcmp(key, "screenRules") == 0)
@@ -577,6 +596,7 @@ namespace nx
             }
         }
         if(v["offset"].exists()&&w->anchor<0){fail(file,v.line(),"requires an anchor","offset");return nullptr;}
+        if (w->textLook && !applyFont(*w)) NX_WARN("%s: a widget's own font can't be loaded; it uses its style's", file);
         touch();
         return w;
     }

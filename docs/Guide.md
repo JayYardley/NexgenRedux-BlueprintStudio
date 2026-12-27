@@ -1624,6 +1624,25 @@ style writes out (`"focused": { "text": "#ffffff" }`) is checked as well as thos
 Fix button: that colour lighter or darker, its hue kept, by the least that passes. It writes only the colours into the file, so
 its comments and styles stay. `nexgen-cook --theme shared/theme.json` opens it at once.
 
+### A widget's own lettering
+
+A widget takes its font from its style. It can also have its own:
+
+```json
+{ "label": "LEVEL COMPLETE", "fontFile": "asset:font/title.sfn", "fontSize": 48, "bold": true, "italic": true,
+  "underline": true, "fontQuality": "smooth", "shadowColor": "#000000b0", "shadowX": 3, "shadowY": 3,
+  "outlineColor": "#000000", "outlineWidth": 2 }
+```
+
+`fontQuality` is `normal`, `smooth` (made at twice the size, up to size 95) or `crisp` (hard edges, for pixel fonts). The last
+two digits of a colour such as `shadowColor` are its strength. From script: `setFont`, `setFontQuality`, `setTextShadow`,
+`setTextOutline` and `setTextUnderline`.
+
+In Blueprint Studio these are under a text widget's Basics. Drop a `.ttf`, `.otf` or `.woff` onto the desktop Studio to add
+a font: it is converted to SSFN with Western European letters. Check that the font's licence lets you ship it.
+Each size and weight used is its own picture in memory, and an outline draws the text nine times, so keep both few on the
+original Xbox.
+
 ## Shaders, bloom and grading
 
 ```cpp

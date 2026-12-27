@@ -196,9 +196,10 @@ namespace nx
         }
     }
 
-    bool renderFont(const u8* data, size_t size, u32 pixels, FontData& font, FontImage& image)
+    bool renderFont(const u8* data, size_t size, u32 pixels, FontData& font, FontImage& image, u8 style)
     {
-        NxFont* source = nx_font_open(data, size, static_cast<int>(pixels));
+        NxFont* source = nx_font_open(data, size, static_cast<int>(pixels), style);
+        font.style = style;
         if (source == nullptr)
         {
             return false;

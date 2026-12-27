@@ -28,6 +28,7 @@ namespace nx
     {
         if(scriptInstance){scriptInstance->Release();scriptInstance=nullptr;}
         delete meter;
+        delete textLook;
         for (Widget* child : children)
         {
             child->parent = nullptr;
@@ -48,6 +49,11 @@ namespace nx
         {
             assets.release(image);
             image = nullptr;
+        }
+        if (textLook && textLook->face)
+        {
+            assets.release(textLook->face);
+            textLook->face = nullptr;
         }
         if (meter)
         {
@@ -417,6 +423,43 @@ namespace nx
         w.style = m_theme.find(w.styleName);
         w.lookReady = false;
         m_dirty = true;
+        if (w.textLook) applyFont(w);
+    }
+
+    const Asset* Ui::fontOf(const Widget& w)
+    {
+        const Asset* own = w.textLook ? w.textLook->face : nullptr;
+        if (own && own->font) return own;
+        return w.style ? w.style->font : nullptr;
+    }
+
+    bool Ui::applyFont(Widget& w)
+    {
+        if (!w.textLook) return true;
+        UiTextLook& t = *w.textLook;
+        Asset* previous = t.face;
+        t.face = nullptr;
+        m_dirty = true;
+        bool ok = true;
+        const Asset* styled = w.style ? w.style->font : nullptr;
+        if (t.ownFace() && (t.font[0] || (styled && styled->font)))
+        {
+            char path[192] = {};
+            if (t.font[0]) ok = Theme::path(m_folder, t.font, path, sizeof(path));
+            else snprintf(path, sizeof(path), "%s", styled->font->path);
+            if (ok)
+            {
+                char full[208];
+                const char quality[2] = { t.quality, 0 };
+                snprintf(full, sizeof(full), "%s#%s%s%s", path, t.bold ? "b" : "", t.italic ? "i" : "", quality);
+                Asset* made = m_assets.font(full, t.size ? t.size : w.style ? w.style->size : 24);
+                ok = made && made->font;
+                if (ok) t.face = made;
+                else if (made) m_assets.release(made);
+            }
+        }
+        if (previous) m_assets.release(previous);
+        return ok;
     }
 
     // Nothing may be left that points at it.

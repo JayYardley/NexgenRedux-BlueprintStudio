@@ -158,6 +158,32 @@ namespace nx
         {
             if (w->kind == WidgetKind::Progress) w->textured().segments = count;
         }
+        // A widget's lettering, changed while the game runs.
+        bool textFont(const std::string& file, int size, bool bold, bool italic, Widget* w)
+        {
+            if (!w->ui) return false;
+            UiTextLook& t = w->lettering();
+            snprintf(t.font, sizeof(t.font), "%s", file.c_str());
+            t.size = size <= 0 ? 0u : static_cast<u32>(size < 4 ? 4 : size > 160 ? 160 : size);
+            t.bold = bold;
+            t.italic = italic;
+            return w->ui->applyFont(*w);
+        }
+        bool textQuality(const std::string& quality, Widget* w)
+        {
+            return w->ui && w->lettering().setQuality(quality.c_str()) && w->ui->applyFont(*w);
+        }
+        void textShadow(const Color& color, float x, float y, Widget* w)
+        {
+            UiTextLook& t = w->lettering();
+            t.shadow = color; t.shadowX = x; t.shadowY = y;
+        }
+        void textOutline(const Color& color, float width, Widget* w)
+        {
+            UiTextLook& t = w->lettering();
+            t.outline = color; t.outlineWidth = width;
+        }
+        void textUnderline(bool on, Widget* w) { w->lettering().underline = on; }
         void giveImage(const TextureRef* t, Widget* w)
         {
             if (t)
@@ -671,6 +697,11 @@ namespace nx
         b.method("Color get_color() const property", NX_OBJ_LAST(getField<&Widget::color>), "Multiplies its picture, or its text.");
         b.method("void set_color(const Color &in) property", NX_OBJ_LAST(setField<&Widget::color>), "Changes it.");
         b.method("void set_picture(Texture@+) property", NX_OBJ_LAST(giveImage), "The picture of an image, or in a button.");
+        b.method("bool setFont(const string &in file, int size, bool bold = false, bool italic = false)", NX_OBJ_LAST(textFont), "Its own font such as asset:title.sfn (blank: the style's), size (0: the style's), bold and italic. False if the font can't be loaded.");
+        b.method("bool setFontQuality(const string &in quality)", NX_OBJ_LAST(textQuality), "normal, smooth (made at twice the size) or crisp (hard edges).");
+        b.method("void setTextShadow(const Color &in color, float x = 2, float y = 2)", NX_OBJ_LAST(textShadow), "A shadow that far right and down; the color's alpha is how strong. A clear color turns it off.");
+        b.method("void setTextOutline(const Color &in color, float width)", NX_OBJ_LAST(textOutline), "A line round the letters; width 0 for none.");
+        b.method("void setTextUnderline(bool on)", NX_OBJ_LAST(textUnderline), "A line under one-line text.");
         b.method("bool setMeterPicture(const string &in layer, const string &in picture)", NX_OBJ_LAST(meterPicture), "Gives a progress meter a picture such as asset:liquid.png: layer back, fill, shine, frame or mask; blank takes it away. False if it is not a meter or the names are wrong.");
         b.method("bool setMeterFill(const string &in mode)", NX_OBJ_LAST(meterFillMode), "Which way a meter fills: right, left, up, down, center, radial or radialBack.");
         b.method("bool setMeterShine(const string &in blend, float speed)", NX_OBJ_LAST(meterShine), "How the shine mixes (add, alpha, multiply, screen, lighten, darken) and how many widths a second it drifts.");

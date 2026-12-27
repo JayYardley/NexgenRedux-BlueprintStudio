@@ -8423,3 +8423,37 @@ NX_TEST(nativeWidgetsCopyBetweenPagesAndKeepFreeNames)
     NX_EXPECT(!doc.pasteVisualWidget(second,"",std::string(),false,created,error)&&!error.empty());
 }
 #endif
+
+NX_TEST(nativeWidgetsHaveFontSettingsAndImportTrueType)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    BlueprintDocument doc;std::string error,page,created;
+    NX_EXPECT(doc.createVisualAsset("widget",page,error));
+    NX_EXPECT(doc.pasteVisualWidget(page,"",R"([{"id":"title","label":"Title"},{"id":"bar","progress":1}])",false,created,error));
+    const std::pair<const char*,const char*> set[]={{"fontSize","40"},{"bold","true"},{"italic","true"},{"underline","true"},{"fontQuality","crisp"},
+        {"shadowColor","#00000080"},{"shadowX","-3"},{"shadowY","5"},{"outlineColor","#ff0000ff"},{"outlineWidth","2"},{"fontFile","engine:freesans.sfn"}};
+    for(const auto& one:set)NX_EXPECT(doc.setVisualWidgetProperty(page,"title",one.first,one.second,error));
+    NX_EXPECT(!doc.setVisualWidgetProperty(page,"title","fontSize","900",error));
+    NX_EXPECT(!doc.setVisualWidgetProperty(page,"title","fontQuality","blurry",error));
+    NX_EXPECT(!doc.setVisualWidgetProperty(page,"title","fontFile","title.ttf",error));
+    NX_EXPECT(!doc.setVisualWidgetProperty(page,"bar","bold","true",error));
+    std::string resolved;NX_EXPECT(doc.visualWidgetPage(page,resolved,error));
+    NX_EXPECT(resolved.find("\"shadowX\"")!=std::string::npos&&resolved.find("\"bold\"")!=std::string::npos);
+#ifdef NX_STUDIO_FONT_IMPORT
+    NX_EXPECT(blueprintAssetImportPath("title.ttf")=="font/title.sfn");
+    r.platform.files["own/junk.ttf"]="not a font at all";
+    std::string root;NX_EXPECT(blueprintCreateAssetRoot(r.platform,root,error));
+    NX_EXPECT(!blueprintImportAsset(r.platform,root,"Screen","junk.ttf",error)&&!error.empty());
+    NX_EXPECT(r.platform.files.count("own/"+root+"/Screen/asset/font/junk.sfn")==0);
+    // A real font, where the machine has one to hand.
+    if(FILE* real=fopen("/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf","rb"))
+    {
+        std::string bytes;char block[4096];for(size_t n;(n=fread(block,1,sizeof(block),real))>0;)bytes.append(block,n);fclose(real);
+        r.platform.files["own/serif.ttf"]=bytes;
+        NX_EXPECT(blueprintImportAsset(r.platform,root,"Screen","serif.ttf",error));
+        const auto made=r.platform.files["own/"+root+"/Screen/asset/font/serif.sfn"];
+        FontData font{};FontImage image;
+        NX_EXPECT(!made.empty()&&renderFont(reinterpret_cast<const u8*>(made.data()),made.size(),32,font,image,3));
+    }
+#endif
+}

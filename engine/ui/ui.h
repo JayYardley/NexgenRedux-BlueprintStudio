@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/text_look.h"
 #include "audio/audio.h"
 #include "ui/grid_slot.h"
 #include "ui/meter.h"
@@ -83,6 +84,8 @@ namespace nx
         Asset* image = nullptr;      // held
         UiMeter* meter = nullptr;   // a progress drawn from pictures; owned
         UiMeter& textured() { if (!meter) meter = new UiMeter(); return *meter; }
+        UiTextLook* textLook = nullptr;   // its own font, shadow and outline; owned
+        UiTextLook& lettering() { if (!textLook) textLook = new UiTextLook(); return *textLook; }
         void releaseImages(Assets& assets);
         Color color{ 1, 1, 1, 1 };
         int index = -1;              // of a row in a list
@@ -203,6 +206,9 @@ namespace nx
         void endLifecycle(Widget& w);
         Widget* make(WidgetKind kind, const char* style);
         Assets& assets() { return m_assets; }
+        // Makes (or drops) the widget's own font from its lettering. False if that font can't be loaded.
+        bool applyFont(Widget& w);
+        static const Asset* fontOf(const Widget& w);
         const char* folder() const { return m_folder; }   // where its pictures are looked for
         const char* shown(const Widget& w) const;   // its text, in the language chosen
         void restyle(Widget& w);

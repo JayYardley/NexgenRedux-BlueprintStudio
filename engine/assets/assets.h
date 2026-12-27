@@ -49,6 +49,7 @@ namespace nx
         bool more = false;     // an SSFN font with characters beyond Latin-1, made when they are first drawn
         bool coloured = false; // glyphs with colours of their own, which text's colour tints; others are white
         u32 pixels = 0;        // the size its glyphs are made at
+        u8 style = 0;          // bold, italic, hard edges (see nx_font_open)
         char path[128] = {};   // its file, read again for those
     };
 
@@ -206,7 +207,7 @@ namespace nx
         void takeIn(size_t bytes);
         void finishLoad(Load& load);
         void fail(Asset& asset);
-        bool loadFont(Asset& asset, const char* path, u32 size);
+        bool loadFont(Asset& asset, const char* path, u32 size, u8 style);
         bool loadBitmapFont(Asset& asset, const char* path, const char* glyphs, u32 spacing);
         void makeRoom(AssetType type, size_t bytes);
         bool evictOne(size_t budget);

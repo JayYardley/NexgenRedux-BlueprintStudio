@@ -1,4 +1,7 @@
 #include "studio_models_embedded.h"
+#ifdef NX_STUDIO_FONT_IMPORT
+#include "tools/blueprint/font_import.h"
+#endif
 #include "tools/blueprint/native_assets.h"
 #include "tools/blueprint/native_compile.h"
 #include "tools/blueprint/native_import.h"
@@ -2257,7 +2260,11 @@ namespace nx
     {
         if(!blueprintAssetName(file))return "";
         const auto ext=file.substr(file.find_last_of('.')==std::string::npos?file.size():file.find_last_of('.'));
-        if(ext==".fnt")return "font/"+file;
+        if(ext==".fnt"||ext==".sfn")return "font/"+file;
+#ifdef NX_STUDIO_FONT_IMPORT
+        for(const char* type:{".ttf",".otf",".woff",".woff2"})
+            if(ext==type)return "font/"+file.substr(0,file.size()-ext.size())+".sfn";
+#endif
         for(const char* type:{".obj",".glb",".gltf",".stl",".ply",".fbx",".dae"})
             if(ext==type)return "model/"+file;
         for(const char* type:{".png",".jpg",".jpeg",".tga",".bmp",".dds"})
@@ -2416,6 +2423,14 @@ namespace nx
         if(slash!=std::string::npos&&!ensure(p,dest+relative.substr(0,slash)))
         {error="Cannot create native asset type folder.";return false;}
         size_t total=0;
+#ifdef NX_STUDIO_FONT_IMPORT
+        if(file.ends_with(".ttf")||file.ends_with(".otf")||file.ends_with(".woff")||file.ends_with(".woff2"))
+        {
+            const auto target="own/"+dest+relative;
+            if(p.fileTime(target.c_str())){error="Asset already exists: "+target;return false;}
+            return blueprintConvertFont(p,"own/"+file,target,error);
+        }
+#endif
         if(file.ends_with(".fnt"))
         {
             // Use the same descriptor parser and texture formats as the runtime.

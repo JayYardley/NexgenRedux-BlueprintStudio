@@ -383,3 +383,16 @@ NX_TEST(uiMeterChangesWhileTheGameRuns)
     const UiMeter* m = named(w, "m")->meter;
     NX_EXPECT(m && m->fill && !m->mask && m->mode == UiMeter::Fill::Radial && m->shineSpeed == 0.5f && m->hasLow && m->lowAt == 0.25f && m->hasTrail && m->segments == 5);
 }
+
+NX_TEST(uiTextHasItsOwnFontShadowAndOutline)
+{
+    Rig w;
+    NX_EXPECT(openPage(w, "Widget@ a = Ui::root.label(\"Hello\"); a.id = \"a\"; Widget@ b = Ui::root.label(\"Hello\"); b.id = \"b\";"
+        "note(\"ok\", b.setFont(\"\", 48, true, true) && b.setFontQuality(\"smooth\") ? \"yes\" : \"no\");"
+        "note(\"bad\", b.setFontQuality(\"blurry\") || a.setFont(\"asset:missing.sfn\", 0) ? \"taken\" : \"refused\");"
+        "b.setTextShadow(Color(0, 0, 0, 0.5f), 3, 4); b.setTextOutline(Color(1, 0, 0, 1), 2); b.setTextUnderline(true);"));
+    NX_EXPECT(is(w, "ok", "yes") && is(w, "bad", "refused"));
+    const Widget* a = named(w, "a"); const Widget* b = named(w, "b");
+    NX_EXPECT(Ui::fontOf(*a) == a->style->font && Ui::fontOf(*b) != b->style->font && b->h > a->h * 1.5f);
+    NX_EXPECT(b->textLook && b->textLook->shadowY == 4 && b->textLook->outlineWidth == 2 && b->textLook->underline);
+}
