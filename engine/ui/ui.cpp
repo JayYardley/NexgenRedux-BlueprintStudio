@@ -27,6 +27,7 @@ namespace nx
     Widget::~Widget()
     {
         if(scriptInstance){scriptInstance->Release();scriptInstance=nullptr;}
+        delete meter;
         for (Widget* child : children)
         {
             child->parent = nullptr;
@@ -41,6 +42,26 @@ namespace nx
         }
     }
 
+    void Widget::releaseImages(Assets& assets)
+    {
+        if (image)
+        {
+            assets.release(image);
+            image = nullptr;
+        }
+        if (meter)
+        {
+            for (Asset** held : { &meter->back, &meter->fill, &meter->shine, &meter->frame })
+            {
+                if (*held)
+                {
+                    assets.release(*held);
+                    *held = nullptr;
+                }
+            }
+        }
+    }
+
     void Widget::release()
     {
         if (--refs > 0)
@@ -50,10 +71,7 @@ namespace nx
         if (ui)
         {
             ui->forget(*this);
-            if (image)
-            {
-                ui->assets().release(image);
-            }
+            releaseImages(ui->assets());
             if (previousAll)
             {
                 previousAll->nextAll = nextAll;
@@ -341,11 +359,7 @@ namespace nx
             {
                 w->setEvent(static_cast<UiEvent>(i), nullptr);
             }
-            if (w->image)
-            {
-                m_assets.release(w->image);
-                w->image = nullptr;
-            }
+            w->releaseImages(m_assets);
             for (Widget* child : w->children)
             {
                 child->parent = nullptr;

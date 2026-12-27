@@ -92,6 +92,13 @@ namespace nx
             g_studioPalette=studioAppearance::customized(theme,customAccent);
         }
         unsigned studioPropertyColumns(bool wide,float){return wide?1u:3u;}
+        // 220, not 220.000000.
+        std::string studioNumber(double value)
+        {
+            std::string out=std::to_string(value);
+            if(out.find('.')!=std::string::npos){while(out.back()=='0')out.pop_back();if(out.back()=='.')out.pop_back();}
+            return out;
+        }
         const char* studioPropertyLabel(const char* name)
         {
             const std::string key=name;
@@ -104,6 +111,18 @@ namespace nx
             if(key=="gridSlot")return "Grid slot";
             if(key=="scaleMode")return "Scale mode";
             if(key=="screenRules")return "Screen rules";
+            if(key=="value")return "Amount (0-1)";
+            if(key=="fillImage")return "Fill picture";
+            if(key=="backImage")return "Back picture";
+            if(key=="frameImage")return "Frame picture";
+            if(key=="shineImage")return "Shine picture";
+            if(key=="fillMode")return "Fill direction";
+            if(key=="shineBlend")return "Shine blend";
+            if(key=="shineSpeed")return "Shine speed";
+            if(key=="lowColor")return "Low colour";
+            if(key=="lowAt")return "Low below (0-1)";
+            if(key=="trailColor")return "Loss trail";
+            if(key=="segments")return "Notches";
             if(key=="grow")return "Fill space";
             if(key=="self")return "Align";
             if(key=="text")return "Text";
@@ -4677,7 +4696,7 @@ namespace nx
             for(size_t i=0;i<sizeof(designPalette)/sizeof(designPalette[0]);++i)if(!category||categories[i]==category)result.push_back(i);
             return result;
         }
-        constexpr const char* paletteLabels[]={"Vertical Box","Size Box","Scale Box","Horizontal","Grid","Canvas","Scroll Box","Text","Button","Check Box","Slider","Progress","Text Field","Spacer","User Widget","Paragraph","Image","Divider"};
+        constexpr const char* paletteLabels[]={"Vertical Box","Size Box","Scale Box","Horizontal","Grid","Canvas","Scroll Box","Text","Button","Check Box","Slider","Meter / Bar","Text Field","Spacer","User Widget","Paragraph","Image","Divider"};
         std::string widgetFriendlyRow(const std::string& kind,const std::string& name)
         {
             for(size_t i=0;i<sizeof(paletteLabels)/sizeof(paletteLabels[0]);++i)
@@ -4715,7 +4734,7 @@ namespace nx
         }
         constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow","construct","destruct"};
         constexpr const char* navigationDesignProps[]={"navUp","navDown","navLeft","navRight"};
-        constexpr const char* designProps[]={"text","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules"};
+        constexpr const char* designProps[]={"text","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules","fillImage","backImage","frameImage","shineImage","fillMode","shineBlend","lowColor","lowAt","trailColor","segments","shineSpeed"};
         bool widgetInlineProperty(const std::string& p)
         {
             return p!="anchor"&&p!="style"&&p!="gridSlot"&&p!="padding"&&p!="offset";
@@ -4726,6 +4745,8 @@ namespace nx
         {
             if(p=="align"||p=="justify"||p=="self")return {"","start","center","end","stretch","spread"};
             if(p=="scaleMode")return {"","fit","down-only"};
+            if(p=="fillMode")return {"","right","left","up","down","center","radial","radialBack"};
+            if(p=="shineBlend")return {"","add","screen","multiply","alpha","lighten","darken"};
             if(p=="anchor")return {"","top-left","top-center","top-right","middle-left","center","middle-right","bottom-left","bottom-center","bottom-right","stretch-x","stretch-y","stretch-both"};
             return {};
         }
@@ -4793,6 +4814,7 @@ namespace nx
                 if(p=="checked")return item["toggle"].exists();
                 if(p=="wrap")return item["paragraph"].exists()||item["label"].exists();
                 if(p=="gridSlot")return grid;
+                if(p=="fillImage"||p=="backImage"||p=="frameImage"||p=="shineImage"||p=="fillMode"||p=="shineBlend"||p=="lowColor"||p=="lowAt"||p=="trailColor"||p=="segments"||p=="shineSpeed")return item["progress"].exists();
                 return true;
             };
             if(advanced){for(const auto* p:advancedDesignProps)if(applicable(p))out.push_back(p);}
@@ -5576,7 +5598,7 @@ namespace nx
             if(!asset||!themeTree.parse(asset->source.data(),asset->source.size()))return;
             const auto base=themeTree.root()["styles"][styleName.c_str()];
             const auto state=m_themeState?base[themeStates[m_themeState]]:base;
-            const auto field=state[prop];m_visualText=field.isNumber()?std::to_string(field.exact()):field.text();
+            const auto field=state[prop];m_visualText=field.isNumber()?studioNumber(field.exact()):field.text();
             if(themeColorProperty(prop)&&!m_visualText.empty()&&m_visualText.front()=='#')m_visualText.erase(0,1);
             if(themeMediaProperty(prop))
             {
@@ -5722,7 +5744,7 @@ namespace nx
             if(m_visualProperty=="offset"&&layout.wide){const unsigned axis=x<890?0u:1u;m_visualProperty=axis==0?"offsetX":"offsetY";m_visualText=std::to_string(selected["offset"][axis].exact());m_visualInput=17;m_widgetInlineReplace=true;s.input->setTyping(true);return;}
             if(layout.wide&&m_visualProperty=="grow"&&x<890){m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,"grow",selected["grow"].number()>0?"0":"1",m_status);return;}
             const auto field=selected[m_visualProperty.c_str()];
-            m_visualText=field.isString()?field.text():field.isNumber()?std::to_string(field.exact()):
+            m_visualText=field.isString()?field.text():field.isNumber()?studioNumber(field.exact()):
                 field.type()==JsonTree::Type::Bool?(field.flag()?"true":"false"):"";
             if((m_visualProperty=="padding"||m_visualProperty=="gridSlot"||m_visualProperty=="offset")&&field.isArray())
                 for(auto part=field.first();part.exists();part=part.next())
@@ -6079,7 +6101,7 @@ namespace nx
                     {
                         const float xx=630+185.f*static_cast<float>(i%2),yy=475+28.f*static_cast<float>(i/2-m_widgetPropertyFirst);if(yy+27>layout.propertyEnd)break;
                         const char* prop=i<16?themeProps[i]:i==16?"font":"image";const auto field=state[prop];
-                        const std::string value=field.isNumber()?shorten(std::to_string(field.exact()),7):field.isString()?shorten(field.text(),12):"Default";
+                        const std::string value=field.isNumber()?studioNumber(field.exact()):field.isString()?shorten(field.text(),12):"Default";
                         studioButton(c,xx,yy,182,26,studioField);c.push();c.clip(xx+4,yy,174,26);panelText(prop,xx+4,yy+4,muted);
                         if(themeColorProperty(prop)&&field.isString()){c.rect(xx+100,yy+5,20,16,themePickerColor(field.text()));panelText(value.c_str(),xx+123,yy+4,text);}
                         else panelText(value.c_str(),xx+178,yy+4,text,Align::Right);
@@ -6151,7 +6173,7 @@ namespace nx
                 const size_t visualRow=i-m_widgetPropertyFirst;
                 const char* prop=properties[i];
                 const auto field=selected[prop];
-                std::string value=field.isString()?field.text():field.isNumber()?shorten(std::to_string(field.exact()),12):field.type()==JsonTree::Type::Bool?(field.flag()?"True":"False"):field.isArray()?"Custom":"Default";
+                std::string value=field.isString()?field.text():field.isNumber()?studioNumber(field.exact()):field.type()==JsonTree::Type::Bool?(field.flag()?"True":"False"):field.isArray()?"Custom":"Default";
                 if(widgetBoolProperty(prop))value=widgetBoolValue(selected,prop)?"True":"False";
                 if(std::string(prop)=="text"&&!field.exists())
                     for(const char* key:{"label","paragraph","button","toggle","field"})if(selected[key].isString()){value=selected[key].text();break;}
@@ -6640,7 +6662,7 @@ namespace nx
                 const auto state=m_themeState?style[themeStates[m_themeState]]:style;
                 const auto property=m_visualProperty.rfind("sound",0)==0?
                     tree.root()["sounds"][m_visualProperty=="soundMove"?"move":m_visualProperty=="soundAccept"?"accept":m_visualProperty=="soundBack"?"back":"change"]:state[m_visualProperty.c_str()];
-                m_visualText=property.isNumber()?std::to_string(property.exact()):property.text();
+                m_visualText=property.isNumber()?studioNumber(property.exact()):property.text();
                 if(themeColorProperty(m_visualProperty)&&!m_visualText.empty()&&m_visualText.front()=='#')m_visualText.erase(0,1);
                 if(themeMediaProperty(m_visualProperty))
                 {
@@ -6718,7 +6740,7 @@ namespace nx
                     {
                         m_visualText=sceneClassValue(item,"collision");
                     }
-                    else m_visualText=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
+                    else m_visualText=v.isNumber()?studioNumber(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
                     if(m_visualProperty=="behaviour"&&m_visualText.rfind("BP_Behaviour_",0)==0)m_visualText.erase(0,13);
                 }
                 m_visualInput=3;input.setTyping(true);m_status="Edit property; Enter = Apply, Escape = Cancel.";return;
@@ -8797,7 +8819,7 @@ namespace nx
                 }
                 else
                 {
-                    std::string value=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
+                    std::string value=v.isNumber()?studioNumber(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
                     if(i==13)value=actorVector(v,"place");
                     if(i>=17&&i!=28)value=sceneClassValue(item,actorProperties[i]);
                     if(i==28)
@@ -13598,7 +13620,7 @@ namespace nx
                         // Collision shape and collider generation retain their specialized viewport controls.
                         if(i==7)continue;
                         const auto v=item[actorProperties[i]];
-                        std::string value=v.isNumber()?std::to_string(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
+                        std::string value=v.isNumber()?studioNumber(v.exact()):v.type()==JsonTree::Type::Bool?(v.flag()?"true":"false"):v.text();
                         if(i>=1&&i<=3)value=actorVector(v,actorProperties[i]);else if(i==13)value=actorVector(v,"place");else if(i>=17)value=sceneClassValue(item,actorProperties[i]);
                         add(actorProperties[i],actorPropertyLabels[i],value,true);
                     }
@@ -15069,8 +15091,8 @@ namespace nx
                 if(!m_browsing){m_projectCreate=0;input.setTyping(false);}
                 m_left=left;return;
             }
-            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles","digger","lighting-lab","physics-playground","terrain-lab"};
-            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles","Digger","Lighting Lab","Physics Playground","Terrain Lab"};
+            const char* const templateIds[]={"blank","first-person","third-person","cinematic","flight","rolling-ball","hud-health","bouncing-sphere","redux-tiles","digger","lighting-lab","physics-playground","terrain-lab","hud-lab"};
+            const char* const templateNames[]={"","First Person","Third Person","Cinematic Showcase","Flight","Rolling Ball","Segmented Health HUD","Bouncing Sphere","Redux Tiles","Digger","Lighting Lab","Physics Playground","Terrain Lab","Meter HUD Lab"};
             if(click&&in(x,y,28,166,250,302))
             {
                 if(y<206)m_projectPage=0;else if(y>=214&&y<254)m_projectPage=1;else if(y>=262)m_projectPage=2;else {m_left=left;return;}
@@ -15130,14 +15152,12 @@ namespace nx
                 if(click&&in(x,y,280,544,965,590)){m_projectName.clear();input.setTyping(true);}
                 if(click&&in(x,y,980,544,1235,590)){createTemplate(s,templateIds[m_projectCreate-1],m_projectName);m_left=left;return;}
             }
-            if(m_projectPage==1&&click&&in(x,y,280,502,595,537))
-            {selectTemplate(12);m_left=left;return;}
-            if(m_projectPage==1&&click&&in(x,y,980,502,1235,537))
-            {selectTemplate(11);m_left=left;return;}
-            if(m_projectPage==1&&click&&in(x,y,610,502,790,537))
-            {selectTemplate(10);m_left=left;return;}
-            if(m_projectPage==1&&click&&in(x,y,800,502,965,537))
-            {selectTemplate(13);m_left=left;return;}
+            {
+                const unsigned kinds[]={12,10,13,11,14};
+                for(unsigned i=0;i<5;++i)
+                    if(click&&m_projectPage==1&&in(x,y,280+192.f*static_cast<float>(i),502,464+192.f*static_cast<float>(i),537))
+                    {selectTemplate(kinds[i]);m_left=left;return;}
+            }
             if(m_projectPage==1&&click&&in(x,y,280,166,1240,508))
             {
                 const unsigned column=static_cast<unsigned>((x-280)/320),row=static_cast<unsigned>((y-166)/114);
@@ -16458,18 +16478,15 @@ namespace nx
                         c.text(*m_font,names[i],x+14,y+17,text);
                         c.paragraph(*m_font,descriptions[i],x+14,y+45,150,muted);c.noClip();
                     }
-                    c.roundRect(610,502,180,35,5,m_projectCreate==10?Color{0.18f,0.29f,0.41f,1}:studioPanel);
-                    c.roundLine(610,502,180,35,5,1,m_projectCreate==10?accent:Color{0.22f,0.25f,0.29f,1});
-                    studioTemplateThumbnail(c,9,735,506,46,26);c.text(*m_font,"Digger",624,510,text);
-                    c.roundRect(800,502,165,35,5,m_projectCreate==13?Color{0.18f,0.29f,0.41f,1}:studioPanel);
-                    c.roundLine(800,502,165,35,5,1,m_projectCreate==13?accent:Color{0.22f,0.25f,0.29f,1});
-                    studioTemplateThumbnail(c,12,911,506,46,26);c.text(*m_font,"Terrain Lab",809,510,text);
-                    c.roundRect(980,502,255,35,5,m_projectCreate==11?Color{0.18f,0.29f,0.41f,1}:studioPanel);
-                    c.roundLine(980,502,255,35,5,1,m_projectCreate==11?accent:Color{0.22f,0.25f,0.29f,1});
-                    studioTemplateThumbnail(c,10,1180,506,46,26);c.text(*m_font,"Lighting Lab",994,510,text);
-                    c.roundRect(280,502,315,35,5,m_projectCreate==12?Color{0.18f,0.29f,0.41f,1}:studioPanel);
-                    c.roundLine(280,502,315,35,5,1,m_projectCreate==12?accent:Color{0.22f,0.25f,0.29f,1});
-                    studioTemplateThumbnail(c,11,540,506,46,26);c.text(*m_font,"Physics Playground",294,510,text);
+                    const char* const extra[]={"Physics Lab","Digger","Terrain Lab","Lighting Lab","Meter HUD Lab"};
+                    const unsigned kinds[]={12,10,13,11,14};
+                    for(unsigned i=0;i<5;++i)
+                    {
+                        const float x=280+192.f*static_cast<float>(i);const bool on=m_projectCreate==kinds[i];
+                        c.roundRect(x,502,184,35,5,on?Color{0.18f,0.29f,0.41f,1}:studioPanel);
+                        c.roundLine(x,502,184,35,5,1,on?accent:Color{0.22f,0.25f,0.29f,1});
+                        c.text(*m_font,extra[i],x+92,510,text,Align::Center);
+                    }
                     if(m_projectCreate)
                     {
                         c.roundRect(280,544,685,46,5,{0.15f,0.20f,0.27f,1});

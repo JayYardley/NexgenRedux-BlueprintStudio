@@ -67,6 +67,9 @@ namespace nx
         // "asset:x", "engine:x" or the web.
         static bool path(const char* folder, const char* name, char* out, size_t size);
 
+    public:
+        bool readColor(JsonTree::Value v, Color& out, const char* file);
+
     private:
         struct Named
         {
@@ -75,7 +78,6 @@ namespace nx
         };
 
         bool parse(const char* json, size_t size, const char* file, bool colorsOnly);
-        bool readColor(JsonTree::Value v, Color& out, const char* file);
         bool readLook(JsonTree::Value v, UiStyle& style, UiState state, const char* file);
         bool readStyle(JsonTree::Value v, const char* file);
         bool fail(const char* file, u32 line, const char* what, const char* name);

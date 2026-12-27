@@ -401,6 +401,45 @@ namespace nx
                     w->setEvent(e.event, bound);
                 }
             }
+            if (kind == WidgetKind::Progress)
+            {
+                const struct { const char* name; Asset* UiMeter::* slot; } pictures[] = { { "backImage", &UiMeter::back }, { "fillImage", &UiMeter::fill }, { "shineImage", &UiMeter::shine }, { "frameImage", &UiMeter::frame } };
+                for (const auto& picture : pictures)
+                {
+                    if (strcmp(key, picture.name) != 0) continue;
+                    known = true;
+                    char path[192];
+                    if (!Theme::path(m_folder, p.text(), path, sizeof(path)))
+                    {
+                        fail(file, p.line(), "isn't the name of an image", p.text());
+                        return nullptr;
+                    }
+                    Asset*& slot = w->textured().*picture.slot;
+                    if (slot) m_assets.release(slot);
+                    slot = m_assets.texture(path);
+                }
+                if (strcmp(key, "fillMode") == 0)
+                {
+                    known = true;
+                    if (!w->textured().setFill(p.text())) { fail(file, p.line(), "isn't right, left, up, down, center, radial or radialBack", p.text()); return nullptr; }
+                }
+                if (strcmp(key, "shineBlend") == 0)
+                {
+                    known = true;
+                    if (!w->textured().setShineBlend(p.text())) { fail(file, p.line(), "isn't add, alpha, multiply, screen, lighten or darken", p.text()); return nullptr; }
+                }
+                if (strcmp(key, "lowColor") == 0 || strcmp(key, "trailColor") == 0)
+                {
+                    known = true;
+                    UiMeter& m = w->textured();
+                    const bool low = key[0] == 'l';
+                    if (!m_theme.readColor(p, low ? m.low : m.trail, file)) return nullptr;
+                    (low ? m.hasLow : m.hasTrail) = true;
+                }
+                if (strcmp(key, "lowAt") == 0) { w->textured().lowAt = p.number(); known = true; }
+                if (strcmp(key, "shineSpeed") == 0) { w->textured().shineSpeed = p.number(); known = true; }
+                if (strcmp(key, "segments") == 0) { w->textured().segments = static_cast<int>(p.number()); known = true; }
+            }
             if (strcmp(key, "screenRules") == 0)
             {
                 known = true;

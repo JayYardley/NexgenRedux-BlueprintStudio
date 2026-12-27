@@ -91,6 +91,11 @@ namespace nx
             const float range = w.high - w.low;
             const float part = w.kind == WidgetKind::Toggle ? (w.checked ? 1.0f : 0.0f) : range != 0 ? (w.value - w.low) / range : 0;
             w.amount = mix(w.amount, part, !w.lookReady || m_held == &w ? 1 : 1 - powf(0.02f, dt / 0.15f));
+            if (w.meter)
+            {
+                UiMeter& m = *w.meter;
+                m.ghost = !w.lookReady || m.ghost < w.amount ? w.amount : mix(m.ghost, w.amount, 1 - powf(0.02f, dt / 1.2f));
+            }
             w.lookReady = true;
         }
         w.pressed = w.pressed > dt ? w.pressed - dt : 0;
@@ -209,6 +214,114 @@ namespace nx
         c.roundRect(x + w.w + 5, y + at, 5, tall, 2.5f, bar->looks[0].line);
     }
 
+    void Ui::drawMeter(Canvas& c, const Widget& w, float x, float y, float width, float height, float alpha)
+    {
+        const UiMeter& m = *w.meter;
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+        const float part = w.amount < 0 ? 0 : w.amount > 1 ? 1 : w.amount;
+        const auto picture = [&](const Asset* a, const Color& tint, float ox)
+        {
+            if (a && a->ready)
+            {
+                c.image(*a, x + ox, y, width, height, tint);
+            }
+        };
+        // The share of a picture that stands for so much of the whole, in that tint.
+        const auto share = [&](const Asset* a, float amount, const Color& tint)
+        {
+            if (amount <= 0)
+            {
+                return;
+            }
+            const Asset* texture = a && a->ready ? a : nullptr;
+            if (m.mode == UiMeter::Fill::Radial || m.mode == UiMeter::Fill::RadialBack)
+            {
+                // A fan from the middle out to the edge, from twelve o'clock.
+                constexpr u32 kSteps = 48;
+                Vec2 points[kSteps + 2], uvs[kSteps + 2];
+                u32 indices[kSteps * 3];
+                const float turn = m.mode == UiMeter::Fill::RadialBack ? -6.2831853f : 6.2831853f;
+                points[0] = Vec2(x + width * 0.5f, y + height * 0.5f);
+                uvs[0] = Vec2(0.5f, 0.5f);
+                for (u32 i = 0; i <= kSteps; ++i)
+                {
+                    const float at = turn * amount * static_cast<float>(i) / kSteps;
+                    const float sx = sinf(at), sy = -cosf(at);
+                    const float reach = 0.5f / (fabsf(sx) > fabsf(sy) ? fabsf(sx) : fabsf(sy));
+                    uvs[i + 1] = Vec2(0.5f + sx * reach, 0.5f + sy * reach);
+                    points[i + 1] = Vec2(x + uvs[i + 1].x * width, y + uvs[i + 1].y * height);
+                }
+                for (u32 i = 0; i < kSteps; ++i)
+                {
+                    indices[i * 3] = 0;
+                    indices[i * 3 + 1] = i + 1;
+                    indices[i * 3 + 2] = i + 2;
+                }
+                c.mesh(texture, points, uvs, nullptr, kSteps + 2, indices, kSteps * 3, tint);
+                return;
+            }
+            float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
+            switch (m.mode)
+            {
+            case UiMeter::Fill::Left: u0 = 1 - amount; break;
+            case UiMeter::Fill::Up: v0 = 1 - amount; break;
+            case UiMeter::Fill::Down: v1 = amount; break;
+            case UiMeter::Fill::Center: u0 = (1 - amount) * 0.5f; u1 = 1 - u0; break;
+            default: u1 = amount; break;
+            }
+            const Vec2 uvs[4] = { { u0, v0 }, { u1, v0 }, { u1, v1 }, { u0, v1 } };
+            Vec2 points[4];
+            for (u32 i = 0; i < 4; ++i)
+            {
+                points[i] = Vec2(x + uvs[i].x * width, y + uvs[i].y * height);
+            }
+            const u32 indices[6] = { 0, 1, 2, 0, 2, 3 };
+            c.mesh(texture, points, uvs, nullptr, 4, indices, 6, tint);
+        };
+        const Color fade{ 1, 1, 1, alpha };
+        picture(m.back, fade, 0);
+        if (m.hasTrail && m.ghost > part)
+        {
+            share(m.fill, m.ghost > 1 ? 1 : m.ghost, { m.trail.r, m.trail.g, m.trail.b, m.trail.a * alpha });
+        }
+        Color tint = w.color;
+        if (m.hasLow && m.lowAt > 0 && part < m.lowAt)
+        {
+            tint = mix(m.low, w.color, part / m.lowAt);
+        }
+        tint.a *= alpha;
+        share(m.fill, part, tint);
+        if (m.shine && m.shine->ready && part > 0)
+        {
+            c.mask();
+            share(m.fill, part, { 1, 1, 1, 1 });
+            c.masked(true);
+            const gpu::Blend before = c.blend();
+            c.setBlend(m.shineBlend);
+            const float at = fmodf(m_time * m.shineSpeed, 1.0f);
+            const float shift = (at < 0 ? at + 1 : at) * width;
+            picture(m.shine, fade, shift - width);
+            picture(m.shine, fade, shift);
+            c.setBlend(before);
+            c.unmask();
+        }
+        if (m.segments > 1 && m.mode != UiMeter::Fill::Radial && m.mode != UiMeter::Fill::RadialBack)
+        {
+            const bool upright = m.mode == UiMeter::Fill::Up || m.mode == UiMeter::Fill::Down;
+            const Color notch{ 0, 0, 0, 0.6f * alpha };
+            for (int i = 1; i < m.segments && i < 100; ++i)
+            {
+                const float at = static_cast<float>(i) / static_cast<float>(m.segments);
+                if (upright) c.rect(x, y + height * at - 1, width, 2, notch);
+                else c.rect(x + width * at - 1, y, 2, height, notch);
+            }
+        }
+        picture(m.frame, fade, 0);
+    }
+
     void Ui::drawWidget(Canvas& c, Widget& w, float px, float py, float alpha)
     {
         if (!w.paints() || w.style == nullptr)
@@ -278,6 +391,11 @@ namespace nx
         case WidgetKind::Slider:
         case WidgetKind::Progress:
         {
+            if (w.meter && w.kind == WidgetKind::Progress)
+            {
+                drawMeter(c, w, left, y, inner, w.h, look.text.a);
+                break;
+            }
             const bool slider = w.kind == WidgetKind::Slider;
             const float thick = slider ? 8 : w.h;
             const float knob = slider ? 11.0f : 0.0f;

@@ -19,6 +19,7 @@
 
 namespace nx
 {
+#include "tools/blueprint/hud_textures.inc"
     namespace
     {
         constexpr size_t kMaxFiles=4096,kMaxFile=64*1024*1024,kMaxTotal=256*1024*1024;
@@ -1234,9 +1235,9 @@ namespace nx
             BlueprintDocument checked;if(!checked.load(bytes.data(),bytes.size(),error))return false;
             document=std::move(checked);error.clear();return true;
         }
-        const bool third=id=="third-person";
-        if(id!="first-person"&&!third){error="Unknown project template.";return false;}
-        candidate.name=third?"Third Person":"First Person";
+        const bool third=id=="third-person",lab=id=="hud-lab";
+        if(id!="first-person"&&!third&&!lab){error="Unknown project template.";return false;}
+        candidate.name=lab?"Meter HUD Lab":third?"Third Person":"First Person";
         bool ok=true;
         const auto field=[&](const char* command){if(ok&&!candidate.editVariableDeclaration("Screen",command,error)){ok=false;error=std::string(command)+": "+error;}};
         field("field hero:Entity@");field("field yaw:float=0");field("field pitch:float=0");
@@ -1257,7 +1258,7 @@ namespace nx
         // Each function owns one compact, documented task. World-space layout leaves
         // room for variable-width titles and both left and right pin columns.
         const auto add=[&](size_t g,const char* kind,float x,float y,const char* target="")
-        {if(!ok)return size_t(0);const auto n=candidate.graphs[g].nodes.size();ok=candidate.addNode(g,kind,x,y,error,target);return n;};
+        {if(!ok)return size_t(0);const auto n=candidate.graphs[g].nodes.size();ok=candidate.addNode(g,kind,x,y,error,target);if(!ok)error+=std::string(" kind=")+kind;return n;};
         const auto variable=[&](size_t g,const char* name,bool setter,float x,float y)
         {if(!ok)return size_t(0);const auto n=candidate.graphs[g].nodes.size();ok=candidate.addVariableNode(g,name,false,setter,x,y,error);return n;};
         const auto wire=[&](size_t g,size_t from,const char* out,size_t to,const char* in)
@@ -1608,6 +1609,75 @@ namespace nx
         note(weapon,"WEAPON | Click, F or right trigger. Tune shotInterval, reloadTime.");
         if(!ok)return false;
         std::string source,bytes;
+        if(lab&&ok)
+        {
+            field("field health:float=100");field("field stamina:float=100");field("field onPlate:int=-1");
+            const auto plates=fn("BuildPlates"),step=fn("StepOnPlate"),update=fn("UpdatePlates"),meters=fn("UpdateMeters");
+            ok=ok&&candidate.setFunctionSignature(step,{{"id","int"},{"centre","Vec3"},{"healthChange","float"},{"staminaChange","float"}},"void",error);
+            struct Plate{const char* name;const char* place;const char* color;const char* health;const char* stamina;};
+            const Plate list[]={{"Health down","0,0.04,-3.5","0.55,0.05,0.08,1","-25","0"},{"Health up","-2.2,0.04,-3.5","1,0.35,0.45,1","25","0"},
+                {"Stamina down","2.2,0.04,-3.5","0.5,0.36,0.04,1","0","-25"},{"Stamina up","4.4,0.04,-3.5","0.5,0.95,0.3,1","0","25"},
+                {"Both down","-1.4,0.04,3","0.25,0.1,0.35,1","-10","-10"},{"Both up","1.4,0.04,3","0.2,0.8,0.95,1","50","50"}};
+            size_t made=0,walked=0;
+            for(int i=0;i<6&&ok;++i)
+            {
+                const auto box=add(plates,"spawn:box",380.f+440.f*static_cast<float>(i%3),60.f+360.f*static_cast<float>(i/3));
+                chain(plates,made,box);made=box;
+                value(plates,box,"name",list[i].name);value(plates,box,"place",list[i].place);value(plates,box,"size","1.7,0.08,1.7");value(plates,box,"color",list[i].color);
+                const auto on=add(update,"call:function",340.f+440.f*static_cast<float>(i%3),60.f+360.f*static_cast<float>(i/3),"StepOnPlate");
+                chain(update,walked,on);walked=on;
+                value(update,on,"arg_id",std::to_string(i).c_str());value(update,on,"arg_centre",list[i].place);
+                value(update,on,"arg_healthChange",list[i].health);value(update,on,"arg_staminaChange",list[i].stamina);
+            }
+            note(plates,"PLATES | Six pads on the floor. Move or recolour them here.");
+            note(update,"CHECK EVERY PLATE | Position, then percent added to health and to stamina.");
+            // One plate: it acts once as you step on, and again only after you step off.
+            const auto who=variable(step,"hero",false,24,260),feet=add(step,"api:Entity:get_place:Entity@",340,260),
+                far=add(step,"vec3:distance",680,260),near=add(step,"less:float",1000,260),inside=add(step,"branch",340,60);
+            wire(step,who,"value",feet,"target");wire(step,feet,"result",far,"target");wire(step,0,"arg_centre",far,"other");
+            wire(step,far,"result",near,"a");value(step,near,"b","1.05");chain(step,0,inside);wire(step,near,"result",inside,"condition");
+            const auto last=variable(step,"onPlate",false,24,460),same=add(step,"equal:int",340,460),fresh=add(step,"branch",680,60);
+            wire(step,last,"value",same,"a");wire(step,0,"arg_id",same,"b");
+            wire(step,inside,"true",fresh,"in");wire(step,same,"result",fresh,"condition");
+            const auto mark=variable(step,"onPlate",true,1020,60);wire(step,fresh,"false",mark,"in");wire(step,0,"arg_id",mark,"value");
+            size_t tailNode=mark;float x=1360;
+            for(const char* stat:{"health","stamina"})
+            {
+                const auto now=variable(step,stat,false,x,460),sum=add(step,"add:float",x+320,460),
+                    held=add(step,"api:Maths:clamp:float,float,float",x+640,460),set=variable(step,stat,true,x+640,60);
+                wire(step,now,"value",sum,"a");wire(step,0,(std::string("arg_")+stat+"Change").c_str(),sum,"b");
+                wire(step,sum,"result",held,"value");value(step,held,"low","0");value(step,held,"high","100");
+                chain(step,tailNode,set);tailNode=set;wire(step,held,"result",set,"value");x+=1280;
+            }
+            const auto left=add(step,"branch",680,760),again=add(step,"equal:int",340,760),was=variable(step,"onPlate",false,24,760),clear=variable(step,"onPlate",true,1020,760);
+            wire(step,inside,"false",left,"in");wire(step,was,"value",again,"a");wire(step,0,"arg_id",again,"b");wire(step,again,"result",left,"condition");
+            wire(step,left,"true",clear,"in");value(step,clear,"value","-1");
+            note(step,"ONE PLATE | Stepping on applies the change once, kept between 0 and 100 percent.");
+            size_t shown=0;float y=60;
+            for(const auto& bar:{std::pair<const char*,const char*>{"healthBar","health"},{"staminaBar","stamina"},{"staminaRing","stamina"}})
+            {
+                const auto find=add(meters,"api:Ui:Ui::find:string",360,y),now=variable(meters,bar.second,false,24,y+300),
+                    part=add(meters,"divide:float",340,y+300),set=add(meters,"api:Widget:set_value:Widget@,float",760,y);
+                value(meters,find,"id",bar.first);wire(meters,now,"value",part,"a");value(meters,part,"b","100");
+                chain(meters,shown,find);chain(meters,find,set);shown=set;wire(meters,find,"result",set,"target");wire(meters,part,"result",set,"value");y+=480;
+            }
+            note(meters,"METERS | Show each amount on its picture bar. Add your own bar by copying a row.");
+            const auto build=add(0,"call:function",1020,620,"BuildPlates");chain(0,tail,build);tail=build;
+            const auto check=add(1,"call:function",2080,60,"UpdatePlates"),show=add(1,"call:function",2440,60,"UpdateMeters");chain(1,arm,check);chain(1,check,show);
+            const std::string bar=",\"backImage\":\"asset:bar_back.png\",\"frameImage\":\"asset:bar_frame.png\",\"shineImage\":\"asset:bar_shine.png\",\"width\":220,\"height\":20,\"self\":\"start\"";
+            const std::string page="[{\"column\":[{\"space\":0,\"grow\":1},"
+                "{\"label\":\"HEALTH\",\"style\":\"small\",\"id\":\"healthTitle\"},"
+                "{\"progress\":1,\"id\":\"healthBar\",\"fillImage\":\"asset:health_fill.png\",\"trailColor\":\"#FFE9A8\",\"lowColor\":\"#FF6060\",\"lowAt\":0.3"+bar+"},"
+                "{\"label\":\"STAMINA\",\"style\":\"small\",\"id\":\"staminaTitle\"},"
+                "{\"progress\":1,\"id\":\"staminaBar\",\"fillImage\":\"asset:stamina_fill.png\",\"trailColor\":\"#FFFFFF\",\"segments\":4,\"shineBlend\":\"add\",\"shineSpeed\":0.5"+bar+"},"
+                "{\"progress\":1,\"id\":\"staminaRing\",\"fillImage\":\"asset:ring_fill.png\",\"backImage\":\"asset:ring_back.png\",\"fillMode\":\"radial\",\"width\":44,\"height\":44,\"self\":\"start\"}"
+                "],\"id\":\"hud\",\"style\":\"plain\",\"padding\":18,\"gap\":3,\"grow\":1}]";
+            ok=ok&&candidate.replaceVisualAssets([&]{auto all=candidate.visualAssets();
+                all.push_back({"theme-90","theme","HUD colours","{\"styles\":{\"small\":{\"text\":\"#FFFFFF\"}}}",{}});
+                all.push_back({"widget-91","widget","Meter HUD",page,{"theme-90"}});return all;}(),error)&&
+                candidate.connectVisualWidget("Screen","widget-91",error);
+        }
+        if(!ok){error="Meter HUD Lab: "+error;return false;}
         if(!compileBlueprint(candidate,source,error)||!candidate.serialize(bytes,error))return false;
         BlueprintDocument checked;
         if(!checked.load(bytes.data(),bytes.size(),error))return false;
@@ -1785,12 +1855,23 @@ namespace nx
                 copy(p,"showcase/tiles/screen.json",dest+"reference/screen-original.json",total,error);
         }
         // Name prefixes of the built-in models each template uses.
-        const char* wanted=id=="first-person"||id=="third-person"?"viewmodel flash rifle soldier body enemy crate barrier container floor wall lamp tower":
+        const char* wanted=id=="first-person"||id=="third-person"||id=="hud-lab"?"viewmodel flash rifle soldier body enemy crate barrier container floor wall lamp tower":
             id=="flight"?"jet gate finish rail tower control hangar slalom":id=="rolling-ball"?"gate finish rail tower control hangar slalom":
             id=="cinematic"?"enemy container lamp tower":id=="terrain-lab"?"tree":nullptr;
         if(!wanted||!blueprintAssetRoot(root)){error="Invalid template media request.";return false;}
         if(!ensure(p,root+"/_global")||!ensure(p,root+"/_global/model"))
         {error="Cannot create template model folder.";return false;}
+        if(id=="hud-lab")
+        {
+            const auto folder=root+"/Screen/asset";
+            if(!ensure(p,root+"/Screen")||!ensure(p,folder)){error="Cannot create the HUD picture folder.";return false;}
+            for(const auto& picture:hudTextures)
+            {
+                const auto dest="own/"+folder+"/"+picture.name;
+                if(p.fileTime(dest.c_str())||!p.writeFile(dest.c_str(),picture.bytes,picture.size))
+                {error=std::string("Cannot write HUD picture ")+picture.name;return false;}
+            }
+        }
         const std::string needs=std::string(" ")+wanted+" ";
         for(const auto& model:studioModels)
         {

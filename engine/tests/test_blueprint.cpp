@@ -8356,3 +8356,31 @@ NX_TEST(starterTemplatesRaiseNoXboxWarnings)
     }
 }
 #endif
+
+#ifdef NX_DESKTOP_BLUEPRINT
+NX_TEST(nativeMeterHudLabPlatesChangeBothBars)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    BlueprintDocument doc;std::string error,source,bytes;
+    if(!blueprintProjectTemplate("hud-lab",doc,error)||!compileBlueprint(doc,source,error)||!doc.serialize(bytes,error))
+    {NX_ERROR("Meter HUD Lab: %s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,doc.assetRoot,"hud-lab",error));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Meters\"}";r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+    r.step(60);NX_EXPECT(!r.screens.failed()&&r.services.ui&&r.services.world);if(!r.services.ui||!r.services.world)return;
+    auto* health=r.services.ui->find("healthBar");auto* stamina=r.services.ui->find("staminaBar");auto* ring=r.services.ui->find("staminaRing");
+    NX_EXPECT(health&&stamina&&ring&&health->meter&&health->meter->hasTrail&&health->meter->hasLow&&ring->meter&&ring->meter->mode==UiMeter::Fill::Radial);
+    if(!health||!stamina||!ring)return;
+    auto& space=r.services.world->space();const auto hero=r.services.world->findNamed("Player");
+    const auto stand=[&](float x,float z){auto* at=space.getSpatial(hero);if(at)at->place=Vec3(x,0.2f,z);r.step(10);};
+    NX_EXPECT(health->value==1&&stamina->value==1);
+    stand(0,-3.5f);NX_EXPECT(health->value==0.75f&&stamina->value==1);
+    r.step(30);NX_EXPECT(health->value==0.75f); // standing still counts once
+    stand(2.2f,-3.5f);NX_EXPECT(health->value==0.75f&&stamina->value==0.75f&&ring->value==0.75f);
+    stand(-1.4f,3);NX_EXPECT(fabsf(health->value-0.65f)<0.001f&&fabsf(stamina->value-0.65f)<0.001f);
+    stand(1.4f,3);NX_EXPECT(health->value==1&&stamina->value==1); // held at 100 percent
+    BlueprintDocument restored;
+    NX_EXPECT(blueprintExportPackage(r.platform,doc,"meters.bp.zip",error)&&blueprintImportPackage(r.platform,"meters.bp.zip",restored,error));
+    NX_EXPECT(!r.screens.failed());
+}
+#endif

@@ -1,4 +1,5 @@
 #include "ui/screen_rules.h"
+#include "ui/meter.h"
 #include "tools/blueprint/native_document.h"
 #include "tools/blueprint/pose_graph_asset.h"
 #include "tools/blueprint/pose_state_machine.h"
@@ -1400,7 +1401,7 @@ namespace nx
                 const auto other=offset&&offset->at(1u-axis)?std::to_string(offset->at(1u-axis)->number()):std::string("0");
                 return setVisualWidgetProperty(id,widget,"offset",axis==0?value+","+other:other+","+value,error);
             }
-            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
+            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|backImage|fillImage|shineImage|frameImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
             if(property.empty()||property.find('|')!=std::string::npos||allowed.find("|"+property+"|")==std::string::npos)
             {error="Unsupported widget property.";return false;}
             if(property=="screenRules")
@@ -1491,6 +1492,25 @@ namespace nx
                 }
             }
             else if(value.empty()&&property!="text")item.remove(property.c_str());
+            else if(std::string("|backImage|fillImage|shineImage|frameImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|").find("|"+property+"|")!=std::string::npos)
+            {
+                if(!item.find("progress")){error="Only a Meter (progress bar) has that setting.";return false;}
+                if(property=="lowAt"||property=="shineSpeed"||property=="segments")
+                {
+                    char* end=nullptr;const double n=std::strtod(value.c_str(),&end);
+                    if(end==value.c_str()||*end||!std::isfinite(n)||n<-100||n>100){error="Enter a number.";return false;}
+                    auto* field=item.put(property.c_str());if(!field)return false;field->setNumber(n);
+                }
+                else
+                {
+                    UiMeter check;
+                    if(property=="fillMode"&&!check.setFill(value.c_str())){error="Choose a fill direction.";return false;}
+                    if(property=="shineBlend"&&!check.setShineBlend(value.c_str())){error="Choose a blend.";return false;}
+                    if(property.ends_with("Image")&&value.rfind("asset:",0)!=0&&value.rfind("shared:",0)!=0&&value.rfind("engine:",0)!=0&&value.rfind("global:",0)!=0)
+                    {error="Start the picture name with asset: or shared:";return false;}
+                    if(value.size()>160||!text(item,property.c_str(),value))return false;
+                }
+            }
             else if(property=="text"||property=="style")
             {
                 if(value.size()>128||std::any_of(value.begin(),value.end(),[](unsigned char ch){return ch<32||ch==127;}))

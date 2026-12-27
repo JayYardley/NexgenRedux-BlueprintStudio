@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Meters: a progress widget can be drawn from your own pictures (back, fill, shine, frame), fill right, left, up,
+  down, from the centre or round a dial, blend its shine, change tint when low, trail what was lost and show notches.
+- New template, Meter HUD Lab: textured health and stamina, and pads to walk over that raise and lower them.
+
 - Tidier editor: eye and padlock icons keep their shape when panels are resized, boxed +/- and list marks replace
   the small arrows, the jump button says Ctrl+K, and the UI designer uses plainer labels with first steps shown.
 

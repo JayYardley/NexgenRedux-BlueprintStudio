@@ -2,6 +2,7 @@
 
 #include "audio/audio.h"
 #include "ui/grid_slot.h"
+#include "ui/meter.h"
 #include "ui/scale_box.h"
 #include "base/grow_array.h"
 #include "base/json_tree.h"
@@ -80,6 +81,9 @@ namespace nx
         float rowHeight = 56;
         u32 limit = 64;              // characters in a field
         Asset* image = nullptr;      // held
+        UiMeter* meter = nullptr;   // a progress drawn from pictures; owned
+        UiMeter& textured() { if (!meter) meter = new UiMeter(); return *meter; }
+        void releaseImages(Assets& assets);
         Color color{ 1, 1, 1, 1 };
         int index = -1;              // of a row in a list
         int tag = 0;                 // whatever a script likes
@@ -265,6 +269,7 @@ namespace nx
         void drawBox(Canvas& c, const UiLook& look, const UiStyle& style, float x, float y, float w, float h);
         void drawText(Canvas& c, const Widget& w, const char* text, float x, float y, float width, float height, const Color& color, Align align);
         void drawField(Canvas& c, Widget& w, float x, float y);
+        void drawMeter(Canvas& c, const Widget& w, float x, float y, float width, float height, float alpha);
         void drawScrollBar(Canvas& c, const Widget& w, float x, float y);
         void animate(Widget& w, float dt,const Widget* preview=nullptr,int state=-1,float timelineTime=-1);
 
