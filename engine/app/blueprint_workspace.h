@@ -807,12 +807,15 @@ namespace nx
         std::string m_deployPassword="xbox",m_deployStatus,m_deployResult;
         std::string m_deployCandidate,m_deployBaseline,m_deployHost,m_deployRemote,m_deployProject,m_deployAssetRoot;
         std::string m_deployJobHost,m_deployJobRemote,m_deployJobProject,m_deployJobRoot;
+        int m_deployJobPackage=0;
         std::vector<std::pair<std::string,std::string>> m_deployLaunchKeys;
         bool canUpdateXbox()const;
         bool canLaunchXbox()const;
         int m_deployField=-1;
         size_t m_deployStart=0;
         bool m_deployRunning=false,m_deployPaste=false;
+        // What a build produces: see kDeployPackages in the workspace. Only the first is a debug build that can be updated and launched.
+        int m_deployPackage=0,m_deployBaselinePackage=0;
         void syncDeviceBreakpoints();
         bool canPushLiveSource()const;
         void pushLiveSource(Services& s);

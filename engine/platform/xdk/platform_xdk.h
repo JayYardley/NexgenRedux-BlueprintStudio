@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/baked_media.h"
 #include "platform/platform.h"
 #include "platform/save_files.h"
 #include "base/log.h"
@@ -28,6 +29,10 @@ namespace nx
 
         bool readFile(const char* path, FileData& out, MemTag tag) override
         {
+            if (!m_baked.empty())
+            {
+                return readBaked(path, out, tag);
+            }
             char full[kMaxPath];
             return mediaPath(path, "", full) && readWhole(full, out, tag, true, kAnySize);
         }
@@ -35,6 +40,10 @@ namespace nx
         // When it was last written, so that live reload sees a script copied over the network.
         u64 fileTime(const char* path) override
         {
+            if (!m_baked.empty())
+            {
+                return m_baked.find(path) ? 1 : 0;  // there, and it never changes
+            }
             char full[kMaxPath];
             WIN32_FILE_ATTRIBUTE_DATA data;
             if (!mediaPath(path, "", full) || !GetFileAttributesExA(full, GetFileExInfoStandard, &data))
@@ -112,6 +121,11 @@ namespace nx
 
         void list(const char* path, bool folders, FolderCallback callback, void* user) override
         {
+            if (!m_baked.empty())
+            {
+                m_baked.list(path, folders, [&](const char* name) { callback(name, user); });
+                return;
+            }
             char full[kMaxPath];
             if (!mediaPath(path, "\\*", full))
             {
@@ -158,6 +172,25 @@ namespace nx
             QueryPerformanceCounter(&m_start);
         }
 
+        // Takes the media from the end of this executable, if it has any there; the media folder is then not read.
+        bool useBakedMedia(const char* executable)
+        {
+            const HANDLE file = openToRead(executable);
+            if (file == INVALID_HANDLE_VALUE)
+            {
+                return false;
+            }
+            DWORD high = 0;
+            const DWORD low = GetFileSize(file, &high);
+            const bool ok = m_baked.open((static_cast<u64>(high) << 32) | low, [&](u64 at, void* into, u32 bytes) { return readAt(file, at, into, bytes); });
+            CloseHandle(file);
+            if (ok)
+            {
+                m_bakedIn = executable;
+            }
+            return ok;
+        }
+
         // After a save is written or removed: where it must be kept by hand, as the 360's package is, it is kept here.
         virtual void savesChanged() {}
 
@@ -165,6 +198,50 @@ namespace nx
 
     private:
         static constexpr size_t kMaxPath = 260;
+
+        static HANDLE openToRead(const char* full)
+        {
+            return CreateFileA(full, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        }
+
+        static bool readAt(HANDLE file, u64 at, void* into, u32 bytes)
+        {
+            LONG high = static_cast<LONG>(at >> 32);
+            if (SetFilePointer(file, static_cast<LONG>(at & 0xFFFFFFFFu), &high, FILE_BEGIN) == 0xFFFFFFFF && GetLastError() != NO_ERROR)
+            {
+                return false;
+            }
+            DWORD read = 0;
+            return ReadFile(file, into, bytes, &read, nullptr) && read == bytes;
+        }
+
+        // Opens the executable afresh each time, as files are read from any thread.
+        bool readBaked(const char* path, FileData& out, MemTag tag) const
+        {
+            const BakedMedia::Entry* entry = m_baked.find(path);
+            if (!entry || entry->folder)
+            {
+                NX_ERROR("not in the game's media: %s", path);
+                return false;
+            }
+            const HANDLE file = openToRead(m_bakedIn);
+            if (file == INVALID_HANDLE_VALUE)
+            {
+                NX_ERROR("cannot open %s (%lu)", m_bakedIn, static_cast<unsigned long>(GetLastError()));
+                return false;
+            }
+            u8* data = static_cast<u8*>(memAlloc(static_cast<size_t>(entry->size) + 1, tag));
+            const bool ok = data && readAt(file, entry->offset, data, entry->size);
+            CloseHandle(file);
+            if (!ok)
+            {
+                NX_ERROR("cannot read %s from the game's media", path);
+                memFree(data);
+                return false;
+            }
+            out.take(data, entry->size);
+            return true;
+        }
 
         // Logs nothing if it isn't there and complain is false: for a save, not being there is normal.
         static bool readWhole(const char* full, FileData& out, MemTag tag, bool complain, DWORD most)
@@ -270,6 +347,8 @@ namespace nx
             return status;
         }
 
+        BakedMedia m_baked;
+        const char* m_bakedIn = nullptr;
         const char* m_media;
         DWORD m_saveSize;
         LARGE_INTEGER m_frequency = {};

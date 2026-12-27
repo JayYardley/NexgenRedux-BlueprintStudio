@@ -6,7 +6,7 @@ import io
 import ftplib
 import json
 import shutil
-from deploy_xbox import fatx_component, remote_folder, tree_entries, overlay, prepare, run_request, upload_new, plan_update, upload_update, IDENTITY_FILES
+from deploy_xbox import bake_media, strip_media, name_title, mirror, PACK_FOOTER, READER_MARKER, fatx_component, remote_folder, tree_entries, overlay, prepare, run_request, upload_new, plan_update, upload_update, IDENTITY_FILES
 
 class DeploymentTests(unittest.TestCase):
     def test_path_constraints(self):
@@ -38,6 +38,53 @@ class DeploymentTests(unittest.TestCase):
             (root/("a"*43)).write_text("invalid")
             with self.assertRaises(ValueError):
                 tree_entries(root)
+
+    def test_single_xbe_holds_the_media_and_never_piles_up(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            media = root/"media"
+            (media/"engine").mkdir(parents=True)
+            (media/"engine"/"menu.as").write_bytes(b"menu")
+            base, one, two = root/"base.xbe", root/"one.xbe", root/"two.xbe"
+            base.write_bytes(b"XBEH" + READER_MARKER)
+            bake_media(base, media, one)
+            bake_media(one, media, two)
+            self.assertEqual(one.read_bytes(), two.read_bytes())
+            data = one.read_bytes()
+            self.assertEqual(strip_media(data)[:len(base.read_bytes())], base.read_bytes())
+            _, start, at, length, count, _ = PACK_FOOTER.unpack(data[-PACK_FOOTER.size:])
+            self.assertEqual((start, count, at + length), (2048, 2, len(data) - PACK_FOOTER.size))
+            self.assertIn(b"menu", data[start:at])
+            base.write_bytes(b"XBEH an old runtime")
+            with self.assertRaisesRegex(ValueError, "cannot read media"):
+                bake_media(base, media, one)
+
+    def test_title_goes_in_the_certificate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            xbe = Path(temp)/"default.xbe"
+            data = bytearray(0x400)
+            data[:4] = b"XBEH"
+            data[0x104:0x108] = (0x10000).to_bytes(4, "little")
+            data[0x118:0x11C] = (0x10200).to_bytes(4, "little")
+            xbe.write_bytes(data)
+            self.assertTrue(name_title(xbe, "My Game", "bp-game-0123456789abcdef"))
+            out = xbe.read_bytes()
+            self.assertEqual(out[0x20C:0x21A].decode("utf-16-le"), "My Game")
+            self.assertEqual(out[0x20B], 0x4E)
+
+    def test_mirror_leaves_unchanged_files_alone(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source, kept = Path(temp)/"source", Path(temp)/"kept"
+            source.mkdir()
+            (source/"same.txt").write_text("same")
+            (source/"gone.txt").write_text("gone")
+            mirror(source, kept)
+            before = (kept/"same.txt").stat().st_mtime_ns
+            (source/"gone.txt").unlink()
+            (source/"same.txt").write_text("same")
+            mirror(source, kept)
+            self.assertEqual((kept/"same.txt").stat().st_mtime_ns, before)
+            self.assertFalse((kept/"gone.txt").exists())
 
     def test_prepare_development_title(self):
         with tempfile.TemporaryDirectory() as temp:

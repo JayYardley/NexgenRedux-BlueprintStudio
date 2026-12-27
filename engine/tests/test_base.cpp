@@ -1,4 +1,5 @@
 #include "test.h"
+#include "base/baked_media.h"
 #include "base/noise.h"
 #include "base/path.h"
 
@@ -10,6 +11,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <string>
 
 using namespace nx;
 
@@ -228,4 +230,52 @@ NX_TEST(utf8RefusesWhatIsNotUtf8)
     const char* p = s;
     utf8Next(p, s + 2);
     NX_EXPECT(utf8Next(p, s + 2) == 'A');
+}
+
+NX_TEST(bakedMediaIsFoundAndListedAsFilesWouldBe)
+{
+    std::string file = "XBEH-the-executable";
+    const u64 start = file.size();
+    const auto put = [](std::string& to, u64 value, int bytes) { for (int i = 0; i < bytes; i++) to += static_cast<char>((value >> (8 * i)) & 0xFF); };
+    file += "hello";
+    std::string index;
+    const auto record = [&](const char* name, bool folder, u64 at, u32 size) {
+        put(index, strlen(name), 2);
+        put(index, folder ? 1 : 0, 2);
+        put(index, at, 8);
+        put(index, size, 4);
+        index += name;
+    };
+    record("engine", true, 0, 0);
+    record("engine/Menu.as", false, start, 5);
+    record("game.json", false, start, 2);
+    const u64 at = file.size();
+    file += index + "NXPACK01";
+    put(file, start, 8);
+    put(file, at, 8);
+    put(file, index.size(), 4);
+    put(file, 3, 4);
+    file += "NXPACK01";
+    const auto read = [&](u64 from, void* into, u32 bytes) {
+        if (from > file.size() || bytes > file.size() - from) return false;
+        memcpy(into, file.data() + from, bytes);
+        return true;
+    };
+
+    BakedMedia media;
+    NX_EXPECT(media.open(file.size(), read));
+    const BakedMedia::Entry* menu = media.find("ENGINE\\menu.as");
+    NX_EXPECT(menu && !menu->folder && menu->offset == start && menu->size == 5);
+    NX_EXPECT(media.find("engine") && media.find("engine")->folder);
+    NX_EXPECT(!media.find("engine/other.as"));
+    std::string seen;
+    media.list("", false, [&](const char* name) { seen += name; });
+    media.list("", true, [&](const char* name) { seen += std::string("|") + name; });
+    media.list("Engine/", false, [&](const char* name) { seen += std::string("|") + name; });
+    NX_EXPECT(seen == "game.json|engine|Menu.as");
+
+    file[file.size() - 1] = '?';
+    NX_EXPECT(!media.open(file.size(), read));
+    NX_EXPECT(media.empty());
+    NX_EXPECT(!media.open(10, read));
 }

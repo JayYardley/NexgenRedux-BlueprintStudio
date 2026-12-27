@@ -22,7 +22,13 @@ namespace nx
         {
         public:
             // Saves go in the title's own place on the hard disk; one larger than a megabyte isn't read.
-            PlatformXboxOG() : PlatformXdk("D:\\media", "T:", 0xFFFFF) {}
+            PlatformXboxOG() : PlatformXdk("D:\\media", "T:", 0xFFFFF)
+            {
+                // The marker is how the Studio knows this runtime can be made into a single XBE: keep it in step
+                // with deploy_xbox.py.
+                const bool baked = useBakedMedia("D:\\default.xbe");
+                NX_INFO("%s: %s", "NexgenBakedMediaReader1", baked ? "media from default.xbe" : "media from D:\\media");
+            }
 
             ~PlatformXboxOG() override
             {

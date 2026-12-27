@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Xbox builds: choose a debug or release folder for FTP, a zip, a single default.xbe with everything inside, or an
+  ISO. Cooked files are kept, so only changes are cooked again, and release builds carry the project's name.
 - Details panel rebuilt: one scrolling list with folding headings and search, drag-or-type numbers, switches,
   colour swatches and X/Y/Z fields. An actor's own settings and its class settings are on the same page.
 - Several actors at once: dragging a "Mixed" value moves each from where it is, and Collision applies to all of them

@@ -13,6 +13,9 @@ import tempfile
 import sys
 import hashlib
 import secrets
+import struct
+import zipfile
+import zlib
 
 INVALID_FATX = set('"+,/:;<=>?[]\\|*')
 
@@ -174,9 +177,120 @@ def stage_shared_dependencies(game, runtime_media, game_id):
             pending.append(dest)
 
 
-def prepare(export, runtime, output, cooker, start, development):
-    if output.exists():
+# The end of a single-XBE game: see engine/base/baked_media.h, which reads it and must agree.
+PACK_MAGIC = b"NXPACK01"
+PACK_FOOTER = struct.Struct("<8sQQII8s")
+READER_MARKER = b"NexgenBakedMediaReader1"
+PACKAGES = ("folder", "zip", "xbe", "iso")
+
+
+def strip_media(xbe):
+    """The executable without any media baked into it, so that baking again never piles up."""
+    if len(xbe) >= PACK_FOOTER.size:
+        magic, start, _, _, _, end = PACK_FOOTER.unpack(xbe[-PACK_FOOTER.size:])
+        if magic == end == PACK_MAGIC and start <= len(xbe):
+            return xbe[:start]
+    return xbe
+
+
+def bake_media(xbe, media, output):
+    """Write one XBE holding the runtime and everything in its media folder."""
+    base = strip_media(xbe.read_bytes())
+    if not base.startswith(b"XBEH"):
+        raise ValueError("The runtime's default.xbe is not an original Xbox executable.")
+    if READER_MARKER not in base:
+        raise ValueError("This Xbox runtime cannot read media from inside its XBE. "
+                         "Use a runtime built from the same version as this Studio, or build a folder instead.")
+    entries = tree_entries(media)
+    index = []
+    with output.open("wb") as stream:
+        stream.write(base)
+        stream.write(bytes(-len(base) % 2048))
+        start = stream.tell()
+        for entry, relative in entries:
+            name = relative.as_posix().encode("ascii")
+            if entry.is_dir():
+                index.append((name, 1, 0, 0))
+                continue
+            data = entry.read_bytes()
+            stream.write(bytes(-stream.tell() % 16))
+            index.append((name, 0, stream.tell(), len(data)))
+            stream.write(data)
+        at = stream.tell()
+        for name, folder, offset, size in index:
+            stream.write(struct.pack("<HBBQI", len(name), folder, 0, offset, size) + name)
+        length = stream.tell() - at
+        stream.write(PACK_FOOTER.pack(PACK_MAGIC, start, at, length, len(index), PACK_MAGIC))
+        if stream.tell() >= 2**32:
+            raise ValueError("The game is over 4 GB, more than one file on an Xbox disk can be.")
+
+
+def name_title(xbe, title, game):
+    """Put the game's own name and ID in the XBE's certificate, so dashboards and saves tell games apart."""
+    data = bytearray(xbe.read_bytes())
+    if len(data) < 0x11C or data[:4] != b"XBEH":
+        return False
+    base, certificate = struct.unpack_from("<I", data, 0x104)[0], struct.unpack_from("<I", data, 0x118)[0]
+    at = certificate - base
+    if at < 0 or at + 0x5C > len(data):
+        return False
+    number = 0x4E581000 | (zlib.crc32(game.encode("utf-8")) & 0x0FFF)
+    struct.pack_into("<I", data, at + 8, number)
+    wide = title.encode("utf-16-le")[:78]
+    if len(wide) >= 2 and 0xD8 <= wide[-1] <= 0xDB:
+        wide = wide[:-2]  # never half of a surrogate pair
+    data[at + 0x0C:at + 0x5C] = wide.ljust(80, b"\0")
+    xbe.write_bytes(bytes(data))
+    return True
+
+
+def mirror(source, destination):
+    """Make destination match source, leaving unchanged files untouched so the cooker can skip them."""
+    destination.mkdir(parents=True, exist_ok=True)
+    wanted = {relative.as_posix(): entry for entry, relative in tree_entries(source)}
+    for existing in sorted(destination.rglob("*"), reverse=True):
+        relative = existing.relative_to(destination).as_posix()
+        entry = wanted.get(relative)
+        if entry is None or entry.is_dir() != existing.is_dir():
+            if existing.is_dir():
+                shutil.rmtree(existing)
+            elif existing.exists():
+                existing.unlink()
+    for relative, entry in sorted(wanted.items()):
+        target = destination / relative
+        if entry.is_dir():
+            target.mkdir(exist_ok=True)
+        elif not target.is_file() or target.read_bytes() != entry.read_bytes():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(entry, target)
+
+
+def find_xdvdfs():
+    found = shutil.which("xdvdfs")
+    if found:
+        return found
+    for root in (os.environ.get("RXDK"), "C:\\ProgramData\\RXDK"):
+        for name in ("xdvdfs.exe", "xdvdfs"):
+            if root and (Path(root) / "tools" / name).is_file():
+                return str(Path(root) / "tools" / name)
+    raise ValueError("A disc image needs the xdvdfs tool (part of RXDK). Install it, or build a folder, zip or XBE.")
+
+
+def write_zip(title, archive, folder):
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
+        for entry, relative in tree_entries(title):
+            out.write(entry, folder + "/" + relative.as_posix())
+
+
+def prepare(export, runtime, output, cooker, start, development, package="folder", cache=None):
+    if package not in PACKAGES:
+        raise ValueError("Choose a package: " + ", ".join(PACKAGES))
+    if development and package != "folder":
+        raise ValueError("Debug builds are folders only; zip, XBE and disc images are release builds.")
+    beside = {"zip": Path(str(output) + ".zip"), "iso": Path(str(output) + ".iso")}.get(package)
+    if output.exists() or (beside and beside.exists()):
         raise ValueError("Output must be a new folder.")
+    disc_tool = find_xdvdfs() if package == "iso" else None
     if not export.is_dir() or not runtime.is_dir():
         raise ValueError("Export and runtime must be directories.")
     if not (runtime / "default.xbe").is_file() or not (runtime / "media").is_dir():
@@ -216,7 +330,7 @@ def prepare(export, runtime, output, cooker, start, development):
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".redux-stage-", dir=output.parent) as temporary:
         work = Path(temporary)
-        raw, cooked, title = work / "raw", work / "cooked", work / "title"
+        raw, cooked, title = work / "raw", work / "staged", work / "title"
         (raw / game).mkdir(parents=True)
         for screen in screens:
             shutil.copytree(export / screen, raw / game / screen)
@@ -224,7 +338,11 @@ def prepare(export, runtime, output, cooker, start, development):
         if shared.is_dir():
             shutil.copytree(shared, raw / game / "shared")
         (raw / "game.json").write_text(json.dumps(manifest, ensure_ascii=False) + "\n", encoding="utf-8")
-        subprocess.run([str(cooker.resolve()), "--platform", "xboxog", str(raw), str(cooked)], check=True)
+        # With a cache, only what changed since the last build is cooked again.
+        store = cache or work / "cache"
+        mirror(raw, store / "raw")
+        subprocess.run([str(cooker.resolve()), "--platform", "xboxog", str(store / "raw"), str(store / "cooked")], check=True)
+        shutil.copytree(store / "cooked", cooked, ignore=shutil.ignore_patterns(".cooked", ".cooked-files"))
         stage_shared_dependencies(cooked / game, runtime / "media", game)
         shutil.copytree(runtime, title)
         media = title / "media"
@@ -264,11 +382,30 @@ def prepare(export, runtime, output, cooker, start, development):
             (media / "studio-install.id").write_text(secrets.token_hex(16), encoding="ascii")
             (media / "studio-launch.key").write_text(secrets.token_hex(16), encoding="ascii")
         tree_entries(title)
+        if not development:
+            name_title(title / "default.xbe", manifest["title"], game)
+        finished = None
+        if package == "xbe":
+            single = work / "single"
+            single.mkdir()
+            bake_media(title / "default.xbe", media, single / "default.xbe")
+            title = single
+        elif package == "zip":
+            finished = work / "title.zip"
+            write_zip(title, finished, output.name)
+        elif package == "iso":
+            finished = work / "title.iso"
+            subprocess.run([disc_tool, "pack", str(title), str(finished)], check=True)
         # The staging folder is on the same filesystem. Never overwrite an
         # existing requested output or reuse an incomplete previous build.
-        if output.exists():
+        if output.exists() or (beside and beside.exists()):
             raise ValueError("Output appeared during preparation.")
         title.rename(output)
+        if finished:
+            finished.rename(beside)
+    if package == "xbe":
+        return output / "default.xbe"
+    return beside or output
 
 
 def remote_folder(path):
@@ -465,8 +602,11 @@ def run_request(request_file):
             remote_folder(destination)
             if not options.get("user") or not password:
                 raise ValueError("FTP user and password are required.")
-        prepare(Path(options["export"]), Path(options["runtime"]), Path(options["output"]),
-                Path(options["cook"]), options["start"], True)
+        package = options.get("package", "folder")
+        cache = options.get("cache")
+        built = prepare(Path(options["export"]), Path(options["runtime"]), Path(options["output"]),
+                        Path(options["cook"]), options["start"], not options.get("release", False),
+                        package, Path(cache) if cache else None)
         if host:
             try:
                 if options.get("previous"):
@@ -477,7 +617,7 @@ def run_request(request_file):
                 upload_new(Path(options["output"]), host, 21, options["user"], password, destination)
             except Exception as error:
                 raise RuntimeError("FTP did not complete; do not launch the remote title. " + str(error)) from error
-        report(True, "Installed; launch default.xbe from the dashboard." if host else "Cooked title prepared: " + options["output"])
+        report(True, "Installed; launch default.xbe from the dashboard." if host else "Built: " + str(built))
         return 0
     except Exception as error:
         report(False, str(error).replace(password, "[redacted]") if password else str(error))
@@ -494,6 +634,10 @@ def main():
     parser.add_argument("--cook", required=True, type=Path)
     parser.add_argument("--start", required=True)
     parser.add_argument("--release", action="store_true", help="Do not enable dev/debug startup markers.")
+    parser.add_argument("--package", choices=PACKAGES, default="folder",
+                        help="folder for FTP, zip of it, one default.xbe holding everything, or a disc image; "
+                             "all but folder are release builds")
+    parser.add_argument("--cache", type=Path, help="Keep cooked files here, so later builds cook only what changed.")
     parser.add_argument("--ftp-host")
     parser.add_argument("--ftp-port", type=int, default=21)
     parser.add_argument("--ftp-user")
@@ -505,8 +649,9 @@ def main():
         parser.error("FTP options require --ftp-host.")
     if options.ftp_host:
         remote_folder(options.remote)
-    prepare(options.export, options.runtime, options.output, options.cook, options.start, not options.release)
-    print(f"Prepared {options.output}; real Xbox compatibility is unverified.")
+    built = prepare(options.export, options.runtime, options.output, options.cook, options.start,
+                    not options.release and options.package == "folder", options.package, options.cache)
+    print(f"Built {built}; real Xbox compatibility is unverified.")
     if options.ftp_host:
         password = getpass.getpass("FTP password (trusted LAN only): ")
         upload_new(options.output, options.ftp_host, options.ftp_port, options.ftp_user, password, options.remote)

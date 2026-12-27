@@ -12268,7 +12268,7 @@ namespace nx
         c.text(*m_font,target.warning().c_str(),140,484,{1.f,0.72f,0.22f,1.f});
         c.text(*m_font,"Exports are source/media. Actual target runtime integrity and performance remain unverified.",140,508,muted);
         c.roundRect(140,600,285,38,4,studioAction);c.text(*m_font,"Xbox Debugger",282,609,text,Align::Center);
-        c.roundRect(435,600,285,38,4,studioAction);c.text(*m_font,"Play on Xbox",577,609,text,Align::Center);
+        c.roundRect(435,600,285,38,4,studioAction);c.text(*m_font,"Build for Xbox",577,609,text,Align::Center);
         c.roundRect(1000,600,150,38,4,studioAction);c.text(*m_font,"Back",1075,609,text,Align::Center);
         c.clip(120,535,1030,58);c.paragraph(*m_font,m_status.c_str(),120,540,1020,text);c.noClip();
     }
@@ -12823,7 +12823,7 @@ namespace nx
     }
     bool BlueprintWorkspace::canUpdateXbox()const
     {
-        return !m_deployRunning&&!m_deployBaseline.empty()&&m_deployHost==m_deployFields[3]&&m_deployRemote==m_deployFields[5]&&
+        return !m_deployRunning&&!m_deployBaseline.empty()&&m_deployPackage==0&&m_deployBaselinePackage==0&&m_deployHost==m_deployFields[3]&&m_deployRemote==m_deployFields[5]&&
             m_deployProject==m_document.name&&m_deployAssetRoot==m_document.assetRoot&&!m_device.active();
     }
     bool BlueprintWorkspace::canLaunchXbox()const
@@ -12851,6 +12851,7 @@ namespace nx
                     m_deployStatus="Outdated deployment helper: game.json is required by current Redux. Reinstall Studio to restore its built-in deployment helper. Do not delete game.json.";
                 if(ok&&!m_deployJobHost.empty())
                 {
+                    m_deployBaselinePackage=m_deployJobPackage;
                     m_deployInstallId.clear();m_deployBaseline=m_deployCandidate;m_deployHost=m_deployJobHost;m_deployRemote=m_deployJobRemote;
                     m_deployProject=m_deployJobProject;m_deployAssetRoot=m_deployJobRoot;
                     FileData identity,secret;
@@ -12874,13 +12875,20 @@ namespace nx
         if(m_deployJobHost==m_deployHost&&m_deployJobRemote==m_deployRemote)m_deployBaseline.clear();
         m_deployStatus="Deployment helper exited without a valid result. Check Python, helper path and permissions.";
     }
+    // In the order they are offered; "package" and "release" are what the deployment helper is told.
+    static const struct { const char* label; const char* package; bool release; } kDeployPackages[]={
+        {"Folder for FTP, debug","folder",false},{"Folder for FTP, release","folder",true},{"Zip of the folder","zip",true},
+        {"Single default.xbe, everything inside","xbe",true},{"Disc image (ISO)","iso",true}};
+    static constexpr int kDeployPackageCount=static_cast<int>(sizeof(kDeployPackages)/sizeof(kDeployPackages[0]));
     void BlueprintWorkspace::updateXboxDeploy(Services& s,float x,float y,bool click)
     {
         auto& input=*s.input;
         if(click&&in(x,y,1000,600,1150,638)){m_focus=27;m_deployField=-1;input.setTyping(false);return;}
         if(m_deployRunning)return;
         const auto screens=m_document.screens();
-        if(click&&in(x,y,140,493,1140,526)&&!screens.empty())
+        if(click&&in(x,y,645,493,1140,526))
+        {m_deployPackage=(m_deployPackage+1)%kDeployPackageCount;m_deployStatus.clear();m_deployField=-1;input.setTyping(false);return;}
+        if(click&&in(x,y,140,493,635,526)&&!screens.empty())
         {m_deployStart=(m_deployStart+1)%screens.size();m_deployField=-1;input.setTyping(false);return;}
         if(click&&in(x,y,1000,278,1140,314)&&!m_device.active())
         {m_deployField=-1;input.setTyping(false);m_deployStatus.clear();if(m_device.scanning())m_device.cancelScan();else m_device.scanFtp(s.platform->seconds(),m_deployFields[3]);return;}
@@ -12957,6 +12965,15 @@ namespace nx
         request.put("export")->setText(exportPath);request.put("output")->setText(outputPath);
         request.put("runtime")->setText(m_deployFields[1]);request.put("cook")->setText(m_deployFields[2]);
         request.put("start")->setText(screens[m_deployStart%screens.size()]);
+        const auto& package=kDeployPackages[m_deployPackage];
+        request.put("package")->setText(package.package);request.put("release")->setFlag(package.release);
+        {
+            // Kept between builds, so only changed files are cooked again.
+            const std::string cache="own/cook-cache-"+projectGameFolder(m_document.name);
+            std::string cachePath;
+            if(s.platform->blueprintOwnPath(cache.c_str(),cachePath))request.put("cache")->setText(cachePath);
+        }
+        m_deployJobPackage=m_deployPackage;
         request.put("host")->setText(m_deployFields[3]);request.put("user")->setText(m_deployFields[4]);request.put("remote")->setText(m_deployFields[5]);
         if(incremental)
         {
@@ -12973,8 +12990,8 @@ namespace nx
     void BlueprintWorkspace::drawXboxDeploy(Canvas& c)
     {
         c.roundRect(100,64,1080,594,8,{0.15f,0.17f,0.20f,1});
-        c.text(*m_font,"PLAY ON XBOX / BUILD & DEPLOY",120,78,accent);
-        c.text(*m_font,"Build a new title, update an installed title from dashboard FTP, or launch from a connected development title.",140,110,muted);
+        c.text(*m_font,"BUILD FOR XBOX / DEPLOY",120,78,accent);
+        c.text(*m_font,"Build a folder, zip, single XBE or disc image. With an Xbox IP it is uploaded too; only debug folders can be updated and launched.",140,110,muted);
         const char* labels[]={"Python executable","Extracted Xbox runtime","Redux cook executable","FTP IPv4 (blank = local only)","FTP username","Remote title folder","FTP password (session only)"};
         for(int i=0;i<7;++i)
         {
@@ -12986,12 +13003,14 @@ namespace nx
             if(i==3){c.roundRect(1000,y,140,36,4,studioAction);c.text(*m_font,m_device.scanning()?"Cancel scan":"Auto-scan",1070,y+8,text,Align::Center);}
         }
         const auto screens=m_document.screens();
-        c.roundRect(140,493,1000,33,4,studioAction);
+        c.roundRect(140,493,495,33,4,studioAction);
         c.text(*m_font,("Start screen: "+(screens.empty()?std::string("None"):screens[m_deployStart%screens.size()])+" (change)").c_str(),150,500,text);
+        c.roundRect(645,493,495,33,4,studioAction);
+        c.text(*m_font,(std::string("Build as: ")+kDeployPackages[m_deployPackage].label+" (change)").c_str(),655,500,text);
         const auto status=m_device.scanning()||(!m_device.scanStatus().empty()&&m_deployStatus.empty())?m_device.scanStatus():m_device.launchStatus().empty()?m_deployStatus:m_deployStatus+" | "+m_device.launchStatus();
         c.clip(140,533,1000,62);c.paragraph(*m_font,status.empty()?"Use matching runtime and cooker. FTP is optional; password is not written to the job file.":status.c_str(),140,535,1000,muted);c.noClip();
         c.roundRect(140,600,290,38,4,m_deployRunning?Color{0.20f,0.22f,0.25f,1}:studioAction);
-        c.text(*m_font,m_deployRunning?"Working...":"Build / install new title",285,608,text,Align::Center);
+        c.text(*m_font,m_deployRunning?"Working...":m_deployFields[3].empty()?"Build":"Build and upload",285,608,text,Align::Center);
         c.roundRect(440,600,290,38,4,canUpdateXbox()?studioAction:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Update installed title",585,608,canUpdateXbox()?text:muted,Align::Center);
         c.roundRect(740,600,250,38,4,canLaunchXbox()?studioAction:Color{0.20f,0.22f,0.25f,1});c.text(*m_font,"Launch installed title",865,608,canLaunchXbox()?text:muted,Align::Center);
         c.roundRect(1000,600,150,38,4,studioAction);c.text(*m_font,"Back",1075,608,text,Align::Center);

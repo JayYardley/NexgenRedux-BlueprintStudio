@@ -3023,6 +3023,27 @@ int card = r.randomInt(0, 51);
 
 ## On the original Xbox
 
+### Building a game from Blueprint Studio
+
+Tools > Build / export manager > Build for Xbox. It needs an extracted Xbox runtime (`default.xbe` and `media`, built
+from the same version as the Studio) and the `cook` tool. **Build as** chooses what you get:
+
+| Build as | What you get |
+|---|---|
+| Folder for FTP, debug | The whole title as loose files, with debugging on. The only kind the Studio can update and launch. |
+| Folder for FTP, release | The same without debugging. |
+| Zip of the folder | The release folder, and a `.zip` of it beside it. |
+| Single default.xbe | One file holding the runtime and all of the media. Copy it anywhere and run it. |
+| Disc image (ISO) | The release folder, and an `.iso` of it. Needs `xdvdfs`, part of RXDK. |
+
+With an Xbox's IP address filled in, the folder (or the single XBE) is uploaded by FTP as well. Cooked files are kept
+between builds, so only what changed is cooked again. Release builds carry your project's name in dashboards, with a
+title ID of their own, so that their saves are kept apart.
+
+The single XBE keeps the media after the executable's own sections, so it takes disk space and no memory: each file is
+read when the game asks for it. Build it again from the runtime to change it; tools that trim or rebuild XBEs may strip
+the media off.
+
 - 64 MB in all. Images and fonts may take 20 MB and sounds 6 MB by default.
 - A scene may have 4096 entities and 1500 particles at once; elsewhere 16384 and 8000.
 - Build the disc with the cook tool, which makes images a quarter to an eighth of the size in memory and sounds a quarter,
