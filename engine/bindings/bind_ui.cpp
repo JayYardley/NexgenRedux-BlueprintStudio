@@ -112,6 +112,52 @@ namespace nx
             if (c) c->wrap = true;
             return c;
         }
+        // A meter's settings, changed while the game runs.
+        bool meterPicture(const std::string& layer, const std::string& name, Widget* w)
+        {
+            const struct { const char* name; Asset* UiMeter::* slot; } layers[] = { { "back", &UiMeter::back }, { "fill", &UiMeter::fill },
+                { "shine", &UiMeter::shine }, { "frame", &UiMeter::frame }, { "mask", &UiMeter::mask } };
+            if (!w->ui || w->kind != WidgetKind::Progress) return false;
+            for (const auto& l : layers)
+            {
+                if (layer != l.name) continue;
+                char path[192];
+                if (!name.empty() && !Theme::path(w->ui->folder(), name.c_str(), path, sizeof(path))) return false;
+                Assets& assets = w->ui->assets();
+                Asset* next = name.empty() ? nullptr : assets.texture(path);
+                Asset*& slot = w->textured().*l.slot;
+                if (slot) assets.release(slot);
+                slot = next;
+                return true;
+            }
+            return false;
+        }
+        bool meterFillMode(const std::string& mode, Widget* w)
+        {
+            return w->kind == WidgetKind::Progress && w->textured().setFill(mode.c_str());
+        }
+        bool meterShine(const std::string& blend, float speed, Widget* w)
+        {
+            if (w->kind != WidgetKind::Progress || !w->textured().setShineBlend(blend.c_str())) return false;
+            w->meter->shineSpeed = speed;
+            return true;
+        }
+        void meterLow(const Color& color, float below, Widget* w)
+        {
+            if (w->kind != WidgetKind::Progress) return;
+            UiMeter& m = w->textured();
+            m.low = color; m.lowAt = below; m.hasLow = below > 0;
+        }
+        void meterTrail(const Color& color, Widget* w)
+        {
+            if (w->kind != WidgetKind::Progress) return;
+            UiMeter& m = w->textured();
+            m.trail = color; m.hasTrail = color.a > 0;
+        }
+        void meterNotches(int count, Widget* w)
+        {
+            if (w->kind == WidgetKind::Progress) w->textured().segments = count;
+        }
         void giveImage(const TextureRef* t, Widget* w)
         {
             if (t)
@@ -625,6 +671,12 @@ namespace nx
         b.method("Color get_color() const property", NX_OBJ_LAST(getField<&Widget::color>), "Multiplies its picture, or its text.");
         b.method("void set_color(const Color &in) property", NX_OBJ_LAST(setField<&Widget::color>), "Changes it.");
         b.method("void set_picture(Texture@+) property", NX_OBJ_LAST(giveImage), "The picture of an image, or in a button.");
+        b.method("bool setMeterPicture(const string &in layer, const string &in picture)", NX_OBJ_LAST(meterPicture), "Gives a progress meter a picture such as asset:liquid.png: layer back, fill, shine, frame or mask; blank takes it away. False if it is not a meter or the names are wrong.");
+        b.method("bool setMeterFill(const string &in mode)", NX_OBJ_LAST(meterFillMode), "Which way a meter fills: right, left, up, down, center, radial or radialBack.");
+        b.method("bool setMeterShine(const string &in blend, float speed)", NX_OBJ_LAST(meterShine), "How the shine mixes (add, alpha, multiply, screen, lighten, darken) and how many widths a second it drifts.");
+        b.method("void setMeterLow(const Color &in color, float below)", NX_OBJ_LAST(meterLow), "Turns the fill towards a color when the amount is under this part of the whole; 0 turns that off.");
+        b.method("void setMeterTrail(const Color &in color)", NX_OBJ_LAST(meterTrail), "The color of what was just lost, draining after it; a clear color turns it off.");
+        b.method("void setMeterNotches(int count)", NX_OBJ_LAST(meterNotches), "Cuts a straight meter into this many parts; 0 or 1 for none.");
         b.method("float get_scrolled() const property", NX_OBJ_LAST(getField<&Widget::scroll>), "How far down it has scrolled.");
         b.method("void set_scrolled(float) property", NX_OBJ_LAST(setFieldChanged<&Widget::scrollTo>), "Scrolls it, smoothly.");
         b.method("Vec2 get_place() const property", NX_OBJ_LAST(getPlace), "Its top left corner, in design units.");

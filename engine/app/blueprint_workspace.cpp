@@ -4748,6 +4748,7 @@ namespace nx
             if(p=="scaleMode")return {"","fit","down-only"};
             if(p=="fillMode")return {"","right","left","up","down","center","radial","radialBack"};
             if(p=="shineBlend")return {"","add","screen","multiply","alpha","lighten","darken"};
+            if(p=="fillImage"||p=="backImage"||p=="frameImage"||p=="maskImage"||p=="shineImage")return {""};
             if(p=="anchor")return {"","top-left","top-center","top-right","middle-left","center","middle-right","bottom-left","bottom-center","bottom-right","stretch-x","stretch-y","stretch-both"};
             return {};
         }
@@ -5013,6 +5014,17 @@ namespace nx
         if(!m_designUi->loadPage(resolved.data(),resolved.size(),m_designUi->root(),nullptr,"designer",true))
             m_designPreviewError=m_designUi->error();
     }
+    // What a dropdown offers. Pictures are a page of the project's own, with a way to type any other name.
+    std::vector<std::string> BlueprintWorkspace::widgetChoices(const std::string& property) const
+    {
+        std::vector<std::string> out;
+        if(!property.ends_with("Image")){for(const char* one:widgetChoiceOptions(property))out.emplace_back(one);return out;}
+        out.emplace_back("");
+        for(size_t i=m_widgetPictureFirst;i<m_widgetPictures.size()&&i<m_widgetPictureFirst+9;++i)out.push_back(m_widgetPictures[i]);
+        out.emplace_back("?");
+        return out;
+    }
+
     BlueprintWorkspace::WidgetLayout BlueprintWorkspace::widgetLayout() const
     {
         WidgetLayout layout;
@@ -5080,14 +5092,18 @@ namespace nx
         const float pointerX=x,pointerY=y;
         if(!m_widgetChoiceProperty.empty())
         {
+            if(s.input->wheel()<0&&m_widgetPictureFirst+9<m_widgetPictures.size())++m_widgetPictureFirst;
+            if(s.input->wheel()>0&&m_widgetPictureFirst)--m_widgetPictureFirst;
             if(click)
             {
-                const auto options=widgetChoiceOptions(m_widgetChoiceProperty);
+                const auto options=widgetChoices(m_widgetChoiceProperty);
                 const float top=comboMenuTop(m_widgetChoiceY,m_widgetChoiceHeight,static_cast<unsigned>(options.size()),kBottom-modalY());
                 if(in(x,y,m_widgetChoiceX,top,m_widgetChoiceX+m_widgetChoiceWidth,top+comboRowHeight*static_cast<float>(options.size())))
                 {
                     const auto index=static_cast<size_t>((y-top)/comboRowHeight);
-                    if(index<options.size()&&!widgetLocked(m_widgetSelection))
+                    if(index<options.size()&&options[index]=="?")
+                    {m_visualProperty=m_widgetChoiceProperty;m_visualText="asset:";m_visualInput=17;m_widgetInlineReplace=false;s.input->setTyping(true);m_status="Type the picture's name, then Enter.";}
+                    else if(index<options.size()&&!widgetLocked(m_widgetSelection))
                         m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,m_widgetChoiceProperty,options[index],m_status);
                 }
                 m_widgetChoiceProperty.clear();
@@ -5732,6 +5748,18 @@ namespace nx
             };
             find(find,tree.root());if(!selected.exists())return;
             if(widgetBoolProperty(m_visualProperty)){m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,m_visualProperty,widgetBoolValue(selected,m_visualProperty)?"false":"true",m_status);return;}
+            if(m_visualProperty=="lowColor"||m_visualProperty=="trailColor")
+            {
+                const auto old=themePickerColor(selected[m_visualProperty.c_str()].text());
+                startRGB(themePickerHex(old).substr(0,6),true,old.a);m_visualInput=40;s.input->setTyping(false);return;
+            }
+            if(m_visualProperty.ends_with("Image"))
+            {
+                m_widgetPictures.clear();m_widgetPictureFirst=0;std::vector<std::string> files;std::string why;
+                if(blueprintListAssets(*s.platform,m_document.assetRoot,assetScreen(),files,why))
+                    for(const auto& file:files)if(file.ends_with(".png")||file.ends_with(".jpg")||file.ends_with(".jpeg")||file.ends_with(".dds")||file.ends_with(".tga")||file.ends_with(".bmp"))m_widgetPictures.push_back("asset:"+file);
+                m_status=m_widgetPictures.empty()?"No pictures yet. Import some in the Content drawer.":"Pick a picture. Scroll for more.";
+            }
             if(!widgetChoiceOptions(m_visualProperty).empty()&&(layout.wide||m_visualProperty!="anchor"))
             {
                 m_widgetChoiceProperty=m_visualProperty;
@@ -6261,15 +6289,15 @@ namespace nx
         resolutionMenu();
         if(!m_widgetChoiceProperty.empty())
         {
-            const auto options=widgetChoiceOptions(m_widgetChoiceProperty);
+            const auto options=widgetChoices(m_widgetChoiceProperty);
             const auto current=designItem(tree.root(),m_widgetSelection)[m_widgetChoiceProperty.c_str()];
             const float top=comboMenuTop(m_widgetChoiceY,m_widgetChoiceHeight,static_cast<unsigned>(options.size()),kBottom-modalY());
             const float mx=m_studioPointerX-modalX(),my=m_studioPointerY-modalY();
             for(size_t i=0;i<options.size();++i)
             {
                 const float yy=top+comboRowHeight*static_cast<float>(i);
-                studioComboOption(c,*m_font,m_widgetChoiceX,yy,m_widgetChoiceWidth,*options[i]?options[i]:"Default / automatic",
-                    std::string(options[i])==current.text(),in(mx,my,m_widgetChoiceX,yy,m_widgetChoiceX+m_widgetChoiceWidth,yy+comboRowHeight));
+                studioComboOption(c,*m_font,m_widgetChoiceX,yy,m_widgetChoiceWidth,options[i].empty()?"Default / automatic":options[i]=="?"?"Type a name...":options[i].c_str(),
+                    options[i]==current.text(),in(mx,my,m_widgetChoiceX,yy,m_widgetChoiceX+m_widgetChoiceWidth,yy+comboRowHeight));
             }
         }
     }
@@ -6439,6 +6467,20 @@ namespace nx
         }
         if(m_visualInput)
         {
+            if(m_visualInput==40)
+            {
+                unsigned colour=0;updateRGB(input,x,y,left,click,colour);
+                if(!m_rgbOpen)
+                {
+                    if(m_rgbApplied)
+                    {
+                        const auto value=colour?"#"+themePickerHex(rgbColour(colour,{1,1,1,1})).substr(0,6)+themePickerHex({0,0,0,m_rgbAlpha}).substr(6):std::string{};
+                        m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,m_visualProperty,value,m_status);
+                    }
+                    m_visualInput=0;
+                }
+                return;
+            }
             const bool colorPicker=m_visualInput==7&&themeColorProperty(m_visualProperty),mediaPicker=m_visualInput==7&&themeMediaProperty(m_visualProperty);
             if(colorPicker){unsigned colour=0;if(!m_rgbOpen){const auto old=themePickerColor(m_visualText);startRGB(themePickerHex(old).substr(0,6),true,old.a);}updateRGB(input,x,y,left,click,colour);if(!m_rgbOpen){if(m_rgbApplied){const auto value=colour?"#"+themePickerHex(rgbColour(colour,{1,1,1,1})).substr(0,6)+themePickerHex({0,0,0,m_rgbAlpha}).substr(6):std::string{};if(!m_document.setVisualThemeProperty(m_widgetDesigner&&!m_widgetThemeEditId.empty()?m_widgetThemeEditId:m_visualSelection,m_themeStyle,themeStates[m_themeState],m_visualProperty,value,m_status)){m_rgbOpen=true;return;}}m_visualInput=0;input.setTyping(false);}return;}
             const float dialogTop=colorPicker?250.f:mediaPicker?265.f:286.f,footer=colorPicker?445.f:mediaPicker?505.f:379.f;

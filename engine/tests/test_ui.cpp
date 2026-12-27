@@ -371,3 +371,15 @@ NX_TEST(uiDisabledHierarchyBlocksMouseAndCancelsCapture)
     w.platform.state.mouseButtons[0]=false;w.step(2);
     NX_EXPECT(is(w,"hit","nested"));
 }
+
+NX_TEST(uiMeterChangesWhileTheGameRuns)
+{
+    Rig w;
+    NX_EXPECT(openPage(w, "Widget@ m = Ui::root.progress(0.5f); m.id = \"m\";"
+        "note(\"ok\", m.setMeterPicture(\"fill\", \"asset:liquid.png\") && m.setMeterPicture(\"mask\", \"asset:shape.png\") && m.setMeterPicture(\"mask\", \"\") && m.setMeterFill(\"radial\") && m.setMeterShine(\"screen\", 0.5f) ? \"yes\" : \"no\");"
+        "note(\"bad\", m.setMeterPicture(\"lid\", \"a.png\") || m.setMeterFill(\"sideways\") || Ui::root.setMeterFill(\"up\") ? \"taken\" : \"refused\");"
+        "m.setMeterLow(Color(1, 0, 0, 1), 0.25f); m.setMeterTrail(Color(1, 1, 1, 1)); m.setMeterNotches(5);"));
+    NX_EXPECT(is(w, "ok", "yes") && is(w, "bad", "refused"));
+    const UiMeter* m = named(w, "m")->meter;
+    NX_EXPECT(m && m->fill && !m->mask && m->mode == UiMeter::Fill::Radial && m->shineSpeed == 0.5f && m->hasLow && m->lowAt == 0.25f && m->hasTrail && m->segments == 5);
+}

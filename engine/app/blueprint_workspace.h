@@ -540,6 +540,9 @@ namespace nx
         std::string widgetThemeId() const;
         std::string widgetStyleName() const;
         std::string m_widgetChoiceProperty;
+        std::vector<std::string> m_widgetPictures;   // the project's own, for a meter's picture lists
+        size_t m_widgetPictureFirst=0;
+        std::vector<std::string> widgetChoices(const std::string& property) const;
         float m_widgetChoiceX=0,m_widgetChoiceY=0,m_widgetChoiceWidth=0,m_widgetChoiceHeight=24;
         bool m_widgetInlineReplace=false;
         std::string m_widgetPaletteQuery,m_widgetHierarchyQuery,m_widgetPropertyQuery;

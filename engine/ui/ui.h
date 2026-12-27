@@ -203,6 +203,7 @@ namespace nx
         void endLifecycle(Widget& w);
         Widget* make(WidgetKind kind, const char* style);
         Assets& assets() { return m_assets; }
+        const char* folder() const { return m_folder; }   // where its pictures are looked for
         const char* shown(const Widget& w) const;   // its text, in the language chosen
         void restyle(Widget& w);
         void act(Widget& w);                        // as if it had been pressed

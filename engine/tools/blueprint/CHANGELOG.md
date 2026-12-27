@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Every meter setting can be changed while the game runs, from nodes or script: pictures, fill direction, shine, low and trail colours, and notches.
+- The designer picks meter pictures from a list and meter colours from a colour wheel; nothing needs typing.
+
 - Meters: a progress widget can be drawn from your own pictures (back, fill, shine, frame), fill right, left, up,
   down, from the centre or round a dial, stay inside the shape of the back (or a mask) picture, blend its shine, change tint when low, trail what was lost and show notches.
 - New template, Meter HUD Lab: textured health and stamina, and pads to walk over that raise and lower them.

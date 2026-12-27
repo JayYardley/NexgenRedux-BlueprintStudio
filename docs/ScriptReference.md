@@ -1651,6 +1651,12 @@ Is told which of a dialog's buttons was pressed, or -1.
 | `Color get_color() const property` | Multiplies its picture, or its text. |
 | `void set_color(const Color &in) property` | Changes it. |
 | `void set_picture(Texture@+) property` | The picture of an image, or in a button. |
+| `bool setMeterPicture(const string &in layer, const string &in picture)` | A progress meter's picture, such as "asset:liquid.png": layer back, fill, shine, frame or mask. Blank takes it away. |
+| `bool setMeterFill(const string &in mode)` | right, left, up, down, center, radial or radialBack. |
+| `bool setMeterShine(const string &in blend, float speed)` | add, alpha, multiply, screen, lighten or darken, drifting that many widths a second. |
+| `void setMeterLow(const Color &in color, float below)` | Turns towards a color when low; below 0 turns it off. |
+| `void setMeterTrail(const Color &in color)` | The draining mark of what was lost; a clear color turns it off. |
+| `void setMeterNotches(int count)` | Cuts a straight meter into parts. |
 | `float get_scrolled() const property` | How far down it has scrolled. |
 | `void set_scrolled(float) property` | Scrolls it, smoothly. |
 | `Vec2 get_place() const property` | Its top left corner, in design units. |
