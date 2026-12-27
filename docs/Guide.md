@@ -1318,11 +1318,19 @@ Plants lean with the wind: give a thing a `sway`, how far its top moves for each
 gusts roll across a wood as a wave. The base stays where it is, it is only how things are drawn, and it costs the same on every
 platform. The editor gives trees, bushes and grass their sway when they are added.
 
+### The Details panel
+
+Selecting an actor or the Sky shows its properties under the World Outliner. Headings fold, the search box
+filters, and the divider above the panel drags to make it taller. Drag a number sideways to change it (hold
+Shift for fine steps) or click it to type. For an actor, **Transform** and the first **Collision** row change that
+copy only; everything under **Class** changes every copy.
+
 ### Skies
 
-In Blueprint Studio, open the Scene view, then the viewport menu and **Sky...**. Pick a preset (sunny, noon,
-dawn, dusk, night, overcast, storm or foggy) and drag any slider. The sky is saved with the screen and shows in
-the editor and in play. Click a colour, then **Use / pick**, for the colour picker.
+In Blueprint Studio, open the Scene view and click **Sky** at the top of the World Outliner. Pick a preset
+(sunny, noon, dawn, dusk, night, overcast, storm or foggy) in the Details panel, then adjust it: drag a slider,
+click a number to type it, or click a colour swatch for the colour picker. The sky is saved with the screen and
+shows in the editor and in play.
 
 The same from script or nodes:
 

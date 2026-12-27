@@ -503,7 +503,7 @@ namespace nx
         m_restoreFloatPanels=0;m_floatPanels=0;
         m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();
         m_componentRowBias=m_navRowBias=m_paletteRowBias=0;
-        m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetPaletteFraction=0.38f;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=280;m_sceneSplitter=0;
+        m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetPaletteFraction=0.38f;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=360;m_sceneSplitter=0;
         m_wireStyle=0;m_confirmDelete=true;m_skipDeleteConfirmation=false;m_deleteSelection.clear();
         m_appearanceTheme=m_appearanceVision=m_appearanceAccent=0;m_appearanceWireWidth=1;m_appearanceShapes=false;
         m_sceneFlightSpeed=12.f;m_sceneCameraFov=55.f;m_sceneSky=m_sceneGrid=m_sceneInvertYaw=m_sceneSelectedCollision=true;m_sceneInvertPitch=false;m_sceneFreeLook=true;m_sceneDefaultPlane=0;m_autosaveSeconds=2.f;m_autosaveProject=false;
@@ -522,7 +522,7 @@ namespace nx
                 m_leftPanel=bounded("left",248,220,400);m_graphRightPanel=bounded("graphRight",268,250,420);
                 m_widgetLeftWidth=bounded("widgetLeft",330,220,1100);m_widgetRightWidth=bounded("widgetRight",370,260,1100);m_widgetTimelineHeight=bounded("widgetTimeline",194,150,700);m_widgetPaletteFraction=bounded("widgetPaletteFraction",0.38f,0.10f,0.75f);
                 m_sceneLeftWidth=bounded("sceneLeft",224,180,320);m_sceneRightWidth=bounded("sceneRight",300,240,400);
-                m_sceneContentHeight=bounded("sceneContent",112,112,220);m_sceneDetailsHeight=bounded("sceneDetails",280,260,380);
+                m_sceneContentHeight=bounded("sceneContent",112,112,220);m_sceneDetailsHeight=bounded("sceneDetails",360,260,460);
                 m_sceneFlightSpeed=bounded("sceneFlightSpeed",12.f,0.1f,2000.f);m_sceneCameraFov=bounded("sceneCameraFov",55.f,30.f,100.f);
                 m_sceneDefaultPlane=bounded("sceneDefaultPlane",0,-100000,100000);m_autosaveSeconds=bounded("autosaveSeconds",2,0,3600);m_autosaveProject=root["autosaveProject"].flag();m_sceneFreeLook=root["sceneFreeLook"].type()!=JsonTree::Type::Bool||root["sceneFreeLook"].flag();
                 m_sceneSky=root["sceneSky"].type()!=JsonTree::Type::Bool||root["sceneSky"].flag();m_sceneGrid=root["sceneGrid"].type()!=JsonTree::Type::Bool||root["sceneGrid"].flag();
@@ -935,7 +935,7 @@ namespace nx
         m_nextBookmark=1;m_bookmarkBaseline.clear();m_bookmarkProtected=false;
         m_dockedClass=0;m_classFirst=0;m_classFilter.clear();m_classEditKey.clear();m_classSearch=false;m_classAxes.clear();m_classCollapsed.clear();
         releaseContentPreviews();m_graphTabs.clear();m_actorTabs.clear();m_visualTabs.clear();m_activeVisualTab={};m_activeTab={};m_tabFirst=0;
-        m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneScriptView=false;m_sceneScriptFirst=0;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
+        m_sceneMulti.clear();m_sceneHidden.clear();m_sceneLocked.clear();m_sceneCollapsed.clear();m_sceneSolo.clear();m_sceneFolders.clear();m_sceneLayers.clear();m_sceneFolderOrder.clear();m_sceneLayerOrder.clear();m_sceneHiddenLayers.clear();m_sceneLockedLayers.clear();m_sceneLayerView=false;m_sceneScriptView=false;m_sceneScriptFirst=0;m_sceneFolderDrag.clear();m_sceneFolderDragging=false;m_sceneOrganizationRoot.clear();m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;m_sceneComponent=0;m_detailScroll=0;
     }
     size_t BlueprintWorkspace::graphTabIndex(const GraphTab& tab) const
     {
@@ -1292,9 +1292,9 @@ namespace nx
         m_widgetPalette=m_widgetEvents=m_widgetNavigation=m_widgetUnbind=m_widgetAnchors=m_widgetTimeline=m_widgetTimelinePlay=false;
         m_widgetTimelineTime=0;m_widgetSelection=tab.selection;m_widgetFirst=tab.widget?tab.first:0;
         m_widgetFourThree=tab.fourThree;
-        m_placementSelectedOwner=tab.screen;m_placementSelectedId=tab.instance;m_sceneMulti.clear();m_sceneSolo.clear();m_sceneDeleteConfirm=false;m_sceneClassDetails=false;m_sceneComponent=m_sceneDetailsFirst=0;
+        m_placementSelectedOwner=tab.screen;m_placementSelectedId=tab.instance;m_sceneMulti.clear();m_sceneSolo.clear();m_sceneDeleteConfirm=false;m_sceneComponent=0;m_detailScroll=0;
         m_placementFirst=tab.widget?0:tab.first;m_placement3D=tab.threeD;m_placementOutliner=tab.outliner;
-        m_sceneView=tab.threeD?0u:std::max(1u,tab.sceneView);m_sceneOrthoScale=tab.orthoScale;m_sceneOrthoX=tab.orthoX;m_sceneOrthoY=tab.orthoY;m_sceneViewMenu=false;m_sceneCollisionMenu=false;
+        m_sceneView=tab.threeD?0u:std::max(1u,tab.sceneView);m_sceneOrthoScale=tab.orthoScale;m_sceneOrthoX=tab.orthoX;m_sceneOrthoY=tab.orthoY;m_sceneViewMenu=false;m_detailMenu.clear();m_detailDrag.clear();
         m_placementYaw=tab.yaw;m_placementDistance=tab.distance;m_placementHeight=tab.height;m_gizmoMode=tab.mode;
         m_sceneFocusX=tab.focusX;m_sceneFocusY=tab.focusY;m_sceneFocusZ=tab.focusZ;m_scenePitch=tab.pitch;m_sceneOrbit=m_scenePan=false;
         if(!tab.widget){for(unsigned i=0;i<4;++i)m_sceneCameras[i]=tab.cameras[i];m_sceneFourViews=tab.fourViews;storeSceneCamera();}
@@ -2352,14 +2352,15 @@ namespace nx
         }
     }
 
-    std::vector<std::string> BlueprintWorkspace::skyPictureFiles(Services& s) const
+    // The screen's pictures; with a folder, only those in it, named from there.
+    std::vector<std::string> BlueprintWorkspace::imageFiles(Services& s,const std::string& within) const
     {
         std::vector<std::string> files,all;std::string why;
         if(s.platform&&blueprintListAssets(*s.platform,m_document.assetRoot,assetScreen(),all,why))for(const auto& file:all)
         {
             const auto dot=file.rfind('.');if(dot==std::string::npos)continue;
             auto ext=file.substr(dot);for(auto& ch:ext)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            if((ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".dds"||ext==".tga"||ext==".bmp")&&file.rfind("picture/",0)==0)files.push_back(file.substr(8));
+            if((ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".dds"||ext==".tga"||ext==".bmp")&&file.rfind(within,0)==0)files.push_back(file.substr(within.size()));
         }
         return files;
     }
@@ -2692,9 +2693,9 @@ namespace nx
         SceneOutlinerDrop sceneOutlinerDrop(const std::vector<SceneOutlinerRow>& rows,size_t first,float x,float y,float right,float width,float bottom,const std::vector<std::string>& selected)
         {
             SceneOutlinerDrop drop;
-            if(x<right||x>=width||y<144||y>=bottom)return drop;
-            const auto index=first+static_cast<size_t>((y-144)/28);
-            drop.valid=true;drop.lineY=std::min(bottom-2,144+28.f*static_cast<float>(index-first));
+            if(x<right||x>=width||y<172||y>=bottom)return drop;
+            const auto index=first+static_cast<size_t>((y-172)/28);
+            drop.valid=true;drop.lineY=std::min(bottom-2,172+28.f*static_cast<float>(index-first));
             if(index>=rows.size()){drop.label="Move to Root";drop.after=true;return drop;}
             const auto& row=rows[index];const float offset=y-drop.lineY;
             if(!row.group&&sceneHas(selected,row.id)){drop.valid=false;drop.label="Already selected";return drop;}
@@ -2708,7 +2709,7 @@ namespace nx
             {
                 size_t next=index+1;
                 if(row.group)while(next<rows.size()&&rows[next].depth>row.depth)++next;
-                drop.lineY=std::min(bottom-2,144+28.f*static_cast<float>(next-first)-1.f);
+                drop.lineY=std::min(bottom-2,172+28.f*static_cast<float>(next-first)-1.f);
             }
             drop.label=std::string(drop.after?"After ":"Before ")+row.label;
             return drop;
@@ -2776,26 +2777,7 @@ namespace nx
             if(!field.exists()&&item["light"].exists()){if(key=="lightIntensity")return "1";if(key=="range")return "8";if(key=="spotAngle")return "0";if(key=="spotSoftness")return "0.3";if(key=="bakeSourceRadius")return "0";if(key=="lightShadows")return "false";}
             return field.isNumber()?sceneNumber(field.number()):field.type()==JsonTree::Type::Bool?(field.flag()?"true":"false"):field.text();
         }
-        constexpr size_t scenePropertyCount=sizeof(sceneClassProperties)/sizeof(sceneClassProperties[0]);
         constexpr const char* scenePropertyGroups[]={"Identity","Rendering / material / camera","Physics / collision","Lighting"};
-        std::vector<size_t> sceneClassRows(unsigned category,const std::string& query,unsigned collapsed)
-        {
-            std::vector<size_t> result;
-            for(unsigned group=0;group<4;++group)
-            {
-                if(category&&category!=group)continue;
-                std::vector<size_t> members;
-                for(size_t i=0;i<scenePropertyCount;++i)
-                {
-                    const auto& prop=sceneClassProperties[i];
-                    if(prop.category==group&&outlinerMatch(prop.label,prop.key,"",query))members.push_back(i);
-                }
-                if(members.empty())continue;
-                result.push_back(scenePropertyCount+group);
-                if(!query.empty()||!(collapsed&(1u<<group)))result.insert(result.end(),members.begin(),members.end());
-            }
-            return result;
-        }
     }
     void BlueprintWorkspace::loadSceneOrganization(Services& s)
     {
@@ -2847,7 +2829,7 @@ namespace nx
         m_placementSelectedId=m_sceneMulti.empty()?"":sceneHas(m_sceneMulti,id)?id:m_sceneMulti.back();
         m_placementSelectedOwner=assetScreen();m_visualSelection=asset;
         if(m_placementSelectedId!=id)for(const auto& marker:actorMarkers(m_document,assetScreen()))if(marker.id==m_placementSelectedId)m_visualSelection=marker.asset;
-        m_sceneComponent=m_sceneDetailsFirst=0;
+        m_sceneComponent=0;m_detailScroll=0;
     }
     std::vector<std::string> BlueprintWorkspace::sceneSelection() const
     {
@@ -4052,27 +4034,14 @@ namespace nx
         const auto layout=sceneLayout(true);const float ox=modalX(),oy=modalY(),gx=x+ox,gy=y+oy,right=kWidth-m_sceneRightWidth,contentTop=kBottom-30-m_sceneContentHeight,detailsTop=kBottom-m_sceneDetailsHeight;
         const float viewWidth=(layout.right+ox-(m_sceneLeftWidth+4))/7.f;
         if(m_sceneDeleteConfirm){if(click){if(in(gx,gy,kWidth*0.5f+10,kHeight*0.5f+30,kWidth*0.5f+150,kHeight*0.5f+64))editSceneSelection(false);m_scenePendingDelete.clear();m_sceneDeleteConfirm=false;}return;}
-        if(m_sceneCollisionMenu)
-        {
-            if(click)
-            {
-                m_sceneCollisionMenu=false;
-                const float menuTop=comboMenuTop(detailsTop+194,comboRowHeight,placedCollisionCount,kBottom);
-                if(gx>=right+m_sceneRightWidth*0.36f&&gx<kWidth-6&&gy>=menuTop&&gy<menuTop+comboRowHeight*placedCollisionCount&&!sceneLocked(m_placementSelectedId))
-                {
-                    const auto& choice=placedCollisionChoices[static_cast<unsigned>((gy-menuTop)/comboRowHeight)];
-                    if(m_document.editVisualActorPlacement(assetScreen(),m_placementSelectedId,"collisionOverride",choice.value,m_status))
-                    {m_placementReady=false;m_status=std::string("Instance collision: ")+choice.label;}
-                }
-            }
-            return;
-        }
+        if(!m_placementSelectedId.empty())m_skySelected=false;
+        if(!m_sceneScriptView&&(!m_detailDrag.empty()||!m_detailMenu.empty()||(!m_sceneViewMenu&&!m_sceneSplitter))&&updateDetails(s,gx,gy,left,click))return;
         if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,528)){const auto choice=std::min(14u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7){if(!m_sceneSurfaceSnap){m_sceneSurfaceSnap=true;m_sceneSnapGeometry=0;}else if(m_sceneSnapGeometry<3)++m_sceneSnapGeometry;else m_sceneSurfaceSnap=false;}else if(choice==8)m_sceneSharedPivot=!m_sceneSharedPivot;
             else if(choice==9){m_sceneRayPreview=!m_sceneRayPreview;m_sceneRayTraced=false;m_status=m_sceneRayPreview?(s.device&&s.device->rayTracing()?"Ray preview requested (perspective only).":"Ray preview requested: GPU unavailable; raster fallback."):"Raster preview restored.";NX_INFO("Blueprint Studio: scene ray preview %s",m_sceneRayPreview?"enabled":"disabled");}
             else if(choice==10){m_sceneRayReflections=!m_sceneRayReflections;NX_INFO("Blueprint Studio: scene ray reflections %s",m_sceneRayReflections?"enabled":"disabled");}
             else if(choice==11){m_sceneRaySamples=m_sceneRaySamples==1?4u:m_sceneRaySamples==4?8u:m_sceneRaySamples==8?16u:1u;NX_INFO("Blueprint Studio: scene ray samples %u",m_sceneRaySamples);}
             else if(choice==12){m_sceneRayOcclusion=!m_sceneRayOcclusion;NX_INFO("Blueprint Studio: scene ray occlusion %s",m_sceneRayOcclusion?"enabled":"disabled");}
-            else if(choice==14){openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Sky));NX_INFO("Blueprint Studio: scene sky panel opened");}
+            else if(choice==14)selectSky(s);
             else if(choice==13){openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Lighting));NX_INFO("Blueprint Studio: scene lighting inspector opened");}
             else{m_sceneFourViews=false;setSceneView(choice);}return;}}
         const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
@@ -4102,7 +4071,7 @@ namespace nx
                 if(m_sceneSplitter==1)m_sceneLeftWidth=std::clamp(gx,180.f,320.f);
                 else if(m_sceneSplitter==2)m_sceneRightWidth=std::clamp(kWidth-gx-4,240.f,400.f);
                 else if(m_sceneSplitter==3)m_sceneContentHeight=std::clamp(kBottom-36-gy,112.f,220.f);
-                else m_sceneDetailsHeight=std::clamp(kBottom-gy-4,260.f,380.f);
+                else m_sceneDetailsHeight=std::clamp(kBottom-gy-4,260.f,460.f);
                 m_placementReady=false;
             }
             else {m_sceneSplitter=0;saveLayout(s);}
@@ -4112,7 +4081,6 @@ namespace nx
         const auto owner=assetScreen();const auto markers=actorMarkers(m_document,owner);
         const auto rows=sceneOutlinerRows(markers,owner,m_sceneLayerView?m_sceneLayers:m_sceneFolders,m_sceneCollapsed,m_outlinerQuery,m_sceneLayerView?m_sceneLayerOrder:m_sceneFolderOrder,m_sceneLayerView);
         const auto palette=scenePalette(m_document,m_scenePaletteCategory,m_scenePaletteQuery);
-        const auto selected=std::find_if(markers.begin(),markers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
         const auto& assets=m_document.visualAssets();
         const auto beginDrag=[&](const std::string& id,const std::string& primitive){cancelVisualPlacement();m_placementAsset=id;m_placementPrimitive=primitive;m_placementDragging=true;m_placementDragRevision=m_document.revision();m_status="Drag into the viewport and release to place.";NX_INFO("Blueprint Studio: scene palette drag started");};
         const auto& raw=s.input->raw();
@@ -4174,7 +4142,7 @@ namespace nx
         }
         if(!m_sceneFolderDrag.empty())
         {
-            const auto capacity=static_cast<size_t>(std::max(1.f,(detailsTop-38-144)/28));
+            const auto capacity=static_cast<size_t>(std::max(1.f,(detailsTop-38-172)/28));
             m_placementFirst=std::min(m_placementFirst,rows.size()>capacity?rows.size()-capacity:0);
             if(left)
             {
@@ -4182,7 +4150,7 @@ namespace nx
                 {m_sceneFolderDragging=true;if(std::getenv("NX_BLUEPRINT_TEST_INPUT_ACK"))NX_INFO("Blueprint Studio: Outliner drag active");}
                 if(m_sceneFolderDragging)
                 {
-                    if(in(gx,gy,right,144,kWidth,detailsTop-38))
+                    if(in(gx,gy,right,172,kWidth,detailsTop-38))
                     {
                         if(s.input->wheel()<0&&m_placementFirst+capacity<rows.size())++m_placementFirst;
                         if(s.input->wheel()>0&&m_placementFirst)--m_placementFirst;
@@ -4225,15 +4193,15 @@ namespace nx
                 m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;
             }
         }
-        if(in(gx,gy,right,144,kWidth,detailsTop-38))
+        if(in(gx,gy,right,172,kWidth,detailsTop-38))
         {
-            const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-38-144)/28));
+            const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-38-172)/28));
             m_placementFirst=std::min(m_placementFirst,rows.size()>count?rows.size()-count:0);
             if(s.input->wheel()<0&&m_placementFirst+count<rows.size())++m_placementFirst;
             if(s.input->wheel()>0&&m_placementFirst)--m_placementFirst;
             if(click)
             {
-                const auto index=m_placementFirst+static_cast<size_t>((gy-144)/28);
+                const auto index=m_placementFirst+static_cast<size_t>((gy-172)/28);
                 if(index<rows.size())
                 {
                     const auto& row=rows[index];const auto key=owner+"/"+row.id;
@@ -4270,50 +4238,6 @@ namespace nx
         }
         if(click&&in(gx,gy,8,98,m_sceneLeftWidth-4,119)){m_visualInput=23;m_visualText=m_scenePaletteQuery;m_visualProperty="SEARCH PLACE ACTORS";m_sceneInlineReplace=false;s.input->setTyping(true);return;}
         if(click&&in(gx,gy,8,258,m_sceneLeftWidth-4,278)){m_scenePaletteCategory=(m_scenePaletteCategory+1)%5;m_scenePaletteFirst=0;return;}
-        if(click&&selected!=markers.end()&&in(gx,gy,kWidth-76,detailsTop+2,kWidth-6,detailsTop+29)){m_sceneClassDetails=!m_sceneClassDetails;m_sceneComponent=m_sceneDetailsFirst=0;return;}
-        if(m_sceneClassDetails&&selected!=markers.end()&&in(gx,gy,right+6,detailsTop+32,kWidth-6,kBottom-8))
-        {
-            std::string json,error;JsonTree tree;
-            if(!m_document.visualActorSource(selected->asset,json,error)||!tree.parse(json.data(),json.size()))return;
-            const auto entities=tree.root()["entities"];if(!entities.count())return;
-            m_sceneComponent=std::min(m_sceneComponent,static_cast<size_t>(entities.count()-1));
-            if(click&&gy<detailsTop+62){m_sceneComponent=(m_sceneComponent+1)%entities.count();m_sceneDetailsFirst=0;return;}
-            if(click&&gy<detailsTop+92){m_visualInput=24;m_visualText=m_sceneDetailsQuery;m_visualProperty="SEARCH CLASS PROPERTIES";m_sceneInlineReplace=false;s.input->setTyping(true);return;}
-            if(click&&gy<detailsTop+118){m_sceneDetailsCategory=(m_sceneDetailsCategory+1)%4;m_sceneDetailsFirst=0;return;}
-            const auto props=sceneClassRows(m_sceneDetailsCategory,m_sceneDetailsQuery,m_sceneDetailsCollapsed);
-            const auto count=static_cast<size_t>(std::max(1.f,(kBottom-8-detailsTop-122)/28));
-            m_sceneDetailsFirst=std::min(m_sceneDetailsFirst,props.size()>count?props.size()-count:0);
-            if(s.input->wheel()<0&&m_sceneDetailsFirst+count<props.size())++m_sceneDetailsFirst;
-            if(s.input->wheel()>0&&m_sceneDetailsFirst)--m_sceneDetailsFirst;
-            if(click&&gy>=detailsTop+122)
-            {
-                const auto index=m_sceneDetailsFirst+static_cast<size_t>((gy-detailsTop-122)/28);
-                if(index<props.size()&&!sceneLocked(selected->id))
-                {
-                    if(props[index]>=scenePropertyCount){m_sceneDetailsCollapsed^=1u<<static_cast<unsigned>(props[index]-scenePropertyCount);m_sceneDetailsFirst=0;return;}
-                    const auto& property=sceneClassProperties[props[index]];
-                    m_sceneClassEditAsset=selected->asset;m_visualProperty=property.key;m_visualText=sceneClassValue(entities[static_cast<u32>(m_sceneComponent)],property.key);
-                    m_visualInput=22;m_sceneInlineReplace=true;s.input->setTyping(true);m_status="Class property: changes all instances of this class.";
-                    if(m_visualProperty=="color")
-                    {
-                        const auto tint=entities[static_cast<u32>(m_sceneComponent)]["color"];const auto channel=[&](u32 k){return static_cast<unsigned>(std::round(std::clamp(tint[k].number(1),0.f,1.f)*255.f));};
-                        char hex[7];std::snprintf(hex,sizeof(hex),"%02X%02X%02X",channel(0),channel(1),channel(2));startRGB(hex,true,tint[3].number(1));m_visualInput=26;NX_INFO("Blueprint Studio: scene tint picker opened");
-                    }
-                    else if(m_visualProperty=="skin")
-                    {
-                        m_sceneTextureFiles.clear();m_sceneTextureFirst=0;std::vector<std::string> available;std::string why;
-                        if(blueprintListAssets(*s.platform,m_document.assetRoot,owner,available,why))for(const auto& file:available)
-                        {
-                            const auto dot=file.rfind('.');if(dot==std::string::npos)continue;
-                            auto ext=file.substr(dot);for(auto& ch:ext)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-                            if(ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".dds"||ext==".tga"||ext==".bmp")m_sceneTextureFiles.push_back(file);
-                        }
-                        m_visualInput=27;s.input->setTyping(false);refreshSceneTexturePicker(s);NX_INFO("Blueprint Studio: scene texture picker opened");
-                    }
-                }
-            }
-            return;
-        }
         if(in(gx,gy,(m_sceneLeftWidth+4),contentTop,right,kBottom-30))
         {
             if(s.input->wheel()<0&&m_sceneContentFirst+1<assets.size())++m_sceneContentFirst;
@@ -4351,43 +4275,8 @@ namespace nx
                 else if(index==4)m_sceneActorSnap=!m_sceneActorSnap;
                 m_placementReady=false;return;
             }
+            if(!m_sceneScriptView&&in(gx,gy,right+6,142,kWidth-6,168)){selectSky(s);return;}
             if(in(gx,gy,right+6,108,kWidth-6,140)){m_visualText=m_outlinerQuery;m_visualProperty="FILTER WORLD OUTLINER";m_visualInput=11;s.input->setTyping(true);return;}
-            const float top=detailsTop;
-            if(selected!=markers.end()&&in(gx,gy,right+6,top+32,kWidth-6,top+252))
-            {
-                if(sceneLocked(selected->id)){m_status="Unlock actor before editing.";return;}
-                const auto beginEdit=[&](unsigned row,int axis)
-                {
-                    if(sceneInstanceWired(m_document,*selected,row)){m_status="This value is wired. Edit its source graph.";return;}
-                    m_sceneEditRow=static_cast<int>(row);m_sceneEditAxis=axis;m_sceneEditId=selected->id;m_sceneEditOwner=owner;
-                    m_sceneEditValues=sceneInstanceValues(m_document,*selected,owner,row);
-                    m_visualText=m_sceneEditValues[axis<0?0u:static_cast<unsigned>(axis)];
-                    m_visualProperty=sceneInstanceProperties[row];m_sceneInlineReplace=true;m_visualInput=21;s.input->setTyping(true);
-                    m_status="Type a value; Enter or click to apply, Escape cancels.";
-                };
-                if(in(gx,gy,right+6,top+32,kWidth-6,top+60)){beginEdit(3,-1);return;}
-                if(in(gx,gy,right+6,top+61,kWidth-6,top+81)){m_sceneTransformCollapsed=!m_sceneTransformCollapsed;return;}
-                for(unsigned row=0;!m_sceneTransformCollapsed&&row<3;++row)
-                {
-                    const float yy=top+82+36.f*row;
-                    if(in(gx,gy,kWidth-52,yy,kWidth-6,yy+16))
-                    {
-                        if(!sceneInstanceWired(m_document,*selected,row))
-                            applySceneProperty(owner,selected->id,row,-1,row==0?"0,0,0":"");
-                        return;
-                    }
-                    if(in(gx,gy,right+6,yy+16,kWidth-6,yy+36))
-                    {
-                        const float cell=(m_sceneRightWidth-12)/3.f;
-                        beginEdit(row,std::clamp(static_cast<int>((gx-right-6)/cell),0,2));return;
-                    }
-                }
-                if(in(gx,gy,right+m_sceneRightWidth*0.36f,top+194,kWidth-6,top+194+comboRowHeight))
-                {m_sceneCollisionMenu=true;return;}
-                if(in(gx,gy,right+6,top+224,right+m_sceneRightWidth*0.5f-2,top+252)){const auto id=selected->asset;rememberVisualTab();leaveVisualTab();openActorViewport(id);return;}
-                if(in(gx,gy,right+m_sceneRightWidth*0.5f,top+224,kWidth-6,top+252)){const auto graph=selected->graph,node=selected->node;leaveVisualTab();selectGraph(graph);m_selection=node;m_selectedNodes={node};m_status="Selected scene instance's spawn node.";return;}
-                return;
-            }
         }
         if(m_sceneTerrainBrush&&click&&!m_sceneOrbit&&!m_scenePan&&!raw.mouseButtons[1]&&
             in(x,y,layout.left,layout.top,layout.right,layout.bottom))
@@ -4422,7 +4311,7 @@ namespace nx
     }
     void BlueprintWorkspace::drawSceneWorkspace(Canvas& c)
     {
-        const float ox=modalX(),oy=modalY(),right=kWidth-m_sceneRightWidth,detailsTop=kBottom-m_sceneDetailsHeight,top=detailsTop,contentTop=kBottom-30-m_sceneContentHeight;
+        const float ox=modalX(),oy=modalY(),right=kWidth-m_sceneRightWidth,detailsTop=kBottom-m_sceneDetailsHeight,contentTop=kBottom-30-m_sceneContentHeight;
         const auto button=[&](float x,float y,float width,const std::string& label){const bool hover=!m_visualInput&&!m_sceneViewMenu&&in(m_studioPointerX,m_studioPointerY,x,y,x+width,y+30);studioButton(c,x,y,width,30,hover?studioShade(studioRaised,1.28f):studioRaised,hover?accent:studioBorder);c.clip(x+4,y,width-8,30);c.text(*m_font,label.c_str(),x+width*0.5f,y+6,text,Align::Center);c.noClip();};
         c.push();c.translate(-ox,-oy);
         c.rect(0,0,kWidth,kHeight,studioCanvas);c.rect(0,0,kWidth,76,studioChrome);
@@ -4483,11 +4372,11 @@ namespace nx
         c.rect(right,76,m_sceneRightWidth,kBottom-76,studioPanel);studioSection(c,right+1,76,m_sceneRightWidth-1,30);c.clip(right+8,76,m_sceneRightWidth-94,30);c.text(*m_font,m_sceneScriptView?"SCRIPT OBJECTS":m_sceneLayerView?"LAYERS":"WORLD OUTLINER",right+8,84,accent);c.noClip();button(kWidth-82,77,76,m_sceneScriptView?"Folders":m_sceneLayerView?"Script":"Layers");button(right+6,108,m_sceneRightWidth-12,m_outlinerQuery.empty()?"Search actors...":m_outlinerQuery);
         const auto allMarkers=actorMarkers(m_document,assetScreen());
         const auto rows=sceneOutlinerRows(allMarkers,assetScreen(),m_sceneLayerView?m_sceneLayers:m_sceneFolders,m_sceneCollapsed,m_outlinerQuery,m_sceneLayerView?m_sceneLayerOrder:m_sceneFolderOrder,m_sceneLayerView);
-        const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-38-144)/28)),rowFirst=std::min(m_placementFirst,rows.size()>count?rows.size()-count:0);
+        const auto count=static_cast<size_t>(std::max(1.f,(detailsTop-38-172)/28)),rowFirst=std::min(m_placementFirst,rows.size()>count?rows.size()-count:0);
         const auto drop=sceneOutlinerDrop(rows,rowFirst,m_studioPointerX,m_studioPointerY,right,kWidth,detailsTop-38,sceneSelection());
         for(size_t i=0;i<count&&rowFirst+i<rows.size();++i)
         {
-            const auto& m=rows[rowFirst+i];const float yy=144+28.f*static_cast<float>(i),indent=std::min(60.f,12.f*static_cast<float>(m.depth));
+            const auto& m=rows[rowFirst+i];const float yy=172+28.f*static_cast<float>(i),indent=std::min(60.f,12.f*static_cast<float>(m.depth));
             const bool selectedRow=!m.group&&(m.id==m_placementSelectedId||sceneHas(m_sceneMulti,m.id));
             c.rect(right+6,yy,m_sceneRightWidth-12,26,selectedRow?studioSelected:i%2?studioRaised:studioPanel);
             if(m_sceneFolderDragging&&drop.valid&&drop.inside&&m.group&&m.folder==drop.path)c.roundLine(right+6,yy,m_sceneRightWidth-12,26,2,2,accent);
@@ -4504,70 +4393,12 @@ namespace nx
             }
         }
         if(m_sceneFolderDragging&&drop.valid&&!drop.inside){const float startX=right+9+std::min(60.f,12.f*static_cast<float>(drop.depth));c.rect(startX,drop.lineY-1,kWidth-9-startX,2,accent);c.circle(startX,drop.lineY,3,accent);}
-        if(rows.empty())c.text(*m_font,"No matching actors",right+12,150,muted);
+        if(rows.empty())c.text(*m_font,"No matching actors",right+12,178,muted);
         const char* actions[]={m_sceneLayerView?"Layer":"Folder",m_sceneSolo.empty()?"Isolate":"Show all","Copy","Delete"};
         const float actionWidth=(m_sceneRightWidth-12)/4.f;
         for(unsigned n=0;n<4;++n)button(right+6+actionWidth*n,detailsTop-36,actionWidth-2,actions[n]);
-        c.rect(right,top,m_sceneRightWidth,m_sceneDetailsHeight,studioPanel);studioSection(c,right+1,top,m_sceneRightWidth-1,30);
-        const auto selected=std::find_if(allMarkers.begin(),allMarkers.end(),[&](const ActorMarker& m){return m.id==m_placementSelectedId;});
-        c.clip(right+8,top,m_sceneRightWidth-88,30);c.text(*m_font,selected==allMarkers.end()?"DETAILS / INSTANCE":(sceneSelection().size()>1?std::to_string(sceneSelection().size())+" selected":"DETAILS / "+selected->label).c_str(),right+8,top+7,accent);c.noClip();
-        if(selected!=allMarkers.end())button(kWidth-76,top+1,70,m_sceneClassDetails?"Instance":"Class");
-        std::string collision="Inherit class";
-        if(selected==allMarkers.end())c.paragraph(*m_font,"Select an actor in the viewport or World Outliner to edit its instance.",right+12,top+42,m_sceneRightWidth-24,muted);
-        else if(m_sceneClassDetails)
-        {
-            std::string json,error;JsonTree tree;
-            if(m_document.visualActorSource(selected->asset,json,error)&&tree.parse(json.data(),json.size())&&tree.root()["entities"].count())
-            {
-                const auto entities=tree.root()["entities"];const auto component=std::min(m_sceneComponent,static_cast<size_t>(entities.count()-1));const auto item=entities[static_cast<u32>(component)];
-                button(right+6,top+32,m_sceneRightWidth-12,"Component: "+std::string(item["name"].text("Root")));
-                studioMenuMark(c,right+m_sceneRightWidth-24,top+48,text);
-                drawInspectorField(c,right+6,top+64,m_sceneRightWidth-12,26,m_sceneDetailsQuery.empty()?"Search properties...":m_sceneDetailsQuery,false);
-                const char* categories[]={"All class properties","Rendering / camera","Physics / collision","Lighting"};
-                button(right+6,top+92,m_sceneRightWidth-12,std::string(categories[m_sceneDetailsCategory]));
-                studioMenuMark(c,right+m_sceneRightWidth-24,top+108,text);
-                const auto props=sceneClassRows(m_sceneDetailsCategory,m_sceneDetailsQuery,m_sceneDetailsCollapsed);const auto countProps=static_cast<size_t>(std::max(1.f,(kBottom-8-top-122)/28));const auto firstProp=std::min(m_sceneDetailsFirst,props.size()>countProps?props.size()-countProps:0);
-                for(size_t i=0;i<countProps&&firstProp+i<props.size();++i){const auto entry=props[firstProp+i];const float yy=top+122+28.f*static_cast<float>(i);if(entry>=scenePropertyCount){const auto group=static_cast<unsigned>(entry-scenePropertyCount);button(right+6,yy,m_sceneRightWidth-12,std::string((m_sceneDetailsCollapsed&(1u<<group))?"> ":"v ")+scenePropertyGroups[group]);continue;}const auto& p=sceneClassProperties[entry];const auto value=sceneClassValue(item,p.key);const float labelW=std::min(124.f,m_sceneRightWidth*0.43f);c.clip(right+8,yy,labelW-6,26);c.text(*m_font,p.label,right+8,yy+4,muted);c.noClip();drawInspectorField(c,right+labelW,yy,m_sceneRightWidth-labelW-6,26,value.empty()?"Default":value,false);if(std::string(p.key)=="skin")c.text(*m_font,"v",kWidth-25,yy+4,accent);}
-            }
-        }
-        else
-        {
-            const auto owner=assetScreen();const auto* definition=m_document.visualAsset(selected->asset);
-            const auto name=sceneInstanceValues(m_document,*selected,owner,3)[0];
-            const bool nameActive=m_visualInput==21&&m_sceneEditRow==3;
-            drawInspectorField(c,right+6,top+32,m_sceneRightWidth-12,26,nameActive?m_visualText:(name.empty()?selected->label:name),nameActive,"Name");
-            c.clip(right+8,top+61,m_sceneRightWidth-16,19);c.text(*m_font,(std::string("Transform / ")+(definition?definition->title:selected->asset)).c_str(),right+8,top+62,muted);c.noClip();
-            const char* transformLabels[]={"Location (units)","Rotation (degrees)","Scale (ratio)"};
-            const char* axes[]={"X","Y","Z"};const float cell=(m_sceneRightWidth-12)/3.f;
-            for(unsigned row=0;!m_sceneTransformCollapsed&&row<3;++row)
-            {
-                const float yy=top+82+36.f*row;const bool wired=sceneInstanceWired(m_document,*selected,row);
-                auto values=sceneInstanceValues(m_document,*selected,owner,row);
-                for(const auto& member:allMarkers)if(member.id!=selected->id&&sceneHas(m_sceneMulti,member.id)){const auto other=sceneInstanceValues(m_document,member,owner,row);for(unsigned k=0;k<3;++k)if(values[k]!=other[k])values[k]="Mixed";}
-                const unsigned mode=m_gizmoAxis<0?0:m_gizmoMode;
-                if(m_sceneDragPreview&&row==mode&&selected->graph==m_placementGraph&&selected->node==m_placementNode)
-                    for(unsigned axis=0;axis<3;++axis)values[axis]=sceneNumber(m_sceneDragValues[axis]);
-                c.text(*m_font,transformLabels[row],right+8,yy,muted);
-                c.text(*m_font,wired?"Wired":"Reset",kWidth-9,yy,wired?muted:accent,Align::Right);
-                for(unsigned axis=0;axis<3;++axis)
-                {
-                    const bool active=m_visualInput==21&&m_sceneEditRow==static_cast<int>(row)&&m_sceneEditAxis==static_cast<int>(axis);
-                    drawInspectorField(c,right+6+cell*axis,yy+16,cell-2,20,active?m_visualText:values[axis],active,axes[axis]);
-                }
-            }
-            const auto& values=m_document.graphs[selected->graph].nodes[selected->node].values;
-            for(const auto& v:values)if(v.pin=="collisionOverride")
-            {
-                collision=v.value;
-                for(const auto& choice:placedCollisionChoices)if(v.value==choice.value){collision=choice.label;break;}
-            }
-            const float half=m_sceneRightWidth*0.5f;
-            c.text(*m_font,"Collision",right+8,top+197,muted);
-            const float fieldX=right+m_sceneRightWidth*0.36f;
-            studioCombo(c,*m_font,fieldX,top+194,kWidth-6-fieldX,collision);
-            button(right+6,top+224,half-8,"Edit class");
-            button(right+half,top+224,half-6,"Open spawn graph");
-        }
+        drawSkyRow(c);
+        drawDetails(c);
         if(m_sceneScriptView)
         {
             const auto sites=studioScriptObjects(m_document,assetScreen());
@@ -4655,20 +4486,8 @@ namespace nx
             c.clip(gx+8,gy,ghostWidth-16,48);c.text(*m_font,label.c_str(),gx+8,gy+4,text);c.text(*m_font,valid?drop.label.c_str():drop.label.empty()?"Outside Outliner":drop.label.c_str(),gx+8,gy+25,muted);c.noClip();c.pop();
         }
         if(m_sceneDeleteConfirm){c.push();c.translate(-ox,-oy);c.rect(0,0,kWidth,kHeight,{0,0,0,0.55f});c.roundRect(kWidth*0.5f-200,kHeight*0.5f-80,400,155,6,studioChrome);c.text(*m_font,"Delete selected actors?",kWidth*0.5f,kHeight*0.5f-56,text,Align::Center);c.text(*m_font,"Execution links are preserved. Ctrl+Z restores.",kWidth*0.5f,kHeight*0.5f-22,muted,Align::Center);button(kWidth*0.5f-150,kHeight*0.5f+30,140,"Cancel");button(kWidth*0.5f+10,kHeight*0.5f+30,140,"Delete");c.pop();}
-        if(m_sceneCollisionMenu)
-        {
-            c.push();c.translate(-ox,-oy);
-            const float menuTop=comboMenuTop(detailsTop+194,comboRowHeight,placedCollisionCount,kBottom);
-            const float fieldX=right+m_sceneRightWidth*0.36f;
-            for(unsigned i=0;i<placedCollisionCount;++i)
-            {
-                const float yy=menuTop+comboRowHeight*i;
-                studioComboOption(c,*m_font,fieldX,yy,kWidth-6-fieldX,placedCollisionChoices[i].label,
-                    collision==placedCollisionChoices[i].label,in(m_studioPointerX,m_studioPointerY,fieldX,yy,kWidth-6,yy+comboRowHeight));
-            }
-            c.pop();
-        }
-        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const std::string menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual",m_sceneRayPreview?"Ray preview: On":"Ray preview: Off",m_sceneRayReflections?"Reflections: On":"Reflections: Off","Ray samples: "+std::to_string(m_sceneRaySamples),m_sceneRayOcclusion?"Ray occlusion: On":"Ray occlusion: Off","Lighting inspector...","Sky..."};c.rect(m_sceneLeftWidth+4,108,200,420,studioChrome);for(unsigned i=0;i<15;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:i==8?m_sceneSharedPivot:i==9?m_sceneRayPreview:i==10?m_sceneRayReflections:i==11?m_sceneRayPreview:i==12?m_sceneRayOcclusion:false;const float yy=108+28.f*i;studioComboOption(c,*m_font,m_sceneLeftWidth+4,yy,200,menuNames[i],enabled,in(m_studioPointerX,m_studioPointerY,m_sceneLeftWidth+4,yy,m_sceneLeftWidth+204,yy+28),28);}c.pop();}
+        if(!m_detailMenu.empty()){c.push();c.translate(-ox,-oy);drawDetailMenu(c);c.pop();}
+        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const std::string menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual",m_sceneRayPreview?"Ray preview: On":"Ray preview: Off",m_sceneRayReflections?"Reflections: On":"Reflections: Off","Ray samples: "+std::to_string(m_sceneRaySamples),m_sceneRayOcclusion?"Ray occlusion: On":"Ray occlusion: Off","Lighting inspector...","Select sky"};c.rect(m_sceneLeftWidth+4,108,200,420,studioChrome);for(unsigned i=0;i<15;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:i==8?m_sceneSharedPivot:i==9?m_sceneRayPreview:i==10?m_sceneRayReflections:i==11?m_sceneRayPreview:i==12?m_sceneRayOcclusion:false;const float yy=108+28.f*i;studioComboOption(c,*m_font,m_sceneLeftWidth+4,yy,200,menuNames[i],enabled,in(m_studioPointerX,m_studioPointerY,m_sceneLeftWidth+4,yy,m_sceneLeftWidth+204,yy+28),28);}c.pop();}
         if(m_visualInput==29){c.roundRect(370,270,540,110,6,studioChrome);c.text(*m_font,("Terrain "+m_sceneTerrainProperty+" (Enter to apply)").c_str(),390,282,accent);drawEntryText(c,m_visualText.c_str(),390,322,text,true);return;}
         if(m_visualInput==26||m_visualInput==28||m_visualInput==41){drawRGB(c);return;}
         if(m_visualInput==27)
@@ -4688,7 +4507,7 @@ namespace nx
             c.roundRect(770,504,110,32,4,studioRaised);c.text(*m_font,"Cancel",825,510,text,Align::Center);
             c.clip(390,548,490,25);c.text(*m_font,m_visualText.empty()?"Default skin":m_visualText.c_str(),390,550,muted);c.noClip();return;
         }
-        if(m_visualInput&&m_visualInput!=21)
+        if(m_visualInput&&m_visualInput!=21&&m_visualInput!=42)
         {
             c.roundRect(420,286,440,130,6,{0.08f,0.12f,0.18f,1});
             c.text(*m_font,m_visualProperty.c_str(),440,300,accent);
@@ -6490,7 +6309,7 @@ namespace nx
             unsigned colour=0;updateRGB(input,x,y,left,click,colour);
             if(!m_rgbOpen)
             {
-                if(m_rgbApplied){const auto tint=rgbColour(colour,{1,1,1,1});const auto value=colour?sceneNumber(tint.r)+","+sceneNumber(tint.g)+","+sceneNumber(tint.b)+","+sceneNumber(m_rgbAlpha):std::string();if(!m_document.setVisualActorProperty(m_sceneClassEditAsset,m_sceneComponent,"color",value,m_status)){m_rgbOpen=true;return;}}
+                if(m_rgbApplied){const auto tint=rgbColour(colour,{1,1,1,1});const auto value=colour?sceneNumber(tint.r)+","+sceneNumber(tint.g)+","+sceneNumber(tint.b)+","+sceneNumber(m_rgbAlpha):std::string();if(!m_document.setVisualActorProperty(m_sceneClassEditAsset,m_sceneComponent,m_detailEdit,value,m_status)){m_rgbOpen=true;return;}}
                 m_visualInput=0;input.setTyping(false);
             }
             return;
@@ -6522,7 +6341,7 @@ namespace nx
             {
                 if(m_visualInput==22){if(!m_document.setVisualActorProperty(m_sceneClassEditAsset,m_sceneComponent,m_visualProperty,m_visualText,m_status))return;m_status="Class property updated for every instance.";}
                 else if(m_visualInput==23){m_scenePaletteQuery=m_visualText;m_scenePaletteFirst=0;}
-                else if(m_visualInput==24){m_sceneDetailsQuery=m_visualText;m_sceneDetailsFirst=0;}
+                else if(m_visualInput==24){m_sceneDetailsQuery=m_visualText;m_detailScroll=0;}
                 else
                 {
                     const auto path=m_visualText;
@@ -6531,6 +6350,24 @@ namespace nx
                     for(const auto& id:sceneSelection()){const auto key=assetScreen()+"/"+id;std::erase_if(assignments,[&](const auto& item){return item.first==key;});if(!path.empty())assignments.emplace_back(key,path);}
                     m_placementFirst=0;saveSceneOrganization(s);m_placementRevision=static_cast<size_t>(-1);
                 }
+                m_visualInput=0;input.setTyping(false);
+            }
+            return;
+        }
+        if(m_visualInput==42)
+        {
+            bool apply=click;
+            for(u32 i=0;i<input.typedCount();++i)
+            {
+                const auto ch=input.typed(i);
+                if(ch==13){apply=true;break;}
+                if(ch==8){if(m_sceneInlineReplace)m_visualText.clear();else if(!m_visualText.empty())m_visualText.pop_back();m_sceneInlineReplace=false;}
+                else if(ch>=32){if(m_sceneInlineReplace)m_visualText.clear();m_sceneInlineReplace=false;appendCharacter(m_visualText,ch,128);}
+            }
+            if(apply)
+            {
+                // A value that doesn't fit stays in the field to be put right; a click away drops it.
+                if(!commitDetail(m_detailEdit,m_detailEditAxis,m_visualText)&&!click)return;
                 m_visualInput=0;input.setTyping(false);
             }
             return;
@@ -6738,7 +6575,7 @@ namespace nx
         }
         if(m_visualPlacement&&m_visualWorkspace)
         {
-            if((pressed&64u)&&!input.typing()&&!m_sceneDeleteConfirm&&!m_sceneCollisionMenu&&!m_sceneViewMenu&&!m_placementDragging&&!m_sceneSplitter&&m_sceneFolderDrag.empty()&&!m_sceneOrbit&&!m_scenePan)
+            if((pressed&64u)&&!input.typing()&&!m_sceneDeleteConfirm&&m_detailMenu.empty()&&m_detailDrag.empty()&&!m_sceneViewMenu&&!m_placementDragging&&!m_sceneSplitter&&m_sceneFolderDrag.empty()&&!m_sceneOrbit&&!m_scenePan)
             {
                 m_scenePendingDelete=sceneSelection();
                 if(!m_scenePendingDelete.empty())
@@ -13512,7 +13349,7 @@ namespace nx
     {
         StudioPanelView view;
         const auto kind=static_cast<StudioPanel>(panel);
-        const char* labels[]={"Window / Floating panels","My Blueprint","Components","Variables","Node Library","Node Details","Content Browser","Widget Hierarchy","Widget Palette","Widget Details","Scene Outliner","Sequence Key Editor","Scene Instance Details","Actor Components","Actor Component Details","Widget Animation","Editor Settings","Preview Lighting","Class Defaults","Class Settings","Events","Sky"};
+        const char* labels[]={"Window / Floating panels","My Blueprint","Components","Variables","Node Library","Node Details","Content Browser","Widget Hierarchy","Widget Palette","Widget Details","Scene Outliner","Sequence Key Editor","Scene Instance Details","Actor Components","Actor Component Details","Widget Animation","Editor Settings","Preview Lighting","Class Defaults","Class Settings","Events"};
         view.title=labels[panel];
         view.context=m_document.name+"/"+m_document.assetRoot+"/"+std::to_string(m_document.revision())+"/"+std::to_string(m_graph)+"/"+std::to_string(m_selection)+"/"+m_visualSelection+"/"+m_widgetSelection;
         const bool graphReady=m_graph<m_document.graphs.size();
@@ -13678,37 +13515,6 @@ namespace nx
             add("interval","Autosave interval (seconds; 0 disables)",sceneNumber(m_autosaveSeconds),true);add("projectAutosave","Autosave named project (otherwise recovery only)",flag(m_autosaveProject));
             add("density","UI density (0 auto, 1=100%, 2=125%, 3=150%)",std::to_string(m_uiScale),true);add("wires","Graph wires (0 curved, 1 orthogonal, 2 straight)",std::to_string(m_wireStyle),true);
             add("confirm","Confirm deletion",flag(m_confirmDelete));add("cameraSlow","Camera preset: Precision (4 u/s, 50 deg)");add("cameraNormal","Camera preset: Standard (12 u/s, 55 deg)");add("cameraFast","Camera preset: Large scene (48 u/s, 75 deg)");add("reset","Reset editor preferences");
-            return view;
-        }
-        if(kind==StudioPanel::Sky)
-        {
-            const bool scene=!m_forestWorld&&!m_actorEditor&&m_visualPlacement&&m_assetBrowser;
-            const auto* setup=scene?m_document.sceneSky(assetScreen()):nullptr;
-            view.context="scene-sky/"+m_document.assetRoot+"/"+(scene?assetScreen():std::string());
-            view.action="Use / pick";view.enabled=!m_playing&&!m_visualInput&&setup;
-            view.help=setup?"Pick a preset, then drag any slider. Saved with this screen.":"Open the Scene view of a screen with an On Enter graph.";
-            if(!setup)return view;
-            SkySettings sky;skyPreset(sky,"sunny");skyParse(sky,*setup);
-            const std::string preset=setup->rfind("preset=",0)==0?setup->substr(7,setup->find(';')-7):std::string();
-            u32 count=0;const char* const* names=skyPresetNames(count);
-            const auto title=[](std::string n){if(!n.empty())n[0]=static_cast<char>(std::toupper(static_cast<unsigned char>(n[0])));return n;};
-            for(u32 i=0;i<count;++i)add(std::string("preset:")+names[i],"Preset / "+title(names[i]),preset==names[i]?"Selected":"");
-            add("off","No sky settings (remove)",setup->empty()?"Selected":"");
-            add("panorama","Panorama / picture (2:1, all round)",sky.panorama,true);
-            for(const auto& file:m_skyPictures)add("pick:"+file,"Panorama / use "+file,sky.panorama=="asset:picture/"+file?"Selected":"");
-            const SkyField* fields=skyFields(count);
-            for(u32 i=0;i<count;++i)
-            {
-                const auto& f=fields[i];char value[32];
-                if(f.color)
-                {
-                    const auto c=sky.*f.color;
-                    std::snprintf(value,sizeof(value),"#%02x%02x%02x",static_cast<unsigned>(c.r*255.f+0.5f),static_cast<unsigned>(c.g*255.f+0.5f),static_cast<unsigned>(c.b*255.f+0.5f));
-                }
-                else std::snprintf(value,sizeof(value),"%g",static_cast<double>(std::round(sky.*f.number*1000.f)/1000.f));
-                add(f.key,std::string(f.group)+" / "+f.label,value,true);
-                if(!f.color){view.rows.back().low=f.low;view.rows.back().high=f.high;}
-            }
             return view;
         }
         if(kind==StudioPanel::Windows)
@@ -14249,12 +14055,6 @@ namespace nx
         {
             if(!(m_floatPanels&(1u<<panel)))continue;
             const auto kind=static_cast<StudioPanel>(panel);
-            // Pictures brought in while the panel is open turn up in it.
-            if(kind==StudioPanel::Sky)
-            {
-                const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-                if(now-m_skyListed>1.5){m_skyListed=now;m_skyPictures=skyPictureFiles(s);}
-            }
             const auto view=floatingPanelView(panel);
             const auto command=s.platform->updateStudioPanel(kind,view);
             if(command.action==StudioPanelAction::Close)
@@ -14270,30 +14070,6 @@ namespace nx
             if(kind==StudioPanel::ClassDefaults||kind==StudioPanel::ClassSettings||kind==StudioPanel::Events)
             {
                 applyClassCommand(kind,command);
-                continue;
-            }
-            if(kind==StudioPanel::Sky)
-            {
-                const auto screen=assetScreen();const auto& key=command.key;
-                const SkyField* field=skyField(key.c_str());
-                if(command.action==StudioPanelAction::Apply)m_document.setSceneSky(screen,key,command.value,m_status);
-                else if(command.action==StudioPanelAction::Activate)
-                {
-                    if(key.rfind("preset:",0)==0)m_document.setSceneSky(screen,"preset",key.substr(7),m_status);
-                    else if(key=="off")m_document.setSceneSky(screen,"off","",m_status);
-                    else if(key.rfind("pick:",0)==0)
-                    {
-                        // A picture brings its own clouds; the Cover slider puts ours back over it.
-                        if(m_document.setSceneSky(screen,"cloudCover","0",m_status))m_document.setSceneSky(screen,"panorama","asset:picture/"+key.substr(5),m_status);
-                    }
-                    else if(field&&field->color)
-                    {
-                        SkySettings sky;skyPreset(sky,"sunny");if(const auto* setup=m_document.sceneSky(screen))skyParse(sky,*setup);
-                        const auto c=sky.*field->color;
-                        char hex[7];std::snprintf(hex,sizeof(hex),"%02X%02X%02X",static_cast<unsigned>(c.r*255.f+0.5f),static_cast<unsigned>(c.g*255.f+0.5f),static_cast<unsigned>(c.b*255.f+0.5f));
-                        m_skyColourKey=key;startRGB(hex,false,1);m_visualInput=41;s.input->setTyping(true);
-                    }
-                }
                 continue;
             }
             if(kind==StudioPanel::Lighting)
@@ -14661,7 +14437,7 @@ namespace nx
             if(!m_contentDrag.empty()){m_contentDrag.clear();m_status="Content drag cancelled.";return;}
             if(m_actorEditor){if(m_retargetExportTyping){m_retargetExportName=m_retargetExportNameBefore;m_retargetExportTyping=false;input.setTyping(false);return;}if(m_retargetProfileBrowser){m_retargetProfileBrowser=false;m_retargetProfileNames.clear();return;}if(m_retargetProfileTyping){m_retargetProfileTyping=false;input.setTyping(false);return;}if(m_retargetClipBrowser){m_retargetClipBrowser=false;m_retargetClipPage.clear();m_retargetClipQuery.clear();if(m_retargetClipTyping){m_retargetClipTyping=false;input.setTyping(false);}return;}if(m_actorPoseMenu){m_actorPoseMenu=false;return;}if(m_actorCollisionMenu){m_actorCollisionMenu=false;return;}if(m_actorAnimationOpen&&!m_visualInput&&m_actorDragAxis<0){m_actorAnimationOpen=false;releasePlacementPreview();return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);}else if(m_actorDragAxis>=0){cancelActorDrag();m_status="Component drag cancelled.";}else{leaveActorViewport(true);}return;}
             if(!m_sceneTerrainStroke.empty()){releasePlacementPreview();m_status="Terrain stroke cancelled.";return;}
-            if(m_assetBrowser){if(m_widgetDesigner&&!m_widgetChoiceProperty.empty()){m_widgetChoiceProperty.clear();return;}if(m_widgetDesigner&&m_targetResolutionMenu){m_targetResolutionMenu=false;return;}if(m_sceneCollisionMenu){m_sceneCollisionMenu=false;return;}if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
+            if(m_assetBrowser){if(m_widgetDesigner&&!m_widgetChoiceProperty.empty()){m_widgetChoiceProperty.clear();return;}if(m_widgetDesigner&&m_targetResolutionMenu){m_targetResolutionMenu=false;return;}if(!m_detailMenu.empty()||!m_detailDrag.empty()){m_detailMenu.clear();m_detailDrag.clear();m_placementReady=false;return;}if(m_sceneDeleteConfirm){m_sceneDeleteConfirm=false;m_scenePendingDelete.clear();return;}if(m_sceneViewMenu){m_sceneViewMenu=false;return;}if(!m_sceneFolderDrag.empty()){m_sceneFolderDrag.clear();m_sceneFolderDragging=false;return;}if(m_visualInput){m_rgbOpen=false;m_visualInput=0;m_visualText.clear();input.setTyping(false);m_status="Input cancelled.";return;}if(m_placementDragging){cancelVisualPlacement();m_status="Placement cancelled.";return;}if(m_visualPlacement){if(m_visualWorkspace)leaveVisualTab();else m_visualPlacement=false;return;}if(m_widgetDesigner){if(m_widgetMarquee||m_widgetPanning){m_widgetMarquee=m_widgetPanning=false;m_status="Viewport interaction cancelled.";return;}if(!m_widgetPaletteDrag.empty()){m_widgetPaletteDrag.clear();return;}if(m_widgetPreviewDrag){m_widgetPreviewDrag=false;m_widgetResizeParts.clear();m_widgetGuideX=m_widgetGuideY=false;m_status="Widget drag cancelled.";return;}if(m_widgetDragging){m_widgetDragging=false;m_widgetDragId.clear();return;}if(m_visualWorkspace)leaveVisualTab();else{m_widgetDesigner=false;releaseWidgetPreview();}return;}m_assetBrowser=false;m_status="Asset browser closed.";return;}
             if(m_browsing){if(!m_projectDelete.empty()){m_projectDelete.clear();m_projectDeleteBaseline.clear();}else if(m_projectCreate){m_projectCreate=0;m_projectName.clear();input.setTyping(false);}else if(m_projectPage){m_projectPage=0;m_fileFirst=0;m_referenceExpanded=false;m_referenceSearch=false;input.setTyping(false);}else{m_browsing=false;m_status="Project browser closed.";}return;}
             if(m_rgbOpen){m_rgbOpen=false;return;}
             if(m_moveWire!=static_cast<size_t>(-1)){m_moveWire=static_cast<size_t>(-1);m_status="Connection move cancelled.";return;}
@@ -15003,7 +14779,7 @@ namespace nx
                     }
                 }
                 else if(in(x,y,300,395,550,425)){m_uiScale=(m_uiScale+1)%4;m_status="Changed desktop UI density (small windows fit automatically).";}
-                else if(in(x,y,300,425,550,455)){s.platform->closeStudioPanels();m_floatPanels=m_restoreFloatPanels=0;m_detachLeft=m_detachRight=false;m_componentRowBias=m_navRowBias=m_paletteRowBias=0;m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=280;m_sceneSplitter=0;m_leftPanel=248;m_graphRightPanel=268;m_actorRightPanel=310;m_uiScale=0;m_actorCollapsed=0;m_actorDetailsScroll=0;m_contentDrawer=false;m_contentFloating=false;m_contentPanelX=0.25f;m_contentPanelY=0.65f;m_contentPanelWidth=620;m_contentDockTop=false;m_contentPanelHeight=174;m_contentDockSide=0;m_contentSideWidth=300;m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();m_wireStyle=0;resizeWorkspace(canvas);fitGraph();m_status="Reset editor panel sizes and density.";}
+                else if(in(x,y,300,425,550,455)){s.platform->closeStudioPanels();m_floatPanels=m_restoreFloatPanels=0;m_detachLeft=m_detachRight=false;m_componentRowBias=m_navRowBias=m_paletteRowBias=0;m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=360;m_sceneSplitter=0;m_leftPanel=248;m_graphRightPanel=268;m_actorRightPanel=310;m_uiScale=0;m_actorCollapsed=0;m_actorDetailsScroll=0;m_contentDrawer=false;m_contentFloating=false;m_contentPanelX=0.25f;m_contentPanelY=0.65f;m_contentPanelWidth=620;m_contentDockTop=false;m_contentPanelHeight=174;m_contentDockSide=0;m_contentSideWidth=300;m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();m_wireStyle=0;resizeWorkspace(canvas);fitGraph();m_status="Reset editor panel sizes and density.";}
                 else if(in(x,y,300,455,550,485)){m_minimap=!m_minimap;m_status=m_minimap?"Graph overview enabled. Click or drag to navigate.":"Graph overview hidden.";NX_INFO("Blueprint Studio: minimap %s",m_minimap?"enabled":"hidden");}
                 else if(in(x,y,300,485,550,515)){m_graphHideLeft=!m_graphHideLeft;m_status=m_graphHideLeft?"Navigator hidden.":"Navigator shown.";NX_INFO("Blueprint Studio: %s",m_status.c_str());}
                 else if(in(x,y,300,515,550,545)){m_graphHideRight=!m_graphHideRight;m_status=m_graphHideRight?"Node library hidden.":"Node library shown.";NX_INFO("Blueprint Studio: %s",m_status.c_str());}
@@ -17029,4 +16805,5 @@ namespace nx
 
 #include "app/blueprint_flow.inl"
 #include "app/blueprint_panel.inl"
+#include "app/blueprint_details.inl"
 #include "app/blueprint_library.inl"

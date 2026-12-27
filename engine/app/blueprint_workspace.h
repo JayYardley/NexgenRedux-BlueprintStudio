@@ -215,10 +215,9 @@ namespace nx
         void updateSceneWorkspace(Services& s,float x,float y,bool left,bool click);
         bool m_visualWorkspace=false;
         std::string m_placementPrimitive;
-        size_t m_sceneContentFirst=0,m_scenePaletteFirst=0,m_sceneDetailsFirst=0,m_sceneComponent=0;
-        unsigned m_scenePaletteCategory=0,m_sceneDetailsCategory=0;
-        bool m_sceneClassDetails=false,m_sceneDeleteConfirm=false,m_sceneFourViews=false,m_sceneTransformCollapsed=false;
-        unsigned m_sceneDetailsCollapsed=0;
+        size_t m_sceneContentFirst=0,m_scenePaletteFirst=0,m_sceneComponent=0;
+        unsigned m_scenePaletteCategory=0;
+        bool m_sceneDeleteConfirm=false,m_sceneFourViews=false;
         bool m_sceneScriptView=false,m_sceneScriptTerrain=false,m_sceneTerrainEditable=false;
         unsigned m_sceneTerrainBrush=0,m_sceneTerrainRadius=1,m_sceneTerrainStrength=1;
         unsigned m_sceneTerrainColor=0x1000000u|0x3D8C33u;
@@ -466,8 +465,35 @@ namespace nx
         // The Sky panel: the pictures on offer, the colour being picked, and when the preview's sky last moved.
         std::vector<std::string> m_skyPictures{};
         std::string m_skyColourKey{};
-        double m_skyClock=0,m_skyListed=0;
-        std::vector<std::string> skyPictureFiles(Services& s) const;
+        double m_skyClock=0;
+        std::vector<std::string> imageFiles(Services& s,const std::string& within={}) const;
+    public:
+        // The scene view's Details panel (blueprint_details.inl).
+        enum class SheetType : u8 { Header, Number, Toggle, Colour, Choice, Vector, Text, Chips, Buttons };
+        struct SheetRow
+        {
+            SheetType type=SheetType::Text;
+            std::string key,label;
+            std::vector<std::string> values,options,results; // shown; offered; what each offer sets
+            float low=0,high=0;
+            bool on=false,wired=false;
+        };
+    private:
+        std::vector<SheetRow> detailRows() const;
+        bool skyShown() const;
+        float detailTop() const;
+        bool updateDetails(Services& s,float gx,float gy,bool left,bool click);
+        void drawDetails(Canvas& c);
+        void drawDetailMenu(Canvas& c);
+        void drawSkyRow(Canvas& c);
+        void selectSky(Services& s);
+        bool commitDetail(const std::string& key,int axis,const std::string& value);
+        void previewDetail(const std::string& key,const std::string& value);
+        bool m_skySelected=false,m_detailDragMoved=false;
+        std::vector<std::string> m_detailClosed{"class:Physics","class:Lighting","sky:Night","sky:Panorama","sky:Motion","sky:World"};
+        std::string m_detailDrag{},m_detailDragText{},m_detailDragValue{},m_detailEdit{},m_detailMenu{};
+        int m_detailDragAxis=-1,m_detailEditAxis=-1;
+        float m_detailScroll=0,m_detailDragX=0,m_detailDragFrom=0,m_detailDragLow=0,m_detailDragHigh=0,m_detailDragFieldX=0,m_detailDragFieldW=1,m_detailMenuX=0,m_detailMenuY=0;
         bool m_sceneSky=true,m_sceneGrid=true,m_sceneInvertYaw=true,m_sceneInvertPitch=false;
         bool m_sceneSelectedCollision=true;
         // Session-only desktop viewport preferences; never written into a game document.
@@ -495,7 +521,6 @@ namespace nx
         bool m_sceneOrbit=false,m_scenePan=false;
         unsigned m_sceneView=0; // perspective, top, front, right
         bool m_sceneViewMenu=false;
-        bool m_sceneCollisionMenu=false;
         float m_sceneOrthoScale=14.f,m_sceneOrthoX=0,m_sceneOrthoY=0,m_sceneGrabY=0;
         void setSceneView(unsigned mode);
         bool sceneWorldPoint(float x,float y,float depth,float* values) const;
@@ -521,7 +546,7 @@ namespace nx
         };
         SceneLayout sceneLayout(bool full=false) const;
         bool applySceneProperty(const std::string& owner,const std::string& primary,unsigned row,int axis,const std::string& value,bool relative=false);
-        float m_sceneLeftWidth=224,m_sceneRightWidth=300,m_sceneContentHeight=112,m_sceneDetailsHeight=280;
+        float m_sceneLeftWidth=224,m_sceneRightWidth=300,m_sceneContentHeight=112,m_sceneDetailsHeight=360;
         int m_sceneSplitter=0;
         bool m_tileActive=false;
         size_t m_tileLayer=0,m_tileBrush=0,m_tileFirstBrush=0;

@@ -350,12 +350,11 @@ namespace nx
         std::string context{},screen{};
     };
     // Native floating tools use stable document keys, not pointers or a second project.
-    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, SceneDetails, ActorComponents, ActorDetails, WidgetAnimation, EditorSettings, Lighting, ClassDefaults, ClassSettings, Events, Sky, Count };
+    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, SceneDetails, ActorComponents, ActorDetails, WidgetAnimation, EditorSettings, Lighting, ClassDefaults, ClassSettings, Events, Count };
     struct StudioPanelRow
     {
         std::string key,label,value;
         bool editable=false;
-        double low=0,high=0; // a slider of the row's own, when high is above low
         bool operator==(const StudioPanelRow&) const = default;
     };
     struct StudioPanelView
@@ -391,7 +390,6 @@ namespace nx
     inline StudioPanelRange studioPanelRange(const StudioPanelView& view,const StudioPanelRow* row)
     {
         if(!view.enabled||!row||!row->editable)return {};
-        if(row->high>row->low)return {row->low,row->high,false,row->high-row->low<=60};
         if(view.context=="preview-lighting"||view.context.rfind("preview-lighting/",0)==0)
         {
             if(row->key=="raySamples")return {1,16,false};
