@@ -1,4 +1,5 @@
 #include "ui/screen_rules.h"
+#include <stdlib.h>
 #include <cstdio>
 #include "ui/ui.h"
 #include "ui/design_geometry.h"
