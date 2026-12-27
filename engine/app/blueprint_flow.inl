@@ -189,8 +189,8 @@ namespace nx
         if(edge&2u){m_guideOpen=!m_guideOpen;m_guideFirst=0;return true;}
         if(!flowOnGraph())return false;
         const float right=graphAreaRight()-8,top=graphAreaTop()+8;
-        if(click&&in(x,y,right-108,top,right,top+28)){openJump(s);return true;}
-        if(click&&in(x,y,right-214,top,right-114,top+28)){m_guideOpen=!m_guideOpen;m_guideFirst=0;return true;}
+        if(click&&in(x,y,right-148,top,right,top+28)){openJump(s);return true;}
+        if(click&&in(x,y,right-254,top,right-154,top+28)){m_guideOpen=!m_guideOpen;m_guideFirst=0;return true;}
         if(!m_guideOpen)return false;
         const float left=right-320,body=top+36,bottom=tabTop()-8;
         if(!in(x,y,left,body,right,bottom))return false;
@@ -215,10 +215,10 @@ namespace nx
         if(flowOnGraph()&&!m_jumpOpen&&m_studioMenu<0)
         {
             const float right=graphAreaRight()-8,top=graphAreaTop()+8;
-            studioButton(c,right-214,top,100,28,studioRaised,m_guideOpen?accent:studioBorder);
-            c.text(*m_font,"Guide",right-164,top+5,text,Align::Center);
-            studioButton(c,right-108,top,108,28,studioRaised,studioBorder);
-            c.text(*m_font,"Jump  ^K",right-54,top+5,text,Align::Center);
+            studioButton(c,right-254,top,100,28,studioRaised,m_guideOpen?accent:studioBorder);
+            c.text(*m_font,"Guide",right-204,top+5,text,Align::Center);
+            studioButton(c,right-148,top,148,28,studioRaised,studioBorder);
+            c.text(*m_font,"Jump (Ctrl+K)",right-74,top+5,text,Align::Center);
             if(m_guideOpen)
             {
                 const float left=right-320,body=top+36,bottom=tabTop()-8;

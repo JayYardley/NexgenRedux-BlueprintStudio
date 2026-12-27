@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Tidier editor: eye and padlock icons keep their shape when panels are resized, boxed +/- and list marks replace
+  the small arrows, the jump button says Ctrl+K, and the UI designer uses plainer labels with first steps shown.
+
 - UMG screen rules: a widget can change size, position, visibility or style by screen, such as
   `sd: width=200 style=caption; >=720: width=360`, and `fill` lays a page out at the screen's own shape.
   The designer previews them at the chosen target resolution.

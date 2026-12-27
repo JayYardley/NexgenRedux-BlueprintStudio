@@ -207,8 +207,7 @@ namespace nx
             {
                 c.rect(4,y+2,kLeft-12,kPanelRow-3,studioRaised);
                 const bool shut=std::find(m_navigationCollapsed.begin(),m_navigationCollapsed.end(),row.key)!=m_navigationCollapsed.end();
-                if(shut){c.line(indent,y+9,indent+5,y+13,1.5f,muted);c.line(indent+5,y+13,indent,y+17,1.5f,muted);}
-                else {c.line(indent,y+11,indent+4,y+16,1.5f,muted);c.line(indent+4,y+16,indent+8,y+11,1.5f,muted);}
+                studioExpander(c,indent+4,y+13,!shut,muted);
                 c.text(*m_font,row.label.c_str(),indent+16,y+5,text);
                 if(row.key=="category:0"||row.key==kPanelFunctions||row.key==kPanelVariables)
                 {

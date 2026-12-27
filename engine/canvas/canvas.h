@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include "assets/assets.h"
 #include "base/math.h"
 #include "canvas/look.h"
@@ -45,6 +46,8 @@ namespace nx
         float height() const { return m_height; }
         // Real pixels to design units.
         Vec2 toDesign(float x, float y) const;
+        // How much the current transform stretches each axis, so an icon can keep its own shape.
+        Vec2 scaled() const { return Vec2(std::sqrt(m_state.m[0] * m_state.m[0] + m_state.m[1] * m_state.m[1]), std::sqrt(m_state.m[2] * m_state.m[2] + m_state.m[3] * m_state.m[3])); }
         Vec2 fromDesign(float x, float y) const;   // back to pixels
 
         // --- State: set until changed, and saved by push() ---
