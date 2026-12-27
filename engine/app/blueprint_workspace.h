@@ -476,7 +476,8 @@ namespace nx
             std::string key,label;
             std::vector<std::string> values,options,results; // shown; offered; what each offer sets
             float low=0,high=0;
-            bool on=false,wired=false;
+            bool on=false,wired=false,changed=false;
+            std::string reset{}; // what the reset arrow sets, when changed
         };
     private:
         std::vector<SheetRow> detailRows() const;
@@ -485,6 +486,7 @@ namespace nx
         bool updateDetails(Services& s,float gx,float gy,bool left,bool click);
         void drawDetails(Canvas& c);
         void drawDetailMenu(Canvas& c);
+        void drawDetailHelp(Canvas& c);
         void drawSkyRow(Canvas& c);
         void selectSky(Services& s);
         bool commitDetail(const std::string& key,int axis,const std::string& value);

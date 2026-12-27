@@ -1322,7 +1322,8 @@ platform. The editor gives trees, bushes and grass their sway when they are adde
 
 Selecting an actor or the Sky shows its properties under the World Outliner. Headings fold, the search box
 filters, and the divider above the panel drags to make it taller. Drag a number sideways to change it (hold
-Shift for fine steps) or click it to type. For an actor, **Transform** and the first **Collision** row change that
+Shift for fine steps) or click it to type. Rest the pointer on a name to see what the setting does.
+A turning arrow beside a name means it has been changed; click the arrow to put it back. For an actor, **Transform** and the first **Collision** row change that
 copy only; everything under **Class** changes every copy.
 
 ### Skies

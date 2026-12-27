@@ -10,6 +10,44 @@ namespace nx
         struct DetailRange {const char* key;float low,high;};
         constexpr DetailRange kDetailRanges[]={{"camera",20,120},{"shine",0,1},{"glowing",0,4},{"mass",0,100},{"friction",0,1},{"bounce",0,1},{"gravity",-2,3},{"drag",0,10},
             {"lightIntensity",0,8},{"range",0,50},{"spotAngle",0,170},{"spotSoftness",0,1},{"bakeSourceRadius",0,2},{"probeRadius",0,50},{"probeAmbient",0,1},{"probeRefresh",0,10}};
+        struct DetailHelp {const char* key;const char* text;};
+        // What each setting does, in everyday words; shown while the pointer rests on its name.
+        constexpr DetailHelp kDetailHelp[]={
+            {"name","What this copy is called in the outliner."},
+            {"xf:0","Where this copy sits: X across, Y up, Z forward."},{"xf:1","How this copy is turned, in degrees."},{"xf:2","How big this copy is. 1 is its normal size."},
+            {"collision","What this copy bumps into things as."},{"component","Which part of the actor the settings below change."},
+            {"cls:name","Name of this part. Scripts find it by this."},{"cls:model","The 3D model to draw."},{"cls:animate","Which of the model's animations to play."},
+            {"cls:camera","How wide this camera sees, in degrees."},{"cls:skin","The picture wrapped round the model."},{"cls:color","A colour multiplied over the model."},
+            {"cls:shine","How glossy it looks. 0 is matte."},{"cls:glowing","Makes it light itself up. 0 is off."},{"cls:twoSided","Draw the backs of surfaces too."},{"cls:shadow","Whether it casts a shadow."},
+            {"cls:collision","The simple shape used for bumping into things."},{"cls:wall","On: things stop at it. Off: they pass through but it still notices."},
+            {"cls:group","Which collision group it is in, 0 to 15."},{"cls:hits","Which group it watches for overlaps, 0 to 15."},{"cls:mass","How heavy it is. 0 never moves."},
+            {"cls:friction","How much it grips when sliding."},{"cls:bounce","How much speed it keeps when it hits."},{"cls:gravity","How strongly it falls. 1 is normal."},{"cls:drag","How quickly it slows in the air."},
+            {"cls:light","The colour of the light it gives off."},{"cls:lightIntensity","How strong the light is."},{"cls:range","How far the light reaches."},{"cls:lightShadows","Whether this light casts shadows. Costly on Xbox."},
+            {"cls:spotAngle","Width of the beam in degrees. 0 shines all round."},{"cls:spotSoftness","How soft the edge of the beam is."},{"cls:bakeSourceRadius","Softens baked shadows. 0 is sharp."},
+            {"cls:probeRadius","How far this reflection probe applies."},{"cls:probeAmbient","How much the probe lights nearby things."},{"cls:probeRefresh","Seconds between updates. 0 captures once."},{"cls:probeBox","Half the size of the room the probe reflects."},
+            {"sky:preset","A ready-made sky. Choosing one replaces your changes."},{"sky:panorama","Your own wrap-around picture, twice as wide as high."},
+            {"sky:zenith","Colour straight overhead."},{"sky:horizon","Colour where the sky meets the ground."},{"sky:ground","Colour below the horizon."},
+            {"sky:horizonSharpness","How quickly the horizon colour fades into the top colour."},{"sky:hazeAmount","Mist along the horizon."},{"sky:haze","Colour of the mist."},{"sky:exposure","Overall brightness of the sky."},
+            {"sky:sunElevation","How high the sun is. Below 0 has set."},{"sky:sunAzimuth","Compass direction of the sun."},{"sky:sunColor","Colour of the sun and its light."},{"sky:sunSize","How big the sun looks."},
+            {"sky:sunGlow","The halo round the sun."},{"sky:sunLight","How strongly the sun lights the level."},
+            {"sky:moon","How visible the moon is."},{"sky:moonSize","How big the moon looks."},{"sky:stars","How many stars show."},{"sky:twinkle","How much the stars flicker."},
+            {"sky:cloudCover","How much of the sky is cloud."},{"sky:cloudDensity","How solid the clouds are."},{"sky:cloudSoftness","How wispy the edges are."},{"sky:cloudScale","Bigger number, bigger clouds."},
+            {"sky:cloudHeight","How high the clouds float."},{"sky:cloudOpacity","How see-through the clouds are."},{"sky:cloudLayers","One or two layers of cloud."},{"sky:cloudSeed","A different number gives different cloud shapes."},
+            {"sky:cloudColor","Colour of the sunlit side of clouds."},{"sky:cloudShadow","Colour of the shaded side of clouds."},{"sky:windDirection","Which way the clouds drift."},{"sky:windSpeed","How fast the clouds drift."},
+            {"sky:panoramaOpacity","How much the picture covers the sky colours."},{"sky:panoramaBrightness","Brightness of the picture."},{"sky:panoramaTint","A colour multiplied over the picture."},
+            {"sky:panoramaPitch","Moves the picture up or down."},{"sky:panX","Slides the picture sideways."},{"sky:panY","Slides the picture upwards."},
+            {"sky:rotation","Turns the picture and stars round."},{"sky:rotationSpeed","Keeps turning at this many degrees a second."},{"sky:dayMinutes","Length of a whole day in play. 0 stops time."},{"sky:timeOfDay","Hour the day starts at."},
+            {"sky:lightWorld","On: the sky lights the level. Off: your own lights do."},{"sky:ambient","Light that reaches everywhere, even shade."},{"sky:fogDistance","How far you can see before fog. 0 is no fog."}};
+        const char* detailHelp(const std::string& key)
+        {
+            for(const auto& help:kDetailHelp)if(key==help.key)return help.text;
+            return nullptr;
+        }
+        // A turning arrow: back to where it started.
+        void detailResetArrow(Canvas& c,float cx,float cy,const Color& mark,const Color& behind)
+        {
+            c.ring(cx,cy,5,1.5f,mark);c.rect(cx-7,cy-6,6,5,behind);c.rect(cx-6,cy-4,5,2,mark);
+        }
         std::string detailTitle(std::string name)
         {
             if(!name.empty())name[0]=static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
@@ -72,6 +110,7 @@ namespace nx
                 for(u32 i=0;i<count;++i)row->options.push_back(detailTitle(names[i]));
                 row->options.push_back("None");
             }
+            SkySettings plain;skyPreset(plain,preset.empty()?"sunny":preset.c_str());
             u32 count=0;const SkyField* fields=skyFields(count);
             std::string group;
             for(u32 i=0;i<count&&!setup->empty();++i)
@@ -84,12 +123,13 @@ namespace nx
                     {
                         row->options={"None"};row->results={""};
                         for(const auto& file:m_skyPictures){row->options.push_back(file);row->results.push_back("asset:picture/"+file);}
+                        row->changed=!sky.panorama.empty();
                     }
                 }
                 const std::string key=std::string("sky:")+f.key;
-                if(f.color)add(T::Colour,key,f.label,detailHex(sky.*f.color));
+                if(f.color){if(auto* row=add(T::Colour,key,f.label,detailHex(sky.*f.color))){row->reset=detailHex(plain.*f.color);row->changed=row->reset!=row->values[0];}}
                 else if(std::string(f.key)=="lightWorld"){if(auto* row=add(T::Toggle,key,"Light the world",sky.lightWorld>0.5f?"1":"0"))row->results={"0","1"};}
-                else if(auto* row=add(T::Number,key,f.label,sceneNumber(std::round(sky.*f.number*1000.f)/1000.f))){row->low=f.low;row->high=f.high;}
+                else if(auto* row=add(T::Number,key,f.label,sceneNumber(std::round(sky.*f.number*1000.f)/1000.f))){row->low=f.low;row->high=f.high;row->reset=sceneNumber(std::round(plain.*f.number*1000.f)/1000.f);row->changed=row->reset!=row->values[0];}
             }
             finish();return rows;
         }
@@ -157,6 +197,7 @@ namespace nx
                     }
                     else if(prop=="skin"){if(auto* row=add(T::Choice,key,label,value.empty()?"Default":value))row->options={};}
                     else add(T::Text,key,label,value);
+                    if(!rows.empty()&&rows.back().key==key&&!value.empty()&&prop!="name"&&prop!="wall"&&prop!="collision"&&prop!="model")rows.back().changed=true;
                 }
             }
         }
@@ -175,6 +216,12 @@ namespace nx
             {
                 // A picture brings its own clouds; the Cover slider puts ours back over it.
                 if(!value.empty()&&!m_document.setSceneSky(owner,"cloudCover","0",m_status))return false;
+                if(value.empty())if(const auto* setup=m_document.sceneSky(owner);setup&&setup->rfind("preset=",0)==0)
+                {
+                    // Taking the picture away brings the preset's clouds back.
+                    SkySettings plain;skyPreset(plain,setup->substr(7,setup->find(';')-7).c_str());
+                    if(!m_document.setSceneSky(owner,"cloudCover",sceneNumber(plain.cloudCover),m_status))return false;
+                }
                 return m_document.setSceneSky(owner,"panorama",value,m_status);
             }
             return m_document.setSceneSky(owner,field,value,m_status);
@@ -303,6 +350,11 @@ namespace nx
                 else{const auto graph=selected->graph,node=selected->node;leaveVisualTab();selectGraph(graph);m_selection=node;m_selectedNodes={node};m_status="Selected scene instance's spawn node.";}
                 return true;
             }
+            if(row.changed&&!row.wired&&gx>=fx-20&&gx<fx)
+            {
+                if(row.key.rfind("cls:",0)==0){const auto markers=actorMarkers(m_document,assetScreen());for(const auto& m:markers)if(m.id==m_placementSelectedId)m_sceneClassEditAsset=m.asset;}
+                commitDetail(row.key,-1,row.reset);return true;
+            }
             if(gx<fx)return true;
             if(row.wired){m_status=sceneLocked(m_placementSelectedId)?"Unlock actor before editing.":"This value is wired. Edit its source graph.";return true;}
             const auto markers=actorMarkers(m_document,assetScreen());
@@ -333,6 +385,7 @@ namespace nx
                     m_sceneTextureFiles=imageFiles(s);m_sceneTextureFirst=0;
                     m_visualInput=27;input.setTyping(false);refreshSceneTexturePicker(s);return true;
                 }
+                if(row.key=="sky:panorama")m_skyPictures=imageFiles(s,"picture/"); // pictures dropped in since
                 m_detailMenu=row.key;m_detailMenuX=fx;m_detailMenuY=at+h;return true;
             }
             const float resetW=row.type==T::Vector?18.f:0.f;
@@ -404,7 +457,8 @@ namespace nx
                 continue;
             }
             if(hover(x,at,full,h))c.rect(x,at,full,h,studioShade(studioPanel,1.18f));
-            c.clip(x+2,at,labelW-6,h);c.text(*m_font,row.label.c_str(),x+4,at+4,muted);c.noClip();
+            c.clip(x+2,at,labelW-(row.changed?22:6),h);c.text(*m_font,row.label.c_str(),x+4,at+4,row.changed?text:muted);c.noClip();
+            if(row.changed&&!row.wired)detailResetArrow(c,fx-11,at+h*0.5f,accent,studioPanel);
             const Color ink=row.wired?muted:text;
             const bool editing=m_visualInput==42&&m_detailEdit==row.key,dragging=m_detailDrag==row.key&&m_detailDragMoved;
             const auto field=[&](float px,float pw,const std::string& value,bool active,float fill)
@@ -432,9 +486,7 @@ namespace nx
                     field(px,cell,dragging&&m_detailDragAxis==i?m_detailDragValue:row.values[static_cast<size_t>(i)],editing&&m_detailEditAxis==i,0);
                     c.rect(px,at+3,3,h-6,axis[i]);
                 }
-                // A turning arrow: back to where it started.
-                const float cx=x+full-9,cy=at+h*0.5f;const Color mark=row.wired?muted:accent;
-                c.ring(cx,cy,5,1.5f,mark);c.rect(cx-7,cy-6,6,5,studioPanel);c.rect(cx-6,cy-4,5,2,mark);
+                detailResetArrow(c,x+full-9,at+h*0.5f,row.wired?muted:accent,studioPanel);
             }
             else if(row.type==T::Toggle)
             {
@@ -459,7 +511,12 @@ namespace nx
             {
                 studioCombo(c,*m_font,fx,at+2,fw-2,row.values[0]);
             }
-            else field(fx,fw,row.values[0].empty()?"Default":row.values[0],editing,0);
+            else
+            {
+                // A model is known by its file name; the whole path shows while it is being typed.
+                const auto& v=row.values[0];
+                field(fx,fw,v.empty()?"Default":row.key=="cls:model"?v.substr(v.find_last_of("/:")+1):v,editing,0);
+            }
         }
         if(total>bottom-top)
         {
@@ -480,6 +537,25 @@ namespace nx
                 studioComboOption(c,*m_font,m_detailMenuX,yy,kWidth-6-m_detailMenuX,row.options[i],row.options[i]==row.values[0],
                     in(m_studioPointerX,m_studioPointerY,m_detailMenuX,yy,kWidth-6,yy+comboRowHeight));
             }
+        }
+    }
+
+    void BlueprintWorkspace::drawDetailHelp(Canvas& c)
+    {
+        if(m_visualInput||!m_detailMenu.empty()||!m_detailDrag.empty()||m_sceneViewMenu)return;
+        const float x=kWidth-m_sceneRightWidth+6,full=m_sceneRightWidth-18,top=detailTop(),bottom=kBottom-30;
+        if(m_studioPointerX<x||m_studioPointerX>=x+full*kDetailLabel||m_studioPointerY<top||m_studioPointerY>=bottom)return;
+        float y=top-m_detailScroll;
+        for(const auto& row:detailRows())
+        {
+            const float h=detailHeight(row),at=y;y+=h;
+            if(row.type==SheetType::Header||m_studioPointerY<at||m_studioPointerY>=at+h||at<top-0.5f||at+h>bottom+0.5f)continue;
+            const char* help=detailHelp(row.key);if(!help)return;
+            // Beside the panel, so it never covers the value it explains.
+            const float w=250,bx=x-w-14,by=std::min(at,kBottom-96.f);
+            c.roundRect(bx,by,w,64,4,studioRaised);c.roundLine(bx,by,w,64,4,1,accent);
+            c.paragraph(*m_font,help,bx+10,by+8,w-20,text);
+            return;
         }
     }
 
