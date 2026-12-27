@@ -472,6 +472,18 @@ namespace nx
             v.u = p->u * m_uMax;
             v.v = p->v * m_vMax;
         }
+        // What lies wholly to one side of what can be seen is not sent: a long list scrolled mostly out of sight would
+        // otherwise use up the frame's vertices (16384 on the original Xbox) and leave holes in what is on screen.
+        const float left = m_batchScissor.enabled ? static_cast<float>(m_batchScissor.x) : 0;
+        const float top = m_batchScissor.enabled ? static_cast<float>(m_batchScissor.y) : 0;
+        const float right = m_batchScissor.enabled ? left + static_cast<float>(m_batchScissor.width) : m_pixelWidth;
+        const float bottom = m_batchScissor.enabled ? top + static_cast<float>(m_batchScissor.height) : m_pixelHeight;
+        const gpu::Vertex* t = m_vertices + m_count - 3;
+        if ((t[0].x < left && t[1].x < left && t[2].x < left) || (t[0].x > right && t[1].x > right && t[2].x > right) ||
+            (t[0].y < top && t[1].y < top && t[2].y < top) || (t[0].y > bottom && t[1].y > bottom && t[2].y > bottom))
+        {
+            m_count -= 3;
+        }
     }
 
     void Canvas::addQuad(const Point& a, const Point& b, const Point& c, const Point& d)

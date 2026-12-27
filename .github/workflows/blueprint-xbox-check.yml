@@ -7,6 +7,11 @@ on:
     branches: ["tidy/human-friendly"]
     paths: ["engine/**", "NexgenRedux-Media", ".github/workflows/blueprint-xbox-check.yml"]
   workflow_dispatch:
+    inputs:
+      showcase:
+        description: "Include the engine's demo showcase (bootable on its own)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,17 +62,27 @@ jobs:
           exit $code
         }
 
+    # The download is only the runtime the Studio builds games with: the demo showcase goes in when asked for.
+    # Its shared media stays, as a game that uses some of it takes just those files.
     - name: Package
       shell: bash
+      env:
+        SHOWCASE: ${{ inputs.showcase }}
       run: |
         out=engine/build/xboxog-release
         mkdir -p dist/Nexgen-xbox-og
         cp -r "$out/Build/showcase/." dist/Nexgen-xbox-og/
-        cp "$out/XISO/showcase.iso" dist/Nexgen-xbox-og.iso
         test -f dist/Nexgen-xbox-og/default.xbe
+        if [ "$SHOWCASE" = "true" ]; then
+          cp "$out/XISO/showcase.iso" dist/Nexgen-xbox-og.iso
+        else
+          find dist/Nexgen-xbox-og/media/showcase -mindepth 1 -maxdepth 1 -type d ! -name shared -exec rm -rf {} +
+          printf '%s\n' 'Runtime for Blueprint Studio: choose this folder as the Xbox runtime, then build your game.' \
+            'It holds no game, so it does not run by itself.' > dist/Nexgen-xbox-og/README.txt
+        fi
 
     - uses: actions/upload-artifact@v6
       with:
-        name: Nexgen-xbox-og
+        name: ${{ inputs.showcase && 'Nexgen-xbox-showcase' || 'Nexgen-xbox-runtime' }}
         path: dist/*
         if-no-files-found: error

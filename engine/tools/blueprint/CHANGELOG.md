@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Original Xbox: long scrolling lists no longer lose boxes and text. Shapes scrolled out of sight were still using
+  up the console's room for the frame.
 - Xbox builds: choose a debug or release folder for FTP, a zip, a single default.xbe with everything inside, or an
   ISO. Cooked files are kept, so only changes are cooked again, and release builds carry the project's name.
 - Details panel rebuilt: one scrolling list with folding headings and search, drag-or-type numbers, switches,
