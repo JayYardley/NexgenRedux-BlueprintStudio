@@ -463,6 +463,11 @@ namespace nx
         double m_nextProjectAutosave=0;
         void drawWorkspaceAction(Canvas& c,float x,float width,const char* label,bool play,bool enabled=true);
         float m_sceneFlightSpeed=12.f,m_sceneCameraFov=55.f;
+        // The Sky panel: the pictures on offer, the colour being picked, and when the preview's sky last moved.
+        std::vector<std::string> m_skyPictures{};
+        std::string m_skyColourKey{};
+        double m_skyClock=0,m_skyListed=0;
+        std::vector<std::string> skyPictureFiles(Services& s) const;
         bool m_sceneSky=true,m_sceneGrid=true,m_sceneInvertYaw=true,m_sceneInvertPitch=false;
         bool m_sceneSelectedCollision=true;
         // Session-only desktop viewport preferences; never written into a game document.

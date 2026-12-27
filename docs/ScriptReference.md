@@ -1280,6 +1280,13 @@ The scene in three dimensions: x right, y up, z towards you, in metres. Entities
 | `void Space::sun(const Vec3 &in direction, const Color &in color)` | Light from far away; the direction is towards it. |
 | `void Space::ambient(const Color &in sky, const Color &in ground)` | Light from everywhere: on what faces up, and on what faces down. |
 | `void Space::sky(const Color &in top, const Color &in horizon)` | Draws a sky, with the sun in it. Without one, what is on the canvas already is behind. |
+| `bool Space::skyPreset(const string &in name)` | A whole sky: sunny, noon, dawn, dusk, night, overcast, storm or foggy, with clouds. It lights the world too. |
+| `bool Space::skySetup(const string &in setup)` | Sky settings in one line, such as preset=dusk;cloudCover=0.8;zenith=#102040. |
+| `bool Space::skyValue(const string &in name, float value)` | One number of the sky, such as cloudCover, sunElevation, rotationSpeed or timeOfDay. |
+| `bool Space::skyColor(const string &in name, const Color &in color)` | One colour of the sky, such as zenith, horizon or cloudColor. |
+| `bool Space::skyPanorama(const string &in picture)` | Your own picture all round, twice as wide as high, such as asset:picture/sky.png; blank for none. |
+| `float Space::skyGet(const string &in name)` | A number of the sky as it is now. |
+| `void Space::skyOff()` | No settings sky: back to sky colours or a sky picture. |
 | `void Space::occlusion(float strength = 1, float radius = 0.6)` | Darkens corners, creases and what is under things, as light reaches them less: ambient occlusion, from how far away each pixel is, within so many metres. 0 for none. Where `depthEffects`. |
 | `void Space::reflections(float strength = 0.6, float sky = 0)` | Shows what is around in what faces up, wet floors and still water, where it is on the screen: screen-space reflections. 0 for none. sky, 0 to 1, shows the sky's colours where what would be reflected isn't on the screen. Where `depthEffects`. |
 | `void Space::puddles(float cover, float size = 3, float rain = 0)` | With reflections: what faces up is wet, darker and reflecting a little, with puddles lying over cover of it (0 to 1; 0, the default, reflects all of it alike), about size metres across, that reflect as mirrors; rain, 0 to 1, rings spreading on them as drops fall. |

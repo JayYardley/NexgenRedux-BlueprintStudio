@@ -2,6 +2,7 @@
 #include "ui/screen_rules.h"
 #include "ui/meter.h"
 #include "tools/blueprint/native_document.h"
+#include "scene/sky.h"
 #include "tools/blueprint/pose_graph_asset.h"
 #include "tools/blueprint/pose_state_machine.h"
 #include "tools/blueprint/studio_script_objects.h"
@@ -882,6 +883,34 @@ namespace nx
         }
         if(!next.valid())return false;
         *this=next;return true;
+    }
+    const std::string* BlueprintDocument::sceneSky(const std::string& owner) const
+    {
+        for(const auto& graph:graphs)if(graph.owner==owner&&graph.kind=="event"&&graph.name=="onEnter")return &graph.sky;
+        return nullptr;
+    }
+    bool BlueprintDocument::setSceneSky(const std::string& owner,const std::string& key,const std::string& value,std::string& error)
+    {
+        for(size_t i=0;i<graphs.size();++i)if(graphs[i].owner==owner&&graphs[i].kind=="event"&&graphs[i].name=="onEnter")
+        {
+            std::string next;
+            if(key!="off")
+            {
+                std::string preset="sunny";
+                SkySettings sky;skyPreset(sky,preset.c_str());
+                if(!graphs[i].sky.empty())
+                {
+                    if(graphs[i].sky.rfind("preset=",0)==0)preset=graphs[i].sky.substr(7,graphs[i].sky.find(';')-7);
+                    skyParse(sky,graphs[i].sky);
+                }
+                if(!skySet(sky,key,value)){error="That is not a sky setting, or the value doesn't fit it.";return false;}
+                if(key=="preset")preset=value;
+                next=skyText(sky,preset);
+            }
+            if(next!=graphs[i].sky){record(i);graphs[i].sky=next;}
+            error.clear();return true;
+        }
+        error="Select a screen with an On Enter graph.";return false;
     }
     const BlueprintSceneLighting* BlueprintDocument::sceneLighting(const std::string& owner) const
     {
@@ -4716,6 +4745,11 @@ namespace nx
             if((g.kind=="event"&&!ownerEvent(owner,g.name))||
                 (g.kind=="function"&&(!identifier(g.name)||ownerEvent(owner,g.name)))||(g.kind!="event"&&g.kind!="function"))
             {error="Invalid event or function graph.";return false;}
+            if(value["sky"].exists())
+            {
+                g.sky=value["sky"].text();SkySettings sky;
+                if(g.sky.size()>2048||!skyParse(sky,g.sky)){error="Invalid scene sky.";return false;}
+            }
             const auto lighting=value["sceneLighting"];
             if(lighting.exists())
             {
@@ -5062,6 +5096,7 @@ namespace nx
                     if(f.exposed){auto* exposed=item->put("exposed");if(!exposed)return fail();exposed->setFlag(true);}
                 }
             }
+            if(!g.sky.empty()&&!text(*v,"sky",g.sky))return fail();
             if(!g.sceneLighting.valid()){error="Invalid scene lighting values.";return false;}
             const BlueprintSceneLighting defaults;
             bool hasLighting=g.sceneLighting.mode!="inherit";

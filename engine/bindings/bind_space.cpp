@@ -1191,6 +1191,54 @@ namespace nx
         void spaceHole(float x, float z, float radius, bool open) { handWork(space().hole(x, z, radius, open)); }
         bool spaceEdges() { return space().edges(); }
         void spaceSetEdges(bool v) { space().setEdges(v); }
+        // The panorama's name made into a texture, after any change to it.
+        void skyPictureNamed(Space& s)
+        {
+            const std::string& name = s.settingsSky().settings.panorama;
+            Services& at = services();
+            char path[192];
+            Asset* picture = nullptr;
+            if (!name.empty())
+            {
+                if (!resolveAsset(at, name.c_str(), path, sizeof(path))) scriptError("asset names start with asset:, shared: or engine: (" + name + ")");
+                else picture = at.assets->texture(path);
+            }
+            s.settingsSky().setPicture(*at.assets, picture);
+            if (picture) at.assets->release(picture);
+        }
+        bool spaceSkySetup(const std::string& setup)
+        {
+            std::string wrong;
+            if (!space().setSkySetup(setup, &wrong))
+            {
+                scriptError("a sky has no such setting: " + wrong);
+                return false;
+            }
+            skyPictureNamed(space());
+            return true;
+        }
+        bool spaceSkyPreset(const std::string& name) { return spaceSkySetup("preset=" + name); }
+        bool spaceSkyValue(const std::string& name, float value)
+        {
+            char text[96];
+            snprintf(text, sizeof(text), "%.63s=%g", name.c_str(), static_cast<double>(value));
+            return spaceSkySetup(text);
+        }
+        bool spaceSkyColor(const std::string& name, const Color& c)
+        {
+            const auto byte = [](float v) { return static_cast<unsigned>(clampFloat(v, 0, 1) * 255 + 0.5f); };
+            char text[96];
+            snprintf(text, sizeof(text), "%.63s=#%02x%02x%02x", name.c_str(), byte(c.r), byte(c.g), byte(c.b));
+            return spaceSkySetup(text);
+        }
+        bool spaceSkyPanorama(const std::string& name) { return spaceSkySetup("panorama=" + name); }
+        float spaceSkyGet(const std::string& name)
+        {
+            const SkyField* f = skyField(name.c_str());
+            const SkySettings s = space().settingsSky().now();
+            return f && f->number ? s.*f->number : 0;
+        }
+        void spaceSkyOff() { space().settingsSky().clear(*services().assets); }
         void spaceSkyPicture(const TextureRef* t) { space().setSkyPicture(t ? t->asset : nullptr); }
         void spaceOcclusion(float strength, float radius)
         {
@@ -1798,6 +1846,13 @@ namespace nx
         b.function("void hole(float x, float z, float radius, bool open = true)", NX_FN(spaceHole), "Opens the land, or closes it again, so that there can be something under it.");
         b.function("bool get_edges() property", NX_FN(spaceEdges), "Whether there are walls at the sides of the land.");
         b.function("void set_edges(bool) property", NX_FN(spaceSetEdges), "Puts walls there, that can't be seen: nothing with a collider that moves can leave the land.");
+        b.function("bool skyPreset(const string &in name)", NX_FN(spaceSkyPreset), "A whole sky: sunny, noon, dawn, dusk, night, overcast, storm or foggy. It lights the world too.");
+        b.function("bool skySetup(const string &in setup)", NX_FN(spaceSkySetup), "Settings in one line, such as preset=dusk;cloudCover=0.8;zenith=#102040");
+        b.function("bool skyValue(const string &in name, float value)", NX_FN(spaceSkyValue), "One number of the sky, such as cloudCover, sunElevation, rotationSpeed or timeOfDay.");
+        b.function("bool skyColor(const string &in name, const Color &in color)", NX_FN(spaceSkyColor), "One colour of the sky, such as zenith, horizon or cloudColor.");
+        b.function("bool skyPanorama(const string &in picture)", NX_FN(spaceSkyPanorama), "Your own picture all round, twice as wide as high, such as asset:picture/sky.png; blank for none.");
+        b.function("float skyGet(const string &in name)", NX_FN(spaceSkyGet), "A number of the sky as it is now.");
+        b.function("void skyOff()", NX_FN(spaceSkyOff), "No settings sky: back to sky colours or a sky picture.");
         b.function("void skyPicture(Texture@+ picture)", NX_FN(spaceSkyPicture), "A picture all round, twice as wide as high, instead of the sky's colours. Null for none.");
         b.function("string get_landEdits() property", NX_FN(spaceLandEdits), "All that was raised and painted by hand, as text to keep. Empty if there is nothing.");
         b.function("bool restoreLand(const string &in edits)", NX_FN(spaceRestoreLand), "Puts all that back, instead of what there is. False if it is damaged.");

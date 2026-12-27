@@ -121,6 +121,7 @@ namespace nx
             std::string widgetAsset{}; // stable authoring owner; runtime module remains owner
             bool widgetPrivate=false; // optional, legacy functions remain public
             BlueprintSceneLighting sceneLighting{}; // optional screen onEnter authoring defaults
+            std::string sky{}; // the screen's sky, as Space::skySetup reads it; blank for none
         };
         const BlueprintTarget& target()const{return m_target;}
         const std::vector<std::string>& debugWatches()const{return m_debugWatches;}
@@ -133,6 +134,9 @@ namespace nx
         // Original screen.json bytes, optional for backwards-compatible v2 documents.
         std::vector<ScreenManifest> manifests;
         const std::string* screenManifest(const std::string& owner) const;
+        const std::string* sceneSky(const std::string& owner) const;
+        // key "preset" starts over from a preset, "off" removes it, anything else is one setting of the sky.
+        bool setSceneSky(const std::string& owner,const std::string& key,const std::string& value,std::string& error);
         const BlueprintSceneLighting* sceneLighting(const std::string& owner) const;
         bool setSceneLighting(const std::string& owner,const std::string& key,const std::string& value,std::string& error);
         bool importScreenManifest(const std::string& owner,const std::string& source,std::string& error);

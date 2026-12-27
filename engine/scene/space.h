@@ -7,6 +7,7 @@
 #include "base/json_tree.h"
 #include "canvas/canvas.h"
 #include "scene/probe_capture_schedule.h"
+#include "scene/sky.h"
 #include "scene/fields.h"
 #include "scene/frustum.h"
 #include "scene/land_edits.h"
@@ -753,6 +754,11 @@ namespace nx
         void setGravity(const Vec3& gravity) { m_gravity = gravity; }
         Vec3 gravity() const { return m_gravity; }
         void setGround(float height) { m_hasGround = true; m_ground = height; }
+        // The settings sky (see sky.h): while on, it is what is drawn, and if it lights the world, the sun, the light
+        // from all round and any fog of its own are its. False if the setup has a part it doesn't know.
+        bool setSkySetup(const std::string& setup, std::string* wrong = nullptr);
+        Sky& settingsSky() { return m_settingsSky; }
+        void applySkyLight();
         // A picture all round, instead of the sky's colours. nullptr for none.
         void setSkyPicture(Asset* texture);
         // The shallow colour is the one given, and the deep one a darker, clearer-less copy of it, until waterColors.
@@ -1423,6 +1429,7 @@ namespace nx
         bool m_lines = false, m_edges = false, m_hasSky = false, m_hasGround = false;
         float m_ground = 0;
         Asset* m_skyPicture = nullptr;
+        Sky m_settingsSky;
         struct ProbeCache
         {
             u32 owner=0;

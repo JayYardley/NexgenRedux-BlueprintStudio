@@ -245,7 +245,7 @@ add_library(nx_canvas STATIC canvas/canvas.cpp canvas/look.cpp canvas/rich.cpp)
 target_link_libraries(nx_canvas PUBLIC nx_assets)
 nx_options(nx_canvas)
 
-add_library(nx_scene STATIC scene/physics.cpp scene/space.cpp scene/land.cpp scene/land_shape.cpp scene/sculpt.cpp scene/shell.cpp scene/hulls.cpp scene/convex.cpp scene/cards.cpp scene/nav.cpp scene/nav_grid.cpp scene/light_probes.cpp scene/light_bake.cpp scene/mist.cpp scene/water.cpp scene/cloth.cpp scene/soft.cpp scene/particles3.cpp scene/fields.cpp scene/voxels.cpp scene/planet.cpp scene/physics3.cpp scene/space_load.cpp scene/prefab.cpp scene/world.cpp scene/paths2d.cpp scene/lights2d.cpp)
+add_library(nx_scene STATIC scene/physics.cpp scene/sky.cpp scene/sky_settings.cpp scene/space.cpp scene/land.cpp scene/land_shape.cpp scene/sculpt.cpp scene/shell.cpp scene/hulls.cpp scene/convex.cpp scene/cards.cpp scene/nav.cpp scene/nav_grid.cpp scene/light_probes.cpp scene/light_bake.cpp scene/mist.cpp scene/water.cpp scene/cloth.cpp scene/soft.cpp scene/particles3.cpp scene/fields.cpp scene/voxels.cpp scene/planet.cpp scene/physics3.cpp scene/space_load.cpp scene/prefab.cpp scene/world.cpp scene/paths2d.cpp scene/lights2d.cpp)
 target_link_libraries(nx_scene PUBLIC nx_canvas nx_script)
 nx_options(nx_scene)
 
@@ -575,7 +575,7 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT XBOXOG AND NOT XBOX360 AND NOT CMAKE_SYSTEM_
   target_compile_definitions(nx_blueprint_tests PRIVATE NX_MEDIA="${NX_MEDIA}" NX_BP_BOUNCE_PROJECT="${CMAKE_CURRENT_SOURCE_DIR}/tools/blueprint/examples/bouncing-sphere.bp.json")
   nx_options(nx_blueprint_tests)
   add_test(NAME blueprint_runtime COMMAND nx_blueprint_tests)
-  add_executable(nx_blueprint_document_tests tests/main.cpp tests/test_blueprint_document.cpp tools/blueprint/native_document.cpp tools/blueprint/native_compile.cpp tools/blueprint/native_import.cpp)
+  add_executable(nx_blueprint_document_tests tests/main.cpp tests/test_blueprint_document.cpp tools/blueprint/native_document.cpp tools/blueprint/native_compile.cpp tools/blueprint/native_import.cpp scene/sky_settings.cpp)
   target_link_libraries(nx_blueprint_document_tests PRIVATE nx_base)
   nx_options(nx_blueprint_document_tests)
   add_test(NAME blueprint_native_document COMMAND nx_blueprint_document_tests)

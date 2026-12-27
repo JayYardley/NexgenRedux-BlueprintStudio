@@ -2784,3 +2784,68 @@ NX_TEST(manyLightsAndMoreShadows)
     NX_EXPECT(!p.space.manyLights() && p.space.moreShadows() == 0);
     NX_EXPECT(p.rig.device->stats().rejected == 0);
 }
+
+NX_TEST(skySettingsParsePresetsAndLight)
+{
+    u32 count = 0;
+    const char* const* names = skyPresetNames(count);
+    NX_EXPECT(count == 8);
+    for (u32 i = 0; i < count; i++)
+    {
+        SkySettings s;
+        NX_EXPECT(skyPreset(s, names[i]));
+        // What is written reads back the same.
+        s.cloudCover = 0.25f;
+        s.zenith = { 0, 1, 0, 1 };
+        SkySettings again;
+        NX_EXPECT(skyParse(again, skyText(s, names[i])) && again.cloudCover == 0.25f && again.zenith.g == 1 && again.stars == s.stars);
+    }
+    SkySettings s;
+    std::string wrong;
+    NX_EXPECT(!skyParse(s, "preset=dusk;clouds=1", &wrong) && wrong == "clouds=1");
+    NX_EXPECT(!skySet(s, "cloudCover", "lots") && !skySet(s, "zenith", "blue") && skySet(s, "cloudCover", "7") && s.cloudCover == 1);
+    skyPreset(s, "noon");
+    const SkyLight noon = skyLight(s);
+    skyPreset(s, "night");
+    const SkyLight night = skyLight(s);
+    NX_EXPECT(noon.sun.r > 1 && night.sun.r < 0.35f && night.sun.b > night.sun.r && noon.direction.y > 0.9f && night.direction.y > 0);
+    // The turn of the day: up at noon, stars at midnight, the weather left alone.
+    skyPreset(s, "sunny");
+    s.cloudCover = 0.8f;
+    const SkySettings midnight = skyAtTime(s, 0), midday = skyAtTime(s, 12), wrapped = skyAtTime(s, 36);
+    NX_EXPECT(midnight.stars > 0.9f && midday.stars < 0.01f && midday.sunElevation > 60 && midnight.sunElevation < -60 && midnight.cloudCover == 0.8f);
+    NX_EXPECT(wrapped.sunElevation == midday.sunElevation);
+    // Looking up is the top colour, level is nearer the horizon's.
+    skyPreset(s, "noon");
+    s.sunGlow = 0;
+    const gpu::Color up = skyColorToward(s, Vec3(0, 1, 0)), level = skyColorToward(s, Vec3(1, 0, 0));
+    NX_EXPECT(up.r < level.r && up.b > up.r);
+}
+
+NX_TEST(skyCloudsTileAndFollowTheirCover)
+{
+    constexpr u32 size = 64;
+    u8* none = static_cast<u8*>(memAlloc(size * size * 2, MemTag::General));
+    u8* some = static_cast<u8*>(memAlloc(size * size * 2, MemTag::General));
+    SkySettings s;
+    const auto covered = [&](u8* out, float cover)
+    {
+        s.cloudCover = cover;
+        skyCloudShape(s, size, out);
+        u32 total = 0;
+        for (u32 i = 0; i < size * size; i++) total += out[i * 2 + 1];
+        return total / static_cast<float>(size * size * 255);
+    };
+    const float clear = covered(none, 0), half = covered(some, 0.45f), full = covered(none, 1);
+    NX_EXPECT(clear == 0 && half > 0.08f && half < 0.75f && full > half + 0.2f);
+    // One edge meets the other: no more of a step across the seam than between neighbours.
+    float seam = 0, inside = 0;
+    for (u32 y = 0; y < size; y++)
+    {
+        seam += fabsf(float(some[(y * size + size - 1) * 2 + 1]) - float(some[y * size * 2 + 1]));
+        inside += fabsf(float(some[(y * size + 30) * 2 + 1]) - float(some[(y * size + 31) * 2 + 1]));
+    }
+    NX_EXPECT(seam < inside * 2 + size * 8);
+    memFree(none);
+    memFree(some);
+}

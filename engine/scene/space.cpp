@@ -724,6 +724,7 @@ float4 effect(float2 uv, float4 color)
     void Space::clear()
     {
         clearEditorPose();
+        m_settingsSky.clear(m_assets);
         m_cameraEntity=0;m_cameraUp={0,1,0};
         m_decals.clear();
         freeHulls();
@@ -1616,6 +1617,11 @@ float4 effect(float2 uv, float4 color)
         refreshActorCamera(true);
         m_look.exposureAdapt = 1 - expf(-dt * m_exposureSpeed);
         m_time += dt;
+        if (m_settingsSky.on)
+        {
+            m_settingsSky.update(dt);
+            applySkyLight();
+        }
         // Light probes being found again: so many more owed, each once every so many seconds; not piling up.
         if (m_relightSeconds > 0 && m_probes.has())
         {
@@ -3986,6 +3992,7 @@ float4 effect(float2 uv, float4 color)
         view.right = Vec3(view.view.m[0], view.view.m[4], view.view.m[8]) * (tall * aspect);
         view.up = Vec3(view.view.m[1], view.view.m[5], view.view.m[9]) * tall;
         view.forward = Vec3(-view.view.m[2], -view.view.m[6], -view.view.m[10]);
+        applySkyLight();
         view.sunDirection = m_sun;
         view.sunColor = m_sunColor;
         view.ambientSky = m_ambientSky;
@@ -4016,8 +4023,13 @@ float4 effect(float2 uv, float4 color)
         }
         view.skyTop = m_skyTop;
         view.skyHorizon = m_skyHorizon;
-        view.skyDrawn = m_hasSky;
+        view.skyDrawn = m_hasSky && !m_settingsSky.on;
         view.skyPicture = m_skyPicture && m_skyPicture->ready && !m_skyPicture->failed ? m_skyPicture->texture : gpu::Texture();
+        if (m_settingsSky.on)
+        {
+            const Asset* all = m_settingsSky.picture();
+            if (all && all->ready && !all->failed) view.skyPicture = all->texture;
+        }
         applyReflectionProbes(view,device); // material environment only; authored sky background unchanged
         view.time = m_time;
 
@@ -4385,7 +4397,8 @@ float4 effect(float2 uv, float4 color)
         // Where the console draws the world smaller (or larger) than the screen, it goes to a picture of its own.
         const bool scaled = whole && !m_baking && !m_probeCapturing && device.beginScaled(view.area);
         device.beginView(view);
-        if (m_editorOrthoHalfHeight<=0 && (m_hasSky || (!capture && m_editorSky && (!m_skyPicture || !m_skyPicture->ready || m_skyPicture->failed))) && !device.drawSky())
+        if (m_editorOrthoHalfHeight<=0 && m_settingsSky.on) m_settingsSky.draw(device, m_from, m_far);
+        if (m_editorOrthoHalfHeight<=0 && !m_settingsSky.on && (m_hasSky || (!capture && m_editorSky && (!m_skyPicture || !m_skyPicture->ready || m_skyPicture->failed))) && !device.drawSky())
         {
             // A dome around the camera, coloured by how high each part of it is.
             const gpu::Color colors[3] = { m_skyTop, m_skyHorizon, m_sunColor };
@@ -4419,7 +4432,7 @@ float4 effect(float2 uv, float4 color)
             d.depthWrite = d.lit = d.fogged = false;
             device.drawMesh(d);
         }
-        if (m_editorOrthoHalfHeight<=0 && m_skyPicture && m_skyPicture->ready && !m_skyPicture->failed)
+        if (m_editorOrthoHalfHeight<=0 && !m_settingsSky.on && m_skyPicture && m_skyPicture->ready && !m_skyPicture->failed)
         {
             gpu::MeshDraw d;
             d.mesh = m_solids->get(Solid::Sphere, 0);
@@ -4743,6 +4756,31 @@ float4 effect(float2 uv, float4 color)
     }
 
     // Where the cameras were, and what can be heard from there.
+    bool Space::setSkySetup(const std::string& setup, std::string* wrong)
+    {
+        SkySettings next = m_settingsSky.on ? m_settingsSky.settings : SkySettings();
+        if (!m_settingsSky.on) skyPreset(next, "sunny");
+        if (!skyParse(next, setup, wrong)) return false;
+        m_settingsSky.settings = next;
+        m_settingsSky.on = true;
+        applySkyLight();
+        return true;
+    }
+
+    void Space::applySkyLight()
+    {
+        if (!m_settingsSky.on) return;
+        const SkySettings s = m_settingsSky.now();
+        // What the water and the like show of the sky.
+        m_skyTop = s.zenith;
+        m_skyHorizon = s.horizon;
+        if (s.lightWorld < 0.5f) return;
+        const SkyLight l = skyLight(s);
+        setSun(l.direction, l.sun);
+        setAmbient(l.above, l.below);
+        if (s.fogDistance > 0) setFog(skyColorToward(s, Vec3(1, 0, 0)), s.fogDistance * 0.2f, s.fogDistance);
+    }
+
     void Space::setSkyPicture(Asset* texture)
     {
         if (texture)

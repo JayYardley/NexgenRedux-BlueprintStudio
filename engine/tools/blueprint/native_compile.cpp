@@ -1585,6 +1585,12 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
                     result+="        Space::reflections("+raster+");\n        Space::occlusion("+ao+", "+n(light.aoRadius)+");\n";
                     result+="        Space::autoExposure("+n(enhanced?light.exposure:0.f)+", "+n(light.exposureRange)+", 2.0f);\n";
                 }
+                if(!graph.sky.empty())
+                {
+                    result+="        Space::skySetup(\"";
+                    for(const char c:graph.sky){if(c=='"'||c=='\\')result+='\\';if(static_cast<unsigned char>(c)>=32)result+=c;}
+                    result+="\");\n";
+                }
                 if(touch)result+="        @bp_level.onTouch = LevelTouch(this.onLevelTouch);\n";
                 if(agent)result+="        @bp_level.onAgent = LevelAgent(this.onLevelAgent);\n";
             }

@@ -1318,6 +1318,38 @@ Plants lean with the wind: give a thing a `sway`, how far its top moves for each
 gusts roll across a wood as a wave. The base stays where it is, it is only how things are drawn, and it costs the same on every
 platform. The editor gives trees, bushes and grass their sway when they are added.
 
+### Skies
+
+In Blueprint Studio, open the Scene view, then the viewport menu and **Sky...**. Pick a preset (sunny, noon,
+dawn, dusk, night, overcast, storm or foggy) and drag any slider. The sky is saved with the screen and shows in
+the editor and in play. Click a colour, then **Use / pick**, for the colour picker.
+
+The same from script or nodes:
+
+```
+Space::skyPreset("dusk");
+Space::skyValue("cloudCover", 0.7f);
+Space::skyValue("dayMinutes", 10);          // a whole day every ten minutes
+Space::skyPanorama("asset:picture/sky.png"); // your own, twice as wide as high
+Space::skyValue("cloudCover", 0);           // the picture alone
+```
+
+| Group | Settings |
+| --- | --- |
+| Sky | `zenith`, `horizon`, `ground`, `haze` (colours), `horizonSharpness`, `hazeAmount`, `exposure` |
+| Sun | `sunElevation`, `sunAzimuth`, `sunColor`, `sunSize`, `sunGlow`, `sunLight` |
+| Night | `moon`, `moonSize`, `stars`, `twinkle` |
+| Clouds | `cloudCover`, `cloudDensity`, `cloudSoftness`, `cloudScale`, `cloudHeight`, `cloudOpacity`, `cloudLayers`, `cloudSeed`, `cloudColor`, `cloudShadow`, `windDirection`, `windSpeed` |
+| Panorama | `panoramaOpacity`, `panoramaBrightness`, `panoramaTint`, `panoramaPitch`, `panX`, `panY` |
+| Motion | `rotation`, `rotationSpeed`, `dayMinutes`, `timeOfDay` |
+| World | `lightWorld`, `ambient`, `fogDistance` |
+
+While `lightWorld` is 1 the sky owns the sunlight and the light from all round, so `Space::sun` and
+`Space::ambient` have no effect; set it to 0 to light the level yourself. `rotation` turns the panorama and the
+stars. The clouds are lit as volumes once, when their shape changes, and then drift in two layers: they are not
+traced through every frame, which is what lets them run without pixel shaders. A panorama of 1024 by 512 is a
+sensible size for the original Xbox.
+
 ### Grass, impostors and sprites
 
 `Space::grass(Assets::model("shared:model/grass.glb"), 3, 30)` grows tufts over the land near the camera, so many to a

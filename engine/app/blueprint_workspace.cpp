@@ -1,5 +1,7 @@
+#include "scene/sky.h"
 #include "scene/offline_model_bake.h"
 #include "assets/asset_scope.h"
+#include <chrono>
 #include <cstdlib>
 #include <angelscript.h>
 #include "app/blueprint_workspace.h"
@@ -2350,6 +2352,17 @@ namespace nx
         }
     }
 
+    std::vector<std::string> BlueprintWorkspace::skyPictureFiles(Services& s) const
+    {
+        std::vector<std::string> files,all;std::string why;
+        if(s.platform&&blueprintListAssets(*s.platform,m_document.assetRoot,assetScreen(),all,why))for(const auto& file:all)
+        {
+            const auto dot=file.rfind('.');if(dot==std::string::npos)continue;
+            auto ext=file.substr(dot);for(auto& ch:ext)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if((ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".dds"||ext==".tga"||ext==".bmp")&&file.rfind("picture/",0)==0)files.push_back(file.substr(8));
+        }
+        return files;
+    }
     void BlueprintWorkspace::drawLitPreview(Space& space,Canvas& c,float x,float y,float width,float height,bool perspective)
     {
         // Preserve the authored settings of the isolated world, including original procedural demos.
@@ -2377,7 +2390,16 @@ namespace nx
             space.m_editorLighting.occlusionRadius=authored->aoRadius;space.m_editorLighting.exposure=authored->exposure;
             space.m_editorLighting.exposureRange=authored->exposureRange;
         }
+        // The screen's sky moves in the editor as it will in play; the editor sky toggle hides it.
+        const bool skyOn=space.settingsSky().on;
+        if(skyOn&&perspective)
+        {
+            const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            space.settingsSky().update(static_cast<float>(std::clamp(now-m_skyClock,0.0,0.1)));m_skyClock=now;
+        }
+        space.settingsSky().on=skyOn&&m_sceneSky;
         space.draw(c,x,y,width,height);
+        space.settingsSky().on=skyOn;
         if(perspective){m_sceneRayTraced=space.traced();m_previewDepthAvailable=space.seesDepth();}
         space.m_editorLighting=oldLook;
         space.setCopyDetail(oldCopyDetail);
@@ -2984,6 +3006,15 @@ namespace nx
                 auto* sky=s.assets->texture(picture.c_str());
                 space.setSkyPicture(sky);s.assets->release(sky);
                 NX_INFO("Blueprint Studio: scene sky asset %s",filename);break;
+            }
+            if(const auto* setup=m_document.sceneSky(owner);setup&&!setup->empty()&&space.setSkySetup(*setup))
+            {
+                const auto& name=space.settingsSky().settings.panorama;
+                if(name.rfind("asset:",0)==0&&name.find("..")==std::string::npos)
+                {
+                    auto* sky=s.assets->texture((folder+"/asset/"+name.substr(6)).c_str());
+                    space.settingsSky().setPicture(*s.assets,sky);s.assets->release(sky);
+                }
             }
             std::string nativeJson;
             if(blueprintScenePreview(*s.platform,m_document.assetRoot,owner,nativeJson,m_sceneNativeOmitted,m_sceneNativeError))
@@ -4036,11 +4067,12 @@ namespace nx
             }
             return;
         }
-        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,500)){const auto choice=std::min(13u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7){if(!m_sceneSurfaceSnap){m_sceneSurfaceSnap=true;m_sceneSnapGeometry=0;}else if(m_sceneSnapGeometry<3)++m_sceneSnapGeometry;else m_sceneSurfaceSnap=false;}else if(choice==8)m_sceneSharedPivot=!m_sceneSharedPivot;
+        if(m_sceneViewMenu&&click){m_sceneViewMenu=false;if(in(gx,gy,m_sceneLeftWidth+4,108,m_sceneLeftWidth+204,528)){const auto choice=std::min(14u,static_cast<unsigned>((gy-108)/28));if(choice==4){m_sceneFourViews=!m_sceneFourViews;m_placementReady=false;NX_INFO("Blueprint Studio: scene four viewports %s",m_sceneFourViews?"enabled":"disabled");}else if(choice==5)m_sceneLocalAxes=!m_sceneLocalAxes;else if(choice==6)m_sceneContinuousSnap=!m_sceneContinuousSnap;else if(choice==7){if(!m_sceneSurfaceSnap){m_sceneSurfaceSnap=true;m_sceneSnapGeometry=0;}else if(m_sceneSnapGeometry<3)++m_sceneSnapGeometry;else m_sceneSurfaceSnap=false;}else if(choice==8)m_sceneSharedPivot=!m_sceneSharedPivot;
             else if(choice==9){m_sceneRayPreview=!m_sceneRayPreview;m_sceneRayTraced=false;m_status=m_sceneRayPreview?(s.device&&s.device->rayTracing()?"Ray preview requested (perspective only).":"Ray preview requested: GPU unavailable; raster fallback."):"Raster preview restored.";NX_INFO("Blueprint Studio: scene ray preview %s",m_sceneRayPreview?"enabled":"disabled");}
             else if(choice==10){m_sceneRayReflections=!m_sceneRayReflections;NX_INFO("Blueprint Studio: scene ray reflections %s",m_sceneRayReflections?"enabled":"disabled");}
             else if(choice==11){m_sceneRaySamples=m_sceneRaySamples==1?4u:m_sceneRaySamples==4?8u:m_sceneRaySamples==8?16u:1u;NX_INFO("Blueprint Studio: scene ray samples %u",m_sceneRaySamples);}
             else if(choice==12){m_sceneRayOcclusion=!m_sceneRayOcclusion;NX_INFO("Blueprint Studio: scene ray occlusion %s",m_sceneRayOcclusion?"enabled":"disabled");}
+            else if(choice==14){openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Sky));NX_INFO("Blueprint Studio: scene sky panel opened");}
             else if(choice==13){openFloatingPanel(s,static_cast<unsigned>(StudioPanel::Lighting));NX_INFO("Blueprint Studio: scene lighting inspector opened");}
             else{m_sceneFourViews=false;setSceneView(choice);}return;}}
         const bool spaceHeld=s.input->raw().keys[static_cast<size_t>(Key::Space)];
@@ -4636,9 +4668,9 @@ namespace nx
             }
             c.pop();
         }
-        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const std::string menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual",m_sceneRayPreview?"Ray preview: On":"Ray preview: Off",m_sceneRayReflections?"Reflections: On":"Reflections: Off","Ray samples: "+std::to_string(m_sceneRaySamples),m_sceneRayOcclusion?"Ray occlusion: On":"Ray occlusion: Off","Lighting inspector..."};c.rect(m_sceneLeftWidth+4,108,200,392,studioChrome);for(unsigned i=0;i<14;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:i==8?m_sceneSharedPivot:i==9?m_sceneRayPreview:i==10?m_sceneRayReflections:i==11?m_sceneRayPreview:i==12?m_sceneRayOcclusion:false;const float yy=108+28.f*i;studioComboOption(c,*m_font,m_sceneLeftWidth+4,yy,200,menuNames[i],enabled,in(m_studioPointerX,m_studioPointerY,m_sceneLeftWidth+4,yy,m_sceneLeftWidth+204,yy+28),28);}c.pop();}
+        if(m_sceneViewMenu){c.push();c.translate(-ox,-oy);const std::string menuNames[]={viewNames[0],viewNames[1],viewNames[2],viewNames[3],"Four viewports",m_sceneLocalAxes?"Axes: Local":"Axes: World",m_sceneContinuousSnap?"Grid: Always snap":"Grid: Shift snap",m_sceneSurfaceSnap?(m_sceneSnapGeometry==0?"Snap: Surface":m_sceneSnapGeometry==1?"Snap: Vertex":m_sceneSnapGeometry==2?"Snap: Edge":"Snap: Bounds"):"Surface snap off",m_sceneSharedPivot?"Pivot: Selection":"Pivot: Individual",m_sceneRayPreview?"Ray preview: On":"Ray preview: Off",m_sceneRayReflections?"Reflections: On":"Reflections: Off","Ray samples: "+std::to_string(m_sceneRaySamples),m_sceneRayOcclusion?"Ray occlusion: On":"Ray occlusion: Off","Lighting inspector...","Sky..."};c.rect(m_sceneLeftWidth+4,108,200,420,studioChrome);for(unsigned i=0;i<15;++i){const bool enabled=i<4?!m_sceneFourViews&&m_sceneView==i:i==4?m_sceneFourViews:i==5?m_sceneLocalAxes:i==6?m_sceneContinuousSnap:i==7?m_sceneSurfaceSnap:i==8?m_sceneSharedPivot:i==9?m_sceneRayPreview:i==10?m_sceneRayReflections:i==11?m_sceneRayPreview:i==12?m_sceneRayOcclusion:false;const float yy=108+28.f*i;studioComboOption(c,*m_font,m_sceneLeftWidth+4,yy,200,menuNames[i],enabled,in(m_studioPointerX,m_studioPointerY,m_sceneLeftWidth+4,yy,m_sceneLeftWidth+204,yy+28),28);}c.pop();}
         if(m_visualInput==29){c.roundRect(370,270,540,110,6,studioChrome);c.text(*m_font,("Terrain "+m_sceneTerrainProperty+" (Enter to apply)").c_str(),390,282,accent);drawEntryText(c,m_visualText.c_str(),390,322,text,true);return;}
-        if(m_visualInput==26||m_visualInput==28){drawRGB(c);return;}
+        if(m_visualInput==26||m_visualInput==28||m_visualInput==41){drawRGB(c);return;}
         if(m_visualInput==27)
         {
             c.roundRect(370,125,540,460,6,studioChrome);c.text(*m_font,"TEXTURE / SKIN PICKER",390,140,accent);
@@ -6430,6 +6462,16 @@ namespace nx
                 }
                 if(ch==8){if(m_sceneInlineReplace)m_visualText.clear();else if(!m_visualText.empty())m_visualText.pop_back();m_sceneInlineReplace=false;}
                 else if(ch>=32){if(m_sceneInlineReplace)m_visualText.clear();m_sceneInlineReplace=false;appendCharacter(m_visualText,ch,32);}
+            }
+            return;
+        }
+        if(m_visualInput==41)
+        {
+            unsigned colour=0;updateRGB(input,x,y,left,click,colour);
+            if(!m_rgbOpen)
+            {
+                if(m_rgbApplied&&colour)m_document.setSceneSky(assetScreen(),m_skyColourKey,"#"+blueprintRGBHex(colour),m_status);
+                m_visualInput=0;input.setTyping(false);
             }
             return;
         }
@@ -13470,7 +13512,7 @@ namespace nx
     {
         StudioPanelView view;
         const auto kind=static_cast<StudioPanel>(panel);
-        const char* labels[]={"Window / Floating panels","My Blueprint","Components","Variables","Node Library","Node Details","Content Browser","Widget Hierarchy","Widget Palette","Widget Details","Scene Outliner","Sequence Key Editor","Scene Instance Details","Actor Components","Actor Component Details","Widget Animation","Editor Settings","Preview Lighting","Class Defaults","Class Settings","Events"};
+        const char* labels[]={"Window / Floating panels","My Blueprint","Components","Variables","Node Library","Node Details","Content Browser","Widget Hierarchy","Widget Palette","Widget Details","Scene Outliner","Sequence Key Editor","Scene Instance Details","Actor Components","Actor Component Details","Widget Animation","Editor Settings","Preview Lighting","Class Defaults","Class Settings","Events","Sky"};
         view.title=labels[panel];
         view.context=m_document.name+"/"+m_document.assetRoot+"/"+std::to_string(m_document.revision())+"/"+std::to_string(m_graph)+"/"+std::to_string(m_selection)+"/"+m_visualSelection+"/"+m_widgetSelection;
         const bool graphReady=m_graph<m_document.graphs.size();
@@ -13636,6 +13678,37 @@ namespace nx
             add("interval","Autosave interval (seconds; 0 disables)",sceneNumber(m_autosaveSeconds),true);add("projectAutosave","Autosave named project (otherwise recovery only)",flag(m_autosaveProject));
             add("density","UI density (0 auto, 1=100%, 2=125%, 3=150%)",std::to_string(m_uiScale),true);add("wires","Graph wires (0 curved, 1 orthogonal, 2 straight)",std::to_string(m_wireStyle),true);
             add("confirm","Confirm deletion",flag(m_confirmDelete));add("cameraSlow","Camera preset: Precision (4 u/s, 50 deg)");add("cameraNormal","Camera preset: Standard (12 u/s, 55 deg)");add("cameraFast","Camera preset: Large scene (48 u/s, 75 deg)");add("reset","Reset editor preferences");
+            return view;
+        }
+        if(kind==StudioPanel::Sky)
+        {
+            const bool scene=!m_forestWorld&&!m_actorEditor&&m_visualPlacement&&m_assetBrowser;
+            const auto* setup=scene?m_document.sceneSky(assetScreen()):nullptr;
+            view.context="scene-sky/"+m_document.assetRoot+"/"+(scene?assetScreen():std::string());
+            view.action="Use / pick";view.enabled=!m_playing&&!m_visualInput&&setup;
+            view.help=setup?"Pick a preset, then drag any slider. Saved with this screen.":"Open the Scene view of a screen with an On Enter graph.";
+            if(!setup)return view;
+            SkySettings sky;skyPreset(sky,"sunny");skyParse(sky,*setup);
+            const std::string preset=setup->rfind("preset=",0)==0?setup->substr(7,setup->find(';')-7):std::string();
+            u32 count=0;const char* const* names=skyPresetNames(count);
+            const auto title=[](std::string n){if(!n.empty())n[0]=static_cast<char>(std::toupper(static_cast<unsigned char>(n[0])));return n;};
+            for(u32 i=0;i<count;++i)add(std::string("preset:")+names[i],"Preset / "+title(names[i]),preset==names[i]?"Selected":"");
+            add("off","No sky settings (remove)",setup->empty()?"Selected":"");
+            add("panorama","Panorama / picture (2:1, all round)",sky.panorama,true);
+            for(const auto& file:m_skyPictures)add("pick:"+file,"Panorama / use "+file,sky.panorama=="asset:picture/"+file?"Selected":"");
+            const SkyField* fields=skyFields(count);
+            for(u32 i=0;i<count;++i)
+            {
+                const auto& f=fields[i];char value[32];
+                if(f.color)
+                {
+                    const auto c=sky.*f.color;
+                    std::snprintf(value,sizeof(value),"#%02x%02x%02x",static_cast<unsigned>(c.r*255.f+0.5f),static_cast<unsigned>(c.g*255.f+0.5f),static_cast<unsigned>(c.b*255.f+0.5f));
+                }
+                else std::snprintf(value,sizeof(value),"%g",static_cast<double>(std::round(sky.*f.number*1000.f)/1000.f));
+                add(f.key,std::string(f.group)+" / "+f.label,value,true);
+                if(!f.color){view.rows.back().low=f.low;view.rows.back().high=f.high;}
+            }
             return view;
         }
         if(kind==StudioPanel::Windows)
@@ -14176,6 +14249,12 @@ namespace nx
         {
             if(!(m_floatPanels&(1u<<panel)))continue;
             const auto kind=static_cast<StudioPanel>(panel);
+            // Pictures brought in while the panel is open turn up in it.
+            if(kind==StudioPanel::Sky)
+            {
+                const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                if(now-m_skyListed>1.5){m_skyListed=now;m_skyPictures=skyPictureFiles(s);}
+            }
             const auto view=floatingPanelView(panel);
             const auto command=s.platform->updateStudioPanel(kind,view);
             if(command.action==StudioPanelAction::Close)
@@ -14191,6 +14270,30 @@ namespace nx
             if(kind==StudioPanel::ClassDefaults||kind==StudioPanel::ClassSettings||kind==StudioPanel::Events)
             {
                 applyClassCommand(kind,command);
+                continue;
+            }
+            if(kind==StudioPanel::Sky)
+            {
+                const auto screen=assetScreen();const auto& key=command.key;
+                const SkyField* field=skyField(key.c_str());
+                if(command.action==StudioPanelAction::Apply)m_document.setSceneSky(screen,key,command.value,m_status);
+                else if(command.action==StudioPanelAction::Activate)
+                {
+                    if(key.rfind("preset:",0)==0)m_document.setSceneSky(screen,"preset",key.substr(7),m_status);
+                    else if(key=="off")m_document.setSceneSky(screen,"off","",m_status);
+                    else if(key.rfind("pick:",0)==0)
+                    {
+                        // A picture brings its own clouds; the Cover slider puts ours back over it.
+                        if(m_document.setSceneSky(screen,"cloudCover","0",m_status))m_document.setSceneSky(screen,"panorama","asset:picture/"+key.substr(5),m_status);
+                    }
+                    else if(field&&field->color)
+                    {
+                        SkySettings sky;skyPreset(sky,"sunny");if(const auto* setup=m_document.sceneSky(screen))skyParse(sky,*setup);
+                        const auto c=sky.*field->color;
+                        char hex[7];std::snprintf(hex,sizeof(hex),"%02X%02X%02X",static_cast<unsigned>(c.r*255.f+0.5f),static_cast<unsigned>(c.g*255.f+0.5f),static_cast<unsigned>(c.b*255.f+0.5f));
+                        m_skyColourKey=key;startRGB(hex,false,1);m_visualInput=41;s.input->setTyping(true);
+                    }
+                }
                 continue;
             }
             if(kind==StudioPanel::Lighting)

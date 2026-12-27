@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Skies: a Sky panel in the Scene view with eight presets, sliders and colours for sun, moon, stars, clouds, haze
+  and fog, your own 2:1 panorama with rotation and panning, and a day cycle. All of it has script and graph nodes.
+- Fixed: lighting sliders with small ranges (shadow strength, reflections, occlusion) moved in whole steps only.
 - UMG text: each widget can have its own font, size, bold, italic, underline, quality (normal or crisp), a
   shadow with its own colour, strength and distance, and an outline. All of it can also be changed while the game runs.
 - Text size and font render size are separate, and supersampling (1x to 4x) is built into the font renderer, on at

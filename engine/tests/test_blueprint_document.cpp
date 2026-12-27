@@ -783,7 +783,7 @@ NX_TEST(nativeDeleteSelectedNodesIsAtomic)
 }
 NX_TEST(nativeCatalogueContainsReferenceAPI)
 {
-    NX_EXPECT(blueprintCatalogue().size()==2224);
+    NX_EXPECT(blueprintCatalogue().size()==2231);
     NX_EXPECT(blueprintSpec("animation:morph-phase"));
     NX_EXPECT(blueprintSpec("animation:morph-curve"));
     NX_EXPECT(blueprintSpec("ui:element")&&blueprintSpec("api:Widget:get_widgetInstance:Widget@")&&blueprintSpec("api:Widget:setLocalInt:Widget@,string,int"));
@@ -4486,4 +4486,22 @@ NX_TEST(nodeSearchFindsUnrealNamesAndAnyWordOrder)
     NX_EXPECT(print&&blueprintNodeMatches(print->id,print->category,print->title,"log print"));
     NX_EXPECT(print&&blueprintNodeMatches(print->id,print->category,print->title,""));
     NX_EXPECT(print&&!blueprintNodeMatches(print->id,print->category,print->title,"print banana"));
+}
+
+NX_TEST(blueprintSceneSkySavesCompilesAndUndoes)
+{
+    BlueprintDocument d;d.create();
+    std::string error,json,source;
+    const std::string owner=d.graphs.front().owner;
+    NX_EXPECT(d.sceneSky(owner)&&d.sceneSky(owner)->empty());
+    NX_EXPECT(d.setSceneSky(owner,"preset","dusk",error)&&*d.sceneSky(owner)=="preset=dusk");
+    NX_EXPECT(d.setSceneSky(owner,"cloudCover","0.8",error)&&d.setSceneSky(owner,"panorama","asset:picture/all.png",error));
+    NX_EXPECT(*d.sceneSky(owner)=="preset=dusk;cloudCover=0.8;panorama=asset:picture/all.png");
+    NX_EXPECT(!d.setSceneSky(owner,"panorama","a\"b",error)&&!d.setSceneSky(owner,"nonsense","1",error));
+    NX_EXPECT(d.serialize(json,error));
+    BlueprintDocument again;
+    NX_EXPECT(again.load(json.data(),json.size(),error)&&again.sceneSky(owner)&&*again.sceneSky(owner)==*d.sceneSky(owner));
+    NX_EXPECT(compileBlueprint(again,source,error)&&source.find("Space::skySetup(\"preset=dusk;cloudCover=0.8;panorama=asset:picture/all.png\");")!=std::string::npos);
+    NX_EXPECT(d.undo()&&*d.sceneSky(owner)=="preset=dusk;cloudCover=0.8");
+    NX_EXPECT(d.setSceneSky(owner,"off","",error)&&d.sceneSky(owner)->empty());
 }

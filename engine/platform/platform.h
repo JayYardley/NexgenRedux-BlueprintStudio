@@ -350,11 +350,12 @@ namespace nx
         std::string context{},screen{};
     };
     // Native floating tools use stable document keys, not pointers or a second project.
-    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, SceneDetails, ActorComponents, ActorDetails, WidgetAnimation, EditorSettings, Lighting, ClassDefaults, ClassSettings, Events, Count };
+    enum class StudioPanel : u8 { Windows, Graphs, Components, Variables, Nodes, Details, Content, WidgetHierarchy, WidgetPalette, WidgetDetails, SceneOutliner, SequenceKeys, SceneDetails, ActorComponents, ActorDetails, WidgetAnimation, EditorSettings, Lighting, ClassDefaults, ClassSettings, Events, Sky, Count };
     struct StudioPanelRow
     {
         std::string key,label,value;
         bool editable=false;
+        double low=0,high=0; // a slider of the row's own, when high is above low
         bool operator==(const StudioPanelRow&) const = default;
     };
     struct StudioPanelView
@@ -368,13 +369,14 @@ namespace nx
     {
         double low=0,high=0;
         bool curved=false;
+        bool fine=false; // fractions, not whole numbers
         bool enabled() const {return high>low;}
         double value(double fraction) const
         {
             fraction=fraction<0?0:fraction>1?1:fraction;
             if(curved)fraction=fraction*fraction*fraction;
             const double result=low+(high-low)*fraction;
-            return curved?result:static_cast<double>(static_cast<int>(result+0.5));
+            return curved||fine?result:static_cast<double>(static_cast<int>(result<0?result-0.5:result+0.5));
         }
         double position(double current) const
         {
@@ -389,17 +391,18 @@ namespace nx
     inline StudioPanelRange studioPanelRange(const StudioPanelView& view,const StudioPanelRow* row)
     {
         if(!view.enabled||!row||!row->editable)return {};
+        if(row->high>row->low)return {row->low,row->high,false,row->high-row->low<=60};
         if(view.context=="preview-lighting"||view.context.rfind("preview-lighting/",0)==0)
         {
             if(row->key=="raySamples")return {1,16,false};
             if(row->key=="raySun")return {0,20,false};
-            if(row->key=="rayLight"||row->key=="rayRadius")return {0,10,false};
-            if(row->key=="aoRadius")return {0.05,10,false};
-            if(row->key=="ssrStrength"||row->key=="aoStrength"||row->key=="exposure")return {0,1,false};
-            if(row->key=="exposureRange"||row->key=="scene:exposureRange")return {1,8,false};
-            if(row->key=="scene:reflections"||row->key=="scene:ao"||row->key=="scene:exposure"||row->key=="scene:shadows"||row->key=="scene:bakeBounce")return {0,1,false};
-            if(row->key=="scene:aoRadius")return {0.05,10,false};
-            if(row->key=="scene:sun"||row->key=="scene:ambient")return {0,4,false};
+            if(row->key=="rayLight"||row->key=="rayRadius")return {0,10,false,true};
+            if(row->key=="aoRadius")return {0.05,10,false,true};
+            if(row->key=="ssrStrength"||row->key=="aoStrength"||row->key=="exposure")return {0,1,false,true};
+            if(row->key=="exposureRange"||row->key=="scene:exposureRange")return {1,8,false,true};
+            if(row->key=="scene:reflections"||row->key=="scene:ao"||row->key=="scene:exposure"||row->key=="scene:shadows"||row->key=="scene:bakeBounce")return {0,1,false,true};
+            if(row->key=="scene:aoRadius")return {0.05,10,false,true};
+            if(row->key=="scene:sun"||row->key=="scene:ambient")return {0,4,false,true};
             if(row->key=="scene:shadowDistance")return {1,500,false};
             return {};
         }
