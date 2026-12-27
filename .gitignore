@@ -13,3 +13,4 @@ trailer-shots*/
 
 # The VS Code extension, packed
 *.vsix
+__pycache__/
