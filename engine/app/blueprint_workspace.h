@@ -487,6 +487,7 @@ namespace nx
         void drawDetails(Canvas& c);
         void drawDetailMenu(Canvas& c);
         void drawDetailHelp(Canvas& c);
+        void drawWidgetHelp(Canvas& c);
         void drawSkyRow(Canvas& c);
         void selectSky(Services& s);
         bool commitDetail(const std::string& key,int axis,const std::string& value);

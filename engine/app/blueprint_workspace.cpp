@@ -142,7 +142,10 @@ namespace nx
             if(key=="outlineWidth")return "Outline width";
             if(key=="bindMax")return "Full at";
             if(key=="grow")return "Fill space";
-            if(key=="self")return "Align";
+            if(key=="self")return "Align self";
+            if(key=="gap")return "Gap";
+            if(key=="align")return "Line up inside";
+            if(key=="justify")return "Spread inside";
             if(key=="text")return "Text";
             if(key=="width")return "Width";
             if(key=="height")return "Height";
@@ -154,6 +157,11 @@ namespace nx
         }
         Color studioShade(Color color,float scale,float alpha=1)
         {return {std::clamp(color.r*scale,0.f,1.f),std::clamp(color.g*scale,0.f,1.f),std::clamp(color.b*scale,0.f,1.f),alpha};}
+        // A turning arrow: back to where it started.
+        void detailResetArrow(Canvas& c,float cx,float cy,const Color& mark,const Color& behind)
+        {
+            c.ring(cx,cy,5,1.5f,mark);c.rect(cx-7,cy-6,6,5,behind);c.rect(cx-6,cy-4,5,2,mark);
+        }
         Color studioCategory(const std::string& kind,const BlueprintNodeSpec* spec)
         {
             if(kind=="entry"||kind.rfind("event:",0)==0)return {0.83f,0.45f,0.10f,1};
@@ -4609,6 +4617,13 @@ namespace nx
         constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow","construct","destruct"};
         constexpr const char* navigationDesignProps[]={"navUp","navDown","navLeft","navRight"};
         constexpr const char* designProps[]={"text","fontFile","fontSize","bold","italic","underline","renderSize","supersample","fontQuality","shadowColor","shadowX","shadowY","outlineColor","outlineWidth","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules","fillImage","backImage","frameImage","maskImage","shineImage","fillMode","shineBlend","lowColor","lowAt","trailColor","segments","shineSpeed","bindTo","bindMax"};
+        // Whether a widget row has something set that can be handed back. Paired rows count either half.
+        bool widgetChanged(JsonTree::Value item,const std::string& p)
+        {
+            if(p=="text")return false;
+            if(item[p.c_str()].exists())return true;
+            return (p=="minWidth"&&item["maxWidth"].exists())||(p=="minHeight"&&item["maxHeight"].exists())||(p=="translateX"&&item["translateY"].exists());
+        }
         bool widgetInlineProperty(const std::string& p)
         {
             return p!="anchor"&&p!="style"&&p!="gridSlot"&&p!="padding"&&p!="offset";
@@ -5666,6 +5681,16 @@ namespace nx
                 if(node.isArray()||node.isObject())for(auto child=node.first();child.exists();child=child.next())self(self,child);
             };
             find(find,tree.root());if(!selected.exists())return;
+            const float inCell=x-630-propertyWidth*static_cast<float>(column);
+            const std::string named=properties[prop];
+            if(layout.wide&&inCell>=132&&inCell<150&&widgetChanged(selected,named))
+            {
+                if(widgetLocked(m_widgetSelection)){m_status="Unlock this widget before changing it.";return;}
+                const std::string other=named=="minWidth"?"maxWidth":named=="minHeight"?"maxHeight":named=="translateX"?"translateY":"";
+                for(const auto& key:{named,other})if(!key.empty()&&selected[key.c_str()].exists())
+                    if(!m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,key,"",m_status))return;
+                m_status="Put back to its default. Ctrl+Z undoes it.";return;
+            }
             if(widgetBoolProperty(m_visualProperty)){m_document.setVisualWidgetProperty(m_visualSelection,m_widgetSelection,m_visualProperty,widgetBoolValue(selected,m_visualProperty)?"false":"true",m_status);return;}
             if(m_visualProperty=="lowColor"||m_visualProperty=="trailColor"||m_visualProperty=="shadowColor"||m_visualProperty=="outlineColor")
             {
@@ -6167,7 +6192,9 @@ namespace nx
                     630+layout.rightDx+(xx-630+cell-4)*layout.rightScale,yy+layout.propsDy+33);
                 if(layout.wide)
                 {
-                    c.rect(xx,yy,cell,25,studioChrome);c.clip(xx+4,yy,145,25);panelText(std::string(prop)=="minWidth"?"Width":std::string(prop)=="minHeight"?"Height":std::string(prop)=="translateX"?"Nudge":studioPropertyLabel(prop),xx+5,yy+3,muted);c.noClip();
+                    const bool changed=widgetChanged(selected,prop);
+                    c.rect(xx,yy,cell,25,studioChrome);c.clip(xx+4,yy,changed?126.f:145.f,25);panelText(std::string(prop)=="minWidth"?"Width":std::string(prop)=="minHeight"?"Height":std::string(prop)=="translateX"?"Nudge":studioPropertyLabel(prop),xx+5,yy+3,changed?text:muted);c.noClip();
+                    if(changed)detailResetArrow(c,xx+141,yy+12,accent,studioChrome);
                     if(widgetBoolProperty(prop))
                     {
                         studioButton(c,xx+157,yy+3,19,19,studioField);if(widgetBoolValue(selected,prop)){c.line(xx+161,yy+12,xx+166,yy+17,2,accent);c.line(xx+166,yy+17,xx+173,yy+7,2,accent);}
@@ -6251,6 +6278,7 @@ namespace nx
                     options[i]==current.text(),in(mx,my,m_widgetChoiceX,yy,m_widgetChoiceX+m_widgetChoiceWidth,yy+comboRowHeight));
             }
         }
+        else drawWidgetHelp(c);
     }
     void BlueprintWorkspace::releaseSceneTexturePicker(Services& s)
     {

@@ -38,15 +38,24 @@ namespace nx
             {"sky:panoramaPitch","Moves the picture up or down."},{"sky:panX","Slides the picture sideways."},{"sky:panY","Slides the picture upwards."},
             {"sky:rotation","Turns the picture and stars round."},{"sky:rotationSpeed","Keeps turning at this many degrees a second."},{"sky:dayMinutes","Length of a whole day in play. 0 stops time."},{"sky:timeOfDay","Hour the day starts at."},
             {"sky:lightWorld","On: the sky lights the level. Off: your own lights do."},{"sky:ambient","Light that reaches everywhere, even shade."},{"sky:fogDistance","How far you can see before fog. 0 is no fog."}};
+        constexpr DetailHelp kWidgetHelp[]={
+            {"text","The words shown on screen."},{"fontFile","Which font the words use."},{"fontSize","How big the words are."},{"bold","Thicker letters."},{"italic","Slanted letters."},{"underline","A line under the words."},
+            {"renderSize","How detailed the letters are drawn. It does not change their size."},{"supersample","Smooths letters by drawing them larger and shrinking them."},{"fontQuality","Normal or crisp letter edges."},
+            {"shadowColor","Colour of the shadow behind the words."},{"shadowX","How far right the shadow falls."},{"shadowY","How far down the shadow falls."},{"outlineColor","Colour of the line round the letters."},{"outlineWidth","Thickness of the line round the letters."},
+            {"width","How wide it is. Default sizes itself."},{"height","How tall it is. Default sizes itself."},{"visible","Off hides it in the game."},{"enabled","Off means it cannot be pressed."},
+            {"translateX","Moves it a little without moving anything else."},{"gap","Space between the things inside."},{"padding","Space round the inside edge."},{"grow","Fill takes up spare room. Auto takes only what it needs."},
+            {"align","Lines up the things inside, across the box."},{"justify","Spreads the things inside along the box."},{"self","Lines up just this one."},{"style","A saved look from the theme."},
+            {"value","How full it is, from 0 to 1."},{"scaleMode","How the inside shrinks or grows to fit."},{"screenRules","Different settings for different screen sizes."},
+            {"fillImage","Picture that shows how full it is."},{"backImage","Picture behind the fill."},{"frameImage","Picture drawn on top, round the edge."},{"maskImage","The fill stays inside this shape."},{"shineImage","A highlight that slides over the fill."},
+            {"fillMode","Which way it fills up."},{"shineBlend","How the shine mixes with what is under it."},{"lowColor","Colour it turns when running low."},{"lowAt","Counts as low below this, from 0 to 1."},
+            {"trailColor","Shows what was just lost."},{"segments","Splits the bar into this many pieces."},{"shineSpeed","How fast the shine moves."},{"bindTo","Follows this variable by itself. No graph needed."},{"bindMax","The variable's value when completely full."},
+            {"minWidth","Never narrower, or wider, than this."},{"minHeight","Never shorter, or taller, than this."},{"columns","How many columns the grid has."},{"columnWidth","Width of each column."},{"rowHeight","Height of each row."},
+            {"low","Smallest value."},{"high","Largest value."},{"step","How much one press moves it."},{"checked","Whether it starts ticked."},{"wrap","Long text moves onto new lines."},{"count","How many items the list holds."},
+            {"gridSlot","Which cell of the grid: row, column, rows, columns."},{"anchor","Which point of the box it sticks to."},{"offset","Distance from the anchor point."}};
         const char* detailHelp(const std::string& key)
         {
             for(const auto& help:kDetailHelp)if(key==help.key)return help.text;
             return nullptr;
-        }
-        // A turning arrow: back to where it started.
-        void detailResetArrow(Canvas& c,float cx,float cy,const Color& mark,const Color& behind)
-        {
-            c.ring(cx,cy,5,1.5f,mark);c.rect(cx-7,cy-6,6,5,behind);c.rect(cx-6,cy-4,5,2,mark);
         }
         std::string detailTitle(std::string name)
         {
@@ -555,6 +564,29 @@ namespace nx
             const float w=250,bx=x-w-14,by=std::min(at,kBottom-96.f);
             c.roundRect(bx,by,w,64,4,studioRaised);c.roundLine(bx,by,w,64,4,1,accent);
             c.paragraph(*m_font,help,bx+10,by+8,w-20,text);
+            return;
+        }
+    }
+
+    // Drawn in the designer's own coordinates, to the left of the property list.
+    void BlueprintWorkspace::drawWidgetHelp(Canvas& c)
+    {
+        const auto layout=widgetLayout();
+        if(!layout.wide||m_widgetSelection.empty()||m_visualInput||m_targetResolutionMenu||m_widgetDragging)return;
+        const auto* page=m_document.visualAsset(m_visualSelection);JsonTree tree;
+        if(!page||!tree.parse(page->source.data(),page->source.size()))return;
+        const float x=(m_studioPointerX-modalX()-630-layout.rightDx)/layout.rightScale+630,y=m_studioPointerY-modalY()-layout.propsDy;
+        if(x<630||x>=760||y<439||y>=layout.propertyEnd)return;
+        auto properties=widgetDetailsFor(tree.root(),m_widgetSelection,m_widgetAdvanced);
+        if(!m_widgetPropertyQuery.empty())return; // a filtered list has its own order
+        for(const std::string key:{"maxWidth","maxHeight","translateY"})properties.erase(std::remove_if(properties.begin(),properties.end(),[&](const char* q){return key==q;}),properties.end());
+        const size_t at=m_widgetPropertyFirst+static_cast<size_t>((y-439)/26.f);
+        if(at>=properties.size())return;
+        for(const auto& help:kWidgetHelp)if(std::string(properties[at])==help.key)
+        {
+            const float w=250,bx=630+layout.rightDx-w-10,by=std::min(439+26.f*static_cast<float>(at-m_widgetPropertyFirst)+layout.propsDy,kBottom-modalY()-96.f);
+            c.roundRect(bx,by,w,64,4,studioRaised);c.roundLine(bx,by,w,64,4,1,accent);
+            c.paragraph(*m_font,help.text,bx+10,by+8,w-20,text);
             return;
         }
     }

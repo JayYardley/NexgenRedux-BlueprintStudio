@@ -4,6 +4,7 @@
 
 - Details panel rebuilt: one scrolling list with folding headings and search, drag-or-type numbers, switches,
   colour swatches and X/Y/Z fields. An actor's own settings and its class settings are on the same page.
+- UMG: the same reset arrows and hover help on widget properties, and clearer names for gap and the align settings.
 - Details: a reset arrow appears beside anything changed, and resting on a setting's name explains it.
 - Skies: select Sky in the World Outliner for eight presets, sliders and colours for sun, moon, stars, clouds, haze
   and fog, your own 2:1 panorama with rotation and panning, and a day cycle. All of it has script and graph nodes.
