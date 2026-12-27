@@ -8383,4 +8383,29 @@ NX_TEST(nativeMeterHudLabPlatesChangeBothBars)
     NX_EXPECT(blueprintExportPackage(r.platform,doc,"meters.bp.zip",error)&&blueprintImportPackage(r.platform,"meters.bp.zip",restored,error));
     NX_EXPECT(!r.screens.failed());
 }
+NX_TEST(nativeWidgetsFollowVariablesAndCanBeFetched)
+{
+    Rig r;NX_EXPECT(r.ok);if(!r.ok)return;r.platform.workspaceFiles=true;
+    BlueprintDocument doc;std::string error,source;
+    if(!blueprintProjectTemplate("hud-lab",doc,error)){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    std::string page;for(const auto& g:doc.graphs)for(const auto& n:g.nodes)if(n.kind=="ui:load-asset")for(const auto& v:n.values)if(v.pin=="id")page=v.value;
+    NX_EXPECT(doc.setVisualWidgetProperty(page,"staminaRing","bindTo","health",error));
+    NX_EXPECT(doc.setVisualWidgetProperty(page,"staminaRing","bindMax","200",error));
+    NX_EXPECT(!doc.setVisualWidgetProperty(page,"staminaRing","bindMax","0",error));
+    for(auto& g:doc.graphs)if(g.name=="UpdateMeters")g.links.clear(); // the lab's own meter code would overwrite the ring
+    size_t update=0;while(update<doc.graphs.size()&&doc.graphs[update].name!="update")++update;
+    NX_EXPECT(update<doc.graphs.size()&&doc.addNode(update,"ui:widget",900,900,error));
+    NX_EXPECT(doc.setInputValue(update,doc.graphs[update].nodes.size()-1,"id","healthBar",error));
+    if(!compileBlueprint(doc,source,error)){NX_ERROR("%s",error.c_str());NX_EXPECT(false);return;}
+    NX_EXPECT(source.find("bp_bind_widgets();")!=std::string::npos&&source.find("float(bp_var_health) / float(200")!=std::string::npos);
+    NX_EXPECT(blueprintCreateAssetRoot(r.platform,doc.assetRoot,error)&&blueprintStageTemplateMedia(r.platform,doc.assetRoot,"hud-lab",error));
+    r.platform.files["project/main/screen.json"]="{\"title\":\"Meters\"}";r.platform.files["project/main/main.as"]=source;
+    if(!r.screens.init(r.services,"project","main")){NX_EXPECT(false);return;}
+    r.step(60);NX_EXPECT(!r.screens.failed()&&r.services.ui);if(r.screens.failed()||!r.services.ui)return;
+    const auto* ring=r.services.ui->find("staminaRing");
+    NX_EXPECT(ring&&fabsf(ring->value-0.5f)<0.001f); // health is 100 of 200
+    // A name the screen doesn't have is said plainly instead of compiling.
+    NX_EXPECT(doc.setVisualWidgetProperty(page,"staminaRing","bindTo","mana",error));
+    NX_EXPECT(!compileBlueprint(doc,source,error)&&error.find("mana")!=std::string::npos);
+}
 #endif

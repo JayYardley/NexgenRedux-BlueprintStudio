@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- UMG: bars and text can follow a variable ("Follows variable", with "Full at" for bars), so no graph is needed to keep a HUD up to date.
+- New "Get widget" node, and a "Use this widget in the graph" button under Events that adds it with the ID filled in.
+
 - Every meter setting can be changed while the game runs, from nodes or script: pictures, fill direction, shine, low and trail colours, and notches.
 - The designer picks meter pictures from a list and meter colours from a colour wheel; nothing needs typing.
 

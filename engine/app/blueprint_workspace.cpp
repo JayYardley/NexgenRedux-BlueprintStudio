@@ -124,6 +124,8 @@ namespace nx
             if(key=="lowAt")return "Low below (0-1)";
             if(key=="trailColor")return "Loss trail";
             if(key=="segments")return "Notches";
+            if(key=="bindTo")return "Follows variable";
+            if(key=="bindMax")return "Full at";
             if(key=="grow")return "Fill space";
             if(key=="self")return "Align";
             if(key=="text")return "Text";
@@ -4735,7 +4737,7 @@ namespace nx
         }
         constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow","construct","destruct"};
         constexpr const char* navigationDesignProps[]={"navUp","navDown","navLeft","navRight"};
-        constexpr const char* designProps[]={"text","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules","fillImage","backImage","frameImage","maskImage","shineImage","fillMode","shineBlend","lowColor","lowAt","trailColor","segments","shineSpeed"};
+        constexpr const char* designProps[]={"text","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules","fillImage","backImage","frameImage","maskImage","shineImage","fillMode","shineBlend","lowColor","lowAt","trailColor","segments","shineSpeed","bindTo","bindMax"};
         bool widgetInlineProperty(const std::string& p)
         {
             return p!="anchor"&&p!="style"&&p!="gridSlot"&&p!="padding"&&p!="offset";
@@ -4748,7 +4750,7 @@ namespace nx
             if(p=="scaleMode")return {"","fit","down-only"};
             if(p=="fillMode")return {"","right","left","up","down","center","radial","radialBack"};
             if(p=="shineBlend")return {"","add","screen","multiply","alpha","lighten","darken"};
-            if(p=="fillImage"||p=="backImage"||p=="frameImage"||p=="maskImage"||p=="shineImage")return {""};
+            if(p=="fillImage"||p=="backImage"||p=="frameImage"||p=="maskImage"||p=="shineImage"||p=="bindTo")return {""};
             if(p=="anchor")return {"","top-left","top-center","top-right","middle-left","center","middle-right","bottom-left","bottom-center","bottom-right","stretch-x","stretch-y","stretch-both"};
             return {};
         }
@@ -4817,12 +4819,28 @@ namespace nx
                 if(p=="wrap")return item["paragraph"].exists()||item["label"].exists();
                 if(p=="gridSlot")return grid;
                 if(p=="fillImage"||p=="backImage"||p=="frameImage"||p=="maskImage"||p=="shineImage"||p=="fillMode"||p=="shineBlend"||p=="lowColor"||p=="lowAt"||p=="trailColor"||p=="segments"||p=="shineSpeed")return item["progress"].exists();
+                if(p=="bindMax")return item["progress"].exists();
+                if(p=="bindTo")return item["progress"].exists()||item["label"].exists()||item["paragraph"].exists()||item["button"].exists();
                 return true;
             };
             if(advanced){for(const auto* p:advancedDesignProps)if(applicable(p))out.push_back(p);}
             else{for(const auto* p:designProps)if(applicable(p))out.push_back(p);if(stack){out.push_back("anchor");if(item["anchor"].exists())out.push_back("offset");}}
             return out;
         }
+    }
+    // Drops a "Get widget" node for the selection into the screen's update graph and shows it.
+    void BlueprintWorkspace::useWidgetInGraph()
+    {
+        const auto owner=assetScreen();size_t target=m_document.graphs.size();
+        for(size_t i=0;i<m_document.graphs.size();++i)if(m_document.graphs[i].owner==owner&&m_document.graphs[i].name=="update"){target=i;break;}
+        if(target==m_document.graphs.size()){m_status="This screen has no update graph.";return;}
+        float x=80,y=80;for(const auto& node:m_document.graphs[target].nodes)y=std::max(y,node.y+140);
+        const auto id=m_widgetSelection;
+        if(!m_document.addNode(target,"ui:widget",x,y,m_status))return;
+        const size_t node=m_document.graphs[target].nodes.size()-1;
+        if(!m_document.setInputValue(target,node,"id",id,m_status))return;
+        rememberVisualTab();leaveVisualTab();selectGraph(target);
+        m_status="Added Get widget for "+id+". Drag from its pin to do something with it.";
     }
     std::string BlueprintWorkspace::widgetThemeId() const
     {
@@ -5018,10 +5036,10 @@ namespace nx
     std::vector<std::string> BlueprintWorkspace::widgetChoices(const std::string& property) const
     {
         std::vector<std::string> out;
-        if(!property.ends_with("Image")){for(const char* one:widgetChoiceOptions(property))out.emplace_back(one);return out;}
+        if(!property.ends_with("Image")&&property!="bindTo"){for(const char* one:widgetChoiceOptions(property))out.emplace_back(one);return out;}
         out.emplace_back("");
         for(size_t i=m_widgetPictureFirst;i<m_widgetPictures.size()&&i<m_widgetPictureFirst+9;++i)out.push_back(m_widgetPictures[i]);
-        out.emplace_back("?");
+        if(property!="bindTo")out.emplace_back("?");
         return out;
     }
 
@@ -5702,6 +5720,7 @@ namespace nx
                 m_visualText=designItem(tree.root(),m_widgetSelection)[m_visualProperty.c_str()].text();
                 m_visualInput=4;s.input->setTyping(true);m_status="Enter target widget ID, @stop, or blank for automatic.";return;
             }
+            if(!m_widgetNavigation&&in(x,y,630,620,1000,653)&&!m_widgetSelection.empty()){useWidgetInGraph();return;}
             if(in(x,y,630,548,1000,581)){m_widgetUnbind=!m_widgetUnbind;return;}
             if(m_widgetSelection.empty()||!in(x,y,630,439,1000,547))return;
             const size_t index=static_cast<size_t>((y-439)/36)*3+static_cast<size_t>((x-630)/123.34f);
@@ -5759,6 +5778,13 @@ namespace nx
                 if(blueprintListAssets(*s.platform,m_document.assetRoot,assetScreen(),files,why))
                     for(const auto& file:files)if(file.ends_with(".png")||file.ends_with(".jpg")||file.ends_with(".jpeg")||file.ends_with(".dds")||file.ends_with(".tga")||file.ends_with(".bmp"))m_widgetPictures.push_back("asset:"+file);
                 m_status=m_widgetPictures.empty()?"No pictures yet. Import some in the Content drawer.":"Pick a picture. Scroll for more.";
+            }
+            if(m_visualProperty=="bindTo")
+            {
+                m_widgetPictures.clear();m_widgetPictureFirst=0;std::vector<BlueprintPin> variables;std::string why;
+                if(m_document.variables(variables,why,assetScreen()))for(const auto& v:variables)
+                    if(v.type=="float"||v.type=="double"||v.type=="int"||v.type=="uint"||(!selected["progress"].exists()&&(v.type=="bool"||v.type=="string")))m_widgetPictures.push_back(v.name);
+                m_status=m_widgetPictures.empty()?"No variables it can follow yet. Add one in My Blueprint.":"Pick the variable this follows.";
             }
             if(!widgetChoiceOptions(m_visualProperty).empty()&&(layout.wide||m_visualProperty!="anchor"))
             {
@@ -6185,6 +6211,7 @@ namespace nx
                 button(630,548,370,m_widgetUnbind?"Mode: unbind event":"Mode: open event graph");
             }
             button(630,584,370,m_widgetNavigation?"Back to widget events":"Controller navigation");
+            if(!m_widgetNavigation)button(630,620,370,"Use this widget in the graph");
         }
         else
         {

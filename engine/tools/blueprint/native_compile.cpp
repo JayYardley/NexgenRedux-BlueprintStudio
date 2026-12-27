@@ -260,6 +260,11 @@ namespace nx
                     if(!available[node])return fail(node,"Function result used before execution or outside its branch.");
                     result="bp_value_"+std::to_string(node);return true;
                 }
+                if(n.kind=="ui:widget"&&pin=="widget")
+                {
+                    std::string id;if(!value(node,"id",id,depth))return false;
+                    result="Ui::find("+id+")";return true;
+                }
                 // Only catalogue-backed names reach this branch; preserve the engine symbol.
                 if(n.kind=="ui:element"&&pin=="result")
                 {
@@ -1436,6 +1441,46 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
             result+=";\n";
         }
         if(!initializers.empty())result+="    BP_Behaviour_"+classOwner.substr(10)+"()\n    {\n"+initializers+"    }\n";
+        // Widgets set to follow a variable in the designer: one method, run at the start of every update.
+        std::string bindings;
+        if(!behaviour)
+        {
+            std::vector<std::string> pages;
+            for(const auto& g:document.graphs)if(g.owner==classOwner)for(const auto& n:g.nodes)if(n.kind=="ui:load-asset")
+                for(const auto& v:n.values)if(v.pin=="id"&&std::find(pages.begin(),pages.end(),v.value)==pages.end())pages.push_back(v.value);
+            for(const auto& page:pages)
+            {
+                std::string json,why;if(!document.visualWidgetForOwner(page,classOwner,json,why))continue;
+                JsonTree tree;if(!tree.parse(json.data(),json.size()))continue;
+                const auto walk=[&](auto&& self,JsonTree::Value item)->bool
+                {
+                    if(item.isObject()&&item["bindTo"].isString()&&*item["bindTo"].text())
+                    {
+                        const std::string name=item["bindTo"].text(),id=item["id"].text();
+                        const auto found=std::find_if(vars.begin(),vars.end(),[&](const BlueprintPin& p){return p.name==name;});
+                        const bool meter=item["progress"].exists();
+                        if(id.empty()){error="A widget that follows "+name+" needs an ID.";return false;}
+                        if(found==vars.end()){error=id+" follows "+name+", but this screen has no variable with that name.";return false;}
+                        const bool number=found->type=="float"||found->type=="double"||found->type=="int"||found->type=="uint";
+                        if(meter?!number:!(number||found->type=="bool"||found->type=="string"))
+                        {error=id+" can't follow "+name+": "+(meter?"a bar needs a number.":"text needs a number, true/false or a string.");return false;}
+                        std::string quoted="\"";for(const char ch:id){if(ch=='"'||ch=='\\')quoted+='\\';quoted+=ch;}quoted+="\"";
+                        bindings+="        {\n            Widget@ bound = Ui::find("+quoted+");\n            if (bound !is null) ";
+                        if(meter)
+                        {
+                            const double full=item["bindMax"].exists()?static_cast<double>(item["bindMax"].number()):1.0;
+                            bindings+="bound.value = float(bp_var_"+name+") / float("+std::to_string(full>0?full:1.0)+");\n";
+                        }
+                        else bindings+="bound.text = \"\" + bp_var_"+name+";\n";
+                        bindings+="        }\n";
+                    }
+                    if(item.isObject()||item.isArray())for(auto child=item.first();child.exists();child=child.next())if(!self(self,child))return false;
+                    return true;
+                };
+                if(!walk(walk,tree.root()))return false;
+            }
+            if(!bindings.empty())result+="    void bp_bind_widgets()\n    {\n"+bindings+"    }\n";
+        }
         std::vector<std::pair<size_t,size_t>> deferred;
         // Each Timeline belongs to one screen/Behaviour instance and one Update node.
         for(size_t gi=0;gi<document.graphs.size();++gi)
@@ -1543,6 +1588,7 @@ Widget@ bp_widget_element(Widget@ instance, const string &in id)
                 if(touch)result+="        @bp_level.onTouch = LevelTouch(this.onLevelTouch);\n";
                 if(agent)result+="        @bp_level.onAgent = LevelAgent(this.onLevelAgent);\n";
             }
+            if(graph.kind=="event"&&graph.name=="update"&&!bindings.empty())result+="        bp_bind_widgets();\n";
             if(graph.kind=="event"&&graph.name=="update")
             {
                 if(timerWrapper)

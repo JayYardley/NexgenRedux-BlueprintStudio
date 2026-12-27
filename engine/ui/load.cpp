@@ -440,6 +440,8 @@ namespace nx
                 if (strcmp(key, "shineSpeed") == 0) { w->textured().shineSpeed = p.number(); known = true; }
                 if (strcmp(key, "segments") == 0) { w->textured().segments = static_cast<int>(p.number()); known = true; }
             }
+            // Blueprint Studio turns these into script when it compiles; nothing to do here.
+            if (strcmp(key, "bindTo") == 0 || strcmp(key, "bindMax") == 0) known = true;
             if (strcmp(key, "screenRules") == 0)
             {
                 known = true;

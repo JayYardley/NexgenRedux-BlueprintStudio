@@ -539,6 +539,7 @@ namespace nx
         std::string m_widgetThemeEditId;
         std::string widgetThemeId() const;
         std::string widgetStyleName() const;
+        void useWidgetInGraph();
         std::string m_widgetChoiceProperty;
         std::vector<std::string> m_widgetPictures;   // the project's own, for a meter's picture lists
         size_t m_widgetPictureFirst=0;

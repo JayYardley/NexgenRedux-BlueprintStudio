@@ -172,6 +172,7 @@ namespace nx
             {"player:launch-motion","Add launch velocity","Actors / Character","motion:Vec3|velocity:Vec3","result:Vec3","bp_player_launch_motion","","","pure","Vec3","","in:motion|in:velocity"},
             {"actor:valid","Is valid entity","Space / Blueprint Classes","entity:Entity@","result:bool","Space::validEntity","","","pure","bool","","in:entity"},
             {"render:space","Render 3D scene","Space / Rendering","in:exec","then:exec"},
+            {"ui:widget","Get widget","Ui / Designer","id:string","widget:Widget@","","","","pure","Widget@"},
             {"ui:load-asset","Load linked widget page","Ui / Designer","in:exec|id:string","then:exec"},
             {"ui:element","Get designer element in instance","Ui / Designer","instance:Widget@|id:string","result:Widget@","","","","pure","Widget@"},
             {"actor:spawn-asset","Spawn linked actor","Space / Blueprint Classes","in:exec|id:string|place:Vec3|instanceName:string|rotationOverride:string|sizeOverride:string|collisionOverride:string","then:exec|result:Entity@","","","","","Entity@","","","place:Vec3(0, 0, 0)|instanceName:\"\"|rotationOverride:\"\"|sizeOverride:\"\"|collisionOverride:\"\""},
@@ -1401,9 +1402,11 @@ namespace nx
                 const auto other=offset&&offset->at(1u-axis)?std::to_string(offset->at(1u-axis)->number()):std::string("0");
                 return setVisualWidgetProperty(id,widget,"offset",axis==0?value+","+other:other+","+value,error);
             }
-            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|backImage|fillImage|shineImage|frameImage|maskImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
+            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|backImage|fillImage|shineImage|frameImage|maskImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|bindTo|bindMax|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
             if(property.empty()||property.find('|')!=std::string::npos||allowed.find("|"+property+"|")==std::string::npos)
             {error="Unsupported widget property.";return false;}
+            if(property=="bindTo"&&!value.empty()&&!identifier(value)){error="Choose a variable of this screen.";return false;}
+            if(property=="bindMax"&&!value.empty()&&(!literal("literal:float",value)||std::strtod(value.c_str(),nullptr)<=0)){error="Enter a number above 0.";return false;}
             if(property=="screenRules")
             {
                 ScreenRules rules;
@@ -1492,6 +1495,13 @@ namespace nx
                 }
             }
             else if(value.empty()&&property!="text")item.remove(property.c_str());
+            else if(property=="bindTo"||property=="bindMax")
+            {
+                const bool meter=item.find("progress");
+                if(property=="bindMax"?!meter:!(meter||item.find("label")||item.find("paragraph")||item.find("button"))){error="Only bars and text can follow a variable.";return false;}
+                auto* field=item.put(property.c_str());if(!field)return false;
+                if(property=="bindMax")field->setNumber(std::strtod(value.c_str(),nullptr));else if(!text(item,property.c_str(),value))return false;
+            }
             else if(std::string("|backImage|fillImage|shineImage|frameImage|maskImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|").find("|"+property+"|")!=std::string::npos)
             {
                 if(!item.find("progress")){error="Only a Meter (progress bar) has that setting.";return false;}
