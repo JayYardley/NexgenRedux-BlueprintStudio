@@ -511,7 +511,7 @@ namespace nx
         m_restoreFloatPanels=0;m_floatPanels=0;
         m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();
         m_componentRowBias=m_navRowBias=m_paletteRowBias=0;
-        m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetPaletteFraction=0.38f;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=360;m_sceneSplitter=0;
+        m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetPaletteFraction=0.38f;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=340;m_sceneSplitter=0;
         m_wireStyle=0;m_confirmDelete=true;m_skipDeleteConfirmation=false;m_deleteSelection.clear();
         m_appearanceTheme=m_appearanceVision=m_appearanceAccent=0;m_appearanceWireWidth=1;m_appearanceShapes=false;
         m_sceneFlightSpeed=12.f;m_sceneCameraFov=55.f;m_sceneSky=m_sceneGrid=m_sceneInvertYaw=m_sceneSelectedCollision=true;m_sceneInvertPitch=false;m_sceneFreeLook=true;m_sceneDefaultPlane=0;m_autosaveSeconds=2.f;m_autosaveProject=false;
@@ -530,7 +530,7 @@ namespace nx
                 m_leftPanel=bounded("left",248,220,400);m_graphRightPanel=bounded("graphRight",268,250,420);
                 m_widgetLeftWidth=bounded("widgetLeft",330,220,1100);m_widgetRightWidth=bounded("widgetRight",370,260,1100);m_widgetTimelineHeight=bounded("widgetTimeline",194,150,700);m_widgetPaletteFraction=bounded("widgetPaletteFraction",0.38f,0.10f,0.75f);
                 m_sceneLeftWidth=bounded("sceneLeft",224,180,320);m_sceneRightWidth=bounded("sceneRight",300,240,400);
-                m_sceneContentHeight=bounded("sceneContent",112,112,220);m_sceneDetailsHeight=bounded("sceneDetails",360,260,460);
+                m_sceneContentHeight=bounded("sceneContent",112,112,220);m_sceneDetailsHeight=bounded("sceneDetails",340,260,390);
                 m_sceneFlightSpeed=bounded("sceneFlightSpeed",12.f,0.1f,2000.f);m_sceneCameraFov=bounded("sceneCameraFov",55.f,30.f,100.f);
                 m_sceneDefaultPlane=bounded("sceneDefaultPlane",0,-100000,100000);m_autosaveSeconds=bounded("autosaveSeconds",2,0,3600);m_autosaveProject=root["autosaveProject"].flag();m_sceneFreeLook=root["sceneFreeLook"].type()!=JsonTree::Type::Bool||root["sceneFreeLook"].flag();
                 m_sceneSky=root["sceneSky"].type()!=JsonTree::Type::Bool||root["sceneSky"].flag();m_sceneGrid=root["sceneGrid"].type()!=JsonTree::Type::Bool||root["sceneGrid"].flag();
@@ -4079,7 +4079,7 @@ namespace nx
                 if(m_sceneSplitter==1)m_sceneLeftWidth=std::clamp(gx,180.f,320.f);
                 else if(m_sceneSplitter==2)m_sceneRightWidth=std::clamp(kWidth-gx-4,240.f,400.f);
                 else if(m_sceneSplitter==3)m_sceneContentHeight=std::clamp(kBottom-36-gy,112.f,220.f);
-                else m_sceneDetailsHeight=std::clamp(kBottom-gy-4,260.f,460.f);
+                else m_sceneDetailsHeight=std::clamp(kBottom-gy-4,260.f,390.f);
                 m_placementReady=false;
             }
             else {m_sceneSplitter=0;saveLayout(s);}
@@ -14807,7 +14807,7 @@ namespace nx
                     }
                 }
                 else if(in(x,y,300,395,550,425)){m_uiScale=(m_uiScale+1)%4;m_status="Changed desktop UI density (small windows fit automatically).";}
-                else if(in(x,y,300,425,550,455)){s.platform->closeStudioPanels();m_floatPanels=m_restoreFloatPanels=0;m_detachLeft=m_detachRight=false;m_componentRowBias=m_navRowBias=m_paletteRowBias=0;m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=360;m_sceneSplitter=0;m_leftPanel=248;m_graphRightPanel=268;m_actorRightPanel=310;m_uiScale=0;m_actorCollapsed=0;m_actorDetailsScroll=0;m_contentDrawer=false;m_contentFloating=false;m_contentPanelX=0.25f;m_contentPanelY=0.65f;m_contentPanelWidth=620;m_contentDockTop=false;m_contentPanelHeight=174;m_contentDockSide=0;m_contentSideWidth=300;m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();m_wireStyle=0;resizeWorkspace(canvas);fitGraph();m_status="Reset editor panel sizes and density.";}
+                else if(in(x,y,300,425,550,455)){s.platform->closeStudioPanels();m_floatPanels=m_restoreFloatPanels=0;m_detachLeft=m_detachRight=false;m_componentRowBias=m_navRowBias=m_paletteRowBias=0;m_widgetLeftWidth=330;m_widgetRightWidth=370;m_widgetTimelineHeight=194;m_widgetSplitter=0;m_sceneLeftWidth=224;m_sceneRightWidth=300;m_sceneContentHeight=112;m_sceneDetailsHeight=340;m_sceneSplitter=0;m_leftPanel=248;m_graphRightPanel=268;m_actorRightPanel=310;m_uiScale=0;m_actorCollapsed=0;m_actorDetailsScroll=0;m_contentDrawer=false;m_contentFloating=false;m_contentPanelX=0.25f;m_contentPanelY=0.65f;m_contentPanelWidth=620;m_contentDockTop=false;m_contentPanelHeight=174;m_contentDockSide=0;m_contentSideWidth=300;m_graphTree=true;m_minimap=m_minimapDragging=false;m_graphHideLeft=m_graphHideRight=false;m_navigationFirst=0;m_navigationCollapsed.clear();m_wireStyle=0;resizeWorkspace(canvas);fitGraph();m_status="Reset editor panel sizes and density.";}
                 else if(in(x,y,300,455,550,485)){m_minimap=!m_minimap;m_status=m_minimap?"Graph overview enabled. Click or drag to navigate.":"Graph overview hidden.";NX_INFO("Blueprint Studio: minimap %s",m_minimap?"enabled":"hidden");}
                 else if(in(x,y,300,485,550,515)){m_graphHideLeft=!m_graphHideLeft;m_status=m_graphHideLeft?"Navigator hidden.":"Navigator shown.";NX_INFO("Blueprint Studio: %s",m_status.c_str());}
                 else if(in(x,y,300,515,550,545)){m_graphHideRight=!m_graphHideRight;m_status=m_graphHideRight?"Node library hidden.":"Node library shown.";NX_INFO("Blueprint Studio: %s",m_status.c_str());}

@@ -165,11 +165,17 @@ namespace nx
         if(auto* row=add(T::Choice,"collision","Collision","Inherit class"))
         {
             for(unsigned i=0;i<placedCollisionCount;++i){row->options.push_back(placedCollisionChoices[i].label);row->results.push_back(placedCollisionChoices[i].value);}
-            for(const auto& v:m_document.graphs[selected->graph].nodes[selected->node].values)if(v.pin=="collisionOverride")
+            const auto shown=[&](const ActorMarker& marker)
             {
-                row->values={v.value};
-                for(const auto& choice:placedCollisionChoices)if(v.value==choice.value){row->values={choice.label};break;}
-            }
+                for(const auto& v:m_document.graphs[marker.graph].nodes[marker.node].values)if(v.pin=="collisionOverride")
+                {
+                    for(const auto& choice:placedCollisionChoices)if(v.value==choice.value)return std::string(choice.label);
+                    return v.value;
+                }
+                return std::string("Inherit class");
+            };
+            row->values={shown(*selected)};
+            for(const auto& other:markers)if(sceneHas(m_sceneMulti,other.id)&&shown(other)!=row->values[0]){row->values={"Mixed"};break;}
         }
         if(auto* row=add(T::Buttons,"actions","Edit class Open spawn graph"))row->options={"Edit class","Open spawn graph"};
 
@@ -246,11 +252,33 @@ namespace nx
         {
             const auto row=static_cast<unsigned>(key[3]-'0');
             if(sceneInstanceWired(m_document,*selected,row)){m_status="This value is wired. Edit its source graph.";return false;}
+            if(axis>=0&&(value.empty()||value=="Mixed"))return true; // left as it was
+            if(axis>=0&&value.rfind("by ",0)==0)
+            {
+                const float delta=std::strtof(value.c_str()+3,nullptr);
+                std::vector<std::pair<std::string,std::string>> edits;
+                for(const auto& each:sceneSelection())for(const auto& marker:markers)if(marker.id==each)
+                {
+                    if(sceneLocked(each)||sceneInstanceWired(m_document,marker,row)){m_status="A selected actor is locked or wired.";return false;}
+                    auto parts=sceneInstanceValues(m_document,marker,owner,row);
+                    auto& part=parts[static_cast<size_t>(axis)];part=sceneNumber(std::strtof(part.c_str(),nullptr)+delta);
+                    edits.emplace_back(each,parts[0]+","+parts[1]+","+parts[2]);
+                }
+                if(!m_document.editSceneActorProperties(owner,edits,sceneInstanceProperties[row],m_status))return false;
+                m_placementReady=false;return true;
+            }
             return applySceneProperty(owner,id,row,axis,value);
         }
         if(key=="collision")
         {
-            if(!m_document.editVisualActorPlacement(owner,id,"collisionOverride",value,m_status))return false;
+            // Every selected actor, as one undo step.
+            std::vector<std::pair<std::string,std::string>> edits;
+            for(const auto& each:sceneSelection())
+            {
+                if(sceneLocked(each)){m_status="Unlock all selected actors before editing.";return false;}
+                edits.emplace_back(each,value);
+            }
+            if(!m_document.editSceneActorProperties(owner,edits,"collisionOverride",m_status))return false;
             m_placementReady=false;return true;
         }
         if(key.rfind("cls:",0)==0)
@@ -283,10 +311,12 @@ namespace nx
             if(m_detailDragMoved)
             {
                 float value;
+                const bool mixed=m_detailDragText=="Mixed";
                 if(m_detailDragHigh>m_detailDragLow)value=m_detailDragLow+(m_detailDragHigh-m_detailDragLow)*std::clamp((gx-m_detailDragFieldX)/std::max(1.f,m_detailDragFieldW),0.f,1.f);
                 else value=m_detailDragFrom+moved*(input.raw().keys[static_cast<size_t>(Key::Shift)]?0.01f:m_detailDrag=="xf:1"?0.5f:0.05f);
                 const float step=m_detailDragHigh-m_detailDragLow>60?1.f:0.01f;
                 m_detailDragValue=sceneNumber(std::round(value/step)*step);
+                if(mixed)m_detailDragValue=(value<0?"by ":"by +")+m_detailDragValue;
                 previewDetail(m_detailDrag,m_detailDragValue);
             }
             if(!left)
@@ -296,7 +326,7 @@ namespace nx
                 else
                 {
                     // A click without a drag types the value.
-                    m_detailEdit=key;m_detailEditAxis=axis;m_visualText=m_detailDragText;m_sceneInlineReplace=true;m_visualInput=42;input.setTyping(true);
+                    m_detailEdit=key;m_detailEditAxis=axis;m_visualText=m_detailDragText=="Mixed"?std::string():m_detailDragText;m_sceneInlineReplace=true;m_visualInput=42;input.setTyping(true);
                     m_status="Type a value; Enter or click applies, Escape cancels.";
                 }
             }
@@ -336,7 +366,7 @@ namespace nx
         {
             const float h=detailHeight(row),at=y;y+=h;
             if(gy<at||gy>=at+h)continue;
-            const float x=right+6,labelW=full*kDetailLabel,fx=x+labelW,fw=full-labelW;
+            const float x=right+6,labelW=full*(row.type==T::Vector?0.34f:kDetailLabel),fx=x+labelW,fw=full-labelW; // three boxes need the room
             if(row.type==T::Header)
             {
                 const auto found=std::find(m_detailClosed.begin(),m_detailClosed.end(),row.key);
@@ -437,7 +467,7 @@ namespace nx
         {
             const float h=detailHeight(row),at=y;y+=h;
             if(at<top-0.5f||at+h>bottom+0.5f)continue;
-            const float x=right+6,labelW=full*kDetailLabel,fx=x+labelW,fw=full-labelW;
+            const float x=right+6,labelW=full*(row.type==T::Vector?0.34f:kDetailLabel),fx=x+labelW,fw=full-labelW; // three boxes need the room
             if(row.type==T::Header)
             {
                 c.rect(x,at+1,full,h-3,studioRaised);studioExpander(c,x+10,at+h*0.5f,row.on,accent);

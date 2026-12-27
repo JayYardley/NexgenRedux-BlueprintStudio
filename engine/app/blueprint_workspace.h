@@ -549,7 +549,7 @@ namespace nx
         };
         SceneLayout sceneLayout(bool full=false) const;
         bool applySceneProperty(const std::string& owner,const std::string& primary,unsigned row,int axis,const std::string& value,bool relative=false);
-        float m_sceneLeftWidth=224,m_sceneRightWidth=300,m_sceneContentHeight=112,m_sceneDetailsHeight=360;
+        float m_sceneLeftWidth=224,m_sceneRightWidth=300,m_sceneContentHeight=112,m_sceneDetailsHeight=340;
         int m_sceneSplitter=0;
         bool m_tileActive=false;
         size_t m_tileLayer=0,m_tileBrush=0,m_tileFirstBrush=0;
