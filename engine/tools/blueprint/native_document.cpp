@@ -1401,7 +1401,7 @@ namespace nx
                 const auto other=offset&&offset->at(1u-axis)?std::to_string(offset->at(1u-axis)->number()):std::string("0");
                 return setVisualWidgetProperty(id,widget,"offset",axis==0?value+","+other:other+","+value,error);
             }
-            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|backImage|fillImage|shineImage|frameImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
+            const std::string allowed="|text|style|translateX|translateY|width|height|minWidth|maxWidth|minHeight|maxHeight|gridSlot|scaleMode|screenRules|backImage|fillImage|shineImage|frameImage|maskImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|navUp|navDown|navLeft|navRight|gap|grow|padding|value|low|high|step|columnWidth|rowHeight|columns|count|align|justify|self|visible|enabled|checked|wrap|anchor|offset|";
             if(property.empty()||property.find('|')!=std::string::npos||allowed.find("|"+property+"|")==std::string::npos)
             {error="Unsupported widget property.";return false;}
             if(property=="screenRules")
@@ -1492,7 +1492,7 @@ namespace nx
                 }
             }
             else if(value.empty()&&property!="text")item.remove(property.c_str());
-            else if(std::string("|backImage|fillImage|shineImage|frameImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|").find("|"+property+"|")!=std::string::npos)
+            else if(std::string("|backImage|fillImage|shineImage|frameImage|maskImage|fillMode|shineBlend|lowColor|trailColor|lowAt|shineSpeed|segments|").find("|"+property+"|")!=std::string::npos)
             {
                 if(!item.find("progress")){error="Only a Meter (progress bar) has that setting.";return false;}
                 if(property=="lowAt"||property=="shineSpeed"||property=="segments")

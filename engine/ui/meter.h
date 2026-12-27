@@ -19,6 +19,7 @@ namespace nx
         Asset* fill = nullptr;
         Asset* shine = nullptr;
         Asset* frame = nullptr;
+        Asset* mask = nullptr;    // the shape everything inside is cut to; without one, the back's
         Fill mode = Fill::Right;
         gpu::Blend shineBlend = gpu::Blend::Additive;
         Color low{ 1, 1, 1, 1 };     // the fill's tint when nearly empty

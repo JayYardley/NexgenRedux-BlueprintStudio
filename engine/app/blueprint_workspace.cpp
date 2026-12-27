@@ -116,6 +116,7 @@ namespace nx
             if(key=="backImage")return "Back picture";
             if(key=="frameImage")return "Frame picture";
             if(key=="shineImage")return "Shine picture";
+            if(key=="maskImage")return "Cut-to shape";
             if(key=="fillMode")return "Fill direction";
             if(key=="shineBlend")return "Shine blend";
             if(key=="shineSpeed")return "Shine speed";
@@ -4734,7 +4735,7 @@ namespace nx
         }
         constexpr const char* designEvents[]={"click","change","focus","done","draw","makeRow","construct","destruct"};
         constexpr const char* navigationDesignProps[]={"navUp","navDown","navLeft","navRight"};
-        constexpr const char* designProps[]={"text","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules","fillImage","backImage","frameImage","shineImage","fillMode","shineBlend","lowColor","lowAt","trailColor","segments","shineSpeed"};
+        constexpr const char* designProps[]={"text","width","height","visible","enabled","translateX","translateY","gap","padding","grow","align","justify","self","style","value","scaleMode","screenRules","fillImage","backImage","frameImage","maskImage","shineImage","fillMode","shineBlend","lowColor","lowAt","trailColor","segments","shineSpeed"};
         bool widgetInlineProperty(const std::string& p)
         {
             return p!="anchor"&&p!="style"&&p!="gridSlot"&&p!="padding"&&p!="offset";
@@ -4814,7 +4815,7 @@ namespace nx
                 if(p=="checked")return item["toggle"].exists();
                 if(p=="wrap")return item["paragraph"].exists()||item["label"].exists();
                 if(p=="gridSlot")return grid;
-                if(p=="fillImage"||p=="backImage"||p=="frameImage"||p=="shineImage"||p=="fillMode"||p=="shineBlend"||p=="lowColor"||p=="lowAt"||p=="trailColor"||p=="segments"||p=="shineSpeed")return item["progress"].exists();
+                if(p=="fillImage"||p=="backImage"||p=="frameImage"||p=="maskImage"||p=="shineImage"||p=="fillMode"||p=="shineBlend"||p=="lowColor"||p=="lowAt"||p=="trailColor"||p=="segments"||p=="shineSpeed")return item["progress"].exists();
                 return true;
             };
             if(advanced){for(const auto* p:advancedDesignProps)if(applicable(p))out.push_back(p);}

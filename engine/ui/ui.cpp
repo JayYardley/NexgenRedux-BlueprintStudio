@@ -51,7 +51,7 @@ namespace nx
         }
         if (meter)
         {
-            for (Asset** held : { &meter->back, &meter->fill, &meter->shine, &meter->frame })
+            for (Asset** held : { &meter->back, &meter->fill, &meter->shine, &meter->frame, &meter->mask })
             {
                 if (*held)
                 {

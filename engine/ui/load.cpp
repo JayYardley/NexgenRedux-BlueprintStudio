@@ -403,7 +403,7 @@ namespace nx
             }
             if (kind == WidgetKind::Progress)
             {
-                const struct { const char* name; Asset* UiMeter::* slot; } pictures[] = { { "backImage", &UiMeter::back }, { "fillImage", &UiMeter::fill }, { "shineImage", &UiMeter::shine }, { "frameImage", &UiMeter::frame } };
+                const struct { const char* name; Asset* UiMeter::* slot; } pictures[] = { { "backImage", &UiMeter::back }, { "fillImage", &UiMeter::fill }, { "shineImage", &UiMeter::shine }, { "frameImage", &UiMeter::frame }, { "maskImage", &UiMeter::mask } };
                 for (const auto& picture : pictures)
                 {
                     if (strcmp(key, picture.name) != 0) continue;

@@ -283,6 +283,23 @@ namespace nx
         };
         const Color fade{ 1, 1, 1, alpha };
         picture(m.back, fade, 0);
+        // Marks where a shape is solid, whatever the widget has faded to.
+        const auto stencil = [&](const auto& shape)
+        {
+            const float faded = c.alpha();
+            c.setAlpha(1);
+            c.mask();
+            shape();
+            c.masked(true);
+            c.setAlpha(faded);
+        };
+        // Nothing inside shows past the mask picture, or past the back when there is none.
+        const Asset* shape = m.mask && m.mask->ready ? m.mask : m.back && m.back->ready ? m.back : nullptr;
+        const bool shaped = shape != nullptr;
+        if (shaped)
+        {
+            stencil([&] { picture(shape, { 1, 1, 1, 1 }, 0); });
+        }
         if (m.hasTrail && m.ghost > part)
         {
             share(m.fill, m.ghost > 1 ? 1 : m.ghost, { m.trail.r, m.trail.g, m.trail.b, m.trail.a * alpha });
@@ -294,11 +311,10 @@ namespace nx
         }
         tint.a *= alpha;
         share(m.fill, part, tint);
-        if (m.shine && m.shine->ready && part > 0)
+        const bool radial = m.mode == UiMeter::Fill::Radial || m.mode == UiMeter::Fill::RadialBack;
+        const bool shining = m.shine && m.shine->ready && part > 0;
+        const auto shine = [&]
         {
-            c.mask();
-            share(m.fill, part, { 1, 1, 1, 1 });
-            c.masked(true);
             const gpu::Blend before = c.blend();
             c.setBlend(m.shineBlend);
             const float at = fmodf(m_time * m.shineSpeed, 1.0f);
@@ -306,7 +322,17 @@ namespace nx
             picture(m.shine, fade, shift - width);
             picture(m.shine, fade, shift);
             c.setBlend(before);
-            c.unmask();
+        };
+        if (shining && !radial)
+        {
+            // Over the filled stretch only, still inside the shape.
+            const float from = m.mode == UiMeter::Fill::Left ? 1 - part : m.mode == UiMeter::Fill::Center ? (1 - part) * 0.5f : 0;
+            const float top = m.mode == UiMeter::Fill::Up ? 1 - part : 0;
+            const bool upright = m.mode == UiMeter::Fill::Up || m.mode == UiMeter::Fill::Down;
+            c.push();
+            c.clip(x + (upright ? 0 : from * width), y + top * height, upright ? width : part * width, upright ? part * height : height);
+            shine();
+            c.pop();
         }
         if (m.segments > 1 && m.mode != UiMeter::Fill::Radial && m.mode != UiMeter::Fill::RadialBack)
         {
@@ -318,6 +344,18 @@ namespace nx
                 if (upright) c.rect(x, y + height * at - 1, width, 2, notch);
                 else c.rect(x + width * at - 1, y, 2, height, notch);
             }
+        }
+        if (shining && radial)
+        {
+            // A dial's filled part is its own shape.
+            if (shaped) c.unmask();
+            stencil([&] { share(m.fill, part, { 1, 1, 1, 1 }); });
+            shine();
+            c.unmask();
+        }
+        else if (shaped)
+        {
+            c.unmask();
         }
         picture(m.frame, fade, 0);
     }
