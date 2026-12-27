@@ -1,0 +1,73 @@
+# Compiles for the original Xbox on each push to the tidy-up branch, and nothing else: no release, no
+# publishing. The steps are those of the "xbox-og" job in engine.yml. Delete this file once the branch is merged.
+name: Blueprint Studio Xbox check
+
+on:
+  push:
+    branches: ["tidy/human-friendly"]
+    paths: ["engine/**", "NexgenRedux-Media", ".github/workflows/blueprint-xbox-check.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xbox-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  xboxog:
+    name: xbox-og
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        submodules: true
+
+    - uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 8.0.x
+
+    - name: Stage RXDK clang, SDK and host tools
+      shell: pwsh
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: ./engine/tools/stage-rxdk.ps1
+
+    - name: Build the cook tool
+      run: |
+        cmake -S engine -B build-host
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cmake --build build-host --config Release --target cook --parallel 4
+
+    # Errors are repeated as annotations, so they can be read from the run page without the full log.
+    - name: Build
+      shell: pwsh
+      working-directory: engine
+      run: |
+        $cook = (Get-ChildItem ..\build-host -Recurse -Filter cook.exe | Select-Object -First 1).FullName.Replace('\', '/')
+        cmake --preset xboxog-release "-DNX_COOK=$cook"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cmake --build --preset xboxog-release -- -k 0 2>&1 | Tee-Object -FilePath xbox-build.log
+        $code = $LASTEXITCODE
+        if ($code) {
+          Select-String -Path xbox-build.log -Pattern 'error:|error [A-Z]+[0-9]+|undefined symbol|FAILED:' |
+            Select-Object -First 9 | ForEach-Object { Write-Host "::error::$($_.Line)" }
+          exit $code
+        }
+
+    - name: Package
+      shell: bash
+      run: |
+        out=engine/build/xboxog-release
+        mkdir -p dist/Nexgen-xbox-og
+        cp -r "$out/Build/showcase/." dist/Nexgen-xbox-og/
+        cp "$out/XISO/showcase.iso" dist/Nexgen-xbox-og.iso
+        test -f dist/Nexgen-xbox-og/default.xbe
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: Nexgen-xbox-og
+        path: dist/*
+        if-no-files-found: error
